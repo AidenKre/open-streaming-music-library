@@ -1,0 +1,18 @@
+# Lint and format rules for tools/. The scripts run under the system python3 with
+# the standard library only, so this file stands alone instead of extending the
+# server's settings. It lives in tools/ so that it never governs backend/.
+target-version = "py39"
+line-length = 100
+
+[lint]
+select = [
+  "E", "W", "F", "I", "UP", "B", "BLE", "S", "C4", "SIM", "RET", "PIE",
+  "PERF", "RUF", "PGH", "ERA", "PLE", "PLW", "ANN", "EXE", "T20",
+]
+ignore = [
+  "E501",           # the formatter owns line length
+  "S603", "S607",   # the tools run git and the checkers by design
+]
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S108"]
