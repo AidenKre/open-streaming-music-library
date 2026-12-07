@@ -25,6 +25,21 @@ instead of renting it from a big streaming service.
    first screen, enter the server's address (for example
    `http://192.168.1.20:8000`) and log in as the master admin.
 
+## Checks
+
+Run `make hooks` once per clone: the pre-commit hook then formats and checks the
+staged files, and scans them for secrets with gitleaks if it is installed.
+
+| Command | What it does |
+| --- | --- |
+| `make check-fast` | Format, lint, types and the floor guard on the changed files |
+| `make check` | `check-fast`, then the tests of the changed files |
+| `make fix` | Rewrites the changed files: formatters and safe auto-fixes |
+
+Each runs only the checks switched on in `tools/check.py` (files in `tools/` are
+always checked in full). CI runs the full set on every pull request. What is
+enforced, what is decided, and the first counts: [`CONSTRAINTS.md`](CONSTRAINTS.md).
+
 ## Status
 
 OSML is built by one person and is early work. One server can have several
