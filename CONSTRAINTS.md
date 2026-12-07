@@ -85,8 +85,8 @@ A failure here fails the run that checks it: CI, the pre-commit hook or `make`.
 
 | Check | Settings today | Where |
 | --- | --- | --- |
-| ruff format | ruff 0.16.9 defaults (88 columns) | CI `backend` job |
-| ruff check | ruff 0.16.9 default rules | CI `backend` job |
+| ruff format | ruff 0.16.9, 100 columns (`backend/pyproject.toml`) | CI `backend` job |
+| ruff check | ruff 0.16.9 default rules, 100 columns (`backend/pyproject.toml`) | CI `backend` job |
 | pyright | 1.1.414, standard mode (its default), no settings file | CI `backend` job |
 | dart format | 80 columns, tracked files | CI `frontend` job |
 | flutter analyze `--fatal-infos` | `frontend/analysis_options.yaml` (`package:lints/recommended.yaml`) | CI `frontend` job |

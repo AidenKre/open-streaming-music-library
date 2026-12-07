@@ -13,9 +13,13 @@
 
 include: package:lints/recommended.yaml
 
+formatter:
+  page_width: 80
+
 analyzer:
   exclude:
     - test_shards/**
+    - "**/*.g.dart"
   errors:
     use_null_aware_elements: ignore
 
