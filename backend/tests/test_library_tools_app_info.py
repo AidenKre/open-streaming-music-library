@@ -1,8 +1,7 @@
-"""Phase 8A.1 (8-U01, spec §3, SC-03, plan O6): the operator switch
-``LIBRARY_DELETE_ENABLED`` is off by default, and ``/app/info`` always carries
-one ``library_tools: {version: 1, server_delete, duplicate_review}`` feature
-block whose ``server_delete`` mirrors the switch. ``duplicate_review`` is
-true since 8A.4 built the duplicates endpoints (O6), whatever the switch."""
+"""The operator switch ``LIBRARY_DELETE_ENABLED`` is off by default, and
+``/app/info`` always carries one ``library_tools: {version: 1, server_delete,
+duplicate_review}`` feature block whose ``server_delete`` mirrors the switch.
+``duplicate_review`` is always true, whatever the switch."""
 
 import pytest
 

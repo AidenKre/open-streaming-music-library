@@ -1,10 +1,8 @@
 """``GET /app/info``: what this server offers, read by the app at start."""
 
-from dataclasses import asdict
-
 from fastapi import APIRouter, Request
 
-from app.core.media_types import is_lossless
+from app.core.media_types import AUDIO_EXTENSIONS, is_lossless
 from app.models import (
     AppInfoResponse,
     ConversionCapabilities,
@@ -19,7 +17,6 @@ from app.models.api_return_models import (
     LastfmCapability,
     LibraryToolsCapabilities,
     ServerInfo,
-    UploadLimitsInfo,
     UploadsCapabilities,
 )
 from app.models.edit_fields import EDIT_FIELD_SPECS
@@ -34,9 +31,9 @@ router = APIRouter()
 @router.get("/app/info", response_model=AppInfoResponse)
 def get_app_info(request: Request):
     """App-level bootstrap: per-entity editable fields + actions, plus a
-    ``conversion`` block (Phase 2). Backed by the same allowlists that gate
-    PATCH/POST /jobs, so advertised == accepted. Cached client-side; later
-    phases extend this rather than add endpoints.
+    ``conversion`` block. Backed by the same allowlists that gate
+    PATCH/POST /jobs, so advertised == accepted. Cached client-side; new
+    facts extend this rather than add endpoints.
 
     The per-track *allowed* target list (which of these the no-op guard
     would reject for a given track's source codec) is deliberately NOT
@@ -57,13 +54,14 @@ def get_app_info(request: Request):
         history=HistoryCapabilities(),
         auth=AuthCapabilities(signup_enabled=request.app.state.settings.osml_signup_enabled),
         uploads=UploadsCapabilities(
-            limits=UploadLimitsInfo(
-                **asdict(effective_upload_limits(request.app.state.settings))
-            )
+            limits=effective_upload_limits(request.app.state.settings),
+            audio_extensions=sorted(
+                extension.lstrip(".").lower() for extension in AUDIO_EXTENSIONS
+            ),
         ),
         library_tools=LibraryToolsCapabilities(
             server_delete=request.app.state.settings.library_delete_enabled,
-            # 8A.4: the /tracks/duplicates endpoints exist; they need no switch.
+            # The /tracks/duplicates endpoints exist; they need no switch.
             duplicate_review=True,
         ),
         integrations=IntegrationsCapabilities(

@@ -1,7 +1,5 @@
-// Phase 9A.2b (spec §3 para 5, §4 paras 2–3; SC-10, SC-26; review 9-S06
-// unit half, 9-U03): the "See all" ranking page renders only what
-// `ListeningRankingControls` says, and the statistics page opens it with
-// its own snapshot token.
+// The "See all" ranking page renders only what `ListeningRankingControls`
+// says, and the statistics page opens it with its own snapshot token.
 //
 //  * States: loading, a page (more to come), the last page, expired
 //    (loaded cards kept, "This page is out of date. — Refresh", never an
@@ -50,10 +48,13 @@ void main() {
 
   /// Opens the See all page for [kind] directly.
   Future<void> openPage(WidgetTester tester,
-      {StatsRankingKind kind = StatsRankingKind.tracks}) async {
-    tester.view.physicalSize = const Size(1200, 2400);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
+      {StatsRankingKind kind = StatsRankingKind.tracks,
+      Size? surface = const Size(1200, 2400)}) async {
+    if (surface != null) {
+      tester.view.physicalSize = surface;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
     await tester.pumpWidget(h.browse.wrap(
       ListeningRankingPage(kind: kind, token: token),
       overrides: overrides(),
@@ -217,8 +218,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a track tap whose
-  // playback does not start shows the playback message as a notice.
+  // A track tap whose playback does not start shows the playback message as
+  // a notice.
   testWidgets('a track tap that does not start playback says so', (
     tester,
   ) async {
@@ -295,8 +296,8 @@ void main() {
     });
   });
 
-  // O-332-13: the cell height (statsRankedCardHeight) leaves room for the
-  // rank and numbers lines at large text sizes.
+  // The cell height (statsRankedCardHeight) leaves room for the rank and
+  // numbers lines at large text sizes.
   for (final scale in [2.0, 3.0]) {
     testWidgets('a ranked card at text scale $scale fits its cell',
         (tester) async {
@@ -326,12 +327,12 @@ void main() {
     });
   }
 
-  // O-332-13: a new snapshot (a refresh) shows the ranking from its top.
+  // A new snapshot (a refresh) shows the ranking from its top.
   testWidgets('a new snapshot starts the grid at the top', (tester) async {
-    await openPage(tester);
+    await openPage(tester, surface: null);
     final many = [
-      for (var i = 1; i <= 60; i++)
-        card(ArtistUI(id: i, name: 'Artist $i'), i, 60.0 * (61 - i), 1),
+      for (var i = 1; i <= 12; i++)
+        card(ArtistUI(id: i, name: 'Artist $i'), i, 60.0 * (13 - i), 1),
     ];
     await show(tester, cards: many);
     final position = tester
@@ -340,9 +341,10 @@ void main() {
           matching: find.byType(Scrollable),
         ))
         .position;
-    position.jumpTo(800);
+    expect(position.maxScrollExtent, greaterThanOrEqualTo(100));
+    position.jumpTo(100);
     await tester.pump();
-    expect(position.pixels, 800);
+    expect(position.pixels, 100);
 
     fake.show(cards: many, epoch: 1);
     await tester.pump();

@@ -9,14 +9,8 @@ import pytest
 
 from app.core import durable_fs
 from app.services import upload_commit
+from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.upload_commit_fixtures import FakeTagWriter, accept, make_commit_worker, ready_item
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 @pytest.fixture

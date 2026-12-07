@@ -1,4 +1,4 @@
-"""9D.1c: request bodies and their signatures (spec §7.8 "Signing", §7.14, 9-U09 client).
+"""Request bodies and their signatures.
 
 The expected signature is rebuilt here from the decoded request body with the
 algorithm written out from the authentication spec §8, independent of the
@@ -24,7 +24,7 @@ from tests.lastfm_fake import (
 # A made-up shared secret with characters a sloppy signer would mangle.
 SECRET = "made-up secret & + % = [x] ’é漢🎵"
 
-# §7.14's list: curly apostrophe, ampersand, plus, percent, '=', brackets,
+# Awkward characters: curly apostrophe, ampersand, plus, percent, '=', brackets,
 # a space, accented and non-Latin text and an emoji.
 NASTY = [
     ("Guns N’ Roses", "Sweet Child O’ Mine"),
@@ -233,7 +233,7 @@ def test_now_playing_refuses_fields_it_does_not_send(track):
     assert fake.requests == []
 
 
-# --- review r1 (S2): text that cannot be sent is refused before any request ----
+# --- text that cannot be sent is refused before any request --------------------
 
 
 @pytest.mark.parametrize(
@@ -256,7 +256,7 @@ def test_a_value_that_is_not_valid_text_is_refused_without_a_request(call, expec
         call(_client(fake))
 
     assert fake.requests == []
-    # never a UnicodeError carrying the value; a scrobble row is refused as RowRefused (9-R1-40),
+    # never a UnicodeError carrying the value; a scrobble row is refused as RowRefused,
     # every other value as a plain ValueError
     assert type(caught.value) is expected
     assert "\ud800" not in str(caught.value) and "\udcff" not in str(caught.value)

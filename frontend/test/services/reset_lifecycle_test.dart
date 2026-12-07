@@ -1,6 +1,6 @@
-// SC-15: reset lifecycle fence -> quiesce -> wipe.
+// Reset lifecycle fence -> quiesce -> wipe.
 //  1. Fence (first, awaited): bump the in-memory generation synchronously,
-//     then delete the SC-01 binding row. If the delete fails, ABORT before
+//     then delete the binding row. If the delete fails, ABORT before
 //     quiesce or wipe and report it.
 //  2. Quiesce (best effort, bounded): ordered participants stop timers and
 //     settle in-flight work; failures/timeouts are reported but never block.
@@ -8,7 +8,6 @@
 // Plus the Disconnect confirmation's aggregated "will be lost" summaries.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -20,34 +19,9 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
-
-class _Quiesce implements Quiescable {
-  _Quiesce(this.name, this.log, {this.onQuiesce});
-  final String name;
-  final List<String> log;
-  final Future<void> Function()? onQuiesce;
-  @override
-  String get quiesceName => name;
-  @override
-  Future<void> quiesce() async {
-    log.add('quiesce:$name');
-    await onQuiesce?.call();
-  }
-}
-
-class _Wipe implements LocalResettable {
-  _Wipe(this.name, this.log, {this.onReset});
-  final String name;
-  final List<String> log;
-  final Future<void> Function()? onReset;
-  @override
-  int get resetPriority => 0;
-  @override
-  Future<void> resetLocalState() async {
-    log.add('wipe:$name');
-    await onReset?.call();
-  }
-}
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 class _Loss implements LossReporter {
   _Loss(this.summary);
@@ -61,24 +35,16 @@ class _BrokenLoss implements LossReporter {
   Future<String?> pendingLossSummary() async => throw StateError('db locked');
 }
 
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError('disk I/O error');
-}
-
 void main() {
   late AppDatabase db;
   late List<String> log;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedTestBinding(db);
     log = [];
   });
-
-  tearDown(() => db.close());
 
   ProviderContainer container({
     List<Quiescable> quiescables = const [],
@@ -88,15 +54,15 @@ void main() {
     Duration quiesceTimeout = const Duration(seconds: 5),
     bool gate = false,
   }) {
-    final c = ProviderContainer(
+    return testContainer(
+      db: db,
       overrides: [
-        databaseProvider.overrideWithValue(db),
         if (gate) autoVerifiedGateOverride(),
         if (binding != null)
           serverBindingRepositoryProvider.overrideWithValue(binding),
         localQuiescablesProvider.overrideWithValue(quiescables),
         localResettablesProvider.overrideWithValue(
-          resettables ?? [_Wipe('db', log)],
+          resettables ?? [RecordingWipe('db', log)],
         ),
         lossReportersProvider.overrideWithValue(reporters),
         localResetServiceProvider.overrideWith(
@@ -104,8 +70,6 @@ void main() {
         ),
       ],
     );
-    addTearDown(c.dispose);
-    return c;
   }
 
   Future<bool> bound() async =>
@@ -115,10 +79,10 @@ void main() {
     final seen = <String, bool>{};
     final c = container(
       quiescables: [
-        _Quiesce('player', log, onQuiesce: () async => seen['quiesce'] = await bound()),
+        RecordingQuiescable('player', log, onQuiesce: () async => seen['quiesce'] = await bound()),
       ],
       resettables: [
-        _Wipe('db', log, onReset: () async => seen['wipe'] = await bound()),
+        RecordingWipe('db', log, onReset: () async => seen['wipe'] = await bound()),
       ],
     );
     await c.read(localResetServiceProvider).reset();
@@ -137,9 +101,9 @@ void main() {
 
   test('a failed fence aborts before quiesce and wipe', () async {
     final c = container(
-      binding: _FailingFence(db),
-      quiescables: [_Quiesce('player', log)],
-      resettables: [_Wipe('db', log)],
+      binding: FailingFenceRepository(db),
+      quiescables: [RecordingQuiescable('player', log)],
+      resettables: [RecordingWipe('db', log)],
     );
     await expectLater(
       c.read(localResetServiceProvider).reset(),
@@ -153,11 +117,11 @@ void main() {
       () async {
     final c = container(
       quiescables: [
-        _Quiesce('player', log),
-        _Quiesce('runner', log, onQuiesce: () async => throw StateError('boom')),
-        _Quiesce('uploads', log),
+        RecordingQuiescable('player', log),
+        RecordingQuiescable('runner', log, onQuiesce: () async => throw StateError('boom')),
+        RecordingQuiescable('uploads', log),
       ],
-      resettables: [_Wipe('db', log)],
+      resettables: [RecordingWipe('db', log)],
     );
     final error = await c
         .read(localResetServiceProvider)
@@ -173,10 +137,10 @@ void main() {
     final c = container(
       quiesceTimeout: Duration.zero,
       quiescables: [
-        _Quiesce('stuck', log, onQuiesce: () => never.future),
-        _Quiesce('next', log),
+        RecordingQuiescable('stuck', log, onQuiesce: () => never.future),
+        RecordingQuiescable('next', log),
       ],
-      resettables: [_Wipe('db', log)],
+      resettables: [RecordingWipe('db', log)],
     );
     await expectLater(
       c.read(localResetServiceProvider).reset(),
@@ -188,9 +152,9 @@ void main() {
   test('branch audit: failures carry their stage (quiesce vs wipe)', () async {
     final c = container(
       quiescables: [
-        _Quiesce('runner', log, onQuiesce: () async => throw StateError('q')),
+        RecordingQuiescable('runner', log, onQuiesce: () async => throw StateError('q')),
       ],
-      resettables: [_Wipe('db', log, onReset: () async => throw StateError('w'))],
+      resettables: [RecordingWipe('db', log, onReset: () async => throw StateError('w'))],
     );
     final error = await c.read(localResetServiceProvider).reset()
         .then<Object?>((_) => null, onError: (Object e) => e);
@@ -216,7 +180,7 @@ void main() {
   });
 
   test('a clean reset reports nothing', () async {
-    final c = container(quiescables: [_Quiesce('player', log)]);
+    final c = container(quiescables: [RecordingQuiescable('player', log)]);
     await c.read(localResetServiceProvider).reset();
     expect(log, ['quiesce:player', 'wipe:db']);
   });
@@ -251,18 +215,17 @@ void main() {
       );
     });
 
-    // Pre-merge review D4-06: the reporters that cannot even be built are
-    // unknown too; the sheet still opens, saying so (it never throws).
+    // The reporters that cannot even be built are unknown too; the sheet still
+    // opens, saying so (it never throws).
     test('reporters that cannot be built are reported as uncounted',
         () async {
-      final c = ProviderContainer(
+      final c = testContainer(
+        db: db,
         overrides: [
-          databaseProvider.overrideWithValue(db),
           lossReportersProvider
               .overrideWith((ref) => throw StateError('db locked')),
         ],
       );
-      addTearDown(c.dispose);
       expect(
         await c.read(localResetServiceProvider).pendingLossSummaries(),
         [LocalResetService.uncountedLossSummary],
@@ -270,10 +233,7 @@ void main() {
     });
 
     test('the edit outbox reports its unresolved edits', () async {
-      final c = ProviderContainer(
-        overrides: [databaseProvider.overrideWithValue(db)],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer(db: db);
       final service = c.read(localResetServiceProvider);
       expect(await service.pendingLossSummaries(), isEmpty);
 

@@ -1,4 +1,4 @@
-/// Upload API DTOs (Phase 7 spec §4), mirroring the server as built
+/// Upload API DTOs, mirroring the server
 /// (`backend/app/models/uploads.py`): snake_case wire names, times in unix
 /// seconds. Parsing ignores unknown fields; a required field that is missing
 /// or of the wrong type is a [FormatException]; a nullable field keeps null
@@ -7,6 +7,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/feature_blocks.dart';
 
@@ -24,6 +25,31 @@ class UploadItemError {
     'message': message,
     'retryable': retryable,
   };
+}
+
+/// Why the server holds an item for review (`upload_items.hold_reason`).
+enum UploadHoldReason {
+  needsTags('needs_tags'),
+  checkIncomplete('check_incomplete'),
+  importFailed('import_failed'),
+  sameAudioOtherTags('same_audio_other_tags');
+
+  const UploadHoldReason(this.wire);
+  final String wire;
+
+  /// The unknown reasons already logged: each poll parses a held item again.
+  static final _logged = <String>{};
+
+  /// Null for an absent value and for one this app does not know (that one
+  /// leaves a single diagnostic line, the first time it is read).
+  static UploadHoldReason? fromWire(Object? v) {
+    if (v == null) return null;
+    for (final r in values) {
+      if (r.wire == v) return r;
+    }
+    if (_logged.add('$v')) debugPrint('Unknown upload hold reason ignored: $v');
+    return null;
+  }
 }
 
 /// `GET /tracks/uploads/items/{item}` and every item list entry.
@@ -52,6 +78,7 @@ class UploadItem {
     this.resultRevision,
     this.duplicateKind,
     this.conflictMatches,
+    this.holdReason,
   });
 
   factory UploadItem.fromJson(Object? json) {
@@ -103,6 +130,7 @@ class UploadItem {
       conflictMatches: conflicts == null
           ? null
           : [for (final x in jsonList(m, 'conflict_matches')) DuplicateMatch.fromJson(x)],
+      holdReason: UploadHoldReason.fromWire(m['hold_reason']),
     );
   }
 
@@ -150,6 +178,10 @@ class UploadItem {
   /// The library tracks a `duplicate_conflict` item conflicts with.
   final List<DuplicateMatch>? conflictMatches;
 
+  /// Why a held item waits; null when it is not held (or the server did not
+  /// say, or said something this app does not know).
+  final UploadHoldReason? holdReason;
+
   Map<String, dynamic> toJson() => {
     'item_uuid': itemUuid,
     'batch_uuid': batchUuid,
@@ -176,7 +208,122 @@ class UploadItem {
     'conflict_matches': conflictMatches == null
         ? null
         : [for (final x in conflictMatches!) x.toJson()],
+    'hold_reason': holdReason?.wire,
   };
+
+  /// What a stored request record keeps of the item: its readers read the
+  /// state only, and a record is kept for up to 30 days.
+  Map<String, dynamic> toReceipt() => {
+    'item_uuid': itemUuid,
+    'state': rawState,
+    'review_version': reviewVersion,
+  };
+}
+
+/// The server's count of a batch's items by group (`UploadTallyOut`).
+class UploadTally {
+  const UploadTally({
+    required this.imported,
+    required this.skipped,
+    required this.needReview,
+    required this.failed,
+    required this.waitingToCheck,
+    required this.queued,
+    required this.uploading,
+    required this.importing,
+    required this.cancelled,
+    required this.expired,
+  });
+
+  /// Null for an absent or non-object value and for a key that is missing
+  /// or not an int of at least 0: a count that is not known is never 0.
+  static UploadTally? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final imported = jsonCountOrNull(json, 'imported');
+    final skipped = jsonCountOrNull(json, 'skipped');
+    final needReview = jsonCountOrNull(json, 'need_review');
+    final failed = jsonCountOrNull(json, 'failed');
+    final waitingToCheck = jsonCountOrNull(json, 'waiting_to_check');
+    final queued = jsonCountOrNull(json, 'queued');
+    final uploading = jsonCountOrNull(json, 'uploading');
+    final importing = jsonCountOrNull(json, 'importing');
+    final cancelled = jsonCountOrNull(json, 'cancelled');
+    final expired = jsonCountOrNull(json, 'expired');
+    if (imported == null ||
+        skipped == null ||
+        needReview == null ||
+        failed == null ||
+        waitingToCheck == null ||
+        queued == null ||
+        uploading == null ||
+        importing == null ||
+        cancelled == null ||
+        expired == null) {
+      return null;
+    }
+    return UploadTally(
+      imported: imported,
+      skipped: skipped,
+      needReview: needReview,
+      failed: failed,
+      waitingToCheck: waitingToCheck,
+      queued: queued,
+      uploading: uploading,
+      importing: importing,
+      cancelled: cancelled,
+      expired: expired,
+    );
+  }
+
+  final int imported;
+  final int skipped;
+  final int needReview;
+  final int failed;
+  final int waitingToCheck;
+  final int queued;
+  final int uploading;
+  final int importing;
+  final int cancelled;
+  final int expired;
+
+  Map<String, int> toJson() => {
+    'imported': imported,
+    'skipped': skipped,
+    'need_review': needReview,
+    'failed': failed,
+    'waiting_to_check': waitingToCheck,
+    'queued': queued,
+    'uploading': uploading,
+    'importing': importing,
+    'cancelled': cancelled,
+    'expired': expired,
+  };
+
+  /// The sum of the ten groups.
+  int get total =>
+      imported +
+      skipped +
+      needReview +
+      failed +
+      waitingToCheck +
+      queued +
+      uploading +
+      importing +
+      cancelled +
+      expired;
+
+  UploadTally operator +(UploadTally o) => UploadTally(
+    imported: imported + o.imported,
+    skipped: skipped + o.skipped,
+    needReview: needReview + o.needReview,
+    failed: failed + o.failed,
+    waitingToCheck: waitingToCheck + o.waitingToCheck,
+    queued: queued + o.queued,
+    uploading: uploading + o.uploading,
+    importing: importing + o.importing,
+    cancelled: cancelled + o.cancelled,
+    expired: expired + o.expired,
+  );
 }
 
 /// A batch summary (`GET /tracks/uploads/{batch}` and list entries).
@@ -189,6 +336,9 @@ class UploadBatch {
     required this.itemCount,
     required this.stateCounts,
     required this.itemsPath,
+    this.autoImport = false,
+    this.tally,
+    this.importFailed,
   });
 
   factory UploadBatch.fromJson(Object? json) {
@@ -214,6 +364,9 @@ class UploadBatch {
       itemCount: jsonInt(m, 'item_count'),
       stateCounts: stateCounts,
       itemsPath: jsonString(m, 'items_path'),
+      autoImport: m['auto_import'] == true,
+      tally: UploadTally.fromJson(m['tally']),
+      importFailed: jsonCountOrNull(m, 'failed_imports'),
     );
   }
 
@@ -227,6 +380,16 @@ class UploadBatch {
   final Map<String, int> stateCounts;
   final String itemsPath;
 
+  /// The batch was sent without review; absent reads false.
+  final bool autoImport;
+
+  /// The server's tally; null when absent or not fully known.
+  final UploadTally? tally;
+
+  /// Items waiting in `review_ready` after a failed automatic import
+  /// (`failed_imports`); null = unknown.
+  final int? importFailed;
+
   Map<String, dynamic> toJson() => {
     'batch_uuid': batchUuid,
     'label': label,
@@ -235,6 +398,9 @@ class UploadBatch {
     'item_count': itemCount,
     'state_counts': stateCounts,
     'items_path': itemsPath,
+    'auto_import': autoImport,
+    'tally': tally?.toJson(),
+    'failed_imports': importFailed,
   };
 }
 
@@ -312,14 +478,20 @@ class AllocationRequest {
     required this.batchUuid,
     this.label,
     required this.items,
+    this.autoImport = false,
   });
   final String batchUuid;
   final String? label;
   final List<AllocationItem> items;
 
+  /// Import the files with their own tags and no review. False is the same
+  /// request as absent, so it is left out.
+  final bool autoImport;
+
   Map<String, dynamic> toJson() => {
     'batch_uuid': batchUuid,
     if (label != null) 'label': label,
+    if (autoImport) 'auto_import': true,
     'items': [
       for (final i in items)
         {
@@ -331,16 +503,16 @@ class AllocationRequest {
     ],
   };
 
-  /// The body frozen by `DurableSubmission.prepare` (SC-14): `jsonEncode` of
+  /// The body frozen by `DurableSubmission.prepare`: `jsonEncode` of
   /// [toJson], stable for the same request.
   String toFrozenJson() => jsonEncode(toJson());
 }
 
-/// A duplicate-check layer (SC-25).
+/// A duplicate-check layer.
 enum DuplicateLayer { exact, fingerprint }
 
-/// How much of the owner's library one layer could compare (SC-25
-/// `LayerCoverage`). Every field null = unknown.
+/// How much of the owner's library one layer could compare
+/// (`LayerCoverage`). Every field null = unknown.
 class LayerCoverage {
   const LayerCoverage({
     this.subjectState,
@@ -358,17 +530,12 @@ class LayerCoverage {
   factory LayerCoverage.fromJson(Object? json) {
     if (json is! Map) return const LayerCoverage();
     final m = Map<String, dynamic>.from(json);
-    int? count(String key) {
-      final v = m[key];
-      return v is int ? v : null;
-    }
-
     final state = m['subject_state'];
     return LayerCoverage(
       subjectState: state is String ? state : null,
-      libraryPending: count('library_pending'),
-      libraryFailed: count('library_failed'),
-      libraryNotComparable: count('library_not_comparable'),
+      libraryPending: jsonCountOrNull(m, 'library_pending'),
+      libraryFailed: jsonCountOrNull(m, 'library_failed'),
+      libraryNotComparable: jsonCountOrNull(m, 'library_not_comparable'),
     );
   }
 
@@ -551,7 +718,7 @@ class DuplicateMatch {
   bool get isExact => kind == 'exact';
 }
 
-/// An item's `duplicate_check` (SC-25 `DuplicateReport`). The match list is
+/// An item's `duplicate_check` (`DuplicateReport`). The match list is
 /// complete (uncapped). A check that can't be read ([isReadable] false) is
 /// never "none found" and never makes the item unreadable.
 class DuplicateCheck {
@@ -610,7 +777,7 @@ class DuplicateCheck {
   /// unreadable or failed check is never "no duplicates found".
   bool get ranToCompletion => isReadable && status == 'complete';
 
-  /// The SC-25 rule: "no duplicates found" may be said for [layers] only
+  /// The rule: "no duplicates found" may be said for [layers] only
   /// for a readable, complete check with no matches and every named layer
   /// complete.
   bool noDuplicatesFound({required Set<DuplicateLayer> layers}) {
@@ -759,8 +926,8 @@ class DetectedMetadata {
   };
 }
 
-/// The duplicates the user chose to import anyway (spec §4
-/// `acknowledged_duplicates`).
+/// The duplicates the user chose to import anyway
+/// (`acknowledged_duplicates`).
 class AcknowledgedDuplicates {
   const AcknowledgedDuplicates({
     this.libraryTracks = const {},
@@ -818,4 +985,41 @@ class ResolveDuplicateBody {
     'expected_review_version': expectedReviewVersion,
     'existing_track_uuid': existingTrackUuid,
   };
+}
+
+/// `GET /tracks/uploads/usage`: the caller's storage use against the limit.
+/// Every count is null when the server did not give a usable one (unknown,
+/// never 0). [queuedBytes] is the expected bytes of the files announced and
+/// not yet sent.
+class UploadUsage {
+  const UploadUsage({
+    this.libraryBytes,
+    this.librarySizesUnknown,
+    this.waitingBytes,
+    this.waitingToCheck,
+    required this.limit,
+    this.backgroundPaused,
+    this.queuedBytes,
+  });
+
+  factory UploadUsage.fromJson(Map json) {
+    final paused = json['background_paused'];
+    return UploadUsage(
+      libraryBytes: jsonCountOrNull(json, 'library_bytes'),
+      librarySizesUnknown: jsonCountOrNull(json, 'library_sizes_unknown'),
+      waitingBytes: jsonCountOrNull(json, 'waiting_bytes'),
+      waitingToCheck: jsonCountOrNull(json, 'waiting_to_check'),
+      limit: SizeLimit.read(json, 'limit_bytes'),
+      backgroundPaused: paused is bool ? paused : null,
+      queuedBytes: jsonCountOrNull(json, 'queued_bytes'),
+    );
+  }
+
+  final int? queuedBytes;
+  final int? libraryBytes;
+  final int? librarySizesUnknown;
+  final int? waitingBytes;
+  final int? waitingToCheck;
+  final SizeLimit limit;
+  final bool? backgroundPaused;
 }

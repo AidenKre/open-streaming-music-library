@@ -1,5 +1,5 @@
-// Phase 9 §7.12: the Integrations page's input and presentation state
-// (SC-26). Page-scoped: created when the page opens, disposed when it
+// The Integrations page's input and presentation state.
+// Page-scoped: created when the page opens, disposed when it
 // closes. Every rule (what may be offered, the words for a problem row, the
 // links) lives in the model; this controller forwards and translates.
 import 'package:flutter/foundation.dart';
@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
 import 'package:frontend/services/lastfm/lastfm_links.dart';
 import 'package:frontend/services/lastfm/lastfm_page_policy.dart';
@@ -54,6 +55,7 @@ class IntegrationsView {
   const IntegrationsView({
     required this.load,
     this.loadError,
+    this.retryCanHelp = true,
     this.status,
     this.available = false,
     this.online = true,
@@ -63,6 +65,9 @@ class IntegrationsView {
 
   final IntegrationsLoad load;
   final String? loadError;
+
+  /// Whether a failed load offers Retry (decided by the kind of failure).
+  final bool retryCanHelp;
 
   /// Known only when [load] is `known`.
   final LastfmStatus? status;
@@ -118,7 +123,7 @@ final integrationsControllerFactoryProvider = Provider<IntegrationsFactory>(
 
 const _browserMessage = "Couldn't open your browser.";
 
-/// An action the binding refused (9-R2-11): nothing was sent. The load error
+/// An action the binding refused: nothing was sent. The load error
 /// says why; these words only say the tap changed nothing.
 const _notConnectedYetMessage =
     "Nothing was changed: the app wasn't connected to your server yet. Try again.";
@@ -131,7 +136,7 @@ class IntegrationsController extends ChangeNotifier
       _ref.container.listen(
         lastfmServiceProvider,
         (prev, next) {
-          // An automatic recovery keeps the action's words (9-R2-05).
+          // An automatic recovery keeps the action's words.
           _recompute();
         },
         fireImmediately: false,
@@ -169,10 +174,11 @@ class IntegrationsController extends ChangeNotifier
       return IntegrationsView(load: IntegrationsLoad.loading, online: online);
     }
     if (async.hasError) {
-      final problem = LastfmException.from(async.error!).problem;
+      final failure = LastfmException.from(async.error!);
       return IntegrationsView(
         load: IntegrationsLoad.failed,
-        loadError: lastfmProblemText(problem),
+        loadError: lastfmProblemText(failure.problem),
+        retryCanHelp: failure.retryCanHelp,
         online: online,
       );
     }
@@ -224,6 +230,9 @@ class IntegrationsController extends ChangeNotifier
     if (_disposed) return;
     _message = null;
     notifyListeners();
+    // A failed /app/info read leaves a cached block, which never asks the
+    // server: Retry reads the capabilities again too.
+    _ref.invalidate(appInfoProvider);
     _ref.invalidate(lastfmServiceProvider);
   }
 

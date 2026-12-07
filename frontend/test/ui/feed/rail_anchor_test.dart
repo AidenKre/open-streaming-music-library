@@ -1,7 +1,7 @@
-// Phase 6 §6 (6-R06): a live rail keeps the first visible entity and its
-// intra-card pixel offset across inserts, reorders and removals; at offset
-// zero it shows the newest; a removed anchor clamps. Pure arithmetic over a
-// fixed item extent.
+// A live rail keeps the first visible entity and its intra-card pixel
+// offset across inserts, reorders and removals; at offset zero it shows the
+// newest; a removed anchor clamps. Pure arithmetic over a fixed item
+// extent.
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/feed/rail_anchor.dart';
@@ -124,7 +124,7 @@ void main() {
       expect(r.offset, closeTo(2 * pad + 3 * w - viewport, 1e-9));
     });
 
-    // Review r1 nit 3: nothing of the old rail survives → the start.
+    // Nothing of the old rail survives → the start.
     test('a full replacement restores to the start', () {
       final r = restore(a, keys(['x0', 'x1', 'x2', 'x3', 'x4', 'x5']));
       expect(r.offset, 0);

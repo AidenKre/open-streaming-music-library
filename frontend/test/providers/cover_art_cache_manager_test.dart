@@ -78,8 +78,8 @@ void main() {
       ).called(1);
     });
 
-    // Phase M §7.3 (M-U20): never a network URL; uncached art is fetched
-    // into the cache and handed over as file://, or null on failure.
+    // Never a network URL; uncached art is fetched into the cache and handed
+    // over as file://, or null on failure.
     test('fetches uncached art into the cache and returns its file URI',
         () async {
       when(
@@ -226,8 +226,8 @@ void main() {
     });
   });
 
-  // U25-A-07: art downloaded to this device is served from its file, with no
-  // cache lookup and no network fetch.
+  // Art downloaded to this device is served from its file, with no cache
+  // lookup and no network fetch.
   group('with a local store', () {
     late io.Directory dir;
     late LocalCoverArtStore store;

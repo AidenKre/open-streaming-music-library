@@ -1,9 +1,7 @@
-"""Phase 9D.2e: the Last.fm operator guide ships in backend/README.md.
+"""The Last.fm operator guide ships in backend/README.md.
 
-Spec §7.12: "The operator guide ships in backend/README.md with the
-user-facing slice. It covers" eight points; §7.2: the test seam
-``OSML_INSECURE_LASTFM_API_URL`` "is not in the operator guide".
-Each point is one heading, in order, with the facts the spec requires.
+It covers eight points, and the test seam ``OSML_INSECURE_LASTFM_API_URL`` is
+not in it. Each point is one heading, in order, with the facts it must state.
 """
 
 from pathlib import Path
@@ -24,16 +22,16 @@ HEADINGS = [
     "### 8. Backups",
 ]
 
-# What each point must say (spec §7.12 points 1-8).
+# What each point must say.
 FACTS = {
     1: ["free", "what your users see", "callback URL blank", "LASTFM_ENABLED",
         "LASTFM_API_KEY", "LASTFM_API_SECRET", "LASTFM_CREDENTIAL_KEY",
         "LASTFM_SETTLE_DELAY_S", "LASTFM_MIN_REQUEST_GAP_S", "Fernet",
         "misspelt", "prints", "`_FILE` variants",
-        # signoff-9-lastfm-app-name (DEV-9-06): the optional application name.
+        # The optional application name.
         "| `LASTFM_APP_NAME` | none |", "the same name", "without naming it",
         "the wrong name", "ignored with a warning",
-        # signoff-9-review-answers (DEV-9-15 row 49): proxies are ignored.
+        # Proxies are ignored.
         "ignores proxy settings", "`HTTPS_PROXY`",
         "only through an HTTP proxy cannot scrobble"],
     2: ["the party who accepts", "Non-commercial", "clause 3", "clause 8.2",
@@ -44,7 +42,7 @@ FACTS = {
     4: ["Any signed-in user", "OSML_SIGNUP_ENABLED=false"],
     5: ["`stopped`", "logged", "restart tries again", "suspension",
         "LASTFM_ENABLED=false",
-        # signoff-9-review-answers (OPEN-A-08): a wrong setting and the clean-up.
+        # A wrong setting and the clean-up.
         "When a Last.fm setting is wrong", "the log names the setting",
         "keep queuing", "is not cleaned up", "restart the server with correct settings",
         "older than 14 days are dropped and the rest are sent"],

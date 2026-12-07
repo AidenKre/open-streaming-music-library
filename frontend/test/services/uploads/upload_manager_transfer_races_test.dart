@@ -1,7 +1,5 @@
-// 7B.1d review r1 (7B.1d-review.md) regression tests, one group per
-// finding. Each failed before its fix.
+// The transfer races, one group per race.
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,14 +9,66 @@ import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
+import 'package:frontend/services/uploads/upload_preparation.dart';
+import 'package:frontend/services/uploads/upload_review_transport.dart';
+import 'package:frontend/services/uploads/upload_source.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/upload_manager_harness.dart';
 
+/// A file whose bytes arrive only when the test lets them: the manager is
+/// hashing it for as long as [gate] is open.
+class _SlowSource extends FileUploadSource {
+  _SlowSource(this.real, this.gate)
+    : super(
+        path: real.path,
+        displayName: real.displayName,
+        length: real.length,
+        mtimeMs: real.mtimeMs,
+      );
+
+  final FileUploadSource real;
+  final Completer<void> gate;
+
+  /// Completed when its reading is first asked for.
+  final reading = Completer<void>();
+
+  @override
+  Stream<List<int>> openRead() async* {
+    if (!reading.isCompleted) reading.complete();
+    await gate.future;
+    yield* real.openRead();
+  }
+
+  @override
+  Future<bool> unchangedSinceSelected() => real.unchangedSinceSelected();
+}
+
+/// A file's first step does not answer until the test lets it: a preparation
+/// that was told to stop is still running.
+class _HeldShortcut implements PreparationShortcut {
+  final answer = Completer<({String sha256, int length})?>();
+  int calls = 0;
+
+  /// Completed at the first lookup.
+  final entered = Completer<void>();
+
+  @override
+  Future<({String sha256, int length})?> lookup(
+    String path,
+    int length,
+    int? mtimeMs,
+  ) {
+    calls++;
+    if (!entered.isCompleted) entered.complete();
+    return answer.future;
+  }
+}
+
 AdvertisedFeature<UploadsFeature> _limits(int receives) => AdvertisedFeature(
   UploadsFeature(
     version: 1,
-    limits: UploadLimits(receivesPerUser: receives),
+    limits: UploadLimits(receivesPerDevice: receives),
   ),
   fromCache: false,
 );
@@ -40,13 +90,15 @@ void main() {
     h.feature = _limits(1);
     final answer = Completer<AllocationResult>();
     final allocate = h.api.onAllocate;
+    final allocating = Completer<void>();
     h.api.onAllocate = (body) async {
+      if (!allocating.isCompleted) allocating.complete();
       await answer.future;
       return allocate(body);
     };
     await h.verify();
     await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-    await pumpEventQueue();
+    await allocating.future;
     expect(h.api.calls, ['allocate u-1']);
 
     await h.manager.cancel('u-2');
@@ -72,9 +124,13 @@ void main() {
     await h.pump();
 
     final page = Completer<UploadItemPage>();
-    h.api.onListItems = (batch, after) => page.future;
+    final listed = Completer<void>();
+    h.api.onListItems = (batch, after) {
+      if (!listed.isCompleted) listed.complete();
+      return page.future;
+    };
     visible.value = true; // requests a poll
-    await pumpEventQueue();
+    await listed.future;
     expect(h.api.calls.last, 'listItems u-1');
 
     h.api.onCancel = (item) async => throw apiError(
@@ -102,7 +158,7 @@ void main() {
     await h.pump();
     h.api.openPuts.single.fail(NetworkException('lost', attemptsMade: 1));
     await h.pump();
-    File(a.path).deleteSync();
+    h.deleteFile(a);
     h.api.onGetItem = (item) async =>
         UploadItem.fromJson(itemJson(item, state: 'validating'));
 
@@ -111,6 +167,33 @@ void main() {
     await h.pump();
 
     expect((await row('u-2'))['last_state'], 'validating');
+    expect(h.api.puts, hasLength(1));
+  });
+
+  test('a file whose send was cut and whose upload the server then forgot '
+      'ends expired, and its status is not asked again', () async {
+    h.feature = _limits(1);
+    await h.verify();
+    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+    await h.pump();
+    h.api.openPuts.single.fail(NetworkException('lost', attemptsMade: 1));
+    await h.pump();
+    expect((await row('u-2'))['last_error_code'], 'upload_interrupted');
+    h.api.onGetItem = (item) async =>
+        throw apiError(404, 'upload_item_not_found', retryable: false);
+    final asked = count('getItem u-2');
+
+    for (var pass = 0; pass < 2; pass++) {
+      h.clock.advance(const Duration(minutes: 1));
+      h.timers.fire();
+      h.manager.request('again');
+      await h.pump();
+    }
+
+    final r = await row('u-2');
+    expect(r['last_state'], ServerItemState.expired);
+    expect(r['last_error_code'], 'upload_batch_not_found');
+    expect(count('getItem u-2') - asked, 1, reason: '${h.api.calls}');
     expect(h.api.puts, hasLength(1));
   });
 
@@ -244,7 +327,7 @@ void main() {
     await h.pump();
     final put = h.api.openPuts.single;
     put.onProgress!(1);
-    expect(h.manager.progress.value, {'u-2': 1});
+    expect(h.manager.progressOf('u-2').value, 1);
     // The aborted PUT's follow-up work must finish inside quiesce.
     await h.manager.quiesce();
     expect(h.manager.progress.value, isEmpty,
@@ -255,5 +338,111 @@ void main() {
     expect(put.aborted, isTrue);
     expect(h.api.calls.length, calls);
     expect(await h.intents(), rows);
+  });
+
+  test('a Cancel tapped while a reselected file is hashed wins: the row ends '
+      'cancelled and no PUT is made', () async {
+    h.feature = _limits(1);
+    final a = await h.file('a.flac', 'abc');
+    await h.manager.addFiles([a]);
+    h.deleteFile(a);
+    await h.verify();
+    expect((await row('u-2'))['last_state'], UploadIntentState.needsReselect);
+
+    h.writeFile(a, 'abc');
+    final gate = Completer<void>();
+    final back = await h.reopen(a);
+    final slow = _SlowSource(back, gate);
+    final reselect = h.manager.reselect('u-2', slow);
+    await slow.reading.future;
+    await h.manager.cancel('u-2');
+    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    gate.complete();
+    await reselect;
+    await h.pump();
+
+    expect((await row('u-2'))['last_state'], ServerItemState.cancelled);
+    expect(h.api.puts, isEmpty);
+    expect(h.api.openPuts, isEmpty);
+  });
+
+  test('a Cancel tapped while the answer to a refused review is read wins: '
+      'the row ends cancelled, not what the server says', () async {
+    await h.dispose();
+    h = await UploadHarness.create(
+      review: FakeReviewTransport(
+        answer: (_, _) async =>
+            throw apiError(409, 'review_stale', retryable: false),
+      ),
+    );
+    h.feature = _limits(1);
+    await h.verify();
+    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+    await h.pump();
+    h.api.openPuts.single.complete(state: 'review_ready');
+    await h.pump();
+    final read = Completer<UploadItem>();
+    final readAsked = Completer<void>();
+    h.api.onGetItem = (item) {
+      if (!readAsked.isCompleted) readAsked.complete();
+      return read.future;
+    };
+    // The server's answer to the Cancel is held: the row is what the
+    // refused review's follow-up read leaves of it.
+    final cancelAnswer = Completer<UploadItem>();
+    h.api.onCancel = (item) => cancelAnswer.future;
+
+    final submit = h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: {
+        'base_review_version': 1,
+        'edits': <String, Object?>{},
+        'write_tags': false,
+        'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+      },
+    );
+    await readAsked.future;
+    await h.manager.cancel('u-2');
+    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    read.complete(
+      UploadItem.fromJson(itemJson('u-2', state: 'review_ready')),
+    );
+    await submit;
+    await pumpEventQueue();
+
+    expect((await row('u-2'))['last_state'], UploadIntentState.cancelling);
+    cancelAnswer.complete(
+      UploadItem.fromJson(itemJson('u-2', state: 'cancelled')),
+    );
+    await h.pump();
+    expect((await row('u-2'))['last_state'], ServerItemState.cancelled);
+  });
+
+  test('a limit stop that lands while a run being cancelled waits for its '
+      'preparation keeps its state', () async {
+    final shortcut = _HeldShortcut();
+    await h.manager.quiesce();
+    h.shortcut = shortcut;
+    h.manager = h.build();
+    await h.verify();
+
+    final adding = h.manager.addFiles([await h.file('a.flac', 'abc')]);
+    await shortcut.entered.future;
+    expect(shortcut.calls, 1);
+    final runId = (await h.runs.forBinding(h.token)).single.runId;
+
+    final cancelling = h.manager.cancelRun(runId);
+    await pumpEventQueue();
+    await h.runs.update(h.token, runId, state: UploadRunState.stoppedAtLimit);
+    shortcut.answer.complete(null);
+    await cancelling;
+    await adding;
+
+    expect(
+      (await h.runs.forBinding(h.token)).single.state,
+      UploadRunState.stoppedAtLimit,
+    );
   });
 }

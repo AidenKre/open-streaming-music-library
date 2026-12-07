@@ -56,7 +56,7 @@ class LastfmPart(DatabaseCore):
     """The ``lastfm_connections`` and ``scrobble_outbox`` rows: the settings
     routes' reads and writes, the sender's reads and answers, the operator purge."""
 
-    # --- Last.fm connection rows (9D.1b, spec §7.3/§7.4) -------------------------------
+    # --- Last.fm connection rows --------------------------------------------------
 
     def get_lastfm_connection(self, *, owner_id) -> dict | None:
         """The caller's connection row as stored (ciphertext as given), or None."""
@@ -107,7 +107,7 @@ class LastfmPart(DatabaseCore):
     def bind_lastfm_session(self, token_enc, *, account_name, session_key_enc,
                             new_connection_id, now, owner_id) -> BindResult:
         """Applies a completed authorisation in one transaction, only if the caller's
-        row still holds the token that was sent (spec §7.4); otherwise binds nothing."""
+        row still holds the token that was sent; otherwise binds nothing."""
         owner = _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
             row = self._lastfm_row(conn, owner)
@@ -216,7 +216,7 @@ class LastfmPart(DatabaseCore):
             conn.execute("DELETE FROM lastfm_connections WHERE owner_id = ?", (owner,))
 
     def list_due_lastfm_owners(self, *, listened_by_s, queued_by) -> list[int]:
-        """Server-wide by design: the owners the sender should serve now (spec 7.8). An
+        """Server-wide by design: the owners the sender should serve now. An
         owner is due when opted in, not needing reconnect, not disabled or being
         deleted, with pending rows whose listen time has arrived, the earliest-queued
         of which was queued at or before queued_by."""

@@ -1,5 +1,5 @@
-// The per-item duplicate banners (spec §7 Duplicate UX; SC-25): built from
-// the item's `duplicate_check` only. Model code: pure, nothing from ui/.
+// The per-item duplicate banners: built from the item's `duplicate_check`
+// only. Model code: pure, nothing from ui/.
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/duration_text.dart';
 
@@ -64,6 +64,10 @@ class DuplicateBanners {
   factory DuplicateBanners.of(
     UploadItem item, {
     Set<DuplicateGroup> chosen = const {},
+
+    /// The batches shown as this same upload (a review across an upload's
+    /// batches); a staged match in one of them counts as within this upload.
+    Set<String> sameUpload = const {},
   }) {
     final check = item.duplicateCheck;
     final thisFile = _joinKnown([
@@ -119,10 +123,10 @@ class DuplicateBanners {
     final fpLibSorted = sorted(fpLib);
     final fpStagedSorted = sorted(fpStaged);
     final exactStagedRows = [
-      for (final m in exactStaged) _stagedRow(m, item.batchUuid),
+      for (final m in exactStaged) _stagedRow(m, item.batchUuid, sameUpload),
     ];
     final fpStagedRows = [
-      for (final m in fpStagedSorted) _stagedRow(m, item.batchUuid),
+      for (final m in fpStagedSorted) _stagedRow(m, item.batchUuid, sameUpload),
     ];
     final banners = <DuplicateBanner>[
       if (exactLib.isNotEmpty)
@@ -235,7 +239,11 @@ DuplicateRow _libraryRow(DuplicateMatch m) {
 
 const _goneStagedTitle = 'A file that is no longer in your uploads';
 
-DuplicateRow _stagedRow(DuplicateMatch m, String ownBatchUuid) {
+DuplicateRow _stagedRow(
+  DuplicateMatch m,
+  String ownBatchUuid,
+  Set<String> sameUpload,
+) {
   final s = m.subject as StagedItemSubject;
   final name = s.filename;
   if (s.available != true || name == null) {
@@ -246,7 +254,8 @@ DuplicateRow _stagedRow(DuplicateMatch m, String ownBatchUuid) {
     );
   }
   final String where;
-  if (s.batchUuid != null && s.batchUuid == ownBatchUuid) {
+  if (s.batchUuid != null &&
+      (s.batchUuid == ownBatchUuid || sameUpload.contains(s.batchUuid))) {
     where = 'in this upload';
   } else if (s.batchCreatedAt != null) {
     final t = DateTime.fromMillisecondsSinceEpoch(s.batchCreatedAt! * 1000);
@@ -286,7 +295,8 @@ List<String> _notes(DuplicateCheck check) {
       'Too short or quiet to compare by sound'
     else if (fp == 'unavailable')
       'Only exact copies are detected on this server'
-    else if (fp != 'current')
+    // A skipped sound comparison (`not_run`) gets no note.
+    else if (fp != 'current' && fp != 'not_run')
       "This file couldn't be compared by sound",
     if (check.exact.subjectState != 'current')
       "This file couldn't be checked for exact copies",

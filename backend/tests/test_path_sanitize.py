@@ -1,13 +1,20 @@
-"""Portable on-disk names (spec phase-m §3 M-P1; SC-28 rule 5; review M-U01).
+"""Portable on-disk names.
 
 Every name the server creates under the music library must be legal on
 Windows, macOS and Linux, so a library copied to exFAT/NTFS still works.
 """
 
+import errno
+import os
+from pathlib import Path
+
 import pytest
 
 from app.services.path_sanitize import (
+    PathEscapesRoot,
+    PathIsLinkLoop,
     UnsafePathComponent,
+    assert_within,
     sanitize_file_name,
     sanitize_path_component,
 )
@@ -119,7 +126,7 @@ class TestSanitizeFileName:
 
 
 class TestInternalDirNames:
-    """7-fix-r0 F0-2: a component named exactly like an internal dir of the
+    """A component named exactly like an internal dir of the
     music library (``.uploads``, ``.staging``) gets a ``_`` appended, like a
     Windows device name, so no library path can name an internal dir."""
 
@@ -143,7 +150,7 @@ class TestInternalDirNames:
 
 
 class TestInternalDirNamesOnlyWholeNames:
-    """7-fix-r0 review R0-2: only a whole name equal to an internal dir name
+    """Only a whole name equal to an internal dir name
     changes; a file whose stem happens to be one keeps its name."""
 
     @pytest.mark.parametrize("name", [".uploads.mp3", ".staging.flac", ".uploads.tar.gz"])
@@ -152,7 +159,7 @@ class TestInternalDirNamesOnlyWholeNames:
 
 
 class TestTheCapCountsBytes:
-    """Bug row U05-A-12: the 200 cap is a budget of UTF-8 bytes, not of
+    """The 200 cap is a budget of UTF-8 bytes, not of
     characters (a filesystem name holds 255 bytes; 90 CJK characters are 270).
     A cut lands on a character boundary and a file name keeps its last
     extension."""
@@ -216,3 +223,117 @@ class TestTheCapCountsBytes:
 
         assert self._bytes(f"{stem}-{track_uuid}.flac") <= _MAX_FILE_NAME
         assert stem and set(stem) == {"曲"}
+
+
+class TestAssertWithinALinkLoop:
+    """A folder that became a loop of symbolic links resolves to nowhere: the
+    guard refuses it like a path outside its root, never lets the loop escape."""
+
+    def test_a_path_under_a_two_link_loop_is_refused(self, tmp_path):
+        root = tmp_path / "root"
+        root.mkdir()
+        (root / "a").symlink_to(root / "b", target_is_directory=True)
+        (root / "b").symlink_to(root / "a", target_is_directory=True)
+
+        with pytest.raises(PathEscapesRoot):
+            assert_within(root / "a" / "x", root)
+
+    def test_the_refusal_for_a_loop_says_so_and_the_one_for_a_path_outside_does_not(
+        self, tmp_path
+    ):
+        root = tmp_path / "root"
+        root.mkdir()
+        (root / "a").symlink_to(root / "b", target_is_directory=True)
+        (root / "b").symlink_to(root / "a", target_is_directory=True)
+
+        with pytest.raises(PathIsLinkLoop, match="loop of symbolic links"):
+            assert_within(root / "a" / "x", root)
+        with pytest.raises(PathEscapesRoot) as outside:
+            assert_within(tmp_path / "elsewhere", root)
+        assert not isinstance(outside.value, PathIsLinkLoop)
+        assert "not strictly inside" in str(outside.value)
+
+    def test_a_loop_followed_by_dot_dot_is_still_a_loop(self, tmp_path):
+        """``a/../ok`` must not be read as ``ok``: the file system follows ``a``
+        first, and ``a`` is a loop, so the path is refused as a loop, as the
+        path and as the root."""
+        root = tmp_path / "root"
+        root.mkdir()
+        (root / "ok").mkdir()
+        (root / "a").symlink_to(root / "b", target_is_directory=True)
+        (root / "b").symlink_to(root / "a", target_is_directory=True)
+        spelling = root / "a" / ".." / "ok"
+
+        with pytest.raises(PathIsLinkLoop):
+            assert_within(spelling, root)
+        with pytest.raises(PathIsLinkLoop):
+            assert_within(root / "ok" / "x", spelling)
+
+    def test_a_loop_is_refused_when_resolving_raises_nothing(self, tmp_path, monkeypatch):
+        # A Python that resolves a loop without raising (3.13 and later) leaves
+        # the link in the path: the file system itself is asked.
+        root = tmp_path / "root"
+        root.mkdir()
+        (root / "a").symlink_to(root / "b", target_is_directory=True)
+        (root / "b").symlink_to(root / "a", target_is_directory=True)
+        monkeypatch.setattr(
+            Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self))
+        )
+
+        with pytest.raises(PathIsLinkLoop):
+            assert_within(root / "a" / "x", root)
+
+    def test_a_loop_in_the_root_is_refused_when_resolving_raises_nothing(
+        self, tmp_path, monkeypatch
+    ):
+        loop = tmp_path / "loop"
+        (tmp_path / "other").symlink_to(loop, target_is_directory=True)
+        loop.symlink_to(tmp_path / "other", target_is_directory=True)
+        real = tmp_path / "real"
+        real.mkdir()
+        monkeypatch.setattr(
+            Path, "resolve", lambda self, strict=False: Path(os.path.abspath(self))
+        )
+
+        with pytest.raises(PathIsLinkLoop):
+            assert_within(real / "x", loop)
+
+    def test_resolving_that_raises_runtime_error_is_a_loop(self, tmp_path, monkeypatch):
+        def resolve(self, strict=False):
+            raise RuntimeError(f"Symlink loop from {self}")
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+
+        with pytest.raises(PathIsLinkLoop):
+            assert_within(tmp_path / "x", tmp_path)
+
+    def test_resolving_that_raises_eloop_is_a_loop(self, tmp_path, monkeypatch):
+        def resolve(self, strict=False):
+            raise OSError(errno.ELOOP, "Too many levels of symbolic links")
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+
+        with pytest.raises(PathIsLinkLoop):
+            assert_within(tmp_path / "x", tmp_path)
+
+    def test_resolving_that_fails_for_another_reason_is_not_hidden(
+        self, tmp_path, monkeypatch
+    ):
+        def resolve(self, strict=False):
+            raise OSError(errno.EACCES, "Permission denied")
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+
+        with pytest.raises(OSError) as raised:
+            assert_within(tmp_path / "x", tmp_path)
+        assert raised.value.errno == errno.EACCES
+        assert not isinstance(raised.value, PathEscapesRoot)
+
+    def test_a_path_that_does_not_exist_yet_inside_the_root_passes(self, tmp_path):
+        assert_within(tmp_path / "not" / "there" / "yet", tmp_path)
+
+    def test_a_path_inside_the_root_still_passes(self, tmp_path):
+        root = tmp_path / "root"
+        (root / "real").mkdir(parents=True)
+
+        assert_within(root / "real" / "x", root)

@@ -15,7 +15,7 @@ final ownedFileCleanupProvider = Provider<OwnedFileCleanup>((ref) {
   );
 });
 
-/// The owned-file cleanup SingleFlightRunner (SC-13), quiesced with the scope.
+/// The owned-file cleanup SingleFlightRunner, quiesced with the scope.
 final ownedFileCleanupRunnerProvider = Provider<SingleFlightRunner>((ref) {
   final runner = SingleFlightRunner(
     name: 'owned-file-cleanup',
@@ -26,7 +26,7 @@ final ownedFileCleanupRunnerProvider = Provider<SingleFlightRunner>((ref) {
   return runner;
 });
 
-/// How many owned-file cleanup rows are waiting (SC-21 diagnostics).
+/// How many owned-file cleanup rows are waiting (for diagnostics).
 final ownedFileCleanupPendingCountProvider = StreamProvider<int>((ref) {
   final db = ref.read(databaseProvider);
   return db

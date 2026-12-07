@@ -1,4 +1,4 @@
-"""Phase 7A.2a: the startup storage-reservation reconcile (SC-16e, SC-16g).
+"""The startup storage-reservation reconcile.
 
 No worker survives a restart, so a reservation leased by another boot id is
 an orphan of a dead process: startup releases it, after job reclaim and
@@ -23,7 +23,7 @@ from tests.schema_fixtures import INIT_SQL
 
 def _ledger(db, tmp_path, boot_id, free=1000):
     return StorageLedger(
-        db, path=tmp_path, floor_bytes=0, boot_id=boot_id,
+        db, path=tmp_path, floor_bytes=0, boot_id=boot_id, default_limit_bytes=None,
         disk_usage=lambda _p: SimpleNamespace(free=free),
     )
 
@@ -137,6 +137,7 @@ def test_startup_releases_a_dead_boots_reservation_and_a_second_run_changes_noth
     database = Database(DatabaseContext(database_path=db_path, init_sql_path=INIT_SQL))
     StorageLedger(
         database, path=db_path.parent, floor_bytes=0, boot_id="boot-of-a-killed-server",
+        default_limit_bytes=None,
         disk_usage=lambda _p: SimpleNamespace(free=10**12),
     ).reserve(owner_id=owner, purpose=CONVERSION, nbytes=10**9, subject_ref="1")
     assert len(_rows(db_path)) == 1

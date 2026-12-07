@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
@@ -8,6 +7,7 @@ import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -17,18 +17,15 @@ void main() {
   late LibraryFixture fixture;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+    db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     repo = QueueRepository(db);
     fakePlayer = _FakePlayer();
     hydration = QueueWindow(repo);
     fixture = LibraryFixture(db);
-  });
-
-  tearDown(() async {
-    hydration.dispose();
-    fakePlayer.dispose();
-    await db.close();
+    // Registered after the database, so they run before it is closed.
+    addTearDown(fakePlayer.dispose);
+    addTearDown(hydration.dispose);
   });
 
   test('seedEntriesForPlayPosition returns bounded window', () async {
@@ -51,7 +48,7 @@ void main() {
     expect(entries.any((e) => e.playPosition == 40), isTrue);
   });
 
-  // 5B.0d: loading an item outside the window is a rebase by the core
+  // Loading an item outside the window is a rebase by the core
   // (queue_player_test 'a distant jump rebases ...'); the window only
   // proposes seeds and records the replaced interval.
   test('a rebase seed is the bounded window around the target', () async {

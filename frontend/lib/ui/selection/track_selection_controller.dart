@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 
-/// The track-selection input of one browse page (SC-17/SC-26): it holds the
+/// The track-selection input of one browse page: it holds the
 /// page's [TrackSelection], so views only render [selection] and forward row
 /// taps.
 ///
@@ -45,7 +45,7 @@ final trackSelectionControllerFactoryProvider = Provider<TrackSelectionFactory>(
       () => TrackSelectionController(),
 );
 
-/// Holds a [TrackSelection] and no rules (SC-26): all of them live in the
+/// Holds a [TrackSelection] and no rules: all of them live in the
 /// model. Does no I/O.
 class TrackSelectionController extends ChangeNotifier
     implements TrackSelectionControls {

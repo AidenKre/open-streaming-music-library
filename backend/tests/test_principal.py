@@ -1,4 +1,4 @@
-"""Phase M.1b (M-U12, spec §5.3 "What handlers see"): the request principal.
+"""The request principal.
 
 The auth middleware puts an immutable ``Principal(user_id, is_admin,
 is_master_admin, session_hash)`` in ``scope["state"]``; handlers read it only

@@ -1,4 +1,4 @@
-"""U01-B-07: the full start-up recovery order, asserted once.
+"""The full start-up recovery order, asserted once.
 
 The order itself (and why each step sits where it does) is in
 ``tests/recovery_steps.py``. Tests elsewhere check one step's place against its

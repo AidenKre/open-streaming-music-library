@@ -99,7 +99,7 @@ class AppShellState extends ConsumerState<AppShell> {
     super.dispose();
   }
 
-  /// Forward "Home's root is what the user sees" to the controller (SC-26),
+  /// Forward "Home's root is what the user sees" to the controller,
   /// only when it changes. Never called during build.
   void _syncHomeVisible() {
     if (!mounted) return;
@@ -205,11 +205,11 @@ class AppShellState extends ConsumerState<AppShell> {
     );
   }
 
-  /// Measured heights of the floating chrome (actual layout, phase-4 §8).
+  /// Measured heights of the floating chrome (actual layout).
   double _topBarHeight = 0;
   double _bottomStackHeight = 0;
 
-  /// Content toward the screen edge (phase-4 §8): banners (capped at 30%
+  /// Content toward the screen edge: banners (capped at 30%
   /// of the body, scrolling, with a count when capped), mini player,
   /// Home/Search navigation incl. the bottom safe area. The whole stack is
   /// at most the body's height and scrolls (navigation first in view) on
@@ -252,7 +252,7 @@ class AppShellState extends ConsumerState<AppShell> {
         // maybePop: the tab's top route may refuse (its own PopScope).
         _navigator(_tab)?.maybePop();
       },
-      // Snackbars float above the bottom chrome (audit 4B(a) M4).
+      // Snackbars float above the bottom chrome.
       child: Theme(
         data: _withChromeSnackBars(
           Theme.of(context),
@@ -267,7 +267,7 @@ class AppShellState extends ConsumerState<AppShell> {
               ShellChromeInsets(
                 // Root surfaces keep the bar's measured height even while a
                 // route covers them, so a root never jumps when it reappears
-                // (audit 4B(b) F4; pushed routes have their own AppBar).
+                // (pushed routes have their own AppBar).
                 top: compactKeyboard ? 0 : _topBarHeight,
                 bottom: keyboardUp ? 0 : _bottomStackHeight,
                 child: IndexedStack(
@@ -290,7 +290,7 @@ class AppShellState extends ConsumerState<AppShell> {
               if (_activeAtRoot && !compactKeyboard)
                 Positioned(
                   // Keys keep each overlay's element (and state) when the
-                  // other comes or goes (audit 4B(a) M3).
+                  // other comes or goes.
                   key: const ValueKey('shell.overlay.top'),
                   top: 0,
                   left: 0,
@@ -315,10 +315,9 @@ class AppShellState extends ConsumerState<AppShell> {
                     builder: (context, constraints) => _bottomStack(
                       // The AVAILABLE body height: the window minus the top
                       // bar when shown (the Positioned child is unbounded
-                      // upward; the stack must never cover the bar, audit
-                      // 4B(b) F1).
+                      // upward; the stack must never cover the bar).
                       // A pushed route's own AppBar (+ top safe area) is
-                      // kept clear the same way (re-audit 4B #1).
+                      // kept clear the same way.
                       MediaQuery.sizeOf(context).height -
                           (_activeAtRoot
                               ? _topBarHeight

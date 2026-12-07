@@ -1,8 +1,7 @@
-// Phase 6A.2 (SC-26, 6-U10 busy in the page controller, 6-P04, 6-U03
-// empty/failure paths): the collection detail controller turns Play and
-// Shuffle into one LibraryActions call each, blocks duplicate submits while
-// one is in flight, always clears busy, and explains an action that did not
-// start, with Retry. It decides no rule: the outcome comes from the model.
+// The collection detail controller turns Play and Shuffle into one
+// LibraryActions call each, blocks duplicate submits while one is in
+// flight, always clears busy, and explains an action that did not start,
+// with Retry. It decides no rule: the outcome comes from the model.
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -154,7 +153,7 @@ void main() {
 
   group('outcome to message', () {
     const failedCopy = "Couldn't start playback.";
-    // Pre-merge A6-03: Retry is offered only where trying again can help,
+    // Retry is offered only where trying again can help,
     // which is a real failure; the two rejections give the same answer again.
     final cases = <(String, PlaybackOutcome, String?, bool)>[
       ('Accepted', const Accepted(3), null, false),
@@ -213,8 +212,7 @@ void main() {
       expect(c.canRetry, isFalse);
     });
 
-    // Was "Retry re-runs a Play that found nothing playable offline"
-    // (pre-merge A6-03: a retry cannot change these two answers).
+    // A retry cannot change these two answers.
     for (final outcome in const <PlaybackOutcome>[
       RejectedUnplayableOffline(),
       RejectedEmpty(),

@@ -1,4 +1,4 @@
-"""SC-16b: one shared ``bounded_body(max_bytes)`` dependency that enforces
+"""One shared ``bounded_body(max_bytes)`` dependency that enforces
 the byte cap WHILE streaming (independent of Content-Length: absent, or
 false/too small), refuses with 413 without echoing input, and the one 422
 helper that maps a Pydantic ``ValidationError`` without ``input`` values."""
@@ -127,7 +127,7 @@ def test_validation_error_maps_to_422_without_input():
     assert SECRET.decode() not in json.dumps(exc.detail)
 
 
-# ── Phase 7 live gate 7-L-01: a client that goes away while the body is read ──
+# ── a client that goes away while the body is read ────────────────────────────
 
 def _disconnecting_post(app, first_chunks):
     """Drive the ASGI app; after ``first_chunks`` the client disconnects."""
@@ -171,7 +171,7 @@ def test_a_client_disconnect_while_the_body_is_read_ends_the_request_quietly(fir
     assert [m["status"] for m in starts] == [499]
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert not [r for r in caplog.records if r.exc_info]
-    # Live gate 7-L-02: one INFO line an operator sees at the default level.
+    # One INFO line an operator sees at the default level.
     operator = [r for r in caplog.records if r.name == "uvicorn.error"]
     assert [r.levelno for r in operator] == [logging.INFO]
     assert "client went away" in operator[0].getMessage()

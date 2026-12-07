@@ -1,8 +1,6 @@
-// Phase 9C.1 S6 (spec §6 paragraphs 1–2; SC-10, SC-26): the annual recap
-// page controller. The model service is faked with completers, so every
-// ordering (late results, failures, dispose) is driven by hand.
-// 9-R1-15: the cases for opening with a year and a token, with a token only
-// and with a year only were removed with the dead token/year paths.
+// The annual recap page controller. The model service is faked with
+// completers, so every ordering (late results, failures, dispose) is driven
+// by hand.
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

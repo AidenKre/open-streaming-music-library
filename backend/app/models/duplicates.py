@@ -1,4 +1,4 @@
-"""Duplicate review API DTOs (Phase 8 spec §4)."""
+"""Duplicate review API DTOs."""
 
 from typing import Literal
 from uuid import UUID

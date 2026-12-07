@@ -5,6 +5,8 @@ import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/ui/conversion_controller.dart';
+import 'package:frontend/ui/conversions_controller.dart';
 import 'package:frontend/ui/convert_flow.dart';
 
 /// Resolves a track's current title/artist for display on a job row. The
@@ -28,6 +30,7 @@ class ConversionsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final jobs = ref.watch(conversionJobsProvider);
+    final empty = ref.watch(conversionsEmptyViewProvider);
     final active = jobs.where((j) => j.isActive).toList();
     final finished = jobs.where((j) => j.isTerminal).toList();
 
@@ -38,19 +41,31 @@ class ConversionsPage extends ConsumerWidget {
     Widget tile(ConversionJob job) => _ConversionTile(
           key: ValueKey(job.jobId),
           job: job,
-          onRetry: () => startConversion(
-            context,
-            ref,
-            job.uuidId,
-            presetCodec: job.targetCodec,
-            presetBitrateKbps: job.targetBitrate,
-          ),
+          onRetry: () async {
+            // Read before the flow: the page may be gone when it ends.
+            final controls = ref.read(conversionControlsProvider);
+            final started = await startConversion(
+              context,
+              ref,
+              job.uuidId,
+              presetCodec: job.targetCodec,
+              presetBitrateKbps: job.targetBitrate,
+            );
+            // The accepted new job supersedes this failure: hide it as
+            // Dismiss does, so it does not come back after a restart.
+            if (started) await controls.dismiss(job.jobId);
+            return started;
+          },
         );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Conversions')),
       body: jobs.isEmpty
-          ? const Center(child: Text('No conversions yet.'))
+          ? _EmptyBody(
+              needsConnection: empty.needsConnection,
+              read: empty.read,
+              onRetry: () => ref.read(conversionsPageControlsProvider).retry(),
+            )
           : ListView(
               children: [
                 if (active.isNotEmpty) const _SectionHeader('Active'),
@@ -60,6 +75,45 @@ class ConversionsPage extends ConsumerWidget {
               ],
             ),
     );
+  }
+}
+
+/// What an empty list means, by what was read: only a successful read says
+/// nothing is listed. The page lists conversions in progress, failures not
+/// dismissed, and those of this session, so an empty list says only that none
+/// is running or waiting.
+class _EmptyBody extends StatelessWidget {
+  final bool needsConnection;
+  final ConversionsRead read;
+  final VoidCallback onRetry;
+
+  const _EmptyBody({
+    required this.needsConnection,
+    required this.read,
+    required this.onRetry,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (needsConnection) {
+      return const Center(child: Text('Conversions need a connection.'));
+    }
+    switch (read) {
+      case ConversionsRead.unknown:
+        return const Center(child: CircularProgressIndicator());
+      case ConversionsRead.failed:
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text("Couldn't load your conversions."),
+              TextButton(onPressed: onRetry, child: const Text('Retry')),
+            ],
+          ),
+        );
+      case ConversionsRead.loaded:
+        return const Center(child: Text('No conversions running or waiting.'));
+    }
   }
 }
 
@@ -116,14 +170,16 @@ class _ConversionTileState extends ConsumerState<_ConversionTile> {
     final job = widget.job;
     final colors = Theme.of(context).colorScheme;
     final trackAsync = ref.watch(_trackByUuidProvider(job.uuidId));
-    // Never the internal ID (owner, 2026-11-17).
-    final title = trackAsync.value?.title ?? unknownTrackName;
+    // Never the internal ID.
+    final title = trackTitleOrUnknown(trackAsync.value?.title);
     final targetLabel = job.targetCodec.toUpperCase() +
         (job.targetBitrate != null ? ' • ${job.targetBitrate} kbps' : '');
 
     final status = job.status;
     final subtitle = switch (status) {
-      ConversionFailed(:final message) => 'Failed: $message',
+      // The server's failure text is a whole sentence: shown as it is.
+      ConversionFailed(:final message) =>
+        message.trim().isEmpty ? 'The conversion failed.' : message,
       ConversionDone() => 'Converted to $targetLabel',
       ConversionCancelled() => 'Cancelled',
       _ => 'Convert to $targetLabel',
@@ -148,10 +204,25 @@ class _ConversionTileState extends ConsumerState<_ConversionTile> {
           ],
         ),
       ConversionDone() => Icon(Icons.check_circle, color: colors.primary),
-      ConversionFailed() => IconButton(
-          icon: Icon(Icons.error_outline, color: colors.error),
-          tooltip: 'Retry',
-          onPressed: _retrying ? null : _retry,
+      ConversionFailed(:final retryable) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Unknown (null) offers Retry; only a false hides it.
+            if (retryable == false)
+              Icon(Icons.error_outline, color: colors.error)
+            else
+              IconButton(
+                icon: Icon(Icons.error_outline, color: colors.error),
+                tooltip: 'Retry',
+                onPressed: _retrying ? null : _retry,
+              ),
+            IconButton(
+              icon: const Icon(Icons.clear),
+              tooltip: 'Dismiss',
+              onPressed: () =>
+                  ref.read(conversionControlsProvider).dismiss(job.jobId),
+            ),
+          ],
         ),
       ConversionCancelled() =>
         Icon(Icons.cancel_outlined, color: colors.onSurfaceVariant),

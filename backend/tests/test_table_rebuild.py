@@ -1,6 +1,6 @@
-"""SC-16k: the one SQLite table-rebuild migration helper.
+"""The one SQLite table-rebuild migration helper.
 
-Contract (shared architecture SC-16 row k): a dedicated connection; backup
+Contract: a dedicated connection; backup
 first; ``PRAGMA foreign_keys=OFF`` outside the transaction; explicit
 ``BEGIN IMMEDIATE``; re-read ``user_version`` inside the exclusive transaction
 and skip if already migrated; create-copy-drop-rename (caller's callback);
@@ -302,9 +302,9 @@ def test_prior_fk_mode_off_is_restored_as_off(tmp_path):
     assert states == [0]
 
 
-# Phase 5 §3a step 5 (audit 5A.0(b) #4): the rebuild verifies its result at
-# runtime, not only by construction: each verified table keeps its row count
-# and exact id set, else the rebuild rolls back.
+# The rebuild verifies its result at runtime, not only by construction: each
+# verified table keeps its row count and exact id set, else the rebuild rolls
+# back.
 def _rebuild_losing_a_childless_parent(conn):
     conn.execute(
         "CREATE TABLE parent_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)"
@@ -369,7 +369,7 @@ def _rebuild_renumbering_a_childless_parent(conn):
 
 
 def test_verified_table_with_a_renumbered_id_rolls_back(tmp_path, recording_connect):
-    """Audit 5A.0(c) #6: same row count, different id set -> rejected."""
+    """Same row count, different id set -> rejected."""
     db = tmp_path / "db.sqlite"
     _make_db(db)
     _add_childless_parent(db)
@@ -407,7 +407,7 @@ class _RacedConnection(sqlite3.Connection):
 
 
 def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path):
-    """Audit 5A.0(c) #10 (SC-16k): re-read user_version after BEGIN IMMEDIATE."""
+    """Re-read user_version after BEGIN IMMEDIATE."""
     db = tmp_path / "db.sqlite"
     _make_db(db)
     _RacedConnection.path = str(db)
@@ -427,7 +427,7 @@ def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path):
     assert "AUTOINCREMENT" not in _table_sql(db, "parent")
 
 
-# SC-16k: a create-copy-drop-rename of an AUTOINCREMENT table resets its
+# A create-copy-drop-rename of an AUTOINCREMENT table resets its
 # ``sqlite_sequence`` row to the highest id copied, so an id that was given out
 # and then deleted would be given out again. The helper keeps every table's
 # sequence at least where it was.

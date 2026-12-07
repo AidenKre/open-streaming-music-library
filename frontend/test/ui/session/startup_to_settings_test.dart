@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,10 +22,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../browse_harness.dart';
 import '../../helpers/fake_session_service.dart';
 import '../../helpers/test_credentials.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// Real StartupGate -> session host -> AppShell -> top-bar Settings ->
-/// Disconnect (spec §4: not only a globally overridden harness).
+/// Disconnect (not only a globally overridden harness).
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -38,7 +38,7 @@ void main() {
     noSessionApi = apiClientProvider.overrideWithValue(
       testApiClient('', MockClient((_) async => fail('no session: no requests'))),
     );
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
   });
 
@@ -71,10 +71,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SettingsPage), findsOneWidget);
     final list = find.byType(Scrollable).last;
-    for (var i = 0; i < 5; i++) {
-      await tester.drag(list, const Offset(0, -400));
-      await tester.pumpAndSettle();
-    }
+    await tester.scrollUntilVisible(find.text('Disconnect'), 400,
+        scrollable: list);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Disconnect'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Reset and disconnect'));
@@ -98,7 +97,7 @@ void main() {
   ) async {
     await pumpLiveApp(tester);
     // A wipe step failed (data left behind); quiesce-only issues are not
-    // shown (live gate, 2026-11-07).
+    // shown.
     service.resetFailure = LocalResetException([
       LocalResetFailure(int, StateError('wipe failed'), StackTrace.empty,
           participant: Object()),
@@ -112,8 +111,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4B(b) F5: a sheet on the session navigator closes with the
-  // session (no stranded modal over the login page).
+  // A sheet on the session navigator closes with the session (no stranded
+  // modal over the login page).
   testWidgets('disconnect with a card menu sheet open ends the sheet too', (
     tester,
   ) async {
@@ -145,9 +144,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 4A.4: the tab detail is now reached from Home's Artists entry point
-  // (was the Artists tab root); Escape follows the same dispatch (phase-4
-  // §4). Both inputs run the whole sequence.
+  // The tab detail is reached from Home's Artists entry point; Escape
+  // follows the same dispatch. Both inputs run the whole sequence.
   for (final (name, back) in [
     ('system back', (WidgetTester t) => t.binding.handlePopRoute()),
     ('Escape', (WidgetTester t) => t.sendKeyEvent(LogicalKeyboardKey.escape)),

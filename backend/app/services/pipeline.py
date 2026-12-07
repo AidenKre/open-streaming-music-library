@@ -1,14 +1,16 @@
-"""Per-owner ingest pipeline (spec §6.3)."""
+"""Per-owner ingest pipeline."""
 
 import threading
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
 from app.database import ANY_OWNER
 from app.library import Library, library_root
-from app.services import audio_identity
-from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
-from app.services.import_archive import ArchiveUnpacker, ImportArchiveLimits, default_limits
+from app.services import audio_identity, metadata
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
+from app.services.import_archive import ArchiveUnpacker, default_limits
+from app.services.upload_zip import ArchiveLimits
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.organizer import Organizer, OrganizerContext
 from app.services.storage_ledger import StorageLedger
@@ -28,20 +30,22 @@ def make_pipeline(
     identity_signal=None,
     identity_registry: FfmpegProcessRegistry | None = None,
     archive_ledger: StorageLedger | None = None,
-    archive_limits: Callable[[], ImportArchiveLimits] | None = None,
+    archive_limits: Callable[[], ArchiveLimits] | None = None,
+    name_attempts: int | None = None,
+    pool=None,
 ) -> tuple[Organizer, Ingestor]:
     """Build the owner's Organizer and Ingestor: files land under the owner's
     root, tracks are added as the owner, and archives unpack under
     workspace/u<user_id>/ (numeric, so it cannot clash with stem directories),
     reserved on ``archive_ledger`` and checked against ``archive_limits``
-    (import_archive_limits of the settings; default: of their defaults)."""
+    (default: ``default_limits``)."""
     root = library_root(music_library_dir, user)
     library = Library(database, user["id"], root=root)
 
     def add_to_database(track):
         added = library.add_track(track, fingerprinter_present=fingerprinter_present)
         if added:
-            # After add_track's transaction has committed (U04).
+            # After add_track's transaction has committed.
             if identity_signal is not None:
                 identity_signal.notify()
             if on_track_added is not None:
@@ -49,11 +53,13 @@ def make_pipeline(
         return added
 
     def compute_identity(path, codec_hint):
+        # The options the import runs under (its slot's ``held``, ``low_priority``),
+        # with this hash's own kill registry and job id.
         job_id = object()  # unique per call: concurrent ingests never share a kill flag
         try:
-            return audio_identity.compute_identity(
-                path, codec_hint, options=ToolOptions(registry=identity_registry, job_id=job_id)
-            )
+            with metadata.probe_registration() as current:
+                options = replace(current, registry=identity_registry, job_id=job_id)
+                return audio_identity.compute_identity(path, codec_hint, options=options)
         finally:
             if identity_registry is not None:
                 identity_registry.forget(job_id)
@@ -70,7 +76,9 @@ def make_pipeline(
             should_organize_files=True,
             should_copy_files=False,
             add_to_database=add_to_database,
-            add_cover_art=cover_art_manager.add_album_art_with_status,
+            add_cover_art=lambda data, owner: cover_art_manager.add_album_art_with_status(
+                data, owner_id=owner
+            ),
             release_cover_art=cover_art_manager.release_if_unreferenced,
             on_imported=organizer_hook,
             compute_identity=compute_identity,
@@ -80,6 +88,8 @@ def make_pipeline(
                 str(folder), owner_id=ANY_OWNER
             ),
             owner_id=user["id"],
+            path_claimed=lambda path: database.library_path_claimed(str(path), owner_id=ANY_OWNER),
+            **({} if name_attempts is None else {"name_attempts": name_attempts}),
         )
     )
     workspace = workspace_root / f"u{user['id']}"
@@ -91,6 +101,7 @@ def make_pipeline(
             archives=ArchiveUnpacker(owner_id=user["id"], ledger=archive_ledger,
                                      limits=archive_limits or default_limits),
             probe_registry=identity_registry,
+            pool=pool,
             **({"should_stop": stop_event.is_set} if stop_event is not None else {}),
         )
     )

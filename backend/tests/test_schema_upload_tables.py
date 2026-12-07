@@ -10,9 +10,8 @@ import sqlite3
 
 import pytest
 
+from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS
 from app.services.audio_identity import (
-    FINGERPRINT_COLUMNS,
-    IDENTITY_COLUMNS,
     AudioIdentity,
     ExactAudioHash,
     ExactUnavailable,
@@ -23,7 +22,7 @@ from app.services.audio_identity import (
 from tests.schema_fixtures import INIT_SQL
 
 SAM, ALEX = 1, 2
-# Every upload, receipt and reservation table, each with its own owner (SC-28 rule 1).
+# Every upload, receipt and reservation table, each with its own owner.
 NEW_TABLES = (
     "upload_batches",
     "upload_items",
@@ -81,7 +80,7 @@ def _plan(conn, sql, args):
     return " ".join(row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}", args))
 
 
-# --- every new table is owned (SC-28 rule 1) ----------------------------------------------------
+# --- every new table is owned ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("table", NEW_TABLES)
@@ -191,7 +190,7 @@ def test_the_batch_keyset_walks_one_users_batches_once_in_order_with_ties(conn):
 
 # --- upload_items ---------------------------------------------------------------------------
 
-# Spec §3 "States and permitted transitions": every state an item can be in.
+# Every state an item can be in.
 ITEM_STATES = (
     "allocated", "receiving", "validating", "review_ready", "committing", "imported",
     "duplicate", "expanded", "failed", "duplicate_conflict", "expired", "cancelled",
@@ -204,13 +203,14 @@ ITEM_COLUMNS = (
     "received_bytes", "received_sha256", "part_path", "source_path", "detected_metadata",
     "review_version", "state", "error_code", "error_message", "error_retryable",
     "cancel_requested", "lease_boot_id", "duplicate_report", "conflict_track_uuids",
-    "skipped_members", "reserved_track_uuid", "final_path", "result_track_uuid",
+    "skipped_members", "result_track_uuid",
     "result_revision", "duplicate_kind", "created_at", "updated_at", "progress_at",
+    "auto_import", "hold_reason",
 )
 REQUIRED_ITEM_COLUMNS = {
     "owner_id", "item_uuid", "batch_uuid", "filename", "selection_index",
     "member_order_key", "received_bytes", "review_version", "state", "cancel_requested",
-    "created_at", "updated_at", "progress_at",
+    "created_at", "updated_at", "progress_at", "auto_import",
 }
 
 
@@ -312,7 +312,7 @@ def test_every_spec_state_is_storable(batches, state):
         {"error_retryable": 2},
         {"skipped_members": -1},
         {"duplicate_kind": "maybe", "state": "duplicate", "result_track_uuid": "t-1"},
-        # A selected file needs its expected length and digest (spec §4 POST).
+        # A selected file needs its expected length and digest.
         {"expected_bytes": None},
         {"expected_sha256": None},
         {"expected_sha256": DIGEST.upper()},
@@ -320,9 +320,9 @@ def test_every_spec_state_is_storable(batches, state):
         {"received_sha256": "not-a-digest"},
         # A direct item has no member name.
         {"member_order_key": "a.flac"},
-        # Terminal receipts carry the canonical track (spec §3).
+        # Terminal receipts carry the canonical track.
         {"state": "imported"},
-        {"state": "imported", "result_track_uuid": "t-1"},  # and its revision (review r1)
+        {"state": "imported", "result_track_uuid": "t-1"},  # and its revision
         {"state": "duplicate", "result_track_uuid": "t-1"},
         {"state": "review_ready", "duplicate_kind": "exact"},
         # Only a ZIP parent expands, and failures say why.
@@ -380,8 +380,8 @@ def test_the_item_indexes(conn):
     assert indexes["idx_upload_items_list"] == [
         "owner_id", "batch_uuid", "selection_index", "member_order_key", "item_uuid",
     ]
-    assert indexes["idx_upload_items_parent"] == ["owner_id", "batch_uuid", "parent_item_uuid"]
-    assert indexes["idx_upload_items_state"] == ["state", "updated_at"]
+    assert indexes["idx_upload_items_parent"] == ["owner_id", "batch_uuid", "parent_item_uuid", "state"]
+    assert indexes["idx_upload_items_state"] == ["state", "progress_at"]
     assert indexes["idx_upload_items_result"] == ["owner_id", "result_track_uuid"]
 
 
@@ -416,12 +416,13 @@ def test_the_item_keyset_walks_one_batch_once_in_display_order(batches):
     assert seen == ["zip-z", "c-1", "c-3", "c-2", "d-1"]
 
 
-# --- upload_item_audio_identity (plan D11) --------------------------------------------------
+# --- upload_item_audio_identity -------------------------------------------------------------
 
 
 def _identity_row(conn, owner, item_uuid, identity, **writer_columns):
-    """Store ``identity`` the way validation will: the SC-25 serializer's
-    columns plus the writer's own fingerprint state when there is no print."""
+    """Store ``identity`` the way validation will: the audio-identity
+    serializer's columns plus the writer's own fingerprint state when there
+    is no print."""
     values = {"owner_id": owner, "item_uuid": item_uuid, **identity_to_columns(identity)}
     values.update(writer_columns)
     conn.execute(
@@ -465,7 +466,7 @@ def items(batches):
 
 
 def test_the_staged_identity_columns_are_the_sc25_serializer_columns(conn):
-    """Plan D11: the column set comes from ``audio_identity`` (no hand-copied
+    """The column set comes from ``audio_identity`` (no hand-copied
     list that can drift); a column added to the serializer must appear here."""
     expected = (
         {"owner_id", "item_uuid", "fp_failure_reason"}
@@ -534,7 +535,7 @@ def test_staged_identity_constraints_reject_an_impossible_row(items, overrides):
         _identity_row(items, SAM, "i-1", CURRENT, **overrides)
 
 
-# --- operation_receipts (SC-16c, decision O2) -----------------------------------------------
+# --- operation_receipts ---------------------------------------------------------------------
 
 HASH = "f" * 64
 
@@ -574,8 +575,8 @@ def test_the_same_operation_uuid_from_two_users_gives_two_independent_receipts(c
 
 
 def test_receipt_kinds_are_an_open_set_for_later_phases(conn):
-    """SC-16c: Phase 8 delete jobs and 9D enable add kinds; a CHECK list would
-    need a table rebuild for each."""
+    """New operations add kinds; a CHECK list would need a table rebuild for
+    each."""
     _receipt(conn, SAM, "op-8", kind="library_delete")
 
 
@@ -594,7 +595,7 @@ def test_receipt_constraints_reject_an_impossible_row(conn, overrides):
         _receipt(conn, SAM, "op-1", **overrides)
 
 
-# --- storage_reservations (SC-16g table only) -----------------------------------------------
+# --- storage_reservations (the table only) --------------------------------------------------
 
 
 def _reservation(conn, owner, *, purpose="upload_receive", subject_ref="i-1", bytes_=10):
@@ -635,13 +636,16 @@ def test_reservation_constraints_reject_an_impossible_row(conn, overrides):
 
 
 def test_the_reservation_indexes(conn):
-    """Review r1 #1: a subject (item uuid) is unique per owner only, so every
-    lookup by subject leads with the owner."""
+    """A subject (item uuid) is unique per owner only, so every lookup by
+    subject leads with the owner."""
     indexes = _indexes(conn, "storage_reservations")
-    assert indexes == {"idx_storage_reservations_owner": ["owner_id", "purpose", "subject_ref"]}
+    assert indexes == {
+        "idx_storage_reservations_owner": ["owner_id", "purpose", "subject_ref", "bytes"],
+        "idx_storage_reservations_purpose": ["purpose", "bytes"],
+    }
 
 
-# --- upload_item_acknowledgements (spec §3, §6 step 3) --------------------------------------
+# --- upload_item_acknowledgements -----------------------------------------------------------
 
 
 def _ack(conn, owner, item_uuid, subject_kind, subject_ref):
@@ -685,14 +689,14 @@ def test_an_acknowledgement_names_a_library_track_or_a_staged_item(items, subjec
 
 
 def test_the_symmetric_rule_looks_acknowledgements_up_by_subject(conn):
-    """§6 step 3: "published by an upload item whose persisted
-    acknowledgements list *this* item" is a lookup by (owner, subject)."""
+    """An item published by an upload item whose persisted acknowledgements
+    list *this* item is a lookup by (owner, subject)."""
     assert _indexes(conn, "upload_item_acknowledgements")["idx_upload_acks_subject"] == [
         "owner_id", "subject_kind", "subject_ref",
     ]
 
 
-# --- upload_commit_journal (spec §6) --------------------------------------------------------
+# --- upload_commit_journal ------------------------------------------------------------------
 
 JOURNAL_STATES = ("committing", "prepared", "moved", "imported", "duplicate_conflict", "failed")
 JOURNAL_OWN_COLUMNS = {
@@ -700,13 +704,15 @@ JOURNAL_OWN_COLUMNS = {
     "reserved_track_uuid", "edits", "write_tags", "acknowledged_duplicates", "source_path",
     "work_path", "final_path", "final_metadata", "cover_art_id", "cover_art_created",
     "error_code", "lease_boot_id", "created_at", "updated_at",
-    # 7A.3a: the outcome of the exact-digest re-verification of the work file.
+    # The outcome of the exact-digest re-verification of the work file.
     "digest_check",
+    # Who made the commit.
+    "decided_by",
 }
 REQUIRED_JOURNAL_COLUMNS = {
     "owner_id", "operation_uuid", "item_uuid", "state", "base_review_version",
     "reserved_track_uuid", "edits", "write_tags", "acknowledged_duplicates", "source_path",
-    "created_at", "updated_at",
+    "created_at", "updated_at", "decided_by",
 }
 
 
@@ -734,8 +740,8 @@ def receipts(items):
 
 
 def test_the_journal_columns_carry_the_identity_to_insert_through_the_serializer(conn):
-    """§6: the journal holds "the audio identity to insert"; it uses the same
-    SC-25 columns, so it is read back with ``identity_from_columns``."""
+    """The journal holds the audio identity to insert; it uses the same
+    audio-identity columns, so it is read back with ``identity_from_columns``."""
     info = _info(conn, "upload_commit_journal")
     assert set(info) == JOURNAL_OWN_COLUMNS | set(IDENTITY_COLUMNS) | set(FINGERPRINT_COLUMNS)
     assert {n for n, (notnull, _, _) in info.items() if notnull} == REQUIRED_JOURNAL_COLUMNS
@@ -757,7 +763,7 @@ def test_every_journal_state_is_storable(receipts, state):
 
 @pytest.mark.parametrize("outcome", ["verified", "changed", "computed", "unverified", None])
 def test_every_digest_check_outcome_is_storable(receipts, outcome):
-    """7A.3a: spec §6 step 2 re-verifies the exact digest of the work file."""
+    """The commit re-verifies the exact digest of the work file."""
     _journal(receipts, SAM, "op-1", state="prepared", digest_check=outcome)
 
 
@@ -812,7 +818,7 @@ def test_a_journal_row_is_found_by_its_item(conn):
 
 
 def test_a_zip_child_stays_in_its_archives_batch(conn):
-    """Review r1 nit: a child in another batch would make one batch's delete
+    """A child in another batch would make one batch's delete
     cascade into another."""
     _batch(conn, SAM, "b-1")
     _batch(conn, SAM, "b-2")

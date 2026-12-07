@@ -1,5 +1,5 @@
-"""Outcomes of the Last.fm connection writes (spec §7.4), and the result codes
-OSML itself gives a scrobble row (spec §7.9)."""
+"""Outcomes of the Last.fm connection writes, and the result codes
+OSML itself gives a scrobble row."""
 
 from dataclasses import dataclass
 from enum import Enum

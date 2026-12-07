@@ -1,13 +1,12 @@
-"""Phase 6.5A.2d: the startup identity reconcile (spec §6.4 "Startup reconcile
-step"; review 6.5-U06). Idempotent, non-fatal, bounded on a large library.
+"""The startup identity reconcile. Idempotent, non-fatal, bounded on a large library.
 
-In this piece it:
+It:
 - inserts a pending row (priority 0) for every track that lacks one;
 - resets a ``failed`` exact layer whose ``tool_versions`` differ from the
   current ones (a missing tool is not a version change);
 - resets a ``master_missing`` row (failed or still backing off) whose master
   now exists.
-The fingerprint transitions belong to 6.5B.1b, the matcher re-match to 6.5A.3.
+The fingerprint transitions and the matcher re-match have their own test files.
 """
 
 import pytest
@@ -16,13 +15,7 @@ from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fakes import TOOLS
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.owned_database import add_test_user
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _reconcile(db, tools=TOOLS, fingerprinter_present=False, **kwargs):

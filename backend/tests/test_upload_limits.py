@@ -1,35 +1,21 @@
-"""Phase 7A.1d (spec §3 limits, SC-03 "Limits are effective values"): upload
-limits come from settings with the spec's defaults, and one function turns
+"""Upload limits come from settings with their defaults, and one function turns
 them into the values the server really enforces (after caps). Everything
 that checks or advertises a limit reads those effective values."""
-
-import dataclasses
 
 import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
-from app.services.upload_limits import UploadLimits, effective_upload_limits
+from app.models.api_return_models import UploadLimitsInfo
+from app.services.upload_limits import effective_upload_limits
 from tests.upload_limit_values import EFFECTIVE_DEFAULTS, GiB, MiB
 
-# Spec §3, quoted: "One batch holds up to 100 selected files/archives; ZIP can
-# expand to 1000 audio candidates total per batch. Defaults: 250 MiB per
-# selected file, 2 GiB transferred per batch, 2 GiB expanded bytes per batch,
-# 250 MiB per expanded member, archive compression ratio 100:1, two receiving
-# transfers globally per server" ... "Archive-wide member limit is 2000"
-# ... "configurable floor (default 256 MiB)" ... "Global staged-byte quota
-# defaults to 10 GiB".
 SPEC_DEFAULTS = {
     "upload_max_files_per_batch": 100,
-    "upload_max_file_bytes": 250 * MiB,
     "upload_max_batch_bytes": 2 * GiB,
-    "upload_max_expanded_bytes_per_batch": 2 * GiB,
-    "upload_max_expanded_member_bytes": 250 * MiB,
-    "upload_max_audio_items_per_batch": 1000,
-    "upload_max_archive_members": 2000,
-    "upload_max_compression_ratio": 100,
-    "upload_max_receives": 2,
-    "upload_staged_quota_bytes": 10 * GiB,
+    "archive_max_entries": 100_000,
+    "archive_max_compression_ratio": 100,
+    "upload_max_receives_per_device": 4,
     "storage_free_space_floor_bytes": 256 * MiB,
 }
 
@@ -39,12 +25,12 @@ def _settings(**overrides) -> Settings:
 
 
 def _effective(**overrides) -> dict:
-    return dataclasses.asdict(effective_upload_limits(_settings(**overrides)))
+    return effective_upload_limits(_settings(**overrides)).model_dump()
 
 
 @pytest.fixture(autouse=True)
 def _no_upload_env(monkeypatch):
-    for name in [*SPEC_DEFAULTS, "upload_max_receives_per_user", "upload_user_staged_quota_bytes"]:
+    for name in [*SPEC_DEFAULTS, "upload_max_file_bytes", "upload_max_receives", "upload_max_receives_per_user"]:
         monkeypatch.delenv(name.upper(), raising=False)
 
 
@@ -52,6 +38,23 @@ def test_the_settings_default_to_the_spec_values():
     settings = _settings()
 
     assert {name: getattr(settings, name) for name in SPEC_DEFAULTS} == SPEC_DEFAULTS
+
+
+def test_the_per_file_limit_defaults_to_none_and_is_read_from_its_environment_variable(monkeypatch):
+    assert _settings().upload_max_file_bytes is None
+
+    monkeypatch.setenv("UPLOAD_MAX_FILE_BYTES", "7")
+
+    assert _settings().upload_max_file_bytes == 7
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_the_per_file_limit_when_set_must_be_positive(value):
+    with pytest.raises(ValidationError) as caught:
+        _settings(upload_max_file_bytes=value)
+
+    [error] = caught.value.errors()
+    assert (error["loc"], error["type"]) == (("upload_max_file_bytes",), "greater_than_equal")
 
 
 @pytest.mark.parametrize("name", sorted(SPEC_DEFAULTS))
@@ -82,34 +85,50 @@ def test_the_free_space_floor_may_be_zero_but_not_negative():
 def test_the_effective_defaults_are_the_spec_values():
     limits = effective_upload_limits(_settings())
 
-    assert isinstance(limits, UploadLimits)
-    assert dataclasses.asdict(limits) == EFFECTIVE_DEFAULTS
+    assert isinstance(limits, UploadLimitsInfo)
+    assert limits.model_dump() == EFFECTIVE_DEFAULTS
 
 
-def test_a_file_can_never_be_larger_than_its_batch():
+def test_a_file_limit_is_passed_through_uncapped_by_its_batch():
     limits = _effective(upload_max_file_bytes=900, upload_max_batch_bytes=500)
 
-    assert (limits["max_file_bytes"], limits["max_batch_bytes"]) == (500, 500)
+    assert (limits["max_file_bytes"], limits["max_batch_bytes"]) == (900, 500)
 
 
-def test_a_batch_can_never_be_larger_than_the_staged_quota():
-    limits = _effective(
-        upload_max_file_bytes=900, upload_max_batch_bytes=800, upload_staged_quota_bytes=300
-    )
-
-    assert (limits["max_file_bytes"], limits["max_batch_bytes"], limits["staged_quota_bytes"]) == (
-        300, 300, 300,
-    )
+def test_without_a_file_limit_none_is_passed_through():
+    assert _effective(upload_max_batch_bytes=500)["max_file_bytes"] is None
 
 
-def test_expanded_bytes_are_capped_by_the_quota_and_a_member_by_its_batch():
-    limits = _effective(
-        upload_max_expanded_bytes_per_batch=800,
-        upload_max_expanded_member_bytes=900,
-        upload_staged_quota_bytes=600,
-    )
+def test_a_batch_is_its_own_setting_and_does_not_cap_its_files():
+    limits = _effective(upload_max_file_bytes=900, upload_max_batch_bytes=800)
 
-    assert (limits["max_expanded_bytes_per_batch"], limits["max_expanded_member_bytes"]) == (600, 600)
+    assert (limits["max_file_bytes"], limits["max_batch_bytes"]) == (900, 800)
+    assert "staged_quota_bytes" not in limits
+
+
+REMOVED_SETTINGS = (
+    "upload_max_expanded_member_bytes", "upload_max_expanded_bytes_per_batch",
+    "upload_max_audio_items_per_batch", "upload_max_archive_members",
+    "import_archive_max_entries", "upload_max_compression_ratio",
+)
+
+
+@pytest.mark.parametrize("name", REMOVED_SETTINGS)
+def test_a_removed_archive_setting_is_unknown_to_the_settings(name):
+    assert name not in Settings.model_fields
+    with pytest.raises(ValidationError):
+        _settings(**{name: 5})
+
+
+def test_the_archive_settings_reach_both_kinds_and_the_advertised_limits():
+    from app.services.upload_zip import archive_limits
+
+    settings = _settings(archive_max_entries=11, archive_max_compression_ratio=7)
+
+    limits = archive_limits(settings)
+    advertised = effective_upload_limits(settings)
+    assert (limits.max_archive_entries, limits.max_compression_ratio) == (11, 7)
+    assert (advertised.max_archive_entries, advertised.max_compression_ratio) == (11, 7)
 
 
 def test_limits_below_their_caps_are_kept_as_configured():
@@ -117,33 +136,174 @@ def test_limits_below_their_caps_are_kept_as_configured():
         upload_max_files_per_batch=3,
         upload_max_file_bytes=10,
         upload_max_batch_bytes=20,
-        upload_max_expanded_bytes_per_batch=30,
-        upload_max_expanded_member_bytes=5,
-        upload_max_audio_items_per_batch=4,
-        upload_max_archive_members=6,
-        upload_max_compression_ratio=7,
-        upload_max_receives=1,
-        upload_staged_quota_bytes=40,
+        archive_max_entries=6,
+        archive_max_compression_ratio=7,
+        upload_max_receives_per_device=1,
     )
 
     assert limits == {
         "max_files_per_batch": 3,
         "max_file_bytes": 10,
         "max_batch_bytes": 20,
-        "max_expanded_bytes_per_batch": 30,
-        "max_expanded_member_bytes": 5,
-        "max_audio_items_per_batch": 4,
-        "max_archive_members": 6,
+        "max_archive_entries": 6,
         "max_compression_ratio": 7,
-        "receives": 1,
-        "staged_quota_bytes": 40,
-        "receives_per_user": 1,
-        "user_staged_quota_bytes": 40,
+        "receives_per_device": 1,
     }
 
 
-def test_the_limits_are_immutable():
-    limits = effective_upload_limits(_settings())
+def test_each_call_returns_its_own_limits():
+    first = effective_upload_limits(_settings())
+    first.max_files_per_batch = 1
 
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        limits.max_files_per_batch = 1
+    assert effective_upload_limits(_settings()).max_files_per_batch == 100
+
+
+# ── The allocation body cap, the limit messages and the length range ─────────
+
+def _allocation_body(count: int, *, name_length: int = 255, size: int = 10) -> dict:
+    import hashlib
+    import uuid
+
+    items = [
+        {
+            "item_uuid": str(uuid.UUID(int=(0xABCDEF << 96) + n, version=4)),
+            "filename": str(n).zfill(name_length),
+            "byte_length": size,
+            "sha256": hashlib.sha256(str(n).encode()).hexdigest(),
+        }
+        for n in range(count)
+    ]
+    return {"batch_uuid": str(uuid.UUID(int=(0xABCDEF << 96) + (2 << 64), version=4)), "items": items}
+
+
+def test_an_allocation_of_the_configured_file_limit_is_not_refused_by_the_body_cap(open_app_client):
+    body = _allocation_body(2000)
+
+    with open_app_client(env={"UPLOAD_MAX_FILES_PER_BATCH": "2000"}) as client:
+        response = client.post("/tracks/uploads", json=body)
+
+    assert response.status_code == 201, response.text[:300]
+    assert len(response.json()["items"]) == 2000
+
+
+def test_the_default_allocation_body_cap_stays_256_kib(app_client):
+    response = app_client.post(
+        "/tracks/uploads", content=b" " * (256 * 1024 + 1),
+        headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 413
+
+
+def test_a_body_far_above_what_the_configured_file_limit_could_need_is_still_refused(open_app_client):
+    with open_app_client(env={"UPLOAD_MAX_FILES_PER_BATCH": "2000"}) as client:
+        response = client.post(
+            "/tracks/uploads", content=b" " * (8 * 1024 * 1024),
+            headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 413
+
+
+def test_the_file_and_batch_limit_messages_use_units():
+    from app.core.byte_sizes import format_bytes
+    from app.services.upload_errors import UploadError
+    from app.services.upload_limits import effective_upload_limits
+    from app.services.uploads import _check_limits
+
+    limits = effective_upload_limits(_settings(
+        upload_max_file_bytes=3 * MiB, upload_max_batch_bytes=5 * MiB))
+
+    def refusal(sizes):
+        request = type("Request", (), {"items": [
+            type("Item", (), {"byte_length": size, "item_uuid": "u"})() for size in sizes]})()
+        with pytest.raises(UploadError) as caught:
+            _check_limits(limits, request)
+        return caught.value
+
+    too_big = refusal([4 * MiB + 512 * 1024])
+    assert format_bytes(3 * MiB) in too_big.message
+    assert "3145728" not in too_big.message
+    assert too_big.extra["limit_value"] == 3 * MiB
+
+    too_many = refusal([2 * MiB, 2 * MiB, 2 * MiB])
+    assert format_bytes(6 * MiB) in too_many.message
+    assert format_bytes(5 * MiB) in too_many.message
+    assert "6291456" not in too_many.message and "5242880" not in too_many.message
+    assert too_many.extra["limit_value"] == 5 * MiB
+
+
+def test_a_byte_length_beyond_a_signed_64_bit_integer_is_422_for_an_allocation(app_client):
+    body = _allocation_body(1, size=2**63)
+
+    response = app_client.post("/tracks/uploads", json=body)
+
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], list)
+
+
+def test_the_largest_signed_64_bit_byte_length_passes_the_model():
+    from app.models.uploads import AllocationItem, KnownFileIn
+
+    assert AllocationItem(**_allocation_body(1, size=2**63 - 1)["items"][0]).byte_length == 2**63 - 1
+    assert KnownFileIn(sha256="a" * 64, byte_length=2**63 - 1).byte_length == 2**63 - 1
+
+
+def _batch_refusal(limits, sizes):
+    from app.services.upload_errors import UploadError
+    from app.services.uploads import _check_limits
+
+    request = type("Request", (), {"items": [
+        type("Item", (), {"byte_length": size, "item_uuid": "u"})() for size in sizes]})()
+    with pytest.raises(UploadError) as caught:
+        _check_limits(limits, request)
+    return caught.value
+
+
+@pytest.mark.parametrize("excess, shown", [(1, "1 byte"), (MiB, "1.0 MB")])
+def test_a_batch_message_shows_an_excess_that_the_rounded_figures_hide(excess, shown):
+    limit = 3 * GiB
+    limits = effective_upload_limits(_settings(
+        upload_max_batch_bytes=limit, upload_max_file_bytes=limit))
+
+    refusal = _batch_refusal(limits, [limit // 2, limit - limit // 2 + excess])
+
+    assert shown in refusal.message
+    assert refusal.extra["limit_value"] == limit
+
+
+def test_a_batch_message_with_distinct_rounded_figures_says_no_more():
+    limits = effective_upload_limits(_settings(upload_max_batch_bytes=3 * MiB))
+
+    refusal = _batch_refusal(limits, [2 * MiB, 2 * MiB])
+
+    assert refusal.message == "This upload totals 4.0 MB; the limit is 3.0 MB."
+
+
+def test_a_limit_of_one_byte_does_not_read_as_zero():
+    limits = effective_upload_limits(_settings(upload_max_batch_bytes=1))
+
+    refusal = _batch_refusal(limits, [1, 1])
+
+    assert "1 byte" in refusal.message
+
+
+def test_a_declared_length_far_above_the_cap_is_refused_before_the_body_is_read():
+    import asyncio
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+    from starlette.requests import Request
+
+    from app.routers.uploads import _allocation_body
+
+    async def receive():
+        raise AssertionError("the body was read")
+
+    app = SimpleNamespace(state=SimpleNamespace(settings=_settings()))
+    scope = {"type": "http", "method": "POST", "path": "/tracks/uploads", "query_string": b"",
+             "app": app, "headers": [(b"content-length", str(10**12).encode())]}
+
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(_allocation_body(Request(scope, receive)))
+
+    assert caught.value.status_code == 413
+    assert caught.value.detail["error"] == "request_too_large"

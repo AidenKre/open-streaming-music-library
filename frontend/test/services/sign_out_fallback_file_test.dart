@@ -1,19 +1,16 @@
-// U21-FE-SESSION-A-04: Log out with the sign-in in the fallback file
+// Log out with the sign-in in the fallback file
 // (`credentials.json`, read first at every launch) when the secure delete
 // works but the file cannot be deleted. The next launch must read signed
 // out; when the signed-out marker cannot be written either, the next scope
 // shows the existing "could not be removed" notice.
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -21,7 +18,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 const _notice =
     'You are logged out, but your sign-in could not be removed from this '
@@ -36,7 +35,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-signout-file-');
     secure = FakeSecureBackend();
@@ -44,7 +43,11 @@ void main() {
     // The sign-in landed in the fallback file (the secure write failed);
     // the secure store works again by the time the user logs out.
     secure.writeError = StateError('keychain write failed');
-    await CredentialStore(secure: secure, directory: dir).save(testCredentials);
+    await CredentialStore(
+      secure: secure,
+      directory: dir,
+      runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+    ).save(testCredentials);
     secure.writeError = null;
   });
 
@@ -58,26 +61,30 @@ void main() {
       throw FileSystemException('cannot delete', file.path);
 
   ProviderContainer scope(CredentialStore store, {bool signedIn = true}) {
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      httpClientProvider.overrideWithValue(
-          MockClient((_) async => http.Response('', 204))),
-      sessionUrlProvider.overrideWithValue('http://s'),
-      if (signedIn) credentialsProvider.overrideWithValue(testCredentials),
-      credentialStoreProvider.overrideWithValue(store),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      localQuiescablesProvider.overrideWithValue(const []),
-      localResettablesProvider.overrideWithValue([store]),
-      onSessionChangedProvider.overrideWithValue(() async {}),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: db,
+      gate: controlled.gate,
+      credentials: signedIn ? testCredentials : null,
+      sessionUrl: 'http://s',
+      overrides: [
+        httpClientProvider.overrideWithValue(
+            MockClient((_) async => http.Response('', 204))),
+        credentialStoreProvider.overrideWithValue(store),
+        localQuiescablesProvider.overrideWithValue(const []),
+        localResettablesProvider.overrideWithValue([store]),
+        onSessionChangedProvider.overrideWithValue(() async {}),
+      ],
+    );
   }
 
   test('the file cannot be deleted: logout ends cleanly and the next launch '
       'opens at Log in, signed out', () async {
     final store = CredentialStore(
-        secure: secure, directory: dir, deleteFile: throwingDelete);
+      secure: secure,
+      directory: dir,
+      deleteFile: throwingDelete,
+      runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+    );
     await scope(store)
         .read(sessionServiceProvider)
         .logout()

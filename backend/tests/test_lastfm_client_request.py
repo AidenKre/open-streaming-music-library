@@ -1,4 +1,4 @@
-"""9D.1c step 1: how every Last.fm request leaves the server (spec §7.8, 9-U09 client).
+"""How every Last.fm request leaves the server.
 
 Every request is a POST with a form-encoded UTF-8 body to the configured base
 URL, so no key, token or signature travels in a URL; `User-Agent: OSML/<version>`;
@@ -109,7 +109,7 @@ def test_get_token_sends_exactly_method_api_key_and_signature():
     values = dict(form)
     assert values["method"] == "auth.getToken"
     planted.assert_secret_equal(values["api_key"], planted.API_KEY, "api_key")
-    # Signature written out from the spec (authentication spec §8), not the client's code.
+    # Signature written out from the authentication spec §8, not the client's code.
     expected = hashlib.md5(
         ("api_key" + planted.API_KEY + "method" + "auth.getToken" + planted.API_SECRET).encode("utf-8")
     ).hexdigest()

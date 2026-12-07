@@ -50,9 +50,12 @@ class AuthResult:
 
 
 def register(database, settings, username: str, password: str) -> AuthResult:
+    if not settings.osml_signup_enabled:
+        raise signup_policy.SignupDisabled("signup is disabled")
     if not is_valid_username(username) or is_reserved_username(username):
         raise InvalidUsername("invalid username")
     password = validate_password(password)
+    database.check_signup(lambda conn: signup_policy.check(conn, settings))
     password_hash = hash_password(settings, password)  # before the transaction
     key = username_key(username)
     tokens = new_session_tokens()

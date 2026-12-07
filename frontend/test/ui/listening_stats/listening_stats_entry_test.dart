@@ -1,10 +1,8 @@
-// Phase 9A.2a (spec §4 para 1 "Add Home entry point Listening stats by
-// appending a HomeEntryPoint(listening_stats) to the SC-07 list (a
-// Home-navigator route; Year in music is pushed from it)"; SC-07; plan
-// drift D8): the entry is appended after Phase 4's four, opens the page on
-// Home's navigator, and the page lists the links later pieces register
-// (the recap's "Year in music" is 9C.1's line in that list).
-import 'package:drift/native.dart';
+// The Listening stats entry is a `HomeEntryPoint(listening_stats)` appended
+// to the Home entry-point list (a Home-navigator route; Year in music is
+// pushed from it): it is appended after the four original entries, opens
+// the page on Home's navigator, and the page lists the links other features
+// register (the recap's "Year in music" is one line in that list).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +13,7 @@ import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_listening_stats_controls.dart';
 import 'stats_page_harness.dart' show sevenDays;
@@ -51,7 +50,7 @@ void main() {
     late FakeListeningStatsControls fake;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase(closeAtEnd: false);
       harness = await BrowseHarness.create(db);
       fake = FakeListeningStatsControls();
     });

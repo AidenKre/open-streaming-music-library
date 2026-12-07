@@ -1,4 +1,4 @@
-// One duplicate banner of the review page (SC-26: a view). It renders a
+// One duplicate banner of the review page (a view). It renders a
 // model `DuplicateBanner` and sends every input to the review controller or
 // the preview controller; the enabled states come from the model's fields.
 // Only the "+N more" expansion is local.

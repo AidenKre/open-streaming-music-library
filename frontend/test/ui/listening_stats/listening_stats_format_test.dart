@@ -1,6 +1,5 @@
-// Phase 9A.2a (spec §2 "Display minutes/hours rounded only at
-// presentation"; decision O13: hours and minutes rounded down, in one
-// place): the statistics page's presentation formatting.
+// The statistics page's presentation formatting: minutes and hours are
+// rounded only at presentation, rounded down, in one place.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';

@@ -4,8 +4,12 @@ import 'dart:convert';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
+import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/uploads/upload_preparation.dart';
+import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
 /// One upload item as the server answers it (wire shape).
@@ -20,10 +24,12 @@ Map<String, dynamic> itemJson(
   int receivedBytes = 0,
   int reviewVersion = 0,
   Map<String, dynamic>? error,
+  String? holdReason,
+  String? parentItemUuid,
 }) => {
   'item_uuid': itemUuid,
   'batch_uuid': batchUuid,
-  'parent_item_uuid': null,
+  'parent_item_uuid': parentItemUuid,
   'filename': filename,
   'selection_index': selectionIndex,
   'member_order_key': '',
@@ -36,9 +42,14 @@ Map<String, dynamic> itemJson(
   'created_at': 1,
   'updated_at': 1,
   'duplicate_check': null,
+  'hold_reason': ?holdReason,
 };
 
-Map<String, dynamic> batchJson(String batchUuid, {int itemCount = 1}) => {
+Map<String, dynamic> batchJson(
+  String batchUuid, {
+  int itemCount = 1,
+  int? importFailed,
+}) => {
   'batch_uuid': batchUuid,
   'label': null,
   'created_at': 1,
@@ -46,9 +57,10 @@ Map<String, dynamic> batchJson(String batchUuid, {int itemCount = 1}) => {
   'item_count': itemCount,
   'state_counts': <String, int>{},
   'items_path': '/tracks/uploads/$batchUuid/items',
+  'failed_imports': ?importFailed,
 };
 
-/// An SC-22 error answer.
+/// An error answer.
 ApiException apiError(
   int status,
   String code, {
@@ -116,7 +128,47 @@ class FakeUploadsApi implements UploadsApi {
   /// Every content PUT, in order.
   final puts = <FakePut>[];
 
+  /// When true, a content PUT ignores its abort trigger and stays open until
+  /// the test settles it: the server had stored the body before the abort
+  /// reached it, so its success arrives late.
+  bool putsIgnoreAbort = false;
+
   List<FakePut> get openPuts => [for (final p in puts) if (!p.isSettled) p];
+
+  final _putWaiters =
+      <({String? itemUuid, int count, Completer<FakePut> done})>[];
+
+  /// Completes with the content PUT of [itemUuid] (of any item when null)
+  /// once the manager has made it: at once when it is already in [puts].
+  /// With [count], waits for that many such PUTs and answers the last of them.
+  ///
+  /// It has no limit of its own: a PUT that never comes fails at the test
+  /// runner's timeout, as `waitForEmission` does.
+  Future<FakePut> putEntered({String? itemUuid, int count = 1}) {
+    final done = Completer<FakePut>();
+    _putWaiters.add((itemUuid: itemUuid, count: count, done: done));
+    _putMade();
+    return done.future;
+  }
+
+  void _putMade() {
+    _putWaiters.removeWhere((w) {
+      final matching = [
+        for (final p in puts)
+          if (w.itemUuid == null || p.itemUuid == w.itemUuid) p,
+      ];
+      if (matching.length < w.count) return false;
+      w.done.complete(matching[w.count - 1]);
+      return true;
+    });
+  }
+
+  /// The allocation calls and batch-status reads, in order
+  /// (`'allocate <batch>'`, `'getBatch <batch>'`).
+  List<String> get allocationCalls => [
+    for (final c in calls)
+      if (c.startsWith('allocate') || c.startsWith('getBatch')) c,
+  ];
 
   /// Default: a fresh allocation with every item `allocated`.
   Future<AllocationResult> Function(String frozenBodyJson) onAllocate =
@@ -176,6 +228,15 @@ class FakeUploadsApi implements UploadsApi {
   onRetry = (item, version) async => UploadItem.fromJson(
       itemJson(item, state: 'validating', reviewVersion: version + 1));
 
+  /// Default: every count 0 and no limit.
+  Future<UploadUsage> Function() onUsage = () async => UploadUsage(
+    libraryBytes: 0,
+    librarySizesUnknown: 0,
+    waitingBytes: 0,
+    waitingToCheck: 0,
+    limit: const SizeLimitNone(),
+  );
+
   /// Ends [answer] with [UploadTransferAborted] once [abortTrigger] fires,
   /// like the real API's gate wait (a hanging answer never holds a quiesce).
   Future<T> _abortable<T>(Future<T> answer, Future<void>? abortTrigger) {
@@ -230,12 +291,19 @@ class FakeUploadsApi implements UploadsApi {
     Future<void>? abortTrigger,
   }) {
     _record('listBatches');
+    listBatchesLimits.add(limit);
     return _abortable(Future.sync(() => onListBatches(after)), abortTrigger);
   }
+
+  /// The `limit` each `listBatches` call asked for, in order.
+  final listBatchesLimits = <int?>[];
 
   /// How each `listItems` call asked to wait for the server check, in
   /// order (the fake itself never waits or refuses).
   final listItemsWaits = <BindingWait>[];
+
+  /// The `limit` each `listItems` call asked for, in order.
+  final listItemsLimits = <int?>[];
 
   @override
   Future<UploadItemPage> listItems(
@@ -246,6 +314,7 @@ class FakeUploadsApi implements UploadsApi {
     BindingWait wait = BindingWait.untilVerified,
   }) {
     listItemsWaits.add(wait);
+    listItemsLimits.add(limit);
     _record('listItems $batchUuid');
     return _abortable(Future.sync(() => onListItems(batchUuid, after)), abortTrigger);
   }
@@ -254,6 +323,32 @@ class FakeUploadsApi implements UploadsApi {
   Future<UploadItem> cancelItem(String itemUuid, {Future<void>? abortTrigger}) {
     _record('cancelItem $itemUuid');
     return _abortable(Future.sync(() => onCancel(itemUuid)), abortTrigger);
+  }
+
+  @override
+  Future<UploadUsage> usage({Future<void>? abortTrigger}) {
+    _record('usage');
+    return _abortable(Future.sync(() => onUsage()), abortTrigger);
+  }
+
+  /// Default: the server knows no file.
+  Future<List<KnownFile>> Function(List<KnownFileQuery> files) onKnownFiles =
+      (_) async => <KnownFile>[];
+
+  /// Like the real call: while [gate] is set and not verified now it throws
+  /// [BindingNotVerified] and records nothing. The record holds the number
+  /// of files, no digest.
+  @override
+  Future<List<KnownFile>> knownFiles(
+    List<KnownFileQuery> files, {
+    Future<void>? abortTrigger,
+  }) {
+    final g = gate;
+    if (g != null && !g.isVerifiedNow) {
+      return Future.error(BindingNotVerified(BindingRefusal.notYet));
+    }
+    _record('knownFiles ${files.length}');
+    return _abortable(Future.sync(() => onKnownFiles(files)), abortTrigger);
   }
 
   @override
@@ -298,6 +393,8 @@ class FakeUploadsApi implements UploadsApi {
     final put = FakePut(
         itemUuid, expectedLength, expectedSha256, onProgress, abortTrigger);
     puts.add(put);
+    _putMade();
+    if (putsIgnoreAbort) return put._done.future;
     abortTrigger?.then((_) {
       put.aborted = true;
       put.fail(const UploadTransferAborted());
@@ -306,5 +403,62 @@ class FakeUploadsApi implements UploadsApi {
       put.fail(const UploadTransferAborted());
     });
     return put._done.future;
+  }
+}
+
+/// One review request as the manager handed it to [FakeReviewTransport].
+typedef ReviewSend = ({
+  ReviewActionKind kind,
+  String itemUuid,
+  String frozenBodyJson,
+  Future<void>? abortTrigger,
+});
+
+/// A scriptable [UploadReviewTransport]: each request is recorded in [sent]
+/// (its kind, item, frozen body verbatim and abort trigger) before [answer]
+/// is called, so an answer may read `sent.last`. The answer is the test's:
+/// there is no default receipt.
+class FakeReviewTransport implements UploadReviewTransport {
+  FakeReviewTransport({required this.answer});
+
+  final sent = <ReviewSend>[];
+  Future<Map<String, dynamic>> Function(ReviewActionKind kind, String itemUuid)
+  answer;
+
+  @override
+  Future<Map<String, dynamic>> send(
+    ReviewActionKind kind,
+    String itemUuid,
+    String frozenBodyJson, {
+    Future<void>? abortTrigger,
+  }) {
+    sent.add((
+      kind: kind,
+      itemUuid: itemUuid,
+      frozenBodyJson: frozenBodyJson,
+      abortTrigger: abortTrigger,
+    ));
+    return answer(kind, itemUuid);
+  }
+}
+
+/// A scriptable [ServerKnownFiles]: each call's digest and length keys are
+/// recorded in [calls] (a copy, as asked) before [answer] is called. The
+/// answer is the test's: there is no default.
+class FakeKnownFiles implements ServerKnownFiles {
+  FakeKnownFiles({required this.answer});
+
+  final calls = <List<({String sha256, int length})>>[];
+  Future<Map<({String sha256, int length}), KnownFileStatus>> Function(
+    List<({String sha256, int length})> files,
+  )
+  answer;
+
+  @override
+  Future<Map<({String sha256, int length}), KnownFileStatus>> lookup(
+    List<({String sha256, int length})> files,
+  ) {
+    calls.add(List.unmodifiable(files));
+    return answer(files);
   }
 }

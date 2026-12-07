@@ -9,6 +9,7 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/services/conversion/dismissed_conversion_failures.dart';
 
 /// One plain `NotifierProvider<List<ConversionJob>>` -- unlike downloads
 /// (`DownloadQueue`, a `ChangeNotifier` backing DB rows outside Riverpod),
@@ -19,8 +20,31 @@ final conversionJobsProvider =
       ConversionJobsNotifier.new,
     );
 
+/// What the last poll of the current [ConversionJobsNotifier.refreshAll]
+/// generation read from the server: an empty list means "none" only after
+/// [loaded]; [unknown] before the first successful read, [failed] after a
+/// poll that threw.
+enum ConversionsRead { unknown, loaded, failed }
+
+/// The read status beside the job list, kept by [ConversionJobsNotifier].
+final conversionsReadProvider =
+    NotifierProvider<ConversionsReadNotifier, ConversionsRead>(
+      ConversionsReadNotifier.new,
+    );
+
+class ConversionsReadNotifier extends Notifier<ConversionsRead> {
+  @override
+  ConversionsRead build() => ConversionsRead.unknown;
+
+  void set(ConversionsRead value) => state = value;
+}
+
 /// The comma-separated active-status filter `GET /jobs` accepts.
 const activeJobStatuses = 'queued,running';
+
+/// The status filter of the failure lookup a [ConversionJobsNotifier.refreshAll]
+/// makes once: a job that failed while the app was closed is shown.
+const failedJobStatus = 'failed';
 
 class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   @visibleForTesting
@@ -39,6 +63,15 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// Upper bound on active-set pages per poll (guards a misbehaving cursor).
   static const _maxActivePages = 20;
 
+  /// Page size for the failed-conversion lookup: the server's largest page
+  /// (`GET /jobs` allows up to 200). Mutable so tests can exercise the
+  /// cursor-following path.
+  @visibleForTesting
+  static int failedLookupPageSize = 200;
+
+  /// Upper bound on failed-lookup pages (5 x 200 = at most 1,000 jobs).
+  static const _maxFailedPages = 5;
+
   Timer? _pollTimer;
   bool _pollInFlight = false;
   bool _disposed = false;
@@ -55,6 +88,15 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// the current generation (one already in flight when [refreshAll] was
   /// called may predate the gap it's meant to cover).
   int _discoveryGeneration = 0;
+
+  /// Set by [refreshAll] until a failure lookup of the current generation
+  /// succeeds: the failed jobs are fetched once per [refreshAll], so a job
+  /// that failed while the app was closed is shown.
+  bool _failureLookupPending = false;
+
+  /// The failed jobs dismissed in this run (also when saving the dismissal
+  /// failed, so the row stays hidden until the app restarts).
+  final _dismissed = <int>{};
 
   @override
   List<ConversionJob> build() {
@@ -85,6 +127,16 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     _publish(_merge(state, [job]));
     _consecutiveFailures = 0;
     _scheduleNextPoll();
+    // The accepted conversion supersedes this track's earlier failures,
+    // whichever button started it.
+    final superseded = [
+      for (final j in state)
+        if (j.isFailed && j.uuidId == job.uuidId && j.jobId < job.jobId)
+          j.jobId,
+    ];
+    for (final id in superseded) {
+      await dismiss(id);
+    }
     return job;
   }
 
@@ -109,10 +161,34 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   Future<void> refreshAll() async {
     if (_disposed) return;
     _discoveryPending = true;
+    _failureLookupPending = true;
     _discoveryGeneration++;
+    ref.read(conversionsReadProvider.notifier).set(ConversionsRead.unknown);
     _pollTimer?.cancel();
     _pollTimer = null;
     await _poll();
+  }
+
+  /// Hides a failed job from the list, also after a restart (the id is
+  /// kept in [dismissedConversionFailuresProvider]). Any other job is left
+  /// alone. Never throws: a dismissal that could not be saved is only
+  /// logged, and the row may come back after a restart.
+  Future<void> dismiss(int jobId) async {
+    if (_disposed) return;
+    final job = _findByJobId(jobId);
+    if (job == null || !job.isFailed) return;
+    _dismissed.add(jobId);
+    _publish([for (final j in state) if (j.jobId != jobId) j]);
+    if (_disposed) return;
+    await _saveDismissal(jobId);
+  }
+
+  Future<void> _saveDismissal(int jobId) async {
+    try {
+      await ref.read(dismissedConversionFailuresProvider).add(jobId);
+    } catch (e) {
+      debugPrint('Conversion failure dismissal not saved: $e');
+    }
   }
 
   ConversionJob? _findByJobId(int jobId) {
@@ -177,16 +253,22 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     if (!ref.read(hasSessionProvider)) return;
     _pollInFlight = true;
     var ok = false;
+    final generation = _discoveryGeneration;
     try {
-      ok = await _pollOnce(_discoveryGeneration);
+      ok = await _pollOnce(generation);
     } catch (e, st) {
       debugPrint('Conversion job poll failed: $e\n$st');
+      if (!_disposed && generation == _discoveryGeneration) {
+        ref.read(conversionsReadProvider.notifier).set(ConversionsRead.failed);
+      }
     } finally {
       _pollInFlight = false;
     }
     if (_disposed) return;
     _consecutiveFailures = ok ? 0 : math.min(_consecutiveFailures + 1, 16);
-    if (_discoveryPending || state.any((j) => j.isActive)) {
+    if (_discoveryPending ||
+        _failureLookupPending ||
+        state.any((j) => j.isActive)) {
       _scheduleNextPoll();
     }
   }
@@ -194,7 +276,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
   /// One poll's fetches and merge. False when a tracked job's settle lookup
   /// failed: that job is left as it was (looked up again on the next poll,
   /// after the failure backoff) while every other job's update is still
-  /// published (U25-B-04).
+  /// published.
   Future<bool> _pollOnce(int generation) async {
     final api = ref.read(jobsApiProvider);
 
@@ -216,6 +298,46 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
       cursor = next;
     }
     if (generation == _discoveryGeneration) _discoveryPending = false;
+
+    // The failed jobs, once per refreshAll: one that failed while the app was
+    // closed is not in the state, so the settle lookups never find it. A
+    // failed lookup is tried again with the backoff; the rest of this poll
+    // is still published.
+    final failed = <ConversionJob>[];
+    var failureLookupOk = true;
+    if (_failureLookupPending && generation == _discoveryGeneration) {
+      try {
+        final fetched = <ConversionJob>[];
+        int? failedCursor;
+        for (var page = 0; page < _maxFailedPages; page++) {
+          final result = await api.getJobsPage(
+            status: failedJobStatus,
+            cursor: failedCursor,
+            limit: failedLookupPageSize,
+            retry: false,
+          );
+          if (_disposed) return true;
+          fetched.addAll(result.jobs);
+          final next = result.nextCursor;
+          if (next == null || (failedCursor != null && next <= failedCursor)) {
+            break;
+          }
+          failedCursor = next;
+        }
+        if (fetched.isNotEmpty) {
+          final stored =
+              await ref.read(dismissedConversionFailuresProvider).read();
+          if (_disposed) return true;
+          failed.addAll(
+            fetched.where((j) => j.isFailed && !stored.contains(j.jobId)),
+          );
+        }
+        if (generation == _discoveryGeneration) _failureLookupPending = false;
+      } catch (e) {
+        debugPrint('Conversion failure lookup failed: $e');
+        failureLookupOk = false;
+      }
+    }
 
     // 2. Tracked jobs that left the active set finished in the meantime:
     //    fetch each one's final state exactly (cursor is exclusive, so
@@ -255,10 +377,22 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
       }
     }
 
+    // Checked here, with no await before the merge: a conversion accepted
+    // while this poll waited supersedes a failure it fetched.
+    final superseded = <int>[];
+    failed.removeWhere((j) {
+      if (_dismissed.contains(j.jobId)) return true;
+      final later = state.followedBy(active).any(
+        (o) => o.uuidId == j.uuidId && o.jobId > j.jobId,
+      );
+      if (later) superseded.add(j.jobId);
+      return later;
+    });
+    _dismissed.addAll(superseded);
     final before = state;
     final next = _merge(
       before.where((j) => !vanished.contains(j.jobId)).toList(),
-      [...active, ...settled],
+      [...active, ...settled, ...failed],
     );
     final finishedOne = next.any((j) {
       if (!j.isDone) return false;
@@ -266,6 +400,13 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
       return prev != null && prev.isActive;
     });
     _publish(next);
+    // Loaded only once the failed conversions were read too; set after the
+    // publish so the page never says there are none before its rows show.
+    if (!_disposed && generation == _discoveryGeneration) {
+      ref
+          .read(conversionsReadProvider.notifier)
+          .set(failureLookupOk ? ConversionsRead.loaded : ConversionsRead.failed);
+    }
 
     // A finished conversion bumped the track's codec/revision server-side;
     // pull it so stale-download detection and the next edit's base_revision
@@ -280,6 +421,11 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
         }),
       );
     }
-    return allSettled;
+    // One after another: each save reads the stored list and writes it back.
+    for (final id in superseded) {
+      if (_disposed) break;
+      await _saveDismissal(id);
+    }
+    return allSettled && failureLookupOk;
   }
 }

@@ -1,15 +1,13 @@
-// Phase 8B.2a / 8-C04 (unit half), spec §6 "fence late completion": a
-// download that finishes after its track was deleted (sync tombstone) or
+// A download that finishes after its track was deleted (sync tombstone) or
 // after a Delete download fenced it routes its just-written file through
-// `owned_file_cleanup`, so a failed delete is retried instead of orphaned.
-// The downloader holds the path lock over rename → DB write, so a cleanup
-// retry can never see a renamed-but-unrecorded file at a reused path; a path
-// reused by a new download survives a stale row's retry.
+// `owned_file_cleanup`, so a failed delete is retried instead of orphaned. The
+// downloader holds the path lock over rename → DB write, so a cleanup retry can
+// never see a renamed-but-unrecorded file at a reused path; a path reused by a
+// new download survives a stale row's retry.
 import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -24,6 +22,7 @@ import 'package:frontend/services/storage/owned_file_cleanup.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
@@ -41,12 +40,18 @@ TrackUI _track(String uuid) => TrackUI(
 Future<List<Map<String, Object?>>> _cleanupRows(AppDatabase db) =>
     ownedFileCleanupRows(db, const ['id', 'path', 'attempts']);
 
-Future<void> _waitForFinish(DownloadManager m) async {
-  for (var i = 0; i < 2000; i++) {
-    if (!m.snapshot().any((j) => j.isActive || j.isQueued)) return;
-    await Future<void>.delayed(const Duration(milliseconds: 1));
+Future<void> _waitForFinish(DownloadManager m) {
+  bool done() => !m.snapshot().any((j) => j.isActive || j.isQueued);
+  if (done()) return Future.value();
+  final finished = Completer<void>();
+  void check() {
+    if (!done() || finished.isCompleted) return;
+    m.removeListener(check);
+    finished.complete();
   }
-  fail('download did not finish');
+
+  m.addListener(check);
+  return finished.future;
 }
 
 void main() {
@@ -59,7 +64,7 @@ void main() {
   late OwnedFileCleanup cleanup;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     docs = await Directory.systemTemp.createTemp('owned_cleanup_late');
     tracks = Directory(p.join(docs.path, 'tracks'));
     unlinkError = null;
@@ -84,7 +89,6 @@ void main() {
   });
 
   tearDown(() async {
-    await db.close();
     if (docs.existsSync()) await docs.delete(recursive: true);
   });
 
@@ -111,7 +115,7 @@ void main() {
   }
 
   Future<void> insertTrack(String uuid) => db.into(db.tracks).insert(
-    TracksCompanion.insert(uuidId: uuid, createdAt: 0, lastUpdated: 0),
+    TracksCompanion.insert(uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
   );
 
   Future<void> tombstone(String uuid) =>
@@ -262,11 +266,10 @@ void main() {
         .getSingle();
     expect(row.filePath, path);
   });
-  // 8B.2b (DEV-8B2a-06 / OPEN-8B2a-01, spec §6 ¶6 "every local removal
-  // path"): a re-download at another quality (a replacement) drops the
-  // reference to the old file, and to a superseded damaged copy, in the
-  // swap itself; both go through `owned_file_cleanup`, enqueued in the
-  // swap's transaction and attempted only after it committed.
+  // A re-download at another quality (a replacement) drops the reference to the
+  // old file, and to a superseded damaged copy, in the swap itself; both go
+  // through `owned_file_cleanup`, enqueued in the swap's transaction and
+  // attempted only after it committed.
   group('a replacement swap', () {
     late String old;
 
@@ -291,6 +294,7 @@ void main() {
               uuidId: uuid,
               createdAt: 0,
               lastUpdated: 0,
+              revision: 1,
               filePath: Value(old),
               damagedFilePath: Value(damaged),
               downloadedBitrateKbps: const Value(128),

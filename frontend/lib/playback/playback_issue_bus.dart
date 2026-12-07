@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/playback/playback_engine.dart'
     show EngineCommandFailure;
 
-/// Something the playback model found while deciding or playing (SC-27).
+/// Something the playback model found while deciding or playing.
 /// Resolvers return issues; only appliers (the playback core and
 /// PlaybackRequests) publish them. Nothing is shown to the user yet: the
 /// typed issues are the seam for later UI (error banner, re-download).
@@ -14,8 +14,8 @@ sealed class PlaybackIssue {
   const PlaybackIssue();
 }
 
-/// A recorded download whose file is not on disk (SC-06/SC-27). Found by an
-/// async stat; playback falls back under the normal offline policy.
+/// A recorded download whose file is not on disk. Found by an async stat;
+/// playback falls back under the normal offline policy.
 final class LocalFileMissing extends PlaybackIssue {
   const LocalFileMissing(this.trackUuid, this.path);
   final String trackUuid;
@@ -34,16 +34,16 @@ final class LocalFileMissing extends PlaybackIssue {
   String toString() => 'LocalFileMissing($trackUuid, $path)';
 }
 
-/// How a source failure was classified (SC-27 §2.9). [missingLocalFile],
+/// How a source failure was classified. [missingLocalFile],
 /// [damagedLocalFile] and [gone] are confirmed and recovered (a stream
 /// fallback online, a skip offline; gone always skips). A transient stream
-/// failure is skipped only offline (decision 1); unknown never skips.
+/// failure is skipped only offline; unknown never skips.
 enum SourceFailureKind {
   missingLocalFile,
 
-  /// The recorded download is on disk but failed to play (decision 6). Not
-  /// yet proof of damage (review major 1): online it streams and is marked
-  /// damaged only once that stream plays; offline it is skipped, unmarked.
+  /// The recorded download is on disk but failed to play. Not yet proof of
+  /// damage: online it streams and is marked damaged only once that stream
+  /// plays; offline it is skipped, unmarked.
   damagedLocalFile,
   gone,
   transient,
@@ -63,7 +63,7 @@ final class PlaybackSourceFailed extends PlaybackIssue {
   String toString() => 'PlaybackSourceFailed($trackUuid, $kind, $errorCode)';
 }
 
-/// An internal playback task failed (its error sink, SC-27 invariant 13).
+/// An internal playback task failed (its error sink).
 final class PlaybackTaskFailed extends PlaybackIssue {
   const PlaybackTaskFailed(this.task, this.error);
   final String task;
@@ -73,7 +73,7 @@ final class PlaybackTaskFailed extends PlaybackIssue {
   String toString() => 'PlaybackTaskFailed($task, $error)';
 }
 
-/// A native engine command did not take effect (SC-27 §6, 7P.1). Published
+/// A native engine command did not take effect. Published
 /// by the playback core, which rebuilds from queue data when the engine
 /// diverged. Carries identities only (no URL, token or path).
 final class PlaybackEngineCommandFailed extends PlaybackIssue {
@@ -84,7 +84,7 @@ final class PlaybackEngineCommandFailed extends PlaybackIssue {
   String toString() => 'PlaybackEngineCommandFailed($failure)';
 }
 
-/// The playback issue stream and log (SC-27 `PlaybackIssueBus`).
+/// The playback issue stream and log.
 class PlaybackIssueBus {
   final StreamController<PlaybackIssue> _controller =
       StreamController<PlaybackIssue>.broadcast();

@@ -1,27 +1,19 @@
-"""7A.3b S1: ``Database.upload_commit_preflight`` (spec 6 step 3: the exact layer
-of ``find_duplicates`` for the committing owner, uncapped, digest-bearing
-``pending`` rows included; a match is acknowledged by the frozen library list,
-by a listed staged item that published it, or symmetrically by the publishing
-item's persisted acknowledgements; fingerprints are never enforced; SC-28:
-foreign uuids acknowledge nothing)."""
-
-import pytest
+"""``Database.upload_commit_preflight``: the exact layer of ``find_duplicates``
+for the committing owner, uncapped, digest-bearing ``pending`` rows included;
+a match is acknowledged by the frozen library list, by a listed staged item
+that published it, or symmetrically by the publishing item's persisted
+acknowledgements; fingerprints are never enforced; foreign uuids acknowledge
+nothing."""
 
 from app.services.audio_identity import AudioIdentity, identity_to_columns
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_publish_fixtures import import_item, library_track, prepared_commit
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, new_uuid, print_of
 
 TABLES = ("upload_commit_journal", "upload_items", "upload_item_acknowledgements",
           "track_duplicate_candidates")
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def preflight(db, commit):

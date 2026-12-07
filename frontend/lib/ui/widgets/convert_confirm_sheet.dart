@@ -10,8 +10,8 @@ import 'package:frontend/services/conversion/conversion_warning.dart';
 /// no checkbox). It borrows the outer shell from `_confirmDisconnect`
 /// (`settings_dialog.dart`) -- a bottom sheet, not a nested `AlertDialog`, so
 /// a back-gesture dismissal can't accidentally pop the parent route -- and
-/// adds a stateful `CheckboxListTile` gate on top, per the "I
-/// understand" checkbox the conversion feature's settled decisions call for.
+/// adds a stateful `CheckboxListTile` gate on top (the "I
+/// understand" checkbox).
 ///
 /// The warning copy is chosen from the format matrix (lossless/lossy source
 /// x target, see [conversionWarning]); the checkbox gates Convert for every
@@ -50,8 +50,7 @@ Future<bool> showConvertConfirmSheet(
 
 /// The sheet's content. The "I understand" tick lives in this State, not
 /// in the route's builder: the route re-runs its builder on a rebuild (a
-/// theme or media change), which would reset a local variable to unticked
-/// (U25-A-04).
+/// theme or media change), which would reset a local variable to unticked.
 class _ConvertConfirmBody extends StatefulWidget {
   const _ConvertConfirmBody({required this.title, required this.warning});
 

@@ -1,9 +1,8 @@
-"""Sign-off DEV-7-25 link fallback, review round 1 (link-fallback-review-table.md
-T-1/T-2/T-4, link-fallback-review-durability.md D-1/D-2/D-3 and nits): a temp
-is removed only when the record proves this operation made it, only as a
-regular file in a folder inside the owner's root; a placement that took effect
-but reported an error is still removed with the failure; long names, FIFOs and
-torn retries never leave a row that cannot be cleaned or a hung reader."""
+"""Link fallback clean-up: a temp is removed only when the record proves this
+operation made it, only as a regular file in a folder inside the owner's root;
+a placement that took effect but reported an error is still removed with the
+failure; long names, FIFOs and torn retries never leave a row that cannot be
+cleaned or a hung reader."""
 
 import errno
 import json
@@ -16,23 +15,11 @@ from app.services import organizer, upload_placement, upload_recovery
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeCoverArt, journal, library_root
 from tests.upload_publish_fixtures import make_publisher, prepared_commit
-from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 _real_rename = os.rename
 _real_unlink = os.unlink
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
 
 
 def _refuse(monkeypatch, err):
@@ -69,7 +56,7 @@ def _prepared_in_library(db, music):
     return commit, work, root, final
 
 
-# ── D-1: a file already at the temp name is never ours ──────────────────────
+# ── a file already at the temp name is never ours ───────────────────────────
 
 def test_a_foreign_file_at_the_temp_name_survives_the_failure_and_the_clean_up(db, music, monkeypatch):
     commit, _work, _root, final = _prepared_in_library(db, music)
@@ -105,7 +92,7 @@ def test_a_rename_records_no_temp_and_its_clean_up_removes_none(db, music, monke
 
 
 def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(world, db, music, monkeypatch):
-    """T-4: the earlier attempt's temp goes, and its folder is flushed, before
+    """The earlier attempt's temp goes, and its folder is flushed, before
     the new record is written, so a power cut cannot bring that temp back
     behind a record that no longer names it."""
     commit = world.commit()
@@ -132,7 +119,7 @@ def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(world, d
     assert rewritten and flushed < rewritten[0]
 
 
-# ── D-2: the temp's folder must really be inside the owner's root ───────────
+# ── the temp's folder must really be inside the owner's root ────────────────
 
 def test_a_record_whose_final_is_a_symlink_from_outside_removes_nothing_outside(
         db, music, tmp_path):
@@ -172,7 +159,7 @@ def test_a_symlink_at_the_temp_name_is_never_removed(db, music, tmp_path):
     assert temp.is_symlink() and target.read_bytes() == b"someone else's"
 
 
-# ── D-3: never block on a FIFO swapped in ───────────────────────────────────
+# ── never block on a FIFO swapped in ────────────────────────────────────────
 
 def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeypatch):
     commit, work, root, final = _prepared_in_library(db, music)
@@ -196,7 +183,7 @@ def test_the_record_and_the_final_are_opened_without_blocking(db, music, monkeyp
         assert flags[path] & os.O_NONBLOCK and flags[path] & os.O_NOFOLLOW
 
 
-# ── T-1: a name the filesystem cannot hold is gone, never "not removed" ─────
+# ── a name the filesystem cannot hold is gone, never "not removed" ──────────
 
 def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypatch):
     commit, _work, root, final = _prepared_in_library(db, music)
@@ -217,7 +204,7 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(db, music, monkeypa
     assert not _record(commit).exists()
 
 
-# ── T-2: a placement that took effect but reported an error ─────────────────
+# ── a placement that took effect but reported an error ──────────────────────
 
 def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failure(
         db, music, monkeypatch):
@@ -261,7 +248,7 @@ def test_a_fallback_failure_after_placement_removes_the_placed_file(world, db, m
     assert not os.path.lexists(organizer.temp_name_for(final))
 
 
-# ── nits ────────────────────────────────────────────────────────────────────
+# ── the record's removal ────────────────────────────────────────────────────
 
 def test_the_records_removal_is_flushed(db, music, monkeypatch):
     commit, _work, root, _final = _prepared_in_library(db, music)
@@ -290,7 +277,7 @@ def test_a_journal_without_a_work_path_has_no_leftovers(db, music):
                                             uploads_root=music / ".uploads", library_root=root) is True
 
 
-# ── re-check R1-1: the copy's work-file hash happens before its temp exists ──
+# ── the copy's work-file hash happens before its temp exists ────────────────
 
 def test_a_copy_reads_the_work_file_before_it_creates_its_temp(db, music, monkeypatch):
     """The window between the temp's O_EXCL create and the flushed record

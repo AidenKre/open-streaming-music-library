@@ -7,7 +7,7 @@ import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 import 'package:frontend/ui/listening_stats/stats_ranked_card_view.dart';
 
 /// The statistics page's three top lists: horizontally scrolling rows of
-/// the shared Phase 4 cards, each with its rank and the snapshot's numbers.
+/// the shared cards, each with its rank and the snapshot's numbers.
 class StatsTopListsView extends StatelessWidget {
   const StatsTopListsView({
     super.key,

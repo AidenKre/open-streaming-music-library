@@ -1,10 +1,9 @@
-import sqlite3
-
 from fastapi import APIRouter, Depends, Query
 
 from app.core.api_errors import api_error
 from app.core.bounded_body import json_body
-from app.database.database import HistoryEventConflict
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX
+from app.database.history import HistoryEventConflict
 from app.library import Library, current_library
 from app.models.history import GetHistoryChangesResponse, PostHistoryRequest
 
@@ -13,19 +12,11 @@ router = APIRouter(prefix="/history")
 
 @router.get("/changes", response_model=GetHistoryChangesResponse)
 def get_history_changes(
-    after: int = Query(0, ge=0, le=2**63 - 1),
+    after: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(200, ge=1, le=1000),
     library: Library = Depends(current_library),
 ):
-    try:
-        events, latest_revision, next_cursor = library.get_history_changes(after, limit)
-    except sqlite3.Error as exc:
-        raise api_error(
-            503,
-            "history_unavailable",
-            "History is temporarily unavailable. Try again later.",
-            retryable=True,
-        ) from exc
+    events, latest_revision, next_cursor = library.get_history_changes(after, limit)
     return GetHistoryChangesResponse(
         events=events, nextCursor=next_cursor, latestRevision=latest_revision
     )
@@ -45,12 +36,5 @@ def post_history(
             "An event with this ID already has different values.",
             retryable=False,
             conflicting_event_uuids=exc.event_uuids,
-        ) from exc
-    except sqlite3.Error as exc:
-        raise api_error(
-            503,
-            "history_unavailable",
-            "History is temporarily unavailable. Try again later.",
-            retryable=True,
         ) from exc
     return {"acknowledged": acknowledged}

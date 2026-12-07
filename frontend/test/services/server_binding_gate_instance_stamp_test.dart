@@ -1,6 +1,5 @@
-// Phase 7B.1a (SC-01 rule 6 → rule 1's different-server flow): a page
-// stamped by another instance is reported to the binding gate, which then
-// blocks exactly as when its own probe finds a different server:
+// A page stamped by another instance is reported to the binding gate, which
+// then blocks exactly as when its own probe finds a different server:
 //  * while the current connection is verified with the reporting run's
 //    connection (`verifiedConnection`, captured when the run started) →
 //    BindingDifferentServer, the token may no longer be sent,
@@ -10,16 +9,16 @@
 //    verification, after sign-out or disposal is dropped: whatever already
 //    took over decides;
 //  * the next connection whose probe finds the bound instance verifies
-//    again (D14: the bound server answering clears the block).
+//    again (the bound server answering clears the block).
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 const _bound = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const _other = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -35,7 +34,7 @@ void main() {
   late List<BindingGateState> states;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: _url, instanceId: _bound);
     controlled = ControlledGate(db);
     gate = controlled.gate;
@@ -50,10 +49,7 @@ void main() {
   late int connection;
 
   Future<void> verify() async {
-    final done = gate.startConnection(_url);
-    await pumpEventQueue();
-    controlled.respond(_bound);
-    await done;
+    await verifyGate(controlled, url: _url, instanceId: _bound);
     expect(gate.state, isA<BindingVerified>());
     connection = gate.verifiedConnection!;
   }

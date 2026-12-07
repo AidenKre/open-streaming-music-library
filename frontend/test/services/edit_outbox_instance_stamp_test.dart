@@ -1,5 +1,4 @@
-// Phase 7B.1a-f1 (SC-01 rule 6 for writes; 7B.1a review #1, exit proof a):
-// an edit-outbox flush whose PATCH response is stamped by another server
+// An edit-outbox flush whose PATCH response is stamped by another server
 // instance treats that edit as not delivered:
 //  * the flush stops at the first mismatching response: that edit's row,
 //    and every local catalog row, stay exactly as before the send (not
@@ -7,21 +6,18 @@
 //    (200, 409, 404, 422, 503);
 //  * no later pending edit is sent, and the catalog pull of the same sync
 //    does not run;
-//  * rule 1's different-server flow runs (the gate blocks), from the sync
+//  * the different-server flow runs (the gate blocks), from the sync
 //    path and from a standalone flush;
 //  * nothing is re-sent while the binding is blocked (no retry storm);
 //  * the bound instance (any case) and a legacy server (no stamp) flush as
 //    today.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:http/http.dart' as http;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -29,7 +25,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -39,7 +36,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedTestBinding(
       db,
       baseUrl: 'http://s',
@@ -51,13 +48,12 @@ void main() {
     }
     controlled = ControlledGate(db);
     server = StampedServer();
-    c = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        apiClientProvider.overrideWithValue(server.client),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
-      ],
+    c = testContainer(
+      db: db,
+      api: server.client,
+      gate: controlled.gate,
+      offline: false,
+      disposeAtEnd: false,
     );
     c.listen(trackSyncProvider, (_, _) {});
     await c.read(trackSyncProvider.future);
@@ -81,7 +77,6 @@ void main() {
   tearDown(() async {
     controlled.dispose();
     c.dispose();
-    await db.close();
   });
 
   Future<void> syncNow() => c.read(trackSyncProvider.notifier).sync();
@@ -185,8 +180,8 @@ void main() {
   });
 
   test('a flush queued behind the mismatching one sends nothing', () async {
-    // Review F1: both flushes hold the verified token before the first one's
-    // response is checked; the second gets the mutex after the report.
+    // Both flushes hold the verified token before the first one's response is
+    // checked; the second gets the mutex after the report.
     server.stamp = otherInstance;
     final outbox = c.read(editOutboxProvider);
 
@@ -208,9 +203,8 @@ void main() {
   });
 
   test('an unreachable server stops the flush after the first edit', () async {
-    // Review F2: the sequential flush must not walk every pending edit
-    // through its own retries (and hold the edit mutex) when the transport
-    // is down.
+    // The sequential flush must not walk every pending edit through its own
+    // retries (and hold the edit mutex) when the transport is down.
     server.onPatchTrack = (_, _) => throw http.ClientException('down');
     final before = await catalogAndOutboxSnapshot(db);
 

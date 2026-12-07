@@ -1,11 +1,9 @@
-"""Sign-off DEV-M-10 (changed 2026-11-17): an import-folder archive whose every
-audio file was imported is deleted. The owner's rule: "only after every song
-in the zip is successfully imported (so if one track fails, then the zip
-stays, if EVERYTHING passes, then the zip is safe to delete)". Non-audio
-entries (covers, text, macOS helper files) are ignored. A track refused for
-its own content sends the archive to ``.imported/`` as before; an outside
-failure keeps it in place for a retry. Every guard of the deletion has a test
-here that fails when the guard is removed."""
+"""An import-folder archive whose every audio file was imported is deleted; if
+one track fails, the archive stays. Non-audio entries (covers, text, macOS
+helper files) are ignored. A track refused for its own content sends the
+archive to ``.imported/``; an outside failure keeps it in place for a retry.
+Every guard of the deletion has a test here that fails when the guard is
+removed."""
 
 import errno
 import logging
@@ -18,20 +16,18 @@ import pytest
 
 from app.services import file_watcher, ingestion
 from app.services.file_watcher import FileWatcher
+from app.core.disk_blocks import block_size, disk_cost
 from app.services.import_archive import ArchiveUnpacker
-from app.services.import_outcome import ImportOutcome, file_identity
+from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note, file_identity
 from app.services.ingestion import Ingestor, IngestorContext
+from app.services.storage_ledger import StorageLedger
 from tests.archive_builders import write_tar
 from tests.upload_zip_fixtures import tiny_limits
+from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
 OPERATOR = "uvicorn.error"
 OWNER = 7
 DELETED = f"An archive in an import folder of user {OWNER} was imported in full (2 audio files) and deleted."
-
-
-@pytest.fixture(autouse=True)
-def quick_check_passes(monkeypatch):
-    monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
 
 
 def _ingestor(tmp_path, organize=None):
@@ -122,7 +118,10 @@ def test_g2_an_archive_without_audio_is_set_aside_not_deleted(tmp_path, caplog):
     assert _ingest(tmp_path, archive, caplog) is ImportOutcome.IMPORTED
 
     assert [p.name for p in (folder / ".imported").iterdir()] == ["readme.zip"]
-    assert _lines(caplog) == []
+    assert _lines(caplog) == [
+        "An archive in an import folder of user 7 held no audio and was moved to .imported as"
+        " .imported/readme.zip (it was readme.zip)."
+    ]
 
 
 def test_an_outside_failure_keeps_the_archive_in_place(tmp_path, caplog):
@@ -202,7 +201,7 @@ def test_g5_a_planned_audio_file_missing_from_the_unpack_keeps_the_archive(tmp_p
 
 
 def test_a_symlinked_archive_is_never_deleted(tmp_path, caplog):
-    """Since the pre-merge review (A4-01) a link is not read through either: it
+    """A link is not read through either: it
     is not unpacked and not set aside, it stays where it is."""
     folder = _folder(tmp_path)
     target = _album_zip(tmp_path, "elsewhere.zip")
@@ -273,11 +272,12 @@ def test_a_failed_deletion_is_not_retried_in_the_same_run(tmp_path, caplog, monk
     folder = _folder(tmp_path)
     archive = _album_zip(folder)
     _refuse_unlink(monkeypatch, archive)
-    monkeypatch.setattr(file_watcher, "wait_until_ready", lambda path, stop=None: True)
+    monkeypatch.setattr(file_watcher, "wait_until_ready", lambda path, **kw: True)
     ingestor = _ingestor(tmp_path)
     calls = []
-    watcher = FileWatcher(folder, on_file=lambda p: calls.append(p) or ingestor.ingest_file(
-        p, imported_dir=folder / ".imported"))
+    watcher = FileWatcher(folder, on_file=lambda p: calls.append(p) or ingestor.ingest(
+        p, imported_dir=folder / ".imported"),
+        pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
     try:
         assert watcher.process_file_after_stable(archive) is True
         watcher._queue = MagicMock()
@@ -432,6 +432,11 @@ def _kept_line(reason):
             " server restarts.")
 
 
+def _retried_line(reason):
+    return (f"An archive in an import folder of user {OWNER} could not be set aside in .imported"
+            f" ({reason}); moving it aside is tried again later.")
+
+
 def _set_aside_twice(tmp_path, caplog):
     """An archive the server sets aside (one track is already in the library),
     offered twice; how often its members were handed to the organizer."""
@@ -496,7 +501,97 @@ def test_an_archive_kept_after_a_refused_set_aside_is_tried_again_once_it_change
     assert organize.call_count == 4
 
 
-# --- review r1 #2: songs in formats the server does not import ------------------------
+def _under_the_watcher(ingestor, archive, folder):
+    """One attempt as the watcher makes it, with a note of its own."""
+    note = AttemptNote()
+    token = attempt_note.set(note)
+    try:
+        return ingestor.ingest(archive, imported_dir=folder / ".imported"), note
+    finally:
+        attempt_note.reset(token)
+
+
+def test_the_watchers_retry_of_a_failed_set_aside_repeats_only_the_set_aside(tmp_path, caplog, monkeypatch):
+    real_rename = os.rename
+    refused = []
+
+    def refuse_once(src, dst, **kwargs):
+        if not refused:
+            refused.append(src)
+            raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+        return real_rename(src, dst, **kwargs)
+
+    monkeypatch.setattr(ingestion.os, "rename", refuse_once)
+    folder = _folder(tmp_path)
+    archive = _album_zip(folder)
+    organize = _by_name({"b.flac": ImportOutcome.DUPLICATE})
+    ingestor = _ingestor(tmp_path, organize)
+    unpacks = []
+    real_unpack = ingestor._archives.unpack
+    monkeypatch.setattr(ingestor._archives, "unpack", lambda *a, **k: unpacks.append(1) or real_unpack(*a, **k))
+
+    with caplog.at_level(logging.INFO):
+        first, note = _under_the_watcher(ingestor, archive, folder)
+        assert (first, note.lines, note.retry) == (ImportOutcome.MOVE_FAILED, [_retried_line("EACCES")], True)
+        assert _lines(caplog) == []  # the watcher's list writes it, once
+        again, _ = _under_the_watcher(ingestor, archive, folder)
+
+    assert again is ImportOutcome.IMPORTED
+    assert (len(unpacks), organize.call_count) == (1, 2)  # never unpacked again
+    assert not archive.exists()
+    assert [p.name for p in (folder / ".imported").iterdir()] == ["album.zip"]
+
+
+def test_a_cross_device_set_aside_under_the_watcher_keeps_its_line_and_its_memory(
+        tmp_path, caplog, monkeypatch):
+    def refuse(src, dst, **kwargs):
+        raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+
+    monkeypatch.setattr(ingestion.os, "rename", refuse)
+    folder = _folder(tmp_path)
+    archive = _album_zip(folder)
+    ingestor = _ingestor(tmp_path, _by_name({"b.flac": ImportOutcome.DUPLICATE}))
+
+    with caplog.at_level(logging.INFO):
+        first, note = _under_the_watcher(ingestor, archive, folder)
+        again, _ = _under_the_watcher(ingestor, archive, folder)
+
+    assert (first, note.lines, note.retry) == (ImportOutcome.MOVE_FAILED, [], False)
+    assert again is ImportOutcome.REFUSED
+    assert _lines(caplog) == [_kept_line("EXDEV")]
+
+
+class _NoReservations:
+    """The ledger's database with nothing reserved: the admission alone decides."""
+
+    def reserve_storage(self, *, admit, **kwargs):
+        admit(type("Totals", (), {"reserved": 0})())
+        raise AssertionError("admitted")
+
+
+def test_an_archive_without_room_tells_the_watcher_its_workspace_estimate_and_floor(tmp_path, caplog):
+    folder = _folder(tmp_path)
+    archive = _album_zip(folder)
+    workspace = tmp_path / "workspace" / f"u{OWNER}"
+    ledger = StorageLedger(_NoReservations(), path=tmp_path, floor_bytes=4096, boot_id="boot",
+                           default_limit_bytes=None,
+                           disk_usage=lambda path: type("Usage", (), {"free": 100})())
+    ingestor = Ingestor(IngestorContext(
+        workspace_dir=workspace, organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
+        archives=ArchiveUnpacker(owner_id=OWNER, ledger=ledger, limits=lambda: tiny_limits())))
+
+    with caplog.at_level(logging.INFO):
+        outcome, note = _under_the_watcher(ingestor, archive, folder)
+
+    assert outcome is ImportOutcome.NO_SPACE
+    block = block_size(workspace)
+    assert note.room == (workspace, 2 * disk_cost(50, block), 4096)  # the two audio entries
+    assert note.lines == [f"An archive in an import folder of user {OWNER} was not unpacked now"
+                          " (insufficient_storage); it is tried again later."]
+    assert _lines(caplog) == []
+
+
+# --- songs in formats the server does not import ------------------------
 
 @pytest.mark.parametrize("other", ["bonus.ogg", "Bonus/live.OPUS", "x.aiff", "y.wma", "z.aac", "w.alac"])
 def test_r1_2_an_archive_with_audio_the_server_cannot_import_is_set_aside_not_deleted(
@@ -526,9 +621,9 @@ def test_r1_2_a_macos_helper_named_like_audio_does_not_count(tmp_path, caplog):
 
 def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after_a_full_import(
         tmp_path, caplog, monkeypatch):
-    """Bug row U05-B-01: a member landing on a library name a different track
-    already uses is imported under a numbered name (IMPORTED), so the archive is
-    deleted under the DEV-M-10 rule instead of being set aside."""
+    """A member landing on a library name a different track already uses is
+    imported under a numbered name (IMPORTED), so the archive is deleted after a
+    full import instead of being set aside."""
     from unittest.mock import patch
 
     from tests.name_clash_rig import META, Rig
@@ -554,9 +649,9 @@ def test_an_archive_whose_member_clashes_with_a_different_track_is_deleted_after
 
 def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_stays(
         tmp_path, caplog, monkeypatch):
-    """Owner's decision 2026-11-17 (U05-B-01 review #4) with DEV-M-10 ("an
-    outside failure -> stays"): the member's import is environmental, so the
-    archive stays where it is, neither set aside nor deleted, for a later try."""
+    """The member's import is environmental (the library file it meets cannot be
+    read now), so the archive stays where it is, neither set aside nor deleted,
+    for a later try."""
     from unittest.mock import patch
 
     from tests.name_clash_rig import META, Rig
@@ -585,3 +680,20 @@ def test_an_archive_whose_member_meets_a_library_file_that_cannot_be_read_now_st
     deferred = [r.getMessage() for r in caplog.records if r.name == "app.services.organizer"]
     assert "import deferred: the audio of the file already under this name cannot be read now" in deferred
     assert not any(str(tmp_path) in line for line in deferred)
+
+
+def test_an_archive_set_aside_next_to_a_file_of_its_name_takes_the_next_free_name(tmp_path, caplog):
+    folder = _folder(tmp_path)
+    archive = _album_zip(folder)
+    before = archive.read_bytes()
+    (folder / ".imported").mkdir()
+    other = folder / ".imported" / "album.zip"
+    other.write_bytes(b"another file")
+
+    outcome = _ingest(tmp_path, archive, caplog, _by_name({"b.flac": ImportOutcome.DUPLICATE}))
+
+    assert outcome is ImportOutcome.IMPORTED
+    assert not archive.exists()
+    assert other.read_bytes() == b"another file"
+    assert (folder / ".imported" / "album-2.zip").read_bytes() == before
+    assert sorted(p.name for p in (folder / ".imported").iterdir()) == ["album-2.zip", "album.zip"]

@@ -1,13 +1,12 @@
-// Phase 9D.2e S8: how the Integrations page is reached.
-//  * Spec §7.12: "SessionDestination.integrations (SC-08), opened from an
-//    Integrations row under Settings → Library tools (SC-21), gated on the
-//    integrations block (SC-03). When the block says available: false, the
-//    row shows only for a user who still has a connection (read from the
-//    status route each time Settings opens), and the page offers the status
-//    and Disconnect. Without the block there is no row."
-//  * 9-F13 (unit half): row absent without the block; with available:
-//    false it shows only for a connected user; with available: true it
-//    shows connected or not.
+// How the Integrations page is reached.
+//  * `SessionDestination.integrations` is opened from an Integrations row
+//    under Settings → Library tools, gated on the integrations block. When
+//    the block says available: false, the row shows only for a user who
+//    still has a connection (read from the status route each time Settings
+//    opens), and the page offers the status and Disconnect. Without the
+//    block there is no row.
+//  * Row absent without the block; with available: false it shows only for
+//    a connected user; with available: true it shows connected or not.
 // Real model (`LastfmService`) over the scripted API; the status is read
 // through the model only.
 import 'package:flutter/material.dart';

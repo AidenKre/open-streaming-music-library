@@ -1,4 +1,4 @@
-"""SC-16e startup recovery registry (Phase 7A.1b, review case 7-U07).
+"""The startup recovery registry.
 
 The registry runs an ordered list of named recovery steps before serving. A
 failing step logs and the later steps still run, unless the step is marked

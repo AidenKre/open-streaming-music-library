@@ -1,4 +1,4 @@
-// The SC-01 binding errors: value types, shared by the repository, the API
+// The server binding errors: value types, shared by the repository, the API
 // clients and the runners.
 
 /// A fenced write's captured `local_binding_id` no longer matches the
@@ -12,9 +12,9 @@ class BindingFencedException implements Exception {
   String toString() => 'BindingFencedException($token)';
 }
 
-/// SC-01 rule 6: a server response was stamped by another instance than the
-/// bound one. The page it carried was not committed, or the write response
-/// was treated as not delivered. Its text names neither id (they are not for
+/// A server response was stamped by another instance than the bound one.
+/// The page it carried was not committed, or the write response was treated
+/// as not delivered. Its text names neither id (they are not for
 /// user-visible logs).
 class ServerInstanceChangedException implements Exception {
   ServerInstanceChangedException({

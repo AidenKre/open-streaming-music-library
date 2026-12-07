@@ -1,4 +1,4 @@
-"""Sign-off DEV-7-25 link fallback (A3): after a crash, recovery proves a
+"""Link fallback: after a crash, recovery proves a
 moved or copied final file by the placement record (size + sha256), exactly
 where it proves a hard link today: startup's first step, the runtime retry,
 a preflight conflict and a recovered failure. The journal clean-up removes
@@ -12,27 +12,16 @@ from pathlib import Path
 import pytest
 
 from app.services import organizer, upload_placement, upload_recovery
+from app.services.work_pool import BUSY_RETRY_S
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
-    FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
+    NOW, FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
 )
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
-from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 _real_link = os.link
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
 
 
 def _refuse(monkeypatch, err):
@@ -177,12 +166,14 @@ def test_the_runtime_retry_proves_a_moved_file_by_its_record(db, music, monkeypa
     _refuse(monkeypatch, errno.ENOTSUP)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
-    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
+    now = [NOW + 5]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
 
-    assert worker.process_one() == "error"  # moved, then two busy errors: nothing recorded
+    assert worker.process_one() == "busy"  # moved, then a busy database: nothing recorded
     final = Path(journal(db, commit)["final_path"])
     assert final.is_file() and not commit["work"].exists()
 
+    now[0] += BUSY_RETRY_S  # kept by the worker: continued once its retry time has passed
     assert worker.process_one() == "imported"
     assert track_row(db, commit["track"])["file_path"] == str(final)
 

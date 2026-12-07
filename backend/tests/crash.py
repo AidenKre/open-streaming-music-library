@@ -1,4 +1,4 @@
-"""The one stand-in for a process killed at a chosen point (SP-TS-07)."""
+"""The one stand-in for a process killed at a chosen point."""
 
 
 class Crash(BaseException):

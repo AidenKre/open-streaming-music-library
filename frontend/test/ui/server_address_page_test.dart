@@ -1,8 +1,7 @@
-// Pre-merge review A5-05: the server-address page runs one connect at a
-// time. Enter in the address field bypasses the disabled button (a submit
-// unfocuses the field; a person clicks back into it and presses Enter
-// again), so the page itself must ignore a second submit while a connect
-// runs.
+// The server-address page runs one connect at a time. Enter in the address
+// field bypasses the disabled button (a submit unfocuses the field; a
+// person clicks back into it and presses Enter again), so the page itself
+// must ignore a second submit while a connect runs.
 import 'dart:async';
 
 import 'package:flutter/material.dart';

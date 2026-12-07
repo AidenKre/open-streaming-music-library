@@ -1,5 +1,5 @@
-/// Phase 9 listening statistics: ranges, windows and bucket plans (spec §2,
-/// §3). Pure model: no I/O, nothing from `ui/`.
+/// Listening statistics: ranges, windows and bucket plans. Pure model: no
+/// I/O, nothing from `ui/`.
 library;
 
 import 'package:frontend/models/ui/album_ui.dart';
@@ -184,7 +184,7 @@ final class StatsBucketPlan {
   final bool capped;
 }
 
-/// Overall totals of a range (spec §2). Seconds are exact; rounding happens
+/// Overall totals of a range. Seconds are exact; rounding happens
 /// only at presentation.
 final class ListeningTotals {
   const ListeningTotals({
@@ -244,7 +244,6 @@ final class ListeningStats {
     required this.totals,
     required this.unavailable,
     required this.futureTimestampCount,
-    required this.overlongListenCount,
     required List<ListeningBucket> buckets,
     required this.chartCapped,
     required List<RankedEntry<TrackUI>> topTracks,
@@ -265,12 +264,6 @@ final class ListeningStats {
   /// excluded from every total until their time (a diagnostic).
   final int futureTimestampCount;
 
-  /// Finite play rows longer than the per-listen bound
-  /// (`maxListenSeconds`) that started in the range's counted window or at/
-  /// after the captured now: excluded from every statistic and counted here
-  /// whatever their date, so they are never silently dropped (a diagnostic,
-  /// like [futureTimestampCount]; an overlong row is never in that count).
-  final int overlongListenCount;
   final List<ListeningBucket> buckets;
 
   /// All time only: the chart shows the latest 24 months, totals all time.
@@ -283,7 +276,7 @@ final class ListeningStats {
   int get capturedNowUtcMs => window.capturedNowUtcMs;
 }
 
-/// Keyset position after one ranked entity (SC-10 cursor): its exact
+/// Keyset position after one ranked entity (a cursor): its exact
 /// listening time in integer microseconds, its qualified plays and its key
 /// (track uuid, artist or album id): the rank order's whole sort tuple.
 final class RankCursor<K> {
@@ -318,7 +311,7 @@ final class RankedPageEntry<E, K> {
 }
 
 /// The entities a statistics screen shows, as they resolve in the catalog
-/// now (SC-12). A shown entity missing here is unavailable: deleted, or no
+/// now. A shown entity missing here is unavailable: deleted, or no
 /// longer resolving. Its snapshot numbers still stand.
 final class CurrentStatsEntities {
   CurrentStatsEntities({

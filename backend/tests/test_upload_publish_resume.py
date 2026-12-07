@@ -1,4 +1,4 @@
-"""7A.3b review r1 (7A.3b-review.md F1, F2, F3): the publisher records a failure
+"""The publisher records a failure
 for an unexpected error anywhere in steps 3-5 (never leaves the item stuck in
 ``committing``); a ``moved`` journal handed back to it resumes at step 5 (the
 in-transaction lookup still decides); a journal ``prepared`` whose final name is
@@ -13,14 +13,8 @@ import pytest
 from app.services.upload_publish import SimulatedCrash
 from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_row
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _crash_at(db, music, point):
@@ -85,9 +79,10 @@ def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(db, musi
 
 
 def test_a_failure_after_the_link_keeps_the_final_path_in_the_journal(db, music, monkeypatch):
-    """The journal invariant 7A.3c relies on: a failed journal names a final path
-    exactly when this operation placed a file there (here: the link happened, the
-    moved journal write failed, then the process died before the clean-up)."""
+    """The journal invariant startup recovery relies on: a failed journal names
+    a final path exactly when this operation placed a file there (here: the
+    link happened, the moved journal write failed, then the process died before
+    the clean-up)."""
     commit = accept(db, ready_item(db, music / ".uploads"))
 
     def broken(**kwargs):
@@ -104,3 +99,34 @@ def test_a_failure_after_the_link_keeps_the_final_path_in_the_journal(db, music,
     assert row["state"] == "failed"
     assert row["final_path"] is not None
     assert os.path.isfile(row["final_path"])
+
+
+def test_a_resumed_publish_syncs_the_folders_an_earlier_attempt_made(db, music, monkeypatch):
+    """A crash after the link, before any sync: the next attempt finds its own link
+    and made no folder itself, yet the folders above the final name must be durable
+    before the journal says moved."""
+    from pathlib import Path
+
+    from app.services.upload_receipt import ReceiptFiles
+
+    commit = _crash_at(db, music, "after_link")
+    final = Path(journal(db, commit)["final_path"])
+    events = []
+    real_sync, real_moved = ReceiptFiles.sync_dir, db.mark_upload_commit_moved
+
+    def sync_dir(self, path):
+        events.append(("sync", Path(path).resolve()))
+        return real_sync(self, path)
+
+    def moved(**kwargs):
+        events.append(("moved",))
+        return real_moved(**kwargs)
+
+    monkeypatch.setattr(ReceiptFiles, "sync_dir", sync_dir)
+    monkeypatch.setattr(db, "mark_upload_commit_moved", moved)
+
+    assert make_publisher(db, music)(journal(db, commit)) == "imported"
+
+    synced = {e[1] for e in events[:events.index(("moved",))] if e[0] == "sync"}
+    assert {final.parent.resolve(), final.parent.parent.resolve(),
+            final.parent.parent.parent.resolve()} <= synced

@@ -1,16 +1,14 @@
-"""Import-folder archives, round 2 (owner, 2026-11-17): "We should have no
-limits on archives, just like we have no limits on files. Of course, we do not
-want zip bombs, or archives that will expand to overflow the disc space, so we
-need to protect against that." And on an archive that also holds songs the
-server cannot import: "Keep it, and warn the user."
+"""Import-folder archives have no limits, just like files, except against zip
+bombs and archives that would expand to overflow the disk. An archive that also
+holds songs the server cannot import is kept, with a warning.
 
 So, for import-folder archives only: no cap on the total unpacked size, on one
 member's size or on the number of audio files. What stays: the compression
 ratio (size bombs), the bounded header walks, the space reservation and the
 free-disk floor (a full disk), and one count-bomb guard far above any real
-archive (IMPORT_ARCHIVE_MAX_ENTRIES). Uploaded ZIPs keep every limit
-(``test_upload_zip_*`` unchanged)."""
+archive (ARCHIVE_MAX_ENTRIES). Uploaded ZIPs follow the same rule."""
 
+import contextlib
 import io
 import logging
 import struct
@@ -24,28 +22,29 @@ from unittest.mock import MagicMock
 import pytest
 
 from app.config import Settings
-from app.services import import_archive, ingestion
+from app.core import disk_blocks
+from app.services import import_archive, upload_zip
 from app.services.import_archive import (
-    ArchiveNoSpace, ArchiveRefused, ArchiveStopped, ArchiveUnpacker, ImportArchiveLimits, import_archive_limits,
+    ArchiveNoSpace, ArchiveRefused, ArchiveStopped, ArchiveUnpacker,
 )
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.storage_ledger import IMPORT_UNPACK, StorageLedger
 from app.services.upload_validation import ValidationFailed
-from app.services.upload_zip import ArchivePlan, Member, inspect_archive
+from app.services.upload_zip import ArchiveLimits, ArchivePlan, Member, archive_limits, inspect_archive
 from tests.archive_builders import write_rar, write_tar
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count, tiny_limits
 from tests.import_startup_fixtures import WATCH, _drain_imports
+from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
 OPERATOR = "uvicorn.error"
 MiB, GiB = 1024**2, 1024**3
 
 
-def _defaults() -> ImportArchiveLimits:
-    """The import-folder limits from the settings' defaults."""
-    return import_archive_limits(Settings.model_construct())
+def _defaults() -> ArchiveLimits:
+    return archive_limits(Settings.model_construct())
 
 
 def _disk_cost(*sizes):
@@ -76,31 +75,23 @@ def owner(db):
     return add_test_user(db, "sam")
 
 
-@pytest.fixture(autouse=True)
-def quick_check_passes(monkeypatch):
-    monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
-
-
 # --- the limits for import folders ------------------------------------------------
 
 def test_the_import_limits_have_no_size_or_audio_count_cap():
     limits = _defaults()
 
-    assert limits.max_expanded_member_bytes is None
-    assert limits.max_expanded_bytes_per_batch is None
-    assert limits.max_audio_items_per_batch is None
-    assert limits.max_compression_ratio == Settings.model_fields["upload_max_compression_ratio"].default
-    assert limits.max_archive_members == 100_000
+    assert not hasattr(limits, "max_expanded_member_bytes")
+    assert not hasattr(limits, "max_expanded_bytes_per_batch")
+    assert not hasattr(limits, "max_audio_items_per_batch")
+    assert limits.max_compression_ratio == Settings.model_fields["archive_max_compression_ratio"].default
+    assert limits.max_archive_entries == 100_000
 
 
 def test_the_guard_and_the_ratio_come_from_the_settings():
-    limits = import_archive_limits(Settings.model_construct(import_archive_max_entries=7,
-                                                            upload_max_compression_ratio=33,
-                                                            upload_max_archive_members=1,
-                                                            upload_max_expanded_member_bytes=1))
+    limits = archive_limits(Settings.model_construct(archive_max_entries=7,
+                                                     archive_max_compression_ratio=33))
 
-    assert (limits.max_archive_members, limits.max_compression_ratio) == (7, 33)
-    assert limits.max_expanded_member_bytes is None  # the upload setting does not reach imports
+    assert (limits.max_archive_entries, limits.max_compression_ratio) == (7, 33)
 
 
 # --- no size caps ------------------------------------------------------------------------
@@ -150,7 +141,7 @@ def test_a_tar_gz_bomb_is_still_refused_by_its_ratio(tmp_path):
 # --- the count-bomb guard ----------------------------------------------------------------
 
 def _guard(n):
-    return ImportArchiveLimits(max_archive_members=n, max_compression_ratio=100)
+    return ArchiveLimits(max_archive_entries=n, max_compression_ratio=100)
 
 
 def test_the_count_guard_refuses_one_entry_over_it(tmp_path):
@@ -178,12 +169,14 @@ def test_the_count_guard_holds_when_the_end_record_understates_the_count(tmp_pat
 
 
 def test_an_oversized_central_directory_is_refused_for_imports(tmp_path):
-    """The import bound is 1 KiB of central directory per allowed entry (the
-    upload one is 4 KiB): at the guard that is about 100 MiB read into memory."""
+    """The bound is 1 KiB of central directory per allowed entry, for an
+    import folder and an uploaded ZIP alike: at the guard that is about 100 MiB read into memory."""
     path = build_zip(tmp_path / "a.zip", [Entry("d" * 1500 + f"/{i}.mp3", b"") for i in range(3)])
 
     _fail(path, "upload_archive_too_many_members", _guard(3))
-    assert len(inspect_archive(path, tiny_limits(max_archive_members=3)).members) == 3  # an upload passes
+    with pytest.raises(ValidationFailed) as ei:  # an upload too
+        inspect_archive(path, _guard(3))
+    assert ei.value.error.code == "upload_archive_too_many_members"
 
 
 @pytest.mark.parametrize("gz", [False, True])
@@ -199,6 +192,7 @@ def test_the_reservation_covers_a_block_and_an_entry_per_file(db, tmp_path, owne
     reservation did not count."""
     path = build_zip(tmp_path / "a.zip", [Entry("a.mp3", b""), Entry("b.mp3", b"b"), Entry("c.mp3", b"c" * 5000)])
     ledger = StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id="boot",
+                           default_limit_bytes=None,
                            disk_usage=lambda p: SimpleNamespace(free=10**12))
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=ledger, limits=_defaults)
     rows = []
@@ -218,6 +212,7 @@ def test_the_reservation_covers_a_block_and_an_entry_per_file(db, tmp_path, owne
 
 def _ingestor(db, tmp_path, owner, *, free, floor):
     ledger = StorageLedger(db, path=tmp_path, floor_bytes=floor, boot_id="boot",
+                           default_limit_bytes=None,
                            disk_usage=lambda p: SimpleNamespace(free=free))
     return Ingestor(IngestorContext(
         workspace_dir=tmp_path / "workspace" / f"u{owner}",
@@ -261,6 +256,7 @@ def test_a_member_writing_more_than_it_declared_is_stopped_and_nothing_is_left(d
     monkeypatch.setattr(import_archive, "inspect",
                         lambda source, limits, **kw: ArchivePlan((Member(0, "a.mp3", 10, 300),), 0))
     ledger = StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id="boot",
+                           default_limit_bytes=None,
                            disk_usage=lambda p: SimpleNamespace(free=10**12))
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=ledger, limits=_defaults, chunk_size=7)
 
@@ -275,16 +271,21 @@ def test_a_member_writing_more_than_it_declared_is_stopped_and_nothing_is_left(d
 
 # --- the warning for a kept archive ---------------------------------------------------------
 
+def _answer_by_name(path):
+    # One member was put in the library by an earlier attempt.
+    return ImportOutcome.ALREADY_IN if Path(path).name == "earlier.mp3" else ImportOutcome.IMPORTED
+
+
 def test_an_archive_kept_for_songs_the_server_cannot_import_is_warned_about(db, tmp_path, owner, caplog):
     folder = tmp_path / "import-users" / "sam"
     (folder / "Albums").mkdir(parents=True)
     archive = folder / "Albums" / "album.zip"
     with zipfile.ZipFile(archive, "w") as z:
-        for name in ("a.mp3", "b.flac", "bonus.ogg", "cover.jpg"):
+        for name in ("a.mp3", "b.flac", "earlier.mp3", "bonus.ogg", "cover.jpg"):
             z.writestr(name, b"x" * 50)
     ingestor = Ingestor(IngestorContext(
         workspace_dir=tmp_path / "workspace" / f"u{owner}",
-        organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
+        organize_function=MagicMock(side_effect=_answer_by_name),
         archives=ArchiveUnpacker(owner_id=owner, ledger=None, limits=_defaults)))
 
     with caplog.at_level(logging.INFO):
@@ -294,7 +295,7 @@ def test_an_archive_kept_for_songs_the_server_cannot_import_is_warned_about(db, 
     lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
     assert lines == [
         f"An archive in an import folder of user {owner} was kept as .imported/album.zip"
-        " (it was Albums/album.zip): 2 songs imported, 1 song in a format the server cannot import."
+        " (it was Albums/album.zip): 3 songs imported, 1 song in a format the server cannot import."
     ]
     assert str(tmp_path) not in lines[0]
 
@@ -314,57 +315,31 @@ def test_no_warning_when_the_archive_is_set_aside_for_a_refused_track_only(db, t
         ingestor.ingest(archive, imported_dir=folder / ".imported")
 
     assert (folder / ".imported" / "album.zip").exists()
-    assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == []
-
-
-# --- the upload settings that no longer reach import folders ------------------------------
-
-UPLOAD_ONLY = ("An upload limit is set that applies to uploaded ZIPs only (%s): archives in import"
-               " folders have no size or count limit and are guarded only against bombs"
-               " (IMPORT_ARCHIVE_MAX_ENTRIES, UPLOAD_MAX_COMPRESSION_RATIO) and by the free-disk floor.")
-
-
-def test_a_set_upload_only_setting_is_named_at_startup(caplog):
-    settings = Settings.model_construct(upload_max_archive_members=5, upload_max_expanded_member_bytes=9)
-
-    with caplog.at_level(logging.INFO):
-        import_archive.upload_only_settings_notice(settings)
-
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        UPLOAD_ONLY % "UPLOAD_MAX_ARCHIVE_MEMBERS, UPLOAD_MAX_EXPANDED_MEMBER_BYTES"
+        f"An archive in an import folder of user {owner} was moved to .imported as .imported/album.zip"
+        " (it was album.zip): 0 imported, 1 refused for their own content (already in the library,"
+        " or not readable as audio)."
     ]
 
 
-def test_no_notice_when_no_upload_only_setting_is_set(caplog):
-    with caplog.at_level(logging.INFO):
-        import_archive.upload_only_settings_notice(Settings.model_construct(upload_max_receives=3))
+# --- no upload setting reaches only uploads any more -------------------------------------
 
-    assert [r for r in caplog.records if r.name == OPERATOR] == []
-
-
-def test_the_server_names_a_set_upload_only_setting_at_startup(configure_app, caplog):
-    from fastapi.testclient import TestClient
-
-    with caplog.at_level(logging.INFO):
-        with TestClient(configure_app(env={"UPLOAD_MAX_AUDIO_ITEMS_PER_BATCH": "5"}).app):
-            pass
-
-    assert UPLOAD_ONLY % "UPLOAD_MAX_AUDIO_ITEMS_PER_BATCH" in [
-        r.getMessage() for r in caplog.records if r.name == OPERATOR]
+def test_no_notice_of_upload_only_settings_remains():
+    assert not hasattr(import_archive, "upload_only_settings_notice")
 
 
 def test_the_server_unpacks_with_the_import_limits(configure_app, tmp_path):
     from fastapi.testclient import TestClient
 
-    with TestClient(configure_app(env={**WATCH, "IMPORT_ARCHIVE_MAX_ENTRIES": "7"}).app) as c:
+    with TestClient(configure_app(env={**WATCH, "ARCHIVE_MAX_ENTRIES": "7"}).app) as c:
         _drain_imports(c)
         limits = c.app.state.ingestor._archives._limits()  # the admin's pipeline, as the dispatcher builds it
 
-    assert isinstance(limits, ImportArchiveLimits)
-    assert limits.max_archive_members == 7 and limits.max_expanded_bytes_per_batch is None
+    assert isinstance(limits, ArchiveLimits)
+    assert limits.max_archive_entries == 7
 
 
-# --- review round 2 (s7-archive-no-limits-review.md) ----------------------------------------
+# --- tar archives with pax headers ----------------------------------------------------------
 
 def _pax_tar(path, names):
     with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as t:
@@ -378,7 +353,7 @@ def test_r2_2_the_names_of_a_tar_share_the_zip_name_budget(tmp_path, monkeypatch
     """1 KiB of names per allowed entry, like a ZIP's central directory: 10
     names of 2,000 characters are over the budget of a 10-entry guard."""
     path = _pax_tar(tmp_path / "a.tar", ["d" * 1990 + f"/{i}.mp3" for i in range(10)])
-    huge_ratio = ImportArchiveLimits(max_archive_members=10, max_compression_ratio=10**6)
+    huge_ratio = ArchiveLimits(max_archive_entries=10, max_compression_ratio=10**6)
 
     _fail(path, "upload_archive_too_many_members", huge_ratio)
 
@@ -417,8 +392,8 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(db, tmp_path
     gives up when the server stops)."""
     import threading
 
-    assert import_archive.CONCURRENT_UNPACKS == 2
-    monkeypatch.setattr(import_archive, "_unpack_slots", threading.BoundedSemaphore(1))
+    assert upload_zip.CONCURRENT_UNPACKS == 2
+    monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(threading.BoundedSemaphore(1)))
     first = build_zip(tmp_path / "first.zip", [Entry("a.mp3", b"a" * 100)])
     second = build_zip(tmp_path / "second.zip", [Entry("b.mp3", b"b")])
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=None, limits=_defaults, chunk_size=7)
@@ -430,16 +405,22 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(db, tmp_path
     def while_the_first_copies():
         if not waited:
             with pytest.raises(ArchiveStopped):
-                with unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: True):
+                with import_archive.unpack_slot(lambda: True), \
+                        unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: True):
                     pytest.fail("a second unpack ran while the only slot was taken")
             waited.append(True)
         return False
 
-    with unpacker.unpack(first, tmp_path / "ws", should_stop=while_the_first_copies) as unpacked:
-        assert [f.read_bytes() for f in unpacked.files] == [b"a" * 100]
-        # The slot is free again once the copy is done: the import of the members runs outside it.
-        with unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: False) as again:
-            assert [f.read_bytes() for f in again.files] == [b"b"]
+    # The caller holds the slot around the copy (the ingest's archive job).
+    with contextlib.ExitStack() as copying:
+        copying.enter_context(import_archive.unpack_slot(lambda: False))
+        with unpacker.unpack(first, tmp_path / "ws", should_stop=while_the_first_copies) as unpacked:
+            copying.close()
+            assert [f.read_bytes() for f in unpacked.files] == [b"a" * 100]
+            # The slot is free again once the copy is done: the import of the members runs outside it.
+            with import_archive.unpack_slot(lambda: False), \
+                    unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: False) as again:
+                assert [f.read_bytes() for f in again.files] == [b"b"]
 
     assert waited == [True]
     assert [Path(n).name for n in inspected] == ["first.zip", "second.zip"]
@@ -447,9 +428,10 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(db, tmp_path
 
 def test_r2_7_the_disk_cost_uses_the_disks_block_size(db, tmp_path, owner, monkeypatch):
     """A disk with 128 KiB clusters (exFAT) costs a cluster per file and per folder."""
-    monkeypatch.setattr(import_archive, "_block_size", lambda path: 128 * 1024)
+    monkeypatch.setattr(import_archive, "block_size", lambda path: 128 * 1024)
     path = build_zip(tmp_path / "a.zip", [Entry("a.mp3", b"x")])
     ledger = StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id="boot",
+                           default_limit_bytes=None,
                            disk_usage=lambda p: SimpleNamespace(free=10**12))
     unpacker = ArchiveUnpacker(owner_id=owner, ledger=ledger, limits=_defaults)
     seen = []
@@ -466,7 +448,7 @@ def test_r2_7_the_disk_cost_uses_the_disks_block_size(db, tmp_path, owner, monke
 
 
 def test_r2_7_the_block_size_is_at_least_4_kib():
-    assert import_archive._block_size(Path("/")) >= 4096
+    assert disk_blocks.block_size(Path("/")) >= 4096
 
 
 # --- the whole-archive ratio for a ZIP ------------------------------------------------------
@@ -509,8 +491,8 @@ def test_the_whole_archive_ratio_boundary_for_a_zip(tmp_path):
     at = -(-declared // size)  # the smallest ratio that admits it
     assert at > 1
 
-    assert len(import_archive.inspect(path, ImportArchiveLimits(1000, at)).members) == 20
-    _fail(path, "upload_archive_ratio_exceeded", ImportArchiveLimits(1000, at - 1))
+    assert len(import_archive.inspect(path, ArchiveLimits(1000, at)).members) == 20
+    _fail(path, "upload_archive_ratio_exceeded", ArchiveLimits(1000, at - 1))
 
 
 def test_an_overlapped_zip_in_an_import_folder_is_refused_once_and_not_inspected_again(

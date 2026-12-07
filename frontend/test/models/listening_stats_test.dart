@@ -1,5 +1,5 @@
-// Spec §2 time ranges and §3 bucket charts. Every expected instant is written
-// out as a calendar date here, independently of the model's arithmetic.
+// Time ranges and bucket charts. Every expected instant is written out as a
+// calendar date here, independently of the model's arithmetic.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';
 

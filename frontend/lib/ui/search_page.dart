@@ -16,11 +16,11 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/playback_notice.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 
-/// The global Search (SC-19): a sectioned feed of Artists, Albums and Songs
+/// The global Search: a sectioned feed of Artists, Albums and Songs
 /// rails under a live search header with the Downloaded chip.
 ///
 /// Local FTS only, [cap] results per type, no pagination. The chip follows
-/// SC-09 `autoApply`: offline turns it on, reconnecting undoes only that.
+/// `autoApply`: offline turns it on, reconnecting undoes only that.
 /// The header sits above the feed (never scrolls away), so its text and
 /// focus survive scrolling. The field never autofocuses: the shell calls
 /// [SearchPageState.focusSearchField] when Search is visible at its root.
@@ -44,7 +44,7 @@ class SearchPageState extends ConsumerState<SearchPage> {
   final _focus = FocusNode(debugLabel: 'search.field');
   final _feed = GlobalKey<SectionedFeedViewState>();
 
-  /// The chip selection and its offline policy (SC-09/SC-26).
+  /// The chip selection and its offline policy.
   late final BrowseFilterControls _filterControls;
   BrowseFilters get _filters => _filterControls.filters;
 

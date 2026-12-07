@@ -1,10 +1,8 @@
-// Phase M §5.2 / §7.1 (M-U19 model): `AuthApi` wraps register, login,
-// logout and me. Register (201) and login (200) answer
-// `{token, media_token, server_instance_id, user: {id, username, is_admin,
-// is_master_admin}}`; errors use the SC-22 `detail` envelope and surface as
-// `ApiException` with the server's code and message; a login is one attempt
-// (never retried) and its password never reaches a log. Logout and me are
-// written against spec §5.2 (M.1b builds them on the server).
+// `AuthApi` wraps register, login, logout and me. Register (201) and login
+// (200) answer `{token, media_token, server_instance_id, user: {id, username,
+// is_admin, is_master_admin}}`; errors use the `detail` envelope and surface
+// as `ApiException` with the server's code and message; a login is one
+// attempt (never retried) and its password never reaches a log.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

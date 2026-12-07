@@ -1,4 +1,4 @@
-// SC-22 client side: ApiException exposes the typed error envelope
+// ApiException exposes the typed error envelope
 // ({"detail": {"error", "message", "retryable", ...extra}}) through lazily
 // parsed, tolerant getters, replacing the per-feature ad-hoc parsers.
 import 'dart:convert';

@@ -1,8 +1,10 @@
-"""What the tool runners receive, in one normal form (refactor BE-TOOLS).
+"""What the tool runners receive, in one normal form.
 
 ``ToolCalls`` replaces the runner name in every module that starts ffmpeg,
-ffprobe or fpcalc with a spy that records the call and then runs the real
-runner. A record is ``(site, command, bound, registry, job id, low priority)``:
+ffprobe or fpcalc with a spy that records the call and then gives the test's
+``answer(site, cmd, bound)`` instead of starting the tool: a ``CaptureResult``
+for a ``run_capture`` site; for a ``run_ffmpeg`` site it writes the output file.
+A record is ``(site, command, bound, registry, job id, low priority)``:
 the command with the test's folder written ``<tmp>`` and the tool's folder
 dropped, the time limit (and the stdout cap or the output file), and the
 per-run options. Each call is bound to the real runner's signature first, so
@@ -74,8 +76,10 @@ def bound_to(real):
 
 
 class ToolCalls:
-    def __init__(self, monkeypatch, tmp_path: Path, labels: dict[str, Any] | None = None):
+    def __init__(self, monkeypatch, tmp_path: Path, labels: dict[str, Any] | None = None, *,
+                 answer):
         self.records: list[tuple] = []
+        self._answer = answer
         self._tmp = sorted({str(tmp_path), str(Path(tmp_path).resolve())}, key=len, reverse=True)
         self._labels = {id(obj): name for name, obj in (labels or {}).items()}
         for module in (audio_identity, fingerprinter, metadata, ingestion):
@@ -127,7 +131,7 @@ class ToolCalls:
                 ("timeout_s", call["timeout_s"], "max_stdout_bytes", call["max_stdout_bytes"]),
                 *self._options(call),
             ))
-            return real(cmd, **kwargs)
+            return self._answer(f"{short}.run_capture", list(cmd), call)
 
         return spy
 
@@ -142,6 +146,6 @@ class ToolCalls:
                 ("timeout", call["timeout"], "output", self._text(output_path)),
                 *self._options(call),
             ))
-            return real(cmd, output_path, *args, **kwargs)
+            return self._answer(f"{short}.run_ffmpeg", list(cmd), call)
 
         return spy

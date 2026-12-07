@@ -1,16 +1,13 @@
-// Phase M §7.1 StartupGate routing, in the session model (SessionService):
+// StartupGate routing, in the session model (SessionService):
 //  * saved URL and stored credentials -> resume as today;
 //  * saved URL and no credentials -> Log in, also offline, with no request;
-//  * credentials that could not be read (unknown, not absent; M.3b review 2)
+//  * credentials that could not be read (unknown, not absent)
 //    -> a retry state, never Log in, and the stored sign-in is kept;
-//  * the serverError path, which forgets the URL, also deletes the
-//    credentials; since sign-off OPEN-A-04 only a 4xx or a non-OSML JSON
-//    answer takes it, and a 5xx or 429 is "unreachable" (offline, all kept),
-//    as is a 2xx answer that is not JSON (a Wi-Fi sign-in page, A5-02) or
-//    is empty, a bare `{}` included;
-//  * stored credentials without a binding row of their user are dropped
-//    (sign-off DEV-M-13): Log in with "You have been logged out.", nothing
-//    sent, and no row is created (login creates it, spec 7.4).
+//  * every answer that is not OSML's healthy one, a 4xx included, is
+//    "unreachable" (offline, all kept);
+//  * stored credentials without a binding row of their user are dropped: Log
+//    in with "You have been logged out.", nothing sent, and no row is created
+//    (login creates it).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -38,6 +35,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_credentials.dart';
 
 /// Neither secure storage nor the signed-out marker file can be written.
@@ -74,7 +74,7 @@ void main() {
   late List<String> logLines;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-launch-');
     secure = FakeSecureBackend();
@@ -86,7 +86,6 @@ void main() {
 
   tearDown(() async {
     controlled.dispose();
-    await db.close();
     await dir.delete(recursive: true);
   });
 
@@ -103,29 +102,26 @@ void main() {
     SessionEventLogFile? logFile,
   }) {
     final transport = spy();
-    final c = ProviderContainer(
+    return testContainer(
+      db: db,
+      gate: controlled.gate,
+      credentials: credentials,
       overrides: [
-        apiClientProvider
-            .overrideWithValue(testApiClient('http://s', transport)),
-        unauthenticatedApiClientProvider
-            .overrideWithValue((url) => testApiClient(url, transport)),
-        databaseProvider.overrideWithValue(db),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
-        credentialsProvider.overrideWithValue(credentials),
+        ...sessionApiOverrides(
+          authenticated: testApiClient('http://s', transport),
+          unauthenticated: (url) => testApiClient(url, transport),
+        ),
+        ...sessionOverrides(store: store, onSessionChanged: onSessionChanged),
         credentialsUnavailableProvider
             .overrideWithValue(credentialsUnavailable),
-        credentialStoreProvider.overrideWithValue(store),
-        onSessionChangedProvider.overrideWithValue(onSessionChanged),
-        // The app's own sink (sign-off s7-app-texts item 2) when a log file
-        // is given; otherwise the lines are captured.
+        // The app's own sink when a log file is given; otherwise the lines are
+        // captured.
         if (logFile != null)
           sessionEventLogFileProvider.overrideWithValue(logFile)
         else
           sessionEventLogProvider.overrideWithValue(logLines.add),
       ],
     );
-    addTearDown(c.dispose);
-    return c;
   }
 
   ServerBindingRepository repo() => ServerBindingRepository(db);
@@ -196,10 +192,9 @@ void main() {
     });
   });
 
-  // Review r1 m-R1-05 (amends DEV-M-08): the retry screen's "Log in again"
-  // is the user's explicit choice to drop an unreadable sign-in. It clears
-  // the store the way logout does (marker included) and goes to Log in;
-  // "Try again" never deletes anything.
+  // The retry screen's "Log in again" is the user's explicit choice to drop an
+  // unreadable sign-in. It clears the store the way logout does (marker
+  // included) and goes to Log in; "Try again" never deletes anything.
   group('"Log in again" from the retry screen', () {
     test('clears the stored sign-in, rebuilds, and the next scope is Log in '
         'for the kept URL', () async {
@@ -254,13 +249,12 @@ void main() {
     });
   });
 
-  // Review r1 m-R1-18: stored credentials are usable only with a saved URL
-  // and a binding row for the same user. Anything else (a kill inside the
-  // sign-in's persist, or a swallowed rollback) never reaches a server: the
-  // credentials are deleted, no row is created and nothing is sent.
-  // Sign-off DEV-M-13 (2026-11-17): every dropped sign-in shows the one
-  // notice, wherever the app lands, and writes one log line naming the
-  // reason (no token, no user name, no server address).
+  // Stored credentials are usable only with a saved URL and a binding row for
+  // the same user. Anything else (a kill inside the sign-in's persist, or a
+  // swallowed rollback) never reaches a server: the credentials are deleted, no
+  // row is created and nothing is sent. Every dropped sign-in shows the one
+  // notice, wherever the app lands, and writes one log line naming the reason
+  // (no token, no user name, no server address).
   const loggedOutNotice = 'You have been logged out.';
   String droppedLine(String reason) =>
       'Stored sign-in dropped at launch: reason=$reason';
@@ -295,8 +289,8 @@ void main() {
       expect(await nextLaunchStore().read(), isNull);
     });
 
-    // Sign-off s7-app-texts item 2: the app's sink keeps the same line in
-    // the log file, after a timestamp, and nothing else.
+    // The app's sink keeps the same line in the log file, after a timestamp,
+    // and nothing else.
     test('the log file keeps the same line after a timestamp, no secrets',
         () async {
       await store.save(testCredentials);
@@ -366,13 +360,13 @@ void main() {
     });
   });
 
-  // Review r1 m-R1-36: credentials for another user than the binding row's
-  // never stall silently: Log in with a notice, the credentials deleted,
-  // nothing sent. A row without a user is never written (the sign-in stores
-  // the user's id); if one were found, it counts as another user's. The next login goes
-  // through the user-switch confirm-and-wipe sheet (session_login_test:
-  // "same instance, a different user" and "a row with an unknown (NULL) user
-  // also needs the switch").
+  // Credentials for another user than the binding row's never stall silently:
+  // Log in with a notice, the credentials deleted, nothing sent. A row without
+  // a user is never written (the sign-in stores the user's id); if one were
+  // found, it counts as another user's. The next login goes through the
+  // user-switch confirm-and-wipe sheet (session_login_test: "same instance, a
+  // different user" and "a row with an unknown (NULL) user also needs the
+  // switch").
   group('credentials for another user than the binding row', () {
     for (final (name, rowUser, reason) in [
       ('a row for another user', testCredentials.userId + 1,
@@ -405,9 +399,9 @@ void main() {
     }
   });
 
-  // Pre-merge review D3-01: a database of another schema version is
-  // refused; the session log names the refusal (both versions, no path), so
-  // the launch-fault screen's cause can be read from the log.
+  // A database of another schema version is refused; the session log names the
+  // refusal (both versions, no path), so the launch-fault screen's cause can be
+  // read from the log.
   group('a database of another schema version', () {
     late AppDatabase stamped;
     setUp(() {
@@ -492,8 +486,8 @@ void main() {
   });
 
   group('saved URL and credentials', () {
-    // Stored credentials are used only with a binding row for their user
-    // (review r1 m-R1-18); login creates it.
+    // Stored credentials are used only with a binding row for their user;
+    // login creates it.
     setUp(() => seedTestBinding(db,
         baseUrl: 'http://s', userId: testCredentials.userId));
 
@@ -511,9 +505,9 @@ void main() {
       expect(row.lastBaseUrl, 'http://s');
     });
 
-    // Sign-off OPEN-A-04 (2026-11-17, amends spec §7.1): a server-side error
-    // (5xx, or 429) at launch is "unreachable": offline, the URL and the
-    // sign-in kept. A foreign server is still caught by the identity check.
+    // A server-side error (5xx, or 429) at launch is "unreachable": offline,
+    // the URL and the sign-in kept. A foreign server is still caught by the
+    // identity check.
     for (final code in [500, 502, 503, 504, 429]) {
       test('a $code answer opens offline and keeps the URL and the sign-in',
           () async {
@@ -534,48 +528,11 @@ void main() {
       });
     }
 
-    // The serverError path that forgets the URL also deletes the credentials:
-    // a 4xx (a refusal, whatever its body) or a JSON answer that is not
-    // OSML's. A 2xx answer that is not JSON at all is a web page in front of
-    // the server instead (pre-merge review A5-02, below).
-    for (final (name, response) in [
-      ('a 404 answer', () => http.Response('{"detail":"Not Found"}', 404)),
-      ('a 400 answer', () => http.Response('{}', 400)),
-      ('a 401 answer',
-          () => http.Response('{"detail":"Not authenticated"}', 401)),
-      ('a 403 answer', () => http.Response('{"detail":"Forbidden"}', 403)),
-      ('a 4xx HTML answer',
-          () => http.Response('<html>Not found</html>', 404,
-              headers: {'content-type': 'text/html'})),
-      ('a non-OSML JSON answer', () => http.Response('{"hello":1}', 200)),
-      ('a JSON error body with a 200',
-          () => http.Response('{"detail":"no such user"}', 200)),
-      // JSON, but not an object: another web service, not a sign-in page.
-      ('a JSON list with a 200', () => http.Response('[]', 200)),
-      ('a JSON string with a 200', () => http.Response('"ok"', 200)),
-    ]) {
-      test('$name forgets the URL and deletes the credentials', () async {
-        await store.save(testCredentials);
-        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-        server = (_) async => response();
-        final c = scope(credentials: testCredentials);
-        final start =
-            await c.read(sessionServiceProvider).resumeSavedSession();
-        expect(start.kind, SessionStartKind.serverAddress);
-        expect(start.error, isNotNull);
-        expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-            isNull);
-        expect(await store.read(), isNull);
-        expect(c.read(offlineModeProvider), isFalse);
-      });
-    }
-
-    // Pre-merge review A5-01: the launch that forgot the server deleted the
-    // stored sign-in, but the scope still holds it. A later app resume must
-    // not restart the gate on the forgotten address and let the runners
-    // send with the deleted sign-in while the server-address page shows.
-    test('a launch that forgot the server never verifies or sends with the '
-        'deleted sign-in on a later resume', () async {
+    // A 404 at the saved address (a proxy while the server is down) keeps
+    // the address and the sign-in: the launch probes no identity and no
+    // request carries the sign-in.
+    test('a 404 at launch keeps the address and the sign-in and sends '
+        'nothing with the sign-in', () async {
       await store.save(testCredentials);
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       server = (_) async => http.Response('{"detail":"Not Found"}', 404);
@@ -611,33 +568,39 @@ void main() {
       addTearDown(c.dispose);
 
       final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
-      expect(await store.read(), isNull, reason: 'the sign-in was deleted');
+      expect(start.kind, SessionStartKind.offline);
+      expect(await store.read(), testCredentials);
+      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
+          'http://s');
+      expect(controlled.probedUrls, isEmpty,
+          reason: 'no identity probe at launch');
+      expect(authorizations.whereType<String>(), isEmpty,
+          reason: 'no request carried the sign-in');
 
-      // The server at the forgotten address answers again; the app resumes.
-      server = (_) async => http.Response('{"message":"Healthy"}', 200);
-      // Not awaited: a run whose gate never verifies waits until the gate
-      // closes (tearDown).
+      // An app resume while the proxy still answers 404: the gate has not
+      // verified the server, no networked runner ran and no request carried
+      // the sign-in.
       unawaited(
           c.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume));
       await pumpEventQueue();
-      if (controlled.pendingProbes > 0) controlled.respond('inst-1');
-      await pumpEventQueue();
-
       expect(controlled.gate.state, isNot(isA<BindingVerified>()),
-          reason: 'the gate must not verify the forgotten address');
-      expect(controlled.probedUrls, isEmpty,
-          reason: 'no identity probe of the forgotten address');
+          reason: 'the server has not answered the identity probe');
       expect(ran, isEmpty, reason: 'no networked runner ran');
       expect(authorizations.whereType<String>(), isEmpty,
-          reason: 'no request carried the deleted sign-in');
+          reason: 'no request carried the sign-in before the server verified');
+
+      // The server answers again and the identity probe returns the bound
+      // server: only now is the sign-in allowed.
+      server = (_) async => http.Response('{"message":"Healthy"}', 200);
+      controlled.respond('inst-1');
+      await pumpEventQueue();
+      expect(controlled.gate.state, isA<BindingVerified>());
     });
 
-    // Pre-merge review A5-02 (owner, 2026-11-18): a web page answering 2xx
-    // with something that is not JSON at the saved address (a hotel or
-    // airport Wi-Fi sign-in page: the portal's redirect is followed for GET)
-    // counts as "can't reach your server": offline, the address and the
-    // sign-in kept.
+    // A web page answering 2xx with something that is not JSON at the saved
+    // address (a hotel or airport Wi-Fi sign-in page: the portal's redirect is
+    // followed for GET) counts as "can't reach your server": offline, the
+    // address and the sign-in kept.
     test('a 2xx HTML answer at launch keeps the address and the sign-in',
         () async {
       await store.save(testCredentials);
@@ -708,6 +671,29 @@ void main() {
           (http.Request _) async => http.Response('Please sign in', 202)),
       ('an empty 200 answer', (http.Request _) async => http.Response('', 200)),
       ('a {} 200 answer', (http.Request _) async => http.Response('{}', 200)),
+      ('a 404 answer',
+          (http.Request _) async =>
+              http.Response('{"detail":"Not Found"}', 404)),
+      ('a 400 answer', (http.Request _) async => http.Response('{}', 400)),
+      ('a 401 answer',
+          (http.Request _) async =>
+              http.Response('{"detail":"Not authenticated"}', 401)),
+      ('a 403 answer',
+          (http.Request _) async =>
+              http.Response('{"detail":"Forbidden"}', 403)),
+      ('a 4xx HTML answer',
+          (http.Request _) async => http.Response('<html>Not found</html>', 404,
+              headers: {'content-type': 'text/html'})),
+      ('a non-OSML JSON answer',
+          (http.Request _) async => http.Response('{"hello":1}', 200)),
+      ('a JSON error body with a 200',
+          (http.Request _) async =>
+              http.Response('{"detail":"no such user"}', 200)),
+      // JSON, but not an object: another web service, not a sign-in page.
+      ('a JSON list with a 200',
+          (http.Request _) async => http.Response('[]', 200)),
+      ('a JSON string with a 200',
+          (http.Request _) async => http.Response('"ok"', 200)),
     ]) {
       test('$name at launch behaves exactly as an unreachable server',
           () async {
@@ -719,15 +705,15 @@ void main() {
       });
     }
 
-    // Review F6: a credential delete that fails must not strand the launch.
-    test('serverError with a failing credential delete still reaches the '
-        'server-address screen', () async {
+    // A credential delete that fails must not strand the launch.
+    test('a 404 at launch deletes nothing, even with a store whose delete '
+        'fails', () async {
       store = _ThrowingDeleteStore(dir);
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       server = (_) async => http.Response('{}', 404);
       final c = scope(credentials: testCredentials);
       final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
+      expect(start.kind, SessionStartKind.offline);
     });
 
     test('an unreachable server keeps the credentials (offline session)',

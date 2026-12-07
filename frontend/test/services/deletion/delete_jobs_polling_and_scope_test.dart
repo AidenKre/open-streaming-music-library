@@ -1,11 +1,11 @@
-// Phase 8B.1b review r1 (phase-8/8B.1b-review.md), regression tests:
-//  * R1-1: one job whose answer can't be read never stops the other jobs
+// Regression tests:
+//  * One job whose answer can't be read never stops the other jobs
 //    from being polled, and a sync owed by a deletion applied earlier in a
 //    pass that then fails is still requested.
-//  * R1-2: a preview is only submittable to the manager (scope) that
+//  * A preview is only submittable to the manager (scope) that
 //    produced it, under the binding it was produced under; a hand-built
 //    preview the server never answered is refused. Nothing is written.
-//  * R1-3: a preview while the binding gate is not verified answers
+//  * A preview while the binding gate is not verified answers
 //    "unavailable" at once instead of waiting forever; nothing is sent.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/deletion/delete_job.dart';

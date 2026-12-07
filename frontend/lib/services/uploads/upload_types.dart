@@ -1,6 +1,6 @@
-// The values the upload manager answers with (spec §7): why files were left
+// The values the upload manager answers with: why files were left
 // out, what a reselect or retry came to, and the unavailable error. Pure
-// model types: no I/O, nothing from ui/ (SC-26).
+// model types: no I/O, nothing from ui/.
 import 'package:frontend/api/api_client.dart' show ApiException;
 
 /// Whether [error] says the server forgot the upload batch: it kept the
@@ -23,7 +23,22 @@ class UploadIntentMissing implements Exception {
 }
 
 /// Why a selected file was left out of the upload.
-enum LeftOutReason { empty, tooLarge, unreadable, changedWhileReading }
+enum LeftOutReason {
+  empty,
+  tooLarge,
+  unreadable,
+  changedWhileReading,
+
+  /// The server answered `waiting` for its digest and length.
+  waitingOnServer,
+
+  /// The server answered `failed_before` for its digest and length.
+  failedBefore,
+
+  /// The file took over the waiting row of an earlier upload and is sent
+  /// through it.
+  sentWithEarlierUpload,
+}
 
 class LeftOutFile {
   const LeftOutFile(this.displayName, this.reason);
@@ -32,7 +47,13 @@ class LeftOutFile {
 }
 
 /// What `UploadManager.reselect` did.
-enum ReselectOutcome { accepted, differentFile, unreadable, notNeeded }
+enum ReselectOutcome {
+  accepted,
+  differentFile,
+  unreadable,
+  changedWhileReading,
+  notNeeded,
+}
 
 class AddFilesResult {
   const AddFilesResult({required this.batchUuids, required this.leftOut});
@@ -47,6 +68,10 @@ enum RetryOutcome {
 
   /// The item is not in a state the server retries; its real state is stored.
   notRetryable,
+
+  /// A failed archive some of whose files the server still holds: retrying
+  /// cannot help; the archive is cancelled and added again.
+  archiveChildrenHeld,
 
   /// The item changed since it was read (review version); its real state is
   /// stored.

@@ -1,17 +1,15 @@
-"""9D.1a (spec §7.6, §7.9, 9-U08b): the one path by which Last.fm request or
-reply data reaches a log. It blanks the actual secret values of the request
-wherever they appear (a session key that is not hex included), never logs the
-body of an ``auth.*`` reply, logs at most 4 KiB of any other reply, and logs an
-HTTP-client exception by its class only."""
+"""The one path by which Last.fm request or reply data reaches a log. It blanks
+the actual secret values of the request wherever they appear (a session key
+that is not hex included), never logs the body of an ``auth.*`` reply, logs at
+most 4 KiB of any other reply, and logs an HTTP-client exception by its class
+only."""
 
 import logging
 from urllib.parse import quote, quote_plus
 
 import pytest
-from pydantic import SecretStr
 
 from app.core.operator_log import operator_logger
-from app.services.lastfm_config import LastfmConfig
 from app.services.lastfm_log import (
     REPLY_EXCERPT_LIMIT,
     log_exception,
@@ -20,17 +18,8 @@ from app.services.lastfm_log import (
     request_secrets,
 )
 from tests import lastfm_secrets as planted
+from tests.lastfm_fake import make_config
 from tests.lastfm_secrets import assert_no_secret
-
-
-def _config() -> LastfmConfig:
-    return LastfmConfig(
-        api_key=SecretStr(planted.API_KEY),
-        api_secret=SecretStr(planted.API_SECRET),
-        credential_key=SecretStr(planted.CREDENTIAL_KEY),
-        settle_delay_s=60,
-        min_request_gap_s=5,
-    )
 
 
 def _body() -> dict[str, str]:
@@ -55,7 +44,7 @@ def _encoded_forms(secrets):
 
 
 def test_the_request_secrets_are_the_config_secrets_and_the_body_credentials():
-    secrets = set(request_secrets(_config(), _body()))
+    secrets = set(request_secrets(make_config(), _body()))
     missing = [i for i, s in enumerate(planted.ALL) if s not in secrets]
     assert missing == [], f"planted secrets #{missing} are not listed"
     assert "Björk" not in secrets
@@ -63,7 +52,7 @@ def test_the_request_secrets_are_the_config_secrets_and_the_body_credentials():
 
 
 def test_request_secrets_works_without_a_body():
-    secrets = set(request_secrets(_config(), None))
+    secrets = set(request_secrets(make_config(), None))
     expected = (planted.API_KEY, planted.API_SECRET, planted.CREDENTIAL_KEY)
     assert all(s in secrets for s in expected), "a config secret is not listed"
 
@@ -84,7 +73,7 @@ def test_every_secret_is_blanked_wherever_it_appears():
         ]
     )
 
-    out = redact(text, request_secrets(_config(), _body()))
+    out = redact(text, request_secrets(make_config(), _body()))
 
     assert_no_secret(out, "redacted text", secrets=_encoded_forms(planted.ALL))
     assert "artist=Björk" in out
@@ -95,7 +84,7 @@ def test_form_encoded_secrets_are_blanked_too():
     body = "&".join(f"{quote_plus(k)}={quote_plus(v)}" for k, v in _body().items())
     body += f"&secret={quote_plus(planted.API_SECRET)}&pct={quote(planted.SESSION_KEY, safe='')}"
 
-    out = redact(body, request_secrets(_config(), _body()))
+    out = redact(body, request_secrets(make_config(), _body()))
 
     assert_no_secret(out, "redacted body", secrets=_encoded_forms(planted.ALL))
     assert "artist%5B0%5D=Bj%C3%B6rk" in out
@@ -149,7 +138,7 @@ def test_a_failed_request_is_logged_redacted_with_status_and_code(caplog):
         status=200,
         error_code=13,
         reply=_reply_with_every_secret(),
-        secrets=request_secrets(_config(), _body()),
+        secrets=request_secrets(make_config(), _body()),
     )
 
     assert len(caplog.records) == 1
@@ -186,7 +175,7 @@ def test_a_secret_cut_by_the_4_kib_limit_is_not_partly_shown(caplog):
             status=200,
             error_code=13,
             reply=_reply_with_every_secret(padding),
-            secrets=request_secrets(_config(), _body()),
+            secrets=request_secrets(make_config(), _body()),
         )
         prefixes = [s[:12] for s in planted.ALL]
         assert_no_secret(caplog.text, f"captured logs (padding {padding})", secrets=prefixes)
@@ -198,7 +187,7 @@ def test_a_bytes_reply_that_is_not_utf8_is_still_redacted(caplog):
 
     log_request_failure(
         "track.updateNowPlaying", status=200, error_code=13, reply=reply,
-        secrets=request_secrets(_config(), _body()),
+        secrets=request_secrets(make_config(), _body()),
     )
 
     assert len(caplog.records) == 1
@@ -253,7 +242,7 @@ def test_an_http_exception_is_logged_by_its_class_only(caplog):
     assert_no_secret(caplog.text, "captured logs")
 
 
-# ── review r1: more encoded forms ───────────────────────────────────────────
+# ── more encoded forms ──────────────────────────────────────────────────────
 
 AWKWARD = "planted-SESSION key/+&<x>=ab\"'%"
 
@@ -275,7 +264,7 @@ def test_redact_blanks_partly_encoded_lowercase_and_xml_escaped_forms(form):
     assert_no_secret(out, "redacted text", secrets=[form])
 
 
-# 9-fix-r1 (9-R1-22): a reply cannot forge operator-log lines.
+# A reply cannot forge operator-log lines.
 
 
 def _line_breaking(message: str) -> list[str]:
@@ -311,7 +300,7 @@ def test_r1_secrets_next_to_control_characters_are_still_redacted(caplog):
 
     log_request_failure(
         "track.scrobble", status=500, error_code=None, reply=reply,
-        secrets=request_secrets(_config(), _body()),
+        secrets=request_secrets(make_config(), _body()),
     )
 
     assert_no_secret(caplog.text, "captured logs", secrets=_encoded_forms(planted.ALL))

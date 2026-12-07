@@ -1,7 +1,7 @@
-// Phase M §7.1 / decision O4 (DEV-M-04, M-U19 store): the credential store
-// "reports [the fallback] in diagnostics". Settings → Sync & storage gets a
-// row that observes the store's status: secure storage, or the owner-only
-// file and why (an unsigned or ad-hoc build answering -34018).
+// The credential store reports its fallback in diagnostics. Settings →
+// Sync & storage gets a row that observes the store's status: secure
+// storage, or the owner-only file and why (an unsigned or ad-hoc build
+// answering -34018).
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -12,7 +12,7 @@ import 'package:frontend/ui/settings/credential_storage_diagnostics_view.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 
 import '../helpers/fake_secure_backend.dart';
-import 'browse_harness.dart';
+import '../helpers/pump_app.dart';
 
 const _alice = Credentials(
   token: 'api-token-A',
@@ -29,22 +29,23 @@ void main() {
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('cred_diag_test_');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = CredentialStore(
+      secure: secure,
+      directory: dir,
+      runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+    );
   });
 
   tearDown(() async {
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
-  Future<void> pump(WidgetTester tester, WidgetBuilder build) =>
-      tester.pumpWidget(
-        ProviderScope(
-          overrides: [credentialStoreProvider.overrideWithValue(store)],
-          child: MaterialApp(
-            home: Scaffold(body: Builder(builder: build)),
-          ),
-        ),
-      );
+  Future<void> pump(WidgetTester tester, WidgetBuilder build) => pumpApp(
+    tester,
+    Builder(builder: build),
+    overrides: [credentialStoreProvider.overrideWithValue(store)],
+    scaffold: true,
+  );
 
   test('the row is contributed to Sync & storage', () {
     final container = ProviderContainer();

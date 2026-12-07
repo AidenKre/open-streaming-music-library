@@ -1,19 +1,15 @@
-"""Phase M.0b two-user isolation (spec §4.6, review M-U06): sam and alex both
-own "Radiohead / OK Computer"; each ``Library`` sees only its own rows, and
-the owner predicate is in the SQL (it holds under ``LIMIT``)."""
+"""Two-user isolation: sam and alex both own "Radiohead / OK Computer"; each
+``Library`` sees only its own rows, and the owner predicate is in the SQL (it
+holds under ``LIMIT``)."""
 
-import sqlite3
 import uuid
 from types import SimpleNamespace
 
 import pytest
 
-from app.database.database import (
-    ConversionJobNotRunning,
-    Database,
-    HistoryEventConflict,
-    OwnerMismatch,
-)
+from app.database.core import OwnerMismatch
+from app.database.database import Database
+from app.database.history import HistoryEventConflict
 from app.services.conversion import ConversionOrchestrator, reconcile_conversion_jobs
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtContext, CoverArtManager
 from app.services.storage_ledger import StorageLedger
@@ -21,22 +17,19 @@ from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
 from app.models.history import HistoryEvent
 from app.services.history_hooks import register_history_hook, unregister_history_hook
-from app.database import DatabaseContext, OrderParameter, SearchParameter, TrackNotFound
-from app.library import Library
-from app.models import Track, TrackMetaData
-from tests.owned_database import OwnedTestDatabase, add_test_user
-from tests.schema_fixtures import INIT_SQL
+from app.database import OrderParameter, SearchParameter, TrackNotFound
+from app.library import Library, library_root
+from tests.owned_database import add_test_user
+from tests.rows import track_of
+from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track, tombstone_uuids
+from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 
 
 def _track(title, artist="Radiohead", album="OK Computer", n=1):
-    return Track(
-        file_path=f"/music/{artist}/{album}/{title}.flac",
-        metadata=TrackMetaData(
-            title=title, artist=artist, album=album, codec="flac", duration=1.0,
-            bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            track_number=n, disc_number=1,
-        ),
+    return track_of(
+        f"/music/{artist}/{album}/{title}.flac", title,
+        artist=artist, album=album, track_number=n,
     )
 
 
@@ -57,22 +50,15 @@ class Users:
         return set(self.tracks[who])
 
     def parents(self, uuid_id):
-        conn = sqlite3.connect(self.db.context.database_path)
-        try:
-            return conn.execute(
-                "SELECT artist_id, album_id FROM trackmetadata WHERE uuid_id = ?",
-                (uuid_id,),
-            ).fetchone()
-        finally:
-            conn.close()
+        rows = sql_rows(
+            self.db, "SELECT artist_id, album_id FROM trackmetadata WHERE uuid_id = ?",
+            (uuid_id,),
+        )
+        return rows[0] if rows else None
 
 
 @pytest.fixture
-def users(tmp_path):
-    db = OwnedTestDatabase(
-        DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
-    )
-    assert db.initialize()
+def users(db):
     users = Users(db)
     users.add("sam", _track("Airbag", n=1), _track("Lucky", n=2), _track("Karma Police", n=3))
     users.add("alex", _track("Paranoid Android", n=1), _track("Let Down", n=2))
@@ -129,23 +115,19 @@ def test_a_track_lookup_by_uuid_sees_only_the_owners_track(users):
 # ── metadata edits and file-path lookups ─────────────────────────────────────
 
 def _title(users, uuid_id):
-    conn = sqlite3.connect(users.db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT title FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    return sql_rows(
+        users.db, "SELECT title FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+    )[0][0]
 
 
 def test_an_edit_of_another_owners_track_is_not_found_and_changes_nothing(users):
     theirs = users.sam.get_track_by_uuid(users.tracks["sam"][0])
 
     with pytest.raises(TrackNotFound):
-        users.alex.apply_track_metadata_edit(theirs.uuid_id, {"title": "Stolen"}, theirs.revision)
+        users.alex.apply_track_metadata_edit(theirs.uuid_id, {"title": "Stolen"}, theirs.revision, file_size=SIZE_UNCHANGED)
 
     assert _title(users, theirs.uuid_id) == "Airbag"
-    users.sam.apply_track_metadata_edit(theirs.uuid_id, {"title": "Mine"}, theirs.revision)
+    users.sam.apply_track_metadata_edit(theirs.uuid_id, {"title": "Mine"}, theirs.revision, file_size=SIZE_UNCHANGED)
     assert _title(users, theirs.uuid_id) == "Mine"
 
 
@@ -376,13 +358,9 @@ def _jobs(users):
 
 
 def _status(users, job_id):
-    conn = sqlite3.connect(users.db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT status FROM conversion_jobs WHERE id = ?", (job_id,)
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    return sql_rows(
+        users.db, "SELECT status FROM conversion_jobs WHERE id = ?", (job_id,)
+    )[0][0]
 
 
 def test_job_lists_and_lookups_are_per_owner(users):
@@ -418,7 +396,7 @@ def test_job_transitions_on_another_owners_job_change_nothing(users):
     assert users.alex.mark_conversion_job_running(alex_job) is True
     with pytest.raises(ConversionJobNotRunning):
         users.sam.complete_conversion_job(
-            alex_job, users.tracks["alex"][0], "aac", 192.0, 44100, 2
+            alex_job, users.tracks["alex"][0], "aac", 192.0, 44100, 2, file_size=None
         )
     assert _status(users, alex_job) == "running"
 
@@ -440,17 +418,18 @@ def test_resume_resubmits_every_owners_queued_job(users, tmp_path):
         database=users.db, music_library_dir=tmp_path, staging_dir=tmp_path / ".staging",
         track_locks=TrackLocks(),
         storage_ledger=StorageLedger(
-            users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot"
+            users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
         ),
         encoder_coordinator=SimpleNamespace(
-            submit_conversion=lambda fn, job_id: submitted.append(job_id)
+            submit_conversion=lambda fn: submitted.append(fn)
         ),
         cache=None, default_cache=None, available_encoders=frozenset(),
     )
 
     orchestrator.resume_queued()
 
-    assert sorted(submitted) == sorted([sam_job, alex_job])
+    # One call per queued job, naming no job: each claims one when it runs.
+    assert submitted == [orchestrator._claim_and_run] * 2
 
 
 # ── edit journal ─────────────────────────────────────────────────────────────
@@ -462,11 +441,7 @@ def _journal(users):
 
 
 def _journal_ids(users):
-    conn = sqlite3.connect(users.db.context.database_path)
-    try:
-        return sorted(r[0] for r in conn.execute("SELECT id FROM edit_journal"))
-    finally:
-        conn.close()
+    return sorted(r[0] for r in sql_rows(users.db, "SELECT id FROM edit_journal"))
 
 
 def test_journal_reads_are_per_owner(users):
@@ -487,6 +462,8 @@ def test_deleting_another_owners_journal_entry_changes_nothing(users):
 
 def test_startup_reconcile_finishes_every_owners_journal_rows(users, tmp_path):
     _journal(users)
+    for library in (users.sam, users.alex):  # each owner's library folder is there
+        library_root(tmp_path, users.db.get_user(library.owner_id)).mkdir()
 
     reconcile_journal(users.db, tmp_path)
 
@@ -504,13 +481,9 @@ def _art_missing_track(tmp_path, title):
 
 
 def _cover_art_id(users, uuid_id):
-    conn = sqlite3.connect(users.db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    return sql_rows(
+        users.db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+    )[0][0]
 
 
 def test_missing_art_reads_and_assignments_are_per_owner(users, tmp_path):
@@ -537,7 +510,7 @@ def test_startup_backfill_covers_every_owners_tracks(users, tmp_path, monkeypatc
         "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: b"img"
     )
     monkeypatch.setattr(manager, "add_album_art_with_status",
-                        lambda image_bytes: CoverArtAddResult(art, False))
+                        lambda image_bytes, *, owner_id: CoverArtAddResult(art, False))
 
     manager.backfill_cover_art()
 
@@ -567,13 +540,9 @@ def _force_parent(monkeypatch, which, parent_id):
 
 
 def _count_tracks(users, uuid_id):
-    conn = sqlite3.connect(users.db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT count(*) FROM tracks WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0]
-    finally:
-        conn.close()
+    return sql_rows(
+        users.db, "SELECT count(*) FROM tracks WHERE uuid_id = ?", (uuid_id,)
+    )[0][0]
 
 
 @pytest.mark.parametrize("which", ["artist", "album"])
@@ -596,7 +565,8 @@ def test_an_edit_refuses_another_owners_artist_or_album(users, monkeypatch, whic
 
     with pytest.raises(OwnerMismatch):
         users.sam.apply_track_metadata_edit(
-            mine.uuid_id, {"artist": "Thom Yorke", "album": "Eraser"}, mine.revision
+            mine.uuid_id, {"artist": "Thom Yorke", "album": "Eraser"}, mine.revision,
+            file_size=SIZE_UNCHANGED,
         )
 
     assert users.parents(mine.uuid_id) == before
@@ -611,7 +581,7 @@ def test_filtering_uuids_keeps_only_the_owners_in_order(users):
     assert kept == [mine[1], mine[0]]
 
 
-# ── review r1: workers act as the row's owner ────────────────────────────────
+# ── workers act as the row's owner ───────────────────────────────────────────
 
 def test_the_conversion_worker_runs_another_users_job_as_its_owner(users, tmp_path):
     # alex's master is missing: run as alex the job fails; run as anyone else
@@ -621,13 +591,15 @@ def test_the_conversion_worker_runs_another_users_job_as_its_owner(users, tmp_pa
         database=users.db, music_library_dir=tmp_path, staging_dir=tmp_path / ".staging",
         track_locks=TrackLocks(),
         storage_ledger=StorageLedger(
-            users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot"
+            users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
         ),
-        encoder_coordinator=SimpleNamespace(submit_conversion=lambda fn, job_id: None),
+        encoder_coordinator=SimpleNamespace(submit_conversion=lambda fn: None),
         cache=None, default_cache=None, available_encoders=frozenset({"aac"}),
     )
 
-    orchestrator._run_job(alex_job)
+    # Two calls claim both users' jobs, users in turn; alex's runs as alex.
+    orchestrator._claim_and_run(object())  # a stand-in slot
+    orchestrator._claim_and_run(object())
 
     assert _status(users, alex_job) == "failed"
 
@@ -651,7 +623,7 @@ def test_reconcile_keeps_another_users_committed_relocated_master(users, tmp_pat
 
 
 def test_startup_backfill_skips_a_user_being_deleted(users, tmp_path, monkeypatch):
-    """Review r1 m-R1-09: art added after a delete's capture would leak; a
+    """Art added after a delete's capture would leak; a
     user left ``deleting`` (refused boot resume) gets no new art."""
     mine, theirs = _art_missing_track(tmp_path, "A"), _art_missing_track(tmp_path, "B")
     users.add("sam", mine)
@@ -665,7 +637,7 @@ def test_startup_backfill_skips_a_user_being_deleted(users, tmp_path, monkeypatc
     )
     added = []
     monkeypatch.setattr(manager, "add_album_art_with_status",
-                        lambda image_bytes: added.append(1) or CoverArtAddResult(art, False))
+                        lambda image_bytes, *, owner_id: added.append(1) or CoverArtAddResult(art, False))
     users.db.mark_user_deleting(users.sam.owner_id, 1)
 
     manager.backfill_cover_art()

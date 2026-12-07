@@ -13,7 +13,7 @@ abstract final class QueueItemTypes {
 
 /// A request has nothing to queue: no track to queue, or its current track
 /// is not among them (playback ends RejectedEmpty). Any other error while
-/// preparing is a failure (section 6 #6).
+/// preparing is a failure.
 class NothingToQueue extends StateError {
   NothingToQueue(super.message);
 }
@@ -36,7 +36,7 @@ class QueuePlaybackEntry {
   final String uuidId;
 
   /// Local download path for this track, if it has a usable download (a
-  /// damaged one, Phase 5 decision 6, reads null: it streams). The player
+  /// damaged one reads null: it streams). The player
   /// consults this to prefer file:// playback over streaming.
   final String? filePath;
 
@@ -146,7 +146,7 @@ class QueueTrackRemovalResult {
   });
 }
 
-/// The queue store. Every public writer is fenced (SC-01 rule 4, D16): the
+/// The queue store. Every public writer is fenced: the
 /// repository belongs to one session scope, pins the binding token
 /// (`local_binding_id`) on its first write, and runs each write in a
 /// transaction that asserts the binding row still carries it. After a reset
@@ -156,7 +156,7 @@ class QueueRepository {
   final AppDatabase _db;
   final ServerBindingRepository _binding;
 
-  /// What a new sticky-shuffle queue draws from (SC-27: injected, so tests
+  /// What a new sticky-shuffle queue draws from (injected, so tests
   /// can seed it; the scope passes `queueRandomProvider`).
   final Random _random;
   String? _token;
@@ -1013,7 +1013,7 @@ class QueueRepository {
       final sessionId = row.read<int>('session_id');
       final position = row.readNullable<int>('play_position');
       // A prepared, never-activated session is not playing: losing its
-      // current item clears it so activation refuses (6A.1b). A current item
+      // current item clears it so activation refuses. A current item
       // without a play-order row has no place to land from: cleared too.
       if (position == null || _prepared.containsKey(sessionId)) {
         landings[sessionId] = null;
@@ -1067,7 +1067,7 @@ class QueueRepository {
 
   Future<void> deactivateAll() => _fenced(_deactivateAll);
 
-  /// Makes a prepared (inactive) session the active one (SC-27): in one
+  /// Makes a prepared (inactive) session the active one: in one
   /// fenced transaction the others are deactivated and it is activated. A
   /// session that no longer exists changes nothing and throws
   /// [PreparedSessionGone]. A session prepared by this instance is activated

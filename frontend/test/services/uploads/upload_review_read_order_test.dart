@@ -1,7 +1,7 @@
-// ReviewReadOrder (spec §7 para 4): reads of review items may land out of
-// order. The newest-started read of an item wins, whichever kind it is (a
-// re-read of one item or a snapshot of the batch); one counter serves both,
-// and the snapshot's own order is kept apart from each item's.
+// ReviewReadOrder: reads of review items may land out of order. The
+// newest-started read of an item wins, whichever kind it is (a re-read of one
+// item or a snapshot of the batch); one counter serves both, and the snapshot's
+// own order is kept apart from each item's.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart';
 

@@ -27,6 +27,8 @@ import '../helpers/no_server_api.dart';
 import '../helpers/stub_track_sync.dart';
 import '../helpers/test_offline.dart';
 
+export '../helpers/pump_app.dart' show teardownTree;
+
 /// Shared fixtures for the root browse-page (filter chip + in-page search)
 /// widget tests. Everything runs against a real in-memory drift DB with FTS
 /// rebuilt; only network/audio-bound providers are replaced.
@@ -59,7 +61,7 @@ class RecordingAudio extends QueuePlayer {
 }
 
 /// Records submitted playback requests into [audio]'s calls in its call
-/// format (5B.1: LibraryActions submits requests) and their intents.
+/// format (LibraryActions submits requests) and their intents.
 class RecordingRequests extends PlaybackRequests {
   RecordingRequests(super.ref, this.audio);
   final RecordingAudio audio;
@@ -104,17 +106,24 @@ class RecordingRequests extends PlaybackRequests {
 /// [DownloadManager] (on a temp dir) so tests can delete a download through
 /// the production path, which bumps `downloadStatusVersionProvider`.
 class BrowseHarness {
-  BrowseHarness._(this.db, this.tempDir, this.coverStore, this.manager);
+  BrowseHarness._(
+      this.db, this.tempDir, this.coverStore, this.manager, this._ownsDirectory);
 
   final AppDatabase db;
   final Directory tempDir;
   final LocalCoverArtStore coverStore;
   final DownloadManager manager;
   final audio = RecordingAudio();
+  final bool _ownsDirectory;
   late TestOffline offline;
 
-  static Future<BrowseHarness> create(AppDatabase db) async {
-    final tempDir = await Directory.systemTemp.createTemp('browse-harness');
+  /// With [directory] the harness borrows it: [dispose] leaves it in place
+  /// and empties it, so the next case starts from an empty directory.
+  /// Without one the harness makes its own and [dispose] deletes it.
+  static Future<BrowseHarness> create(AppDatabase db,
+      {Directory? directory}) async {
+    final tempDir =
+        directory ?? await Directory.systemTemp.createTemp('browse-harness');
     final coverStore = await LocalCoverArtStore.create(
       directoryProvider: () async => tempDir,
       apiClient: noServerApi(),
@@ -125,11 +134,18 @@ class BrowseHarness {
       directoryProvider: () async => tempDir,
       apiClient: noServerApi(),
     );
-    return BrowseHarness._(db, tempDir, coverStore, manager);
+    return BrowseHarness._(db, tempDir, coverStore, manager, directory == null);
   }
 
   Future<void> dispose() async {
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    if (!await tempDir.exists()) return;
+    if (_ownsDirectory) {
+      await tempDir.delete(recursive: true);
+      return;
+    }
+    await for (final entry in tempDir.list()) {
+      await entry.delete(recursive: true);
+    }
   }
 
   /// [repository] replaces the real one (e.g. to make search fail).
@@ -161,12 +177,4 @@ class BrowseHarness {
       child: MaterialApp(home: child),
     );
   }
-}
-
-/// Unmounting a page cancels a drift stream subscription, which schedules a
-/// zero-duration timer; flush it inside the test body so the binding's
-/// pending-timer invariant passes.
-Future<void> teardownTree(WidgetTester tester) async {
-  await tester.pumpWidget(const SizedBox.shrink());
-  await tester.pump(const Duration(milliseconds: 1));
 }

@@ -1,5 +1,5 @@
-"""Live-gate fix 6-5-L-03, neighbour: prints that gave up for an unknown duration
-under the old rule are retried after the fix (spec §6.4 startup reconcile).
+"""Prints that gave up for an unknown duration under the old rule are retried
+after the fix (startup reconcile).
 
 Before the fix a file with no header duration ended ``fp_state='failed'`` with
 ``failure_reason='duration_unknown'`` (or waited on the 1 min / 1 h / 1 day
@@ -90,7 +90,7 @@ def test_without_a_fingerprinter_nothing_is_retried_and_the_retry_waits_for_one(
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-# --- review r-live-fix finding 1: the decoded duration depends on ffmpeg ---------------------------
+# --- the decoded duration depends on ffmpeg ---------------------------
 
 
 def _reconcile_tools(db, tools):
@@ -98,7 +98,7 @@ def _reconcile_tools(db, tools):
 
 
 def test_after_the_rule_stamp_an_ffmpeg_change_retries_a_print_with_an_unknown_duration(db):
-    # A failed print is otherwise retried only when fpcalc changes (spec 6.4, per layer),
+    # A failed print is otherwise retried only when fpcalc changes (per layer),
     # but its duration now also comes from an ffmpeg decode.
     _reconcile_tools(db, TOOLS)  # the stamp is stored: the once-per-rule retry is spent
     uuid_id = add_track(db, "/m/headerless.flac", identity={

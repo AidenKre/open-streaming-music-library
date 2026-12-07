@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Writes suggestions.json, the independent fixture for 9B suggestions.
+"""Writes suggestions.json, the independent fixture for Home suggestions.
 
-Phase 9 review §3 ("suggestion fixture") and 9-U05: every expected value here
-is computed by this script from the rules of spec §2 (what a counted and a
-qualified listen is) and §5 items 1-2 and para 3 (pools and selection). It
+Every expected value here is computed by this script from the rules below
+(what a counted and a qualified listen is, pools and selection). It
 shares nothing with the repository's SQL or the Dart selection. Run
 `python3 make_suggestions.py` from this folder after changing the data; the
 Dart tests only read the JSON.
@@ -110,14 +109,14 @@ track("rd-click", 20, "Clicks only")
 ev("rd-click", NOW - 40 * DAY, 60.0)
 ev("rd-click", NOW - 39 * DAY, 60.0, kind="clicked", note="not a play")
 ev("rd-click", NOW - 38 * DAY, 60.0, etype="album", note="not a track")
-# Review r1 F2: a recent skip neither resets the 14-day clock nor drops the
-# track; its seconds still count in the all-time rank.
+# A recent skip neither resets the 14-day clock nor drops the track; its
+# seconds still count in the all-time rank.
 track("rd-skip", 20, "Recently skipped")
 ev("rd-skip", NOW - 40 * DAY, 60.0)
 ev("rd-skip", NOW - 39 * DAY, 60.0)
 ev("rd-skip", NOW - 2 * DAY, 10.0, note="unqualified skip inside 14 days")
-# Review r1 F3: listens starting exactly at now are future: rd02 keeps its
-# old last play, u05-a stays unplayed, artist 5's window seconds unchanged.
+# Listens starting exactly at now are future: rd02 keeps its old last play,
+# u05-a stays unplayed, artist 5's window seconds unchanged.
 ev("rd02", NOW, 100.0, note="exactly now: not counted")
 ev("u05-a", NOW, 100.0, note="exactly now: not counted")
 # A tombstoned track (no catalog rows) and one without metadata: not
@@ -142,7 +141,7 @@ for k in range(1, 11):
     else:
         ev(f"p{k:02d}", NOW - 5 * DAY, float(SECS[k]))
     # Unplayed candidates; titles chosen so title order != uuid order.
-    # Review r1 F4: u10-a's download is damaged (not usable).
+    # u10-a's download is damaged (not usable).
     track(f"u{k:02d}-a", k, "Zulu", downloaded=k in (1, 2, 9, 10),
           damaged=k == 10)
     track(f"u{k:02d}-b", k, "  alpha", downloaded=k in (2, 9))
@@ -313,7 +312,7 @@ with open("suggestions.json", "w") as f:
     json.dump(out, f, indent=1, sort_keys=False)
     f.write("\n")
 
-# A short readable summary for the reviewer.
+# A short readable summary.
 print("boundary", BOUNDARY, "events", len(EVENTS))
 print("rediscover", len(rediscover), [r["uuid"] for r in rediscover])
 for a in artists:

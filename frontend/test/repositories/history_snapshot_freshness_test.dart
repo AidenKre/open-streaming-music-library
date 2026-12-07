@@ -1,4 +1,4 @@
-// Phase 6B.3a (SC-10): SnapshotFreshness and the scope-bound providers.
+// SnapshotFreshness and the scope-bound providers.
 //
 //  * watch(token) compares MAX(local_id) and the carried counters against
 //    the token: newer local_id -> newActivity (insertion boundary, not
@@ -7,18 +7,17 @@
 //    local_counters watcher (streamUpdateRules), and unrelated writes must
 //    not flip it.
 //  * The providers live in the container (no process-global state).
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
-import 'package:frontend/services/clock.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import 'history_snapshot_fixtures.dart';
 
 void main() {
@@ -29,14 +28,12 @@ void main() {
   late SnapshotFreshness freshness;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
     history = HistoryRepository(db);
     service = HistorySnapshotService(db, clock: FakeClock());
     freshness = SnapshotFreshness(db);
   });
-
-  tearDown(() => db.close());
 
   Future<void> insert(String uuid, {int at = 1000}) =>
       history.insertLocal(token, historyEvent(uuid, at: at));
@@ -51,7 +48,7 @@ void main() {
   }
 
   group('SnapshotFreshness.watch', () {
-    // U26-A-15: the documented guard (an empty scope would watch nothing).
+    // The documented guard (an empty scope would watch nothing).
     test('an empty kinds set throws ArgumentError', () async {
       final t = await service.capture('k');
       expect(
@@ -144,8 +141,7 @@ void main() {
         capturedNowUtcMs: c.capturedNowUtcMs,
         filterKey: 'k',
       ));
-      // A notifying write (Phase 9's writers will be trigger-driven with
-      // their own propagation rule; a bare customStatement notifies nothing).
+      // A notifying write (a bare customStatement notifies nothing).
       await db.customUpdate(
           "UPDATE local_counters SET value = 4 WHERE key = 'catalog_attribution'",
           updates: {db.localCounters});
@@ -160,8 +156,8 @@ void main() {
     });
   });
 
-  // 6-R1-02 / DEV-6-04 (refines SC-10): a surface can scope the insertion
-  // boundary to the history kinds it shows; counters stay global.
+  // A surface can scope the insertion boundary to the history kinds it
+  // shows; counters stay global.
   group('SnapshotFreshness.watch with a kind scope', () {
     Future<void> insertKind(String uuid, String kind, {int at = 1000}) =>
         history.insertLocal(token, historyEvent(uuid, kind: kind, at: at));
@@ -257,11 +253,7 @@ void main() {
 
     setUp(() {
       clock = FakeClock(startUtcMs: 1234);
-      container = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        clockProvider.overrideWithValue(clock),
-      ]);
-      addTearDown(container.dispose);
+      container = testContainer(db: db, clock: clock);
     });
 
     test('capture reads the scope clock', () async {
@@ -270,11 +262,7 @@ void main() {
     });
 
     test('each scope builds its own service', () async {
-      final other = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        clockProvider.overrideWithValue(FakeClock(startUtcMs: 99)),
-      ]);
-      addTearDown(other.dispose);
+      final other = testContainer(db: db, clock: FakeClock(startUtcMs: 99));
       expect(
         identical(container.read(historySnapshotServiceProvider),
             other.read(historySnapshotServiceProvider)),

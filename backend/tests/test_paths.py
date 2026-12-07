@@ -1,4 +1,4 @@
-"""Phase M.0c (SC-28 rule 5, spec §4.2 "Library roots and paths", review M-U08).
+"""Library roots and paths.
 
 ``library_root(music_library_dir, user)`` is ``music_library_dir /
 user.library_folder``; ``assert_within(path, root)`` refuses any path that is
@@ -102,7 +102,7 @@ def test_get_library_folders_lists_every_users_folder(db):
 
 
 def test_a_user_folder_that_is_a_symlink_out_of_the_music_dir_is_refused(tmp_path):
-    """Review r1 m-R1-27: ``library_root`` itself refuses a symlinked folder."""
+    """``library_root`` itself refuses a symlinked folder."""
     music = tmp_path / "music"
     outside = tmp_path / "outside"
     music.mkdir()

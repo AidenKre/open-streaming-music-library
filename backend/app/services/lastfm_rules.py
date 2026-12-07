@@ -1,5 +1,5 @@
-"""The pure Last.fm rules for a listen and a track's fields (spec §7.7 steps 3
-and 5): whether a listen counts, and what is sent for a track. No database and
+"""The pure Last.fm rules for a listen and a track's fields:
+whether a listen counts, and what is sent for a track. No database and
 no state, so the scrobble outbox and Now Playing share them without importing
 the database (``lastfm_outbox.py`` re-exports the public names)."""
 
@@ -9,7 +9,7 @@ MAX_FIELD_LENGTH = 1024
 
 
 def long_enough_to_scrobble(seconds_played, track_length) -> bool:
-    """Last.fm's rule (spec §7.7 step 3); an unknown seconds_played never qualifies."""
+    """Last.fm's rule; an unknown seconds_played never qualifies."""
     if seconds_played is None:
         return False
     if track_length is None:
@@ -33,7 +33,7 @@ def _clean(value: str) -> bool:
 
 
 def lastfm_track_fields(fields) -> dict | None:
-    """The sendable artist/track/album/albumArtist of a track (spec §7.7 step 5), or None.
+    """The sendable artist/track/album/albumArtist of a track, or None.
 
     Nothing is derived from a filename or replaced by a placeholder."""
     title = _trim(fields["title"])

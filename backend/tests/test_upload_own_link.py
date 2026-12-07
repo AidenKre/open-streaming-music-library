@@ -1,31 +1,17 @@
-"""7-fix-r0 F0-3 (7A.3c review r2 #4, O-7A3c-4): "the final name is this
-operation's own link" is proven without following symbolic links: both names
-are regular files with the same device and inode. A symlink at the final path
-that points at the work file is someone else's entry and is never taken over,
-published at, or removed — in the publisher's no-replace link, in startup
-recovery's "already linked" check and in the recovered-failure path."""
+"""That the final name is this operation's own link is proven without
+following symbolic links: both names are regular files with the same device
+and inode. A symlink at the final path that points at the work file is
+someone else's entry and is never taken over, published at, or removed — in
+the publisher's no-replace link, in startup recovery's "already linked" check
+and in the recovered-failure path."""
 
 import os
-
-import pytest
 
 from app.services import organizer
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
-from tests.upload_recovery_fixtures import World
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
 
 
 def _never_in_use(_path):

@@ -1,18 +1,12 @@
-// PM-APP-SEARCH: the search tables are contentless and are no longer rebuilt
-// after every sync, so every statement in lib/ that writes what they are
+// The search tables are contentless and are not rebuilt after
+// every sync, so every statement in lib/ that writes what they are
 // built from (trackmetadata rows and their title/artist/album, artists.name,
 // albums.name and artist_id) must keep them in step itself. This lists every
 // such statement with what keeps the index in step; a new one fails here
 // until it is added with its own index maintenance.
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 
-/// [file] without line comments, so docs that name a table don't count.
-String _code(File file) => file
-    .readAsLinesSync()
-    .map((line) => line.replaceFirst(RegExp(r'//.*$'), ''))
-    .join('\n');
+import '../helpers/lib_sources.dart';
 
 const _tables = r'(?:main\.)?(trackmetadata|artists|albums)';
 
@@ -72,17 +66,15 @@ const _known = {
 void main() {
   test('every statement that writes what the search tables index is listed '
       'with what keeps the index in step', () {
-    final files = Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.dart') && !f.path.endsWith('.g.dart'));
     final found = <String>[];
-    for (final file in files) {
-      final code = _code(file);
+    for (final MapEntry(key: key, value: source) in libSources().entries) {
+      if (key.endsWith('.g.dart')) continue;
+      // Docs that name a table don't count.
+      final code = sourceWithoutLineComments(source);
       for (final pattern in [_sqlWrite, _driftWrite, _dynamicDelete, _managerWrite]) {
         for (final m in pattern.allMatches(code)) {
           final statement = m.group(0)!.replaceAll(RegExp(r'\s+'), ' ');
-          found.add('${file.path}: $statement');
+          found.add('lib/$key: $statement');
         }
       }
     }

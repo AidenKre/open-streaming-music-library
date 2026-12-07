@@ -1,6 +1,6 @@
-"""SP-AR-BE-05 (refactor BE-TIDY row 9): the full answer of every factory of the
-three SC-22 error carriers, ``UploadError`` (``services/upload_errors.py``),
-``DeletionError`` (``services/deletion_errors.py``) and ``LastfmError``
+"""The full answer of every factory of the three typed error carriers,
+``UploadError`` (``services/upload_errors.py``), ``DeletionError``
+(``services/deletion_errors.py``) and ``LastfmError``
 (``services/lastfm_errors.py``).
 
 Each row pins what a client receives: the HTTP status, the ``detail`` object
@@ -54,7 +54,9 @@ UPLOAD_ROWS = [
      None),
     ("slots_busy", "upload_slots_busy",
      lambda: upload_errors.upload_slots_busy(retry_after_s=5), 503,
-     _env("upload_slots_busy", "The server is busy receiving other uploads. Try again shortly.",
+     _env("upload_slots_busy",
+          "This device is already sending as many files at once as the server allows. "
+          "Try again when one of them finishes.",
           True, retry_after_s=5),
      {"Retry-After": "5"}),
     ("not_receivable", "upload_item_not_receivable",
@@ -63,11 +65,12 @@ UPLOAD_ROWS = [
           "This upload item cannot take content in its current state.", False,
           state="validating"),
      None),
-    ("storage_staged_quota", "upload_storage_refused",
+    ("storage_limit", "upload_storage_refused",
      lambda: upload_errors.upload_storage_refused(InsufficientStorage(
-         "staged_quota_exceeded", "hidden", needed=10, available=3, limit=20)), 413,
-     _env("staged_quota_exceeded", "The server's staged upload quota is full. Try again later.",
-          True, needed=10),
+         "storage_limit_exceeded", "hidden", needed=10, available=3, limit=20, used=17,
+         sizes_unknown=2)), 413,
+     _env("storage_limit_exceeded", "This upload would take your library past its storage limit.",
+          False, used_bytes=17, sizes_unknown=2, limit_bytes=20, needed_bytes=10),
      None),
     ("storage_disk", "upload_storage_refused",
      lambda: upload_errors.upload_storage_refused(InsufficientStorage(
@@ -81,17 +84,17 @@ UPLOAD_ROWS = [
      _env("free_space_unknown",
           "The server cannot store this upload right now. Try again later.", True, needed=12),
      None),
-    ("storage_user_quota", "upload_storage_refused",
-     lambda: upload_errors.upload_storage_refused(InsufficientStorage(
-         "user_staged_quota_exceeded", "Your quota is full.", needed=13, available=2,
-         limit=30)), 413,
-     _env("user_staged_quota_exceeded", "Your quota is full.", True, needed=13, available=2,
-          limit=30),
-     None),
-    ("storage_other_no_limit", "upload_storage_refused",
-     lambda: upload_errors.upload_storage_refused(InsufficientStorage(
-         "some_quota", "No room.", needed=14, available=1)), 413,
-     _env("some_quota", "No room.", True, needed=14, available=1),
+    ("archive_over_limit", "upload_archive_over_limit",
+     lambda: upload_errors.upload_archive_over_limit(InsufficientStorage(
+         "storage_limit_exceeded", "hidden", needed=40 * 1024**3, available=10 * 1024**3,
+         limit=200 * 1024**3, used=190 * 1024**3, sizes_unknown=0),
+         unpacked_bytes=40 * 1024**3), 413,
+     _env("storage_limit_exceeded",
+          "This archive would take your library past its storage limit (40.00 GB unpacked, "
+          "10.00 GB left of 200.00 GB). Nothing was unpacked. Delete tracks or ask the "
+          "server's admin to raise the limit.",
+          False, used_bytes=190 * 1024**3, sizes_unknown=0, limit_bytes=200 * 1024**3,
+          needed_bytes=40 * 1024**3),
      None),
     ("interrupted", "upload_interrupted",
      lambda: upload_errors.upload_interrupted(), 400,
@@ -183,6 +186,12 @@ UPLOAD_ROWS = [
      _env("upload_item_not_retryable",
           "This upload item cannot be retried in its current state.", False, state="ready"),
      None),
+    ("archive_children_held", "upload_archive_children_held",
+     lambda: upload_errors.upload_archive_children_held("failed"), 409,
+     _env("upload_archive_children_held",
+          "Some files from this archive are still held on the server. Cancel the archive, then add it again.",
+          False, state="failed"),
+     None),
     ("range_no_headers", "range_not_satisfiable",
      lambda: upload_errors.range_not_satisfiable(), 416,
      _env("range_not_satisfiable", "The requested byte range cannot be served.", False), None),
@@ -214,7 +223,7 @@ UPLOAD_ROWS = [
     ("tag_write_failed", "tag_write_failed",
      lambda: upload_errors.tag_write_failed(), 500,
      _env("tag_write_failed",
-          "The tags could not be written to the copy. Try again or import without writing tags.",
+          "The tags couldn't be written to the file. Try again, or import without writing tags.",
           True),
      None),
     ("commit_disk_full", "commit_disk_full",
@@ -225,6 +234,18 @@ UPLOAD_ROWS = [
     ("commit_failed", "upload_commit_failed",
      lambda: upload_errors.upload_commit_failed(), 500,
      _env("upload_commit_failed", "The import could not be prepared. Try again.", True), None),
+    ("permission_refused", "upload_permission_refused",
+     lambda: upload_errors.upload_permission_refused(), 500,
+     _env("permission_refused",
+          "The server doesn't have permission to read this music. The server's admin needs to"
+          " fix it.", False),
+     None),
+    ("library_unusable", "upload_library_unusable",
+     lambda: upload_errors.upload_library_unusable(), 503,
+     _env("library_folder_unusable",
+          "This account's music folder on the server is not usable. The server's admin needs to"
+          " fix it.", False),
+     None),
     ("prepared_unreadable", "upload_prepared_unreadable",
      lambda: upload_errors.upload_prepared_unreadable(), 500,
      _env("upload_prepared_unreadable",
@@ -276,20 +297,6 @@ UPLOAD_ROWS = [
     ("archive_too_many_members", "upload_archive_too_many_members",
      lambda: upload_errors.upload_archive_too_many_members(), 422,
      _env("upload_archive_too_many_members", "The ZIP archive contains too many files.", False),
-     None),
-    ("archive_too_many_audio", "upload_archive_too_many_audio",
-     lambda: upload_errors.upload_archive_too_many_audio(), 422,
-     _env("upload_archive_too_many_audio", "The ZIP archive contains too many audio files.",
-          False),
-     None),
-    ("archive_member_too_large", "upload_archive_member_too_large",
-     lambda: upload_errors.upload_archive_member_too_large(), 422,
-     _env("upload_archive_member_too_large", "A file in the ZIP archive is too large.", False),
-     None),
-    ("archive_expanded_too_large", "upload_archive_expanded_too_large",
-     lambda: upload_errors.upload_archive_expanded_too_large(), 422,
-     _env("upload_archive_expanded_too_large", "The ZIP archive is too large once unpacked.",
-          False),
      None),
     ("archive_ratio_exceeded", "upload_archive_ratio_exceeded",
      lambda: upload_errors.upload_archive_ratio_exceeded(), 422,
@@ -472,7 +479,7 @@ def test_a_retry_after_that_is_not_a_positive_int_is_refused(build, value):
         build(value)
 
 
-# Review m2: the conversion helper the routers use. The Last.fm routes keep the
+# The conversion helper the routers use. The Last.fm routes keep the
 # service error out of the HTTP error's chain (keep_cause=False); the others
 # chain it.
 

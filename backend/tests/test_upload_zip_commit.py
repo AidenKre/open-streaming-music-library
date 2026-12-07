@@ -1,7 +1,7 @@
-"""7A.2d × 7A.3a (spec §3 `expanded`: "children have independent review/import
-statuses"; §4 commit row): a ZIP child that reached review_ready is committed
-through the same route and the same commit worker as a single-file item, from
-its own staged source inside its owner's folder."""
+"""A ZIP parent is `expanded` and its children have independent review/import
+statuses: a ZIP child that reached review_ready is committed through the same
+route and the same commit worker as a single-file item, from its own staged
+source inside its owner's folder."""
 
 import uuid
 
@@ -9,6 +9,7 @@ import pytest
 
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_test_fixtures import client  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, item_row
 from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
 
@@ -16,17 +17,14 @@ NOW = 1_700_000_000
 A, B = bytes(range(40)), bytes(range(100, 130))
 
 
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
+class _StubSource:
+    """A stand-in for the registered ``upload_import`` source: records its refreshes."""
 
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
+    def __init__(self):
+        self.refreshes = 0
 
-
-class Wakes:
-    def wake(self):
-        pass
+    def refresh(self):
+        self.refreshes += 1
 
 
 @pytest.fixture
@@ -34,7 +32,7 @@ def env(client, tmp_path):
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     root.mkdir(parents=True, exist_ok=True)
-    client.app.state.upload_commit_worker = Wakes()
+    client.app.state.upload_sources["upload_import"] = _StubSource()
     staged = stage_zip(db, root, tmp_path, [Entry("d/01.flac", A), Entry("d/02.flac", B)],
                        owner_id=client.app.state.admin_user_id)
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path), probe=FakeProbe())
@@ -42,7 +40,7 @@ def env(client, tmp_path):
     while worker.process_one() != "idle":
         pass
     yield client, db, root, staged
-    client.app.state.upload_commit_worker = None
+    client.app.state.upload_sources.pop("upload_import", None)
 
 
 def _commit(client, item_uuid):
@@ -62,6 +60,7 @@ def test_a_review_ready_child_is_committed_like_a_single_file(env):
 
     assert response.status_code == 202, response.text
     assert response.json()["state"] == "committing"
+    assert client.app.state.upload_sources["upload_import"].refreshes == 1
     [journal] = sql(db, "SELECT * FROM upload_commit_journal WHERE item_uuid = ?", (child["item_uuid"],))
     assert journal["source_path"] == child["source_path"]
     assert journal["source_path"].startswith(str(root / str(staged["owner_id"]) / staged["batch_uuid"]))
@@ -85,3 +84,11 @@ def test_an_expanded_parent_itself_is_not_committable(env):
 
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["error"] == "upload_item_not_committable"
+
+
+def test_the_commit_route_has_no_second_wake_path():
+    from pathlib import Path
+
+    import app.routers.uploads as uploads_module
+
+    assert "upload_commit_worker" not in Path(uploads_module.__file__).read_text()

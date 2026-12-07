@@ -1,15 +1,14 @@
-// Phase 9D.2e S4: the Integrations page's states and its connect flow.
-//  * Spec §7.12: "It shows the state, the connect and opt-in flow, ..., a
-//    reconnect prompt when needed, and 'Scrobbling is stopped on this
-//    server. Ask whoever runs it.' when service is stopped." "When the block
-//    says available: false, ... the page offers the status and Disconnect."
-//    "The text 'Scrobbling powered by Last.fm' links to https://www.last.fm/
-//    ... Links open in the system browser on a tap."
-//  * Spec §7.4: Approve on last.fm, then "The user returns and taps Finish
-//    connecting."
-//  * SC-26: every tap calls the controller; the page decides nothing (the
-//    offer comes from the model's policy, through the controller's view).
-//  * SC-22: errors are the controller's message in OSML's words.
+// The Integrations page's states and its connect flow.
+//  * It shows the state, the connect and opt-in flow, a reconnect prompt
+//    when needed, and 'Scrobbling is stopped on this server. Ask whoever
+//    runs it.' when service is stopped. When the block says available:
+//    false, the page offers the status and Disconnect. The text 'Scrobbling
+//    powered by Last.fm' links to https://www.last.fm/; links open in the
+//    system browser on a tap.
+//  * Approve on last.fm, then the user returns and taps Finish connecting.
+//  * Every tap calls the controller; the page decides nothing (the offer
+//    comes from the model's policy, through the controller's view).
+//  * Errors are the controller's message in OSML's words.
 // The block × connection × service × online matrix itself is pinned by
 // `lastfm_page_policy_test.dart`; here each offer flag shows (or hides) its
 // control.
@@ -64,6 +63,52 @@ void main() {
       await teardownTree(tester);
     });
 
+    // Retry is offered only where asking again can help: a different server
+    // or a missing sign-in fails the same way on the next ask.
+    for (final problem in [
+      LastfmProblem.differentServer,
+      LastfmProblem.signedOut,
+    ]) {
+      testWidgets('${problem.name} shows its words and no Retry',
+          (tester) async {
+        final fake = FakeIntegrationsControls(
+          IntegrationsView(
+            load: IntegrationsLoad.failed,
+            loadError: lastfmProblemText(problem),
+            retryCanHelp: LastfmException(problem).retryCanHelp,
+          ),
+        );
+        await pumpIntegrations(tester, fake);
+        expect(find.text(lastfmProblemText(problem)), findsOneWidget);
+        expect(byKey('integrations.retry'), findsNothing);
+        expect(find.text('Retry'), findsNothing);
+        await teardownTree(tester);
+      });
+    }
+
+    for (final problem in [
+      LastfmProblem.needsConnection,
+      LastfmProblem.failed,
+      LastfmProblem.unreachable,
+    ]) {
+      testWidgets('${problem.name} keeps Retry, and it reads again',
+          (tester) async {
+        final fake = FakeIntegrationsControls(
+          IntegrationsView(
+            load: IntegrationsLoad.failed,
+            loadError: lastfmProblemText(problem),
+            retryCanHelp: LastfmException(problem).retryCanHelp,
+          ),
+        );
+        await pumpIntegrations(tester, fake);
+        expect(find.text(lastfmProblemText(problem)), findsOneWidget);
+        await tester.tap(byKey('integrations.retry'));
+        await tester.pump();
+        expect(fake.calls, ['refresh']);
+        await teardownTree(tester);
+      });
+    }
+
     testWidgets('not offered says so, offers nothing', (tester) async {
       final fake = FakeIntegrationsControls(
         const IntegrationsView(load: IntegrationsLoad.notOffered),
@@ -75,17 +120,36 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('unreachable (cached block) says so, offers nothing',
+    testWidgets('unreachable (cached block) offline says so, offers nothing',
         (tester) async {
+      final fake = FakeIntegrationsControls(
+        const IntegrationsView(load: IntegrationsLoad.unreachable,
+            available: true, online: false),
+      );
+      await pumpIntegrations(tester, fake);
+      expect(find.text(lastfmProblemText(LastfmProblem.unreachable)),
+          findsOneWidget);
+      expect(byKey('integrations.retry'), findsNothing);
+      expect(byKey('integrations.connect'), findsNothing);
+      expect(byKey('integrations.disconnect'), findsNothing);
+      await teardownTree(tester);
+    });
+
+    testWidgets('unreachable (cached block) while online says it cannot '
+        'confirm Last.fm and offers Retry, which reads again', (tester) async {
       final fake = FakeIntegrationsControls(
         const IntegrationsView(load: IntegrationsLoad.unreachable,
             available: true),
       );
       await pumpIntegrations(tester, fake);
+      expect(find.text(lastfmCannotConfirmText), findsOneWidget);
       expect(find.text(lastfmProblemText(LastfmProblem.unreachable)),
-          findsOneWidget);
+          findsNothing);
       expect(byKey('integrations.connect'), findsNothing);
       expect(byKey('integrations.disconnect'), findsNothing);
+      await tester.tap(byKey('integrations.retry'));
+      await tester.pump();
+      expect(fake.calls, ['refresh']);
       await teardownTree(tester);
     });
   });
@@ -347,7 +411,7 @@ void main() {
     const awaitingNote = 'Approve the access on last.fm, then come back and '
         'tap Finish connecting.';
 
-    // #1: a reconnect waiting for its approval shows Finish and the note.
+    // A reconnect waiting for its approval shows Finish and the note.
     testWidgets('a reconnect waiting for its approval offers Finish',
         (tester) async {
       final fake = FakeIntegrationsControls.known(lastfmStatus(
@@ -368,7 +432,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    // #5: no "tap Finish connecting" when Finish is not offered.
+    // No "tap Finish connecting" when Finish is not offered.
     for (final (label, view) in [
       ('offline', knownView(
           status(state: 'awaiting_authorization', needsReconnect: null,
@@ -392,7 +456,7 @@ void main() {
       });
     }
 
-    // #5: an unknown server state is said, not a blank page.
+    // An unknown server state is said, not a blank page.
     testWidgets('an unknown server state says the answer is unusable',
         (tester) async {
       final fake = FakeIntegrationsControls.known(
@@ -405,8 +469,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    // #4: a misconfigured server (block off, service stopped) says stopped
-    // only.
+    // A misconfigured server (block off, service stopped) says stopped only.
     testWidgets('block off and stopped: "stopped", not "turned off"',
         (tester) async {
       final fake = FakeIntegrationsControls.known(

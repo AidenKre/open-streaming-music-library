@@ -2,16 +2,18 @@
 the change stream the app syncs from, cover art and the audio stream."""
 
 import json
-import sqlite3
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi.responses import FileResponse, PlainTextResponse
 
 from app.core.byte_range import ranged_file_response
 from app.core.media_types import CODEC_MIME, MIME_EXTENSION
+from app.core.operator_log import operator_logger
+from app.core.sqlite_busy import is_sqlite_busy
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.database import (
     AlbumOrderParameter,
     AlbumRowFilterParameter,
@@ -39,9 +41,6 @@ from app.services.track_source import TrackSourceError, open_track_source
 router = APIRouter()
 
 
-# Deprecated (the owner's decision of 2026-11-14): no app code calls this route;
-# the app keeps its own copy of the library through GET /changes. It stays live
-# for other clients.
 @router.get("/tracks", response_model=GetTracksResponse, deprecated=True)
 def get_tracks(
     cursor: Optional[str] = None,
@@ -131,10 +130,6 @@ def get_tracks(
         artist_id=artist_id,
         album_id=album_id,
     )
-    if remaining_track_count is None:
-        raise HTTPException(
-            status_code=500, detail="Unable to get count of remaining tracks"
-        )
 
     if remaining_track_count == 0 or offset >= remaining_track_count:
         return GetTracksResponse(data=[], nextCursor=None)
@@ -188,7 +183,7 @@ def get_tracks(
 
 @router.get("/changes", response_model=GetChangesResponse)
 def get_changes(
-    after_revision: int = Query(0, ge=0),
+    after_revision: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(500, ge=1, le=1000),
     library: Library = Depends(current_library),
 ):
@@ -200,10 +195,17 @@ def get_changes(
         changes, latest_revision, next_cursor = library.get_changes(
             after_revision=after_revision, limit=limit
         )
-    except Exception as e:
-        raise HTTPException(
-            status_code=500, detail="Failed to fetch changes"
-        ) from e
+    except Exception as exc:
+        # A busy database reaches the server's 503 handler; any other fault is
+        # answered here.
+        if is_sqlite_busy(exc):
+            raise
+        operator_logger.error(
+            "change stream read failed after revision %s: %s",
+            after_revision,
+            type(exc).__name__,
+        )
+        return PlainTextResponse("Internal Server Error", status_code=500)
 
     entries = [
         ChangeEntry(
@@ -238,14 +240,11 @@ _IMAGE_MIME: dict[str, str] = {
 
 
 @router.get("/cover_art/{cover_art_id}")
-def get_cover_art(cover_art_id: int, library: Library = Depends(current_library)):
-    # Busy is a retryable 503, as PATCH answers (Phase 10 replaces it with its typed busy answer).
-    try:
-        art = library.get_owned_cover_art(cover_art_id)
-    except sqlite3.OperationalError as e:
-        if "locked" in str(e).lower():
-            raise HTTPException(status_code=503, detail="Database busy, retry")
-        raise
+def get_cover_art(
+    cover_art_id: int = Path(..., le=SQLITE_INTEGER_MAX),
+    library: Library = Depends(current_library),
+):
+    art = library.get_owned_cover_art(cover_art_id)
     path = None if art is None else art.file_path
     if path is None or not path.exists():
         raise HTTPException(status_code=404, detail="Cover art not found")
@@ -330,9 +329,6 @@ def stream_track(
     )
 
 
-# Deprecated (the owner's decision of 2026-11-14): no app code calls this route;
-# the app keeps its own copy of the library through GET /changes. It stays live
-# for other clients.
 @router.get("/artists", response_model=GetArtistsResponse, deprecated=True)
 def get_artists(
     cursor: Optional[str] = None,
@@ -379,10 +375,6 @@ def get_artists(
         order_parameters=order_parameters,
         row_filter_parameters=row_filter_parameters,
     )
-    if remaining_count is None:
-        raise HTTPException(
-            status_code=500, detail="Unable to get count of remaining artists"
-        )
 
     if remaining_count == 0 or offset >= remaining_count:
         return GetArtistsResponse(data=[], nextCursor=None)
@@ -393,11 +385,6 @@ def get_artists(
         limit=limit,
         offset=offset,
     )
-
-    if returned_artists is None:
-        raise HTTPException(
-            status_code=500, detail="Unable to fetch artists from the database"
-        )
 
     if len(returned_artists) == remaining_count:
         nextCursor = None
@@ -419,9 +406,6 @@ def get_artists(
     return GetArtistsResponse(data=returned_artists, nextCursor=nextCursor)
 
 
-# Deprecated (the owner's decision of 2026-11-14): no app code calls this route;
-# the app keeps its own copy of the library through GET /changes. It stays live
-# for other clients.
 @router.get("/albums", response_model=GetAlbumsResponse, deprecated=True)
 def get_albums(
     cursor: Optional[str] = None,
@@ -483,25 +467,17 @@ def get_albums(
         order_parameters=order_parameters,
         row_filter_parameters=row_filter_parameters,
     )
-    if remaining_count is None:
-        raise HTTPException(status_code=500, detail="Unable to get count")
 
     if remaining_count == 0 or offset >= remaining_count:
         return GetAlbumsResponse(data=[], nextCursor=None)
 
-    returned_albums: List[Album] | None = library.get_albums(
+    returned_albums: List[Album] = library.get_albums(
         artist_id=artist_id,
         order_parameters=order_parameters,
         row_filter_parameters=row_filter_parameters,
         limit=limit,
         offset=offset,
     )
-
-    if returned_albums is None:
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to fetch albums from the backends database",
-        )
 
     if len(returned_albums) == remaining_count:
         nextCursor = None
@@ -539,9 +515,6 @@ def get_albums(
     return GetAlbumsResponse(data=returned_albums, nextCursor=nextCursor)
 
 
-# Deprecated (the owner's decision of 2026-11-14): no app code calls this route;
-# the app keeps its own copy of the library through GET /changes. It stays live
-# for other clients.
 @router.get("/search", response_model=GetSearchResponse, deprecated=True)
 def search(
     q: str = Query(..., min_length=1),

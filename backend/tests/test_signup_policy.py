@@ -1,4 +1,4 @@
-"""Phase M.1a (M-U11, spec §5.2): the signup valves are one function,
+"""The signup valves are one function,
 ``signup_policy.check(conn, settings)``, run inside the register transaction.
 
 ``OSML_MAX_USERS`` counts every row in ``users``: the admin, disabled and

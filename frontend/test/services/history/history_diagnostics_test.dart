@@ -1,4 +1,4 @@
-// PR 5A (SC-21 model side, 5-T15 model): history diagnostics.
+// History diagnostics.
 //  * historyDiagnosticsProvider: live pending/quarantined counts plus the
 //    sync status (last error, waiting for server support, restored server)
 //    and blocked conflicts paired with this device's payload.
@@ -8,18 +8,15 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/history_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/history_event.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/app_info_service.dart';
@@ -35,6 +32,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/library_seed.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 class _RecordingRunner extends SingleFlightRunner {
   _RecordingRunner()
@@ -59,7 +58,7 @@ class _GatedPayloadRepository extends HistoryRepository {
 }
 
 /// The scope's API client: reset in setUp to one that fails every request;
-/// a test that needs answers installs its own (U26-B-07).
+/// a test that needs answers installs its own.
 late ApiClient api;
 
 class _StatusService extends HistorySyncService {
@@ -91,19 +90,18 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     api = testApiClient(
         '', MockClient((_) async => throw StateError('no client installed')));
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
   });
-  tearDown(() => db.close());
 
   ProviderContainer scope({
     SingleFlightRunner? runner,
     bool supported = true,
   }) {
-    final c = ProviderContainer(
+    return testContainer(
+      db: db,
+      api: api,
       overrides: [
-        apiClientProvider.overrideWithValue(api),
-        databaseProvider.overrideWithValue(db),
         autoVerifiedGateOverride(),
         if (runner != null) historyRunnerProvider.overrideWithValue(runner),
         appInfoProvider.overrideWith(
@@ -111,8 +109,6 @@ void main() {
         ),
       ],
     );
-    addTearDown(c.dispose);
-    return c;
   }
 
   Future<HistoryDiagnostics> next(
@@ -168,7 +164,8 @@ void main() {
       final repository = _GatedPayloadRepository(db);
       await repository.insertLocal(token, _event('mine'));
       final service = _StatusService(db);
-      final c = ProviderContainer(overrides: [
+      // This case disposes the scope itself while a lookup is held.
+      final c = testContainer(disposeAtEnd: false, overrides: [
         historyRepositoryProvider.overrideWithValue(repository),
         historySyncServiceProvider.overrideWithValue(service),
       ]);
@@ -197,9 +194,9 @@ void main() {
     });
   }
 
-  // Pre-merge review A5-06: a conflict card names its track the way a person
-  // knows it (title and artist from this device's catalog), else Unknown
-  // track; never by the track's reference.
+  // A conflict card names its track the way a person knows it (title and artist
+  // from this device's catalog), else Unknown track; never by the track's
+  // reference.
   test("a conflict's track is named from the local catalog", () async {
     await seedLibrary(db, const [
       SeedTrack(uuid: 't-1', title: 'Aria', artistId: 1, artist: 'Artist 01'),
@@ -211,12 +208,10 @@ void main() {
       entityRef: 't-gone', occurredAt: 1000, secondsPlayed: 3,
     ));
     final service = _StatusService(db);
-    final c = ProviderContainer(overrides: [
+    final c = testContainer(db: db, overrides: [
       historyRepositoryProvider.overrideWithValue(repository),
       historySyncServiceProvider.overrideWithValue(service),
-      databaseProvider.overrideWithValue(db),
     ]);
-    addTearDown(c.dispose);
     addTearDown(service.current.dispose);
     c.listen(historyDiagnosticsProvider, (_, _) {});
     await next(c, (d) => d.pending == 2);

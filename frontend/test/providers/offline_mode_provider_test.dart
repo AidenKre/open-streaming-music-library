@@ -38,9 +38,9 @@ void main() {
     expect(container.read(offlineModeProvider), isTrue);
   });
 
-  // Phase M §7.7 (M.3d review finding 1): a blocked session (signed out or
-  // a different server) cancels polling while a poll may be in flight. That
-  // poll's healthy answer must not bring the app back online.
+  // A blocked session (signed out or a different server) cancels polling while
+  // a poll may be in flight. That poll's healthy answer must not bring the app
+  // back online.
   testWidgets('a poll in flight when polling is cancelled cannot exit offline',
       (tester) async {
     final release = Completer<void>();
@@ -69,10 +69,10 @@ void main() {
     expect(notifier.isPolling, isFalse);
   });
 
-  // U22-FE-LIFECYCLE-A-02 / SPOT-FE-01: a poll hangs; the session leaves
-  // and re-enters offline (a cleared block, then a new network failure); the
-  // re-armed poll fires while the old check still hangs. Polling must go on,
-  // so the app comes back online once the server answers.
+  // A poll hangs; the session leaves and re-enters offline (a cleared block,
+  // then a new network failure); the re-armed poll fires while the old check
+  // still hangs. Polling must go on, so the app comes back online once the
+  // server answers.
   testWidgets('a poll that fires while an older check hangs keeps polling',
       (tester) async {
     final hung = Completer<http.Response>();
@@ -204,8 +204,8 @@ void main() {
     },
   );
 
-  // U22-FE-LIFECYCLE-A-03: a blocked session (a different server, a 401)
-  // enters offline mode without the health poll, in one call.
+  // A blocked session (a different server, a 401) enters offline mode without
+  // the health poll, in one call.
   group('enterOffline(poll: false)', () {
     (ProviderContainer, OfflineModeNotifier) scope(
         Future<http.Response> Function() answer, void Function() onRequest) {

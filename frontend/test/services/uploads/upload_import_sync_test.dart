@@ -1,39 +1,40 @@
-// TR-UPLOAD-06 (with U32-FE-UPL-REVIEW-B-01): spec §7 "After imported result
-// request normal track sync". The library sync follows an item becoming
-// imported or duplicate in the local intents, whoever wrote it (the status
-// poll, a review answer, a review re-read) and whether or not a review page
-// shows the item. Model code, no page involved. A sync that fails, or does
-// not run (offline, no verified connection), is tried again on the shared
-// background runner's backoff, a bounded number of times; it never changes
-// the import's row.
+// The library sync follows an item becoming imported or duplicate in the local
+// intents, whoever wrote it (the status poll, a review answer, a review
+// re-read) and whether or not a review page shows the item. Model code, no page
+// involved. A sync that fails, or does not run (offline, no verified
+// connection), is tried again on the shared background runner's backoff, a
+// bounded number of times; it never changes the import's row.
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/database/database.dart' show UploadIntentsCompanion;
 import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/uploads/upload_import_sync.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/providers/providers.dart'
-    show TrackSyncNotifier, serverBindingRepositoryProvider,
-        trackSyncProvider;
+    show serverBindingRepositoryProvider, trackSyncProvider;
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
 
-import '../../helpers/upload_intent_record.dart';
+import '../../helpers/query_probes.dart';
+import '../../helpers/server_binding.dart';
+import '../../helpers/stub_track_sync.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart' show ManualTimers;
 
-UploadIntentRecord _intent(String uuid, String state) => intentRecord(
-  uuid,
-  batchUuid: 'b-1',
-  displayName: '$uuid.flac',
-  state: state,
-  localBindingId: 'bind',
-);
-
-List<UploadIntentRecord> _list(Map<String, String> states) => [
-  for (final MapEntry(:key, :value) in states.entries) _intent(key, value),
-];
+/// The grouped counts the sync is fed: the number of items in each state.
+Map<String, int> _counts(Map<String, String> states) {
+  final counts = <String, int>{};
+  for (final state in states.values) {
+    counts[state] = (counts[state] ?? 0) + 1;
+  }
+  return counts;
+}
 
 void main() {
   late int syncs;
@@ -66,46 +67,46 @@ void main() {
   var n = 0;
   void anImport() {
     final uuid = 'x-${n++}';
-    sync.onIntents(_list({uuid: 'committing'}));
-    sync.onIntents(_list({uuid: 'imported'}));
+    sync.onStateCounts(_counts({uuid: 'committing'}));
+    sync.onStateCounts(_counts({uuid: 'imported'}));
   }
 
   test('rows already ended when first seen ask for nothing', () async {
-    sync.onIntents(_list({'a': 'imported', 'b': 'duplicate'}));
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'duplicate'}));
     await pumpEventQueue();
     expect(syncs, 0);
   });
 
   test('an item turning imported asks for one library sync', () async {
-    sync.onIntents(_list({'a': 'committing', 'b': 'review_ready'}));
-    sync.onIntents(_list({'a': 'imported', 'b': 'review_ready'}));
+    sync.onStateCounts(_counts({'a': 'committing', 'b': 'review_ready'}));
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'review_ready'}));
     await pumpEventQueue();
     expect(syncs, 1);
 
     // The same state again is no new import.
-    sync.onIntents(_list({'a': 'imported', 'b': 'review_ready'}));
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'review_ready'}));
     await pumpEventQueue();
     expect(syncs, 1);
   });
 
   test('closed as a duplicate also asks for a sync', () async {
-    sync.onIntents(_list({'a': 'review_submitted'}));
-    sync.onIntents(_list({'a': 'duplicate'}));
+    sync.onStateCounts(_counts({'a': 'review_submitted'}));
+    sync.onStateCounts(_counts({'a': 'duplicate'}));
     await pumpEventQueue();
     expect(syncs, 1);
   });
 
   test('other changes ask for nothing', () async {
-    sync.onIntents(_list({'a': 'committing', 'b': 'review_ready'}));
-    sync.onIntents(_list({'a': 'review_ready', 'b': 'cancelled'}));
-    sync.onIntents(_list({'a': 'duplicate_conflict', 'b': 'cancelled'}));
+    sync.onStateCounts(_counts({'a': 'committing', 'b': 'review_ready'}));
+    sync.onStateCounts(_counts({'a': 'review_ready', 'b': 'cancelled'}));
+    sync.onStateCounts(_counts({'a': 'duplicate_conflict', 'b': 'cancelled'}));
     await pumpEventQueue();
     expect(syncs, 0);
   });
 
   test('several imports in one change are one sync', () async {
-    sync.onIntents(_list({'a': 'committing', 'b': 'committing'}));
-    sync.onIntents(_list({'a': 'imported', 'b': 'duplicate'}));
+    sync.onStateCounts(_counts({'a': 'committing', 'b': 'committing'}));
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'duplicate'}));
     await pumpEventQueue();
     expect(syncs, 1);
   });
@@ -113,15 +114,15 @@ void main() {
   test('imports while a sync runs give exactly one more sync after it',
       () async {
     gate = Completer<void>();
-    sync.onIntents(_list({'a': 'committing', 'b': 'committing',
+    sync.onStateCounts(_counts({'a': 'committing', 'b': 'committing',
       'c': 'committing'}));
-    sync.onIntents(_list({'a': 'imported', 'b': 'committing',
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'committing',
       'c': 'committing'}));
     await pumpEventQueue();
     expect(syncs, 1);
-    sync.onIntents(_list({'a': 'imported', 'b': 'imported',
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'imported',
       'c': 'committing'}));
-    sync.onIntents(_list({'a': 'imported', 'b': 'imported',
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'imported',
       'c': 'imported'}));
     await pumpEventQueue();
     expect(syncs, 1);
@@ -136,13 +137,13 @@ void main() {
   test('a failed sync is not thrown and the next import still syncs, at '
       'the retry', () async {
     error = Exception('offline');
-    sync.onIntents(_list({'a': 'committing', 'b': 'committing'}));
-    sync.onIntents(_list({'a': 'imported', 'b': 'committing'}));
+    sync.onStateCounts(_counts({'a': 'committing', 'b': 'committing'}));
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'committing'}));
     await pumpEventQueue();
     expect(syncs, 1);
 
     error = null;
-    sync.onIntents(_list({'a': 'imported', 'b': 'imported'}));
+    sync.onStateCounts(_counts({'a': 'imported', 'b': 'imported'}));
     await pumpEventQueue();
     expect(syncs, 1, reason: 'the import waits for the pending retry');
     timers.fire();
@@ -219,13 +220,12 @@ void main() {
     });
   });
 
-  // review r1 (rev-1 #1): the sync must not hang on Riverpod listeners
-  // (Riverpod 3 pauses a provider nobody listens to, and the manager is only
-  // listened while an Uploads page is shown). Read once, never listened:
-  // an import still syncs.
+  // The sync must not hang on Riverpod listeners (Riverpod 3 pauses a provider
+  // nobody listens to, and the manager is only listened while an Uploads page
+  // is shown). Read once, never listened: an import still syncs.
   test('wired to the store: an import syncs while nothing listens',
       () async {
-    final intents = StreamController<List<UploadIntentRecord>>.broadcast();
+    final intents = StreamController<Map<String, int>>.broadcast();
     var wired = 0;
     final container = ProviderContainer(
       overrides: [
@@ -244,15 +244,15 @@ void main() {
     container.read(uploadImportSyncProvider);
     await pumpEventQueue();
 
-    intents.add(_list({'a': 'committing'}));
+    intents.add(_counts({'a': 'committing'}));
     await pumpEventQueue();
-    intents.add(_list({'a': 'imported'}));
+    intents.add(_counts({'a': 'imported'}));
     await pumpEventQueue();
     expect(wired, 1);
   });
 
   test('a sync that did not run leaves the upload rows alone', () async {
-    final intents = StreamController<List<UploadIntentRecord>>.broadcast();
+    final intents = StreamController<Map<String, int>>.broadcast();
     final store = _Store(intents.stream);
     var wired = 0;
     final container = ProviderContainer(
@@ -271,16 +271,16 @@ void main() {
     });
     container.read(uploadImportSyncProvider);
     await pumpEventQueue();
-    intents.add(_list({'a': 'committing'}));
+    intents.add(_counts({'a': 'committing'}));
     await pumpEventQueue();
-    intents.add(_list({'a': 'imported'}));
+    intents.add(_counts({'a': 'imported'}));
     await pumpEventQueue();
     expect(wired, 1);
     expect(store.other, isEmpty, reason: 'only watched, never written');
   });
 
   test('disposing the scope stops it', () async {
-    final intents = StreamController<List<UploadIntentRecord>>.broadcast();
+    final intents = StreamController<Map<String, int>>.broadcast();
     var wired = 0;
     final container = ProviderContainer(
       overrides: [
@@ -294,7 +294,7 @@ void main() {
     );
     container.read(uploadImportSyncProvider);
     await pumpEventQueue();
-    intents.add(_list({'a': 'committing'}));
+    intents.add(_counts({'a': 'committing'}));
     await pumpEventQueue();
     container.dispose();
     await pumpEventQueue();
@@ -303,65 +303,162 @@ void main() {
     expect(wired, 0);
   });
 
-  // V-332-FE-P7 (DR-332-FE-B-01): the plain sync returns at once while
-  // another sync runs (a resume, a periodic sync), and that pull may predate
-  // the import. The import asks for a fresh pull: it waits out the running
-  // one, then pulls.
+  test('with 300 intents an import is seen from the grouped counts alone: '
+      'no intent row is read, and the sync is asked once', () async {
+    final counter = RowCounter(where: (sql) => sql.contains('upload_intents'));
+    final db = testDatabase(interceptor: counter);
+    final token = await seedTestBinding(db, reconciled: true);
+    await db.batch((b) {
+      for (var n = 0; n < 300; n++) {
+        b.insert(
+          db.uploadIntents,
+          UploadIntentsCompanion.insert(
+            itemUuid: 'i-$n',
+            batchUuid: 'b-${n % 30}',
+            selectionIndex: n,
+            displayName: 'f$n.flac',
+            lastState: n % 2 == 0 ? 'imported' : 'committing',
+            localBindingId: token,
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
+      }
+    });
+    final store = _ForwardingStore(
+      db: db,
+      binding: ServerBindingRepository(db),
+      clock: const SystemClock(),
+    );
+    var wired = 0;
+    final synced = Completer<void>();
+    final container = testContainer(
+      db: db,
+      overrides: [
+        uploadIntentStoreProvider.overrideWithValue(store),
+        uploadLibrarySyncProvider.overrideWithValue(() async {
+          wired++;
+          if (!synced.isCompleted) synced.complete();
+          return true;
+        }),
+      ],
+      disposeAtEnd: false,
+    );
+    counter
+      ..rows = 0
+      ..counting = true;
+    final sync = container.read(uploadImportSyncProvider);
+    // The scope first, then the import sync: their live reads end before
+    // the database closes.
+    addTearDown(() async {
+      container.dispose();
+      await sync.close();
+    });
+    await store.delivers({'imported': 150, 'committing': 150});
+    expect(wired, 0, reason: 'what was there when it started is no import');
+    expect(sync.owed, isFalse);
+
+    await db.customUpdate(
+      "UPDATE upload_intents SET last_state = 'imported' "
+      "WHERE item_uuid = 'i-1'",
+      updates: {db.uploadIntents},
+    );
+    await store.delivers({'imported': 151, 'committing': 149});
+    await synced.future;
+    counter.counting = false;
+    expect(wired, 1);
+    expect(counter.rows, lessThan(10), reason: 'two grouped answers');
+  });
+
+  // The plain sync returns at once while another sync runs (a resume, a
+  // periodic sync), and that pull may predate the import. The import asks for a
+  // fresh pull: it waits out the running one, then pulls.
   group('V-332-FE-P7 the import asks for a fresh pull', () {
     test('an import while another sync is in flight is one fresh pull, '
         'never the plain sync', () async {
-      final intents = StreamController<List<UploadIntentRecord>>.broadcast();
-      final track = _RecordingSync();
-      final container = ProviderContainer(
+      final listened = Completer<void>();
+      final intents = StreamController<Map<String, int>>.broadcast(
+        sync: true,
+        onListen: listened.complete,
+      );
+      final entered = Completer<void>();
+      final track = RecordingTrackSync(
+        onFresh: () {
+          entered.complete();
+          return true;
+        },
+      );
+      final container = testContainer(
         overrides: [
           uploadIntentStoreProvider.overrideWithValue(_Store(intents.stream)),
           serverBindingRepositoryProvider.overrideWithValue(_Binding()),
           trackSyncProvider.overrideWith(() => track),
         ],
+        disposeAtEnd: false,
       );
       addTearDown(() async {
         container.dispose();
         await intents.close();
       });
       container.read(uploadImportSyncProvider);
-      await pumpEventQueue();
+      await listened.future;
 
-      intents.add(_list({'a': 'committing'}));
-      await pumpEventQueue();
-      intents.add(_list({'a': 'imported'}));
-      await pumpEventQueue();
-      expect(track.calls, ['syncFresh'],
+      intents.add(_counts({'a': 'committing'}));
+      intents.add(_counts({'a': 'imported'}));
+      await entered.future;
+      expect(track.syncs, 0,
           reason: 'the plain sync is a no-op while another one runs');
+      expect(track.freshSyncs, 1);
 
-      intents.add(_list({'a': 'imported'}));
-      await pumpEventQueue();
-      expect(track.calls, ['syncFresh']);
+      intents.add(_counts({'a': 'imported'}));
+      expect(track.syncs, 0);
+      expect(track.freshSyncs, 1);
     });
   });
 }
 
-/// Records which track sync the import asks for.
-class _RecordingSync extends TrackSyncNotifier {
-  final calls = <String>[];
+/// The real store, recording each grouped count map as it is delivered to
+/// the import sync.
+class _ForwardingStore extends UploadIntentStore {
+  _ForwardingStore({
+    required super.db,
+    required super.binding,
+    required super.clock,
+  });
 
-  @override
-  Future<void> sync() async => calls.add('sync');
+  final delivered = <Map<String, int>>[];
+  final _waiters = <(Map<String, int>, Completer<void>)>[];
 
-  @override
-  Future<bool> syncFresh() async {
-    calls.add('syncFresh');
-    return true;
+  /// Completes once [counts] has been delivered (at once if it was).
+  Future<void> delivers(Map<String, int> counts) {
+    if (delivered.any((d) => mapEquals(d, counts))) return Future.value();
+    final waiter = Completer<void>();
+    _waiters.add((counts, waiter));
+    return waiter.future;
   }
+
+  @override
+  Stream<Map<String, int>> watchStateCounts(String bindingToken) =>
+      super.watchStateCounts(bindingToken).map((counts) {
+        delivered.add(counts);
+        for (final w in [..._waiters]) {
+          if (mapEquals(w.$1, counts)) {
+            _waiters.remove(w);
+            w.$2.complete();
+          }
+        }
+        return counts;
+      });
 }
 
 class _Store implements UploadIntentStore {
   _Store(this.stream);
-  final Stream<List<UploadIntentRecord>> stream;
+  final Stream<Map<String, int>> stream;
 
-  /// Every call other than [watch].
+  /// Every call other than [watchStateCounts].
   final other = <Symbol>[];
   @override
-  Stream<List<UploadIntentRecord>> watch(String bindingToken) {
+  Stream<Map<String, int>> watchStateCounts(String bindingToken) {
     expect(bindingToken, 'bind');
     return stream;
   }

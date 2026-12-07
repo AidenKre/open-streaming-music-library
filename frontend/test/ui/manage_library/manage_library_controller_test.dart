@@ -1,16 +1,15 @@
-// 8B.1c S6: the Manage library controller over the real delete-jobs model
-// and a real in-memory library.
-//  * Spec §3: the action only with `server_delete`; "turned off" differs
+// The Manage library controller over the real delete-jobs model and a real
+// in-memory library.
+//  * The action is offered only with `server_delete`; "turned off" differs
 //    from "not offered"; a cached block or offline never enables it.
-//  * Spec §6 para 3: a selected-items panel with explicit Clear; "Leaving
-//    Manage library clears an unsubmitted selection"; rows show title /
-//    artist / album (no ID: the owner's rule replaces "UUID disambiguation if
-//    needed"); a selected track that sync has since removed still counts
-//    and can be removed.
-//  * Spec §4 para 4 / §6 para 4: the job view shows partial success and
-//    each reason; "deleted; storage cleanup pending"; receipts are
-//    recoverable through `GET /tracks/deletions` (keyset) and hydrate
-//    titles for still-resolvable UUIDs.
+//  * A selected-items panel with explicit Clear; leaving Manage library
+//    clears an unsubmitted selection; rows show title / artist / album (no
+//    ID); a selected track that sync has since removed still counts and can
+//    be removed.
+//  * The job view shows partial success and each reason; "deleted; storage
+//    cleanup pending"; receipts are recoverable through
+//    `GET /tracks/deletions` (keyset) and hydrate titles for
+//    still-resolvable UUIDs.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -49,6 +48,14 @@ class _JobsOnly implements DeleteJobsManager {
   @override
   ValueListenable<Map<String, DeleteJob>> get jobs => map;
 
+  final failures = StreamController<FollowFailed>.broadcast(sync: true);
+
+  @override
+  Stream<FollowFailed> get followFailed => failures.stream;
+
+  @override
+  void follow(String operationUuid) {}
+
   void publish(DeleteJob job) =>
       map.value = {...map.value, job.operationUuid: job};
 
@@ -61,6 +68,22 @@ class _FailingBrowse implements BrowseRepository {
   @override
   Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async =>
       throw StateError('hydrate boom');
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The real local library, recording the uuids each read asks for.
+class _RecordingBrowse implements BrowseRepository {
+  _RecordingBrowse(this._real);
+  final BrowseRepository _real;
+  final reads = <List<String>>[];
+
+  @override
+  Future<List<TrackUI>> getTracksByUuids(List<String> uuids) {
+    reads.add(List.of(uuids));
+    return _real.getTracksByUuids(uuids);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -474,8 +497,145 @@ void main() {
       });
     });
 
-    // A failed local-library read logs the error itself, with
-    // its type.
+    group('names', () {
+      DeleteJob jobWith(List<DeleteJobItem> items) => DeleteJob(
+        operationUuid: 'op-names',
+        phase: DeleteJobPhase.completed,
+        targets: [
+          for (final i in items)
+            DeletionTargetDto(uuidId: i.uuid, baseRevision: i.baseRevision),
+        ],
+        items: items,
+      );
+
+      DeleteJobItem item(String uuid, {String? title, String? artist}) =>
+          DeleteJobItem(
+            uuid: uuid,
+            baseRevision: 1,
+            status: DeleteItemStatus.deleted,
+            rawStatus: 'deleted',
+            errorCode: null,
+            tombstoneRevision: 2,
+            details: const [],
+            serverTitle: title,
+            serverArtist: artist,
+          );
+
+      test('a job on a second device shows the names the server sent',
+          () async {
+        final jobs = _JobsOnly();
+        await build(manager: jobs);
+        jobs.publish(
+          jobWith([item('gone-1', title: 'Server Song', artist: 'Server Artist')]),
+        );
+        await h.pump();
+        final t = m.jobs.single.targets.single;
+        expect(t.title, 'Server Song');
+        expect(t.artist, 'Server Artist');
+      });
+
+      test('an item with no title or an empty one reads Unknown track',
+          () async {
+        final jobs = _JobsOnly();
+        await build(manager: jobs);
+        jobs.publish(
+          jobWith([item('gone-1'), item('gone-2', title: '', artist: '')]),
+        );
+        await h.pump();
+        final targets = m.jobs.single.targets;
+        expect(targets.map((t) => t.title), ['Unknown track', 'Unknown track']);
+        expect(targets.map((t) => t.artist), [null, null]);
+      });
+
+      test('an item whose track is still local shows the local title',
+          () async {
+        final jobs = _JobsOnly();
+        await build(manager: jobs);
+        jobs.publish(
+          jobWith([item('s1', title: 'Server Song', artist: 'Server Artist')]),
+        );
+        await h.pump();
+        final t = m.jobs.single.targets.single;
+        expect(t.title, 'First Song');
+        expect(t.artist, 'Artist');
+      });
+    });
+
+    group('a followed receipt that cannot be read', () {
+      test('while not connected shows needs-connection, not a failed load',
+          () async {
+        final jobs = _JobsOnly();
+        await build(manager: jobs);
+        m.openReceipt('op-1');
+        jobs.failures.add(
+          (operationUuid: 'op-1', reason: FollowFailure.needsConnection),
+        );
+        expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
+        expect(m.receiptsUnreachableText, isNotEmpty);
+      });
+
+      test('for any other reason still shows a failed load', () async {
+        final jobs = _JobsOnly();
+        await build(manager: jobs);
+        m.openReceipt('op-1');
+        jobs.failures.add(
+          (operationUuid: 'op-1', reason: FollowFailure.unreadable),
+        );
+        expect(m.receiptsLoad, ReceiptsLoad.failed);
+      });
+    });
+
+    group('hydrating the jobs', () {
+      DeleteJob jobOf(String op, String uuid) => DeleteJob(
+        operationUuid: op,
+        phase: DeleteJobPhase.accepted,
+        targets: [DeletionTargetDto(uuidId: uuid, baseRevision: 2)],
+      );
+
+      test('a second job change hydrates only the new job\'s ids', () async {
+        final browse = _RecordingBrowse(BrowseRepository(h.db));
+        final jobs = _JobsOnly();
+        await build(manager: jobs, browse: browse);
+        browse.reads.clear();
+
+        jobs.publish(jobOf('op1', 's1'));
+        await h.pump();
+        jobs.publish(jobOf('op2', 'twin-aaaa1111'));
+        await h.pump();
+
+        expect(browse.reads, [
+          ['s1'],
+          ['twin-aaaa1111'],
+        ]);
+        expect(
+          {for (final j in m.jobs) j.operationUuid: j.targets.single.title},
+          {'op1': 'First Song', 'op2': 'Same Name'},
+          reason: 'the first job keeps its names',
+        );
+      });
+
+      test('a changed job is read again', () async {
+        final browse = _RecordingBrowse(BrowseRepository(h.db));
+        final jobs = _JobsOnly();
+        await build(manager: jobs, browse: browse);
+        browse.reads.clear();
+
+        jobs.publish(jobOf('op1', 's1'));
+        await h.pump();
+        jobs.publish(DeleteJob(
+          operationUuid: 'op1',
+          phase: DeleteJobPhase.unconfirmed,
+          targets: const [DeletionTargetDto(uuidId: 's1', baseRevision: 2)],
+        ));
+        await h.pump();
+
+        expect(browse.reads, [
+          ['s1'],
+          ['s1'],
+        ]);
+      });
+    });
+
     group('a failed local-library read', () {
       late List<String> printed;
 
@@ -592,13 +752,246 @@ void main() {
       final job = m.jobs.singleWhere((j) => j.operationUuid == 'r1');
       expect(job.targets.map((t) => (t.uuid, t.title)), [
         ('s1', 'First Song'),
-        ('gone-2', null),
+        ('gone-2', 'Unknown track'),
       ]);
     });
 
-    // 8-R1-22 / U33-B-02: Deletion history never spins for ever. Offline,
-    // or with the binding unverified, it says it needs a connection at
-    // once (as the preview does) and Retry works once connected.
+    test('a failed read of a followed job is reported to the page', () async {
+      h.api.onGetJob = (op) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
+        jobs: [summary('r1', 'partial', 100)],
+        nextAfter: null,
+      );
+      await build();
+      await m.loadReceipts();
+      expect(m.receiptsLoad, ReceiptsLoad.loaded);
+      m.openReceipt('r1');
+      await h.pump();
+      expect(h.api.callsOf('getJob'), contains('getJob r1'));
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+      expect(m.jobs, isEmpty);
+    });
+
+    test('Retry follows the job that failed again and its card clears the '
+        'failure line', () async {
+      h.api.serverJobs['r1'] = deletionJobJson('r1', [
+        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
+            tombstoneRevision: 2),
+      ], status: 'succeeded');
+      final answer = h.api.onGetJob;
+      h.api.onGetJob = (op) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
+        jobs: [summary('r1', 'succeeded', 100)],
+        nextAfter: null,
+      );
+      await build();
+      await m.loadReceipts();
+      m.openReceipt('r1');
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+      expect(m.jobs, isEmpty);
+
+      h.api.onGetJob = answer;
+      await m.retryReceipts();
+      await h.pump();
+      expect(h.api.callsOf('getJob'), ['getJob r1', 'getJob r1']);
+      expect(m.jobs.map((j) => j.operationUuid), ['r1']);
+      expect(m.receiptsLoad, ReceiptsLoad.loaded);
+    });
+
+    test('Retry after a failed receipt read does not read the paged list '
+        'again', () async {
+      h.api.onListJobs = (after, limit) async => after == null
+          ? DeletionJobPageDto(
+              jobs: [summary('r1', 'succeeded', 100)],
+              nextAfter: 'cur-1',
+            )
+          : DeletionJobPageDto(
+              jobs: [summary('r2', 'succeeded', 101)],
+              nextAfter: null,
+            );
+      h.api.onGetJob = (op) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      await build();
+      await m.loadReceipts();
+      await m.loadMoreReceipts();
+      await h.pump();
+      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+
+      m.openReceipt('r1');
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+
+      await m.retryReceipts();
+      await h.pump();
+      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+      expect(h.api.callsOf('listJobs'), ['listJobs null', 'listJobs cur-1']);
+      expect(h.api.callsOf('getJob'), ['getJob r1', 'getJob r1']);
+    });
+
+    test('Retry with nothing failed reads nothing and adds no row twice',
+        () async {
+      h.api.onListJobs = (after, limit) async => after == null
+          ? DeletionJobPageDto(
+              jobs: [summary('r1', 'succeeded', 100)],
+              nextAfter: 'cur-1',
+            )
+          : DeletionJobPageDto(
+              jobs: [summary('r2', 'succeeded', 101)],
+              nextAfter: null,
+            );
+      await build();
+      await m.loadReceipts();
+      await m.loadMoreReceipts();
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.loaded);
+      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+
+      await m.retryReceipts();
+      await h.pump();
+      expect(h.api.callsOf('listJobs'), ['listJobs null', 'listJobs cur-1']);
+      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+      expect(m.receiptsLoad, ReceiptsLoad.loaded);
+    });
+
+    test('a receipt failure during a page load neither lets Retry start a '
+        'second request nor duplicates the page', () async {
+      final held = Completer<DeletionJobPageDto>();
+      h.api.onListJobs = (after, limit) => after == null
+          ? Future.value(
+              DeletionJobPageDto(
+                jobs: [summary('r1', 'succeeded', 100)],
+                nextAfter: 'cur-1',
+              ),
+            )
+          : held.future;
+      h.api.onGetJob = (op) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      await build();
+      await m.loadReceipts();
+      await h.pump();
+      final more = m.loadMoreReceipts();
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.loading);
+
+      m.openReceipt('r1');
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.loading,
+          reason: 'the failure does not overwrite the list\'s own state');
+
+      unawaited(m.retryReceipts());
+      held.complete(
+        DeletionJobPageDto(
+          jobs: [summary('r2', 'succeeded', 101)],
+          nextAfter: null,
+        ),
+      );
+      await more;
+      await h.pump();
+      expect(m.receipts.map((r) => r.operationUuid), ['r1', 'r2']);
+      expect(h.api.callsOf('listJobs'), ['listJobs null', 'listJobs cur-1']);
+    });
+
+    test('a receipt failure during a first load still shows when the load '
+        'succeeds', () async {
+      final held = Completer<DeletionJobPageDto>();
+      h.api.onListJobs = (after, limit) => held.future;
+      h.api.onGetJob = (op) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      await build();
+      final load = m.loadReceipts();
+      await h.pump();
+      m.openReceipt('r1');
+      await h.pump();
+      held.complete(
+        DeletionJobPageDto(
+          jobs: [summary('r1', 'succeeded', 100)],
+          nextAfter: null,
+        ),
+      );
+      await load;
+      await h.pump();
+      expect(m.receipts.map((r) => r.operationUuid), ['r1']);
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+    });
+
+    test('a failed read of the list is still shown after a followed job '
+        'succeeds', () async {
+      h.api.serverJobs['r1'] = deletionJobJson('r1', [
+        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
+            tombstoneRevision: 2),
+      ], status: 'succeeded');
+      h.api.onListJobs = (after, limit) async => throw StateError('boom');
+      await build();
+      await m.loadReceipts();
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+      m.openReceipt('r1');
+      await h.pump();
+      expect(m.jobs.map((j) => j.operationUuid), ['r1']);
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+    });
+
+    test('a followed job the server does not know is reported to the page',
+        () async {
+      // No stored job: the fake answers 404 deletion_job_not_found.
+      h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
+        jobs: [summary('r1', 'partial', 100)],
+        nextAfter: null,
+      );
+      await build();
+      await m.loadReceipts();
+      m.openReceipt('r1');
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.failed);
+    });
+
+    // A receipt tapped while the app is offline is answered by the manager
+    // itself (its pass cannot run), not left without a word.
+    test('a receipt opened while offline needs a connection, Retry offline '
+        'keeps it, and Retry online reads that receipt', () async {
+      h.api.serverJobs['r1'] = deletionJobJson('r1', [
+        deletionItemJson('gone-2', baseRevision: 1, status: 'deleted',
+            tombstoneRevision: 2),
+      ], status: 'succeeded');
+      h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
+        jobs: [summary('r1', 'succeeded', 100)],
+        nextAfter: null,
+      );
+      await build();
+      await m.loadReceipts();
+      await h.pump();
+      expect(m.receiptsLoad, ReceiptsLoad.loaded);
+
+      h.offline = true;
+      offline.set(true);
+      await h.pump();
+      m.openReceipt('r1');
+      await h.pump();
+      expect(h.api.callsOf('getJob'), isEmpty);
+      expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
+      expect(m.receiptsRetryHelps, isTrue);
+      expect(m.receiptsUnreachableText, isNotEmpty);
+
+      await m.retryReceipts();
+      await h.pump();
+      expect(h.api.callsOf('getJob'), isEmpty);
+      expect(m.receiptsLoad, ReceiptsLoad.needsConnection);
+      expect(m.jobs, isEmpty);
+
+      h.offline = false;
+      offline.set(false);
+      await m.retryReceipts();
+      await h.pump();
+      expect(h.api.callsOf('getJob'), contains('getJob r1'));
+      expect(m.jobs.map((j) => j.operationUuid), ['r1']);
+      expect(m.receiptsLoad, ReceiptsLoad.loaded);
+    });
+
+    // Deletion history never spins for ever. Offline, or with the binding
+    // unverified, it says it needs a connection at once (as the preview
+    // does) and Retry works once connected.
     test('offline: needs a connection, nothing is asked of the server',
         () async {
       await build(isOffline: true);
@@ -608,8 +1001,8 @@ void main() {
       expect(h.api.callsOf('listJobs'), isEmpty);
     });
 
-    // Review r2 8-R2-04: opened offline, it reloads by itself once the app
-    // is back online (no Retry tap), as it does when the binding verifies.
+    // Opened offline, it reloads by itself once the app is back online (no
+    // Retry tap), as it does when the binding verifies.
     test('offline then online: loads by itself', () async {
       h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
         jobs: [summary('r1', 'succeeded', 100)],
@@ -660,7 +1053,6 @@ void main() {
       expect(m.receipts.map((r) => r.operationUuid), ['r1']);
     });
 
-    // Review r1 RC-1 / R7: no Retry tap needed once the binding verifies.
     test('binding unverified: loads by itself once it verifies', () async {
       h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
         jobs: [summary('r1', 'succeeded', 100)],

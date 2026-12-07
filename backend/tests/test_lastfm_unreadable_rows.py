@@ -1,6 +1,6 @@
-"""9-fix-r3 (live gate 9-L-01): an outbox row whose stored text cannot be read
-(a lone surrogate, bytes that are not UTF-8, text that is not JSON, a field that
-is not text) never breaks a reader of the outbox.
+"""An outbox row whose stored text cannot be read (a lone surrogate, bytes that
+are not UTF-8, text that is not JSON, a field that is not text) never breaks a
+reader of the outbox.
 
 Such a row only exists in a damaged or hand-edited database: the subscriber's
 own rules never write one. The status route still answers 200 and lists the
@@ -147,9 +147,9 @@ def _settled(rig, event_uuid):
     {"duration": False},
 ], ids=repr)
 def test_the_sender_fails_a_row_whose_value_has_the_wrong_type(tmp_path, fields):
-    """Audit DR-F903-BE-B-04: a value that is not text where text is sent, or not a
-    whole number for the time and length, is never turned into text such as "None"
-    or "True" and sent: the row is failed and the rest is sent."""
+    """A value that is not text where text is sent, or not a whole number for the
+    time and length, is never turned into text such as "None" or "True" and sent:
+    the row is failed and the rest is sent."""
     rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana")
     t_bad, t_good = NOW_S - 300, NOW_S - 200

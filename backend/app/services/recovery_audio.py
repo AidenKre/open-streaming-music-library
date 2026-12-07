@@ -6,7 +6,9 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from app.services import audio_identity
-from app.services.audio_identity import ExactAudioHash
+from app.services.audio_identity import ExactAudioHash, ExactUnavailable
+from app.services.ffmpeg_runner import ToolLane, ToolOptions
+from app.services.identity_reasons import is_content_failure
 from app.services.metadata import (
     ProbeUnavailable,
     build_track_metadata,
@@ -44,17 +46,42 @@ def read_audio(path) -> AudioReading:
         with probe_unavailable_raises():
             raw = ffprobe_for_metadata(path, timeout=RECOVERY_PROBE_TIMEOUT_S)
         if raw is None:
+            # ffprobe exits the same way for a file it could not open: only a
+            # file that opens and reads gives the refusal as its own answer.
+            if not _opens(path):
+                return AudioReading(PROBE_UNKNOWN, None, None)
             return AudioReading(PROBE_REFUSED, None, None)
         metadata = build_track_metadata(raw)
         if metadata is None or metadata.is_empty():
             return AudioReading(PROBE_REFUSED, None, None)
-        exact = audio_identity.compute_exact(path, metadata.codec)
+        exact = audio_identity.compute_exact(
+            path, metadata.codec, options=ToolOptions(held=ToolLane.STARTUP)
+        )
         return AudioReading(PROBE_OK, metadata, exact)
     except ProbeUnavailable:
         return AudioReading(PROBE_UNKNOWN, None, None)
     except Exception as e:
         logger.warning("recovery could not read a file: %s", type(e).__name__)
         return AudioReading(PROBE_UNKNOWN, None, None)
+
+
+def _opens(path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            f.read(1)
+        return True
+    except OSError:
+        return False
+
+
+def _hash_unknown(reading: AudioReading) -> bool:
+    """The hash was not finished for a reason of the tool or the run (a timeout,
+    a kill, a missing tool): it says nothing about the file's content."""
+    exact = reading.exact
+    return (
+        isinstance(exact, ExactUnavailable) and exact.state != "unsupported"
+        and not is_content_failure(exact.reason)
+    )
 
 
 def _hashed(reading: AudioReading) -> bool:
@@ -64,9 +91,12 @@ def _hashed(reading: AudioReading) -> bool:
 def leftover_verdict(leftover: AudioReading, track: AudioReading) -> str:
     """The content rule. A readable leftover is deleted only as an exact audio
     match of the track's own file, else it becomes a track. One ffprobe refuses
-    is deleted only when the track's file hashed (D1); otherwise, and whenever
-    the leftover's reading is unknown, it is left alone (D2)."""
+    is deleted only when the track's file hashed; otherwise, and whenever the
+    leftover's reading is unknown, it is left alone. A leftover whose
+    hash did not finish is unknown too, never "other audio"."""
     if leftover.probe == PROBE_OK:
+        if _hash_unknown(leftover):
+            return LEAVE
         if _hashed(leftover) and _hashed(track) and audio_identity.exact_match(
             leftover.exact, track.exact
         ):

@@ -1,7 +1,6 @@
-"""Live-gate fix 6-5-L-03: the decoded duration of a file (spec §4.1: a print's
-``duration_s`` is the "decoded full-track duration"; review 6.5-U09 / L10: a
-file with no duration in its header is still matched through its fingerprint
-duration).
+"""The decoded duration of a file (a print's ``duration_s`` is the decoded
+full-track duration; a file with no duration in its header is still matched
+through its fingerprint duration).
 
 ``measure_decoded_duration`` decodes the file once through ``run_capture``
 (``ffmpeg ... -progress pipe:1 -f null -``) and reads the final ``out_time_us``.
@@ -19,9 +18,9 @@ import pytest
 
 from app.services import audio_identity
 from app.services.audio_identity import measure_decoded_duration
-from app.services.ffmpeg_runner import NO_OPTIONS, CaptureResult, CaptureTimeout, FfmpegProcessRegistry, ToolOptions, run_capture
+from app.services.ffmpeg_runner import NO_OPTIONS, CaptureResult, CaptureTimeout, FfmpegProcessRegistry, ToolOptions
 from app.services.identity_reasons import CaptureFailed
-from tests.tool_call_capture import tool_call
+from tests.tool_stand_ins import CaptureRunner
 
 
 def _block(out_time_us: str, progress: str) -> str:
@@ -30,19 +29,6 @@ def _block(out_time_us: str, progress: str) -> str:
         f"out_time_us={out_time_us}\nout_time_ms={out_time_us}\nout_time=00:00:00.000000\n"
         f"speed=N/A\nprogress={progress}\n"
     )
-
-
-class FakeRunner:
-    def __init__(self, result: CaptureResult | None = None, error: BaseException | None = None):
-        self.result = result
-        self.error = error
-        self.calls: list[tuple[list[str], dict]] = []
-
-    def __call__(self, cmd, **kwargs):
-        self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))
-        if self.error is not None:
-            raise self.error
-        return self.result
 
 
 @pytest.fixture
@@ -54,8 +40,8 @@ def audio_file(tmp_path) -> Path:
 
 @pytest.fixture
 def runner(monkeypatch):
-    def install(stdout: str = "", returncode: int = 0, error: BaseException | None = None) -> FakeRunner:
-        fake = FakeRunner(CaptureResult(returncode, stdout.encode(), ""), error)
+    def install(stdout: str = "", returncode: int = 0, error: BaseException | None = None) -> CaptureRunner:
+        fake = CaptureRunner({"ffmpeg": error if error is not None else CaptureResult(returncode, stdout.encode(), "")})
         monkeypatch.setattr(audio_identity, "run_capture", fake)
         return fake
 
@@ -139,7 +125,7 @@ def test_one_bounded_decode_of_the_first_audio_stream_with_the_callers_process_o
     assert 0 < kwargs["max_stdout_bytes"] <= 4 * 1024 * 1024
 
 
-# --- the forced input format reaches the decoder (U09-B-06, owner's small item row 59) -----------
+# --- the forced input format reaches the decoder -------------------------------------------------
 # An upload names its demuxer; the decode that measures a missing duration must be
 # forced to it like every other process on staged bytes (protocol whitelist + -f).
 

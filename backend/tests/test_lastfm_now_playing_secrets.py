@@ -1,9 +1,9 @@
-"""9D.2c (spec §7.6, §7.10, review 9-U08b): whatever Last.fm answers a Now
-Playing notice, no secret reaches a log, stdout/stderr or the database file,
-and OSML never writes the track's own fields (user content that goes to
-Last.fm) into a log line. Last.fm's own reply to a failed request may still be
-logged, at most 4 KiB with secrets blanked (spec §7.9); these replies do not
-quote the track. Nothing about a notice is stored. Made-up values only."""
+"""Whatever Last.fm answers a Now Playing notice, no secret reaches a log,
+stdout/stderr or the database file, and OSML never writes the track's own
+fields (user content that goes to Last.fm) into a log line. Last.fm's own
+reply to a failed request may still be logged, at most 4 KiB with secrets
+blanked; these replies do not quote the track. Nothing about a notice is
+stored. Made-up values only."""
 
 import logging
 
@@ -12,19 +12,14 @@ import pytest
 
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import failed, ok_now_playing, xml_reply
-from tests.lastfm_sender_rig import add_track, connect_user, make_rig, query, session_key_for
+from tests.lastfm_sender_rig import add_track, connect_user, query, session_key_for
+from tests.lastfm_sender_rig import echo_secrets as _echo
+from tests.lastfm_sender_rig import rig  # noqa: F401  (the fixture)
 
 TITLE = "Zqx-Title-Marker"
 ARTIST = "Zqx-Artist-Marker"
 ALBUM = "Zqx-Album-Marker"
 CONTENT = (TITLE, ARTIST, ALBUM)
-
-
-def _echo(text: str) -> str:
-    """A hostile reply message quoting every secret the server holds."""
-    return text + " ".join(
-        [planted.API_KEY, planted.API_SECRET, planted.CREDENTIAL_KEY, session_key_for("ana")]
-    )
 
 
 ANSWERS = {
@@ -58,10 +53,9 @@ def _assert_clean(tmp_path, caplog, capsys):
 
 @pytest.mark.parametrize("answer", ANSWERS.values(), ids=ANSWERS.keys())
 def test_no_answer_puts_a_secret_or_a_track_field_in_a_log_and_nothing_is_stored(
-    tmp_path, caplog, capsys, answer
+    tmp_path, rig, caplog, capsys, answer
 ):
     caplog.set_level(logging.DEBUG)
-    rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM))
     rig.fake.queue(answer())
@@ -73,9 +67,8 @@ def test_no_answer_puts_a_secret_or_a_track_field_in_a_log_and_nothing_is_stored
     assert query(rig, "SELECT * FROM scrobble_outbox") == []  # a notice is never stored
 
 
-def test_an_error_while_sending_a_notice_logs_its_class_only(tmp_path, caplog, capsys, monkeypatch):
+def test_an_error_while_sending_a_notice_logs_its_class_only(tmp_path, rig, caplog, capsys, monkeypatch):
     caplog.set_level(logging.DEBUG)
-    rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM))
 
@@ -93,9 +86,8 @@ def test_an_error_while_sending_a_notice_logs_its_class_only(tmp_path, caplog, c
     assert len(rig.sender.notices) == 0
 
 
-def test_an_undecryptable_key_leaks_nothing(tmp_path, caplog, capsys):
+def test_an_undecryptable_key_leaks_nothing(tmp_path, rig, caplog, capsys):
     caplog.set_level(logging.DEBUG)
-    rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana", session_key_enc="gAAAAA-garbage-" + planted.SESSION_KEY)
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM))
 

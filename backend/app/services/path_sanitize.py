@@ -1,3 +1,4 @@
+import errno
 import os
 import re
 from pathlib import Path
@@ -52,6 +53,11 @@ class UnsafePathComponent(ValueError):
 class PathEscapesRoot(ValueError):
     """Raised when a destination path resolves outside its library root (for
     example through a symlinked folder)."""
+
+
+class PathIsLinkLoop(PathEscapesRoot):
+    """A path whose folders run into a loop of symbolic links: refused like a
+    path outside its root, and said to be what it is."""
 
 
 def _sanitize(value: str, max_len: int) -> str:
@@ -111,11 +117,40 @@ def sanitize_file_name(name: str) -> str:
     return _sanitize(stem, _MAX_COMPONENT_LEN - utf8_len(ext)) + ext
 
 
+def _runs_into_link_loop(path: Path) -> bool:
+    """Whether the file system itself says ``path`` runs into a loop of
+    symbolic links (``ELOOP`` from a ``stat``). Any other failure, a name that
+    is not there yet included, is not a loop. Asked of the file system because
+    what ``resolve()`` does for a loop differs between Python versions."""
+    try:
+        os.stat(path)
+    except OSError as exc:
+        return exc.errno == errno.ELOOP
+    return False
+
+
 def assert_within(path, root) -> None:
     """Raise PathEscapesRoot unless ``path`` is strictly inside ``root`` once
-    both are resolved. Explicit raise (not assert) so it holds under -O."""
-    resolved_path = Path(path).resolve()
-    resolved_root = Path(root).resolve()
+    both are resolved. Explicit raise (not assert) so it holds under -O.
+    A loop of symbolic links on either side resolves to nowhere: refused too,
+    as ``PathIsLinkLoop``."""
+    loop = f"{path} or {root} is a loop of symbolic links"
+    try:
+        resolved_path = Path(path).resolve()
+        resolved_root = Path(root).resolve()
+    except RuntimeError:  # how Python 3.12 reports a link loop
+        raise PathIsLinkLoop(loop) from None
+    except OSError as exc:
+        if exc.errno != errno.ELOOP:
+            raise
+        raise PathIsLinkLoop(loop) from None
+    # The spellings as given too: ``resolve()`` folds ``loop/..`` away on some
+    # Python versions, but the file system follows ``loop`` first.
+    if any(
+        _runs_into_link_loop(candidate)
+        for candidate in (resolved_path, resolved_root, Path(path), Path(root))
+    ):
+        raise PathIsLinkLoop(loop)
     if resolved_path == resolved_root or not resolved_path.is_relative_to(
         resolved_root
     ):

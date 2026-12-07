@@ -1,12 +1,11 @@
-"""Phase 6.5A.3: the candidate-store API for consumers (spec §7; review
-6.5-U10, U11; plan decision 8: no endpoint).
+"""The candidate-store API for consumers (no endpoint).
 
 - ``Database._seed_dismissed_candidates_in(conn, uuid, partner_uuids)``
-  (Phase 7 "keep both"): canonical exact pairs inserted as ``dismissed``, or
+  (upload "keep both"): canonical exact pairs inserted as ``dismissed``, or
   an existing open pair dismissed; same owner and live partners only.
 - ``set_duplicate_candidate_status(uuid_a, uuid_b, status, *, owner_id)``
-  (Phase 8 dismiss/restore, L08): a foreign or unknown pair is "not found"
-  and nothing changes (SC-28 rule 4).
+  (dismiss/restore): a foreign or unknown pair is "not found" and nothing
+  changes.
 - ``get_identity_coverage_summary(*, owner_id)``: per-layer counts per state
   over the owner's live tracks.
 """

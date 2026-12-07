@@ -1,9 +1,8 @@
-"""Pending-deletion marker for the reader-side tests (piece 8A.3a).
+"""Pending-deletion marker for the reader-side tests.
 
-Phase 8's marker is a ``deletion_journal`` row: ``live_tracks`` hides any
-track that has one (spec §5 step 2; schema v16, piece 8A.2a). These helpers
-plant and remove a real journal row in plain SQL, as the deletion worker
-will: an ``operation_receipts`` row, a ``deletion_jobs`` row, a running
+The marker is a ``deletion_journal`` row: ``live_tracks`` hides any track
+that has one (schema v16). These helpers plant and remove a real journal row
+in plain SQL, as the deletion worker will: an ``operation_receipts`` row, a ``deletion_jobs`` row, a running
 ``deletion_job_items`` row and the journal row at stage ``intent``. The
 journal's insert trigger requires the track row to exist, so mark a track
 pending while it is still in ``tracks``.

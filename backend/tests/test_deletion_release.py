@@ -1,5 +1,4 @@
-"""Phase 8 review r1 8-R1-01 (widens audit U13-BE-DEL-B-01): one release rule
-for a claimed deletion item.
+"""One release rule for a claimed deletion item.
 
 Any ``Exception`` after the claim (not a crash: ``SimulatedCrash`` is a
 ``BaseException`` and is the crash matrix's business) must not leave the item
@@ -14,7 +13,7 @@ persisted state:
   retried by a later worker step of the same boot.
 
 Failures are injected at each site with a one-shot ``sqlite3.OperationalError``
-("database is locked"), the transient fault the review names.
+("database is locked"), the transient fault.
 """
 
 import sqlite3
@@ -27,7 +26,6 @@ from tests.deletion_world import (
     BOOT,
     accept_job,
     add_master,
-    build_world,
     drain,
     files_under,
     item,
@@ -38,12 +36,8 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
+    world,  # noqa: F401  (fixture)
 )
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _fail_once(monkeypatch, target, name, *, when=lambda *a, **k: True):
@@ -147,7 +141,7 @@ def test_a_failing_outcome_write_of_a_conflict_is_released_then_finished(
 def test_a_failing_outcome_after_a_cleared_rename_journal_is_released(world, monkeypatch):
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
-    monkeypatch.setattr(file_ops, "move_file", lambda *a, **k: False)
+    monkeypatch.setattr(file_ops, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False))
     _fail_once(
         monkeypatch, world.db, "finish_deletion_item",
         when=lambda **k: k.get("status") == "failed",
@@ -241,7 +235,7 @@ def test_a_release_that_fails_is_retried_by_a_later_worker_step(world, monkeypat
     assert _status(world, op, uuid_id) == ("deleted", None)
 
 
-# ── review r2 8-R2-05(a): ordinary exceptions inside the lock ──────────────
+# ── ordinary exceptions inside the lock ────────────────────────────────────
 #
 # Not database faults: a programming or OS error at a site after the claim.
 # The release runs with the track lock released (or, at a keep site, held),
@@ -347,7 +341,7 @@ def test_an_exception_in_the_master_path_check_is_released(world, monkeypatch, c
     _assert_path_never_logged(caplog, capsys)
 
 
-# ── review r2 8-R2-06: a released item waits a poll before its next claim ──
+# ── a released item waits a poll before its next claim ─────────────────────
 
 
 def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(world, monkeypatch):
@@ -382,9 +376,9 @@ def test_a_step_that_released_its_item_answers_error_so_the_worker_waits(world, 
 
 
 def test_a_keep_site_release_also_answers_error(world, monkeypatch):
-    # In-piece review #1: a designed keep site (here the directory sync after
-    # the move) releases through `_release_held`, not an escaping
-    # exception; that requeue must wait a poll too.
+    # A designed keep site (here the directory sync after the move) releases
+    # through `_release_held`, not an escaping exception; that requeue must wait
+    # a poll too.
     from app.services import deletion_worker
 
     uuid_id, op = _job(world)
@@ -434,8 +428,8 @@ def test_a_permanent_database_fault_ends_the_item_failed_after_a_few_releases(wo
     runs = drain(executor)
 
     assert 1 <= runs <= 5
-    # Sign-off DEV-8-17 items 4 and 17: after the retries, busy only for a
-    # busy database; a database that stays broken ends the target failed.
+    # After the retries, busy only for a busy database; a database that stays
+    # broken ends the target failed.
     assert _status(world, op, uuid_id) == ("failed", "internal_error")
     assert item(world, op, uuid_id)["lease"] == BOOT
     assert live(world, uuid_id) and journal(world, uuid_id) is None
@@ -509,9 +503,9 @@ def test_a_busy_fault_stays_busy_when_the_final_outcome_write_was_retried(world,
 
 
 def test_a_busy_commit_whose_journal_clear_is_also_busy_ends_busy_at_the_cap(world, monkeypatch):
-    """Review r1 minor 1: the commit answers "database is locked", the file is
-    put back, and clearing the journal is locked too, every time: the keep site
-    carries the busy cause, so the cap ends busy, not failed:internal_error."""
+    """The commit answers "database is locked", the file is put back, and
+    clearing the journal is locked too, every time: the keep site carries the
+    busy cause, so the cap ends busy, not failed:internal_error."""
     uuid_id, op = _job(world)
     master = path_of(world, uuid_id)
 

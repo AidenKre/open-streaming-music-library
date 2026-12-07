@@ -24,6 +24,8 @@ from fastapi.testclient import TestClient
 from app.database.database import (
     Database,
     DatabaseContext,
+)
+from app.database.schema import (
     DatabaseMissing,
     DatabaseUnreadable,
     SchemaVersionRefused,
@@ -70,7 +72,7 @@ def _assert_untouched(path: Path, before) -> None:
         (1, 2, 1,
          "This database is at schema 1; start the server once to upgrade it to schema 2, "
          "then run this command again."),
-        # Every version no upgrade reaches gets one sentence (owner, 2026-11-17):
+        # Every version no upgrade reaches gets one sentence:
         # below the oldest version the server upgrades from,
         (0, 1, 1,
          "This database has schema 0; this server reads schema 1. Back it up and start "
@@ -221,9 +223,8 @@ def test_wal_mode_database_of_another_version_without_sidecars_is_refused_untouc
     _assert_untouched(path, before)
 
 
-# Live gate m-L-01 (M-L01b): a server stopped uncleanly leaves -wal and -shm
-# next to the file. The refusal leaves all of them untouched, the WAL index
-# included.
+# A server stopped uncleanly leaves -wal and -shm next to the file. The
+# refusal leaves all of them untouched, the WAL index included.
 
 _SIDECARS = ("-wal", "-shm")
 # Neither the main file's 17 nor a version the server opens, whatever the latest is.
@@ -299,8 +300,7 @@ def test_database_with_wal_but_no_shm_is_refused_untouched(tmp_path):
     _assert_all_untouched(path, before)  # no -shm created
 
 
-# M.0a review #4 (shared with the M.2b admin CLI): one friendly, read-only
-# version check for the server and the CLI.
+# One friendly, read-only version check, shared by the server and the admin CLI.
 
 
 def test_non_sqlite_file_is_refused_untouched_with_a_clear_message(tmp_path):
@@ -371,7 +371,7 @@ def test_a_directory_at_the_database_path_is_a_clear_error(tmp_path):
     assert str(path) in str(refused.value)
 
 
-# Other-issues row 37: a database file the server's user cannot read is a
+# A database file the server's user cannot read is a
 # file-system problem, not a damaged database: the refusal says what to check
 # instead of "Back it up and start with a fresh APP_DATA_DIR".
 
@@ -447,10 +447,13 @@ def test_a_directory_at_the_database_path_keeps_the_back_it_up_sentence(tmp_path
     with pytest.raises(DatabaseUnreadable) as refused:
         _database(path).require_current_schema()
 
-    assert str(refused.value) == (
-        f"{path} cannot be read as a SQLite database (unable to open database file). "
+    # The words in the parentheses are SQLite's own and differ between its versions.
+    sqlite_reasons = ("unable to open database file", "disk I/O error")
+    assert str(refused.value) in {
+        f"{path} cannot be read as a SQLite database ({reason}). "
         "Back it up and start with a fresh APP_DATA_DIR."
-    )
+        for reason in sqlite_reasons
+    }
 
 
 def _temporary_folder_hint(path: Path, error: str, check: str) -> str:

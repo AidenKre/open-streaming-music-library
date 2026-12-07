@@ -1,16 +1,15 @@
-// 8B.3 S2: the scan-status header's words for each coverage state.
-//  * Spec §6 Header: "Scan status from /tracks/duplicates/summary, for
-//    example 'Checked 12,340 of 50,000 tracks'. When there is no
-//    fingerprinter it says 'Fingerprint tool not installed on the server —
-//    only exact copies are found'. It never shows 'No duplicates' unless the
-//    SC-25 rule holds: no pending and no failed rows on the layers in use.
-//    Tracks that cannot be compared by design (too short, silent,
-//    unsupported) are disclosed as a count, not as an unfinished scan."
-//  * 8A.4 hand-over: not comparable by design = exact unsupported,
-//    fingerprint too_short + low_information (+ unavailable when there is no
-//    tool). The fingerprint layer is in use only with a fingerprinter.
-//  * 8-D14: no fingerprint tool -> exact-only wording, no "no duplicates"
-//    claim.
+// The scan-status header's words for each coverage state.
+//  * Scan status comes from /tracks/duplicates/summary, for example
+//    'Checked 12,340 of 50,000 tracks'. With no fingerprinter it says
+//    'Fingerprint tool not installed on the server — only exact copies are
+//    found'. It never shows 'No duplicates' unless no rows are pending or
+//    failed on the layers in use. Tracks that cannot be compared by design
+//    (too short, silent, unsupported) are disclosed as a count, not as an
+//    unfinished scan.
+//  * Not comparable by design = exact unsupported, fingerprint too_short +
+//    low_information (+ unavailable when there is no tool). The fingerprint
+//    layer is in use only with a fingerprinter.
+//  * No fingerprint tool -> exact-only wording, no "no duplicates" claim.
 //  * Unknown is not zero: a count the summary didn't give never supports a
 //    claim and is never shown as 0.
 import 'package:flutter_test/flutter_test.dart';
@@ -208,7 +207,7 @@ void main() {
       expect(_all(h), isNot(matches(RegExp(r'(^|[^\d,])0 track'))));
     });
 
-    // 8-R1-24: a known part is shown as a lower bound when the other part of
+    // A known part is shown as a lower bound when the other part of
     // the not-comparable count is unknown (never hidden, never a total).
     test('a known too-short count is shown when the quiet count is unknown',
         () {

@@ -71,7 +71,7 @@ class TestCodecMime:
 
 
 class TestCodecExtensionAgreesWithMime:
-    """U04-A-09: the extension a master is written with (CODEC_TO_EXT) and the
+    """The extension a master is written with (CODEC_TO_EXT) and the
     extension the stream advertises for that codec (CODEC_MIME, then
     MIME_EXTENSION, the X-Audio-Extension header) are kept in step by hand."""
 

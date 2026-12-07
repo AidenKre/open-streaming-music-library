@@ -1,4 +1,4 @@
-"""SF-BE-2: tests run their throwaway databases with ``PRAGMA synchronous=OFF``.
+"""Tests run their throwaway databases with ``PRAGMA synchronous=OFF``.
 
 ``tests/conftest.py`` wraps ``sqlite3.connect`` for the test process. These two
 cases pin both sides on a connection the product itself opens:

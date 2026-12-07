@@ -1,13 +1,11 @@
-// Phase 6A.2 exit proof (6-P01, 6-P04 unit halves): on a real album detail
-// page, a double tap during busy submits once, busy clears after a failure
-// with Retry, and over the real LibraryActions + PlaybackRequests +
-// ClickRecorder an accepted Play records one album click while a rejected
-// one records none.
+// On a real album detail page, a double tap during busy submits once, busy
+// clears after a failure with Retry, and over the real LibraryActions +
+// PlaybackRequests + ClickRecorder an accepted Play records one album click
+// while a rejected one records none.
 import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -25,6 +23,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'collection_playback_harness.dart';
 import 'fake_library_actions.dart';
@@ -100,7 +99,7 @@ void main() {
   const page = TracksPage.album(AlbumScope(artistId: 1, albumId: 2));
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, seed);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     dir = await Directory.systemTemp.createTemp('collection-play-flow');
@@ -195,7 +194,7 @@ void main() {
       });
     }
 
-    // 6-R2-11b (6-P04): the queue creation itself fails on the real path.
+    // The queue creation itself fails on the real path.
     testWidgets('a failed queue creation: the page clears busy, explains, '
         'offers Retry and records no click; Retry then plays', (tester) async {
       final player = CollectionPlayer(7);
@@ -265,7 +264,7 @@ void main() {
         ],
       ));
       await tester.pumpAndSettle();
-      expectEnabled(tester, 'Play album', true); // counts know no codec (O2)
+      expectEnabled(tester, 'Play album', true); // counts know no codec
       await tester.tap(find.bySemanticsLabel('Play album'));
       await runAsyncUntil(
           tester,
@@ -273,8 +272,7 @@ void main() {
           reason: 'the refusal is explained');
       await tester.pumpAndSettle();
       expect(find.text('Nothing here plays offline.'), findsOneWidget);
-      // Pre-merge A6-03: a retry would get the same answer, so none is
-      // offered (this expected Retry before).
+      // A retry would get the same answer, so none is offered.
       expect(find.text('Retry'), findsNothing);
       expect(player.activated, isEmpty);
       expect(clickSpy(tester).submitted, isEmpty);

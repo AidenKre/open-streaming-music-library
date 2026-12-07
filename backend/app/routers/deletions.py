@@ -1,4 +1,4 @@
-"""Deletion API (Phase 8 spec §4): /tracks/deletions/..."""
+"""Deletion API: /tracks/deletions/..."""
 
 import logging
 import time
@@ -30,7 +30,7 @@ def deletion_clock() -> int:
 
 
 def _api_errors():
-    """Service calls run inside this: DeletionError becomes the SC-22 HTTP error."""
+    """Service calls run inside this: DeletionError becomes the typed HTTP error."""
     return answer_errors(DeletionError)
 
 
@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 
 def _wake_deletion_worker(request: Request) -> None:
-    """``main.py`` sets app.state.deletion_worker at start-up (8A.3c); job
+    """``main.py`` sets app.state.deletion_worker at start-up; job
     creation tells it there is work."""
     worker = getattr(request.app.state, "deletion_worker", None)
     if worker is not None:
@@ -97,7 +97,9 @@ def get_deletion_job(
 def list_deletions(
     after: str | None = Query(None),
     limit: int = Query(25, ge=1, le=100),
+    unfinished: bool = Query(False),
     library: Library = Depends(current_library),
 ):
-    """Keyset page of the caller's jobs; readable with the switch off."""
-    return deletion_rules.list_jobs(library, after, limit)
+    """Keyset page of the caller's jobs (only the unfinished ones with
+    ``unfinished=true``); readable with the switch off."""
+    return deletion_rules.list_jobs(library, after, limit, unfinished=unfinished)

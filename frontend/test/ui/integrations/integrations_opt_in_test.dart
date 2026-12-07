@@ -1,16 +1,14 @@
-// Phase 9D.2e S6: the opt-in confirmation.
-//  * Spec §7.5: "After a successful Complete the client shows the account
-//    name and asks for explicit confirmation before anything is sent. The
-//    confirmation screen states all of the following in plain words." The
-//    seven points, quoted in the page's own words below; point 2 "link
-//    both" (terms and privacy policy).
-//  * Spec §7.5: "Where it names the application the user approved on
-//    last.fm, it uses the name the operator registered there." The server
-//    sends the operator's LASTFM_APP_NAME as the status `app_name`
-//    (DEV-9-06, signoff-9-lastfm-app-name): when it is provided, points 1, 6
-//    and 7 name the application (plain text, quoted); when it is not (unset,
-//    implausible, or an older server that sends no field), the wording stays
-//    "the application you approved on last.fm", exactly as before.
+// The opt-in confirmation.
+//  * After a successful Complete the client shows the account name and asks
+//    for explicit confirmation before anything is sent. The confirmation
+//    screen states seven points in plain words, quoted in the page's own
+//    words below; point 2 links both the terms and the privacy policy.
+//  * Where it names the application the user approved on last.fm, it uses
+//    the name the operator registered there. The server sends the
+//    operator's LASTFM_APP_NAME as the status `app_name`: when it is
+//    provided, points 1, 6 and 7 name the application (plain text, quoted);
+//    when it is not (unset, implausible, or an older server that sends no
+//    field), the wording stays "the application you approved on last.fm".
 //  * Enable is sent only on the explicit tap (`enable` through the
 //    controller).
 import 'package:flutter/material.dart';

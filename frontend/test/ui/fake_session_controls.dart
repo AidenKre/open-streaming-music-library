@@ -57,7 +57,7 @@ class FakeSessionControls extends ChangeNotifier implements SessionControls {
   @override
   Future<void> acknowledgeReset() async => calls.add('acknowledgeReset');
 
-  /// A login found a different server at [url] (SC-01 rule 1).
+  /// A login found a different server at [url].
   void askServerSwitch(String? url) {
     pendingServerSwitch = url;
     notifyListeners();
@@ -118,7 +118,7 @@ class FakeSessionControls extends ChangeNotifier implements SessionControls {
   @override
   Future<void> retryLibrarySync() async => calls.add('retrySync');
 
-  // ── Phase M sign-in (M.3c) ─────────────────────────────────────────────
+  // ── Sign-in ────────────────────────────────────────────────────────────
   @override
   String? authError;
   @override

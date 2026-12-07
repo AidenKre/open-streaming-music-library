@@ -1,6 +1,5 @@
-// The review page's presentation state (spec §7 para 4; SC-26): holds what
-// the page shows and calls the model; the rules come from
-// upload_review_rules.dart.
+// The review page's presentation state: holds what the page shows and
+// calls the model; the rules come from upload_review_rules.dart.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/api/authenticated_client.dart'
 import 'package:frontend/api/gated_send.dart'
     show BindingNotVerified, BindingRefusal;
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/count_text.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
@@ -27,24 +27,24 @@ import 'package:frontend/services/uploads/upload_item_rules.dart'
     show ServerItemState;
 import 'package:frontend/services/uploads/uploads_overview.dart'
     show UploadsOverview;
-import 'package:frontend/services/uploads/upload_manager.dart'
-    show uploadIntentsProvider;
 import 'package:frontend/services/uploads/upload_types.dart'
     show RetryOutcome, UploadIntentMissing;
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart'
-    show reviewItemNotHereText, retryOutcomeText, uploadActionFailedText;
+    show reviewActionFailedText, reviewItemNotHereText, retryOutcomeText;
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/services/uploads/upload_review_rules.dart' as rules;
 import 'package:frontend/services/uploads/upload_review_rules.dart'
-    show ReviewItemView;
+    show ReviewItemView, ReviewTryAgain;
 
 enum ReviewLoad { loading, failed, ready }
 
-/// What the review page says when its load failed for [reason].
-String reviewLoadFailedText(LibraryToolsUnreachable? reason) =>
+/// What the review page says when its load failed for [reason]; without a
+/// reason, the server's own [refusal] sentence when it gave one.
+String reviewLoadFailedText(LibraryToolsUnreachable? reason,
+        {String? refusal}) =>
     switch (reason) {
       LibraryToolsUnreachable.needsConnection =>
         'The files to review need a connection.',
@@ -53,7 +53,7 @@ String reviewLoadFailedText(LibraryToolsUnreachable? reason) =>
             'at this address.',
       LibraryToolsUnreachable.signedOut =>
         'The files to review are not available: you are signed out.',
-      null => "Couldn't load the files to review.",
+      null => refusal ?? "Couldn't load the files to review.",
     };
 
 class ReviewImported {
@@ -78,6 +78,10 @@ abstract interface class UploadReviewControls implements Listenable {
   /// has not failed.
   LibraryToolsUnreachable? get loadUnreachable;
 
+  /// The server's own sentence when the last load failed with an answer the
+  /// server called final; null otherwise.
+  String? get loadRefusal;
+
   /// Whether Try again can help the failed load.
   bool get loadRetryHelps;
   int get position;
@@ -98,7 +102,18 @@ abstract interface class UploadReviewControls implements Listenable {
   ReviewImported? get lastImported;
   String? get notice;
 
-  Future<void> start(String batchUuid, {String? startAt});
+  /// [moreBatches]: the upload's other batches to review after [batchUuid],
+  /// in that order; the review reads each and goes through them as one list.
+  /// [runId]: the upload the review was opened from (its line's Review tags).
+  /// A batch of that upload that gets files to review after the page opened
+  /// raises [moreItemsReady], and [refresh] then reads it too. Null for one
+  /// batch: a row, an archive's file list, another device's upload.
+  Future<void> start(
+    String batchUuid, {
+    String? startAt,
+    List<String> moreBatches = const [],
+    String? runId,
+  });
   Future<void> next();
   Future<void> previous();
   void editChanged(MetadataEdit edit);
@@ -129,6 +144,10 @@ abstract interface class UploadReviewControls implements Listenable {
 
   /// Back to review from a `duplicate_conflict`.
   Future<void> backToReview();
+
+  /// Try again for the item shown: import it as it is, or send the file
+  /// again (see [ReviewItemView.tryAgain]).
+  Future<void> tryAgain();
 }
 
 typedef UploadReviewControlsFactory = UploadReviewControls Function();
@@ -144,7 +163,9 @@ class UploadReviewController extends ChangeNotifier
   UploadReviewController(this._ref) {
     _subs.add(
       _ref.listen<UploadsOverview?>(uploadsOverviewProvider, (_, o) {
+        _overview = o;
         _online = o?.networkActionsEnabled ?? false;
+        _actionsOffText = o?.actionsOffText;
         _otherDeviceSending = o?.otherDeviceSending ?? const {};
         _transfersPaused = o?.transfersPaused ?? false;
         _notify();
@@ -155,8 +176,11 @@ class UploadReviewController extends ChangeNotifier
 
   final Ref _ref;
   final _subs = <ProviderSubscription<Object?>>[];
-  ProviderSubscription<Object?>? _intentsSub;
+  StreamSubscription<List<UploadIntentRecord>>? _intentsSub;
   bool _online = false;
+
+  /// Why the server's actions are off, or null when they are on or unknown.
+  String? _actionsOffText;
 
   /// The Uploads page's other-device and paused inputs, so the review says
   /// the same thing about an item.
@@ -164,12 +188,16 @@ class UploadReviewController extends ChangeNotifier
   bool _transfersPaused = false;
   bool _disposed = false;
 
-  String _batch = '';
+  List<String> _batches = const [];
+  Set<String> _batchSet = const {};
+  String? _runId;
+  UploadsOverview? _overview;
   ReviewLoad _load = ReviewLoad.loading;
 
   /// Why the last load could not reach the server; null for any other
   /// failure.
   BindingRefusal? _loadRefusal;
+  String? _loadRefusalMessage;
   ProviderSubscription<Object?>? _blockedSub;
   var _items = <String, UploadItem>{};
   var _order = <String>[];
@@ -211,6 +239,8 @@ class UploadReviewController extends ChangeNotifier
   }
 
   @override
+  String? get loadRefusal => _loadRefusalMessage;
+  @override
   bool get loadRetryHelps =>
       _load != ReviewLoad.failed ||
       libraryToolsRetryHelps(_ref.read(libraryToolsServerBlockedProvider));
@@ -219,7 +249,9 @@ class UploadReviewController extends ChangeNotifier
   @override
   int get total => _order.length;
   @override
-  String get positionText => total == 0 ? '' : '${_position + 1}/$total';
+  String get positionText => total == 0
+      ? ''
+      : '${formatCount(_position + 1)}/${formatCount(total)}';
   String? get _currentUuid => _order.isEmpty ? null : _order[_position];
   UploadItem? get _currentItem => _items[_currentUuid];
 
@@ -232,8 +264,11 @@ class UploadReviewController extends ChangeNotifier
       intent: _intents.where((i) => i.itemUuid == item.itemUuid).firstOrNull,
       online: _online,
       chosen: _review.chosenDuplicates(item),
+      sameUpload: _batchSet,
       otherDeviceSending: _otherDeviceSending,
       transfersPaused: _transfersPaused,
+      // A draft not read yet may hold edits: Try again waits for it.
+      hasEdit: !_drafts.containsKey(_currentUuid) || edit.isNotEmpty,
     );
   }
 
@@ -256,11 +291,25 @@ class UploadReviewController extends ChangeNotifier
   @override
   bool get canNext => _position < _order.length - 1;
   @override
-  bool get moreItemsReady => rules.moreItemsReady(
-    snapshot: _items.keys.toSet(),
-    batchUuid: _batch,
-    intents: _intents,
-  );
+  bool get moreItemsReady =>
+      _laterRunBatches.isNotEmpty ||
+      rules.moreItemsReady(
+        snapshot: _items.keys.toSet(),
+        batchUuids: _batchSet,
+        intents: _intents,
+      );
+
+  /// The batches of the upload the review was opened from that its line
+  /// lists now and the review does not hold yet, in the line's order.
+  List<String> get _laterRunBatches {
+    final runId = _runId;
+    if (runId == null) return const [];
+    final run = _overview?.runs.where((r) => r.runId == runId).firstOrNull;
+    return [
+      for (final b in run?.reviewBatchUuids ?? const <String>[])
+        if (!_batchSet.contains(b)) b,
+    ];
+  }
   @override
   TrackUI? get currentTrack {
     final uuid = _currentItem?.resultTrackUuid;
@@ -279,14 +328,25 @@ class UploadReviewController extends ChangeNotifier
   String? get notice => _notice;
 
   @override
-  Future<void> start(String batchUuid, {String? startAt}) async {
-    _batch = batchUuid;
+  Future<void> start(
+    String batchUuid, {
+    String? startAt,
+    List<String> moreBatches = const [],
+    String? runId,
+  }) async {
+    _runId = runId;
+    _batches = [
+      batchUuid,
+      ...{...moreBatches}.where((b) => b != batchUuid),
+    ];
+    _batchSet = _batches.toSet();
     _load = ReviewLoad.loading;
     _loadRefusal = null;
+    _loadRefusalMessage = null;
     _notify();
     try {
       final ticket = _reads.begin();
-      final list = await _review.snapshot(batchUuid);
+      final list = await _snapshotAll(_batches);
       if (_disposed) return;
       if (!_reads.acceptSnapshot(ticket)) {
         _notify();
@@ -295,17 +355,21 @@ class UploadReviewController extends ChangeNotifier
       _setItems(list, ticket);
       final at = startAt == null ? -1 : _order.indexOf(startAt);
       _position = at < 0 ? 0 : at;
+      if (startAt != null && at < 0) {
+        _notice = 'That file is no longer waiting for review.';
+      }
+      // What the snapshot read is the baseline of the first intent emission:
+      // a state that changed since the page was read is a change.
+      for (final item in _items.values) {
+        _lastStates.putIfAbsent(item.itemUuid, () => item.rawState);
+      }
       await _loadDraft(_currentUuid);
       if (_disposed) return;
       _load = ReviewLoad.ready;
-      _intentsSub?.close();
-      _intentsSub = _ref.listen<AsyncValue<List<UploadIntentRecord>>>(
-        uploadIntentsProvider,
-        (_, v) => _onIntents(v.value),
-        fireImmediately: true,
-      );
+      _watchIntents();
     } catch (e) {
       _load = ReviewLoad.failed;
+      _loadRefusalMessage = e is ApiException ? e.finalRefusalMessage : null;
       _loadRefusal = switch (e) {
         BindingNotVerified(:final reason) => reason,
         TokenWithheldException() || NetworkException() => BindingRefusal.notYet,
@@ -326,6 +390,31 @@ class UploadReviewController extends ChangeNotifier
       }
     }
     _notify();
+  }
+
+  /// Every batch of the review read one after the other, in order, as one
+  /// list; a failed read of any batch fails the whole read.
+  Future<List<UploadItem>> _snapshotAll(
+    List<String> batches, {
+    Set<String> keep = const {},
+  }) async {
+    final all = <UploadItem>[];
+    for (final b in batches) {
+      all.addAll(await _review.snapshot(b, keep: keep));
+    }
+    return all;
+  }
+
+  void _closeIntents() {
+    _intentsSub?.cancel();
+    _intentsSub = null;
+  }
+
+  void _watchIntents() {
+    _closeIntents();
+    _intentsSub = _ref
+        .read(uploadReviewIntentsProvider)(_batches)
+        .listen(_onIntents, onError: (Object _) {});
   }
 
   /// The snapshot sets the order and the membership; an item a newer read
@@ -375,7 +464,7 @@ class UploadReviewController extends ChangeNotifier
   /// Moves to [index]. The target's draft is loaded first (local), so the
   /// screen, the draft and a submit stay on the item shown until it is
   /// ready; a newer move makes an older one a no-op. The item is then
-  /// refreshed in the background and never waits on the network (7-R1-20).
+  /// refreshed in the background and never waits on the network.
   /// The preview stops when the move is asked for and again when the item
   /// changes.
   Future<void> _goTo(int index) async {
@@ -434,8 +523,7 @@ class UploadReviewController extends ChangeNotifier
     _notify();
   }
 
-  void _onIntents(List<UploadIntentRecord>? list) {
-    if (list == null) return;
+  void _onIntents(List<UploadIntentRecord> list) {
     _intents = list;
     _notify();
     final changed = <String>{};
@@ -509,6 +597,7 @@ class UploadReviewController extends ChangeNotifier
     final item = _currentItem;
     if (view == null || item == null || !allowed(view) || _busy) return;
     _busy = true;
+    _notice = null;
     _notify();
     try {
       await send(item);
@@ -516,8 +605,8 @@ class UploadReviewController extends ChangeNotifier
       _notice = 'This file is already being imported.';
     } on UploadIntentMissing {
       await _itemNotHere();
-    } catch (_) {
-      _notice = uploadActionFailedText;
+    } catch (e) {
+      _notice = reviewActionFailedText(e);
     } finally {
       _busy = false;
       _notify();
@@ -537,14 +626,43 @@ class UploadReviewController extends ChangeNotifier
     required String itemUuid,
     required int reviewVersion,
     required bool writeTags,
-  }) => _submit(
-    // Only the item and version the sheet was opened for (7-R1-01).
-    (v) =>
-        v.canConfirm &&
-        v.itemUuid == itemUuid &&
-        v.reviewVersion == reviewVersion,
-    (item) => _review.confirm(item, edit, writeTags: writeTags),
-  );
+  }) {
+    final shown = current;
+    final offText = _actionsOffText;
+    if (shown != null &&
+        shown.itemUuid == itemUuid &&
+        shown.reviewVersion == reviewVersion &&
+        !_busy &&
+        !(_online && !_transfersPaused) &&
+        offText != null) {
+      // The same file and version, but the server cannot be reached: the
+      // person is told the true cause, not that the file changed.
+      _notice =
+          '${offText.endsWith('.') ? offText : '$offText.'} '
+          'Nothing was imported.';
+      _notify();
+      return Future<void>.value();
+    }
+    if (shown == null ||
+        shown.itemUuid != itemUuid ||
+        shown.reviewVersion != reviewVersion ||
+        // The same file and version, which can no longer be confirmed (a
+        // second tap while a submit is being sent stays silent).
+        (!shown.canConfirm && !_busy)) {
+      // The sheet was opened for a file that is no longer the one on screen:
+      // nothing is sent, and the person is told.
+      _notice =
+          'This file changed while you were choosing. Check it and import '
+          'again.';
+      _notify();
+      return Future<void>.value();
+    }
+    return _submit(
+      // Only the item and version the sheet was opened for.
+      (v) => v.canConfirm,
+      (item) => _review.confirm(item, edit, writeTags: writeTags),
+    );
+  }
 
   @override
   Future<void> skip() => _submit((v) => v.canSkip, _review.skip);
@@ -554,13 +672,17 @@ class UploadReviewController extends ChangeNotifier
     final uuid = _currentUuid;
     // Like Confirm and Skip: nothing while a review submit is being sent.
     if (uuid == null || !(current?.canCancel ?? false) || _busy) return;
+    if (_notice != null) {
+      _notice = null;
+      _notify();
+    }
     try {
       await _review.cancel(uuid);
     } on UploadIntentMissing {
       await _itemNotHere();
       _notify();
-    } catch (_) {
-      _notice = uploadActionFailedText;
+    } catch (e) {
+      _notice = reviewActionFailedText(e);
       _notify();
     }
   }
@@ -570,20 +692,31 @@ class UploadReviewController extends ChangeNotifier
     try {
       final keep = _items.keys.toSet();
       final ticket = _reads.begin();
-      final list = await _review.snapshot(_batch, keep: keep);
+      final added = _laterRunBatches;
+      final batches = [..._batches, ...added];
+      final list = await _snapshotAll(batches, keep: keep);
       if (_disposed) return;
       if (!_reads.acceptSnapshot(ticket)) {
         _notify();
         return;
       }
+      if (added.isNotEmpty) {
+        _batches = batches;
+        _batchSet = batches.toSet();
+        _watchIntents();
+      }
       final uuid = _currentUuid;
       _setItems(list, ticket);
+      // A batch added here is followed from its first read, as at start.
+      for (final item in _items.values) {
+        _lastStates.putIfAbsent(item.itemUuid, () => item.rawState);
+      }
       final at = uuid == null ? -1 : _order.indexOf(uuid);
       _position = at < 0 ? 0 : at;
       if (_currentUuid != uuid) unawaited(_preview.close());
       await _loadDraft(_currentUuid);
-    } catch (_) {
-      _notice = uploadActionFailedText;
+    } catch (e) {
+      _notice = reviewActionFailedText(e);
     }
     _notify();
   }
@@ -601,7 +734,8 @@ class UploadReviewController extends ChangeNotifier
 
   @override
   DuplicateSummary? get duplicateSummary => _load == ReviewLoad.ready
-      ? DuplicateSummary.of([for (final u in _order) _items[u]!])
+      ? DuplicateSummary.of([for (final u in _order) _items[u]!],
+          sameUpload: _batchSet)
       : null;
 
   @override
@@ -625,26 +759,46 @@ class UploadReviewController extends ChangeNotifier
   );
 
   @override
-  Future<void> backToReview() async {
+  Future<void> backToReview() =>
+      _retryItem((v) => v.canBackToReview);
+
+  @override
+  Future<void> tryAgain() => switch (current?.tryAgain) {
+    ReviewTryAgain.importAsIs => _submit(
+      (v) => v.tryAgain == ReviewTryAgain.importAsIs,
+      _review.skip,
+    ),
+    ReviewTryAgain.sendAgain => _retryItem(
+      (v) => v.tryAgain == ReviewTryAgain.sendAgain,
+    ),
+    null => Future<void>.value(),
+  };
+
+  /// Sends the current item through the model's retry (`UploadManager.retry`)
+  /// when [allowed] says the view offers it.
+  Future<void> _retryItem(bool Function(ReviewItemView) allowed) async {
+    final view = current;
     final uuid = _currentUuid;
-    if (uuid == null || current?.canBackToReview != true || _busy) return;
+    if (uuid == null || view == null || !allowed(view) || _busy) return;
     _busy = true;
+    _notice = null;
     _notify();
     try {
       final outcome = await _review.backToReview(uuid);
       if (outcome == RetryOutcome.accepted) {
-        try {
-          await _reread(uuid);
-        } catch (_) {
-          // The next intent change reads the item again.
-        }
+        // Not awaited, like the read of a move (_goTo): a gated or hung read
+        // cannot hold the buttons. The next intent change reads the item
+        // again if this one fails.
+        unawaited(
+          _reread(uuid).then((_) => _notify(), onError: (_) {}),
+        );
       } else {
         _notice = retryOutcomeText(outcome);
       }
     } on UploadIntentMissing {
       await _itemNotHere();
-    } catch (_) {
-      _notice = uploadActionFailedText;
+    } catch (e) {
+      _notice = reviewActionFailedText(e);
     } finally {
       _busy = false;
       _notify();
@@ -656,7 +810,7 @@ class UploadReviewController extends ChangeNotifier
     if (_disposed) return;
     _disposed = true;
     unawaited(_preview.close());
-    _intentsSub?.close();
+    _closeIntents();
     for (final s in _subs) {
       s.close();
     }

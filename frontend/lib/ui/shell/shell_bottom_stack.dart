@@ -38,7 +38,7 @@ class ShellBottomStack extends StatelessWidget {
   Widget build(BuildContext context) {
     return GlassSurface(
       // The top safe area belongs to the top bar: without this the tab
-      // bar's own SafeArea would add it again (audit 4B(a) M2). Side
+      // bar's own SafeArea would add it again. Side
       // safe areas apply to every row of the stack.
       child: MediaQuery.removePadding(
         context: context,
@@ -54,7 +54,7 @@ class ShellBottomStack extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // Blocked (different server) behaves as offline, so its
-                // banner replaces the offline one (SC-01 rule 1).
+                // banner replaces the offline one.
                 ListenableBuilder(
                   listenable: session,
                   builder: (context, _) => ShellBannerRegion(

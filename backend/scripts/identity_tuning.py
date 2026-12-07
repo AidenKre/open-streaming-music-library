@@ -1,4 +1,4 @@
-"""Fingerprint threshold tuning (Phase 6.5 spec §8).
+"""Fingerprint threshold tuning.
 
     uv run python scripts/identity_tuning.py <corpus_dir> <labels.csv> [--synthetic] [--fpcalc PATH]
 

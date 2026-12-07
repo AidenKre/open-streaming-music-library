@@ -1,14 +1,13 @@
-// Phase M §7.7 / SC-13 Phase M (M-U24 exit proof): a 401 is a wait for
-// downloads. `TrackDownloader` maps it to `DownloadOutcomeKind.authRequired`,
-// which leaves the job queued; the pool pauses on an explicit `authPaused`
-// flag (not the offline flag), so a queue of N jobs keeps N queued jobs and
-// never hot-loops. (The queue is dropped at the next scope rebuild, as on a
-// restart: the pool is rebuilt with the scope.)
+// A 401 is a wait for downloads. `TrackDownloader` maps it to
+// `DownloadOutcomeKind.authRequired`, which leaves the job queued; the pool
+// pauses on an explicit `authPaused` flag (not the offline flag), so a queue
+// of N jobs keeps N queued jobs and never hot-loops. (The queue is dropped at
+// the next scope rebuild, as on a restart: the pool is rebuilt with the
+// scope.)
 import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -20,11 +19,14 @@ import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 
+import '../../helpers/test_database.dart';
+
 Future<void> _insertTrack(AppDatabase db, String uuid) async {
   await db
       .into(db.tracks)
       .insert(
-        TracksCompanion.insert(uuidId: uuid, createdAt: 0, lastUpdated: 0),
+        TracksCompanion.insert(
+          uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
       );
   await db
       .into(db.trackmetadata)
@@ -61,7 +63,7 @@ void main() {
   var offline = false;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('worker_pool_auth_test_');
     queue = DownloadQueue();
     requests = 0;

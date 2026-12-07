@@ -1,8 +1,7 @@
-"""Phase 8A.3c (spec §5 "Durable worker claiming", SC-16d; plan row: one
-bounded thread, started after the recovery registry, stopped at shutdown with
-the instance lock kept while it is alive): the deletion worker runs on the
-shared worker-thread base (``services/worker_thread.py``) and is one line of
-``main._background_workers``.
+"""The deletion worker is one bounded thread, started after the recovery
+registry and stopped at shutdown with the instance lock kept while it is alive:
+it runs on the shared worker-thread base (``services/worker_thread.py``) and is
+one line of ``main._background_workers``.
 
 - ``process_one`` runs one target through the executor: "done" when it ran
   one, "idle" when nothing is pending, "error" (type name logged only) when

@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +29,7 @@ import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
 import 'browse_harness.dart';
+import '../helpers/test_database.dart';
 import 'fake_library_actions.dart';
 import 'fake_library_search_controls.dart';
 import '../helpers/no_server_api.dart';
@@ -37,28 +37,16 @@ import '../helpers/run_async_until.dart';
 import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
 
 void main() {
-  late AppDatabase db;
-  late Directory tempDir;
-  late LocalCoverArtStore coverStore;
-
-  setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await _seedSearchData(db);
-    tempDir = await Directory.systemTemp.createTemp('search-page-test');
-    coverStore = await LocalCoverArtStore.create(
-      directoryProvider: () async => tempDir,
-      apiClient: noServerApi(),
-    );
-  });
-
-  tearDown(() async {
-    await db.close();
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
-  });
-
   testWidgets(
     'search artist and album cards expose queue actions on long press',
     (tester) async {
+      final db = testDatabase();
+      await _seedSearchData(db);
+      final tempDir = Directory.systemTemp.createTempSync('search-page-test');
+      addTearDown(() {
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+      final coverStore = LocalCoverArtStore(tempDir, noServerApi());
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -85,7 +73,7 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
-      // 4A.3: rails are taller than the old rows; bring the album into view.
+      // Rails are taller than plain rows; bring the album into view.
       await tester.ensureVisible(find.byType(AlbumCard));
       await tester.pumpAndSettle();
       await tester.longPress(find.byType(AlbumCard));
@@ -93,6 +81,7 @@ void main() {
 
       expect(find.text('Play Next'), findsOneWidget);
       expect(find.text('Add to Queue'), findsOneWidget);
+      await teardownTree(tester);
     },
   );
 
@@ -101,7 +90,7 @@ void main() {
     late BrowseHarness h;
 
     setUp(() async {
-      libDb = AppDatabase(NativeDatabase.memory());
+      libDb = testDatabase(closeAtEnd: false);
       // Seven tracks match "Blue" by title only; artist/album names don't,
       // so the Songs rail is the only one on screen.
       await seedLibrary(libDb, [
@@ -153,10 +142,7 @@ void main() {
     testWidgets('the field stays above scrolled results, keeping its text '
         'and never taking focus back', (tester) async {
       // Matches in all three rails make the results taller than the 600px
-      // test viewport. The field used to be the results list's first child:
-      // scrolled away it was disposed (losing its text), and rebuilt it
-      // autofocused again, reopening the keyboard. 4A.3: the header still
-      // sits above the feed (never scrolls with it).
+      // test viewport. The header sits above the feed (never scrolls with it).
       await seedLibrary(libDb, [
         for (var i = 1; i <= 6; i++)
           SeedTrack(
@@ -215,7 +201,6 @@ void main() {
       await teardownTree(tester);
     });
 
-    // 4A.3: a failure offers Retry (was copy only).
     testWidgets('a failed search says so with Retry, not "No results match"', (
       tester,
     ) async {
@@ -234,11 +219,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    // 4A.3: songs are a rail of cards; the cap is 100, so all 7 play
-    // (was the 5 visible rows).
-    // Audit 4A(c) #2: the fixture makes FTS rank differ from insertion
-    // and title order, so only a rank-ordered queue passes (the old cap-5
-    // test pinned the exact shown order; this keeps that strength).
+    // Songs are a rail of cards; the cap is 100, so all 7 play. The fixture
+    // makes FTS rank differ from insertion and title order, so only a
+    // rank-ordered queue passes.
     testWidgets('tapping a song plays the capped results in rank order', (
       tester,
     ) async {
@@ -297,8 +280,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a song tap whose
-    // playback does not start shows the playback message as a short notice.
+    // A song tap whose playback does not start shows the playback message as
+    // a short notice.
     testWidgets('a song tap that does not start playback says so', (
       tester,
     ) async {
@@ -381,12 +364,15 @@ void main() {
       await teardownTree(tester);
     });
 
-    // 4A.3: the Downloaded chip replaces the forced offline badge (SC-09
-    // autoApply: offline turns it on, reconnecting undoes only that).
+    // The Downloaded chip replaces the forced offline badge (autoApply:
+    // offline turns it on, reconnecting undoes only that).
     testWidgets('coming back online re-runs the query unfiltered', (
       tester,
     ) async {
       await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
+      await tester.pumpAndSettle();
+      expect(chip(tester).selected, isTrue);
+      expect(find.byType(DownloadedOnlyBadge), findsNothing);
       await search(tester, 'Blue');
       expect(chip(tester).selected, isTrue);
       expect(find.byType(DownloadedOnlyBadge), findsNothing);
@@ -440,8 +426,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // 6-R1-05 / DEV-6-05: Search's album and artist cards follow the same
-    // one availability rule as every other surface.
+    // Search's album and artist cards follow the same one availability rule
+    // as every other surface.
     testWidgets('offline with the chip off: a remote-only album dims and '
         'still opens; a partly downloaded album does not dim', (
       tester,
@@ -512,8 +498,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    // 4A.3 copy: no "reconnect" advice (was 'No downloaded results match
-    // "Blue". Reconnect to the server to search the full library.').
+    // No "reconnect" advice in the empty-results copy.
     testWidgets('offline, deleting the only downloaded match empties the '
         'results with the downloaded copy', (tester) async {
       await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
@@ -535,6 +520,7 @@ void main() {
       await tester.pumpWidget(h.wrap(const SearchPage()));
       await search(tester, 'Nope');
       expect(inFeed(find.text('No results match "Nope".')), findsOneWidget);
+      expect(find.textContaining('No downloaded results match'), findsNothing);
       await teardownTree(tester);
     });
 
@@ -631,7 +617,6 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Audit 4A(a) m5: a new committed query's rails start at the beginning.
     testWidgets('a new query resets a rail scrolled for the previous one', (
       tester,
     ) async {
@@ -653,8 +638,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Re-audit 4A #3/#6: every commit or filter change starts the rails at
-    // their beginning, including a return to an earlier query.
+    // Every commit or filter change starts the rails at their beginning,
+    // including a return to an earlier query.
     for (final change in ['earlier query again', 'chip toggle']) {
       testWidgets('rails restart after: $change', (tester) async {
         await tester.pumpWidget(h.wrap(const SearchPage()));
@@ -711,7 +696,7 @@ void main() {
     late FakeLibrarySearchControls fake;
 
     setUp(() async {
-      libDb = AppDatabase(NativeDatabase.memory());
+      libDb = testDatabase(closeAtEnd: false);
       h = await BrowseHarness.create(libDb);
     });
 
@@ -791,25 +776,31 @@ void main() {
       (SearchType.tracks, 'songs'),
     ]) {
       for (final n in [99, 100, 101]) {
-        testWidgets('$noun: $n results ${n >= 100 ? 'shows' : 'no'} hint', (
+        // The controller returns at most 100 rows; the hint follows its
+        // flag that more matches exist (only at 101), not the row count.
+        testWidgets('$noun: $n matches ${n > 100 ? 'shows' : 'no'} hint', (
           tester,
         ) async {
           await pump(tester);
+          final shown = n > 100 ? 100 : n;
           fake.show(
             query: 'q',
             results: (
-              artists: type == SearchType.artists ? artists(n) : const [],
-              albums: type == SearchType.albums ? albums(n) : const [],
-              tracks: type == SearchType.tracks ? tracks(n) : const [],
+              artists: type == SearchType.artists ? artists(shown) : const [],
+              albums: type == SearchType.albums ? albums(shown) : const [],
+              tracks: type == SearchType.tracks ? tracks(shown) : const [],
+              moreArtists: type == SearchType.artists && n > 100,
+              moreAlbums: type == SearchType.albums && n > 100,
+              moreTracks: type == SearchType.tracks && n > 100,
             ),
           );
           await tester.pump();
           final hint = 'Showing the first 100 $noun — refine your search.';
-          expect(find.text(hint), n >= 100 ? findsOneWidget : findsNothing);
+          expect(find.text(hint), n > 100 ? findsOneWidget : findsNothing);
           // Type-local: no other type's hint.
           expect(
             find.textContaining('Showing the first'),
-            n >= 100 ? findsOneWidget : findsNothing,
+            n > 100 ? findsOneWidget : findsNothing,
           );
           await teardownTree(tester);
         });
@@ -832,7 +823,14 @@ void main() {
       await pump(tester);
       fake.show(
         query: 'q',
-        results: (artists: artists(2), albums: const [], tracks: const []),
+        results: (
+          artists: artists(2),
+          albums: const [],
+          tracks: const [],
+          moreArtists: false,
+          moreAlbums: false,
+          moreTracks: false,
+        ),
       );
       await tester.pump();
       fake.show(query: 'qq', searching: true);
@@ -848,7 +846,14 @@ void main() {
       fake.show(
         query: 'q',
         failed: true,
-        results: (artists: artists(1), albums: const [], tracks: const []),
+        results: (
+          artists: artists(1),
+          albums: const [],
+          tracks: const [],
+          moreArtists: false,
+          moreAlbums: false,
+          moreTracks: false,
+        ),
       );
       await tester.pump();
       expect(find.text(searchFailedMessage), findsOneWidget);
@@ -914,6 +919,7 @@ Future<void> _seedSearchData(AppDatabase db) async {
         uuidId: Value('track-search-1'),
         createdAt: Value(1),
         lastUpdated: Value(1),
+        revision: Value(1),
       ),
     );
     batch.insert(

@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:drift/native.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,14 +9,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/server_address_page.dart';
 import 'package:frontend/ui/startup_gate.dart';
 
 import '../helpers/server_binding.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 /// Pumps the real `StartupGate` at the server-address screen; the tests call
 /// `ServerAddressPage.onConnect` (the session controller's `connect`)
@@ -46,21 +44,18 @@ void main() {
     final mock = MockClient((req) async => req.url.path.endsWith('/app/info')
         ? http.Response('{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}', 200)
         : http.Response('{"message": "Healthy"}', 200));
-    // SC-01: connect writes the binding row and verifies the server's
-    // identity through the binding gate (probe answered immediately).
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    final container = ProviderContainer(
+    // Connect writes the binding row and verifies the server's identity
+    // through the binding gate (probe answered immediately).
+    final container = testContainer(
+      db: testDatabase(),
+      offline: true,
       overrides: [
         unauthenticatedApiClientProvider.overrideWithValue(
           (url) => testApiClient(url, mock),
         ),
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-        databaseProvider.overrideWithValue(db),
         autoVerifiedGateOverride(startOnRead: false),
       ],
     );
-    addTearDown(container.dispose);
 
     final loginPage = await _pumpServerAddressPage(tester, container);
     expect(container.read(offlineModeProvider), isTrue);
@@ -81,14 +76,13 @@ void main() {
     final mock =
         MockClient((_) async => throw const SocketException('unreachable'));
     // Real notifier — starts online. The health check must not flip it.
-    final container = ProviderContainer(
+    final container = testContainer(
       overrides: [
         unauthenticatedApiClientProvider.overrideWithValue(
           (url) => testApiClient(url, mock),
         ),
       ],
     );
-    addTearDown(container.dispose);
 
     final loginPage = await _pumpServerAddressPage(tester, container);
     expect(container.read(offlineModeProvider), isFalse);

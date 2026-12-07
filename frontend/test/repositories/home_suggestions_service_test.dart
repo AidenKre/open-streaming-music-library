@@ -1,13 +1,12 @@
-// Phase 9 §5 / SC-10 / SC-12 / 9-U05 / 9-U11: the Home suggestions model
-// service. One snapshot = one SC-10 token captured with catalog attribution
-// plus the 9B.1 pools loaded at that token's boundary and captured now.
-// Picks come from the pure 9B.1 selection and are hydrated through SC-12's
-// order-preserving `getTracksByUuids`; a track that vanished from the catalog
-// is dropped. The current track is excluded from the same frozen snapshot
-// without a new load, at once for tracks already hydrated.
+// The Home suggestions model service. One snapshot = one history token
+// captured with catalog attribution plus the suggestion pools loaded at that
+// token's boundary and captured now. Picks come from the pure pool selection
+// and are hydrated through the order-preserving `getTracksByUuids`; a track
+// that vanished from the catalog is dropped. The current track is excluded
+// from the same frozen snapshot without a new load, at once for tracks
+// already hydrated.
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/browse_filters.dart';
@@ -18,6 +17,7 @@ import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'suggestion_fixture.dart';
 
@@ -94,7 +94,7 @@ void main() {
   );
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     clock = FakeClock(startUtcMs: 1800000000000);
     final seed = CatalogSeed(db);
     await seed.artist(7, 'Seven');
@@ -114,8 +114,6 @@ void main() {
       browse: BrowseRepository(db),
     );
   });
-
-  tearDown(() => db.close());
 
   List<String> uuids(RailPicks picks) => [for (final t in picks.tracks) t.uuidId];
 
@@ -304,15 +302,14 @@ void main() {
     });
   });
 
-  // U28-A-09: the fixture's cases (expected values written by
-  // make_suggestions.py, never computed here) through the real pools, the
-  // real snapshot capture and the service's hydration, as Home reads them.
+  // The fixture's cases (expected values written by make_suggestions.py,
+  // never computed here) through the real pools, the real snapshot capture
+  // and the service's hydration, as Home reads them.
   group('the suggestion fixture through the real pools and service', () {
     final fixture = SuggestionFixture.load();
     for (final c in fixture.cases) {
       test(c.name, () async {
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
+        final db = testDatabase();
         await fixture.seed(db);
         // History as of the fixture's boundary (it lists one later event to
         // test the pools' boundary; a capture's boundary is the newest row).

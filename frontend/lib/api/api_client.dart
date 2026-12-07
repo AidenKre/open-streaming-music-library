@@ -15,11 +15,18 @@ import 'retry_policy.dart';
 
 export 'retry_policy.dart';
 
+/// The `error` code of the server's one "database busy" answer (503).
+const databaseBusyCode = 'database_busy';
+
 class ApiException implements Exception {
   final int statusCode;
   final String message;
 
-  ApiException(this.statusCode, this.message);
+  /// The wait the answer's `Retry-After` header asked for, kept by the client
+  /// when it raises; null when the answer had none (unknown).
+  final Duration? headerRetryAfter;
+
+  ApiException(this.statusCode, this.message, {this.headerRetryAfter});
 
   late final Object? _detail = _parseDetail();
 
@@ -52,16 +59,29 @@ class ApiException implements Exception {
       statusCode != 429 &&
       retryable != true;
 
-  /// How long the server asked to wait (`retry_after_s`, a positive whole
-  /// number of seconds); null when absent or malformed (unknown).
+  /// How long the server asked to wait: the body's `retry_after_s` (a
+  /// positive whole number of seconds), else the header wait the client kept
+  /// when that is positive; null when neither is present or positive
+  /// (unknown: a zero or past wait is no wait, the caller paces itself).
   Duration? get retryAfter {
     final seconds = details?['retry_after_s'];
-    return seconds is int && seconds > 0 ? Duration(seconds: seconds) : null;
+    if (seconds is int && seconds > 0) return Duration(seconds: seconds);
+    final h = headerRetryAfter;
+    return h != null && h > Duration.zero ? h : null;
   }
 
   Map<String, dynamic>? get details {
     final detail = _detail;
     return detail is Map<String, dynamic> ? detail : null;
+  }
+
+  /// The server's own sentence for an answer it calls final: its `message`,
+  /// only when the body says `retryable: false`; null for a retryable answer,
+  /// one that does not say, and one without a message (unknown is not "final").
+  String? get finalRefusalMessage {
+    if (retryable != false) return null;
+    final value = details?['message'];
+    return value is String && value.trim().isNotEmpty ? value : null;
   }
 
   /// FastAPI field-validation errors, parsed through the shared envelope.
@@ -101,9 +121,8 @@ const _malformedJson = 'Malformed JSON response: ';
 /// Thrown when the retry helper exhausts attempts on a transport-level error
 /// (socket dropped, DNS failure, timeout, low-level http.ClientException).
 ///
-/// Distinct from [ApiException] so callers (and a future offline-mode
-/// observer) can distinguish "backend unreachable" from "backend returned an
-/// error response".
+/// Distinct from [ApiException] so callers can distinguish "backend
+/// unreachable" from "backend returned an error response".
 class NetworkException implements Exception {
   final String message;
   final Object? cause;
@@ -131,12 +150,9 @@ typedef DelayFn = Future<void> Function(Duration);
 /// failed (transport-level) — eligible for offline mode. `serverError` means
 /// the server answered with a non-2xx (e.g. 500) or an unexpected body — the
 /// server is up but misbehaving, so the user should see an inline error
-/// rather than enter offline mode. At app launch only, an HTTP 5xx or 429
-/// answer, or a 2xx answer that is not JSON (a web page in front of the
-/// server) or is empty, is treated like `unreachable` (sign-off OPEN-A-04,
-/// 2026-11-17; pre-merge review A5-02); see
-/// [HealthResult.statusCode], [HealthResult.bodyNotJson] and
-/// `SessionService.resumeSavedSession`.
+/// rather than enter offline mode. At app launch every answer that is not
+/// OSML's healthy answer is treated like `unreachable` (see
+/// `SessionService.resumeSavedSession`).
 enum HealthStatus { ok, serverError, unreachable }
 
 class HealthResult {
@@ -170,8 +186,8 @@ ApiClient testApiClient(String url, http.Client client) =>
 
 enum _HttpVerb { get, put, post, patch, delete }
 
-/// Checks a response's server instance stamp (SC-01 rule 6); throws to
-/// reject the response.
+/// Checks a response's server instance stamp; throws to reject the
+/// response.
 typedef InstanceStampCheck = Future<void> Function(String servedBy);
 
 class ApiClient {
@@ -181,9 +197,7 @@ class ApiClient {
 
   /// Ends this client's scope: clears its network-failure listeners and
   /// ignores any added afterwards, so a request that outlives its scope
-  /// cannot flip the new scope offline (spec 7.2: "Network-failure listeners
-  /// become per instance, so a request that outlives its scope can't flip
-  /// the new scope offline").
+  /// cannot flip the new scope offline.
   ///
   /// Deliberately never closes the inner [http.Client]: it is shared, and
   /// old-scope requests must be allowed to finish.
@@ -236,6 +250,7 @@ class ApiClient {
   ApiClient _sibling(http.Client transport) {
     final sibling = ApiClient(baseUrl, transport);
     sibling._delay = _delay;
+    sibling._now = _now;
     sibling._random = _random;
     sibling._perAttemptTimeoutOverride = _perAttemptTimeoutOverride;
     sibling._logSink = _logSink;
@@ -258,8 +273,7 @@ class ApiClient {
 
   /// A sibling client (same URL, same transport, token kept) that runs
   /// [check] on the `X-Server-Instance-Id` stamp of every response before the
-  /// caller sees it (SC-01 rule 6, extended from pages to writes). Its network
-  /// failures reach THIS client's listeners.
+  /// caller sees it. Its network failures reach THIS client's listeners.
   ///
   /// Pass the binding repository's `checkServedBy` (in practice: use
   /// `boundApiClientProvider`).
@@ -275,25 +289,21 @@ class ApiClient {
   /// connection captured together with its token (`awaitVerified()` then
   /// `verifiedConnection` in the same synchronous segment).
   ///
-  /// No stamp (a pre-Phase-7 server) means no check; an unbound row or no row
+  /// No stamp (an older server) means no check; an unbound row or no row
   /// means no check either.
   ///
   /// Residual: the check runs on the RESPONSE, so a server that replaced the
   /// bound one between the connection check and the pass still receives the
   /// first state-changing request of that pass; the check limits it to one
-  /// request per pass. Preventing that would need a stamped pre-flight request
-  /// before every write, which was decided against (an extra round trip on
-  /// every pass for a case that needs the server replaced in the seconds
-  /// between the connection check and the pass).
+  /// request per pass.
   ///
-  /// Any new transport method added to [ApiClient] (e.g. a streamed PUT) must
-  /// run [_checkStamp] too.
+  /// Any new transport method added to [ApiClient] must run [_checkStamp] too.
   ApiClient withInstanceCheck(InstanceStampCheck check) =>
       _sibling(_http).._instanceCheck = check;
 
   InstanceStampCheck? _instanceCheck;
 
-  /// The log-out/Disconnect revoke exemption (sign-off OPEN-M-11): a client
+  /// The log-out/Disconnect revoke exemption: a client
   /// whose transport sends exactly one request, the `POST auth/logout`, with
   /// the scope's token regardless of the binding gate. Null when this client
   /// carries no token. Take it while the revoke rule holds, use it once.
@@ -316,6 +326,7 @@ class ApiClient {
   // milliseconds; production uses Future.delayed and the policy's own
   // per-attempt timeout (10s by default).
   DelayFn _delay = Future.delayed;
+  DateTime Function() _now = DateTime.now;
   math.Random _random = math.Random();
 
   // Optional instance-level override for the per-attempt timeout. When set,
@@ -345,6 +356,12 @@ class ApiClient {
   // ignore: use_setters_to_change_properties
   void setDelayFnForTest(DelayFn fn) {
     _delay = fn;
+  }
+
+  @visibleForTesting
+  // ignore: use_setters_to_change_properties
+  void setNowForTest(DateTime Function() now) {
+    _now = now;
   }
 
   @visibleForTesting
@@ -391,8 +408,8 @@ class ApiClient {
     );
   }
 
-  /// Like [getJson], but also returns the response headers (SC-01 rule 6:
-  /// the page fetchers read the server's instance stamp).
+  /// Like [getJson], but also returns the response headers (the page
+  /// fetchers read the server's instance stamp).
   Future<({Map<String, dynamic> body, Map<String, String> headers})>
   getJsonResponse(
     List<String> pathSegments, {
@@ -427,18 +444,13 @@ class ApiClient {
     bool retry = false,
     RetryPolicy? policy,
   }) {
-    return _request<Map<String, dynamic>>(
-      verb: _HttpVerb.put,
-      pathSegments: pathSegments,
+    return _sendJson(
+      _HttpVerb.put,
+      pathSegments,
       headers: headers,
-      jsonBody: body,
-      decode: _handleJsonResponse,
-      acceptJson: true,
-      policy: _resolvePolicy(
-        explicit: policy,
-        retry: retry,
-        triggerOfflineHook: true,
-      ),
+      body: body,
+      retry: retry,
+      policy: policy,
     );
   }
 
@@ -454,18 +466,13 @@ class ApiClient {
     bool retry = false,
     RetryPolicy? policy,
   }) {
-    return _request<Map<String, dynamic>>(
-      verb: _HttpVerb.patch,
-      pathSegments: pathSegments,
+    return _sendJson(
+      _HttpVerb.patch,
+      pathSegments,
       headers: headers,
-      jsonBody: body,
-      decode: _handleJsonResponse,
-      acceptJson: true,
-      policy: _resolvePolicy(
-        explicit: policy,
-        retry: retry,
-        triggerOfflineHook: true,
-      ),
+      body: body,
+      retry: retry,
+      policy: policy,
     );
   }
 
@@ -481,17 +488,12 @@ class ApiClient {
     bool retry = true,
     RetryPolicy? policy,
   }) {
-    return _request<Map<String, dynamic>>(
-      verb: _HttpVerb.delete,
-      pathSegments: pathSegments,
+    return _sendJson(
+      _HttpVerb.delete,
+      pathSegments,
       headers: headers,
-      decode: _handleJsonResponse,
-      acceptJson: true,
-      policy: _resolvePolicy(
-        explicit: policy,
-        retry: retry,
-        triggerOfflineHook: true,
-      ),
+      retry: retry,
+      policy: policy,
     );
   }
 
@@ -506,8 +508,29 @@ class ApiClient {
     bool retry = false,
     RetryPolicy? policy,
   }) {
+    return _sendJson(
+      _HttpVerb.post,
+      pathSegments,
+      headers: headers,
+      body: body,
+      retry: retry,
+      policy: policy,
+    );
+  }
+
+  /// The one place behind [putJson], [patchJson], [deleteJson] and
+  /// [postJson]: a JSON request (with [body] when one is given) whose retry
+  /// default each verb sets for itself.
+  Future<Map<String, dynamic>> _sendJson(
+    _HttpVerb verb,
+    List<String> pathSegments, {
+    Map<String, dynamic>? body,
+    Map<String, String>? headers,
+    required bool retry,
+    RetryPolicy? policy,
+  }) {
     return _request<Map<String, dynamic>>(
-      verb: _HttpVerb.post,
+      verb: verb,
       pathSegments: pathSegments,
       headers: headers,
       jsonBody: body,
@@ -560,13 +583,9 @@ class ApiClient {
     );
   }
 
-  /// Resolves the effective policy from the legacy `retry` / `triggerOfflineHook`
-  /// booleans and an optional explicit [explicit] override. When [explicit] is
-  /// provided it wins outright; otherwise we pick `standard` vs `noRetry`
-  /// from [retry] (each verb sets its own default for it) and apply the
-  /// offline-hook opt-out via `copyWith` so callers keep getting the
-  /// well-known constants without the boolean fork bleeding throughout the
-  /// request methods.
+  /// The effective policy: [explicit] when given, else `standard` or
+  /// `noRetry` by [retry]; either way with the offline hook off when
+  /// [triggerOfflineHook] is false.
   RetryPolicy _resolvePolicy({
     required RetryPolicy? explicit,
     required bool retry,
@@ -603,34 +622,40 @@ class ApiClient {
           } catch (_) {}
           rethrow;
         }
-        // Method and path only: query strings may carry a token (spec 7.2).
+        // Method and path only: query strings may carry a token.
         _log('${response.statusCode} (streamed) ${request.method} ${request.url.path}');
         if (_isSuccess(response.statusCode)) {
           return response;
         }
-        // Drain so we don't leak the connection across the retry boundary.
-        await response.stream.drain<void>();
+        // Read the error body (bounded) so it is parsed like every other
+        // answer's, and so we don't leak the connection across the retry
+        // boundary.
+        final bytes = await _readBounded(response.stream, 64 * 1024);
         // Headers on StreamedResponse are case-insensitive map already.
-        throw _HttpFailureSignal(response.statusCode, '', response.headers);
+        throw _HttpFailureSignal(
+          response.statusCode,
+          utf8.decode(bytes, allowMalformed: true),
+          response.headers,
+        );
       },
       label: 'SEND',
       policy: RetryPolicy.standard,
     );
   }
 
-  /// Streamed PUT of a request body that is never held in memory (Phase 7
-  /// D25: the upload content PUT). [body] is read only as the transport
+  /// Streamed PUT of a request body that is never held in memory (the
+  /// upload content PUT). [body] is read only as the transport
   /// sends it (its backpressure paces the reads); [length] is sent as
   /// Content-Length; [onProgress] gets the bytes handed to the transport so
   /// far (monotonic, ending at [length]).
   ///
   /// One attempt and no per-attempt timeout: a transfer retry restarts the
-  /// file, which is the caller's decision (SC-14). A caller that wants a
+  /// file, which is the caller's decision. A caller that wants a
   /// stall bound completes [abortTrigger]; the call then stops reading
   /// [body], cancels it, and throws [UploadTransferAborted].
   ///
   /// The answer goes through the instance-stamp check like every response;
-  /// a 2xx JSON body is returned, a non-2xx is an [ApiException] (the SC-22
+  /// a 2xx JSON body is returned, a non-2xx is an [ApiException] (the error
   /// envelope intact), a transport failure a [NetworkException]. An error
   /// from [body] itself is rethrown unchanged. The response is read up to a
   /// bounded size.
@@ -777,14 +802,11 @@ class ApiClient {
     return done.future;
   }
 
-  /// Central request method. All four verb wrappers funnel through here so
-  /// the retry loop, timeout, header handling, and offline-hook semantics
-  /// live in exactly one place.
+  /// Central request method behind the JSON and bytes wrappers: the retry
+  /// loop, timeout, header handling, and offline-hook semantics live here.
   ///
   /// [acceptJson] controls whether `Accept: application/json` is auto-injected:
-  /// JSON wrappers want it (was the previous behaviour); `getBytes` does NOT
-  /// (cover-art etc. set no defaults, and a null `headers` map must remain
-  /// null to preserve the pre-refactor request shape exactly).
+  /// JSON wrappers want it; `getBytes` does not.
   Future<T> _request<T>({
     required _HttpVerb verb,
     required List<String> pathSegments,
@@ -825,9 +847,7 @@ class ApiClient {
         case _HttpVerb.delete:
           response = await _http.delete(uri, headers: mergedHeaders);
       }
-      // JSON-decoding callers see character-length; getBytes overrides the
-      // log via its decode callback if it needs byte-length. Keeping
-      // body.length here matches the pre-refactor log format exactly.
+      // The logged length counts characters, not bytes.
       _log('${response.statusCode} ${response.body.length}B');
       await _checkStamp(response.headers);
       return decode(response);
@@ -843,8 +863,7 @@ class ApiClient {
   /// GET requests omit `Content-Type`; bytes-GETs additionally omit `Accept`
   /// (callers pass their own when needed) and must preserve a null `headers`
   /// map verbatim, since `package:http` distinguishes that from an empty map
-  /// in its outgoing request shape. Keeping the merge in one place means a
-  /// future header tweak — auth, tracing — touches a single function.
+  /// in its outgoing request shape.
   Map<String, String>? _mergeHeaders(
     _HttpVerb verb,
     Map<String, String>? headers, {
@@ -853,7 +872,6 @@ class ApiClient {
     switch (verb) {
       case _HttpVerb.get:
         if (!acceptJson) {
-          // Bytes-GET path: leave the caller's headers (incl. null) untouched.
           return headers;
         }
         return {'Accept': 'application/json', ...?headers};
@@ -980,7 +998,9 @@ class ApiClient {
   /// backoff (honoring `Retry-After` up to `policy.maxRetryAfter`).
   ///
   /// Retries on:
-  ///   - HTTP codes in `policy.retryableStatusCodes` (via [_HttpFailureSignal])
+  ///   - HTTP codes in `policy.retryableStatusCodes` (via [_HttpFailureSignal]),
+  ///     except that an answer whose body says `retryable: false` is final at
+  ///     once, for every status of that set
   ///   - SocketException, OSError, TimeoutException, http.ClientException
   ///   - ArgumentError (treated as a transport failure — typically a
   ///     malformed URL caused by an empty/invalid baseUrl)
@@ -1013,11 +1033,28 @@ class ApiClient {
           noTimeout: noTimeout,
         );
       } on _HttpFailureSignal catch (status) {
+        final serverWait = _parseRetryAfter(
+          _headerIgnoreCase(status.headers, 'retry-after'),
+        );
+        ApiException failure() => ApiException(
+          status.statusCode,
+          status.body,
+          headerRetryAfter: serverWait,
+        );
         if (!policy.retryableStatusCodes.contains(status.statusCode)) {
-          throw ApiException(status.statusCode, status.body);
+          throw failure();
         }
+        // The server said a retry cannot help (`retryable: false`): its
+        // answer is final, whatever the status.
+        final answer = failure();
+        if (answer.retryable == false) throw answer;
         if (attemptNumber >= maxAttempts) {
-          throw ApiException(status.statusCode, status.body);
+          throw failure();
+        }
+        // A wait longer than the cap is not shortened into early, useless
+        // retries: stop and let the caller honour it.
+        if (serverWait != null && serverWait > policy.maxRetryAfter) {
+          throw failure();
         }
         final delay = _delayForRetry(attemptNumber, status.headers, policy);
         _log('$label HTTP ${status.statusCode} — retrying in ${delay.inMilliseconds}ms');
@@ -1107,7 +1144,7 @@ class ApiClient {
     }
     try {
       final date = HttpDate.parse(trimmed);
-      final delta = date.difference(DateTime.now());
+      final delta = date.difference(_now());
       return delta.isNegative ? Duration.zero : delta;
     } catch (_) {
       return null;

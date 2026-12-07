@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
 import '../browse_harness.dart';
+import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid, String title) => TrackUI(
   uuidId: uuid,
@@ -38,12 +38,9 @@ void main() {
   setUpAll(() {
   });
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
   Future<void> pumpFeed(WidgetTester tester, List<FeedSection> sections,
@@ -136,8 +133,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // SC-07 / 6-R07: a rail empty because of a filter keeps its title and
-  // says so, instead of hiding.
+  // A rail empty because of a filter keeps its title and says so, instead
+  // of hiding.
   testWidgets('an empty ready rail with a message keeps its title and says '
       'why', (tester) async {
     await pumpFeed(tester, [

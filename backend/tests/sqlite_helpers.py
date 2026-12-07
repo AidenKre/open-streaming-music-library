@@ -1,5 +1,5 @@
 """Plain-SQL reads and writes for tests, on their own connection, so an expected
-value never comes from the code under test (U02-A-08).
+value never comes from the code under test.
 
 Each variant is named for what it returns; ``target`` is a started
 ``TestClient`` (its app's database), a database object (its context's path) or
@@ -7,6 +7,7 @@ a path. Every call opens one connection, runs one statement, commits and closes.
 """
 
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -54,3 +55,16 @@ def sql_exec(target, statement: str, params=()) -> None:
 def table_count(target, table: str) -> int:
     """The number of rows in ``table`` (a name the test itself writes)."""
     return sql_rows(target, f"SELECT count(*) FROM {table}")[0][0]
+
+
+def trace_connections(connect: Callable, statements: list[str]) -> Callable:
+    """A connector that opens through ``connect``, records every statement the
+    connection runs into ``statements`` and returns that same connection, which
+    its caller closes as before."""
+
+    def traced_connect(*args, **kwargs):
+        conn = connect(*args, **kwargs)
+        conn.set_trace_callback(statements.append)
+        return conn
+
+    return traced_connect

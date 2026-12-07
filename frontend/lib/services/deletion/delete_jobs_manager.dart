@@ -1,5 +1,3 @@
-// Phase 8 spec §4 and §6 para 4-5; SC-13, SC-14, SC-15, SC-01 rule 4.
-//
 // The delete-jobs model. A confirmed deletion is frozen into a durable
 // submission of kind `track_deletion` (one operation UUID, sent exactly as
 // stored). A lost answer is recovered status-first by that same UUID, never
@@ -7,7 +5,7 @@
 // BackoffSchedule and poll accepted jobs to their end. Every apply to the
 // in-memory `jobs` is fenced by the binding token, and a target that newly
 // reaches deleted asks for one `/changes` sync. No UI here, and no Drift
-// table: jobs live in memory (O8); only the submissions are durable.
+// table: jobs live in memory; only the submissions are durable.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -42,7 +40,6 @@ enum DeleteJobsUnavailableReason {
   /// The operator turned server deletion off.
   switchedOff,
 
-  /// The app is offline.
   offline,
 
   /// No session binding (signed out, mid-reset).
@@ -83,11 +80,10 @@ class DeletionAwaitingAnswer implements Exception {
 }
 
 class DeleteJobsManager {
-  /// The server's limit per job (spec §4).
+  /// The server's limit per job.
   static const maxTargetsPerJob = 100;
 
-  /// The submission kind (SC-14).
-  static const submissionKind = 'track_deletion';
+  static const submissionKind = trackDeletionSubmissionKind;
 
 
   DeleteJobsManager({
@@ -99,6 +95,7 @@ class DeleteJobsManager {
     feature,
     required bool Function() isOffline,
     required Future<bool> Function() requestSync,
+    Future<void> Function()? refreshCapabilities,
     String Function()? newUuid,
     Timer Function(Duration, void Function()) timer = Timer.new,
     BackoffSchedule? backoff,
@@ -109,6 +106,7 @@ class DeleteJobsManager {
        _feature = feature,
        _isOffline = isOffline,
        _requestSync = requestSync,
+       _refreshCapabilities = refreshCapabilities,
        _newUuid = newUuid ?? (() => const Uuid().v4()) {
     _runner = SingleFlightRunner(
       name: 'delete-jobs',
@@ -125,6 +123,7 @@ class DeleteJobsManager {
   final Future<AdvertisedFeature<LibraryToolsFeature>?> Function() _feature;
   final bool Function() _isOffline;
   final Future<bool> Function() _requestSync;
+  final Future<void> Function()? _refreshCapabilities;
   final String Function() _newUuid;
   late final SingleFlightRunner _runner;
   final _closing = Completer<void>();
@@ -134,6 +133,18 @@ class DeleteJobsManager {
   void resumeAfterBoundServerBack() => _runner.resumeParked();
   final _jobs = ValueNotifier<Map<String, DeleteJob>>(const {});
   final _followed = <String>{};
+
+  /// The server's sentence for a send it refused for good with a server
+  /// error, by operation UUID: kept from the failed send to the job it ends.
+  final _finalRefusalSentences = <String, String>{};
+
+  /// A followed job that could not be read, by operation UUID: sent once per
+  /// failed read of a job this scope does not hold, so a screen that asked to
+  /// see it can say it could not (a job held already shows what is known).
+  /// Each failure carries why: the server could not be asked now
+  /// ([FollowFailure.needsConnection]) or the read failed otherwise.
+  final _followFailed = StreamController<FollowFailed>.broadcast(sync: true);
+  Stream<FollowFailed> get followFailed => _followFailed.stream;
   final _submitting = Expando<Future<String>>('delete-submit');
 
   /// The binding token each preview was produced under: only previews this
@@ -184,7 +195,7 @@ class DeleteJobsManager {
         DeleteJobsUnavailableReason.notConnected,
       );
     }
-    // DEV-8B1b-01: an unknown revision (null) goes out as 0, only because
+    // An unknown revision (null) goes out as 0, only because
     // the server requires an integer. The verdict for it is always
     // revisionUnknown, and a job body never carries it.
     final answer = await _api.preview([
@@ -248,6 +259,7 @@ class DeleteJobsManager {
   /// Tracks a job known from the receipt list until it is finished. A job
   /// already known is read once more, so a finished one shows what the
   /// server says now (its storage clean-up may have finished since).
+  /// A read that fails is announced on [followFailed].
   void follow(String operationUuid) {
     if (_closed) return;
     _followed.add(operationUuid);
@@ -257,8 +269,8 @@ class DeleteJobsManager {
   /// Statuses of a job the server has finished (`GET /tracks/deletions`).
   static const _finishedStatuses = {'succeeded', 'partial', 'failed'};
 
-  /// Reads the server's whole job list and loads every job not finished
-  /// there (pending, running, or a status this app does not know) that
+  /// Reads the server's list of unfinished jobs and loads every job not
+  /// finished there (pending, running, or a status this app does not know) that
   /// [jobs] does not hold yet: a deletion accepted before a relaunch, or
   /// started on another device. The server lists a track until its deletion
   /// runs, so only this list says it is on its way out. True when the list
@@ -269,24 +281,12 @@ class DeleteJobsManager {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return false;
     try {
-      final unfinished = <String>[];
-      final seen = <String>{};
-      String? after;
-      do {
-        final page = await _api.listJobs(
-          after: after,
-          limit: 100, // the server's largest page
-          abortTrigger: _closing.future,
-          waitForBinding: false,
-        );
-        for (final j in page.jobs) {
-          if (!_finishedStatuses.contains(j.status)) {
-            unfinished.add(j.operationUuid);
-          }
-        }
-        after = page.nextAfter;
-        if (after != null && !seen.add(after)) return false;
-      } while (after != null);
+      final listed = await _listUnfinished();
+      if (listed == null) return false;
+      final unfinished = [
+        for (final j in listed)
+          if (!_finishedStatuses.contains(j.status)) j.operationUuid,
+      ];
       for (final op in unfinished) {
         if (_jobs.value.containsKey(op)) continue;
         final dto = await _api.getJob(op, abortTrigger: _closing.future);
@@ -304,6 +304,42 @@ class DeleteJobsManager {
     }
   }
 
+  /// The operation uuids of every job the server lists as unfinished
+  /// (`GET /tracks/deletions?unfinished=true`, every page). Null when the
+  /// list could not be read: offline, closed, no session, a failed page or
+  /// a repeated cursor. Sends nothing that changes the server.
+  Future<Set<String>?> unfinishedJobIds() async {
+    if (_closed || _isOffline()) return null;
+    if ((await _binding.current()) == null) return null;
+    try {
+      final listed = await _listUnfinished();
+      return listed == null ? null : {for (final j in listed) j.operationUuid};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Every page of the server's list of unfinished jobs; null on a cursor
+  /// the server repeats. A failed read throws.
+  Future<List<DeletionJobSummaryDto>?> _listUnfinished() async {
+    final listed = <DeletionJobSummaryDto>[];
+    final seen = <String>{};
+    String? after;
+    do {
+      final page = await _api.listJobs(
+        after: after,
+        limit: 100, // the server's largest page
+        unfinished: true,
+        abortTrigger: _closing.future,
+        waitForBinding: false,
+      );
+      listed.addAll(page.jobs);
+      after = page.nextAfter;
+      if (after != null && !seen.add(after)) return null;
+    } while (after != null);
+    return listed;
+  }
+
   /// Requests a pass for [reason] (recovery edges bypass a pending backoff).
   void request(String reason, {bool bypassBackoff = false}) =>
       _runner.request(reason, bypassBackoff: bypassBackoff);
@@ -313,7 +349,17 @@ class DeleteJobsManager {
   ///
   /// While a request waits for the server's answer, [idle] yields one event
   /// turn instead: a slow answer must not hold its callers.
-  Future<void> idle() => _gateWait.waiting
+  ///
+  /// [waitForPass]: completes only when no pass runs or is queued to run at
+  /// once, gate waits and answers included. A test seam: nothing in the app
+  /// calls [idle]. The future never completes while a pass waits at the
+  /// binding gate, until the gate opens or [quiesce] ends the wait. Never
+  /// await it from inside a pass: the pass would wait for itself. A pending
+  /// backoff retry is not waited for (this manager's passes ask for no
+  /// timed rerun).
+  Future<void> idle({bool waitForPass = false}) => waitForPass
+      ? _runner.whenIdle()
+      : _gateWait.waiting
       ? Future.value()
       : _requestsInFlight > 0
       ? Future<void>.delayed(Duration.zero)
@@ -321,12 +367,13 @@ class DeleteJobsManager {
 
   bool get isClosed => _closed;
 
-  /// SC-15: no new pass or send; aborts gate waits; waits out the pass in
+  /// Quiesce: no new pass or send; aborts gate waits; waits out the pass in
   /// flight. Idempotent.
   Future<void> quiesce() async {
     _closed = true;
     if (!_closing.isCompleted) _closing.complete();
     await _runner.quiesce();
+    if (!_followFailed.isClosed) unawaited(_followFailed.close());
   }
 
   // ── The pass and its helpers ─────────────────────────────────────────
@@ -338,7 +385,14 @@ class DeleteJobsManager {
     if (_isOffline()) {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.offline);
     }
-    final advertised = await _feature();
+    final AdvertisedFeature<LibraryToolsFeature>? advertised;
+    try {
+      advertised = await _liveFeatureOrRefreshed();
+    } on FeatureUnread {
+      throw const DeleteJobsUnavailable(
+        DeleteJobsUnavailableReason.notConfirmedLive,
+      );
+    }
     if (advertised == null) {
       throw const DeleteJobsUnavailable(
         DeleteJobsUnavailableReason.notAdvertised,
@@ -359,6 +413,25 @@ class DeleteJobsManager {
       throw const DeleteJobsUnavailable(DeleteJobsUnavailableReason.noSession);
     }
     return token;
+  }
+
+  /// The feature as read; without a live block (a failed /app/info read
+  /// leaves it cached or absent), as read again after one refresh.
+  Future<AdvertisedFeature<LibraryToolsFeature>?>
+  _liveFeatureOrRefreshed() async {
+    AdvertisedFeature<LibraryToolsFeature>? advertised;
+    try {
+      advertised = await _feature();
+    } on FeatureUnread {
+      if (_refreshCapabilities == null) rethrow;
+    }
+    if (featureForNetwork(advertised) != null || _refreshCapabilities == null) {
+      return advertised;
+    }
+    try {
+      await _refreshCapabilities();
+    } catch (_) {}
+    return _feature();
   }
 
   Future<String> _submitNew(DeletionPreview preview, int confirmedCount) {
@@ -425,12 +498,24 @@ class DeleteJobsManager {
 
   Future<PassOutcome> _runPass(Set<String> reasons) async {
     if (_closed) return const PassDone();
-    if (_isOffline()) return const PassFailed(BackoffReason.offline);
+    if (_isOffline()) {
+      _reportFollowedNeedConnection();
+      return const PassFailed(BackoffReason.offline);
+    }
     // serverDelete off does not stop a pass: an accepted job stays readable.
-    if (featureForNetwork(await _feature()) == null) {
+    final AdvertisedFeature<LibraryToolsFeature>? advertised;
+    try {
+      advertised = await _liveFeatureOrRefreshed();
+    } on FeatureUnread {
+      return const PassFailed(BackoffReason.capabilityMissing);
+    }
+    if (featureForNetwork(advertised) == null) {
       return const PassFailed(BackoffReason.capabilityMissing);
     }
     try {
+      // A receipt asked for is answered while the sign-in is checked; the
+      // pass then waits and reads it once the connection is verified.
+      if (_gate.state is! BindingVerified) _reportFollowedNeedConnection();
       final token = await _gateWait.token();
       if (token == null) return const PassDone();
       var retry = false;
@@ -497,6 +582,7 @@ class DeleteJobsManager {
                       _jobs.value[op]?.targets ??
                       _knownTargetsOf(row.frozenBodyJson),
                   rejectionCode: code,
+                  rejectionMessage: _finalRefusalSentences.remove(op),
                   submittedAtMs: row.createdAtMs,
                 ),
               ),
@@ -570,6 +656,41 @@ class DeleteJobsManager {
     _putJob(job);
   });
 
+  /// Tells [followFailed] that followed job [op] could not be read, when this
+  /// scope holds no job for it (one it holds is shown as it is).
+  void _reportFollowFailure(
+    String op, [
+    FollowFailure reason = FollowFailure.unreadable,
+  ]) {
+    if (_closed || _jobs.value[op] != null) return;
+    if (!_followFailed.isClosed) {
+      _followFailed.add((operationUuid: op, reason: reason));
+    }
+  }
+
+  /// Tells [followFailed] that each followed job this scope does not hold
+  /// cannot be read now: the pass cannot ask the server (offline, or the
+  /// connection not verified). It stays followed and is read when a pass can.
+  void _reportFollowedNeedConnection() {
+    for (final op in _followed) {
+      _reportFollowFailure(op, FollowFailure.needsConnection);
+    }
+  }
+
+  /// A read of [op] failed (not for lack of a connection). Reports it once;
+  /// a followed job this scope does not hold open is read once, so it stops
+  /// being followed (the person's Retry follows it again). Returns whether the
+  /// pass must retry: true only for a job this scope holds accepted or running.
+  bool _readFailed(String op) {
+    _reportFollowFailure(op);
+    final phase = _jobs.value[op]?.phase;
+    if (phase == DeleteJobPhase.accepted || phase == DeleteJobPhase.running) {
+      return true;
+    }
+    _followed.remove(op);
+    return false;
+  }
+
   /// Polls every accepted or running job, except those the submission step
   /// just answered, and reads every followed one once.
   Future<_PollOutcome> _poll(String token, {required Set<String> skip}) async {
@@ -589,12 +710,18 @@ class DeleteJobsManager {
       try {
         dto = await _api.getJob(op, abortTrigger: _closing.future);
       } on ApiException catch (e) {
-        if (e.statusCode == 401) return _PollOutcome.parked;
+        if (e.statusCode == 401) {
+          _reportFollowFailure(op, FollowFailure.needsConnection);
+          return _PollOutcome.parked;
+        }
         if (e.statusCode == 404 && e.errorCode == 'deletion_job_not_found') {
           // A followed job is read once, found or not.
           _followed.remove(op);
           final known = _jobs.value[op];
-          if (known == null) continue;
+          if (known == null) {
+            _reportFollowFailure(op);
+            continue;
+          }
           if (known.phase == DeleteJobPhase.accepted ||
               known.phase == DeleteJobPhase.running) {
             // The server no longer knows a job it accepted (a restored
@@ -615,21 +742,23 @@ class DeleteJobsManager {
             continue;
           }
         }
-        failed = true;
+        if (_readFailed(op)) failed = true;
         continue;
       } on NetworkException {
-        failed = true;
+        if (_readFailed(op)) failed = true;
         continue;
       } on TokenWithheldException {
         // Nothing was sent (the server is not verified): this job is skipped
-        // for this pass, the others are still polled (sign-off OPEN-M-11).
+        // for this pass, the others are still polled.
         failed = true;
+        _reportFollowFailure(op, FollowFailure.needsConnection);
         continue;
       } on TimeoutException {
-        failed = true;
+        if (_readFailed(op)) failed = true;
         continue;
       } on FormatException {
-        failed = true; // an unreadable answer: this job keeps its state
+        // An unreadable answer: this job keeps its state.
+        if (_readFailed(op)) failed = true;
         continue;
       } finally {
         _requestsInFlight--;
@@ -702,9 +831,23 @@ class DeleteJobsManager {
                   : 'status_unavailable',
             ),
       // A refused deletion is final whatever `retryable` says.
-      _ => _commonFailure(e) ?? refusalIsFinal(e),
+      _ =>
+        _commonFailure(e) ?? refusalIsFinal(e) ?? _finalServerRefusal(op, e),
     },
   );
+
+  /// A server error that says `retryable: false` and carries the server's
+  /// sentence (a library folder the server may not enter) will not pass by
+  /// itself: final for a deletion, which must not be carried out days later.
+  /// The sentence is kept for the job. Any other server error stays
+  /// ambiguous.
+  SubmissionFailureDisposition? _finalServerRefusal(String op, Object e) {
+    if (e is! ApiException || e.statusCode < 500) return null;
+    final sentence = e.finalRefusalMessage;
+    if (sentence == null) return null;
+    _finalRefusalSentences[op] = sentence;
+    return SubmissionTerminal(e.errorCode ?? 'http_${e.statusCode}');
+  }
 
   void _putJob(DeleteJob job) {
     if (_closed) return;
@@ -762,7 +905,7 @@ class DeleteJobsManager {
 
   static SubmissionFailureDisposition? _commonFailure(Object e) => switch (e) {
     // TokenWithheldException: nothing was sent, the row stays as it was and
-    // the pass's retry sends it later (sign-off OPEN-M-11).
+    // the pass's retry sends it later.
     ServerInstanceChangedException() ||
     LibraryToolsRequestAborted() ||
     TokenWithheldException() => const LeaveSubmissionUntouched(),
@@ -771,3 +914,16 @@ class DeleteJobsManager {
 }
 
 enum _PollOutcome { done, more, parked }
+
+/// Why a followed job could not be read.
+enum FollowFailure {
+  /// The server cannot be asked now: not connected, or the sign-in is not
+  /// verified (a withheld token, or a 401 that parks the pass).
+  needsConnection,
+
+  /// Any other failed read.
+  unreadable,
+}
+
+/// A followed job that could not be read, and why.
+typedef FollowFailed = ({String operationUuid, FollowFailure reason});

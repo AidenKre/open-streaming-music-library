@@ -4,7 +4,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/instance_stamp.dart';
 
-/// The /history transport (Phase 5 §4).
+/// The /history transport.
 class HistoryApi {
   HistoryApi({required ApiClient api}) : _api = api;
 

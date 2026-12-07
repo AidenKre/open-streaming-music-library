@@ -1,6 +1,6 @@
 // What the app does with each result of a local reset or a log-out, at every
-// place that reads one (refactor APP-SESSION-1, guide A.1). These pin today's
-// behaviour so that judging the result in one place changes none of it.
+// place that reads one. These pin today's behaviour so that judging the result
+// in one place changes none of it.
 //
 // The kinds of result: nothing failed; only a stopping (quiesce) step failed;
 // a wipe step failed; the database wipe failed; the reset marker could not be
@@ -22,18 +22,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import 'package:frontend/services/local_resettable.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -41,44 +37,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 /// The ways a reset can end, as the tests stage them.
 enum _Result { clean, quiesceOnly, wipeStep, database, marker, aborted }
 
-class _FailingQuiesce implements Quiescable {
-  @override
-  String get quiesceName => 'history';
-  @override
-  Future<void> quiesce() async => throw StateError('history pass in flight');
+/// A stopping step that fails. Its own class: the event log names a failed
+/// step by its runtime type.
+class _FailingQuiesce extends RecordingQuiescable {
+  _FailingQuiesce()
+      : super('history', [],
+            onQuiesce: () async => throw StateError('history pass in flight'));
 }
 
 /// The prefs wipe band: everything but the reset marker, like the real one.
-class _ClearPrefs implements LocalResettable {
-  _ClearPrefs({this.fail = false});
-  final bool fail;
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
-  Future<void> resetLocalState() async {
-    final prefs = await SharedPreferences.getInstance();
-    for (final k in prefs.getKeys().toList()) {
-      if (k != LocalResetService.resetPendingKey) await prefs.remove(k);
-    }
-    if (fail) throw StateError('download dir busy');
-  }
-}
-
-class _FailingDbWipe extends AppDatabase {
-  _FailingDbWipe() : super(NativeDatabase.memory());
-  @override
-  Future<void> resetLocalState() async => throw StateError('db wipe failed');
-}
-
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError('disk I/O error');
+/// Its own class: the event log names a failed step by its runtime type.
+class _ClearPrefs extends ClearPrefsWipe {
+  _ClearPrefs({bool fail = false})
+      : super(
+          keepMarker: true,
+          errorAfterClear: fail ? StateError('download dir busy') : null,
+        );
 }
 
 class _FailingRotate extends ServerBindingRepository {
@@ -129,7 +111,7 @@ void main() {
   late List<String> requests;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-reset-result-');
     store = CredentialStore(
@@ -179,36 +161,38 @@ void main() {
     List<String>? log,
   }) async {
     final t = transport();
-    final failingDb = _FailingDbWipe();
-    addTearDown(failingDb.close);
+    final failingDb = FailingDbWipe(StateError('db wipe failed'));
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      apiClientProvider.overrideWithValue(testApiClient('http://s', t)),
-      unauthenticatedApiClientProvider
-          .overrideWithValue((url) => testApiClient(url, t)),
-      if (signedIn) credentialsProvider.overrideWithValue(testCredentials),
-      credentialStoreProvider.overrideWithValue(store),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      if (result == _Result.marker)
-        sharedPreferencesProvider
-            .overrideWith((_) async => _MarkerKeepingPrefs(prefs)),
-      if (result == _Result.aborted)
-        serverBindingRepositoryProvider.overrideWithValue(_FailingFence(db))
-      else if (repository != null)
-        serverBindingRepositoryProvider.overrideWithValue(repository),
-      localQuiescablesProvider.overrideWithValue(
-          [if (result == _Result.quiesceOnly) _FailingQuiesce()]),
-      localResettablesProvider.overrideWithValue([
-        _ClearPrefs(fail: result == _Result.wipeStep),
-        store,
-        if (result == _Result.database) failingDb,
-      ]),
-      onSessionChangedProvider.overrideWithValue(() async {}),
-      if (log != null) sessionEventLogProvider.overrideWithValue(log.add),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: db,
+      gate: controlled.gate,
+      credentials: signedIn ? testCredentials : null,
+      overrides: [
+        ...sessionApiOverrides(
+          authenticated: testApiClient('http://s', t),
+          unauthenticated: (url) => testApiClient(url, t),
+        ),
+        ...sessionOverrides(
+          store: store,
+          quiescables: [if (result == _Result.quiesceOnly) _FailingQuiesce()],
+          resettables: [
+            _ClearPrefs(fail: result == _Result.wipeStep),
+            store,
+            if (result == _Result.database) failingDb,
+          ],
+          onSessionChanged: () async {},
+        ),
+        if (result == _Result.marker)
+          sharedPreferencesProvider
+              .overrideWith((_) async => _MarkerKeepingPrefs(prefs)),
+        if (result == _Result.aborted)
+          serverBindingRepositoryProvider
+              .overrideWithValue(FailingFenceRepository(db))
+        else if (repository != null)
+          serverBindingRepositoryProvider.overrideWithValue(repository),
+        if (log != null) sessionEventLogProvider.overrideWithValue(log.add),
+      ],
+    );
   }
 
   ServerBindingRepository repo() => ServerBindingRepository(db);
@@ -335,14 +319,8 @@ void main() {
     });
   });
 
-  // Places 1 and 2, what they are handed when the fence failed: one failure
-  // that is not a stopping failure. confirmPendingSignIn refuses to save on
-  // that failure and, separately, on the abort itself; an abort always
-  // arrives as this failure, so no test can tell the two checks apart.
-  // These pin the failure's kind, so the two cannot both be lost unseen.
-  // Other-issues row 66: the dialog shows a fixed sentence; each failed step
-  // is written to the session log by its name and the error's type, never
-  // the error's text.
+  // The dialog shows a fixed sentence; each failed step is written to the
+  // session log by its name and the error's type, never the error's text.
   group('the session log names each failed step', () {
     test('a wipe step failed', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://a'});
@@ -383,6 +361,11 @@ void main() {
     });
   });
 
+  // Places 1 and 2, what they are handed when the fence failed: one failure
+  // that is not a stopping failure. confirmPendingSignIn refuses to save on
+  // that failure and, separately, on the abort itself; an abort always
+  // arrives as this failure, so no test can tell the two checks apart.
+  // These pin the failure's kind, so the two cannot both be lost unseen.
   group('the fence failed: the reported failure is not a stopping failure',
       () {
     test('resetLocalData', () async {

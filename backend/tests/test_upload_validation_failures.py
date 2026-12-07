@@ -1,10 +1,10 @@
-"""7A.2c S6 (spec §5: "Advisory, never a validation failure. An identity or
-tool failure yields a report saying so ... and the item is still reviewable";
-"Separate transport error, invalid audio, invalid archive, quota, probe-timeout
-and disk failures"; §3 `failed`: "Explicit Retry ... only when underlying
-source/retryability exists"; plan D10; spec §3 `duplicate_conflict`: "the
-worker re-runs `find_duplicates` on the stored staged identity, without
-re-hashing"): how a validation step ends when something goes wrong."""
+"""How a validation step ends when something goes wrong. An identity or tool
+failure is advisory, never a validation failure: it yields a report saying so
+and the item is still reviewable. Transport error, invalid audio, invalid
+archive, quota, probe-timeout and disk failures are kept separate. A `failed`
+item can be retried explicitly only when its source and retryability exist, and
+the worker re-runs `find_duplicates` on the stored staged identity without
+re-hashing."""
 
 import os
 import sqlite3
@@ -31,13 +31,7 @@ from tests.upload_validation_fixtures import (
     source_rows,
     stage_item,
 )
-
-
-@pytest.fixture
-def root(tmp_path):
-    path = tmp_path / "music" / ".uploads"
-    path.mkdir(parents=True)
-    return path
+from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 
 def _error(row):
@@ -82,8 +76,9 @@ def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(db, root, mo
     def refuse(path):
         raise PermissionError("no")
 
-    monkeypatch.setattr(os, "unlink", refuse)
-    make_worker(db, root, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))).process_one()
+    with monkeypatch.context() as scoped:
+        scoped.setattr(os, "unlink", refuse)
+        make_worker(db, root, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))).process_one()
 
     row = item_row(db, staged)
     assert _error(row) == ("failed", "upload_invalid_audio", 0)
@@ -133,7 +128,7 @@ def test_a_database_error_at_the_finish_fails_the_item_retryably(db, root, monke
     staged = stage_item(db, root)
 
     def broken(**kwargs):
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite3.OperationalError("disk I/O error")  # a busy database is a retry, not this
 
     monkeypatch.setattr(db, "finish_upload_validation", broken)
     make_worker(db, root).process_one()
@@ -156,7 +151,7 @@ def test_a_failed_item_never_blocks_the_next(db, root):
 
 
 def test_an_interrupted_probe_writes_nothing(db, root):
-    # A stop kills the probe (review r1 R4: a kill without a stop or cancel fails the item instead).
+    # A stop kills the probe (a kill without a stop or cancel fails the item instead).
     staged = stage_item(db, root)
     before = item_row(db, staged)
     probe = FakeProbe(ValidationInterrupted())
@@ -196,7 +191,7 @@ def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(db, root, mon
     def broken(*args, **kwargs):
         raise RuntimeError("finder broke")
 
-    monkeypatch.setattr(upload_validation, "find_duplicates", broken)
+    monkeypatch.setattr(upload_validation, "exact_upload_matches", broken)
     make_worker(db, root).process_one()
 
     row = item_row(db, staged)
@@ -208,7 +203,7 @@ def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(db, root, mon
 
 @pytest.mark.parametrize("duration_s", [None, 0.0, -3.0])
 def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(db, root, duration_s):
-    # D10 / N05: a current print without a positive duration.
+    # A current print without a positive duration.
     staged = stage_item(db, root, content=b"a")
     compute = FakeCompute()
     compute.prints[b"a"] = FingerprintIdentity("current", "fakeprint", "chromaprint-2", duration_s, (1, 2, 3))
@@ -221,7 +216,7 @@ def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(
     assert report_of(db, staged)["fingerprint"]["subject_state"] == "failed"
 
 
-# ── ZIP: 7A.2d's dispatch point ───────────────────────────────────────────
+# ── ZIP: the dispatch point ───────────────────────────────────────────────
 
 @pytest.mark.parametrize("magic", [b"PK\x03\x04", b"PK\x05\x06"])
 def test_a_zip_is_never_probed_as_audio_and_by_default_is_refused(db, root, magic):
@@ -252,7 +247,7 @@ def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(
     staged = stage_item(db, root, content=b"audio-A")
     make_worker(db, root).process_one()
     stored = identity_row(db, staged)
-    # Since the review: the same audio arrived in the library; the item is retried.
+    # The same audio arrived in the library; the item is retried.
     track = add_track(db, "/m/arrived.flac", identity={
         "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"audio-A").digest,
         "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "match_state": "current"})
@@ -270,7 +265,7 @@ def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(
 
 
 def test_a_flagged_item_never_blocks_the_queue(db, root):
-    # Self-audit: a validating row that carries the durable cancel flag is
+    # A validating row that carries the durable cancel flag is
     # never claimed, and the items behind it are still validated.
     flagged = stage_item(db, root, content=b"flagged", progress_at=1)
     sql(db, "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid = ?", (flagged["item_uuid"],))

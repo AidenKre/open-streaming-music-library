@@ -15,7 +15,7 @@ class ListStatusMessage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Centred in the space the shell's floating bottom chrome leaves (4B);
+    // Centred in the space the shell's floating bottom chrome leaves;
     // the top is the page's own (an AppBar, or a root's padded header).
     final bottom = padForChrome ? ShellChromeInsets.of(context).bottom : 0.0;
     return Padding(

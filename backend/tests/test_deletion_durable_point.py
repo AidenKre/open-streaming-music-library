@@ -1,8 +1,7 @@
-"""OPEN-8-01 part B (user decision 2026-11-14): no file in the holding folder
-is removed before the catalog commit that deleted its track is known to be on
-disk. One durable point per job (the executor) and per clean-up pass (the
-janitor), never one per track; when it fails nothing is removed and the
-committed journal waits for the next pass.
+"""No file in the holding folder is removed before the catalog commit that
+deleted its track is known to be on disk. One durable point per job (the
+executor) and per clean-up pass (the janitor), never one per track; when it
+fails nothing is removed and the committed journal waits for the next pass.
 
 ``Database.make_durable`` is the durable point: a full WAL checkpoint with
 ``fullfsync`` on, True only when every frame committed before the call is in
@@ -23,7 +22,6 @@ from tests.deletion_recovery_helpers import run_until_crash
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
     drain,
     files_under,
     item,
@@ -33,12 +31,8 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
+    world,  # noqa: F401  (the fixture)
 )
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def holding(world) -> dict:
@@ -141,7 +135,7 @@ def test_a_reader_on_an_older_snapshot_makes_the_point_fail(world):
 
 @pytest.mark.real_sqlite_durability
 def test_a_writer_holding_the_lock_makes_a_point_without_a_wait_fail_at_once(world):
-    """s8-second-wait: ``timeout=0`` (no busy handler) never waits for the write
+    """``timeout=0`` (no busy handler) never waits for the write
     lock; the checkpoint reports busy, and busy alone must answer False (every
     committed frame may already be copied, so the frame counts match)."""
     _commit_a_row(world)
@@ -226,13 +220,9 @@ def test_an_already_checkpointed_database_was_flushed_by_the_checkpoint_that_emp
     file fully. Every connection the product opens has those settings
     (``test_database_durable_commits.py``).
 
-    The durable point used to add a flush of its own on a descriptor it opened
-    and closed on the database file (review finding, durable point r1 #1, from
-    the time closes synced with plain settings). That is gone and must stay
-    gone: closing a descriptor of the file beside SQLite drops the process's
-    locks on it (audit AU3-01). So this pins both: the earlier checkpoint's
-    settings, and that the durable point opens nothing of its own on the
-    database's files."""
+    The durable point must open nothing of its own on the database's files:
+    closing a descriptor of the file beside SQLite drops the process's locks on
+    it. This pins that as well as the earlier checkpoint's settings."""
     real_connect = sqlite3.connect
     _SettingsAtClose.seen = []
 

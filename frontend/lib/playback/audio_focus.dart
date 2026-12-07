@@ -27,11 +27,11 @@ abstract interface class AudioSessionPort {
   Stream<AudioSessionEvent> get events;
 }
 
-/// An audio output that can own focus: the library queue and (7B.2a) the
-/// preview player.
+/// An audio output that can own focus: the library queue and the preview
+/// player.
 enum AudioOutput { queue, preview }
 
-/// An owner that can be asked to give up the output (7B.2a). The returned
+/// An owner that can be asked to give up the output. The returned
 /// future completes once its output is silent (the acknowledgement).
 abstract interface class FocusRelinquisher {
   Future<void> relinquishFocus();
@@ -44,7 +44,7 @@ abstract interface class FocusReturnListener {
   void onFocusReturned();
 }
 
-/// The owner's command path for session events (SC-27 invariant 5/10).
+/// The owner's command path for session events.
 abstract interface class AudioFocusOwner {
   /// Pause if playing, remembering to resume when the interruption ends.
   void onInterruptionBegan();
@@ -66,7 +66,7 @@ class _Transfer {
   Timer? timer;
 }
 
-/// Exclusive audio output ownership (SC-27 invariant 5). Audible output
+/// Exclusive audio output ownership. Audible output
 /// requires current ownership: the engine's single play() asks [beforePlay].
 /// OS interruption and noisy-device events are routed into the owner's
 /// commands (the plugin's own interruption handling stays off). Events that
@@ -220,7 +220,7 @@ class AudioFocus {
     if (pending == null) return;
     _pending = null;
     pending.timer?.cancel();
-    // The source still holds: it gave nothing away (7-R1-23).
+    // The source still holds: it gave nothing away.
     if (_holder == pending.from) _yielded.remove(pending.from);
     if (!pending.result.isCompleted) pending.result.complete(false);
   }
@@ -253,7 +253,7 @@ class AudioFocus {
       switch (event) {
         case AudioInterruptionBegan(kind: AudioInterruptionKind.duck):
         case AudioInterruptionEnded(kind: AudioInterruptionKind.duck):
-          return; // D27: ducking is handled by the OS for media
+          return; // Ducking is handled by the OS for media
         case AudioInterruptionBegan():
           owner.onInterruptionBegan();
         case AudioInterruptionEnded(:final kind):

@@ -1,6 +1,6 @@
-// Other-issues row 72 (U31-B-10), as decided on 2026-11-18: "Files in this
-// archive", and the review page's read of a batch, must not wait for the
-// server check without a limit. Each behaves like a person's own action:
+// "Files in this archive", and the review page's read of a batch, must not
+// wait for the server check without a limit. Each behaves like a person's
+// own action:
 //  * a check in flight (returning to the app re-checks the server) is waited
 //    for, within the gate's one bound, and the list loads when it passes;
 //  * a different server, no session, signed out, or offline while the
@@ -10,7 +10,7 @@
 //    re-check has failed): the read fails at the bound
 //    (upload_page_reads_bound_test, fake time).
 // The page then shows its failure view instead of a spinner. Every other
-// caller of `listItems` waits without a limit as before (uploads_api_test,
+// caller of `listItems` waits without a limit (uploads_api_test,
 // "listItems sends nothing while the gate is unverified, then goes").
 //
 // The real API over a real gate and the real token client; an in-memory
@@ -18,7 +18,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -29,22 +28,23 @@ import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
-import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
-import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/upload_zip_children.dart';
+import 'package:frontend/services/uploads/upload_polling.dart';
 import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart';
 import '../../helpers/test_credentials.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart';
+import '../../helpers/zip_children_load_all.dart';
 
 const _batch = '22222222-2222-4222-8222-222222222222';
 
@@ -90,258 +90,375 @@ class _Permit implements TokenPermit {
 /// The review model's duplicate decisions; the snapshot never asks them.
 class _NoDecisions extends Fake implements UploadDuplicateDecisions {}
 
+/// Things that happen one after another; the n-th is awaited by its index,
+/// before or after it happened.
+class _Signals<T> {
+  final _seen = <Completer<T>>[];
+  int count = 0;
+
+  Completer<T> _at(int i) {
+    while (_seen.length <= i) {
+      _seen.add(Completer<T>());
+    }
+    return _seen[i];
+  }
+
+  void add(T value) => _at(count++).complete(value);
+
+  /// The next one after those seen so far: take it before the action that
+  /// causes it.
+  Future<T> next() => _at(count).future;
+}
+
+/// The gate's timers, fired by hand only; a bounded wait
+/// ([ServerBindingGate.tokenWaitBound]) is signalled when it is registered.
+/// The gate subscribes to its states before it creates that timer, so the
+/// signal means the wait is listening.
+class _GateTimers {
+  final timers = ManualTimers();
+  final bounds = _Signals<void>();
+
+  Timer call(Duration d, void Function() f) {
+    final t = timers.call(d, f);
+    if (d == ServerBindingGate.tokenWaitBound) bounds.add(null);
+    return t;
+  }
+
+  /// The bounded waits still running.
+  int get activeBounds => [
+    for (final t in timers.active)
+      if (t.duration == ServerBindingGate.tokenWaitBound) t,
+  ].length;
+}
+
+/// A read under way, its outcome handled at once: [outcome] is null after a
+/// success, else the error; [done] says whether it has ended.
+class _Read {
+  _Read(Future<void> read) {
+    outcome = read.then<Object?>((_) => null, onError: (Object e) => e)
+      ..whenComplete(() => done = true);
+  }
+  late final Future<Object?> outcome;
+  bool done = false;
+}
+
+/// Starts a read that must fail without waiting for a verdict, and returns
+/// its error. Fails the test if the read registers a bounded wait instead.
+Future<Object?> _refusedAtOnce(
+  _GateTimers gateTimers,
+  List<_Read> reads,
+  Future<void> Function() start,
+) async {
+  final before = gateTimers.bounds.count;
+  final waitBegan = gateTimers.bounds.next();
+  final read = _Read(start());
+  reads.add(read);
+  await Future.any<Object?>([read.outcome, waitBegan]);
+  expect(gateTimers.bounds.count, before,
+      reason: 'no wait: no verdict is coming');
+  expect(read.done, isTrue);
+  return read.outcome;
+}
+
 void main() {
-  late AppDatabase db;
-  late ServerBindingGate gate;
-  late List<Completer<ServerIdentity>> probes;
-  late _Permit permit;
-  late _Wire wire;
-  late UploadsApi api;
-  late UploadZipChildren children;
-  late bool offline;
-
-  Future<void> answerProbe(String instance) async {
-    probes.removeAt(0).complete(ServerIdentity(instance));
-    await pumpEventQueue();
-  }
-
-  Future<void> verify() async {
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
-    await answerProbe(boundInstance);
-    expect(gate.state, isA<BindingVerified>());
-  }
-
-  setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
-    offline = false;
-    probes = [];
-    gate = ServerBindingGate(
-      repository: ServerBindingRepository(db),
-      signedInUserId: testUserId,
-      probe: ({required String baseUrl, required bool reportOffline}) {
-        final c = Completer<ServerIdentity>();
-        probes.add(c);
-        return c.future;
-      },
-      backoff: BackoffSchedule(jitter: 0),
-      timer: (d, f) => Timer(const Duration(days: 1), f),
-      isOffline: () => offline,
-    );
-    permit = _Permit(gate);
-    wire = _Wire();
-    final client = testApiClient(
-      'http://s',
-      AuthenticatedClient(wire, testCredentials, permit: permit),
-    );
-    api = UploadsApi(
-      api: client.withInstanceCheck(ServerBindingRepository(db).checkServedBy),
-      gate: gate,
-    );
-    children = UploadZipChildren(api);
-  });
-
-  tearDown(() async {
-    gate.dispose();
-    await db.close();
-  });
-
-  /// How a load ended, without waiting for it.
-  ({bool Function() done, Object? Function() error}) load() {
-    var done = false;
-    Object? error;
-    unawaited(children.load(_batch, 'zip').then<void>(
-      (_) => done = true,
-      onError: (Object e) {
-        error = e;
-        done = true;
-      },
-    ));
-    return (done: () => done, error: () => error);
-  }
-
   Matcher refused(BindingRefusal why) =>
       isA<BindingNotVerified>().having((e) => e.reason, 'reason', why);
 
-  test('a server check in flight that passes: the list waits for it, then '
-      'loads; no error', () async {
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
-    expect(gate.state, isA<BindingVerifying>());
+  group('the archive list', () {
+    late AppDatabase db;
+    late ServerBindingGate gate;
+    late _GateTimers gateTimers;
+    // Each probe the gate asks for, published on entry with its held answer.
+    late _Signals<Completer<ServerIdentity>> probes;
+    late List<Completer<ServerIdentity>> held;
+    late List<_Read> reads;
+    late _Permit permit;
+    late _Wire wire;
+    late UploadsApi api;
+    late UploadZipChildren children;
+    late bool offline;
 
-    final result = load();
-    await pumpEventQueue();
-    expect(result.done(), isFalse, reason: 'it waits for the check');
-    expect(wire.requests, isEmpty, reason: 'nothing is sent meanwhile');
+    Future<void> verify() async {
+      final entry = probes.next();
+      final attempt = gate.startConnection('http://s');
+      (await entry).complete(const ServerIdentity(boundInstance));
+      await attempt;
+      expect(gate.state, isA<BindingVerified>());
+    }
 
-    await answerProbe(boundInstance);
-    expect(gate.state, isA<BindingVerified>());
-    expect(result.done(), isTrue);
-    expect(result.error(), isNull);
-    expect(wire.requests, hasLength(1));
-  });
+    setUp(() async {
+      db = testDatabase();
+      await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
+      offline = false;
+      gateTimers = _GateTimers();
+      probes = _Signals();
+      held = [];
+      reads = [];
+      gate = ServerBindingGate(
+        repository: ServerBindingRepository(db),
+        signedInUserId: testUserId,
+        probe: ({required String baseUrl, required bool reportOffline}) {
+          final answer = Completer<ServerIdentity>();
+          held.add(answer);
+          probes.add(answer);
+          return answer.future;
+        },
+        backoff: BackoffSchedule(jitter: 0),
+        timer: gateTimers.call,
+        isOffline: () => offline,
+      );
+      permit = _Permit(gate);
+      wire = _Wire();
+      final client = testApiClient(
+        'http://s',
+        AuthenticatedClient(wire, testCredentials, permit: permit),
+      );
+      api = UploadsApi(
+        api: client.withInstanceCheck(ServerBindingRepository(db).checkServedBy),
+        gate: gate,
+      );
+      children = UploadZipChildren(api);
+      // Runs before the database closes (registered after it).
+      addTearDown(() async {
+        gate.dispose();
+        for (final answer in held) {
+          if (!answer.isCompleted) {
+            answer.completeError(StateError('the test ended'));
+          }
+        }
+        await Future.wait([for (final r in reads) r.outcome]);
+      });
+    });
 
-  test('a failed check: the list keeps waiting, and loads when a later '
-      'check passes', () async {
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
-    probes.removeAt(0).completeError(StateError('probe failed'));
-    await pumpEventQueue();
-    expect(gate.state, isA<BindingUnverified>());
+    _Read load() {
+      final read = _Read(children.loadAll(_batch, 'zip'));
+      reads.add(read);
+      return read;
+    }
 
-    final result = load();
-    await pumpEventQueue();
-    expect(result.done(), isFalse, reason: 'a retry may still pass');
-    expect(wire.requests, isEmpty);
+    /// A server check in flight: its probe has been asked and is held, and
+    /// a list read waits for it within the bound, with nothing sent.
+    Future<
+      ({Future<void> attempt, Completer<ServerIdentity> probe, _Read read})
+    >
+    readDuringCheck() async {
+      final entry = probes.next();
+      final attempt = gate.startConnection('http://s');
+      final probe = await entry;
+      expect(gate.state, isA<BindingVerifying>());
+      final waitBegan = gateTimers.bounds.next();
+      final read = load();
+      await Future.any<Object?>([waitBegan, read.outcome]);
+      expect(read.done, isFalse, reason: 'it waits for the check');
+      expect(gateTimers.activeBounds, 1);
+      expect(wire.requests, isEmpty, reason: 'nothing is sent meanwhile');
+      return (attempt: attempt, probe: probe, read: read);
+    }
 
-    unawaited(gate.startConnection('http://s')); // a new check
-    await pumpEventQueue();
-    await answerProbe(boundInstance);
-    expect(result.error(), isNull);
-    expect(wire.requests, hasLength(1));
-  });
+    test('a server check in flight that passes: the list waits for it, then '
+        'loads; no error', () async {
+      final c = await readDuringCheck();
 
-  test('a check in flight that ends at a different server: the list fails '
-      'the moment the verdict lands, nothing sent', () async {
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
-    final result = load();
-    await pumpEventQueue();
-    expect(result.done(), isFalse);
+      c.probe.complete(const ServerIdentity(boundInstance));
+      await c.attempt;
+      expect(gate.state, isA<BindingVerified>());
+      expect(await c.read.outcome, isNull);
+      expect(c.read.done, isTrue);
+      expect(wire.requests, hasLength(1));
+    });
 
-    await answerProbe(otherInstance);
-    expect(gate.state, isA<BindingDifferentServer>());
-    expect(result.error(), refused(BindingRefusal.differentServer));
-    expect(wire.requests, isEmpty);
-  });
+    test('a failed check: the list keeps waiting, and loads when a later '
+        'check passes', () async {
+      final c = await readDuringCheck();
 
-  test('offline (the server was verified): fails at once, nothing sent',
-      () async {
-    await verify();
-    offline = true;
+      final failed = gate.states.firstWhere((s) => s is BindingUnverified);
+      c.probe.completeError(StateError('probe failed'));
+      await c.attempt;
+      await failed; // the wait has seen the failed verdict
+      expect(gate.state, isA<BindingUnverified>());
+      expect(gateTimers.activeBounds, 1, reason: 'a retry may still pass');
+      expect(c.read.done, isFalse, reason: 'a retry may still pass');
+      expect(wire.requests, isEmpty);
 
-    final result = load();
-    await pumpEventQueue();
-    expect(result.error(), refused(BindingRefusal.notYet));
-    expect(wire.requests, isEmpty);
-  });
+      final retry = probes.next();
+      final again = gate.startConnection('http://s'); // a new check
+      final probe = await retry;
+      expect(probe, isNot(same(c.probe)));
+      probe.complete(const ServerIdentity(boundInstance));
+      await again;
+      expect(await c.read.outcome, isNull);
+      expect(wire.requests, hasLength(1));
+      expect(gateTimers.bounds.count, 1, reason: 'one bound for the read');
+    });
 
-  test('a different server answers: fails at once and says so, nothing sent',
-      () async {
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
-    await answerProbe(otherInstance);
-    expect(gate.state, isA<BindingDifferentServer>());
+    test('a check in flight that ends at a different server: the list fails '
+        'the moment the verdict lands, nothing sent', () async {
+      final c = await readDuringCheck();
 
-    final result = load();
-    await pumpEventQueue();
-    expect(result.error(), refused(BindingRefusal.differentServer));
-    expect(wire.requests, isEmpty);
-  });
+      c.probe.complete(const ServerIdentity(otherInstance));
+      await c.attempt;
+      expect(gate.state, isA<BindingDifferentServer>());
+      expect(await c.read.outcome, refused(BindingRefusal.differentServer));
+      expect(wire.requests, isEmpty);
+    });
 
-  test('signed out: fails at once and says so, nothing sent', () async {
-    await verify();
-    gate.closeSignedOut();
+    test('offline (the server was verified): fails at once, nothing sent',
+        () async {
+      await verify();
+      offline = true;
 
-    final result = load();
-    await pumpEventQueue();
-    expect(result.error(), refused(BindingRefusal.noSession));
-    expect(wire.requests, isEmpty);
-  });
+      expect(
+        await _refusedAtOnce(
+            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+        refused(BindingRefusal.notYet),
+      );
+      expect(wire.requests, isEmpty);
+    });
 
-  test('no session for this binding: fails at once and says so, nothing '
-      'sent', () async {
-    final noSession = ServerBindingGate(
-      repository: ServerBindingRepository(db),
-      signedInUserId: null,
-      probe: ({required String baseUrl, required bool reportOffline}) async =>
-          const ServerIdentity(boundInstance),
-      backoff: BackoffSchedule(jitter: 0),
-      timer: (d, f) => Timer(const Duration(days: 1), f),
-    );
-    addTearDown(noSession.dispose);
-    await noSession.startConnection('http://s');
-    expect(noSession.state, isA<BindingNoSession>());
-    final client = testApiClient(
-      'http://s',
-      AuthenticatedClient(wire, testCredentials, permit: noSession),
-    );
+    test('a different server answers: fails at once and says so, nothing '
+        'sent', () async {
+      final entry = probes.next();
+      final attempt = gate.startConnection('http://s');
+      (await entry).complete(const ServerIdentity(otherInstance));
+      await attempt;
+      expect(gate.state, isA<BindingDifferentServer>());
 
-    await expectLater(
-      UploadZipChildren(UploadsApi(api: client, gate: noSession))
-          .load(_batch, 'zip'),
-      throwsA(refused(BindingRefusal.noSession)),
-    );
-    expect(wire.requests, isEmpty);
-  });
+      expect(
+        await _refusedAtOnce(
+            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+        refused(BindingRefusal.differentServer),
+      );
+      expect(wire.requests, isEmpty);
+    });
 
-  // The calls that wait keep the token client's own error: the upload
-  // manager reads it as "nothing was sent, leave the rows as they were".
-  // Only the read that does not wait turns it into "not verified".
-  test('a call that waits keeps the raw withheld-token error (verified but '
-      'offline), nothing sent', () async {
-    await verify();
-    offline = true;
+    test('signed out: fails at once and says so, nothing sent', () async {
+      await verify();
+      gate.closeSignedOut();
 
-    await expectLater(
-      api.getItem('c1'),
-      throwsA(isA<TokenWithheldException>()),
-    );
-    await expectLater(
-      api.listItems(_batch),
-      throwsA(isA<TokenWithheldException>()),
-    );
-    expect(wire.requests, isEmpty);
-  });
+      expect(
+        await _refusedAtOnce(
+            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+        refused(BindingRefusal.noSession),
+      );
+      expect(wire.requests, isEmpty);
+    });
 
-  test('the bounded read asked directly (the review page\'s form), offline: '
-      'fails at once, nothing sent', () async {
-    await verify();
-    offline = true;
+    test('no session for this binding: fails at once and says so, nothing '
+        'sent', () async {
+      final noSession = ServerBindingGate(
+        repository: ServerBindingRepository(db),
+        signedInUserId: null,
+        probe: ({required String baseUrl, required bool reportOffline}) async =>
+            const ServerIdentity(boundInstance),
+        backoff: BackoffSchedule(jitter: 0),
+        timer: gateTimers.call,
+      );
+      addTearDown(noSession.dispose);
+      await noSession.startConnection('http://s');
+      expect(noSession.state, isA<BindingNoSession>());
+      final client = testApiClient(
+        'http://s',
+        AuthenticatedClient(wire, testCredentials, permit: noSession),
+      );
 
-    await expectLater(
-      api.listItems(_batch, wait: BindingWait.forPendingVerdict),
-      throwsA(refused(BindingRefusal.notYet)),
-    );
-    expect(wire.requests, isEmpty);
-  });
+      expect(
+        await _refusedAtOnce(
+          gateTimers,
+          reads,
+          () => UploadZipChildren(UploadsApi(api: client, gate: noSession))
+              .loadAll(_batch, 'zip'),
+        ),
+        refused(BindingRefusal.noSession),
+      );
+      expect(wire.requests, isEmpty);
+    });
 
-  test('the token withheld at the send (the check was lost in between) '
-      'reads as not verified, nothing sent', () async {
-    await verify();
-    permit.refuse = true;
+    // The calls that wait keep the token client's own error: the upload
+    // manager reads it as "nothing was sent, leave the rows as they were".
+    // Only the read that does not wait turns it into "not verified".
+    test('a call that waits keeps the raw withheld-token error (verified but '
+        'offline), nothing sent', () async {
+      await verify();
+      offline = true;
 
-    final result = load();
-    await pumpEventQueue();
-    expect(result.error(), refused(BindingRefusal.notYet));
-    expect(wire.requests, isEmpty);
-  });
+      await expectLater(
+        api.getItem('c1'),
+        throwsA(isA<TokenWithheldException>()),
+      );
+      await expectLater(
+        api.listItems(_batch),
+        throwsA(isA<TokenWithheldException>()),
+      );
+      expect(wire.requests, isEmpty);
+    });
 
-  test('control: verified and online, the pages are read with the token',
-      () async {
-    await verify();
+    test('the bounded read asked directly (the review page\'s form), offline: '
+        'fails at once, nothing sent', () async {
+      await verify();
+      offline = true;
 
-    final zip = await children.load(_batch, 'zip');
-    expect([for (final c in zip.children) c.itemUuid], ['c1']);
-    expect(wire.requests, hasLength(1));
-    expect(wire.requests.single.url.path, '/tracks/uploads/$_batch/items');
-    expect(wire.requests.single.headers['Authorization'],
-        'Bearer ${testCredentials.token}');
+      expect(
+        await _refusedAtOnce(
+          gateTimers,
+          reads,
+          () => api.listItems(_batch, wait: BindingWait.forPendingVerdict),
+        ),
+        refused(BindingRefusal.notYet),
+      );
+      expect(wire.requests, isEmpty);
+    });
+
+    test('the token withheld at the send (the check was lost in between) '
+        'reads as not verified, nothing sent', () async {
+      await verify();
+      permit.refuse = true;
+
+      expect(
+        await _refusedAtOnce(
+            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+        refused(BindingRefusal.notYet),
+      );
+      expect(wire.requests, isEmpty);
+    });
+
+    test('control: verified and online, the pages are read with the token',
+        () async {
+      await verify();
+
+      final zip = await children.loadAll(_batch, 'zip');
+      expect([for (final c in zip.children) c.itemUuid], ['c1']);
+      expect(wire.requests, hasLength(1));
+      expect(wire.requests.single.url.path, '/tracks/uploads/$_batch/items');
+      expect(wire.requests.single.headers['Authorization'],
+          'Bearer ${testCredentials.token}');
+    });
   });
 
   group("the review page's read of a batch", () {
     late UploadHarness h;
+    late _GateTimers gateTimers;
+    late ControlledGate g;
+    late List<_Read> reads;
     late _Wire reviewWire;
     late UploadReview review;
 
     setUp(() async {
       h = await UploadHarness.create();
+      addTearDown(() => h.dispose());
+      gateTimers = _GateTimers();
+      reads = [];
+      // The API's own gate over the harness's database; disposed, with its
+      // held probes released and the reads joined, before the harness.
+      g = ControlledGate(h.db, timer: gateTimers.call);
+      addTearDown(() async {
+        g.dispose();
+        await Future.wait([for (final r in reads) r.outcome]);
+      });
       reviewWire = _Wire();
       review = UploadReview(
         api: UploadsApi(
           api: testApiClient('http://test', reviewWire),
-          gate: h.gate.gate,
+          gate: g.gate,
         ),
         intents: h.store,
         binding: h.binding,
@@ -349,62 +466,58 @@ void main() {
         decisions: _NoDecisions(),
       );
     });
-    tearDown(() => h.dispose());
-
-    ({bool Function() done, Object? Function() error}) snapshot() {
-      var done = false;
-      Object? error;
-      unawaited(review.snapshot(_batch).then<void>(
-        (_) => done = true,
-        onError: (Object e) {
-          error = e;
-          done = true;
-        },
-      ));
-      return (done: () => done, error: () => error);
-    }
 
     test('a server check in flight that passes: it waits, then loads',
         () async {
-      await h.verify();
-      unawaited(h.gate.gate.startConnection('http://test')); // a resume
-      await pumpEventQueue();
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      final after = g.probeSequence;
+      final attempt = g.gate.startConnection('http://test'); // a resume
+      final probe = await g.nextProbe(after: after, url: 'http://test');
 
-      final result = snapshot();
-      await pumpEventQueue();
-      expect(result.done(), isFalse, reason: 'it waits for the check');
+      final waitBegan = gateTimers.bounds.next();
+      final read = _Read(review.snapshot(_batch));
+      reads.add(read);
+      await Future.any<Object?>([waitBegan, read.outcome]);
+      expect(read.done, isFalse, reason: 'it waits for the check');
+      expect(gateTimers.activeBounds, 1);
       expect(reviewWire.requests, isEmpty);
 
-      h.gate.respond(h.instanceId);
-      await pumpEventQueue();
-      expect(result.done(), isTrue);
-      expect(result.error(), isNull);
+      probe.respond(h.instanceId);
+      await attempt;
+      expect(await read.outcome, isNull);
+      expect(read.done, isTrue);
       expect(reviewWire.requests, hasLength(1));
+      expect(reviewWire.requests.single.url.path,
+          '/tracks/uploads/$_batch/items');
     });
 
     test('a different server answers: fails at once and says so, nothing '
         'sent', () async {
-      await h.verify();
-      unawaited(h.gate.gate.startConnection('http://test'));
-      await pumpEventQueue();
-      h.gate.respond(otherInstance);
-      await pumpEventQueue();
-      expect(h.gate.gate.state, isA<BindingDifferentServer>());
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      final after = g.probeSequence;
+      final attempt = g.gate.startConnection('http://test');
+      (await g.nextProbe(after: after, url: 'http://test'))
+          .respond(otherInstance);
+      await attempt;
+      expect(g.gate.state, isA<BindingDifferentServer>());
 
-      final result = snapshot();
-      await pumpEventQueue();
-      expect(result.done(), isTrue, reason: 'no wait: no verdict is coming');
-      expect(result.error(), refused(BindingRefusal.differentServer));
+      expect(
+        await _refusedAtOnce(
+            gateTimers, reads, () => review.snapshot(_batch)),
+        refused(BindingRefusal.differentServer),
+      );
       expect(reviewWire.requests, isEmpty);
     });
 
     test('signed out: fails at once and says so, nothing sent', () async {
-      await h.verify();
-      h.gate.gate.closeSignedOut();
+      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+      g.gate.closeSignedOut();
 
-      final result = snapshot();
-      await pumpEventQueue();
-      expect(result.error(), refused(BindingRefusal.noSession));
+      expect(
+        await _refusedAtOnce(
+            gateTimers, reads, () => review.snapshot(_batch)),
+        refused(BindingRefusal.noSession),
+      );
       expect(reviewWire.requests, isEmpty);
     });
   });
@@ -417,7 +530,7 @@ void main() {
         'items': <Object>[],
         'next_after': after == null ? 'k1' : null,
       });
-      await UploadZipChildren(api).load('b-1', 'zip');
+      await UploadZipChildren(api).loadAll('b-1', 'zip');
       expect(api.listItemsWaits, [
         BindingWait.forPendingVerdict,
         BindingWait.forPendingVerdict,
@@ -451,6 +564,7 @@ void main() {
     test("the upload manager's own reads of the item pages still wait "
         'without a limit', () async {
       final visible = ValueNotifier(false);
+      addTearDown(visible.dispose); // after the manager's disposal
       final h = await UploadHarness.create(visible: visible);
       addTearDown(h.dispose);
       h.api.onListBatches = (after) async => UploadBatchPage.fromJson({
@@ -459,7 +573,7 @@ void main() {
       });
       await h.verify();
       visible.value = true;
-      await h.pump();
+      await h.manager.idle();
 
       expect(h.api.calls, contains('listItems b-9'));
       expect(h.api.listItemsWaits, everyElement(BindingWait.untilVerified));
@@ -468,28 +582,38 @@ void main() {
     test("the upload manager's status poll still waits without a limit",
         () async {
       final visible = ValueNotifier(false);
+      addTearDown(visible.dispose); // after the manager's disposal
       final h = await UploadHarness.create(visible: visible);
       addTearDown(h.dispose);
-      h.feature = const AdvertisedFeature(
-        UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
-        fromCache: false,
-      );
       await h.verify();
-      await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-      await h.pump();
-      h.api.openPuts.single.complete(state: 'validating', batchUuid: 'u-1');
-      await h.pump();
+      // The page opens: the server lists no batch and no row here is polled.
+      visible.value = true;
+      await h.manager.idle();
+      expect(h.api.calls, contains('listBatches'));
+      expect(h.api.listItemsWaits, isEmpty, reason: 'no item page was read');
+
+      await h.store.insertAll(
+        h.token,
+        [newIntent('u-2', batch: 'u-1')],
+        state: 'validating',
+      );
       h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
         'items': [itemJson('u-2', batchUuid: batch, state: 'validating')],
         'next_after': null,
       });
-      visible.value = true;
-      await h.pump();
-      h.timers.fire(UploadManager.pollInterval);
-      await h.pump();
+      expect(
+        [
+          for (final t in h.timers.active)
+            if (t.duration == UploadPolling.visibleInterval) t,
+        ],
+        hasLength(1),
+        reason: 'the poll timer the page entry armed',
+      );
+      h.timers.fire(UploadPolling.visibleInterval);
+      await h.manager.idle();
 
       expect(h.api.calls, contains('listItems u-1'));
-      expect(h.api.listItemsWaits, everyElement(BindingWait.untilVerified));
+      expect(h.api.listItemsWaits, [BindingWait.untilVerified]);
     });
   });
 }

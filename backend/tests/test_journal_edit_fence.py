@@ -1,12 +1,12 @@
-"""A master edit first finishes the track's kept journal rows (review r3, 6-5-R3-01).
+"""A master edit first finishes the track's kept journal rows.
 
 A journal row can outlive its file operation: an in-place edit whose
 ``os.replace`` failed keeps its row and staged temp until recovery, and a row
 whose delete hit a locked database is kept too. Edit temps are named per
-operation, so a later edit of the same track no longer overwrites (and so
-neutralises) an older row's temp. Replaying such an old row after the track has
-moved on would write stale bytes over whatever is at its path now: another
-track's master, or a newer edit of the same track.
+operation, so a later edit of the same track leaves an older row's temp in
+place. Replaying such an old row after the track has moved on would write
+stale bytes over whatever is at its path now: another track's master, or a
+newer edit of the same track.
 
 So a ``db_and_master`` edit, which runs under the track lock, first finishes
 the track's kept rows through the same recovery startup uses (nothing newer
@@ -82,7 +82,7 @@ def _staging(library):
     return sorted(p.name for p in (library / ".staging").iterdir())
 
 
-# --- 6-5-R3-01 (a): the retry relocates, another track lands at the old path ------------------
+# --- (a) the retry relocates, another track lands at the old path ------------------
 
 
 def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_master(
@@ -110,7 +110,7 @@ def test_a_retry_that_relocates_never_lets_the_old_row_overwrite_a_later_tracks_
     assert _staging(library) == []
 
 
-# --- 6-5-R3-01 (b): the retry edits in place ------------------------------------------------
+# --- (b) the retry edits in place ------------------------------------------------
 
 
 def test_a_retry_in_place_is_never_undone_by_the_old_row_at_restart(tmp_path, monkeypatch):
@@ -146,9 +146,8 @@ def test_a_retry_after_a_kept_committed_row_never_costs_a_master_at_another_spel
     is another spelling of edit 1's destination (the same file on APFS)."""
     library, audio, db, track, before = _world(tmp_path)
     _delete_locked_once(monkeypatch, db)
-    with pytest.raises(sqlite3.OperationalError):
-        _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"artist": edit_artist}, track.revision, WriteMode.db_and_master)
+    _editor(library).apply_edit(
+        _lib(db), track.uuid_id, {"artist": edit_artist}, track.revision, WriteMode.db_and_master)
     monkeypatch.undo()
     rows = db.list_journal_entries()
     assert [e["intent"] for e in rows] == ["relocate"]
@@ -262,8 +261,8 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     for u in uuids:
         evict_track_caches(u, cache, None)
     assert not cache.has(track.uuid_id, "320")
-    # Putting the converted bytes in place bumps the revision (U06-B-06, review
-    # finding 10), so the edit is made against the revision after the restart.
+    # Putting the converted bytes in place bumps the revision, so the edit is
+    # made against the revision after the restart.
     restarted = db.get_track_by_uuid(track.uuid_id)
     assert restarted.revision > track.revision
 
@@ -276,7 +275,7 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     assert _staging(library) == []
 
 
-# --- recovery outside startup never deletes a library file (review of this fix, F2) ---------------
+# --- recovery outside startup never deletes a library file ---------------------------------------
 
 
 @pytest.mark.parametrize("trigger", ["fence", "finisher"])
@@ -290,9 +289,8 @@ def test_recovery_while_running_never_deletes_a_master_another_track_is_moving_i
     when nothing else moves, may decide about a file there."""
     library, audio, db, track, before = _world(tmp_path)
     _delete_locked_once(monkeypatch, db)
-    with pytest.raises(sqlite3.OperationalError):
-        _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"artist": "Moved"}, track.revision, WriteMode.db_and_master)
+    _editor(library).apply_edit(
+        _lib(db), track.uuid_id, {"artist": "Moved"}, track.revision, WriteMode.db_and_master)
     monkeypatch.undo()
     assert not audio.exists()
     a_rev = db.get_track_by_uuid(track.uuid_id).revision

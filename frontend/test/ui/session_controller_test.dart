@@ -65,7 +65,7 @@ void main() {
       },
     );
 
-    // Re-audit 4A #6: the real controller's Retry reaches the model.
+    // The real controller's Retry reaches the model.
     test(
       'retryLibrarySync asks the model for a library sync each time',
       () async {
@@ -137,7 +137,7 @@ void main() {
         expect(session().resetFailure, same(service.resetFailure));
         expect(service.reloads, 0, reason: 'the view shows the result first');
         await session().acknowledgeReset();
-        // Review r1 m-R1-08: the model rebuilds the scope, never the view.
+        // The model rebuilds the scope, never the view.
         expect(service.reloads, 1);
         expect(session().phase, SessionPhase.serverAddress);
         expect(session().resetFailure, isNull);
@@ -217,7 +217,7 @@ void main() {
       expect(session().phase, SessionPhase.resetComplete);
     });
 
-    // U21-FE-SESSION-A-03: a storage fault inside the model must not leave
+    // A storage fault inside the model must not leave
     // the splash or the reset spinner up until the app restarts.
     group('a storage fault in the model', () {
       test('at launch: the retry screen, not the splash', () async {
@@ -227,8 +227,7 @@ void main() {
             .then<Object?>((_) => null, onError: (Object e) => e);
         expect(session().phase, SessionPhase.credentialsUnavailable);
         expect(error, isNull, reason: 'start never throws into the view');
-        // Sign-off s7-app-texts item 1: the retry screen names the saved
-        // session, not the stored sign-in.
+        // The retry screen names the saved session, not the stored sign-in.
         expect(session().launchFailed, isTrue);
       });
 
@@ -251,7 +250,6 @@ void main() {
             .then<Object?>((_) => null, onError: (Object e) => e);
         expect(error, isNull, reason: 'connect never throws into the view');
         expect(session().phase, SessionPhase.serverAddress);
-        // Sign-off s7-app-texts item 1.
         expect(session().connectError,
             'This device could not save the server address.');
       });
@@ -283,10 +281,9 @@ void main() {
       });
     });
 
-    // Pre-merge review D3-01 (owner, 2026-11-18): a local database of
-    // another schema version gets its own screen (its sentence and Reset…),
-    // wherever the app meets it: launch, connect, sign-in. Any other fault
-    // keeps its own sentence.
+    // A local database of another schema version gets its own screen (its
+    // sentence and Reset…), wherever the app meets it: launch, connect,
+    // sign-in. Any other fault keeps its own sentence.
     group('a database of another version', () {
       final refusal = DatabaseVersionRefused(8, 1);
 
@@ -360,9 +357,9 @@ void main() {
       });
     });
 
-    // EX-75c (SC-26): whether the finished reset's dialog is the "sign-in
-    // not saved" sentence is the model's rule, read through the controller,
-    // so the view imports no service.
+    // Whether the finished reset's dialog is the "sign-in not saved"
+    // sentence is the model's rule, read through the controller, so the view
+    // imports no service.
     group('signInNotSavedNotice', () {
       Future<String?> after(LocalResetException failure) async {
         service.resetFailure = failure;
@@ -401,8 +398,8 @@ void main() {
       });
     });
 
-    // Other-issues row 66 and APP-DATA review 2 F4: the "Reset incomplete"
-    // sentence is the model's, read through the controller.
+    // The "Reset incomplete" sentence is the model's, read through the
+    // controller.
     group('resetIncompleteMessage', () {
       Future<String?> after(LocalResetException failure) async {
         service.resetFailure = failure;
@@ -444,7 +441,7 @@ void main() {
       );
     });
 
-    // signoff-8-logout-warning: the log-out warning's counts are the model's.
+    // The log-out warning's counts are the model's.
     test('the log-out losses come from the model', () async {
       const losses = LogoutLosses(
         unsentUploads: 2,
@@ -511,8 +508,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Reset incomplete'), findsNothing);
-      // Review r1 m-R1-08: the view hands the finished reset to the
-      // controller; it never calls the model's rebuild hook itself.
+      // The view hands the finished reset to the controller; it never calls
+      // the model's rebuild hook itself.
       expect(fake.calls, contains('acknowledgeReset'));
       expect(rebuilt, 0);
     });
@@ -543,8 +540,8 @@ void main() {
       expect(rebuilt, 0, reason: 'review r1 m-R1-08: never the view');
     });
 
-    // U21-FE-SESSION-B-02: the wipe worked, the held sign-in could not be
-    // saved. Shown as that, not as data left behind.
+    // The wipe worked, the held sign-in could not be saved. Shown as that,
+    // not as data left behind.
     testWidgets('a sign-in not saved after a clean wipe is not shown as an '
         'incomplete reset', (tester) async {
       final fake = await pump(tester, SessionPhase.resetting);
@@ -554,7 +551,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(find.text('Reset incomplete'), findsNothing);
-      // Sign-off s7-app-texts item 1: the dialog has a title of its own.
+      // The dialog has a title of its own.
       expect(find.widgetWithText(AlertDialog, 'Sign-in not saved'),
           findsOneWidget);
       expect(find.text('Could not save the sign-in on this device.'),
@@ -565,9 +562,9 @@ void main() {
       expect(fake.calls, contains('acknowledgeReset'));
     });
 
-    // Sign-off s7-app-texts item 1: a fault thrown at launch is not a stored
-    // sign-in that could not be read; the same retry screen names the saved
-    // session, and keeps both buttons and what they do.
+    // A fault thrown at launch is not a stored sign-in that could not be
+    // read; the same retry screen names the saved session, and keeps both
+    // buttons and what they do.
     group('the retry screen', () {
       const sessionUnreadable = "This device's saved session could not be read.";
       const signInUnreadable = 'Your sign-in could not be read.';
@@ -595,9 +592,9 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
       });
 
-      // Owner, 2026-11-17: after a launch fault the screen says what "Log
-      // in again" does (it deletes any stored sign-in); the unreadable
-      // sign-in case keeps its own texts.
+      // After a launch fault the screen says what "Log in again" does (it
+      // deletes any stored sign-in); the unreadable sign-in case keeps its
+      // own texts.
       const replaces =
           'Logging in again replaces any sign-in saved on this device.';
 
@@ -636,8 +633,8 @@ void main() {
       });
     });
 
-    // Pre-merge review D3-01 (owner, 2026-11-18): the approved sentence and
-    // Reset…, which opens the existing "Reset and disconnect?" sheet.
+    // The sentence and Reset…, which opens the existing "Reset and
+    // disconnect?" sheet.
     group('a database of another version', () {
       const refusedText = "This device's saved app data was made by a "
           "different version of the app and can't be opened. Resetting "

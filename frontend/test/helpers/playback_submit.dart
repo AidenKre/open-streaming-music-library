@@ -6,9 +6,9 @@ import 'package:frontend/database/database.dart' show OrderParameter;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/playback_requests.dart';
 
-/// Test shorthands for the request shapes the removed QueuePlayer (then AudioCoordinator) entry points
-/// built (D34). Each submits through [PlaybackRequests] and rethrows a
-/// Failed outcome, as those entry points did.
+/// Test shorthands for the request shapes the removed QueuePlayer (then
+/// AudioCoordinator) entry points built. Each submits through
+/// [PlaybackRequests] and rethrows a Failed outcome, as those entry points did.
 Future<void> _submit(ProviderContainer c, PlaybackRequest request) async {
   final outcome = await c.read(playbackRequestsProvider).submit(request);
   if (outcome is Failed) throw outcome.error;

@@ -1,19 +1,18 @@
-// Phase 7B.2d S3: staged-item banners, the per-item coverage line and the
+// Staged-item banners, the per-item coverage line and the
 // `duplicate_conflict` view (model, pure).
-//  * Spec §5: "Pairs across staged items are reported once, on the
-//    later-validated item. The wording names the other item's batch: 'Same
-//    audio as *other.flac* in this upload' for the same batch, or '…in your
-//    upload from 14:02' for another open batch."
-//  * Spec §7: "'Same audio as *x.flac* in this upload' (exact) or 'Sounds
-//    like *x.mp3* in this upload' (fingerprint). Exact: Import both … Until
-//    one is chosen, Confirm and Skip are disabled. Fingerprint: advisory."
-//  * Spec §7: "Per item, show 'Too short or quiet to compare by sound' when
-//    the item's own fingerprint state is not comparable … Never show 'No
-//    duplicates' unless coverage is complete." A null report (not validated
-//    yet) is not an empty report. D34: never "no duplicates within this
-//    upload".
-//  * Spec §7 `duplicate_conflict`: "Show the new matching track(s) with Use
-//    existing track or Back to review."
+//  * Pairs across staged items are reported once, on the later-validated
+//    item. The wording names the other item's batch: 'Same audio as
+//    *other.flac* in this upload' for the same batch, or '…in your upload
+//    from 14:02' for another open batch.
+//  * 'Same audio as *x.flac* in this upload' (exact) or 'Sounds like *x.mp3*
+//    in this upload' (fingerprint). Exact: Import both … Until one is
+//    chosen, Confirm and Skip are disabled. Fingerprint: advisory.
+//  * Per item, 'Too short or quiet to compare by sound' when the item's own
+//    fingerprint state is not comparable … Never 'No duplicates' unless
+//    coverage is complete. A null report (not validated yet) is not an
+//    empty report: never "no duplicates within this upload".
+//  * `duplicate_conflict`: the new matching track(s) with Use existing
+//    track or Back to review.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
 
@@ -58,6 +57,23 @@ void main() {
           DuplicateBanners.of(item), DuplicateBannerKind.exactStaged);
       expect(staged.headline, 'Same audio as x.flac in your upload from 14:02');
       expect(staged.rows.single.details, 'in your upload from 14:02');
+    });
+
+    test('exact, another batch of the same review: "in this upload"', () {
+      final item = reviewItem('i-2', batchUuid: 'b-1',
+          check: duplicateCheckJson(matches: [
+            stagedMatchJson('i-1', filename: 'x.flac', batchUuid: 'b-2',
+                batchCreatedAt: at1402),
+          ]));
+      final staged = bannerOf(
+          DuplicateBanners.of(item, sameUpload: {'b-1', 'b-2'}),
+          DuplicateBannerKind.exactStaged);
+      expect(staged.headline, 'Same audio as x.flac in this upload');
+      expect(staged.rows.single.details, 'in this upload');
+      expect(
+          bannerOf(DuplicateBanners.of(item), DuplicateBannerKind.exactStaged)
+              .rows.single.details,
+          'in your upload from 14:02');
     });
 
     test('another batch of unknown time: "in another upload"', () {

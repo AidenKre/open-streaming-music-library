@@ -1,5 +1,5 @@
-// Phase M §7.2 / SC-27 Phase M amendment (M-U20): the stream URI takes the
-// base URL explicitly; there is no process-wide base URL to read.
+// The stream URI takes the base URL explicitly; there is no process-wide
+// base URL to read.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/services/quality_presets.dart';
@@ -21,8 +21,8 @@ void main() {
     );
   });
 
-  // Phase M §7.3 (M-U20): the media token rides as access_token only when
-  // the caller passes one (JustAudioEngine is the only caller that does).
+  // The media token rides as access_token only when the caller passes one
+  // (JustAudioEngine is the only caller that does).
   test('a media token is sent as access_token', () {
     final uri = buildTrackStreamUri('http://a:1', 'abc',
         quality: '256', mediaToken: 'media-token-A');
@@ -46,7 +46,7 @@ void main() {
       '&access_token=<redacted> failed; access_token=<redacted>&x=1',
     );
     expect(redactAccessToken('no token here'), 'no token here');
-    // Review r1 finding 7: percent-encoded and other-cased forms too.
+    // Percent-encoded and other-cased forms too.
     for (final leaky in [
       'url=http%3A%2F%2Fh%2Ftracks%2Fx%2Fstream%3Faccess_token%3DSECRET1',
       'url=http%253A%252F%252Fh%253Faccess_token%253DSECRET1',

@@ -1,13 +1,10 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
@@ -16,8 +13,12 @@ import 'package:frontend/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/spy_inner_client.dart';
+import '../helpers/stub_track_sync.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_database.dart';
 
 class _FakeReset extends LocalResetService {
   _FakeReset(super.ref, {this.failure});
@@ -37,50 +38,43 @@ http.Client _server(int status) => MockClient((req) async =>
 http.Client _unreachable() =>
     MockClient((_) async => throw const SocketException('down'));
 
-/// A transport whose delegate each test picks after the container exists.
-class _SwitchClient extends http.BaseClient {
-  http.Client inner = _unreachable();
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      inner.send(request);
-}
-
-/// The session rules that used to live inside StartupGate (SC-26: model).
+/// The session rules.
 void main() {
   late ProviderContainer c;
   _FakeReset? reset;
-  var transport = _SwitchClient();
+  var transport = SwapClient(_unreachable());
   void useClient(http.Client client) => transport.inner = client;
 
+  // [disposeAtEnd] false: the case disposes the scope itself.
   Future<ProviderContainer> make(
-      {bool offline = false, LocalResetException? failure}) async {
-    // SC-01: a session writes its binding row and verifies the connection
-    // through the binding gate (identity probe answered immediately).
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
-    transport = _SwitchClient();
-    c = ProviderContainer(
+      {bool offline = false,
+      LocalResetException? failure,
+      bool disposeAtEnd = true}) async {
+    // A session writes its binding row and verifies the connection through the
+    // binding gate (identity probe answered immediately).
+    final db = testDatabase();
+    transport = SwapClient(_unreachable());
+    c = testContainer(
+      db: db,
+      offline: offline,
+      // A signed-in session (a launch without credentials goes to Log in).
+      credentials: testCredentials,
+      disposeAtEnd: disposeAtEnd,
       overrides: [
-        apiClientProvider.overrideWithValue(testApiClient('http://s', transport)),
-        unauthenticatedApiClientProvider.overrideWithValue(
-          (url) => testApiClient(url, transport),
+        ...sessionApiOverrides(
+          authenticated: testApiClient('http://s', transport),
+          unauthenticated: (url) => testApiClient(url, transport),
         ),
-        // A signed-in session (Phase M 7.1: a launch without credentials
-        // goes to Log in).
-        credentialsProvider.overrideWithValue(testCredentials),
         credentialStoreTestOverride(),
-        databaseProvider.overrideWithValue(db),
         autoVerifiedGateOverride(startOnRead: false),
-        offlineModeProvider.overrideWith(() => TestOffline(offline)),
         localResetServiceProvider.overrideWith(
           (ref) => reset = _FakeReset(ref, failure: failure),
         ),
       ],
     );
-    addTearDown(c.dispose);
     c.read(offlineModeProvider);
     // The signed-in user's binding row: stored credentials are used only
-    // with a row for their user (review r1 m-R1-18); login creates it.
+    // with a row for their user; login creates it.
     await seedTestBinding(db, baseUrl: 'http://s', userId: testCredentials.userId);
     return c;
   }
@@ -115,17 +109,16 @@ void main() {
           'http://s');
     });
 
-    test('server rejects us: URL forgotten, error kept for the login screen',
-        () async {
+    test('a 4xx at the saved server: offline session, URL kept', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       await make();
-      // Sign-off OPEN-A-04: a 4xx rejects; a 5xx is "unreachable".
+      // A 4xx at launch is "unreachable", as a 5xx is.
       useClient(_server(404));
       final start = await service().resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
-      expect(start.error, isNotNull);
+      expect(start.kind, SessionStartKind.offline);
+      expect(c.read(offlineModeProvider), isTrue);
       expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          isNull);
+          'http://s');
     });
   });
 
@@ -167,7 +160,7 @@ void main() {
     });
 
     test('an unexpected error is reported as a reset failure', () async {
-      await make();
+      await make(disposeAtEnd: false);
       c.dispose();
       final c2 = ProviderContainer(
         overrides: [
@@ -182,8 +175,7 @@ void main() {
 
   group('session readiness is the model\'s (playback restore waits for it)',
       () {
-    test('online and offline resumes are ready; a rejected one is not',
-        () async {
+    test('online and offline resumes are ready, a 4xx one too', () async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       await make();
       useClient(_server(200));
@@ -200,13 +192,13 @@ void main() {
 
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       await make();
-      useClient(_server(404)); // a 4xx rejects (sign-off OPEN-A-04)
+      useClient(_server(404)); // a 4xx opens offline, as a 5xx does
       await service().resumeSavedSession();
-      expect(c.read(sessionReadinessProvider).isReady, isFalse);
+      expect(c.read(sessionReadinessProvider).isReady, isTrue);
     });
 
-    // Phase M 7.1: a successful connect goes to Log in; the session (and
-    // playback restore) starts only after login rebuilds the scope.
+    // A successful connect goes to Log in; the session (and playback restore)
+    // starts only after login rebuilds the scope.
     test('neither a failed nor a successful connect is ready (Log in next)',
         () async {
       SharedPreferences.setMockInitialValues({});
@@ -222,22 +214,20 @@ void main() {
 
   test('session activation runs one catalog sync (not per call)', () async {
     SharedPreferences.setMockInitialValues({});
-    final sync = _CountingSync();
-    c = ProviderContainer(overrides: [trackSyncProvider.overrideWith(() => sync)]);
-    addTearDown(c.dispose);
+    final sync = RecordingTrackSync();
+    c = testContainer(overrides: [trackSyncProvider.overrideWith(() => sync)]);
     await c.read(trackSyncProvider.future);
     await service().onSessionActivated();
     await service().onSessionActivated();
     expect(sync.syncs, 1);
   });
 
-  // Audit 4A(a) M2: a failed initial sync can be retried by the user.
+  // A failed initial sync can be retried by the user.
   test('syncLibrary runs a catalog sync each time (Retry after activation)',
       () async {
     SharedPreferences.setMockInitialValues({});
-    final sync = _CountingSync();
-    c = ProviderContainer(overrides: [trackSyncProvider.overrideWith(() => sync)]);
-    addTearDown(c.dispose);
+    final sync = RecordingTrackSync();
+    c = testContainer(overrides: [trackSyncProvider.overrideWith(() => sync)]);
     await c.read(trackSyncProvider.future);
     await service().onSessionActivated();
     await service().syncLibrary();
@@ -250,12 +240,4 @@ class _Throwing extends LocalResetService {
   _Throwing(super.ref);
   @override
   Future<void> reset() async => throw StateError('boom');
-}
-
-class _CountingSync extends TrackSyncNotifier {
-  int syncs = 0;
-  @override
-  Future<TrackSyncState> build() async => const TrackSyncState();
-  @override
-  Future<void> sync() async => syncs++;
 }

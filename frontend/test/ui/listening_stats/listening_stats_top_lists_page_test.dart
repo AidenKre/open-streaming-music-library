@@ -1,11 +1,9 @@
-// Phase 9A.2b (spec §4 paras 2–3, §2 "Top tracks/artists/albums", §3 para
-// 3; SC-05, SC-06, SC-26; decision O13; review 9-U03, 9-U11): the top lists
-// on the statistics page, rendered from `ListeningStatsControls.topLists`.
+// The top tracks, artists and albums on the statistics page, rendered from
+// `ListeningStatsControls.topLists`.
 //
-//  * Three titled lists of Phase 4 cards, each with its rank and the
-//    snapshot's listening time (the one formatter, rounded down) and
-//    qualified plays; no percentage anywhere (O13: none without a stated
-//    denominator).
+//  * Three titled lists of cards, each with its rank and the snapshot's
+//    listening time (the one formatter, rounded down) and qualified plays;
+//    no percentage anywhere (none without a stated denominator).
 //  * Same-title tracks are two cards, told apart by uuid.
 //  * Taps: a track asks the controller to play it (nothing else is
 //    requested); an album or artist opens its detail page.
@@ -93,8 +91,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a track tap whose
-  // playback does not start shows the playback message as a notice.
+  // A track tap whose playback does not start shows the playback message as
+  // a notice.
   testWidgets('a track tap that does not start playback says so', (
     tester,
   ) async {

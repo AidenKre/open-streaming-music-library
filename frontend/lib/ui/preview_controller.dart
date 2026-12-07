@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/playback/preview_player.dart';
 
-/// Every preview input (SC-26, spec §5 Preview): the upload review and
-/// Phase 8's duplicate audition. Holds no rules and does no I/O.
+/// Every preview input: the upload review and
+/// the duplicate audition. Holds no rules and does no I/O.
 abstract interface class PreviewControls {
   Future<void> playStaged(String itemUuid);
   Future<void> playLibraryTrack(String trackUuid);

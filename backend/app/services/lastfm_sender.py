@@ -1,4 +1,4 @@
-"""The Last.fm scrobble sender (spec §7.8, §7.9): one background thread on the
+"""The Last.fm scrobble sender: one background thread on the
 shared worker base that sends each due user's pending outbox rows through the
 gate and applies Last.fm's answers to the rows that are still pending."""
 
@@ -11,6 +11,7 @@ from app.services.lastfm_crypto import CredentialUndecryptable, decrypt
 from app.services.lastfm_gate import GateBusy, GateCancelled, GateStopped
 from app.services.lastfm_now_playing import now_playing_track
 from app.services.lastfm_state import wall_ms
+from app.services.work_pool import UserTurns
 from app.services.worker_thread import WorkerThread
 
 PASS_INTERVAL_S = 15
@@ -18,6 +19,8 @@ BATCH_MAX = 50
 MAX_TRIES = 10
 RETAIN_DONE_S = 30 * 86_400
 MAX_AGE_S = 14 * 86_400
+# Retention is a write; a wake for a Now Playing notice does not repeat it within this.
+PRUNE_EVERY_MS = 60_000
 MAX_REJECTED_IN_A_ROW = 10
 
 
@@ -51,9 +54,9 @@ class ScrobbleSender(WorkerThread):
         self._gate = gate
         self._settle_delay_s = settle_delay_s
         self._now_ms = now_ms
-        self._serves = 0
+        self._last_prune_ms: int | None = None
         self._rejected_in_a_row = 0
-        self._served: dict[int, int] = {}  # owner id -> serve counter (least recent first)
+        self._turns = UserTurns()
         # answered scrobble outcomes whose write failed (not the reconnect mark), per owner, retried oldest first; memory only
         self._unrecorded: dict[int, list] = {}
 
@@ -116,10 +119,13 @@ class ScrobbleSender(WorkerThread):
         at least one request went out."""
         self._retry_unrecorded()
         now_ms = self._now_ms()
-        self._database.prune_lastfm_outbox(
-            now_ms, keep_done_ms=RETAIN_DONE_S * 1000, max_age_s=MAX_AGE_S,
-            skip_owners=tuple(self._unrecorded),
-        )
+        last_prune = self._last_prune_ms
+        if last_prune is None or not 0 <= now_ms - last_prune < PRUNE_EVERY_MS:
+            self._database.prune_lastfm_outbox(
+                now_ms, keep_done_ms=RETAIN_DONE_S * 1000, max_age_s=MAX_AGE_S,
+                skip_owners=tuple(self._unrecorded),
+            )
+            self._last_prune_ms = now_ms
         if not self._state.is_running:
             self.notices.clear()
             return False
@@ -129,12 +135,10 @@ class ScrobbleSender(WorkerThread):
         owners = self._database.list_due_lastfm_owners(
             listened_by_s=now_ms // 1000, queued_by=now_ms - self._settle_delay_s * 1000
         )
-        owners.sort(key=lambda owner: (self._served.get(owner, 0), owner))
-        for owner in owners:
+        for owner in self._turns.order(owners):
             if owner in self._unrecorded:
                 continue
-            self._serves += 1
-            self._served[owner] = self._serves  # before the gate: a failing owner goes to the back
+            self._turns.served(owner)  # before the gate: a failing owner goes to the back
             try:
                 if self._serve(owner):
                     sent_any = True
@@ -267,7 +271,7 @@ class ScrobbleSender(WorkerThread):
     def _run_loop(self):
         """A clean stop retries the kept writes once; if that fails they are lost with this
         process (logged at ERROR) and those rows are sent again after the restart. A crash
-        may also resend (spec §7.13)."""
+        may also resend."""
         try:
             super()._run_loop()
         finally:

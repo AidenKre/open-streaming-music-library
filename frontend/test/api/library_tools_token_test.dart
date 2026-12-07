@@ -1,4 +1,4 @@
-// Sign-off OPEN-M-11, Phase 8 adaptation (E8): the token client withholds a
+// The token client withholds a
 // request while this connection is not verified or the app is offline
 // (TokenWithheldException; nothing sent). The page reads that must not wait
 // (Deletion history, Possible duplicates) then read as "not connected", the
@@ -8,7 +8,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
@@ -25,6 +24,7 @@ import 'package:http/http.dart' as http;
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 /// Records what reaches the wire; answers an empty page.
 class _Wire extends http.BaseClient {
@@ -64,7 +64,7 @@ void main() {
   late bool offline;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     offline = false;
     gate = ServerBindingGate(
@@ -75,8 +75,7 @@ void main() {
       backoff: BackoffSchedule(jitter: 0),
       isOffline: () => offline,
     );
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
+    await gate.startConnection('http://s');
     expect(gate.state, isA<BindingVerified>());
     permit = _Permit(gate);
     wire = _Wire();

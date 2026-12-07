@@ -1,5 +1,4 @@
-"""7A.2c S4 (spec §5 "Duplicate check (SC-25)", rules; SC-25 per owner; plan
-D14, D34; exit proof): what the stored report says.
+"""The duplicate check is per owner; this is what the stored report says.
 
 - the same audio retagged is an exact match;
 - a pair of staged items is reported once, on the later-validated item, and
@@ -18,6 +17,7 @@ from app.services.duplicate_detection import MatcherParams
 from tests.fingerprint_fixtures import fp_track, noisy, pin_matcher_settings, random_print
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import (
     BOOT,
     FINGERPRINTER,
@@ -35,15 +35,8 @@ DIGEST = "cd" * 32
 
 @pytest.fixture(autouse=True)
 def _explicit_matcher_settings(monkeypatch):
-    # U09-B-06: these tests prove matching at stated settings, not at the defaults.
+    # These tests prove matching at stated settings, not at the defaults.
     pin_matcher_settings(monkeypatch)
-
-
-@pytest.fixture
-def root(tmp_path):
-    path = tmp_path / "music" / ".uploads"
-    path.mkdir(parents=True)
-    return path
 
 
 def _library_track(db, *, owner_id=None, digest=DIGEST, state="current"):
@@ -74,8 +67,11 @@ def test_the_same_audio_retagged_is_an_exact_match_with_a_library_track(db, root
 
 def test_a_staged_pair_is_reported_once_on_the_later_item(db, root):
     first = stage_item(db, root, content=b"same audio", filename="other.flac", progress_at=1000)
-    later = stage_item(db, root, content=b"same audio", progress_at=2000)
-    worker = make_worker(db, root)
+    later = stage_item(db, root, content=b"retagged audio", progress_at=2000)
+    compute = FakeCompute()
+    # Different file bytes (new tags), same decoded audio.
+    compute.exact[b"retagged audio"] = exact_for(b"same audio")
+    worker = make_worker(db, root, compute=compute, fingerprinter=None)
 
     worker.process_one()
     earlier_report = report_of(db, first)
@@ -83,6 +79,8 @@ def test_a_staged_pair_is_reported_once_on_the_later_item(db, root):
 
     assert _refs(earlier_report) == []
     assert _refs(report_of(db, later)) == [("staged_item", first["item_uuid"], "exact", "exact")]
+    assert item_row(db, later)["state"] == "review_ready"
+    assert report_of(db, later)["fingerprint"]["subject_state"] == "unavailable"
     assert report_of(db, first) == earlier_report  # never rewritten
 
 
@@ -195,10 +193,12 @@ def test_a_fingerprint_match_with_a_library_track_is_reported_with_its_band(db, 
     [match] = report_of(db, staged)["matches"]
     assert (match["ref"], match["id"], match["kind"], match["band"]) == ("library_track", track, "fingerprint", "strong")
     assert match["score"] == pytest.approx(1 - 1 / 32)
+    assert item_row(db, staged)["state"] == "review_ready"
+    assert report_of(db, staged)["fingerprint"]["subject_state"] == "current"
 
 
 def test_a_library_copy_with_a_longer_lead_in_is_reported(db, root):
-    # s7-fingerprint-search: the library copy has 30 extra items of lead-in
+    # The library copy has 30 extra items of lead-in
     # (30 * 1365 / 11025 s = 3.71 s longer, inside the window, beyond +-24 items).
     items = random_print(6)
     track = fp_track(db, "song", items=random_print(80, 30) + items, duration=200.0 + 30 * 1365 / 11025)
@@ -214,7 +214,7 @@ def test_a_library_copy_with_a_longer_lead_in_is_reported(db, root):
 
 
 def test_at_the_defaults_a_library_copy_5_s_longer_by_its_lead_in_is_reported(db, root, monkeypatch):
-    # s7-fingerprint-search round 2: window max(7 s, 2%); 41 items = 5.08 s of lead-in.
+    # Window max(7 s, 2%); 41 items = 5.08 s of lead-in.
     pin_matcher_settings(monkeypatch, MatcherParams.from_settings(Settings(_env_file=None)))
     items = random_print(7)
     track = fp_track(db, "song", items=random_print(82, 41) + items, duration=200.0 + 41 * 1365 / 11025)
@@ -244,3 +244,24 @@ def test_a_staged_fingerprint_pair_is_reported_on_the_later_item(db, root):
     assert [(m["ref"], m["id"], m["kind"]) for m in report_of(db, later)["matches"]] == [
         ("staged_item", first["item_uuid"], "fingerprint"),
     ]
+
+
+def test_a_test_that_imports_the_settings_with_a_refused_value_leaves_the_readable_ones_behind(
+        tmp_path):
+    # The admin tool's tests import app.config afresh with a value the settings
+    # refuse. Once such a test is over, the settings module every other test reads
+    # (here through pin_matcher_settings) must be the readable one again, or every
+    # later pin of the matcher settings meets that refusal.
+    import importlib
+    import sys
+
+    from tests.test_cli_help import _fresh_cli
+
+    with pytest.MonkeyPatch.context() as scoped:
+        _fresh_cli(scoped, tmp_path, STORAGE_LIMIT_DEFAULT_BYTES="0")
+        importlib.import_module("app.config")  # as the tool's first read of a setting does
+
+    from app import config
+
+    assert config is sys.modules["app.config"]
+    assert config.settings.fp_possible == 0.80

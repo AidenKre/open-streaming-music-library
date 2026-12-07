@@ -1,12 +1,11 @@
 import 'package:frontend/api/api_client.dart';
 
-/// The server's identity as read DIRECTLY from `/app/info` (SC-01).
+/// The server's identity as read DIRECTLY from `/app/info`.
 ///
-/// Phase M (decision O3) adds [authVersion] so connect can reject a pre-M
-/// server. It is read here, straight from the response, because the
-/// pre-session probe bypasses `appInfoProvider`'s cache; the typed SC-03
-/// feature-block parser (`FeatureBlocks`) covers the other blocks, not
-/// `auth`/`server`.
+/// [authVersion] lets connect reject a server without accounts. It is read
+/// here, straight from the response, because the pre-session probe bypasses
+/// `appInfoProvider`'s cache; the typed feature-block parser
+/// (`FeatureBlocks`) covers the other blocks, not `auth`/`server`.
 class ServerIdentity {
   const ServerIdentity(this.instanceId, {this.authVersion});
 
@@ -19,7 +18,7 @@ class ServerIdentity {
 }
 
 /// Reads the server's identity straight from `/app/info`, one attempt, for
-/// binding verification (SC-01 rule 1). Unlike `AppInfoService.load()` it
+/// binding verification. Unlike `AppInfoService.load()` it
 /// never reads or writes the prefs-cached blob (which is not per-server):
 /// HTTP and network errors propagate so the caller stays unverified.
 class ServerIdentityApi {

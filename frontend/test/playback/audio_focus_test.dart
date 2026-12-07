@@ -414,11 +414,10 @@ void main() {
       expect(timers.active, isEmpty);
     });
 
-    // 7-R1-23: a preview closed (or released) before the library acknowledged
-    // leaves the library holding the output; it must not stay yielded, or its
-    // automatic continuations never play again.
-    // Pre-merge R2-L-02: an output that was taken, or asked for, and never
-    // used goes back as if the transfer had never been asked.
+    // A preview closed (or released) before the library acknowledged leaves the
+    // library holding the output; it must not stay yielded, or its automatic
+    // continuations never play again. An output that was taken, or asked for,
+    // and never used goes back as if the transfer had never been asked.
     group('handing the output back unused', () {
       test('the holder hands it back: the other output holds it again, is '
           'not yielded, and is told once', () async {

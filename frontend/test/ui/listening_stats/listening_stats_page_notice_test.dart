@@ -1,10 +1,9 @@
-// Phase 9A.2a (spec §3 para 3 "background changes do not reorder rankings
-// under a tap … Maintain current total snapshot until refresh"; SC-10
-// "New listening activity — Refresh"; spec §4 sync freshness/pending-upload
-// indicator): the stale notice only offers a refresh, and what is on
-// screen stays exactly as it was until the user takes it. The sync
-// indicator observes the history diagnostics and claims nothing while
-// they are unknown.
+// Background changes do not reorder rankings under a tap; the current total
+// snapshot is kept until refresh. The stale notice ("New listening activity
+// — Refresh") only offers a refresh, and what is on screen stays exactly as
+// it was until the user takes it. The sync freshness/pending-upload
+// indicator observes the history diagnostics and claims nothing while they
+// are unknown.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -132,14 +131,30 @@ void main() {
       for (final d in const [
         HistoryDiagnostics(lastError: 'boom'),
         HistoryDiagnostics(quarantined: 2),
-        HistoryDiagnostics(frozenListens: 1), // review r1 F3
-        HistoryDiagnostics(listenError: 'x'), // review r1 F3
+        HistoryDiagnostics(frozenListens: 1),
+        HistoryDiagnostics(listenError: 'x'),
       ]) {
         await diagnose(tester, d);
         expect(find.textContaining('may be missing'), findsOneWidget);
         expect(find.textContaining('are uploaded'), findsNothing);
       }
       await diagnose(tester, const HistoryDiagnostics());
+      expect(find.textContaining('may be missing'), findsNothing);
+      await teardownTree(tester);
+    });
+
+    testWidgets('a refusal the server calls final shows its own sentence',
+        (tester) async {
+      const sentence =
+          "The server doesn't have permission to read this music. "
+          "The server's admin needs to fix it.";
+      await h.open(tester);
+      await h.show(tester, ready());
+      await diagnose(
+        tester,
+        const HistoryDiagnostics(lastError: 'boom', syncRefusal: sentence),
+      );
+      expect(find.text(sentence), findsOneWidget);
       expect(find.textContaining('may be missing'), findsNothing);
       await teardownTree(tester);
     });

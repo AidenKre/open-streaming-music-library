@@ -1,8 +1,9 @@
-// SC-03 typed feature blocks of `/app/info` (Phase 7B.1a, D23).
+// Typed feature blocks of `/app/info`.
 //
 // Each block is independent: a malformed one is null (unsupported) and never
 // affects another or throws. Unknown blocks and fields are ignored. `auth`
 // and `server` stay out of here (the pre-session identity probe reads them).
+import 'package:frontend/models/dto/json_fields.dart';
 
 /// A positive integer `version` (a Dart `int`: 1.0, '1' and bools are not).
 int? _version(Object? block) {
@@ -11,13 +12,14 @@ int? _version(Object? block) {
   return v is int && v >= 1 ? v : null;
 }
 
-/// A limit kept only when it is an `int` >= 0; otherwise unknown (null).
+/// A limit kept only when it is an `int` >= 1 (the server never advertises
+/// 0); otherwise unknown (null).
 int? _limit(Map limits, String key) {
-  final v = limits[key];
-  return v is int && v >= 0 ? v : null;
+  final v = jsonCountOrNull(limits, key);
+  return v != null && v >= 1 ? v : null;
 }
 
-/// `history: {version}` (Phase 5): history sync.
+/// `history: {version}`: history sync.
 class HistoryFeature {
   const HistoryFeature({required this.version});
   final int version;
@@ -26,103 +28,101 @@ class HistoryFeature {
     final v = _version(block);
     return v == null ? null : HistoryFeature(version: v);
   }
-
-  Map<String, dynamic> toJson() => {'version': version};
 }
 
-/// The effective upload limits the server advertises. Each is null when
-/// unknown (missing or malformed): never 0, never unlimited.
+/// A size limit the server may or may not advertise. "No limit" and
+/// "unknown" are different answers: the first is a fact, the second is not
+/// knowing.
+sealed class SizeLimit {
+  const SizeLimit();
+
+  /// The key present with null is no limit; an int of at least 1 is that
+  /// many bytes; an absent key or anything else is unknown. Never read
+  /// through the lenient count reader: there null means unknown.
+  static SizeLimit read(Map json, String key) {
+    if (!json.containsKey(key)) return const SizeLimitUnknown();
+    final value = json[key];
+    if (value == null) return const SizeLimitNone();
+    if (value is int && value >= 1) return SizeLimitBytes(value);
+    return const SizeLimitUnknown();
+  }
+}
+
+/// A limit of [bytes] (at least 1).
+final class SizeLimitBytes extends SizeLimit {
+  const SizeLimitBytes(this.bytes);
+  final int bytes;
+}
+
+/// The server states there is no limit.
+final class SizeLimitNone extends SizeLimit {
+  const SizeLimitNone();
+}
+
+/// The server's answer did not say.
+final class SizeLimitUnknown extends SizeLimit {
+  const SizeLimitUnknown();
+}
+
+/// The effective upload limits the server advertises. Each count is null
+/// when unknown (missing or malformed): never 0, never unlimited.
 class UploadLimits {
   const UploadLimits({
     this.maxFilesPerBatch,
-    this.maxFileBytes,
+    this.maxFileBytes = const SizeLimitUnknown(),
     this.maxBatchBytes,
-    this.maxExpandedBytesPerBatch,
-    this.maxExpandedMemberBytes,
-    this.maxAudioItemsPerBatch,
-    this.maxArchiveMembers,
-    this.maxCompressionRatio,
-    this.receives,
-    this.stagedQuotaBytes,
-    this.receivesPerUser,
-    this.userStagedQuotaBytes,
+    this.receivesPerDevice,
   });
 
   factory UploadLimits.fromJson(Map limits) => UploadLimits(
     maxFilesPerBatch: _limit(limits, 'max_files_per_batch'),
-    maxFileBytes: _limit(limits, 'max_file_bytes'),
+    maxFileBytes: SizeLimit.read(limits, 'max_file_bytes'),
     maxBatchBytes: _limit(limits, 'max_batch_bytes'),
-    maxExpandedBytesPerBatch: _limit(limits, 'max_expanded_bytes_per_batch'),
-    maxExpandedMemberBytes: _limit(limits, 'max_expanded_member_bytes'),
-    maxAudioItemsPerBatch: _limit(limits, 'max_audio_items_per_batch'),
-    maxArchiveMembers: _limit(limits, 'max_archive_members'),
-    maxCompressionRatio: _limit(limits, 'max_compression_ratio'),
-    receives: _limit(limits, 'receives'),
-    stagedQuotaBytes: _limit(limits, 'staged_quota_bytes'),
-    receivesPerUser: _limit(limits, 'receives_per_user'),
-    userStagedQuotaBytes: _limit(limits, 'user_staged_quota_bytes'),
+    receivesPerDevice: _limit(limits, 'receives_per_device'),
   );
 
-  // Unknown (null) for every limit below: no client-side pre-check; the
-  // server's answer decides. Exception: `receives` / `receivesPerUser`.
+  // Unknown (null) for every count below: no client-side pre-check; the
+  // server's answer decides. Exception: `receivesPerDevice`.
 
   final int? maxFilesPerBatch;
-  final int? maxFileBytes;
+  final SizeLimit maxFileBytes;
   final int? maxBatchBytes;
-  final int? maxExpandedBytesPerBatch;
-  final int? maxExpandedMemberBytes;
-  final int? maxAudioItemsPerBatch;
-  final int? maxArchiveMembers;
-  final int? maxCompressionRatio;
 
-  /// Unknown: the upload runner (7B.1d) runs one transfer at a time (the
-  /// conservative bound), never 0 and never unlimited.
-  final int? receives;
-  final int? stagedQuotaBytes;
-
-  /// Unknown: as [receives], one transfer at a time.
-  final int? receivesPerUser;
-  final int? userStagedQuotaBytes;
-
-  /// Wire shape; unknown limits are omitted.
-  Map<String, dynamic> toJson() => {
-    if (maxFilesPerBatch != null) 'max_files_per_batch': maxFilesPerBatch,
-    if (maxFileBytes != null) 'max_file_bytes': maxFileBytes,
-    if (maxBatchBytes != null) 'max_batch_bytes': maxBatchBytes,
-    if (maxExpandedBytesPerBatch != null)
-      'max_expanded_bytes_per_batch': maxExpandedBytesPerBatch,
-    if (maxExpandedMemberBytes != null)
-      'max_expanded_member_bytes': maxExpandedMemberBytes,
-    if (maxAudioItemsPerBatch != null)
-      'max_audio_items_per_batch': maxAudioItemsPerBatch,
-    if (maxArchiveMembers != null) 'max_archive_members': maxArchiveMembers,
-    if (maxCompressionRatio != null)
-      'max_compression_ratio': maxCompressionRatio,
-    if (receives != null) 'receives': receives,
-    if (stagedQuotaBytes != null) 'staged_quota_bytes': stagedQuotaBytes,
-    if (receivesPerUser != null) 'receives_per_user': receivesPerUser,
-    if (userStagedQuotaBytes != null)
-      'user_staged_quota_bytes': userStagedQuotaBytes,
-  };
+  /// Unknown: one transfer at a time (the conservative bound), never 0 and
+  /// never unlimited.
+  final int? receivesPerDevice;
 }
 
-/// `uploads: {version, limits}` (Phase 7).
+/// `uploads: {version, limits, audio_extensions}`.
 class UploadsFeature {
-  const UploadsFeature({required this.version, this.limits = const UploadLimits()});
+  const UploadsFeature({
+    required this.version,
+    this.limits = const UploadLimits(),
+    this.audioExtensions,
+  });
   final int version;
   final UploadLimits limits;
+
+  /// The file extensions the server takes as audio (lower case, no leading
+  /// dot); null when the block did not list them.
+  final List<String>? audioExtensions;
 
   static UploadsFeature? fromJson(Object? block) {
     final v = _version(block);
     final limits = block is Map ? block['limits'] : null;
     if (v == null || limits is! Map) return null;
-    return UploadsFeature(version: v, limits: UploadLimits.fromJson(limits));
+    final listed = (block as Map)['audio_extensions'];
+    return UploadsFeature(
+      version: v,
+      limits: UploadLimits.fromJson(limits),
+      audioExtensions: listed is List && listed.every((e) => e is String)
+          ? List<String>.unmodifiable(listed.cast<String>())
+          : null,
+    );
   }
-
-  Map<String, dynamic> toJson() => {'version': version, 'limits': limits.toJson()};
 }
 
-/// `library_tools: {version, server_delete, duplicate_review}` (Phase 8).
+/// `library_tools: {version, server_delete, duplicate_review}`.
 class LibraryToolsFeature {
   const LibraryToolsFeature({
     required this.version,
@@ -145,15 +145,9 @@ class LibraryToolsFeature {
       duplicateReview: duplicateReview,
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'version': version,
-    'server_delete': serverDelete,
-    'duplicate_review': duplicateReview,
-  };
 }
 
-/// `lastfm: {available}` inside `integrations` (9D).
+/// `lastfm: {available}` inside `integrations`.
 class LastfmIntegration {
   const LastfmIntegration({required this.available});
   final bool available;
@@ -163,11 +157,9 @@ class LastfmIntegration {
     final available = block['available'];
     return available is bool ? LastfmIntegration(available: available) : null;
   }
-
-  Map<String, dynamic> toJson() => {'available': available};
 }
 
-/// `integrations: {version, lastfm: {available}}` (9D).
+/// `integrations: {version, lastfm: {available}}`.
 class IntegrationsFeature {
   const IntegrationsFeature({required this.version, this.lastfm});
   final int version;
@@ -181,11 +173,6 @@ class IntegrationsFeature {
       lastfm: LastfmIntegration.fromJson(block['lastfm']),
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'version': version,
-    if (lastfm != null) 'lastfm': lastfm!.toJson(),
-  };
 }
 
 /// Every feature block this client knows; null = unsupported.
@@ -208,11 +195,4 @@ class FeatureBlocks {
   final UploadsFeature? uploads;
   final LibraryToolsFeature? libraryTools;
   final IntegrationsFeature? integrations;
-
-  Map<String, dynamic> toJson() => {
-    if (history != null) 'history': history!.toJson(),
-    if (uploads != null) 'uploads': uploads!.toJson(),
-    if (libraryTools != null) 'library_tools': libraryTools!.toJson(),
-    if (integrations != null) 'integrations': integrations!.toJson(),
-  };
 }

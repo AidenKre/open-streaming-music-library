@@ -1,5 +1,4 @@
-"""Phase 6.5B.2b: the candidate store's fingerprint half (spec §6.4 "Matching" step 3;
-review 6.5-U10).
+"""The candidate store's fingerprint half.
 
 - An upsert updates an existing row's kind, band and score, so a pair whose
   exact match is gone but whose prints still match becomes a fingerprint pair.
@@ -8,7 +7,7 @@ review 6.5-U10).
   ``current`` of the same algorithm, and the partner was compared and did not
   match. Pending, failed, low-information, other-algorithm, identity-less or
   non-live partners keep the pair (unknown is not "no match").
-- Exact→MP3 conversion of one member (U10): with a fingerprinter the pair
+- Exact→MP3 conversion of one member: with a fingerprinter the pair
   becomes a strong fingerprint pair; without one it is removed.
 """
 
@@ -19,21 +18,14 @@ import pytest
 from app.database.database import Database
 from app.services.duplicate_detection import DuplicateMatch, TrackRef
 from tests.fingerprint_fixtures import ALGO, fp_track
+from tests.identity_matching_test_helpers import drain as _drain, mark_stale
 from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.pending_deletion import mark_pending_deletion
+from tests.upload_test_fixtures import music  # noqa: F401
 
 NOW = 1_800_000_000
 V1 = "matcher-v1"
-
-
-def mark_stale(db, uuid_id, reason):
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def pair(a, b):
@@ -193,14 +185,7 @@ def test_the_fingerprint_partner_read_looks_up_this_tracks_pairs_only(db):
     assert not any(step.startswith("SCAN") for step in plan), plan
 
 
-# --- U10: an exact pair after one member is converted to MP3 -----------------------------------
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+# --- an exact pair after one member is converted to MP3 -----------------------------------
 
 
 def _exact_pair_then_convert(db, music, fingerprinter):
@@ -217,13 +202,6 @@ def _exact_pair_then_convert(db, music, fingerprinter):
     mark_stale(db, y, "conversion")
     _drain(worker)
     return x, y
-
-
-def _drain(worker, limit=200):
-    for _ in range(limit):
-        if worker.process_one().outcome == "idle":
-            return
-    raise AssertionError("worker never went idle")
 
 
 def test_converting_one_member_to_mp3_turns_the_exact_pair_into_a_fingerprint_pair(db, music):

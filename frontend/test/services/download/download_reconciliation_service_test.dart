@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value, Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -10,6 +9,8 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download/download_reconciliation_service.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
+
+import '../../helpers/test_database.dart';
 
 Future<void> _insertTrack(
   AppDatabase db,
@@ -24,6 +25,7 @@ Future<void> _insertTrack(
           uuidId: uuid,
           createdAt: 0,
           lastUpdated: 0,
+          revision: 1,
           filePath: Value(filePath),
           downloadedBitrateKbps: Value(downloadedBitrateKbps),
           fileSizeBytes: Value(fileSizeBytes),
@@ -61,6 +63,21 @@ Future<bool> _usable(AppDatabase db, String uuid) async {
   return rows.isNotEmpty;
 }
 
+/// The real path locks; [requested], when armed, completes once the next
+/// holder's call has been handed to them (it is then waiting its turn).
+class _ObservedLocks extends OwnedPathLocks {
+  Completer<void>? requested;
+
+  @override
+  Future<T> withLock<T>(String path, Future<T> Function() body) {
+    final queued = super.withLock(path, body);
+    final signal = requested;
+    requested = null;
+    signal?.complete();
+    return queued;
+  }
+}
+
 void main() {
   late AppDatabase db;
   late DownloadStatusReader reader;
@@ -68,7 +85,7 @@ void main() {
   late Directory tmp;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     reader = DownloadStatusReader();
     service = DownloadReconciliationService(db: db, statusReader: reader);
     tmp = await Directory.systemTemp.createTemp('reconcile_test_');
@@ -114,7 +131,7 @@ void main() {
     expect((await _readDownloadState(db, 'b')).filePath, kept.path);
   });
 
-  // Decision 6: a download that exists but failed to play.
+  // A download that exists but failed to play.
   group('markDamaged', () {
     test('marks the path damaged and keeps the download and its details '
         '(2026-11-09: the re-download knows the original quality)', () async {
@@ -274,11 +291,13 @@ void main() {
   test('concurrent reconcile calls dedupe onto a single run', () async {
     final checks = <String, int>{};
     final gate = Completer<void>();
+    final held = Completer<void>();
     final svc = DownloadReconciliationService(
       db: db,
       statusReader: reader,
       fileExists: (path) async {
         checks[path] = (checks[path] ?? 0) + 1;
+        if (!held.isCompleted) held.complete();
         await gate.future;
         return false;
       },
@@ -288,22 +307,23 @@ void main() {
 
     // Both calls start while the first run is still parked on the gate, so
     // the second one can only dedupe onto it.
-    final both = Future.wait([svc.reconcile(), svc.reconcile()]);
-    await pumpEventQueue();
+    final first = svc.reconcile();
+    await held.future; // the first run is parked on its first check
+    final second = svc.reconcile();
     gate.complete();
-    final results = await both;
+    final results = await Future.wait([first, second]);
 
     // Both callers get the one run's answer (a second run would find the
     // rows already cleared and answer false).
     expect(results, [true, true]);
     // One run: each path is scanned once and re-checked once under its path
-    // lock (8B.2b); a second concurrent scan would add more checks.
+    // lock; a second concurrent scan would add more checks.
     expect(checks.values, everyElement(2));
     expect(checks, hasLength(2));
   });
-  // 8B.2b (OPEN-8B2a-04, 8B.2a review #6): reconcile drops a download's
-  // reference only for the path it found missing, re-checked under the
-  // app-wide path lock the downloader holds from its rename to its DB write.
+  // Reconcile drops a download's reference only for the path it found
+  // missing, re-checked under the app-wide path lock the downloader holds
+  // from its rename to its DB write.
   group('8B.2b: reconcile vs a download committing meanwhile', () {
     test('a full reconcile keeps a new path committed during the scan',
         () async {
@@ -335,7 +355,7 @@ void main() {
           () async {
         final path = p.join(tmp.path, 'a.m4a'); // missing at the scan
         await _insertTrack(db, 'a', filePath: path, downloadedQuality: '128');
-        final locks = OwnedPathLocks();
+        final locks = _ObservedLocks();
         final scanned = Completer<void>();
         final svc = DownloadReconciliationService(
           db: db,
@@ -356,10 +376,15 @@ void main() {
           await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
               .write(const TracksCompanion(downloadedQuality: Value('320')));
         });
+        final asked = Completer<void>();
+        locks.requested = asked;
         final run = oneTrack ? svc.reconcileTrack('a') : svc.reconcile();
-        await scanned.future; // found missing before the download landed
-        await pumpEventQueue();
-        release.complete();
+        try {
+          await scanned.future; // found missing before the download landed
+          await asked.future; // the reconcile waits for the commit's lock
+        } finally {
+          release.complete();
+        }
         await commit;
         await run;
         final state = await _readDownloadState(db, 'a');
@@ -377,8 +402,8 @@ void main() {
       expect((await _readDownloadState(db, 'a')).filePath, isNull);
     });
   });
-  // 8B.2b review r1 #2: rows are cleared one by one; a failure on a later
-  // row must not hide the rows already cleared from the download status.
+  // Rows are cleared one by one; a failure on a later row must not hide
+  // the rows already cleared from the download status.
   test('8B.2b review: a failure after a row was cleared still publishes '
       'the change', () async {
     final a = p.join(tmp.path, 'a.m4a');

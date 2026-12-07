@@ -4,8 +4,7 @@ import 'package:flutter/foundation.dart';
 
 /// Lifecycle state of a [DownloadJob], modelled as a sealed hierarchy so the
 /// state-only fields (`progress`, `errorMessage`, `fileSizeBytes`) live on the
-/// variants they belong to. Switching on `job.status` is exhaustively checked
-/// by the analyzer — adding a new variant forces every call site to handle it.
+/// variants they belong to.
 sealed class DownloadStatus {
   const DownloadStatus();
 }
@@ -26,7 +25,11 @@ class Completed extends DownloadStatus {
 
 class Failed extends DownloadStatus {
   final String message;
-  const Failed({required this.message});
+
+  /// The server's own sentence for a final refusal, shown as it is; null
+  /// for every other failure. In memory only, like [message].
+  final String? serverSentence;
+  const Failed({required this.message, this.serverSentence});
 }
 
 /// Snapshot of one download as exposed to the UI. The job IS the track —
@@ -80,9 +83,8 @@ class DownloadJob {
   );
 }
 
-/// In-memory list of jobs partitioned by state. The user requested that this
-/// list only resets on app restart or explicit "clear", so we keep completed
-/// jobs around forever during the session.
+/// In-memory list of jobs partitioned by state. Completed jobs stay for the
+/// session, until an app restart or an explicit "clear".
 @immutable
 class DownloadQueueState {
   final List<DownloadJob> jobs;

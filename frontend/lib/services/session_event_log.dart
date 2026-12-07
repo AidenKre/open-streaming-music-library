@@ -57,7 +57,7 @@ class SessionEventLogFile implements LocalResettable {
 
   /// Deletes the file after the queued appends. Best effort: the file names
   /// no user, and a failed wipe step would keep the pending-reset marker and
-  /// block every connect until it could be deleted (review r1 #6).
+  /// block every connect until it could be deleted.
   @override
   Future<void> resetLocalState() => _enqueue(() async {
         try {

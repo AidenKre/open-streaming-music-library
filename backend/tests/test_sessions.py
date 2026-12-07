@@ -1,4 +1,4 @@
-"""Phase M.1a (M-U10, spec §5.1): session tokens in ``app/auth/sessions.py``.
+"""Session tokens in ``app/auth/sessions.py``.
 
 A login creates one ``auth_sessions`` row holding the SHA-256 hashes of two
 256-bit random tokens (the API token and the media token); the plaintext is
@@ -21,20 +21,15 @@ from app.auth.sessions import (
     lookup_session,
     revoke_session_hash,
 )
-from app.database.database import Database, DatabaseContext
 from tests.auth_helpers import create_session, sha256_hex
+from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
-from tests.schema_fixtures import INIT_SQL
 from tests.sqlite_helpers import sql_rows
 
 
 @pytest.fixture
 def db(tmp_path):
-    database = Database(
-        DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=INIT_SQL)
-    )
-    assert database.initialize()
-    return database
+    return plain_database(tmp_path)
 
 
 def _dump(db) -> str:
@@ -202,7 +197,7 @@ def test_revoking_one_session_leaves_the_users_other_sessions(db):
     assert _lookup(db, second.token).user_id == user_id
 
 
-# ── media-token lookup (M.1b, spec §5.3: ``?access_token=`` on media GETs) ───
+# ── media-token lookup (``?access_token=`` on media GETs) ────────────────────
 
 def test_a_live_media_token_resolves_to_its_session_and_user(db):
     user_id = add_test_user(db, "sam")

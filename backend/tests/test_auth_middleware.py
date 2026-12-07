@@ -1,10 +1,10 @@
-"""Phase M.1b (M-U12, spec §5.3): the auth boundary middleware, on a toy app.
+"""The auth boundary middleware, on a toy app.
 
 ``AuthMiddleware`` is a pure ASGI middleware: ``lifespan`` passes through; an
 HTTP request to an exact public path passes; any other request needs
-``Authorization: Bearer <api token>`` and otherwise gets a 401 in the SC-22
-envelope (``auth_required`` without credentials, ``invalid_token`` with bad
-ones) before the request body is read. A valid token puts an immutable
+``Authorization: Bearer <api token>`` and otherwise gets a 401 in the typed
+error envelope (``auth_required`` without credentials, ``invalid_token`` with
+bad ones) before the request body is read. A valid token puts an immutable
 ``Principal`` in ``scope["state"]``.
 
 The real app's wiring (outermost, every route) is tested in
@@ -22,20 +22,15 @@ from fastapi.testclient import TestClient
 from app.auth.middleware import PUBLIC_PATHS, AuthMiddleware
 from app.auth.principal import Principal, current_principal
 from app.auth.sessions import hash_token, revoke_session_hash
-from app.database.database import Database, DatabaseContext
 from tests.auth_helpers import create_session
+from tests.database_fixtures import plain_database
 from tests.owned_database import add_test_user
-from tests.schema_fixtures import INIT_SQL
 from tests.sqlite_helpers import sql_exec
 
 
 @pytest.fixture
 def db(tmp_path):
-    database = Database(
-        DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=INIT_SQL)
-    )
-    assert database.initialize()
-    return database
+    return plain_database(tmp_path)
 
 
 class _Toy:
@@ -258,7 +253,7 @@ def test_lifespan_passes_through_untouched(toy):
     assert toy.lifespan_events == ["startup", "shutdown"]
 
 
-# ── WebSocket scopes take the same path (spec §5.3 "Other scopes") ──────────
+# ── WebSocket scopes take the same path ─────────────────────────────────────
 
 def _ws_app(db, reached):
     from fastapi import WebSocket
@@ -331,12 +326,10 @@ def test_a_websocket_never_accepts_the_media_token(db):
     assert reached == []
 
 
-# ── review r1 ───────────────────────────────────────────────────────────────
-
 @pytest.mark.parametrize("path", ["/api/app/info", "/api/", "/api/auth/login"])
 def test_public_paths_are_matched_under_a_root_path(toy, path):
     # uvicorn --root-path /api puts the prefix in scope["path"]; the router
-    # strips it, so the allow-list must compare the route path too (review #2).
+    # strips it, so the allow-list must compare the route path too.
     receives, sent = _call(
         toy.app, {"method": "GET", "root_path": "/api", "path": path, "raw_path": path.encode()},
         body=b"",
@@ -358,7 +351,7 @@ def test_a_root_path_does_not_widen_the_allow_list(toy, path):
 
 def test_the_media_token_follows_the_route_the_router_would_serve(db):
     # Two routes match the same path; the router serves the first. The media
-    # token must count only when that first match is a media route (review #6).
+    # token must count only when that first match is a media route.
     tokens = create_session(db, add_test_user(db, "sam"))
     app = FastAPI()
     app.state.database = db

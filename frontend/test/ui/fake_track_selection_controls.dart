@@ -3,7 +3,7 @@ import 'package:frontend/models/track_selection.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/selection/track_selection_controller.dart';
 
-/// A [TrackSelectionControls] for page widget tests (SC-26). It keeps its
+/// A [TrackSelectionControls] for page widget tests. It keeps its
 /// state in the real [TrackSelection] model and records every input the
 /// page sends in [calls] (`toggle <uuid>`, `select <uuid> <revision>`, `clear`, `deselect <uuid>`,
 /// `refreshRevision <uuid> <revision>`).

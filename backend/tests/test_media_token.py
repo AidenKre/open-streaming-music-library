@@ -1,7 +1,7 @@
-"""Phase M.1b (M-U12, spec §5.3, SC-27 Phase M): the media token.
+"""The media token.
 
 ``?access_token=<media token>`` authenticates **only** a GET of a media route
-(``GET /tracks/{uuid}/stream`` and, from 7A.2c, ``GET
+(``GET /tracks/{uuid}/stream`` and ``GET
 /tracks/uploads/items/{uuid}/preview``). It is refused on every other route and
 with every other method, an API token is not accepted in its place, and it is
 revoked with its session.
@@ -91,10 +91,10 @@ def test_every_other_route_and_method_refuses_the_media_token(media):
         if route.path in PUBLIC:
             continue
         path = _concrete(route.path, track.uuid_id)
-        # U02-B-01: every probe reaches the route it was made for, so the
+        # Every probe reaches the route it was made for, so the
         # refusal it sees comes from the token rule, not from a missing route.
         assert route.path_regex.match(path), (route.path, path)
-        # Media routes (7A.2c adds the upload preview): only their other methods.
+        # Media routes (including the upload preview): only their other methods.
         methods = OTHER_METHODS if route.name in MEDIA_ROUTES else sorted(route.methods)
         probes += [(method, path) for method in methods]
     assert len(probes) > 20

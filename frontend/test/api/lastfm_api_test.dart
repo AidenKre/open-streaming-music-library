@@ -1,36 +1,33 @@
-// Phase 9D.2d: LastfmApi, the client of /settings/integrations/lastfm
-// (spec §7.4, §7.8, §7.10; 9D.1d / 9D.2a hand-overs).
-//  * D24 / SC-01: every call waits for the binding gate and goes through the
+// LastfmApi, the client of /settings/integrations/lastfm.
+//  * Every call waits for the binding gate and goes through the
 //    bound client; an answer stamped by another instance is never returned,
 //    the gate's different-server flow runs, and nothing further is sent.
 //  * Routes, methods and bodies exactly as the server built them.
-//  * §7.8: "The app gives `connect` and `complete` one attempt with a
-//    45-second timeout and does not treat a timeout as the device being
-//    offline." A failed connect or complete never flips the app offline.
-//  * §7.10: Now Playing is one attempt, never retried, and a failure does
+//  * `connect` and `complete` get one attempt with a 45-second timeout, and a
+//    timeout is not the device being offline: a failed connect or complete
+//    never flips the app offline.
+//  * Now Playing is one attempt, never retried, and a failure does
 //    not flip the app offline (nothing is shown to the user).
 //
 // No real network: a scripted in-memory transport. Every value is made up.
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _base = '/settings/integrations/lastfm';
 const _key = '0123456789abcdef0123456789abcdef';
@@ -97,7 +94,7 @@ class _Server extends http.BaseClient {
   _ => (202, null), // nowPlaying
 };
 
-/// The user's own actions (9-R2-03).
+/// The user's own actions.
 const mutations = ['connect', 'complete', 'enable', 'disconnect'];
 
 /// Records how a call ended, without awaiting it.
@@ -128,15 +125,12 @@ void main() {
   late int offline;
 
   Future<void> verify() async {
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond(boundInstance);
-    await pumpEventQueue();
+    await verifyGate(controlled, url: 'http://s', instanceId: boundInstance);
     expect(controlled.gate.state, isA<BindingVerified>());
   }
 
   Future<void> openRig({bool fakeTimeBound = false}) async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     controlled = ControlledGate(
       db,
@@ -170,7 +164,7 @@ void main() {
     setUp(openRig);
     tearDown(closeRig);
 
-    // 9-R1-38: a read never waits at the gate. While the current connection
+    // A read never waits at the gate. While the current connection
     // is not verified it fails fast with the shared BindingNotVerified (the
     // type LibraryToolsApi throws too) and sends nothing; a new call after
     // verification sends once.
@@ -192,7 +186,7 @@ void main() {
       expect(server.requests, isEmpty);
     });
 
-    // 9-R2-03: a user's own action (connect, finish, opt in, disconnect)
+    // A user's own action (connect, finish, opt in, disconnect)
     // waits a bounded time for a verdict that is pending: returning from the
     // browser is an app resume, which re-probes the binding. It proceeds once
     // verified; it is refused at once when the verdict is already a
@@ -243,7 +237,7 @@ void main() {
           expect(server.requests, isEmpty);
         });
 
-        // Review of this piece, M1: a failed probe schedules a retry, which
+        // A failed probe schedules a retry, which
         // may still verify inside the bound; the action keeps waiting.
         test('$name: a failed probe while it waits keeps it waiting; the '
             'retry verifies and it is sent', () async {
@@ -339,7 +333,7 @@ void main() {
       });
     });
 
-    // 9-R2-04: a refusal says why, from the gate's state, so the page can
+    // A refusal says why, from the gate's state, so the page can
     // say what is true: a pending verdict may still verify; a different
     // server or no session never does by itself.
     group('why a call was refused (9-R2-04)', () {
@@ -430,7 +424,7 @@ void main() {
       }
     });
 
-    // §7.10 "queues nothing for later" (review r1 #3): a notice never waits
+    // A notice queues nothing for later: it never waits
     // at the gate; while it is unverified the notice is dropped.
     test('nowPlaying while the gate is unverified sends nothing, ever',
         () async {
@@ -444,7 +438,7 @@ void main() {
       expect(server.requests, hasLength(1), reason: 'verified: sent');
     });
 
-    // 9-R1-39: right after startConnection the state still reads verified
+    // Right after startConnection the state still reads verified
     // while isVerifiedNow is false; a notice then must be dropped, never
     // held and sent once the connection verifies again.
     test('nowPlaying while a new connection starts is dropped, never late',
@@ -616,14 +610,11 @@ void main() {
 
     test('lastfmApiProvider uses the bound client and the scope gate',
         () async {
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          apiClientProvider.overrideWithValue(testApiClient('http://s', server)),
-          serverBindingGateProvider.overrideWithValue(controlled.gate),
-        ],
+      final c = testContainer(
+        db: db,
+        api: testApiClient('http://s', server),
+        gate: controlled.gate,
       );
-      addTearDown(c.dispose);
       await verify();
       server.stamp = otherInstance;
 
@@ -635,7 +626,7 @@ void main() {
     });
   });
 
-  // 9-R2-03: the wait for a pending verdict is bounded (about 10 s, fake
+  // The wait for a pending verdict is bounded (about 10 s, fake
   // time). When it expires the action is refused with BindingNotVerified
   // and nothing is sent, not even once the probe verifies later.
   for (final name in mutations) {
@@ -673,7 +664,7 @@ void main() {
     });
   }
 
-  // §7.8: one attempt with a 45-second timeout (not the client's 10 s
+  // One attempt with a 45-second timeout (not the client's 10 s
   // default), and a timeout is not "offline". Fake time.
   for (final name in ['connect', 'complete']) {
     testWidgets('$name waits 45 s, then times out without going offline',

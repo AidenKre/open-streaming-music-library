@@ -22,7 +22,8 @@ from pathlib import Path
 
 import pytest
 
-from app.database.database import Database, DatabaseContext, SchemaVersionRefused
+from app.database.database import Database, DatabaseContext
+from app.database.schema import SchemaVersionRefused
 from tests.schema_fixtures import (
     INIT_SQL,
     PRE_RESET_VERSION,
@@ -314,7 +315,7 @@ def test_a_step_that_does_not_advance_the_version_fails_instead_of_looping(
     assert _rows(path) == rows
 
 
-# --- steps that stop short of the latest version (U03-B-03) ---------------------------------------
+# --- steps that stop short of the latest version -------------------------------------------------
 
 
 def test_a_bumped_version_with_no_step_leaves_the_file_at_its_version(path, monkeypatch):

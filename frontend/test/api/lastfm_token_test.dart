@@ -1,4 +1,4 @@
-// Sign-off OPEN-M-11, Phase 9 adaptation (E9): the Last.fm calls ask the
+// The Last.fm calls ask the
 // token client's own rule (verified, the server's address, online) before
 // they send. Verified but offline, the status read fails fast as "not
 // verified now" (needs a connection) and an action is refused at once
@@ -7,13 +7,11 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/lastfm_api.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_service.dart';
@@ -28,6 +26,8 @@ import '../helpers/fake_lastfm_api.dart' show liveIntegrations;
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 /// The real API, counting status reads.
 class _Counting extends LastfmApi {
@@ -75,7 +75,7 @@ void main() {
   late bool offline;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     offline = false;
     gate = ServerBindingGate(
@@ -86,8 +86,7 @@ void main() {
       backoff: BackoffSchedule(jitter: 0),
       isOffline: () => offline,
     );
-    unawaited(gate.startConnection('http://s'));
-    await pumpEventQueue();
+    await gate.startConnection('http://s');
     expect(gate.state, isA<BindingVerified>());
     wire = _Wire();
     final client = testApiClient(
@@ -140,7 +139,7 @@ void main() {
     });
   }
 
-  // Review s9 F1/F2: "verified now" as the Integrations model uses it follows
+  // "Verified now" as the Integrations model uses it follows
   // the token client's rule, so offline it waits for the next verified edge
   // (the reconnect) instead of re-reading at once in a loop.
   test('isVerifiedNow: verified but offline is not', () async {
@@ -159,12 +158,11 @@ void main() {
       gate: gate,
     );
     offline = true;
-    final c = ProviderContainer(overrides: [
+    final c = testContainer(overrides: [
       lastfmApiProvider.overrideWithValue(counting),
       integrationsFeatureProvider.overrideWith(
           (ref) async => liveIntegrations()),
     ]);
-    addTearDown(c.dispose);
     c.listen(lastfmServiceProvider, (_, _) {});
     try {
       await c.read(lastfmServiceProvider.future);

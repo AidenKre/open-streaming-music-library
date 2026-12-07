@@ -1,5 +1,5 @@
-// D4 (owner, 2026-11-17): the unsent-edits banner counts in words, and an
-// edit's track is named for a person, never by its internal ID.
+// The unsent-edits banner counts in words, and an edit's track is named for
+// a person, never by its internal ID.
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/models/pending_edit_display.dart';

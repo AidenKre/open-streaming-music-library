@@ -1,5 +1,5 @@
-// Phase 8 spec §6 "Possible duplicates": the page's input and presentation
-// state (SC-26). Page-scoped: created when the page opens, disposed when it
+// Possible duplicates: the page's input and presentation
+// state. Page-scoped: created when the page opens, disposed when it
 // closes. Every rule (badge, differing fields, header words, order,
 // availability of server deletion, the delete review, when "Delete this
 // copy" is blocked and what a pair's deletion status says) lives in the
@@ -111,8 +111,10 @@ abstract interface class DuplicatesControls implements Listenable {
 
   Future<void> loadMore();
 
-  /// Loads the summary and the first page of the current chip again.
-  Future<void> refresh();
+  /// Loads the summary and the first page of the current chip again. With
+  /// [resume] (the list notice's Retry), a later page whose read failed is
+  /// asked for again instead: the pairs shown stay.
+  Future<void> refresh({bool resume = false});
 
   /// What the page says while [summaryLoad] or [listLoad] is
   /// [DuplicatesLoad.needsConnection]: why nothing can be read now.
@@ -196,7 +198,7 @@ class DuplicatesController extends ChangeNotifier
         _refusal = null;
         _notify();
       } else {
-        refresh();
+        _backOnline();
       }
     });
     _previewSub = _ref.container.listen(
@@ -230,6 +232,10 @@ class DuplicatesController extends ChangeNotifier
   DuplicatesLoad _listLoad = DuplicatesLoad.idle;
   List<DuplicatePairView> _pairs = const [];
   String? _cursor;
+
+  /// The last pair of the latest page accepted: the cursor the next page
+  /// starts after, so that page never lists it.
+  DuplicatePairDto? _frontier;
   bool _pageInFlight = false;
   int _listSeq = 0;
   int _summarySeq = 0;
@@ -268,19 +274,57 @@ class DuplicatesController extends ChangeNotifier
   bool get hasMore => _cursor != null;
 
   @override
-  Future<void> refresh() async {
+  Future<void> refresh({bool resume = false}) async {
     if (_disposed) return;
+    // The notice's Retry retries only a list that shows its failure: a retry
+    // already on its way, or a tap after the list loaded, reads nothing.
+    if (resume &&
+        _listLoad != DuplicatesLoad.failed &&
+        _listLoad != DuplicatesLoad.needsConnection) {
+      return;
+    }
     _refusal = null;
     if (_ref.read(offlineModeProvider)) {
       _summarySeq++;
       _listSeq++;
       _pageInFlight = false;
+      _moreOwed = false;
       _summaryLoad = DuplicatesLoad.needsConnection;
       _listLoad = DuplicatesLoad.needsConnection;
       _notify();
       return;
     }
-    await Future.wait([_loadSummary(), _startListing(), _loadUnfinished()]);
+    // Retry retries what failed: a later page asks for that page again.
+    final list = resume && _moreOwed && _cursor != null
+        ? loadMore()
+        : _startListing();
+    await Future.wait([_loadSummary(), list, _loadUnfinished()]);
+  }
+
+  /// A reply was lost, so the server may have dismissed or restored a pair
+  /// that is shown again: the list is read again from the first page once the
+  /// connection is back, whatever page is owed.
+  bool _unsureMet = false;
+
+  /// Back online: a later page whose read failed is asked for again (the
+  /// pairs shown stay); otherwise, or after a lost reply, the list is read
+  /// again from the first page.
+  void _backOnline() {
+    if (_disposed) return;
+    final unsure = _unsureMet;
+    _unsureMet = false;
+    final owed =
+        !unsure &&
+        _moreOwed &&
+        _cursor != null &&
+        (_listLoad == DuplicatesLoad.failed ||
+            _listLoad == DuplicatesLoad.needsConnection);
+    if (!owed) {
+      refresh();
+      return;
+    }
+    _refusal = null;
+    unawaited(Future.wait([_loadSummary(), loadMore(), _loadUnfinished()]));
   }
 
   /// The server's unfinished deletions were read during this page's life.
@@ -353,21 +397,31 @@ class DuplicatesController extends ChangeNotifier
       unawaited(_loadSummary(quiet: _header != null));
     }
     if (_listLoad == DuplicatesLoad.needsConnection) {
-      unawaited(_startListing());
+      // A refused Load more resumes at its page: the pairs shown stay.
+      unawaited(_moreOwed ? loadMore() : _startListing());
     }
     if (!_unfinishedKnown) unawaited(_loadUnfinished());
   }
+
+  /// The last page read that failed was a later page: the pairs and the
+  /// cursor stay, and the list notice's Retry asks for the same page again
+  /// (a refusal as not connected also does once the binding verifies). Read
+  /// only while the list shows that failure.
+  bool _moreOwed = false;
 
   Future<void> _startListing() {
     if (_ref.read(offlineModeProvider)) {
       _refusal = null;
       _listSeq++;
       _pageInFlight = false;
+      _moreOwed = false;
       _listLoad = DuplicatesLoad.needsConnection;
       _notify();
       return Future.value();
     }
+    _moreOwed = false;
     _cursor = null;
+    _frontier = null;
     _pairs = const [];
     return _loadPage(++_listSeq, null, first: true);
   }
@@ -411,6 +465,8 @@ class DuplicatesController extends ChangeNotifier
             _view(p),
       ];
       _cursor = page.nextAfter;
+      if (page.pairs.isNotEmpty) _frontier = page.pairs.last;
+      _moreOwed = false;
       for (final a in unconfirmed) {
         if (a.undone && !a.failed) _reinsert(a);
       }
@@ -424,6 +480,7 @@ class DuplicatesController extends ChangeNotifier
       _listLoad = e is LibraryToolsNotConnected
           ? DuplicatesLoad.needsConnection
           : DuplicatesLoad.failed;
+      _moreOwed = !first;
       if (e is LibraryToolsNotConnected) {
         _refusal = e.reason;
         _reload.arm();
@@ -484,6 +541,11 @@ class DuplicatesController extends ChangeNotifier
 
   static const _gone = 'This pair is no longer in your library.';
 
+  /// The reply was lost: the server may have done it.
+  static const _unsure =
+      'The connection to the server failed, so this may not have gone '
+      'through. The list is read again when the connection is back.';
+
   bool _listed(DuplicatePairView row) => _pairs.any(
     (p) => p.key == row.key && identical(p.pair, row.pair),
   );
@@ -539,7 +601,10 @@ class DuplicatesController extends ChangeNotifier
         _message = _gone;
       } else {
         if (!a.undone) _reinsert(a);
-        _message = a.dismissFirst
+        if (e is NetworkException) _unsureMet = true;
+        _message = e is NetworkException
+            ? _unsure
+            : a.dismissFirst
             ? "Couldn't mark these as not duplicates. Nothing changed."
             : "Couldn't restore this pair. Nothing changed.";
       }
@@ -558,8 +623,11 @@ class DuplicatesController extends ChangeNotifier
       if (_disposed) return;
       a.failed = true;
       _removeIfCurrent(a);
+      if (e is NetworkException) _unsureMet = true;
       _message = _isGone(e)
           ? _gone
+          : e is NetworkException
+          ? _unsure
           : a.dismissFirst
           ? "Couldn't undo. The pair stays under Dismissed."
           : "Couldn't undo. The pair stays under Open.";
@@ -605,15 +673,21 @@ class DuplicatesController extends ChangeNotifier
     );
     if (i < 0) {
       // Past the loaded range with more pages to come: it arrives with its
-      // own page.
-      if (_cursor != null) return;
+      // own page. The last pair of the latest page does not: the next page
+      // starts after it.
+      final frontier = _frontier;
+      if (_cursor != null &&
+          (frontier == null ||
+              compareDuplicatePairs(a.row.pair, frontier) > 0)) {
+        return;
+      }
       i = _pairs.length;
     }
     _pairs = [..._pairs.sublist(0, i), a.row, ..._pairs.sublist(i)];
   }
 
   @override
-  // Offline, or the server check failed (sign-off OPEN-M-11: as playback).
+  // Offline, or the server check failed (as playback).
   bool get canPlay => !_ref.read(streamsUnavailableProvider)();
 
   PreviewState get _preview => _ref.read(previewPlayerProvider);

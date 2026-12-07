@@ -1,15 +1,14 @@
-"""Phase 6.5A.2b: the ingest identity writer (spec §6.2 first row; plan D6, D12, D14).
+"""The ingest identity writer.
 
 The organizer computes the exact layer synchronously on the source, after the
 "changed since read" re-check and before the move, and carries it on the
 ``Track`` into ``add_track``. A compute failure of any kind never changes the
-import outcome (DEV-M-10: an environmental outcome would keep an archive and
-re-import it on every start).
+import outcome (an environmental outcome would keep an archive and re-import
+it on every start).
 """
 
-import shutil
+import json
 import sqlite3
-import subprocess
 import threading
 from pathlib import Path
 from unittest.mock import patch
@@ -17,18 +16,17 @@ from unittest.mock import patch
 import pytest
 
 import app.services.audio_identity as audio_identity
+import app.services.metadata as metadata
 import app.services.organizer as organizer
-from app.database import DatabaseContext
 from app.database.database import Database
 from app.models.track_meta_data import TrackMetaData
-from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable, compute_exact
+from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services.ffmpeg_runner import CaptureTimeout, FfmpegError, FfmpegProcessRegistry
+from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, FfmpegError, FfmpegProcessRegistry
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
-from tests.owned_database import OwnedTestDatabase
-from tests.schema_fixtures import INIT_SQL
-from tests.tool_call_capture import tool_call
+from tests.schema_fixtures import INIT_SQL  # noqa: F401  (test_tool_call_capture imports it from here)
+from tests.tool_stand_ins import CaptureRunner
 
 IDENTITY = AudioIdentity(
     exact=ExactAudioHash(KIND_PCM, "cd" * 32, 44100, 2, 16),
@@ -126,7 +124,7 @@ def test_a_failed_hash_still_imports(tmp_path, reason):
 
 
 def test_the_hash_is_skipped_once_stopping(tmp_path):
-    """Plan D14: shutdown never waits on an ingest hash; the layer stays pending."""
+    """Shutdown never waits on an ingest hash; the layer stays pending."""
     compute = Recorder()
     org, added = _organizer(tmp_path, compute=compute, should_stop=lambda: True)
 
@@ -164,11 +162,7 @@ class SpyWakeup:
 
 
 @pytest.fixture
-def env(tmp_path):
-    db = OwnedTestDatabase(
-        DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
-    )
-    assert db.initialize()
+def env(db, tmp_path):
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     return db, manager, tmp_path
 
@@ -182,14 +176,48 @@ def _pipeline(env, **kwargs):
     return organizer_
 
 
-def _flac(path, title="Lucky"):
+# What ffprobe and ffmpeg 9.1 printed once for a 1 s FLAC sine tagged "Lucky"
+# by Radiohead: its metadata (``{path}`` is the probed file), its stream
+# fields, its exact hash and the version; ``digest`` is the hash written out
+# separately, the value the stored row must hold.
+ANSWERS = json.loads((Path(__file__).parent / "fixtures" / "identity_ingest_answers.json").read_text())
+
+
+def _flac(path):
+    """A file at ``path`` the recorded answers stand for."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-         "-metadata", f"title={title}", "-metadata", "artist=Radiohead", "-c:a", "flac", str(path)],
-        check=True,
-    )
+    path.write_bytes(b"flac stand-in")
     return path
+
+
+def _ok(stdout):
+    return CaptureResult(returncode=0, stdout=stdout.encode(), stderr="")
+
+
+def _metadata_tool(monkeypatch, source):
+    """The source's recorded metadata, at ``metadata.run_capture``."""
+    runner = CaptureRunner({"ffprobe": _ok(ANSWERS["metadata"].replace("{path}", str(source)))})
+    monkeypatch.setattr(metadata, "run_capture", runner)
+    return runner
+
+
+def _identity_tools(monkeypatch, failure=None):
+    """``audio_identity.run_capture``, answered by command: ``ffmpeg -version``
+    from one ``CaptureRunner``, the stream probe and the hash from another; with
+    ``failure`` every call raises it. The cached version is emptied, so the
+    version is asked. Returns both runners, their calls recorded."""
+    version = CaptureRunner({"ffmpeg": failure or _ok(ANSWERS["ffmpeg_version"])})
+    audio = CaptureRunner({
+        "ffprobe": failure or _ok(ANSWERS["streams"]),
+        "ffmpeg": failure or _ok(ANSWERS["hash"]),
+    })
+
+    def run(cmd, **kwargs):
+        return (version if list(cmd) == ["ffmpeg", "-version"] else audio)(cmd, **kwargs)
+
+    monkeypatch.setattr(audio_identity, "run_capture", run)
+    monkeypatch.setattr(audio_identity, "_tool_versions_cache", None)
+    return audio, version
 
 
 def _row(db):
@@ -201,13 +229,11 @@ def _row(db):
         conn.close()
 
 
-@pytest.mark.requires_ffmpeg
-def test_an_ingest_writes_the_exact_layer_current_with_the_track(env):
+def test_an_ingest_writes_the_exact_layer_current_with_the_track(env, monkeypatch):
     db, _, tmp = env
     source = _flac(tmp / "import" / "lucky.flac")
-    reference = tmp / "reference.flac"
-    shutil.copy(source, reference)
-    expected = compute_exact(reference, "flac")
+    _metadata_tool(monkeypatch, source)
+    _identity_tools(monkeypatch)
 
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
@@ -215,14 +241,15 @@ def test_an_ingest_writes_the_exact_layer_current_with_the_track(env):
     [row] = _row(db)
     assert row["uuid_id"] == track.uuid_id
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) \
-        == ("current", "pcm_sha256", expected.digest)
+        == ("current", "pcm_sha256", ANSWERS["digest"])
     assert (row["fp_state"], row["match_state"], row["priority"]) == ("unavailable", "pending", 0)
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_present_fingerprinter_leaves_the_fingerprint_pending(env):
+def test_a_present_fingerprinter_leaves_the_fingerprint_pending(env, monkeypatch):
     db, _, tmp = env
     source = _flac(tmp / "import" / "lucky.flac")
+    _metadata_tool(monkeypatch, source)
+    _identity_tools(monkeypatch)
 
     assert _pipeline(env, fingerprinter_present=True).organize(source) is ImportOutcome.IMPORTED
 
@@ -230,15 +257,15 @@ def test_a_present_fingerprinter_leaves_the_fingerprint_pending(env):
     assert row["fp_state"] == "pending"
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("failure", [FfmpegError("ffmpeg not found"), CaptureTimeout("slow")])
-def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending(env, failure):
-    """Plan D12 (binding): never TOOL_UNAVAILABLE for an identity failure."""
+def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending(env, failure, monkeypatch):
+    """Never TOOL_UNAVAILABLE for an identity failure."""
     db, _, tmp = env
     source = _flac(tmp / "import" / "lucky.flac")
+    _metadata_tool(monkeypatch, source)
+    _identity_tools(monkeypatch, failure)
 
-    with patch("app.services.audio_identity.run_capture", autospec=True, side_effect=failure):
-        assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
+    assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
     [track] = db.get_tracks()
     assert track.file_path.is_file()
@@ -246,23 +273,17 @@ def test_ffmpeg_missing_or_timing_out_still_imports_with_the_exact_layer_pending
     assert (row["exact_state"], row["exact_digest"], row["failure_reason"]) == ("pending", None, None)
 
 
-@pytest.mark.requires_ffmpeg
-def test_the_ingest_hash_runs_under_the_pipelines_registry(env):
-    """Plan D14: shutdown can kill a running ingest hash through the registry."""
+def test_the_ingest_hash_runs_under_the_pipelines_registry(env, monkeypatch):
+    """Shutdown can kill a running ingest hash through the registry."""
     db, _, tmp = env
     source = _flac(tmp / "import" / "lucky.flac")
     registry = FfmpegProcessRegistry()
-    seen = []
-    real = audio_identity.run_capture
+    _metadata_tool(monkeypatch, source)
+    audio, version = _identity_tools(monkeypatch)
 
-    def spy(cmd, **kwargs):
-        call = tool_call(real, cmd, **kwargs)
-        seen.append((call["registry"], call["job_id"]))
-        return real(cmd, **kwargs)
+    assert _pipeline(env, identity_registry=registry).organize(source) is ImportOutcome.IMPORTED
 
-    with patch("app.services.audio_identity.run_capture", autospec=True, side_effect=spy):
-        assert _pipeline(env, identity_registry=registry).organize(source) is ImportOutcome.IMPORTED
-
+    seen = [(call["registry"], call["job_id"]) for _, call in audio.calls + version.calls]
     assert seen and all(r is registry and job is not None for r, job in seen)
     assert _row(db)[0]["exact_state"] == "current"
 

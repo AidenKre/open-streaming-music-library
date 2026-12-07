@@ -57,8 +57,8 @@ abstract class RecoverableService {
   /// can fire back-to-back with cold start.
   Future<void> recover(RecoveryTrigger trigger);
 
-  /// Whether this member makes network requests and so must await the SC-01
-  /// binding gate before its first one. Fail-closed: every member declares it.
+  /// Whether this member makes network requests and so must await the binding
+  /// gate before its first one. Fail-closed: every member declares it.
   bool get requiresBinding;
 }
 
@@ -86,7 +86,7 @@ class RecoveryPriority {
   static const uploads = 84;
 
   /// Resume unanswered server deletions and poll their receipts (after
-  /// uploads; Phase 8).
+  /// uploads).
   static const deleteJobs = 83;
 
   /// Re-dispatch downloads that were left queued while offline.

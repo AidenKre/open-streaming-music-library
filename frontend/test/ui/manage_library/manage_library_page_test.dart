@@ -1,6 +1,5 @@
-// Phase 8 spec §3, §4 para 3, §6 (8B.1c, S7): the Manage library page renders
-// what ManageLibraryControls says and forwards every input to it (SC-26).
-import 'package:drift/native.dart';
+// The Manage library page renders what ManageLibraryControls says and
+// forwards every input to it.
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +22,7 @@ import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 import '../browse_harness.dart';
+import '../../helpers/test_database.dart';
 import 'fake_manage_library_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
@@ -36,7 +36,7 @@ void main() {
   late FakeManageLibraryControls fake;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
     fake = FakeManageLibraryControls();
   });
@@ -135,6 +135,7 @@ void main() {
       tester,
     ) async {
       fake.availability = ServerDeleteAvailability.notOffered;
+      fake.select(items);
       await pumpPage(tester);
       final text = bannerText(tester);
       expect(
@@ -145,20 +146,25 @@ void main() {
         text,
         isNot(unavailableText(DeleteJobsUnavailableReason.switchedOff)),
       );
+      expect(find.byKey(_review), findsNothing);
       await teardownTree(tester);
     });
 
     testWidgets('unreachable mentions the connection', (tester) async {
       fake.availability = ServerDeleteAvailability.unreachable;
+      fake.select(items);
       await pumpPage(tester);
       expect(bannerText(tester), contains('connection'));
+      expect(find.byKey(_review), findsNothing);
       await teardownTree(tester);
     });
 
     testWidgets('checking says it is checking', (tester) async {
       fake.availability = ServerDeleteAvailability.checking;
+      fake.select(items);
       await pumpPage(tester);
       expect(bannerText(tester), contains('Checking'));
+      expect(find.byKey(_review), findsNothing);
       await teardownTree(tester);
     });
 
@@ -177,19 +183,6 @@ void main() {
   });
 
   group('Review deletion action', () {
-    // One test per availability: the harness's download manager is
-    // disposed with each pumped tree.
-    for (final a in ServerDeleteAvailability.values) {
-      if (a == ServerDeleteAvailability.enabled) continue;
-      testWidgets('is absent when ${a.name}', (tester) async {
-        fake = FakeManageLibraryControls(availability: a);
-        fake.select(items);
-        await pumpPage(tester);
-        expect(find.byKey(_review), findsNothing, reason: '$a');
-        await teardownTree(tester);
-      });
-    }
-
     testWidgets('is disabled with an empty selection', (tester) async {
       await pumpPage(tester);
       final button = tester.widget<FilledButton>(find.byKey(_review));
@@ -355,9 +348,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // The owner, 2026-11-17: "We should never reveal track ids to users."
-  // The real controller and the real page, with two tracks that read the
-  // same.
+  // Track ids are never revealed to users. The real controller and the real
+  // page, with two tracks that read the same.
   group('no track ID is shown', () {
     const twinA = 'aaaa1111-0000-4000-8000-000000000001';
     const twinB = 'bbbb2222-0000-4000-8000-000000000002';
@@ -383,6 +375,7 @@ void main() {
         ),
       ]);
       final jobs = _JobsOnly();
+      addTearDown(jobs.map.dispose);
       tester.view.physicalSize = const Size(800, 1400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -486,6 +479,7 @@ class _NoReceipts implements LibraryToolsApi {
   Future<DeletionJobPageDto> listJobs({
     String? after,
     int? limit,
+    bool unfinished = false,
     Future<void>? abortTrigger,
     bool waitForBinding = true,
   }) async => const DeletionJobPageDto(jobs: [], nextAfter: null);

@@ -193,65 +193,28 @@ void main() {
       expect(delays.single, const Duration(seconds: 2));
     });
 
-    test('honors Retry-After: <HTTP-date>', () async {
-      var calls = 0;
-      final delays = <Duration>[];
-      final futureDate = DateTime.now().toUtc().add(const Duration(seconds: 3));
-      // HTTP-date format: "EEE, dd MMM yyyy HH:mm:ss GMT"
-      String fmt(DateTime d) {
-        const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-        const months = [
-          'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-        ];
-        String two(int n) => n.toString().padLeft(2, '0');
-        return '${weekdays[d.weekday - 1]}, ${two(d.day)} ${months[d.month - 1]} '
-            '${d.year} ${two(d.hour)}:${two(d.minute)}:${two(d.second)} GMT';
-      }
-
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          calls++;
-          if (calls == 1) {
-            return Response('try later', 503, headers: {'retry-after': fmt(futureDate)});
-          }
-          return Response(jsonEncode({'ok': true}), 200);
-        }),
-      );
-      api.setDelayFnForTest((d) async {
-        delays.add(d);
-      });
-
-      final result = await api.getJson(['tracks']);
-
-      expect(result['ok'], true);
-      expect(delays, hasLength(1));
-      // Allow a small tolerance — the date math is computed at request time.
-      expect(delays.single.inMilliseconds, greaterThan(1500));
-      expect(delays.single.inMilliseconds, lessThan(4000));
-    });
-
-    test('clamps Retry-After to 10 seconds', () async {
+    test('does not shorten a Retry-After above the cap into an early retry',
+        () async {
       var calls = 0;
       final delays = <Duration>[];
       api = testApiClient(
         'http://localhost:8000',
         MockClient((req) async {
           calls++;
-          if (calls == 1) {
-            return Response('try later', 503, headers: {'retry-after': '3600'});
-          }
-          return Response(jsonEncode({'ok': true}), 200);
+          return Response('try later', 503, headers: {'retry-after': '3600'});
         }),
       );
       api.setDelayFnForTest((d) async {
         delays.add(d);
       });
 
-      await api.getJson(['tracks']);
-
-      expect(delays.single, const Duration(seconds: 10));
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<ApiException>().having(
+            (e) => e.retryAfter, 'retryAfter', const Duration(seconds: 3600))),
+      );
+      expect(calls, 1);
+      expect(delays, isEmpty);
     });
 
     test('ignores malformed Retry-After and falls back to backoff', () async {
@@ -308,6 +271,210 @@ void main() {
     });
   });
 
+  group('ApiClient retry — the server\'s wait is kept and honoured', () {
+    const httpDate = 'Sat, 21 Nov 2026 12:00:05 GMT';
+
+    test('a wait longer than maxRetryAfter stops after the first attempt and is kept',
+        () async {
+      var calls = 0;
+      final delays = <Duration>[];
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response('busy', 503, headers: {'retry-after': '30'});
+        }),
+      );
+      api.setDelayFnForTest((d) async => delays.add(d));
+
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 503)
+            .having((e) => e.retryAfter, 'retryAfter', const Duration(seconds: 30))
+            .having((e) => e.headerRetryAfter, 'headerRetryAfter',
+                const Duration(seconds: 30))),
+      );
+      expect(calls, 1, reason: 'no early, useless retry');
+      expect(delays, isEmpty);
+    });
+
+    test('an HTTP-date Retry-After is read from the injected clock', () async {
+      var calls = 0;
+      final delays = <Duration>[];
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          if (calls == 1) {
+            return Response('busy', 503, headers: {'retry-after': httpDate});
+          }
+          return Response(jsonEncode({'ok': true}), 200);
+        }),
+      );
+      api.setNowForTest(() => DateTime.utc(2026, 11, 21, 12, 0, 0));
+      api.setDelayFnForTest((d) async => delays.add(d));
+
+      final result = await api.getJson(['tracks']);
+
+      expect(result['ok'], true);
+      expect(delays.single, const Duration(seconds: 5));
+    });
+
+    test('an HTTP-date past the cap is kept on the error, read from the clock',
+        () async {
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async =>
+            Response('busy', 503, headers: {'retry-after': httpDate})),
+      );
+      api.setNowForTest(() => DateTime.utc(2026, 11, 21, 11, 59, 0));
+
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<ApiException>().having(
+            (e) => e.retryAfter, 'retryAfter', const Duration(seconds: 65))),
+      );
+    });
+
+    test('the wait stays on the error when the attempts run out', () async {
+      var calls = 0;
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response('busy', 503, headers: {'retry-after': '2'});
+        }),
+      );
+
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<ApiException>().having(
+            (e) => e.retryAfter, 'retryAfter', const Duration(seconds: 2))),
+      );
+      expect(calls, 3);
+    });
+
+    test('the body\'s retry_after_s wins over the header', () {
+      final e = ApiException(
+        503,
+        jsonEncode({
+          'detail': {'error': databaseBusyCode, 'retry_after_s': 1},
+        }),
+        headerRetryAfter: const Duration(seconds: 30),
+      );
+      expect(e.retryAfter, const Duration(seconds: 1));
+      expect(ApiException(503, 'x').retryAfter, isNull);
+    });
+  });
+
+  group('ApiClient retry — an answer the server says is not retryable', () {
+    const unusableSentence =
+        "This account's music folder on the server is not usable. The "
+        "server's admin needs to fix it.";
+
+    test('a 503 answered retryable:false is sent once and keeps its sentence',
+        () async {
+      var calls = 0;
+      final delays = <Duration>[];
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response(
+            jsonEncode({
+              'detail': {
+                'error': 'library_folder_unusable',
+                'message': unusableSentence,
+                'retryable': false,
+              },
+            }),
+            503,
+          );
+        }),
+      );
+      api.setDelayFnForTest((d) async => delays.add(d));
+
+      await expectLater(
+        api.getJson(['tracks']),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 503)
+            .having((e) => e.errorCode, 'errorCode', 'library_folder_unusable')
+            .having((e) => e.detailMessage, 'detailMessage', unusableSentence)),
+      );
+      expect(calls, 1, reason: 'the server said a retry cannot help');
+      expect(delays, isEmpty);
+    });
+
+    test('a streamed send answered 503 retryable:false is sent once and keeps the server\'s sentence',
+        () async {
+      const permissionSentence =
+          "The server doesn't have permission to read this music. The "
+          "server's admin needs to fix it.";
+      var calls = 0;
+      final delays = <Duration>[];
+      api = testApiClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          calls++;
+          return Response(
+            jsonEncode({
+              'detail': {
+                'error': 'track_file_unreadable',
+                'message': permissionSentence,
+                'retryable': false,
+              },
+            }),
+            503,
+          );
+        }),
+      );
+      api.setDelayFnForTest((d) async => delays.add(d));
+
+      await expectLater(
+        api.send(
+          () => Request('GET', Uri.parse('http://localhost:8000/tracks/x/stream')),
+        ),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 503)
+            .having((e) => e.errorCode, 'errorCode', 'track_file_unreadable')
+            .having((e) => e.finalRefusalMessage, 'finalRefusalMessage',
+                permissionSentence)),
+      );
+      expect(calls, 1, reason: 'the server said a retry cannot help');
+      expect(delays, isEmpty);
+    });
+
+    test('a 503 without retryable:false is still retried three times',
+        () async {
+      for (final detail in <Object?>[
+        null,
+        {'error': databaseBusyCode, 'retryable': true},
+        {'error': 'something_else'},
+      ]) {
+        var calls = 0;
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            calls++;
+            return Response(
+              detail == null ? 'busy' : jsonEncode({'detail': detail}),
+              503,
+            );
+          }),
+        );
+        api.setDelayFnForTest((d) async {});
+
+        await expectLater(
+          api.getJson(['tracks']),
+          throwsA(isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 503)),
+        );
+        expect(calls, 3, reason: 'detail $detail');
+      }
+    });
+  });
+
   group('ApiClient retry — per-attempt timeout', () {
     // Virtual time (testWidgets): both the mock's Future.delayed and the
     // client's .timeout() are Dart timers, so the fake clock drives them.
@@ -352,9 +519,6 @@ void main() {
     });
 
     testWidgets('per-attempt timeout fires INDEPENDENTLY of the configured value', (tester) async {
-      // Reinforces the previous test by using a different timeout value
-      // and asserting elapsed time scales accordingly. Catches a regression
-      // where the timeout becomes hardcoded.
       api = testApiClient(
         'http://localhost:8000',
         MockClient((req) async {
@@ -524,11 +688,6 @@ void main() {
     });
   });
 
-  // ─────────────────────────────────────────────────────────────────────
-  // Gap-closing tests added after the post-retry-system review.
-  // Each group references the gap ID from the review (G1, G2, ...).
-  // ─────────────────────────────────────────────────────────────────────
-
   group('ApiClient retry — G1: ClientException exhaustion', () {
     test('persistent ClientException exhausts to NetworkException with cause', () async {
       api = testApiClient(
@@ -669,8 +828,6 @@ void main() {
       });
 
       await api.getJson(['tracks']);
-      // http.Response normalizes header keys to lowercase, so our
-      // `headers['retry-after']` lookup matches.
       expect(delays.single, const Duration(seconds: 2));
     });
   });

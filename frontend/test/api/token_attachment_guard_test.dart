@@ -1,4 +1,4 @@
-// Sign-off OPEN-M-11 (2026-11-17) guard: the session token reaches a server
+// Guard: the session token reaches a server
 // only through the one place, `AuthenticatedClient` (which asks the binding
 // gate per request), plus the reviewed exceptions listed below.
 //
@@ -17,7 +17,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:file/file.dart' as file;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +26,7 @@ import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/api/uploads_api.dart';
+import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -36,6 +36,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/queue_warm_service.dart';
@@ -45,8 +46,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/lib_sources.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 /// Pattern name -> regular expression (applied per line, comments removed).
 final _patterns = <String, RegExp>{
@@ -63,7 +67,7 @@ final _patterns = <String, RegExp>{
   'revoke exemption': RegExp(r'\b(revokeExemption|revokeOnceClient)\('),
   'raw HTTP client':
       RegExp(r'(\bhttp\.Client\(\)|\bHttpClient\(|\bIOClient\()'),
-  // A media token handed to a URL builder (sign-off OPEN-M-11 step D).
+  // A media token handed to a URL builder.
   'mediaToken: argument': RegExp(r'\bmediaToken:'),
 };
 
@@ -100,8 +104,8 @@ const _allowed = <String, Map<String, int>>{
     'mediaToken: argument': 1,
   },
   // Cover art: the header goes per request only after whenMaySendTokenTo
-  // (the gate's rule); the player's media token (OPEN-M-11 step D, not yet
-  // gated at the stream-URL build).
+  // (the gate's rule); the player's media token (gated later, at the
+  // stream-URL build).
   'lib/playback/audio_dependencies.dart': {
     'bearerAuthHeader(': 1,
     'credentials .token read': 1,
@@ -110,7 +114,7 @@ const _allowed = <String, Map<String, int>>{
   // Media-token URL builders and log redaction.
   'lib/playback/stream_uris.dart': {'access_token': 4},
   // The player: the one stream-URL build with the media token, after the
-  // gate's permit (OPEN-M-11 step D); reads the token back for redaction.
+  // gate's permit; reads the token back for redaction.
   'lib/playback/just_audio_engine.dart': {
     'access_token': 1,
     'mediaToken: argument': 1,
@@ -125,16 +129,17 @@ const _allowed = <String, Map<String, int>>{
 };
 
 /// Counts per file and pattern over `lib/`, comments removed. Generated
-/// files are skipped.
-Map<String, Map<String, int>> _scan() {
+/// files are skipped. Computed once, on first use.
+Map<String, Map<String, int>> _scan() => _scanned ??= _scanSources();
+
+Map<String, Map<String, int>>? _scanned;
+
+Map<String, Map<String, int>> _scanSources() {
   final found = <String, Map<String, int>>{};
-  final files = Directory('lib')
-      .listSync(recursive: true)
-      .whereType<File>()
-      .where((f) => f.path.endsWith('.dart') && !f.path.endsWith('.g.dart'));
-  for (final f in files) {
-    final path = f.path.replaceAll(r'\', '/');
-    for (final raw in f.readAsLinesSync()) {
+  for (final MapEntry(key: name, value: text) in libSources().entries) {
+    if (name.endsWith('.g.dart')) continue;
+    final path = 'lib/${name.replaceAll(r'\', '/')}';
+    for (final raw in const LineSplitter().convert(text)) {
       final line = _withoutComment(raw);
       if (line.trim().isEmpty) continue;
       _patterns.forEach((name, re) {
@@ -189,6 +194,15 @@ class _SpyArtCache extends Fake implements BaseCacheManager {
   _SpyArtCache(this.seen);
   final List<_Seen> seen;
 
+  /// The cover-art ID of each cache lookup, in order.
+  final lookups = <int>[];
+  final _lookupWaiters = <int, Completer<void>>{};
+
+  /// Completes once the cache was asked for the art with [coverArtId].
+  Future<void> lookedUp(int coverArtId) => lookups.contains(coverArtId)
+      ? Future.value()
+      : _lookupWaiters.putIfAbsent(coverArtId, Completer<void>.new).future;
+
   @override
   Future<file.File> getSingleFile(String url,
       {String? key, Map<String, String>? headers}) {
@@ -198,8 +212,30 @@ class _SpyArtCache extends Fake implements BaseCacheManager {
 
   @override
   Future<FileInfo?> getFileFromCache(String key,
-          {bool ignoreMemCache = false}) async =>
-      null;
+      {bool ignoreMemCache = false}) async {
+    final id = int.parse(Uri.parse(key).pathSegments.last);
+    lookups.add(id);
+    _lookupWaiters.remove(id)?.complete();
+    return null;
+  }
+}
+
+/// Completes once the download job of [uuidId] is no longer running: it
+/// ended, or it sits queued (offline, or withheld until the server is
+/// verified).
+Future<void> _downloadSettled(DownloadManager downloads, String uuidId) {
+  bool settled() =>
+      downloads.state.jobs.any((j) => j.uuidId == uuidId && !j.isActive);
+  if (settled()) return Future.value();
+  final done = Completer<void>();
+  void check() {
+    if (done.isCompleted || !settled()) return;
+    downloads.removeListener(check);
+    done.complete();
+  }
+
+  downloads.addListener(check);
+  return done.future;
 }
 
 /// Warm-up has its own withheld test (its debounce timer would outlive
@@ -245,31 +281,29 @@ void main() {
               'place is reviewed and safe, add it to _allowed with a reason.');
     });
 
-    // Review s7-session-network F2: the process-wide cover-art disk cache
+    // The process-wide cover-art disk cache
     // queues its downloads, so its HTTP must reach the live scope's token
     // client at the send (scope token route), not carry a header decided
     // earlier.
     test('the cover-art disk cache sends through the scope token route', () {
-      final main = File('lib/main.dart').readAsStringSync();
+      final main = libSources()['main.dart']!;
       expect(main, isNot(contains('DefaultCacheManager()')));
       expect(main, contains('HttpFileService(httpClient: scopeTokenRoute.client)'));
     });
 
-    // Sign-off OPEN-M-11 step D: the player puts the media token in a stream
+    // The player puts the media token in a stream
     // URL only through the gate's permit, and the scope wires the permit and
     // the gate's verdicts into the engine.
     test('the player attaches the media token only through the permit', () {
-      final engine =
-          File('lib/playback/just_audio_engine.dart').readAsStringSync();
+      final engine = libSources()['playback/just_audio_engine.dart']!;
       expect(engine,
           contains('final token = allowToken ? _permittedMediaToken(bare) : null;'));
       expect(engine, contains('quality: quality, mediaToken: token);'));
-      final wiring =
-          File('lib/playback/audio_dependencies.dart').readAsStringSync();
+      final wiring = libSources()['playback/audio_dependencies.dart']!;
       expect(wiring, contains('mediaTokenPermit: gate,'));
       expect(wiring, contains('ref.read(streamsUnavailableProvider)'));
       // The gate's verdicts reach the engine through the queue player's lane.
-      final core = File('lib/playback/queue_player.dart').readAsStringSync();
+      final core = libSources()['playback/queue_player.dart']!;
       expect(core, contains('mediaTokenActionFor('));
     });
 
@@ -285,6 +319,7 @@ void main() {
     late AppDatabase db;
     late Directory dir;
     late List<_Seen> seen;
+    late _SpyArtCache artCache;
     late Future<http.Response> Function(http.Request) server;
 
     setUp(() async {
@@ -292,12 +327,14 @@ void main() {
       final originalPoll = ConversionJobsNotifier.pollInterval;
       addTearDown(() => ConversionJobsNotifier.pollInterval = originalPoll);
       ConversionJobsNotifier.pollInterval = const Duration(days: 1);
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase(closeAtEnd: false);
       dir = await Directory.systemTemp.createTemp('osml-token-guard-');
       seen = [];
+      artCache = _SpyArtCache(seen);
       await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-A');
       await db.into(db.tracks).insert(
-          TracksCompanion.insert(uuidId: 'u1', createdAt: 0, lastUpdated: 0));
+          TracksCompanion.insert(
+              uuidId: 'u1', createdAt: 0, lastUpdated: 0, revision: 1));
       await db.into(db.trackmetadata).insert(
           TrackmetadataCompanion.insert(uuidId: 'u1'));
     });
@@ -308,27 +345,29 @@ void main() {
     });
 
     ProviderContainer scope() {
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        httpClientProvider.overrideWithValue(MockClient((req) async {
-          seen.add(_Seen(req.method, req.url, req.headers));
-          return server(req);
-        })),
-        sessionUrlProvider.overrideWithValue('http://s'),
-        credentialsProvider.overrideWithValue(testCredentials),
-        coverArtDiskCacheProvider.overrideWithValue(_SpyArtCache(seen)),
-        coverArtDirectoryProvider.overrideWithValue(dir),
-        downloadDirectoryProvider.overrideWithValue(() async => dir),
-        queueWarmServiceProvider.overrideWithValue(_NoWarmTimer()),
-        streamQualityProvider.overrideWithValue('320'),
-      ]);
-      addTearDown(c.dispose);
-      return c;
+      return testContainer(
+        db: db,
+        sessionUrl: 'http://s',
+        credentials: testCredentials,
+        overrides: [
+          httpClientProvider.overrideWithValue(MockClient((req) async {
+            seen.add(_Seen(req.method, req.url, req.headers));
+            return server(req);
+          })),
+          coverArtDiskCacheProvider.overrideWithValue(artCache),
+          coverArtDirectoryProvider.overrideWithValue(dir),
+          downloadDirectoryProvider.overrideWithValue(() async => dir),
+          queueWarmServiceProvider.overrideWithValue(_NoWarmTimer()),
+          streamQualityProvider.overrideWithValue('320'),
+        ],
+      );
     }
 
     /// Every sender that can carry the token, driven once. Each failure is
     /// expected (the server is not verified); only what went out counts.
-    Future<void> driveEverySender(ProviderContainer c) async {
+    /// Answers the calls that wait at the gate, each with its error handled:
+    /// unverified, they keep waiting until the gate closes.
+    Future<List<Future<void>>> driveEverySender(ProviderContainer c) async {
       Future<void> quietly(FutureOr<Object?> Function() send) async {
         try {
           await send();
@@ -368,11 +407,16 @@ void main() {
       await quietly(() => c
           .read(coverArtCacheProvider)
           .resolveArtUri(hasAlbumArt: true, coverArtId: 9));
+      // The two senders that run on by themselves: the download worker and
+      // the prefetch.
+      await _downloadSettled(c.read(downloadManagerProvider), 'u1');
+      await artCache.lookedUp(8);
 
-      // Phase 8 senders (E8): library tools and uploads. The calls that
+      // Library tools and uploads. The calls that
       // wait at the gate are not awaited (unverified, they keep waiting).
+      final waiting = <Future<void>>[];
       void detached(Future<Object?> Function() send) =>
-          unawaited(send().then<void>((_) {}, onError: (Object _) {}));
+          waiting.add(send().then<void>((_) {}, onError: (Object _) {}));
       final tools = c.read(libraryToolsApiProvider);
       await quietly(() => tools.listJobs(waitForBinding: false));
       await quietly(() => tools.listDuplicates(waitForBinding: false));
@@ -391,8 +435,11 @@ void main() {
       detached(() => uploads.getBatch('b1'));
       detached(() => uploads.getItem('i1'));
       detached(() => uploads.cancelItem('i1'));
+      detached(() => uploads.usage());
+      // It never waits at the gate, so it is awaited.
+      await quietly(() => uploads.knownFiles([KnownFileQuery('0' * 64, 1)]));
 
-      // Phase 9 senders (E9): Last.fm (no request reaches Last.fm itself:
+      // Last.fm (no request reaches Last.fm itself:
       // these go to this app's server, here a mock).
       final lastfm = c.read(lastfmApiProvider);
       await quietly(() => lastfm.status());
@@ -401,12 +448,20 @@ void main() {
       detached(() => lastfm.complete());
       detached(() => lastfm.enable('c1'));
       detached(() => lastfm.disconnect());
-      await pumpEventQueue(times: 50);
+      return waiting;
+    }
+
+    /// The calls that wait at the gate: the gate closes (as at the end of
+    /// the scope), then each has ended; the senders that did not wait have
+    /// all finished in the tested verdict before this.
+    Future<void> closeAndJoin(
+        ProviderContainer c, List<Future<void>> waiting) async {
+      c.read(serverBindingGateProvider).dispose();
+      await Future.wait(waiting);
     }
 
     Future<void> launchWith(ProviderContainer c) async {
-      unawaited(c.read(serverBindingGateProvider).startConnection('http://s'));
-      await pumpEventQueue(times: 50);
+      await c.read(serverBindingGateProvider).startConnection('http://s');
     }
 
     test('the identity check fails (unverified)', () async {
@@ -419,7 +474,9 @@ void main() {
       await launchWith(c);
       expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
 
-      await driveEverySender(c);
+      final waiting = await driveEverySender(c);
+      expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
+      await closeAndJoin(c, waiting);
 
       expect(seen.where((r) => r.url.path == '/app/info'), isNotEmpty,
           reason: 'the check itself went out, without the token');
@@ -440,7 +497,10 @@ void main() {
       expect(c.read(serverBindingGateProvider).state,
           isA<BindingDifferentServer>());
 
-      await driveEverySender(c);
+      final waiting = await driveEverySender(c);
+      expect(c.read(serverBindingGateProvider).state,
+          isA<BindingDifferentServer>());
+      await closeAndJoin(c, waiting);
 
       expect(seen.where((r) => r.carriesToken), isEmpty, reason: '$seen');
     });
@@ -460,7 +520,9 @@ void main() {
       final offline = c.read(offlineModeProvider.notifier)..enterOffline();
       offline.cancelOfflinePolling();
 
-      await driveEverySender(c);
+      final waiting = await driveEverySender(c);
+      expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
+      await closeAndJoin(c, waiting);
 
       expect(seen.where((r) => r.carriesToken), isEmpty, reason: '$seen');
     });
@@ -479,7 +541,7 @@ void main() {
       await launchWith(c);
       expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
 
-      await driveEverySender(c);
+      await Future.wait(await driveEverySender(c));
 
       final carried = {
         for (final r in seen.where((r) => r.carriesToken)) r.url.path,
@@ -488,10 +550,11 @@ void main() {
           carried,
           containsAll([
             '/tracks', '/tracks/u1', '/jobs',
-            // Phase 8 (E8): library tools and uploads.
+            // Library tools and uploads.
             '/tracks/deletions', '/tracks/duplicates/summary',
-            '/tracks/uploads', '/tracks/uploads/b1',
-            // Phase 9 (E9): Last.fm settings on this app's server.
+            '/tracks/uploads', '/tracks/uploads/b1', '/tracks/uploads/usage',
+            '/tracks/uploads/known-files',
+            // Last.fm settings on this app's server.
             '/settings/integrations/lastfm',
           ]),
           reason: 'the sweep reaches the token client: $seen');

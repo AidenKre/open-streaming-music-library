@@ -41,4 +41,7 @@ class FakeConversionControls implements ConversionControls {
     calls.add('cancel $jobId');
     return cancelError;
   }
+
+  @override
+  Future<void> dismiss(int jobId) async => calls.add('dismiss $jobId');
 }

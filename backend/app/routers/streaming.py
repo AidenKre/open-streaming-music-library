@@ -94,7 +94,7 @@ def set_quality_setting(
         )
 
     # EncoderCoordinator.default_quality is the master admin's; any other
-    # caller only changes their own user_settings row (spec 6.1).
+    # caller only changes their own user_settings row.
     is_master_admin = library.owner_id == http_request.app.state.admin_user_id
 
     try:

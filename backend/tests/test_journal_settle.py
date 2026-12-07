@@ -1,8 +1,7 @@
 """Startup recovery settles every edit-journal row itself.
 
-Sign-off OPEN-6.5-05, the user's decision of 2026-11-16 ("Ideally, I should never
-have to manually fix rows"; "I do not like having orphaned files in users
-library"). At startup, for each row:
+No row ever needs a manual fix and no orphaned file is left in a user's
+library. At startup, for each row:
 
 1. the track's own file is in place: the row goes; every other regular file the
    row names is settled (the existing ownership proofs, else the content rule);
@@ -13,8 +12,7 @@ library"). At startup, for each row:
 
 The content rule compares a file the proofs do not cover with the track's own
 file by decoded audio: the same audio is a redundant copy (deleted), other audio
-becomes a track of the row's owner. The coordinator's decisions D1-D12 (progress
-file ``s8-recovery-settle-progress.md``) pin the corners.
+becomes a track of the row's owner. The tests below pin the corners.
 
 The audio is faked: a file's bytes ``b"<id>|<label>"`` read as audio ``<id>``
 (``A``, ``B``, ``C``: aac; ``F``: flac, a different hash kind), ``X`` as a file
@@ -259,12 +257,12 @@ class Expect:
     deleted: dict = field(default_factory=dict)  # planted bytes -> rule ("a", "b" or "c")
     rows: int = 0
     columns: object = None  # audio id whose columns the track carries; None = unchanged
-    unreferenced: tuple = ()  # D2: labels left as files no track uses
+    unreferenced: tuple = ()  # labels left as files no track uses
     left: tuple = ()  # labels of non-regular entries that stay as they were
 
 
 def check(w, e: Expect, before_files, before_db_path, before_columns):
-    """The table's end state and the three invariants the coordinator asked for."""
+    """The table's end state and its three invariants."""
     p = w.paths
     # where the track points
     if e.db == "same":
@@ -278,7 +276,8 @@ def check(w, e: Expect, before_files, before_db_path, before_columns):
         assert p[label].read_bytes() == data, label
     # (a) no row remains except the documented K1/K2 cases
     assert len(_rows(w)) == e.rows
-    # (b) every regular file among the row's paths is some track's file (except D2)
+    # (b) every regular file among the row's paths is some track's file
+    # (except the ``unreferenced`` ones)
     track_paths = _track_paths(w)
     for label in ("O", "N", "T", "R"):
         if label not in p:
@@ -356,12 +355,12 @@ CONVERT_ROWS = {
     "2": (dict(db_at="O", o=1, n=1, t=0), Expect(db="O", present={"O": F_OLD}, deleted={C_NEW: "a"})),
     "3": (dict(db_at="O", o=1, n=0, t=1), Expect(db="O", present={"O": F_OLD}, deleted={C_TEMP: "a"})),
     "4": (dict(db_at="O", o=1, n=0, t=0), Expect(db="O", present={"O": F_OLD})),
-    # D7: the staged copy's place (N) is taken: it goes to "song (recovered <id>).m4a"
+    # The staged copy's place (N) is taken: it goes to "song (recovered <id>).m4a"
     "5": (dict(db_at="O", o=0, n=1, t=1), Expect(db="R", present={"R": C_TEMP}, deleted={C_NEW: "b"}, columns="C")),
     "6": (dict(db_at="O", o=0, n=1, t=0), Expect(db="N", present={"N": C_NEW}, columns="C")),
     "7": (dict(db_at="O", o=0, n=0, t=1), Expect(db="N", present={"N": C_TEMP}, columns="C")),
     "8": (dict(db_at="O", o=0, n=0, t=0), Expect(db="O")),
-    # D6: the lossless original never matches the lossy result: it becomes a track
+    # The lossless original never matches the lossy result: it becomes a track
     "9": (dict(db_at="N", o=1, n=1, t=1), Expect(db="N", present={"N": C_NEW, "O": F_OLD}, tracks=("O",), deleted={C_TEMP: "b"})),
     "10": (dict(db_at="N", o=1, n=1, t=0), Expect(db="N", present={"N": C_NEW}, deleted={F_OLD: "a"})),
     "11": (dict(db_at="N", o=1, n=0, t=1), Expect(db="N", present={"N": C_TEMP}, deleted={F_OLD: "a"}, columns="C")),
@@ -399,7 +398,7 @@ MODIFIERS = {
     "M7-track-gone": ("relocate", dict(db_at="gone", o=1, n=1, t=1), Expect(db=None, present={"O": A_OLD, "N": A_NEW}, tracks=("O", "N"), deleted={A_TEMP: "a"})),
     # M8: a symlinked master is in place; never delete through it
     "M8-symlinked-master": ("relocate", dict(db_at="O", o="link", n=1, t=0), Expect(db="O", deleted={A_NEW: "a"}, left=("O",))),
-    # D8: a staged copy with other audio than the file at N becomes a track under
+    # A staged copy with other audio than the file at N becomes a track under
     # the recovered name (never a track inside .staging)
     "D8-temp-other-audio": ("convert", dict(db_at="N", o=0, n=1, t=1, contents={"T": b"B|temp"}), Expect(db="N", present={"N": C_NEW, "R": b"B|temp"}, tracks=("R",))),
     "M8-symlinked-master-to-new": ("relocate", dict(db_at="O", o="N", n=1, t=0), Expect(db="O", present={"N": A_NEW}, left=("O",))),
@@ -415,7 +414,7 @@ IN_PLACE = {
     "I5-moved-on-missing": ("inplace", dict(db_at="X", o=0, t=1, x=0), Expect(db="X", present={"X": A_TEMP}, columns="A")),
     "I6-edit": ("inplace", dict(db_at="X", o=0, t=0, x=1), Expect(db="X", present={"X": b"A|x"})),
     "I7-edit-temp-symlink": ("inplace", dict(db_at="O", o=1, t="link"), Expect(db="O", present={"O": A_OLD})),
-    # D9: the replace never happened, so the columns describe the original again
+    # The replace never happened, so the columns describe the original again
     "I7-convert-temp-symlink": ("convert-inplace", dict(db_at="O", o=1, t="link"), Expect(db="O", present={"O": F_OLD}, columns="F")),
 }
 
@@ -460,7 +459,7 @@ def test_a_second_owners_leftover_becomes_their_track_under_their_root(tmp_path)
            Expect(db="N", present={"N": C_NEW, "O": F_OLD}, tracks=("O",), deleted={C_TEMP: "b"}))
 
 
-# --- the content rule (decisions D1, D2) -----------------------------------------------------------
+# --- the content rule ------------------------------------------------------------------------------
 
 
 def test_other_audio_at_the_other_path_becomes_a_track_with_its_own_metadata(tmp_path):
@@ -482,15 +481,14 @@ def test_d1_a_leftover_ffprobe_refuses_is_removed_when_the_tracks_file_hashed(tm
 
 @pytest.mark.parametrize("leftover", [b"T|slow", b"H|nohash"], ids=["probe-timed-out", "hash-failed"])
 def test_d1_a_leftover_whose_reading_is_unknown_is_never_removed(tmp_path, leftover):
-    expect = (Expect(db="O", present={"O": A_OLD, "N": leftover}, unreferenced=("N",), deleted={A_TEMP: "a"})
-              if leftover.startswith(b"T") else
-              Expect(db="O", present={"O": A_OLD, "N": leftover}, tracks=("N",), deleted={A_TEMP: "a"}))
-    settle(tmp_path, {"intent": "relocate", "db_at": "O", "o": 1, "n": 1, "t": 1,
-                      "contents": {"N": leftover}}, expect)
+    expect = Expect(db="O", present={"O": A_OLD, "N": leftover}, unreferenced=("N",), deleted={A_TEMP: "a"})
+    w = settle(tmp_path, {"intent": "relocate", "db_at": "O", "o": 1, "n": 1, "t": 1,
+                          "contents": {"N": leftover}}, expect)
+    assert str(w.paths["N"]) not in _track_paths(w)  # unknown is never "other audio" either
 
 
 def test_d2_an_unreadable_leftover_next_to_an_unreadable_track_is_left_and_logged(tmp_path, caplog):
-    """The one documented exception to "no unreferenced file" (decision D2): the
+    """The one documented exception to "no unreferenced file": the
     track's own file cannot be hashed and ffprobe refuses the leftover, so nothing
     proves anything; the leftover stays, the row goes, one distinct line."""
     w = settle(tmp_path, {"intent": "relocate", "db_at": "O", "o": 1, "n": 1, "t": 1,
@@ -508,7 +506,59 @@ def test_a_track_whose_own_file_cannot_be_hashed_keeps_a_readable_leftover_as_a_
            Expect(db="O", present={"O": b"H|track", "N": A_NEW}, tracks=("N",), deleted={A_TEMP: "a"}))
 
 
-# --- D7: the recovered name -------------------------------------------------------------------------
+
+def test_row_is_kept_when_none_of_its_folders_exist(tmp_path, caplog):
+    """The library volume is not mounted at start: the server makes an empty
+    library folder, so the owner's root is not there and the track's file reads
+    as missing. That is no proof: the row is kept and logged, and the start after
+    the volume is back finishes it from the file the move left at the new path."""
+    w = world(tmp_path, intent="relocate", db_at="O", o=0, n=0, t=0)
+    w.root.rmdir()
+
+    run(w, caplog)
+
+    assert _rows(w) == [(w.entry_id,)]
+    assert _db_path(w) == str(w.paths["O"])
+    lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
+    assert any(f"journal entry {w.entry_id} for track {w.uuid} kept" in line for line in lines)
+
+    w.paths["N"].parent.mkdir(parents=True)  # mounted again: the moved file is at N
+    w.paths["N"].write_bytes(A_NEW)
+    run(w)
+
+    assert _rows(w) == []
+    assert _db_path(w) == str(w.paths["N"])
+
+
+def test_row_is_deleted_as_before_when_the_root_is_a_link_to_a_folder(tmp_path, caplog):
+    """The library folder is a symbolic link to a mounted folder: the file is
+    missing there, so the row settles as it does for a plain folder."""
+    w = world(tmp_path, intent="relocate", db_at="O", o=0, n=0, t=0)
+    real = tmp_path / "real-library"
+    w.root.rename(real)
+    w.root.symlink_to(real, target_is_directory=True)
+
+    run(w, caplog)
+
+    assert _rows(w) == []
+    assert _db_path(w) == str(w.paths["O"])
+    lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
+    assert not any("kept" in line for line in lines)
+
+
+def test_row_is_kept_when_the_root_is_a_link_to_nothing(tmp_path, caplog):
+    w = world(tmp_path, intent="relocate", db_at="O", o=0, n=0, t=0)
+    w.root.rmdir()
+    w.root.symlink_to(tmp_path / "not-mounted", target_is_directory=True)
+
+    run(w, caplog)
+
+    assert _rows(w) == [(w.entry_id,)]
+    lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR]
+    assert any(f"journal entry {w.entry_id} for track {w.uuid} kept" in line for line in lines)
+
+
+# --- the recovered name -----------------------------------------------------------------------------
 
 
 def test_d7_a_copy_placed_under_the_recovered_name_is_the_tracks_file(tmp_path):
@@ -536,7 +586,7 @@ def test_k2_when_the_recovered_name_is_taken_too_the_row_is_kept_and_the_next_st
     assert w.paths["R"].read_bytes() == C_TEMP
 
 
-# --- D11: the startup durable point (K1) ------------------------------------------------------------
+# --- the startup durable point ----------------------------------------------------------------------
 
 
 def test_startup_deletes_only_after_a_durable_point(tmp_path, monkeypatch):
@@ -550,8 +600,8 @@ def test_startup_deletes_only_after_a_durable_point(tmp_path, monkeypatch):
     monkeypatch.setattr(w.db, "make_durable", spy)
     run(w)
 
-    # s8-journal-flush: the first point is startup's own (before any row); the
-    # second is the row's, still taken while the old master was there.
+    # The first point is startup's own (before any row); the second is the
+    # row's, still taken while the old master was there.
     assert seen == [True, True]
     assert not w.paths["O"].exists() and _rows(w) == []
 
@@ -624,9 +674,6 @@ def test_an_adopted_copy_is_queued_for_re_hashing(tmp_path):
     assert generation > before and state == "pending"
 
 
-# --- review of the first build (lead, 2026-11-16) ---------------------------------------------------
-
-
 def test_f1_a_track_that_moved_on_never_loses_an_older_old_master_by_proof(tmp_path):
     """P-old after adopting the staged copy holds only for the row's own move: when
     the track moved on (X) and its file is missing, a staged copy placed at N does
@@ -670,12 +717,12 @@ def test_f2_a_failed_adoption_puts_the_staged_copy_back_and_keeps_the_row(tmp_pa
 def test_an_adoption_the_database_refuses_puts_the_staged_copy_back_and_keeps_the_row(
     tmp_path, monkeypatch, caplog
 ):
-    """Pre-merge PM-BE-PATHKEY: the track's file is missing and its staged copy
-    is adopted at the row's new path, which recovery found unclaimed; another
-    track's row names it by the time the track is pointed there. The database
-    refuses (the unique index on the folded path): the copy goes back to
-    staging and the row is kept with the reason recovery gives for a claimed
-    path. The next start sees the claim and uses the recovered name."""
+    """The track's file is missing and its staged copy is adopted at the
+    row's new path, which recovery found unclaimed; another track's row names
+    it by the time the track is pointed there. The database refuses (the
+    unique index on the folded path): the copy goes back to staging and the
+    row is kept with the reason recovery gives for a claimed path. The next
+    start sees the claim and uses the recovered name."""
     w = world(tmp_path, intent="convert", db_at="O", o=0, n=0, t=1, claim=("N",))
     monkeypatch.setattr(w.db, "track_path_in_use", lambda *args, **kwargs: False)
 
@@ -764,9 +811,9 @@ def test_f5_an_in_place_row_of_a_gone_track_leaves_no_unreferenced_old_file(tmp_
 def test_f6_a_symlink_at_new_path_is_no_proof_that_the_old_master_is_redundant(
     tmp_path, target_audio, old_survives
 ):
-    """s7 review F3, kept: P-old reads the name at N itself (lstat). A symlink
-    there, even to a real file, proves nothing; O goes to the content rule against
-    the file the link reaches (the track's file in place)."""
+    """P-old reads the name at N itself (lstat). A symlink there, even to a real
+    file, proves nothing; O goes to the content rule against the file the link
+    reaches (the track's file in place)."""
     w = world(tmp_path, intent="relocate", db_at="N", o=1, n=0, t=0)
     target = w.root / "elsewhere.m4a"
     target.write_bytes(target_audio)
@@ -784,9 +831,6 @@ def test_f6_a_symlink_at_new_path_is_no_proof_that_the_old_master_is_redundant(
         assert not w.paths["O"].exists()  # the same audio as the track's file: rule b
 
 
-# --- review round 1 of the table (s8-recovery-settle-review-table.md) -------------------------------
-
-
 def _killed_at(monkeypatch, db, name):
     real = getattr(db, name)
 
@@ -802,9 +846,9 @@ def _killed_at(monkeypatch, db, name):
 def test_r1_a_kill_after_the_staged_copy_moved_never_costs_the_foreign_audio_at_new_path(
     tmp_path, monkeypatch, intent
 ):
-    """Review #1/#4: recovery's own move of the staged copy must not read, at the
-    next start, as the operation's move: the foreign audio at N stays (as a track)
-    and the staged copy ends as the track's file."""
+    """Recovery's own move of the staged copy must not read, at the next start, as
+    the operation's move: the foreign audio at N stays (as a track) and the staged
+    copy ends as the track's file."""
     w = world(tmp_path, intent=intent, db_at="O", o=0, n=1, t=1, contents={"N": b"B|foreign"})
     _killed_at(monkeypatch, w.db, "refresh_track_audio_properties")
     with pytest.raises(Crash):
@@ -824,9 +868,10 @@ def test_r1_a_kill_after_the_staged_copy_moved_never_costs_the_foreign_audio_at_
 def test_r1_a_kill_after_a_staged_copy_was_placed_under_the_recovered_name_settles_it_next_start(
     tmp_path, monkeypatch
 ):
-    """D8 with other audio: the staged copy moves to the recovered name and becomes
-    a track; a kill between the two leaves the recovered name as this row's own
-    staged copy, which the next start settles (a track, never unreferenced)."""
+    """With other audio: the staged copy moves to the recovered name and
+    becomes a track; a kill between the two leaves the recovered name as this
+    row's own staged copy, which the next start settles (a track, never
+    unreferenced)."""
     w = world(tmp_path, intent="convert", db_at="N", o=0, n=1, t=1, contents={"T": b"B|temp"})
     _killed_at(monkeypatch, w.db, "add_track")
     with pytest.raises(Crash):
@@ -842,8 +887,9 @@ def test_r1_a_kill_after_a_staged_copy_was_placed_under_the_recovered_name_settl
 
 @pytest.mark.parametrize("row,o", [("9", 1), ("13", 0)])
 def test_r1_a_staged_copy_nothing_can_read_is_never_swept(tmp_path, row, o, caplog):
-    """Review #2: D2 for a staged copy: it is not left in .staging (the sweep would
-    delete it) but placed under the recovered name, untouched otherwise."""
+    """A staged copy nothing can read is not left in .staging (the sweep
+    would delete it) but placed under the recovered name, untouched
+    otherwise."""
     w = settle(tmp_path, {"intent": "convert", "db_at": "N", "o": o, "n": 1, "t": 1,
                           "contents": {"T": b"T|slow"}},
                Expect(db="N", present={"N": C_NEW, "R": b"T|slow", **({"O": F_OLD} if o else {})},
@@ -852,20 +898,20 @@ def test_r1_a_staged_copy_nothing_can_read_is_never_swept(tmp_path, row, o, capl
 
 
 def test_r1_in_place_rows_with_an_old_file_present_leave_nothing_unreferenced(tmp_path):
-    """Review #5: I5 with O present: O goes to the content rule against X."""
+    """With O present: O goes to the content rule against X."""
     settle(tmp_path, {"intent": "inplace", "db_at": "X", "o": 1, "t": 1, "x": 1},
            Expect(db="X", present={"X": b"A|x"}, deleted={A_OLD: "b", A_TEMP: "a"}))
 
 
 def test_r1_an_in_place_row_whose_track_moved_on_to_a_missing_file_adopts_the_old_file(tmp_path):
-    """Review #5: I6 with X missing and O present: O is the copy to adopt."""
+    """With X missing and O present: O is the copy to adopt."""
     settle(tmp_path, {"intent": "inplace", "db_at": "X", "o": 1, "t": 0, "x": 0},
            Expect(db="O", present={"O": A_OLD}, columns="A"))
 
 
 @pytest.mark.parametrize("intent", ["inplace", "relocate"])
 def test_r1_a_gone_tracks_only_copy_becomes_a_track(tmp_path, intent):
-    """Review #6: with the track gone and only the staged copy left, it is the only
+    """With the track gone and only the staged copy left, it is the only
     copy: placed under the recovered name and made a track, never deleted."""
     kwargs = {"o": 0, "t": 1} if intent == "inplace" else {"o": 0, "n": 0, "t": 1}
     w = settle(tmp_path, {"intent": intent, "db_at": "gone", **kwargs},
@@ -874,35 +920,35 @@ def test_r1_a_gone_tracks_only_copy_becomes_a_track(tmp_path, intent):
 
 
 def test_r1_a_database_path_outside_the_root_is_never_a_placement_target(tmp_path):
-    """Review #7: the track's own path is a target only inside the owner's root."""
+    """The track's own path is a target only inside the owner's root."""
     w = settle(tmp_path, {"intent": "relocate", "db_at": "outside", "o": 0, "n": 0, "t": 1},
                Expect(db="N", present={"N": A_TEMP}, columns="A"))
     assert not (tmp_path / "elsewhere").exists()
 
 
 def test_r1_a_dangling_symlink_at_the_staged_path_is_no_proof_of_a_move(tmp_path):
-    """Review #8: any entry at the staged name means the move did not consume it;
-    the foreign audio at N goes to the content rule, not to P-new."""
+    """Any entry at the staged name means the move did not consume it; the
+    foreign audio at N goes to the content rule, not to P-new."""
     settle(tmp_path, {"intent": "relocate", "db_at": "O", "o": 1, "n": 1, "t": "dangling",
                       "contents": {"N": b"B|foreign"}},
            Expect(db="O", present={"O": A_OLD, "N": b"B|foreign"}, tracks=("N",)))
 
 
 def test_r1_an_in_place_row_whose_old_path_is_a_folder_settles(tmp_path):
-    """Review #9: the redo never replaces a folder; the staged copy goes under the
+    """The redo never replaces a folder; the staged copy goes under the
     recovered name and the track points there; the folder stays."""
     settle(tmp_path, {"intent": "inplace", "db_at": "O", "o": "dir", "t": 1},
            Expect(db="R", present={"R": A_TEMP}, columns="A", left=("O",)))
 
 
 def test_r1_a_same_path_conversion_with_a_staged_folder_describes_the_original_again(tmp_path):
-    """Review #9 nit (D9): the replace never happened, whatever is at the staged name."""
+    """The replace never happened, whatever is at the staged name."""
     settle(tmp_path, {"intent": "convert-inplace", "db_at": "O", "o": 1, "t": "dir"},
            Expect(db="O", present={"O": F_OLD}, columns="F", left=("T",)))
 
 
 def test_r1_a_symlinked_master_to_another_tracks_file_never_proves_a_copy_redundant(tmp_path):
-    """Review #10: when the track's file is a link (here to another track's master),
+    """When the track's file is a link (here to another track's master),
     nothing is deleted on its strength: the old master becomes a track."""
     w = world(tmp_path, intent="relocate", db_at="N", o=1, n=0, t=0)
     other = w.root / "Other" / "theirs.m4a"
@@ -920,7 +966,7 @@ def test_r1_a_symlinked_master_to_another_tracks_file_never_proves_a_copy_redund
 
 
 def test_r1_the_left_in_place_line_is_written_only_when_the_row_settles(tmp_path, monkeypatch, caplog):
-    """Review #11 (as F3): a kept row writes no settle-outcome lines."""
+    """A kept row writes no settle-outcome lines."""
     w = world(tmp_path, intent="relocate", db_at="O", o=1, n=1, t=1,
               contents={"O": b"H|track", "N": b"X|junk"})
     monkeypatch.setattr(w.db, "make_durable", lambda *a, **k: False)
@@ -932,14 +978,11 @@ def test_r1_the_left_in_place_line_is_written_only_when_the_row_settles(tmp_path
     assert not any("left in place" in line for line in lines)
 
 
-# --- durability review (s8-recovery-settle-review-durability.md) ------------------------------------
-
-
 def test_d1_rev_a_failure_after_the_track_points_at_the_placed_copy_never_takes_it_back(
     tmp_path, monkeypatch
 ):
-    """Durability review #1: once the database points at the placed copy, a later
-    failure keeps the row but never moves the copy back to staging."""
+    """Once the database points at the placed copy, a later failure keeps
+    the row but never moves the copy back to staging."""
     w = world(tmp_path, intent="convert", db_at="O", o=0, n=0, t=1)  # row 7: T -> N
     real = w.db.delete_journal_entry
 
@@ -972,7 +1015,7 @@ def test_r1_a_staged_copy_an_earlier_run_placed_is_no_proof_that_the_old_file_is
 
     run(w)
 
-    assert w.paths["O"].read_bytes() == b"T|slow"  # D2: left, never deleted by proof
+    assert w.paths["O"].read_bytes() == b"T|slow"  # left, never deleted by proof
     assert _rows(w) == []
 
 
@@ -980,9 +1023,9 @@ def test_r1_a_staged_copy_an_earlier_run_placed_is_no_proof_that_the_old_file_is
 def test_r2_a_leftover_nothing_can_read_survives_a_failed_row_delete_after_adoption(
     tmp_path, monkeypatch, case
 ):
-    """Table re-check R-1: when a leftover's verdict is LEAVE, the staged copy is
-    placed under the row's recovered name (recognisable at the next start), so a
-    failure after the adoption never turns into a proof that removes the leftover."""
+    """When a leftover's verdict is LEAVE, the staged copy is placed under the
+    row's recovered name (recognisable at the next start), so a failure after
+    the adoption never turns into a proof that removes the leftover."""
     if case == "edit-row5":
         w = world(tmp_path, intent="relocate", db_at="O", o=0, n=1, t=1, contents={"N": b"T|slow"})
         leftover = w.paths["N"]
@@ -1004,5 +1047,5 @@ def test_r2_a_leftover_nothing_can_read_survives_a_failed_row_delete_after_adopt
 
     run(w)
 
-    assert leftover.read_bytes() == data  # D2: left, never deleted by proof
+    assert leftover.read_bytes() == data  # left, never deleted by proof
     assert _db_path(w) == str(w.paths["R"]) and _rows(w) == []

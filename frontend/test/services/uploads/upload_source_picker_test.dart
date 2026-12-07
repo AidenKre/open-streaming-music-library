@@ -1,9 +1,9 @@
-// Phase 7 §7: "implement native file picker through a maintained plugin";
-// "Tests fake picker boundary, not the entire upload flow." The native picker
-// wraps file_selector's openFiles (the seam faked here); each picked file
-// becomes a FileUploadSource with the panel's name as its display name.
-// FakeUploadSourcePicker is the plainly named stand-in the live gate injects
-// (plan §5: no native panel is driven in this run).
+// The native file picker goes through a maintained plugin; the tests fake the
+// picker boundary, not the entire upload flow. The native picker wraps
+// file_selector's openFiles (the seam faked here); each picked file becomes a
+// FileUploadSource with the panel's name as its display name.
+// FakeUploadSourcePicker is the plainly named stand-in injected where no
+// native panel is driven.
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -88,6 +88,44 @@ void main() {
 
       expect(selection.sources.map((s) => s.displayName),
           ['c.flac', 'a.flac', 'b.flac']);
+    });
+  });
+
+  group('NativeUploadSourcePicker folders', () {
+    test('pickFolder answers the path the injected panel returned', () async {
+      var calls = 0;
+      final picker = NativeUploadSourcePicker(
+        getDirectoryPath: () async {
+          calls++;
+          return '/some/Music';
+        },
+      );
+
+      expect(await picker.pickFolder(), '/some/Music');
+      expect(calls, 1);
+    });
+
+    test('a cancelled folder panel answers no folder', () async {
+      final picker = NativeUploadSourcePicker(getDirectoryPath: () async => null);
+
+      expect(await picker.pickFolder(), isNull);
+    });
+  });
+
+  group('FakeUploadSourcePicker folders', () {
+    test('answers queued folders in order, then null, and counts the calls',
+        () async {
+      final picker = FakeUploadSourcePicker()
+        ..enqueueFolder('/a/Music')
+        ..enqueueFolder(null)
+        ..enqueueFolder('/b/Music');
+
+      expect(await picker.pickFolder(), '/a/Music');
+      expect(await picker.pickFolder(), isNull);
+      expect(await picker.pickFolder(), '/b/Music');
+      expect(await picker.pickFolder(), isNull);
+      expect(picker.folderPicks, 4);
+      expect(picker.picks, 0);
     });
   });
 

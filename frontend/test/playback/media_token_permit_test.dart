@@ -1,16 +1,14 @@
-// Sign-off OPEN-M-11 step D (2026-11-17): the player's media token
-// (`?access_token=` in stream URLs) follows the same rule as the session
-// token. It is attached only when the binding gate allows it at the moment a
-// stream source is built. A seed whose stream sources were built while a
-// verdict was pending waits for that verdict (bounded by the gate) before it
-// hands them to the native player. Sources built without the token get it on
-// the next verification (`refreshWithheldMediaTokens`), and on a
-// different-server verdict every stream source is replaced by one without
-// the token (`releaseRemoteSources`; the queue player stops a remote current
-// item first, in its lane; review r1 F5). On a failed check, signed out or no
-// session, the sources ahead lose the token too (review r1 F4).
-// A URL already handed to the native player cannot be withdrawn any other
-// way.
+// The player's media token (`?access_token=` in stream URLs) follows the same
+// rule as the session token. It is attached only when the binding gate allows
+// it at the moment a stream source is built. A seed whose stream sources were
+// built while a verdict was pending waits for that verdict (bounded by the
+// gate) before it hands them to the native player. Sources built without the
+// token get it on the next verification (`refreshWithheldMediaTokens`), and on
+// a different-server verdict every stream source is replaced by one without the
+// token (`releaseRemoteSources`; the queue player stops a remote current item
+// first, in its lane). On a failed check, signed out or no session, the sources
+// ahead lose the token too. A URL already handed to the native player cannot be
+// withdrawn any other way.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -228,9 +226,9 @@ void main() {
     });
   });
 
-  // Review r1 F2: only the current item's source can make a seed wait; a
-  // downloaded current item never waits (its stream neighbours get the
-  // token at the next verification).
+  // Only the current item's source can make a seed wait; a downloaded current
+  // item never waits (its stream neighbours get the token at the next
+  // verification).
   test('a downloaded current item with a stream neighbour does not wait',
       () async {
     permit.pending = Completer<void>();
@@ -243,8 +241,8 @@ void main() {
     expect(_tokened(seeded.single[1]), isFalse);
   });
 
-  // Review r1 F1: work issued while the seed waits for its verdict still
-  // finds the native source the seed hands over.
+  // Work issued while the seed waits for its verdict still finds the native
+  // source the seed hands over.
   group('work issued while the seed waits', () {
     test('a quality rebuild of the current item reaches the native player',
         () async {
@@ -347,8 +345,8 @@ void main() {
       expect(_uri(inserted.single.$2).scheme, 'file');
     });
 
-    // Review r1 F7: after a source error the plugin needs a reset stop
-    // before a replaced current item can start (as a new seed does).
+    // After a source error the plugin needs a reset stop before a replaced
+    // current item can start (as a new seed does).
     test('a current item whose load failed is reset (stop) before its '
         'replacement', () async {
       when(() => player.setAudioSources(any(),
@@ -452,8 +450,7 @@ void main() {
     });
   });
 
-  // Review r1 F4/F5: what the queue player does in its lane for each gate
-  // state.
+  // What the queue player does in its lane for each gate state.
   group('the gate state to the engine', () {
     test('Verified refreshes, a different server releases everything, a '
         'failed check / signed out / no session release what is ahead; a '
@@ -498,8 +495,8 @@ void main() {
       }
     });
 
-    // Review r1 F3/F11: the one predicate the engine, the queue player and
-    // the playback requests read.
+    // The one predicate the engine, the queue player and the playback requests
+    // read.
     test('streamsUnavailableProvider reads the offline flag and the gate',
         () {
       final gate = _StateGate(const BindingVerified(token: 't', instanceId: 'i'));

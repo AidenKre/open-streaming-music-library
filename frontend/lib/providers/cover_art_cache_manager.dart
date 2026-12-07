@@ -17,7 +17,7 @@ final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
 
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
-/// loads again when the connection returns (other-issues row 73).
+/// loads again when the connection returns.
 final coverArtReconnectsProvider =
     NotifierProvider<CoverArtReconnects, int>(CoverArtReconnects.new);
 
@@ -63,7 +63,7 @@ class CoverArtCacheManager implements LocalResettable {
   final BaseCacheManager? _cache;
   final LocalCoverArtStore? _localStore;
 
-  /// This scope's auth header, passed per call (spec 7.2). It is never stored
+  /// This scope's auth header, passed per call. It is never stored
   /// in the cache database, and cache keys stay token-free.
   final Map<String, String>? _authHeaders;
 
@@ -176,7 +176,7 @@ class CoverArtCacheManager implements LocalResettable {
   /// Returns a `file://` URI when the image is stored locally, cached, or can
   /// be fetched into the cache with the auth header. Never a network URL (the
   /// OS cannot send the header): `null` when the track has no cover art, there
-  /// is no cache, or the fetch fails (spec 7.3).
+  /// is no cache, or the fetch fails.
   Future<Uri?> resolveArtUri({
     required bool hasAlbumArt,
     required int? coverArtId,

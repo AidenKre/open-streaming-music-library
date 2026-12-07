@@ -1,4 +1,4 @@
-"""Phase M.1a review r1 #4, #6, #7: what auth errors and results carry.
+"""What auth errors and results carry.
 
 - A body that fails validation becomes a 422 whose exception chain holds no
   ``ValidationError`` (its text includes the raw body, password and all).

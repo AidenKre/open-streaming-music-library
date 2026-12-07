@@ -1,4 +1,4 @@
-// Phase 9 spec §7.5: the opt-in confirmation. States the seven points in
+// The opt-in confirmation. States the seven points in
 // plain words; nothing is sent until the explicit tap on "Start scrobbling".
 // The application is named from the status `app_name` (operator setting
 // LASTFM_APP_NAME) in points 1, 6 and 7; without it the wording is unchanged

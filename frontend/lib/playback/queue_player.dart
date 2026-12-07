@@ -27,7 +27,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_readiness.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// The playback core (SC-27 `QueuePlayer`). Invariants:
+/// The playback core. Invariants:
 ///  1. It alone writes playback state; each publication is coherent
 ///     (identity, position and duration belong to the same item).
 ///  2. Lifecycle ([lifecycle]), desired transport and processing are
@@ -58,7 +58,7 @@ import 'package:frontend/services/settings_service.dart';
 ///  14. Its dependencies are scope-bound providers; a reset rebuilds them.
 ///  15. Unknown duration is null, never zero.
 ///
-/// State written outside the lane, and its guard (today's behaviour):
+/// State written outside the lane, and its guard:
 ///  * `_onPlayerStateChanged` (synchronous engine listener):
 ///    `_engineReportsPlaying`, and on a ready report clears `_endAccepted`
 ///    and `_queueEnd`, all before the `_stopInProgress` check; behind it, a
@@ -98,11 +98,16 @@ class QueuePlayer extends Notifier<AudioState>
     implements AudioFocusOwner, FocusRelinquisher, FocusReturnListener {
   static const _volumePreferenceKey = 'audioVolume';
 
+  QueuePlayer({this.onTask});
+
+  /// Test seam; empty (null) in the app. Told of every task [_offLaneTask]
+  /// starts, with its error-handled future, so a test can wait for that task
+  /// to settle. An error it throws goes to the off-lane task's error sink.
+  final void Function(String task, Future<void> settled)? onTask;
+
   /// How soon after the queue's real end an added track still continues
-  /// playback (sign-off OPEN-6-04, owner 2026-11-17): "If you add a track to
-  /// your queue within X milliseconds of the queue finishing, then it should
-  /// start playback. For now, 250ms is a good buffer, but it shouldn't be
-  /// hardcoded." The add is measured from its submission (the tap). Later
+  /// playback: a track added within this window of the end starts it. The
+  /// add is measured from its submission (the tap). Later
   /// adds rest paused on the added track at 0:00.
   static const queueEndResumeGrace = Duration(milliseconds: 250);
 
@@ -147,12 +152,10 @@ class QueuePlayer extends Notifier<AudioState>
   bool _endAccepted = false;
 
   /// The queue's real end, recorded by [_onEngineEnded] when no next item
-  /// was found (no wrap). Owner, sign-off OPEN-6-04: after the end, an added
-  /// track "should not start playback"; it becomes the current track at
-  /// 0:00, paused, unless it was added within [queueEndResumeGrace] of the
-  /// end. [since] started when the engine reported the end. The record only
-  /// counts while [_queueHasEnded] holds. A ready report or a newly accepted
-  /// end clears it, so only the end being handled now can set it.
+  /// was found (no wrap). [since] started when the engine reported the end.
+  /// The record only counts while [_queueHasEnded] holds. A ready report or
+  /// a newly accepted end clears it, so only the end being handled now can
+  /// set it.
   ({int sessionId, int itemId, MonotonicStopwatch since})? _queueEnd;
 
   /// Whether the recorded end still stands: same session, same current item,
@@ -166,7 +169,7 @@ class QueuePlayer extends Notifier<AudioState>
         state.playback.processing == EngineProcessingState.completed;
   }
 
-  /// Newest admitted replacement request (SC-27 principle 5).
+  /// Newest admitted replacement request.
   int _requestRevision = 0;
   PlaybackLifecycle _lifecycle = PlaybackLifecycle.none;
   Future<void>? _quiescing;
@@ -175,7 +178,7 @@ class QueuePlayer extends Notifier<AudioState>
   late SourceFailureClassifier _classifier;
   late LocalSourcePolicy _localSources;
 
-  /// Monotonic time since the last throttled cursor save (SC-20).
+  /// Monotonic time since the last throttled cursor save.
   MonotonicStopwatch? _sinceCursorSave;
 
   @override
@@ -192,7 +195,7 @@ class QueuePlayer extends Notifier<AudioState>
     _localSources = ref.read(localSourcePolicyProvider);
     _focus.bind(AudioOutput.queue, this);
 
-    // Decision 1 (5B.0d M2): a stream that failed transiently while online
+    // A stream that failed transiently while online
     // is rescued under the offline policy once the app knows it is offline.
     ref.listen<bool>(offlineModeProvider, (previous, offline) {
       if (previous == false && offline) _rescueStreamFailureOffline();
@@ -201,7 +204,7 @@ class QueuePlayer extends Notifier<AudioState>
     // Push stream quality changes into the player so newly-built sources use
     // the user's current preset. The very first fire happens during build() —
     // before `state` is initialised — so we only push the quality through and
-    // skip the prefetch on that initial call.
+    // skip the rebuild on that initial call.
     ref.listen<String>(streamQualityProvider, (previous, next) {
       _player.setStreamQuality(next);
       if (previous != null) {
@@ -253,7 +256,7 @@ class QueuePlayer extends Notifier<AudioState>
     });
 
     // The binding gate's verdicts reach the engine's media-token sources in
-    // this lane (sign-off OPEN-M-11 step D).
+    // this lane.
     _subscriptions.add(
       ref.read(serverBindingGateProvider).states.listen((gateState) {
         final action = mediaTokenActionFor(gateState);
@@ -327,7 +330,7 @@ class QueuePlayer extends Notifier<AudioState>
     });
 
     // Lifecycle none -> active with the session-ready signal, independent of
-    // the volume restore (restore order itself is unchanged).
+    // the volume restore.
     unawaited(
       ref.read(sessionReadinessProvider).ready.then((_) {
         if (!ref.mounted) return;
@@ -341,9 +344,9 @@ class QueuePlayer extends Notifier<AudioState>
     return const AudioState();
   }
 
-  // ---- SC-27 request entry points (used by PlaybackRequests) -------------
+  // ---- request entry points (used by PlaybackRequests) ------------------
 
-  /// Admits a replacement request (SC-27 principle 5): its revision is the
+  /// Admits a replacement request: its revision is the
   /// newest; any older pending replacement is superseded. Stop and quiesce
   /// also advance it.
   int admitReplacement() => ++_requestRevision;
@@ -373,8 +376,8 @@ class QueuePlayer extends Notifier<AudioState>
       try {
         await _queueRepo.activateSession(sessionId);
       } on PreparedSessionGone {
-        // Any other error propagates: the request ends Failed (section 6
-        // #6); the activation's transaction changed nothing.
+        // Any other error propagates: the request ends Failed; the activation's
+        // transaction changed nothing.
         result = ActivationResult.stale;
         return;
       }
@@ -573,7 +576,7 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  /// SC-27 conditional enqueue: applies only to [expectedSessionId] (an
+  /// Conditional enqueue: applies only to [expectedSessionId] (an
   /// enqueue for a session replaced meanwhile is superseded).
   /// [sinceSubmitted] started at the add's submission (the tap); by default
   /// when this is called.
@@ -606,7 +609,7 @@ class QueuePlayer extends Notifier<AudioState>
           });
       result = EnqueueResult.applied;
       if (end != null) {
-        // OPEN-6-04: after the end, the first added track becomes current at
+        // After the end, the first added track becomes current at
         // 0:00; it plays only when added (tapped) at most the grace after
         // the end, else it rests paused.
         final withinGrace = end.since.elapsed - submitted.elapsed <=
@@ -619,11 +622,11 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// The shared successful manual-queue edit sequence. The items and the
-  /// new play order are written in one transaction (section 6 #1): a crash
-  /// or a failed order write leaves the queue as it was, never with the
-  /// added tracks at its end, and no outside reader sees them unordered.
-  /// The order rebuild reads inside it, so it sees the added items as
-  /// before. The engine and state follow only after the commit.
+  /// new play order are written in one transaction: a crash or a failed
+  /// order write leaves the queue as it was, never with the added tracks at
+  /// its end, and no outside reader sees them unordered. The order rebuild
+  /// reads inside it, so it sees the added items. The engine and state
+  /// follow only after the commit.
   Future<void> _applyQueueEdit(int sessionId, int currentItemId,
       Future<void> Function() mutate) async {
     final shuffleOn = state.shuffle.shuffleOn;
@@ -693,7 +696,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// Play/pause toggle, decided here when the command executes (inside the
   /// serial lane), never by a view or the OS: two quick taps alternate, and
-  /// the OS media button and in-app buttons can't disagree (SC-27). It acts
+  /// the OS media button and in-app buttons can't disagree. It acts
   /// on the desired-transport axis -- what the play/pause control and the
   /// OS state show -- so a tap while loading with play desired pauses.
   Future<void> togglePlayPause() {
@@ -718,7 +721,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   Future<void> pause() => _serialize(_pauseInLane);
 
-  /// OS interruption began (SC-27 invariant 5): pause playing audio and
+  /// OS interruption began: pause playing audio and
   /// remember to resume it when the interruption ends.
   @override
   void onInterruptionBegan() {
@@ -773,10 +776,8 @@ class QueuePlayer extends Notifier<AudioState>
     } else {
       await _player.play();
     }
-    // Mirror of _pauseInLane: publish the command's result now for the
-    // status readers (the OS media session, Last.fm Now Playing); a toggle
-    // decides from playWhenReady, set above. A buffering engine corrects it
-    // to `loading` with its own state event.
+    // Mirror of _pauseInLane. A buffering engine corrects it to `loading`
+    // with its own state event.
     if (state.playback.status == PlayerStatus.paused) {
       _setPlaybackStatus(PlayerStatus.playing);
     }
@@ -853,14 +854,14 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  /// Whether the playback runtime accepts work (SC-27 lifecycle axis).
+  /// Whether the playback runtime accepts work (the lifecycle axis).
   PlaybackLifecycle get lifecycle => _lifecycle;
 
   bool get _admissionClosed =>
       _lifecycle == PlaybackLifecycle.stopping ||
       _lifecycle == PlaybackLifecycle.quiesced;
 
-  /// SC-15 reset participant: closes admission synchronously (`stopping`),
+  /// Reset participant: closes admission synchronously (`stopping`),
   /// lets lane work admitted before that settle, stops audio and the OS
   /// media session, then reaches the terminal `quiesced`. No DB writes: the
   /// reset's fence already made durable writes no-ops and the wipe follows.
@@ -961,7 +962,7 @@ class QueuePlayer extends Notifier<AudioState>
       final endLanding =
           !preservePosition && endedSessionIds.contains(sessionId);
       final autoPlay = wasPlaying && !endLanding;
-      // OPEN-8-11: an end landing rests paused, so neither an interruption's
+      // An end landing rests paused, so neither an interruption's
       // end nor an unused output coming back resumes it.
       if (endLanding) {
         _resumeAfterInterruption = false;
@@ -1033,7 +1034,7 @@ class QueuePlayer extends Notifier<AudioState>
     await _restorePersistedVolume();
     if (!ref.mounted) return;
     // Restore (and its queue warm and remote source loads) waits for the
-    // session with its offline state known (SC-27 session-ready signal).
+    // session with its offline state known (the session-ready signal).
     await ref.read(sessionReadinessProvider).ready;
     if (!ref.mounted) return;
     await _restoreSession();
@@ -1060,7 +1061,7 @@ class QueuePlayer extends Notifier<AudioState>
     }
 
     // Prepared sessions of a previous run (a request that never activated)
-    // and replaced queues are dropped before restoring (SC-27). The prune
+    // and replaced queues are dropped before restoring. The prune
     // never fails: on any error it skips itself, and the restore goes on.
     await _queueRepo.pruneInactiveSessionsOnce();
     if (!ref.mounted) return;
@@ -1105,7 +1106,7 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// [pauseBeforeSeed]: an end landing stops: a seed without autoplay keeps
-  /// a play the engine already issued (8-L-02). Paused only after the
+  /// a play the engine already issued. Paused only after the
   /// reads, so a failed read leaves the engine as it was.
   Future<void> _startSession(
     int sessionId, {
@@ -1192,7 +1193,7 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Offline, or the server check failed: a stream is then handled like a
-  /// non-downloaded item offline (sign-off OPEN-M-11 step D).
+  /// non-downloaded item offline.
   bool get _isOffline => ref.read(streamsUnavailableProvider)();
 
   Future<void> _applyMediaTokenAction(MediaTokenAction action) async {
@@ -1254,16 +1255,16 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// The core is the applier: it publishes what the resolver found, on
-  /// success and on rejection (SC-27 invariant 8).
+  /// success and on rejection.
   Future<PlaybackTargetResolution> _publishIssuesOf(
       PlaybackTargetResolution resolution) async {
     await reportIssues(resolution.issues);
     return resolution;
   }
 
-  /// Publishes [issues] as their applier (SC-27 invariant 8). A missing
+  /// Publishes [issues] as their applier. A missing
   /// download confirmed by a file check (resolver or playback) also stops
-  /// being claimed by the catalog (D32), so no later seed, rebuild or tap
+  /// being claimed by the catalog, so no later seed, rebuild or tap
   /// hands the engine the dead path again.
   ///
   /// With [publish] false (a request superseded while resolving: its issues
@@ -1357,7 +1358,7 @@ class QueuePlayer extends Notifier<AudioState>
       return;
     }
     // A rescue of the current item (its download went away) while paused
-    // lands paused, like [_skipFailedItem] (sign-off DEV-8-09's rule). Read
+    // lands paused, like [_skipFailedItem]. Read
     // before the awaits below: engine reports arrive between them. A natural
     // advance plays on when play was desired as the engine reported the
     // move (a pause that ran just before the report holds), unless a pause
@@ -1878,21 +1879,29 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// Every async task started from a listener runs in the lane with an
-  /// error sink (SC-27 invariant 13): logged and published as a diagnostic.
+  /// error sink: logged and published as a diagnostic.
   void _runTask(String task, Future<void> Function() body) =>
       _offLaneTask(task, () => _serialize(body));
 
   /// Slow work that must not hold the lane (network checks), with the same
   /// error sink; whatever it decides is applied through [_runTask].
   void _offLaneTask(String task, Future<void> Function() body) {
-    unawaited(body().catchError((Object error, StackTrace stack) {
+    void report(Object error, StackTrace stack) {
       developer.log('Playback task "$task" failed',
           name: 'QueuePlayer', error: error, stackTrace: stack);
       _issues.publish(PlaybackTaskFailed(task, error));
-    }));
+    }
+
+    final settled = body().catchError(report);
+    try {
+      onTask?.call(task, settled);
+    } catch (error, stack) {
+      report(error, stack);
+    }
+    unawaited(settled);
   }
 
-  // One failure run (SC-27 §2.9): sources already acted on, items already
+  // One failure run: sources already acted on, items already
   // skipped. Reset by a new session or once a source plays.
   final Set<int> _attemptedSources = {};
   final Set<int> _failedItems = {};
@@ -1907,7 +1916,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// Rebuilds after diverging engine command failures in this run.
   int _rebuildsInRun = 0;
 
-  /// The engine kept failing and was stopped: its playlist is not trusted
+  /// A command failure diverged the engine: its playlist is not trusted
   /// until the next seed.
   bool _engineDiverged = false;
 
@@ -1928,7 +1937,7 @@ class QueuePlayer extends Notifier<AudioState>
   void _startRebuildRun() => _rebuildsInRun = 0;
 
   /// The current item's stream failed transiently while online: going
-  /// offline skips it (decision 1). Part of the failure run.
+  /// offline skips it. Part of the failure run.
   ({int sessionId, int itemId})? _transientStreamFailure;
 
   /// The latest seed: its playlist revision (its load events carry it) and
@@ -1937,7 +1946,7 @@ class QueuePlayer extends Notifier<AudioState>
   ({int revision, int itemId, String trackUuid})? _seed;
 
   /// A download that failed to play online and now streams, waiting for
-  /// evidence before it is marked damaged (review major 1): the stream of
+  /// evidence before it is marked damaged: the stream of
   /// the same item playing shows the device can play audio, so the file is
   /// at fault. Anything else (the stream fails too, the user moves on, a new
   /// session) drops the suspicion without a mark, so a platform failure can
@@ -2004,7 +2013,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// classified by what the failing source loaded ([sourcePath]: its local
   /// file, null for a stream), not the catalog's current path, which may
   /// have changed since (a download committed meanwhile). A confirmed
-  /// missing or damaged file (the damaged one is kept, decision 6) falls
+  /// missing or damaged file (the damaged one is kept) falls
   /// back to the stream online (never the same missing URI) or is skipped
   /// offline; a confirmed gone track is skipped; a transient stream failure
   /// is skipped offline (now, or once the app goes offline); other transient
@@ -2029,7 +2038,7 @@ class QueuePlayer extends Notifier<AudioState>
     // A source reported again is not classified (or probed) again.
     if (sourceKey != null && !_attemptedSources.add(sourceKey)) return;
     // The stream standing in for a suspected download failed too: there is
-    // no evidence against the file (major 1).
+    // no evidence against the file.
     final evidence = _damageEvidence;
     if (evidence != null &&
         sourcePath == null &&
@@ -2058,10 +2067,10 @@ class QueuePlayer extends Notifier<AudioState>
       // is kept.)
       await reportIssues([LocalFileMissing(uuid, sourcePath!)]);
     } else if (kind == SourceFailureKind.damagedLocalFile && !_isOffline) {
-      // A present download that failed (decision 6) is only suspected
-      // (major 1): it streams (the recovery below) and is marked damaged
-      // once that stream plays. Offline it is skipped and never marked: a
-      // platform failure there would else mark every download in the run.
+      // A present download that failed is only suspected: it streams
+      // (the recovery below) and is marked damaged once that stream plays.
+      // Offline it is skipped and never marked: a platform failure there
+      // would else mark every download in the run.
       _dropDamageEvidence();
       _localSources.suspect(uuid, sourcePath!);
       _damageEvidence = (
@@ -2075,7 +2084,7 @@ class QueuePlayer extends Notifier<AudioState>
         errorCode: errorCode, errorMessage: errorMessage));
     // A stream (no recorded download) that fails transiently: offline, it is
     // unavailable like any streaming item and is skipped to the next
-    // downloaded one (decision 1); online it never skips, but going offline
+    // downloaded one; online it never skips, but going offline
     // later still rescues it. The classifier's own track check may be what
     // took the app offline, so offline is read after classifying.
     final streamed = sourcePath == null;
@@ -2141,9 +2150,8 @@ class QueuePlayer extends Notifier<AudioState>
       _recoveryExhausted = true;
       await _player.stop();
       _setPlayWhenReady(false);
-      // No summary issue (user decision 2026-11-07): each failed item
-      // already published its PlaybackSourceFailed; a future error banner
-      // adds a summary issue only if it needs one.
+      // No summary issue: each failed item already published its
+      // PlaybackSourceFailed.
       developer.log(
           target == null
               ? 'Recovery stopped: no playable item after the failed one'
@@ -2151,7 +2159,7 @@ class QueuePlayer extends Notifier<AudioState>
           name: 'QueuePlayer');
       return;
     }
-    // Re-seeded, not seeked (live gate 2026-11-07): after a failed load the
+    // Re-seeded, not seeked: after a failed load the
     // plugin sits idle with its platform deactivated, and on macOS a seek
     // (or a later play) never loads the target. A new seed replaces the
     // playlist, does not wait behind the failed native work, and loads.
@@ -2163,7 +2171,7 @@ class QueuePlayer extends Notifier<AudioState>
   }
 
   /// The stream standing in for a suspected download plays: the device
-  /// plays audio, so the file is damaged (major 1). Marked off the lane;
+  /// plays audio, so the file is damaged. Marked off the lane;
   /// the suspicion stays until the mark is written, so no rebuild meanwhile
   /// returns to the file.
   void _checkDamageEvidence(PlaybackObservation observation) {
@@ -2265,7 +2273,7 @@ class QueuePlayer extends Notifier<AudioState>
 
   void _onPositionChanged(Duration position) {
     // Like the other engine listeners: a report that arrives while a stop
-    // (or a quiesce, for good) is in progress is not published (U17-B-01).
+    // (or a quiesce, for good) is in progress is not published.
     if (_stopInProgress) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),
@@ -2295,7 +2303,7 @@ class QueuePlayer extends Notifier<AudioState>
       );
     } on BindingFencedException {
       // The reset fence deleted the binding: this session's cursor no longer
-      // has a store to go to. A quiet no-op (SC-01 rule 4).
+      // has a store to go to. A quiet no-op.
     }
   }
 

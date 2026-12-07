@@ -1,5 +1,5 @@
-// Phase 8 spec §6: what the library-tools pages (Possible duplicates and
-// Deletion history) share. Model code: nothing from ui/.
+// What the library-tools pages (Possible duplicates and Deletion history)
+// share. Model code: nothing from ui/.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/gated_send.dart';

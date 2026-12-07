@@ -88,7 +88,7 @@ final downloadManagerProvider = Provider<DownloadManager>((ref) {
     );
   });
   // The next verification resumes downloads withheld while the server was not
-  // verified (sign-off OPEN-M-11), including a verification reached by the
+  // verified, including a verification reached by the
   // gate's own retry, which fires no recovery edge.
   final verifiedSub = ref.read(serverBindingGateProvider).states.listen((s) {
     if (!providerDisposed && s is BindingVerified) manager.resumeIfPaused();
@@ -222,7 +222,7 @@ final artistDownloadCountsProvider =
     );
 
 /// Whether [LibraryScope] can play/queue now and what its download actions
-/// offer (SC-06): the one enablement predicate every surface reads.
+/// offer: the one enablement predicate every surface reads.
 ///
 /// Album/artist scopes read the batched count maps above (one grouped query
 /// for every card, recomputed per download event and per finished sync),
@@ -238,7 +238,7 @@ final playbackAvailabilityProvider =
       scope,
     ) {
       // Under a failed server check a track that is not downloaded shows what
-      // it shows offline (sign-off OPEN-M-11 Part N).
+      // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
       ({int total, int downloaded})? counts;
       var undecodable = 0;
@@ -252,8 +252,8 @@ final playbackAvailabilityProvider =
           if (map == null) return PlaybackAvailability.unknown(offline: offline);
           counts = map[artistId];
         // A download in a codec this device can't decode is still a
-        // download (Delete applies) but doesn't play offline (review major
-        // 1). Album/artist counts above are by download only; offline
+        // download (Delete applies) but doesn't play offline.
+        // Album/artist counts above are by download only; offline
         // playback skips such a track.
         case TrackScope(:final track):
           final codecs = ref.watch(codecSupportProvider);

@@ -1,10 +1,10 @@
-// Fix 9-fix-r4-fe (live defect 9-L-03): the "More from your artists"
-// candidate statement exactly as it shipped before the rewrite, kept as the
-// reference the rewritten statement must match row for row. It ran one
-// correlated `NOT EXISTS` over history_events per catalog track of a recent
-// artist (history_events has no index on entity_ref, so each one walked the
-// play rows), which stalled the app's database for minutes at 100,000 events.
-// Used only by the equivalence and performance tests; never by the app.
+// The "More from your artists" candidate statement exactly as it shipped
+// before the rewrite, kept as the reference the rewritten statement must
+// match row for row. It ran one correlated `NOT EXISTS` over history_events
+// per catalog track of a recent artist (history_events has no index on
+// entity_ref, so each one walked the play rows), which stalled the app's
+// database for minutes at 100,000 events. Used only by the equivalence and
+// performance tests; never by the app.
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/suggestions.dart';

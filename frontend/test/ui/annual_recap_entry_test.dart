@@ -1,16 +1,10 @@
-// Phase 9C.1 S9 (spec §6 "Reach Year in music from Listening stats"; spec
-// §4 "opening the page, changing range or exporting does not itself create
-// history"; SC-27): the statistics page lists "Year in music", which opens
-// the recap; opening and using the recap creates no history and plays
-// nothing.
+// The statistics page lists "Year in music", which opens the recap;
+// opening and using the recap creates no history and plays nothing.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/ui/annual_recap_controller.dart';
 import 'package:frontend/ui/annual_recap_page.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
@@ -18,6 +12,8 @@ import 'package:frontend/ui/listening_stats_page.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/recap_page_fixtures.dart' show FakeRecapControls;
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import 'browse_harness.dart' show teardownTree;
 import 'listening_stats/stats_page_harness.dart';
 
@@ -35,8 +31,7 @@ class NoPlayback extends PlaybackRequests {
 
 void main() {
   test('the recap is the statistics page\'s one link', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
+    final container = testContainer();
     final links = container.read(listeningStatsLinksProvider);
     expect([for (final l in links) l.id], ['annual_recap']);
     expect(links.single.label, 'Year in music');
@@ -90,15 +85,16 @@ void main() {
     );
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
-      container = ProviderContainer(
+      db = testDatabase(closeAtEnd: false);
+      container = testContainer(
+        db: db,
+        clock: clock,
         overrides: [
-          databaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(clock),
           playbackRequestsProvider.overrideWith((ref) {
             return playback = NoPlayback(ref);
           }),
         ],
+        disposeAtEnd: false,
       );
       // Make sure the guard exists before the recap runs.
       container.read(playbackRequestsProvider);

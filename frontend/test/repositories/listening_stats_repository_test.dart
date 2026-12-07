@@ -1,11 +1,7 @@
-// Phase 9A.1 (spec §2, §3; review 9-U01, 9-U02, 9-U03): the listening
-// statistics repository against the independent fixture workbook. Every
-// expected value comes from workbook.json (make_workbook.py, written from the
-// §2 definitions), never from the repository's SQL.
-import 'dart:async';
-
+// The listening statistics repository against the independent fixture
+// workbook. Every expected value comes from workbook.json (make_workbook.py,
+// written from the statistic definitions), never from the repository's SQL.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -13,7 +9,9 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
+import '../helpers/query_probes.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart';
 import 'listening_stats_workbook.dart';
@@ -38,12 +36,10 @@ void main() {
     late ListeningStatsRepository repo;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       await workbook.seed(db);
       repo = ListeningStatsRepository(db, BrowseRepository(db));
     });
-
-    tearDown(() => db.close());
 
     Future<ListeningStats> loadCase(WorkbookCase c) => repo.load(
       c.range,
@@ -149,16 +145,16 @@ void main() {
     const now = 1767441600000;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       repo = ListeningStatsRepository(db, BrowseRepository(db));
       final seed = CatalogSeed(db);
       await seed.artist(1, 'One');
       await seed.artist(2, 'Two');
       await seed.album(1, artistId: 1);
       await seed.album(2, artistId: 2);
-      // Same recorded time (0.3 s, as Phase 5 writes micros / 1e6), split
-      // into 0.1 + 0.2 for t-x but one listen for t-a: a tie, so uuid ASC
-      // (and id ASC for parents) decides, not a last-bit double difference.
+      // Same recorded time (0.3 s, as micros / 1e6), split into 0.1 + 0.2
+      // for t-x but one listen for t-a: a tie, so uuid ASC (and id ASC for
+      // parents) decides, not a last-bit double difference.
       await seed.track('t-a', artistId: 1, albumId: 1);
       await seed.track('t-x', artistId: 2, albumId: 2);
       var id = 0;
@@ -178,8 +174,6 @@ void main() {
       }
     });
 
-    tearDown(() => db.close());
-
     test('equal microsecond totals tie, whatever the summation order',
         () async {
       final s = await repo.load(StatsRange.last7Days, 1 << 40, now);
@@ -194,21 +188,20 @@ void main() {
 
   group('one snapshot', () {
     late AppDatabase db;
-    late _GatedSelects gate;
+    late GatedSelects gate;
     late ListeningStatsRepository repo;
     final seven = workbook.cases.firstWhere((c) => c.name == '7 days');
 
     setUp(() async {
-      gate = _GatedSelects();
-      db = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+      gate = GatedSelects();
+      db = testDatabase(interceptor: gate);
+      addTearDown(gate.release);
       await workbook.seed(db);
       repo = ListeningStatsRepository(db, BrowseRepository(db));
     });
 
-    tearDown(() => db.close());
-
-    // Pause load before each of its later SELECTs in turn (review F3), so a
-    // split into several transactions is caught wherever the split falls.
+    // Pause load before each of its later SELECTs in turn, so a split
+    // into several transactions is caught wherever the split falls.
     for (var at = 2; at <= 10; at++) {
     test('writers during load cannot mix totals, chart and lists '
         '(paused at SELECT $at)', () async {
@@ -220,64 +213,73 @@ void main() {
       );
       // Past load's last SELECT the gate is never reached: writers then run
       // after load, which proves nothing but must still agree.
-      await Future.any([gate.reached.future, loading]);
-      // A tombstone of t-b (top track), a rewritten payload of t-c and a new
-      // listen, all while load is paused.
-      final writing = () async {
-        await db.customUpdate(
-          "DELETE FROM trackmetadata WHERE uuid_id = 't-b'",
-          updates: {db.trackmetadata},
-          updateKind: UpdateKind.delete,
-        );
-        await db.customUpdate(
-          'UPDATE history_events SET seconds_played = 9000 '
-          "WHERE event_uuid = 'e-rewind'",
-          updates: {db.historyEvents},
-          updateKind: UpdateKind.update,
-        );
-        await db.customInsert(
-          'INSERT INTO history_events (event_uuid, kind, entity_type, '
-          'entity_ref, occurred_at, seconds_played, track_length, '
-          "pending_upload) VALUES ('e-new', 'play', 'track', 't-e', ?, "
-          '5000, 200, 1)',
-          variables: [Variable.withInt(seven.capturedNowMs - 60000)],
-          updates: {db.historyEvents},
-        );
-      }();
-      gate.release();
-      final s = await loading;
-      await writing;
+      Future<void>? writing;
+      try {
+        await Future.any([gate.reached, loading]);
+        // A tombstone of t-b (top track), a rewritten payload of t-c and a new
+        // listen, all while load is paused.
+        writing = () async {
+          await db.customUpdate(
+            "DELETE FROM trackmetadata WHERE uuid_id = 't-b'",
+            updates: {db.trackmetadata},
+            updateKind: UpdateKind.delete,
+          );
+          await db.customUpdate(
+            'UPDATE history_events SET seconds_played = 9000 '
+            "WHERE event_uuid = 'e-rewind'",
+            updates: {db.historyEvents},
+            updateKind: UpdateKind.update,
+          );
+          await db.customInsert(
+            'INSERT INTO history_events (event_uuid, kind, entity_type, '
+            'entity_ref, occurred_at, seconds_played, track_length, '
+            "pending_upload) VALUES ('e-new', 'play', 'track', 't-e', ?, "
+            '5000, 200, 1)',
+            variables: [Variable.withInt(seven.capturedNowMs - 60000)],
+            updates: {db.historyEvents},
+          );
+        }();
+        gate.release();
+        final s = await loading;
+        await writing;
 
-      expect(s.totals.listeningSeconds, closeTo(seven.listeningSeconds, _eps));
-      expect(s.unavailable.listeningSeconds,
-          closeTo(seven.unavailableSeconds, _eps));
-      expect(
-        s.buckets.fold<double>(0, (a, b) => a + b.listeningSeconds),
-        closeTo(seven.listeningSeconds, _eps),
-      );
-      final want = seven.ranked('topTracks');
-      expect(
-        [for (final e in s.topTracks) e.entity.uuidId],
-        [for (final w in want) w.$1],
-      );
-      for (var i = 0; i < want.length; i++) {
-        expect(s.topTracks[i].listeningSeconds, closeTo(want[i].$2, _eps));
+        expect(s.totals.listeningSeconds, closeTo(seven.listeningSeconds, _eps));
+        expect(s.unavailable.listeningSeconds,
+            closeTo(seven.unavailableSeconds, _eps));
+        expect(
+          s.buckets.fold<double>(0, (a, b) => a + b.listeningSeconds),
+          closeTo(seven.listeningSeconds, _eps),
+        );
+        final want = seven.ranked('topTracks');
+        expect(
+          [for (final e in s.topTracks) e.entity.uuidId],
+          [for (final w in want) w.$1],
+        );
+        for (var i = 0; i < want.length; i++) {
+          expect(s.topTracks[i].listeningSeconds, closeTo(want[i].$2, _eps));
+        }
+        expect(
+          [for (final e in s.topArtists) (e.entity.id, _close(e.listeningSeconds))],
+          [for (final w in seven.ranked('topArtists')) (w.$1, _close(w.$2))],
+        );
+        expect(
+          [for (final e in s.topAlbums) (e.entity.id, _close(e.listeningSeconds))],
+          [for (final w in seven.ranked('topAlbums')) (w.$1, _close(w.$2))],
+        );
+        // The writers did run, after load.
+        final after = await repo.load(
+          seven.range,
+          workbook.maxLocalId,
+          seven.capturedNowMs,
+        );
+        expect(after.topTracks.map((e) => e.entity.uuidId), isNot(contains('t-b')));
+      } finally {
+        // An assertion that fails after the pause must not leave the paused
+        // read or the writers running into the database's close.
+        gate.release();
+        await loading.then<void>((_) {}, onError: (_) {});
+        await writing?.then<void>((_) {}, onError: (_) {});
       }
-      expect(
-        [for (final e in s.topArtists) (e.entity.id, _close(e.listeningSeconds))],
-        [for (final w in seven.ranked('topArtists')) (w.$1, _close(w.$2))],
-      );
-      expect(
-        [for (final e in s.topAlbums) (e.entity.id, _close(e.listeningSeconds))],
-        [for (final w in seven.ranked('topAlbums')) (w.$1, _close(w.$2))],
-      );
-      // The writers did run, after load.
-      final after = await repo.load(
-        seven.range,
-        workbook.maxLocalId,
-        seven.capturedNowMs,
-      );
-      expect(after.topTracks.map((e) => e.entity.uuidId), isNot(contains('t-b')));
     });
     }
   });
@@ -288,12 +290,10 @@ void main() {
     final year = workbook.cases.firstWhere((c) => c.name == 'chosen year 2025');
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       await workbook.seed(db);
       repo = ListeningStatsRepository(db, BrowseRepository(db));
     });
-
-    tearDown(() => db.close());
 
     Future<ListeningStats> load() =>
         repo.load(year.range, workbook.maxLocalId, year.capturedNowMs);
@@ -388,13 +388,11 @@ void main() {
     const at = now - 3600000;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       token = await seedTestBinding(db);
       history = HistoryRepository(db);
       repo = ListeningStatsRepository(db, BrowseRepository(db));
     });
-
-    tearDown(() => db.close());
 
     Future<ListeningTotals> totals() async =>
         (await repo.load(StatsRange.last7Days, 1 << 40, now)).totals;
@@ -487,29 +485,4 @@ void main() {
       expect(s.futureTimestampCount, 0);
     });
   });
-}
-
-/// Pauses the [armAt]-th SELECT reaching SQLite until [release].
-class _GatedSelects extends QueryInterceptor {
-  int selects = 0;
-  int? _at;
-  final reached = Completer<void>();
-  final _release = Completer<void>();
-
-  void armAt(int n) => _at = n;
-  void release() => _release.complete();
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    selects++;
-    if (selects == _at) {
-      reached.complete();
-      await _release.future;
-    }
-    return super.runSelect(executor, statement, args);
-  }
 }

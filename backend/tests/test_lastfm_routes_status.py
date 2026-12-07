@@ -1,6 +1,5 @@
-"""9D.1d (spec §7.3 state derivation, §7.4 status body, 9-U08, 9-U10):
-``GET /settings/integrations/lastfm`` answers 200 with the caller's status in
-every server state. Fields that do not apply are null; counts cover 30 days
+"""``GET /settings/integrations/lastfm`` answers 200 with the caller's status
+in every server state. Fields that do not apply are null; counts cover 30 days
 and are 0 for a user who never connected; ``recent_problems`` holds the 20
 newest problems; user B never sees user A's status."""
 
@@ -13,27 +12,23 @@ from tests.lastfm_routes import (
     install,
     DAY_MS,
     admin_id,
-    clean_env,
     open_rig,
     rows,
     second_user,
+    shared_rig,
     seed_connection,
     seed_outbox,
     seed_token,
 )
+from tests.lastfm_routes import clean_lastfm_env, lastfm_apps  # noqa: F401
 from tests.lastfm_secrets import assert_no_secret, valid_env
 
 ZERO = {"pending": 0, "sent": 0, "ignored": 0, "failed": 0, "dropped": 0}
 KEYS = {
     "service", "state", "needs_reconnect", "account_name", "connection_id",
     "approval_expires_at", "counts", "recent_problems", "last_success_at",
-    "app_name",  # signoff-9-lastfm-app-name (DEV-9-06)
+    "app_name",
 }
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
 
 
 def _never_connected(service):
@@ -61,8 +56,8 @@ def _status(rig, headers=None):
 
 
 @pytest.mark.parametrize("server_state", ["off", "running", "stopped"])
-def test_a_user_who_never_connected_gets_the_null_body_in_every_server_state(open_app_client, server_state):
-    with open_rig(open_app_client, server_state) as rig:
+def test_a_user_who_never_connected_gets_the_null_body_in_every_server_state(lastfm_apps, server_state):
+    with shared_rig(lastfm_apps, server_state) as rig:
         assert _status(rig) == _never_connected(server_state)
 
 
@@ -73,8 +68,8 @@ def test_a_run_time_stop_is_reported_as_stopped(open_app_client):
         assert _status(rig)["service"] == "stopped"
 
 
-def test_the_status_reads_the_stored_connection_while_off(open_app_client):
-    with open_rig(open_app_client, "off") as rig:
+def test_the_status_reads_the_stored_connection_while_off(lastfm_apps):
+    with shared_rig(lastfm_apps, "off") as rig:
         seed_connection(rig, admin_id(rig), account="alpha", opted_in=True)
 
         body = _status(rig)
@@ -86,13 +81,13 @@ def test_the_status_reads_the_stored_connection_while_off(open_app_client):
     "server_state, available",
     [("off", False), ("running", True), ("stopped", False)],  # stopped = invalid config at startup
 )
-def test_last_fm_is_available_when_enabled_and_validly_configured(open_app_client, server_state, available):
-    with open_rig(open_app_client, server_state) as rig:
+def test_last_fm_is_available_when_enabled_and_validly_configured(lastfm_apps, server_state, available):
+    with shared_rig(lastfm_apps, server_state) as rig:
         assert lastfm_available(rig.state) is available
 
 
 def test_a_run_time_stop_keeps_last_fm_available(open_app_client):
-    # 9D.2a DEV-9D2a-02, resolved for spec §7.2: "available" means configured.
+    # "available" means configured.
     with open_rig(open_app_client) as rig:
         rig.state.stop("a fixed test cause")
 
@@ -103,8 +98,8 @@ def test_a_run_time_stop_keeps_last_fm_available(open_app_client):
 # ── the derived state ────────────────────────────────────────────────────────
 
 
-def test_a_live_token_is_awaiting_authorization(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_a_live_token_is_awaiting_authorization(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         expires = rig.wall.ms + 1
         seed_token(rig, admin_id(rig), expires_at=expires)
 
@@ -118,15 +113,15 @@ def test_a_live_token_is_awaiting_authorization(open_app_client):
 
 
 @pytest.mark.parametrize("offset_ms", [0, -1, -60_000])
-def test_an_expired_token_is_not_connected(open_app_client, offset_ms):
-    with open_rig(open_app_client) as rig:
+def test_an_expired_token_is_not_connected(lastfm_apps, offset_ms):
+    with shared_rig(lastfm_apps) as rig:
         seed_token(rig, admin_id(rig), expires_at=rig.wall.ms + offset_ms)
 
         assert _status(rig) == _never_connected("running")
 
 
-def test_a_bound_account_not_opted_in_is_connected_disabled(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_a_bound_account_not_opted_in_is_connected_disabled(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         connection_id = seed_connection(rig, admin_id(rig), account="alpha")
 
         assert _status(rig) == {
@@ -138,8 +133,8 @@ def test_a_bound_account_not_opted_in_is_connected_disabled(open_app_client):
         }
 
 
-def test_an_opted_in_account_is_enabled(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_an_opted_in_account_is_enabled(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         connection_id = seed_connection(rig, admin_id(rig), account="alpha", opted_in=True)
 
         body = _status(rig)
@@ -150,8 +145,8 @@ def test_an_opted_in_account_is_enabled(open_app_client):
 
 
 @pytest.mark.parametrize("opted_in, state", [(True, "enabled"), (False, "connected_disabled")])
-def test_needs_reconnect_is_shown_and_leaves_the_state_alone(open_app_client, opted_in, state):
-    with open_rig(open_app_client) as rig:
+def test_needs_reconnect_is_shown_and_leaves_the_state_alone(lastfm_apps, opted_in, state):
+    with shared_rig(lastfm_apps) as rig:
         seed_connection(rig, admin_id(rig), opted_in=opted_in, needs_reconnect=True)
 
         body = _status(rig)
@@ -159,8 +154,8 @@ def test_needs_reconnect_is_shown_and_leaves_the_state_alone(open_app_client, op
         assert (body["state"], body["needs_reconnect"]) == (state, True)
 
 
-def test_a_reconnect_in_progress_keeps_the_connected_state_and_shows_the_approval_expiry(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_a_reconnect_in_progress_keeps_the_connected_state_and_shows_the_approval_expiry(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True, needs_reconnect=True)
         expires = rig.wall.ms + 300_000
@@ -176,8 +171,8 @@ def test_a_reconnect_in_progress_keeps_the_connected_state_and_shows_the_approva
 # ── counts, problems, last success ───────────────────────────────────────────
 
 
-def test_counts_cover_pending_rows_and_terminal_rows_of_the_last_30_days(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_counts_cover_pending_rows_and_terminal_rows_of_the_last_30_days(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         now = rig.wall.ms
@@ -196,8 +191,8 @@ def test_counts_cover_pending_rows_and_terminal_rows_of_the_last_30_days(open_ap
         assert _status(rig)["counts"] == {"pending": 2, "sent": 3, "ignored": 1, "failed": 1, "dropped": 2}
 
 
-def test_recent_problems_are_the_20_newest_problems_with_ms_listen_times(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_recent_problems_are_the_20_newest_problems_with_ms_listen_times(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         now = rig.wall.ms
@@ -222,8 +217,8 @@ def test_recent_problems_are_the_20_newest_problems_with_ms_listen_times(open_ap
         assert _status(rig)["recent_problems"] == expected[:20]
 
 
-def test_problems_older_than_30_days_are_not_listed(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_problems_older_than_30_days_are_not_listed(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner)
         seed_outbox(rig, owner, status="failed", code="13", done_at=rig.wall.ms - 31 * DAY_MS)
@@ -231,8 +226,8 @@ def test_problems_older_than_30_days_are_not_listed(open_app_client):
         assert _status(rig)["recent_problems"] == []
 
 
-def test_last_success_is_the_newest_sent_time(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_last_success_is_the_newest_sent_time(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         now = rig.wall.ms
@@ -243,8 +238,8 @@ def test_last_success_is_the_newest_sent_time(open_app_client):
         assert _status(rig)["last_success_at"] == now - 2_000
 
 
-def test_no_sent_row_means_an_unknown_last_success(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_no_sent_row_means_an_unknown_last_success(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         seed_outbox(rig, owner, status="pending")
@@ -256,8 +251,8 @@ def test_no_sent_row_means_an_unknown_last_success(open_app_client):
 # ── ownership and secrets ────────────────────────────────────────────────────
 
 
-def test_user_b_never_sees_user_as_status(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_user_b_never_sees_user_as_status(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, account="alpha", opted_in=True)
         seed_token(rig, owner)
@@ -273,8 +268,8 @@ def test_user_b_never_sees_user_as_status(open_app_client):
         assert "alpha" not in response.text
 
 
-def test_user_b_sees_their_own_connection_not_as(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_user_b_sees_their_own_connection_not_as(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         seed_connection(rig, admin_id(rig), account="alpha")
         b, b_headers = second_user(rig)
         b_connection = seed_connection(rig, b, account="beta", opted_in=True)
@@ -284,8 +279,8 @@ def test_user_b_sees_their_own_connection_not_as(open_app_client):
         assert (body["account_name"], body["connection_id"], body["state"]) == ("beta", b_connection, "enabled")
 
 
-def test_the_status_carries_no_secret_and_no_ciphertext(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_the_status_carries_no_secret_and_no_ciphertext(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         seed_token(rig, owner)
@@ -301,8 +296,8 @@ def test_the_status_carries_no_secret_and_no_ciphertext(open_app_client):
             assert_no_secret(response.text, "the status body", secrets=[session_key_enc, token_enc])
 
 
-def test_the_status_body_has_exactly_the_specs_fields(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_the_status_body_has_exactly_the_specs_fields(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         seed_outbox(rig, owner, status="failed", code="13", done_at=rig.wall.ms - 1)
@@ -345,7 +340,7 @@ def test_r1_without_a_config_the_holder_has_no_client_or_gate(open_app_client, e
         assert (accounts.client, accounts.gate) == (None, None)
 
 
-# ── signoff-9-lastfm-app-name (DEV-9-06; spec §7.5): ``app_name`` ───────────
+# ── ``app_name`` ────────────────────────────────────────────────────────────
 # The operator's LASTFM_APP_NAME, trimmed, for the consent screen; null when it
 # is not provided or when no valid configuration is held.
 
@@ -417,7 +412,7 @@ def test_no_app_name_is_sent_without_a_valid_configuration(open_app_client, env)
 
 
 def test_an_invalid_app_name_is_null_and_last_fm_keeps_running(open_app_client):
-    # User decision 2026-11-14 (DEV-s9an-01): ignored with a warning.
+    # Ignored with a warning.
     with open_app_client(env=valid_env(LASTFM_APP_NAME="x" * 101)) as client:
         response = client.get(BASE)
 

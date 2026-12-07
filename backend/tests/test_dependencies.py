@@ -1,4 +1,4 @@
-"""Review r1 (m-R1-41, m-R1-42): the server imports only what it declares.
+"""The server imports only what it declares.
 
 - Every third-party package imported by ``app/`` is a direct dependency in
   ``pyproject.toml`` (not one that merely arrives through another package).

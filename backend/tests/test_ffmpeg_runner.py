@@ -14,11 +14,18 @@ import pytest
 from app.services.ffmpeg_runner import (
     FfmpegError,
     FfmpegProcessRegistry,
+    ToolLane,
+    ToolNotHeld,
+    close_startup_lane,
     kill_orphaned_ffmpeg,
     ToolOptions,
+    require_held,
+    run_capture,
     run_ffmpeg,
     scaled_timeout,
+    thread_args,
 )
+from tests import conftest as _conftest
 from tests.process_state import pid_alive
 
 
@@ -57,6 +64,22 @@ def _fake_popen_factory(
 
 
 class TestRunFfmpeg:
+    def test_run_ffmpeg_starts_with_devnull_stdin(self, tmp_path):
+        # A server started from a terminal: a typed key must not reach ffmpeg,
+        # whose "q" ends the encode.
+        output = tmp_path / "out.m4a"
+        starts = []
+
+        class RecordingPopen(_fake_popen_factory(write_output=output)):
+            def __init__(self, cmd, **kwargs):
+                starts.append(kwargs)
+                super().__init__(cmd, **kwargs)
+
+        with patch("app.services.ffmpeg_runner.subprocess.Popen", RecordingPopen):
+            run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
+        assert len(starts) == 1
+        assert starts[0].get("stdin") is subprocess.DEVNULL
+
     def test_run_ffmpeg__success__writes_output_no_error(self, tmp_path):
         output = tmp_path / "out.m4a"
         fake = _fake_popen_factory(write_output=output)
@@ -90,7 +113,7 @@ class TestRunFfmpeg:
                 run_ffmpeg(["ffmpeg", "-i", "src"], output, timeout=5)
 
     def test_run_ffmpeg__timeout__kills_process_group_reaps_and_raises(self, tmp_path):
-        # BE-TOOLS (A.7): the whole group (pgid == pid), no longer the leader only.
+        # The whole group (pgid == pid) is killed, not the leader only.
         output = tmp_path / "out.m4a"
         output.write_bytes(b"partial")  # simulate a partial write mid-encode
         fake = _fake_popen_factory(
@@ -134,11 +157,20 @@ class TestRunFfmpeg:
         assert seen_during_run["registered"] is True
         assert "job-1" not in registry._procs
 
-    def test_run_ffmpeg__low_priority__refused_never_ignored(self, tmp_path):
-        with patch("app.services.ffmpeg_runner.subprocess.Popen") as popen:
-            with pytest.raises(ValueError):
-                run_ffmpeg(["ffmpeg"], tmp_path / "out", timeout=5, options=ToolOptions(low_priority=True))
-        popen.assert_not_called()
+    def test_run_ffmpeg__low_priority__is_honoured_not_refused(self, tmp_path):
+        out = tmp_path / "out"
+        popen = _fake_popen_factory(write_output=out)
+        calls = []
+
+        def recording(cmd, **kwargs):
+            calls.append(list(cmd))
+            return popen(cmd, **kwargs)
+
+        with patch("app.services.ffmpeg_runner.subprocess.Popen", recording), patch(
+            "app.services.ffmpeg_runner._low_priority_prefix", return_value=["nice", "-n", "10"]
+        ), patch("app.services.ffmpeg_runner.shutil.which", return_value="/usr/bin/ffmpeg"):
+            run_ffmpeg(["ffmpeg"], out, timeout=5, options=ToolOptions(low_priority=True))
+        assert calls == [["nice", "-n", "10", "ffmpeg"]]
 
     def test_run_ffmpeg__no_registry_or_job_id__behaves_as_before(self, tmp_path):
         output = tmp_path / "out.m4a"
@@ -165,16 +197,16 @@ class TestFfmpegProcessRegistry:
         registry = FfmpegProcessRegistry()
         assert registry.kill("missing") is False
 
-    def test_kill__process_already_reaped__never_signalled(self):
+    def test_kill__leader_exited_but_still_registered__group_is_signalled(self):
         registry = FfmpegProcessRegistry()
         fake_proc = MagicMock(pid=555)
-        fake_proc.poll.return_value = 0  # exited and reaped; pid may be reused
+        fake_proc.poll.return_value = 0  # the leader exited; a child may still hold the group
         registry.register("job-1", fake_proc)
 
         with patch("app.services.ffmpeg_runner.os.killpg") as killpg:
-            assert registry.kill("job-1") is False
+            assert registry.kill("job-1") is True
 
-        killpg.assert_not_called()
+        killpg.assert_called_once_with(555, signal.SIGKILL)
 
     def test_kill__process_group_gone__returns_false(self):
         registry = FfmpegProcessRegistry()
@@ -341,7 +373,7 @@ class TestFfmpegProcessRegistryRealProcesses:
         assert not output.exists()
 
 
-# ── BE-TOOLS (A.7, approved): every way run_ffmpeg ends a process ends its group ──
+# ── every way run_ffmpeg ends a process ends its group ──
 
 
 def _wait_gone(pid: int, deadline_s: float = 5.0) -> bool:
@@ -472,7 +504,7 @@ class TestRunFfmpegEndsTheWholeGroup:
         assert child_gone, "the tool's child outlived the failure"
 
     def test_a_stop_through_the_registry_kills_the_child_too(self, tmp_path):
-        """Already true before BE-TOOLS (the registry kills the group); kept as a guard."""
+        """The registry kills the group."""
         tool = _ToolWithChild(tmp_path)
         registry = FfmpegProcessRegistry()
         outcome = {}
@@ -592,7 +624,7 @@ class TestKillOrphanedFfmpeg:
                 p.wait()
 
 
-# ── 7A.1a review R1: match the dir only as a path argument, never a substring ──
+# ── match the dir only as a path argument, never a substring ──
 
 class TestKillOrphanedFfmpegMatching:
     """Stubbed process list: the matcher must name a pid only when an argument
@@ -661,3 +693,134 @@ class TestKillOrphanedFfmpegMatching:
         ])
 
         assert killed == [800002, 800003]
+
+
+class _Slot:
+    def __init__(self, released: bool = False):
+        self.released = released
+
+
+class TestToolsRefuseAStartWithoutASlotOrLane:
+    def _calls(self, tmp_path, options):
+        """Run both runners with a recording Popen; return the starts made."""
+        starts = []
+
+        class RecordingPopen:
+            def __init__(self, cmd, **kwargs):
+                starts.append(cmd)
+                raise OSError("recorded, not started")
+
+        outcomes = []
+        with patch("app.services.ffmpeg_runner.subprocess.Popen", RecordingPopen):
+            for run in (
+                lambda: run_ffmpeg(["ffmpeg"], tmp_path / "out", 5, options=options),
+                lambda: run_capture(["ffprobe"], timeout_s=5, max_stdout_bytes=10, options=options),
+            ):
+                try:
+                    run()
+                    outcomes.append(None)
+                except Exception as e:  # noqa: BLE001
+                    outcomes.append(e)
+        return starts, outcomes
+
+    @pytest.mark.parametrize(
+        "held",
+        [None, _Slot(released=True), ToolLane.STARTUP],
+        ids=["no held", "released slot", "closed startup lane"],
+    )
+    def test_both_runners__switch_on_and_no_live_hold__refuse_before_any_process(self, tmp_path, held):
+        require_held(True)
+        close_startup_lane()
+        starts, outcomes = self._calls(tmp_path, ToolOptions(held=held))
+        assert starts == []
+        assert [type(o) for o in outcomes] == [ToolNotHeld, ToolNotHeld]
+        assert isinstance(outcomes[0], ValueError)
+        assert str(outcomes[0]) == "tool started without a slot or lane"
+
+    def test_both_runners__switch_on_and_a_live_slot_or_lane__start_the_process(self, tmp_path):
+        require_held(True)
+        close_startup_lane()
+        for held in (_Slot(), ToolLane.PLAYBACK):
+            starts, outcomes = self._calls(tmp_path, ToolOptions(held=held))
+            assert len(starts) == 2
+            assert not any(isinstance(o, ToolNotHeld) for o in outcomes)
+
+    def test_both_runners__switch_off__start_as_before(self, tmp_path):
+        close_startup_lane()
+        for held in (None, _Slot(released=True), ToolLane.STARTUP):
+            starts, outcomes = self._calls(tmp_path, ToolOptions(held=held))
+            assert len(starts) == 2
+            assert not any(isinstance(o, ToolNotHeld) for o in outcomes)
+
+    def test_the_reset_fixture__after_a_test_left_the_switch_on_and_the_lane_closed__puts_both_back(self, tmp_path):
+        require_held(True)
+        close_startup_lane()
+        refused_starts, refused = self._calls(tmp_path, ToolOptions(held=ToolLane.STARTUP))
+        assert refused_starts == []
+        assert [type(o) for o in refused] == [ToolNotHeld, ToolNotHeld]
+
+        # Run the autouse fixture's own teardown: the generator up to its yield,
+        # then the rest of it.
+        generator = _conftest._tool_rule_off.__wrapped__()
+        next(generator)
+        with pytest.raises(StopIteration):
+            next(generator)
+
+        starts, outcomes = self._calls(tmp_path, ToolOptions(held=ToolLane.STARTUP))
+        assert len(starts) == 2
+        assert not any(isinstance(o, ToolNotHeld) for o in outcomes)
+
+
+# ── the start-up tool calls that run through the runner ─────────────────────
+
+
+class TestStartupToolCalls:
+    def test_the_process_listing_runs_ps_through_run_capture_under_the_startup_lane(
+        self, tmp_path, monkeypatch
+    ):
+        from app.services import ffmpeg_runner
+
+        monkeypatch.setattr(ffmpeg_runner, "_PROC_ROOT", tmp_path / "no-proc")
+        calls = []
+
+        def fake_capture(cmd, **kwargs):
+            calls.append((cmd, kwargs))
+            return ffmpeg_runner.CaptureResult(
+                returncode=0, stdout=b"  12 /usr/bin/ffmpeg -i /m/a.flac\n  13 sleep 5\n", stderr="")
+
+        monkeypatch.setattr(ffmpeg_runner, "run_capture", fake_capture)
+
+        listed = ffmpeg_runner._list_processes()
+
+        assert listed == [(12, "/usr/bin/ffmpeg", "/usr/bin/ffmpeg -i /m/a.flac"),
+                          (13, "sleep", "sleep 5")]
+        [(cmd, kwargs)] = calls
+        assert cmd[0] == "ps"
+        assert kwargs["options"].held is ToolLane.STARTUP
+        assert kwargs["timeout_s"] == 10 and kwargs["max_stdout_bytes"] == 8 * 1024 * 1024
+
+    @pytest.mark.parametrize("failure", [
+        FfmpegError("ps not found"),
+        OSError("no ps"),
+    ])
+    def test_a_process_listing_that_fails_answers_nothing(self, tmp_path, monkeypatch, failure):
+        from app.services import ffmpeg_runner
+
+        monkeypatch.setattr(ffmpeg_runner, "_PROC_ROOT", tmp_path / "no-proc")
+
+        def failing(cmd, **kwargs):
+            raise failure
+
+        monkeypatch.setattr(ffmpeg_runner, "run_capture", failing)
+
+        assert ffmpeg_runner._list_processes() == []
+
+    def test_a_process_listing_the_rule_refuses_is_not_hidden(self, tmp_path, monkeypatch):
+        from app.services import ffmpeg_runner
+
+        monkeypatch.setattr(ffmpeg_runner, "_PROC_ROOT", tmp_path / "no-proc")
+        require_held(True)
+        close_startup_lane()
+
+        with pytest.raises(ToolNotHeld):
+            ffmpeg_runner._list_processes()

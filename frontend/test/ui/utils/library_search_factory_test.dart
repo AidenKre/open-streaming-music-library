@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -11,10 +10,11 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 
-/// SC-26: pages get their search controller from the factory provider; no
-/// view constructs one with a repository.
+/// Pages get their search controller from the factory provider; no view
+/// constructs one with a repository.
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -24,14 +24,10 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     requests = [];
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   String describe(Set<SearchType> types, int limit) =>
@@ -48,13 +44,13 @@ void main() {
       const Scaffold(body: TracksPage(browseAll: true)),
       'tracks@100',
     ),
-    // 4A.4: the new all-Albums browse searches albums only.
+    // The all-Albums browse searches albums only.
     (
       'Albums browse',
       const Scaffold(body: AlbumsPage(browseAll: true)),
       'albums@100',
     ),
-    // 4A.3: global Search caps at 100 per type (was 5).
+    // Global Search caps at 100 per type.
     ('global Search', const SearchPage(), 'albums+artists+tracks@100'),
   ]) {
     testWidgets('$name asks the factory for its controller', (tester) async {

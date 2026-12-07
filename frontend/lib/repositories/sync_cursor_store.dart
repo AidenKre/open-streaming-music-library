@@ -1,7 +1,7 @@
 import 'package:frontend/database/database.dart';
 
 /// The server answered with a `latestRevision` below the `after` this client
-/// requested: it was restored from an older backup (SC-01 rule 5). Nothing
+/// requested: it was restored from an older backup. Nothing
 /// from that response was applied.
 class ServerRegressedException implements Exception {
   ServerRegressedException({
@@ -21,7 +21,7 @@ class ServerRegressedException implements Exception {
 /// `sync_cursors.stream` key.
 enum SyncStream { catalog, history }
 
-/// Durable per-stream sync cursors (SC-02), kept in Drift so a page's
+/// Durable per-stream sync cursors, kept in Drift so a page's
 /// application and its cursor advance commit in one transaction.
 class SyncCursorStore {
   SyncCursorStore(this._db);

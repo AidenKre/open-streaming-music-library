@@ -1,12 +1,12 @@
-"""Phase M.1b (M-U13, SC-28 rule 4, spec §5.4 "Route-derived foreign-ID
-matrix"): every ID a route takes looks absent when it is another user's.
+"""Route-derived foreign-ID matrix: every ID a route takes looks absent when it
+is another user's.
 
 The required probes are derived from ``app.routes``: every **path parameter**
 of every app route, plus every query parameter that carries an ID (``*_id``
 and ``cursor``), plus the listed body IDs (``POST /jobs``, ``POST
 /tracks/warm``, ``POST /history``). A route or parameter without a probe fails
-``test_every_route_derived_id_has_a_probe``; a later phase adding an ID-taking
-route adds its probe here.
+``test_every_route_derived_id_has_a_probe``; a new ID-taking route adds its
+probe here.
 
 The caller is **alex**, a non-first, non-admin user; the victim is **sam**,
 another non-admin. Neither is the master admin (user 1), so an endpoint that
@@ -17,23 +17,22 @@ import base64
 import json
 import sqlite3
 import uuid
-from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi.routing import APIRoute
-from PIL import Image
 
 from app.library import Library
-from app.models import Track, TrackMetaData
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.auth_helpers import create_session
 from tests.conftest import bearer
 from tests.owned_database import add_test_user
+from tests.rows import MARKER, track_of
 from tests.track_removal import delete_track
+from tests.upload_recovery_fixtures import png
 
-# Spec §5.4: the query and body parameters that carry IDs.
+# The query and body parameters that carry IDs.
 LISTED_QUERY_IDS = {
     ("GET", "/tracks", "artist_id"),
     ("GET", "/tracks", "album_id"),
@@ -41,40 +40,40 @@ LISTED_QUERY_IDS = {
     ("GET", "/jobs", "uuid_id"),
     ("GET", "/albums", "artist_id"),
 }
-# 7A.1d: keyset cursors that carry an upload uuid (``after`` is not an ID
+# Keyset cursors that carry an upload uuid (``after`` is not an ID
 # by name: /history/changes' ``after`` is a revision number).
 LISTED_CURSOR_IDS = {
     ("GET", "/tracks/uploads", "after"),
     ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "after"),
-    # 8A.2b: the deletion receipt cursor carries an operation uuid.
+    # The deletion receipt cursor carries an operation uuid.
     ("GET", "/tracks/deletions", "after"),
-    # 8A.4: the duplicates list's cursor carries the pair's two track uuids.
+    # The duplicates list's cursor carries the pair's two track uuids.
     ("GET", "/tracks/duplicates", "after"),
 }
 LISTED_BODY_IDS = {
     ("POST", "/jobs", "body"),
     ("POST", "/tracks/warm", "body"),
     ("POST", "/history", "body"),
-    # 7A.1d: the allocation's batch and item uuids (decision O2).
+    # The allocation's batch and item uuids.
     ("POST", "/tracks/uploads", "body"),
-    # 7A.3a: the commit's acknowledged library tracks and staged items.
+    # The commit's acknowledged library tracks and staged items.
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "body"),
-    # 7A.3b: the resolve-duplicate request's chosen track and operation uuid.
+    # The resolve-duplicate request's chosen track and operation uuid.
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate", "body"),
-    # 8A.2b: the deletion preview's target uuids (plan D21).
+    # The deletion preview's target uuids.
     ("POST", "/tracks/deletions/preview", "body"),
-    # 8A.2b: the job's operation uuid and target uuids.
+    # The job's operation uuid and target uuids.
     ("POST", "/tracks/deletions", "body"),
-    # 8A.4: the dismissed or restored pair's two track uuids.
+    # The dismissed or restored pair's two track uuids.
     ("POST", "/tracks/duplicates/dismiss", "body"),
     ("POST", "/tracks/duplicates/restore", "body"),
-    # 9D.2a: the opt-in names the caller's current Last.fm connection.
+    # The opt-in names the caller's current Last.fm connection.
     ("POST", "/settings/integrations/lastfm/enable", "body"),
-    # 9D.2c: the Now Playing notice names a track.
+    # The Now Playing notice names a track.
     ("POST", "/settings/integrations/lastfm/now-playing", "body"),
 }
 
-# U02-B-06: every route that changes data either carries IDs in its body
+# Every route that changes data either carries IDs in its body
 # (LISTED_BODY_IDS, probed below) or is listed here with the reason it has none.
 NO_BODY_IDS = {
     ("POST", "/auth/register"): "a username and a password",
@@ -89,6 +88,7 @@ NO_BODY_IDS = {
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/retry"): "a review version; the item is in the path",
     ("DELETE", "/tracks/uploads/items/{item_uuid:uuid}"): "no body; the item is in the path",
     ("PUT", "/tracks/uploads/items/{item_uuid:uuid}/content"): "the file's bytes; the item is in the path",
+    ("POST", "/tracks/uploads/known-files"): "digests and lengths by value, not IDs of rows; changes nothing, and another user's digests read as unknown (tests/test_known_files_api.py)",
 }
 CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -129,26 +129,6 @@ def required_probes(routes) -> set[tuple[str, str, str]]:
 
 # ── the world: sam's data, probed by alex ───────────────────────────────────
 
-def _png(color) -> bytes:
-    buf = BytesIO()
-    Image.new("RGB", (8, 8), color).save(buf, format="PNG")
-    return buf.getvalue()
-
-
-def _track(source, title, cover_art_id=None):
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_bytes(b"not really flac")
-    return Track(
-        file_path=source,
-        metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            track_number=1, disc_number=1,
-            has_album_art=cover_art_id is not None, cover_art_id=cover_art_id,
-        ),
-    )
-
-
 def _history_event():
     return {
         "event_uuid": str(uuid.uuid4()), "kind": "listen", "entity_type": "track",
@@ -187,18 +167,22 @@ class World:
 
         art = tmp_path / "data" / "cover_art" / "theirs.png"
         art.parent.mkdir(parents=True, exist_ok=True)
-        art.write_bytes(_png((200, 0, 0)))
+        art.write_bytes(png("red"))
         self.cover_art_id = db.insert_cover_art(
             sha256="theirs", phash="0" * 16, phash_prefix="00", file_path=str(art)
         )
-        self.theirs = _track(tmp_path / "music" / "sam" / "Lucky.flac", "Lucky", self.cover_art_id)
+        self.theirs = track_of(
+            tmp_path / "music" / "sam" / "Lucky.flac", "Lucky", write=MARKER,
+            has_album_art=self.cover_art_id is not None, cover_art_id=self.cover_art_id,
+        )
         mine_art = tmp_path / "data" / "cover_art" / "mine.png"
-        mine_art.write_bytes(_png((0, 200, 0)))
+        mine_art.write_bytes(png("green"))
         self.my_cover_art_id = db.insert_cover_art(
             sha256="mine", phash="1" * 16, phash_prefix="11", file_path=str(mine_art)
         )
-        self.mine = _track(
-            tmp_path / "music" / "alex" / "Airbag.flac", "Airbag", self.my_cover_art_id
+        self.mine = track_of(
+            tmp_path / "music" / "alex" / "Airbag.flac", "Airbag", write=MARKER,
+            has_album_art=self.my_cover_art_id is not None, cover_art_id=self.my_cover_art_id,
         )
         assert self.sam.add_track(self.theirs)
         assert self.alex.add_track(self.mine)
@@ -222,7 +206,7 @@ class World:
             conn.close()
         self.event = _history_event()
         self.sam.insert_history_events([HistoryEvent(**self.event)])
-        # 7A.1d: one upload batch each; alex's is the control.
+        # One upload batch each; alex's is the control.
         self.sam_batch, self.sam_item = _allocate(self.sam, "5a")
         self.my_batch, self.my_item = _allocate(self.alex, "a1")
 
@@ -263,7 +247,12 @@ def _allocate(library, prefix):
     from app.models.uploads import AllocationRequest
 
     body = _upload_body(prefix)
-    assert library.allocate_upload_batch(AllocationRequest.model_validate(body), now=1)
+    assert library.allocate_upload_batch(
+        AllocationRequest.model_validate(body),
+        now=1,
+        admit=lambda totals: None,
+        default_limit_bytes=None,
+    )
     return body["batch_uuid"], body["items"][0]["item_uuid"]
 
 
@@ -272,7 +261,26 @@ def world(app_client, tmp_path):
     return World(app_client, tmp_path)
 
 
-# ── probes: each asserts the spec §4.2 shape and that sam's data is intact ──
+@pytest.fixture(scope="module")
+def shared_world_box():
+    return {}
+
+
+@pytest.fixture(scope="module")
+def module_app_seed(shared_world_box):
+    """The world, built once on the module's shared app for the read-only probes."""
+    def seed(client):
+        shared_world_box["world"] = World(client, Path(client.app.state.settings.music_library_dir).parent)
+
+    return seed
+
+
+@pytest.fixture
+def shared_world(module_app_client, shared_world_box):
+    return shared_world_box["world"]
+
+
+# ── probes: each asserts the 404 shape and that sam's data is intact ──
 
 def _get_track(w):
     assert w.request("GET", f"/tracks/{w.mine.uuid_id}").status_code == 200  # control
@@ -462,7 +470,7 @@ def _sams_uploads(w):
 
 def _allocate_upload(w):
     before = _sams_uploads(w)
-    # sam's batch and item uuids, a different body: a fresh allocation for alex (O2).
+    # sam's batch and item uuids, a different body: a fresh allocation for alex.
     r = w.request("POST", "/tracks/uploads", json=_upload_body("5a", label="alex's"))
     assert r.status_code == 201, r.text
     assert r.json()["batch"]["label"] == "alex's"
@@ -572,7 +580,7 @@ def _put_upload_content(w):
 
 
 def _retry_upload_item(w):
-    # 7A.2c: a foreign retry looks exactly like an unknown one and revives nothing.
+    # A foreign retry looks exactly like an unknown one and revives nothing.
     conn = sqlite3.connect(w.db.context.database_path)
     try:
         with conn:
@@ -597,7 +605,7 @@ def _retry_upload_item(w):
 
 
 def _preview_upload_item(w):
-    # 7A.2c: sam's review-ready item has no preview for alex; no byte of it leaks.
+    # sam's review-ready item has no preview for alex; no byte of it leaks.
     from tests.upload_validation_fixtures import make_worker, stage_item
 
     root = w.client.app.state.upload_receipt.uploads_root
@@ -635,7 +643,7 @@ def _ready_items(w, owner_id, *contents):
 
 
 def _commit_upload_item(w):
-    # 7A.3a: committing sam's review-ready item looks exactly like an unknown one.
+    # Committing sam's review-ready item looks exactly like an unknown one.
     [theirs] = _ready_items(w, w.sam_id, b"sams audio")
     [mine] = _ready_items(w, w.alex_id, b"alex audio")
     path = "/tracks/uploads/items/{}/commit"
@@ -652,7 +660,7 @@ def _commit_upload_item(w):
 
 
 def _commit_upload_item_body(w):
-    # 7A.3a: sam's track and staged item in alex's acknowledgements answer
+    # sam's track and staged item in alex's acknowledgements answer
     # exactly like unknown ones (frozen as given, inert, never looked up).
     [their_item] = _ready_items(w, w.sam_id, b"sams body audio")
     one, two = _ready_items(w, w.alex_id, b"alex one", b"alex two")
@@ -691,7 +699,7 @@ def _item_reporting(w, owner_id, track, content):
 
 
 def _resolve_duplicate_item(w):
-    # 7A.3b: resolving sam's review-ready item looks exactly like an unknown one.
+    # Resolving sam's review-ready item looks exactly like an unknown one.
     theirs = _item_reporting(w, w.sam_id, w.theirs.uuid_id, b"sams resolve audio")
     mine = _item_reporting(w, w.alex_id, w.mine.uuid_id, b"alex resolve audio")
     path = "/tracks/uploads/items/{}/resolve-duplicate"
@@ -707,7 +715,7 @@ def _resolve_duplicate_item(w):
 
 
 def _resolve_duplicate_body(w):
-    # 7A.3b: sam's track named as alex's chosen match answers like an unknown uuid even when
+    # sam's track named as alex's chosen match answers like an unknown uuid even when
     # alex's report (wrongly) lists it; sam's operation uuid is no handle on alex's operations.
     path = "/tracks/uploads/items/{}/resolve-duplicate"
     one = _item_reporting(w, w.alex_id, w.theirs.uuid_id, b"alex body one")
@@ -729,7 +737,7 @@ def _resolve_duplicate_body(w):
     assert (r.status_code, r.json()["state"]) == (200, "duplicate"), r.text
 
 
-# ── 8A.2b: deletion preview, jobs and receipts (plan D21) ──────────────────
+# ── Deletion preview, jobs and receipts ──────────────────
 
 def _deletion_switch_on(w):
     w.client.app.state.settings.library_delete_enabled = True
@@ -738,7 +746,7 @@ def _deletion_switch_on(w):
 def _preview_deletion_body(w):
     # sam's live track and sam's tombstone answer exactly like an unknown uuid.
     _deletion_switch_on(w)
-    gone = _track(Path(str(w.theirs.file_path)).parent / "Gone.flac", "Gone")
+    gone = track_of(Path(str(w.theirs.file_path)).parent / "Gone.flac", "Gone", write=MARKER, has_album_art=False, cover_art_id=None)
     assert w.sam.add_track(gone)
     assert delete_track(w.sam, gone.uuid_id)
     revision = w.theirs.revision
@@ -810,15 +818,15 @@ def _get_deletion_job(w):
 
 
 def _list_deletions_after(w):
-    # A cursor at sam's job key lists alex's own later jobs, never sam's.
+    # A cursor at sam's job key lists alex's own earlier jobs, never sam's.
     sams_op = "5a000000-0000-4000-8000-0000000000d5"
     _sams_deletion_job(w, sams_op)  # created_at 1
     from app.models.deletions import DeletionJobRequest
 
     my_op = "a1000000-0000-4000-8000-0000000000d6"
     assert w.alex.create_deletion_job(DeletionJobRequest.model_validate(
-        _deletion_job_body(my_op, (w.mine.uuid_id, 1))), now=2)
-    for after in (_upload_cursor(0, sams_op), _upload_cursor(1, sams_op)):
+        _deletion_job_body(my_op, (w.mine.uuid_id, 1))), now=0)
+    for after in (_upload_cursor(2, sams_op), _upload_cursor(1, sams_op)):
         r = w.request("GET", "/tracks/deletions", params={"after": after})
         assert r.status_code == 200, r.text
         assert [j["operation_uuid"] for j in r.json()["jobs"]] == [my_op]
@@ -826,7 +834,7 @@ def _list_deletions_after(w):
     assert [j["operation_uuid"] for j in r.json()["jobs"]] == [my_op]
 
 
-# ── 8A.4: duplicate pairs ────────────────────────────────────────────────────
+# ── Duplicate pairs ────────────────────────────────────────────────────
 
 def _plant_pair(w, owner_id, a, b):
     from tests.identity_worker_fixtures import sql
@@ -891,7 +899,7 @@ def _restore_duplicates(w):
     _set_pair_status(w, "restore", "dismissed")
 
 
-# ── 9D.2a: Last.fm opt-in ────────────────────────────────────────────────────
+# ── Last.fm opt-in ────────────────────────────────────────────────────
 
 def _bind_lastfm(library, account):
     from app.services.lastfm_crypto import encrypt
@@ -908,7 +916,7 @@ def _bind_lastfm(library, account):
 
 
 def _enable_lastfm(w):
-    # sam's connection_id answers byte-for-byte like an unknown one (409, spec §7.4 Enable
+    # sam's connection_id answers byte-for-byte like an unknown one (409: Enable
     # names one code for "not the caller's current one") and sam's row is untouched.
     from app.services.lastfm_accounts import build_lastfm_accounts
     from app.services.lastfm_state import LastfmService, LastfmState
@@ -932,7 +940,7 @@ def _enable_lastfm(w):
 
 
 def _now_playing_lastfm(w):
-    # sam's track uuid answers byte-for-byte like an unknown one (202, spec §7.10: the route
+    # sam's track uuid answers byte-for-byte like an unknown one (202: the route
     # never says whether a notice will be sent). The notice is kept under alex's own id,
     # so the sender's re-read in alex's catalog finds nothing and sends nothing
     # (tests/test_lastfm_now_playing.py::test_another_users_track_or_an_unknown_one_sends_nothing).
@@ -990,20 +998,42 @@ PROBES = {
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "body"): _commit_upload_item_body,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate", "item_uuid"): _resolve_duplicate_item,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate", "body"): _resolve_duplicate_body,
-    # 8A.2b
+    # deletions
     ("POST", "/tracks/deletions/preview", "body"): _preview_deletion_body,
     ("POST", "/tracks/deletions", "body"): _create_deletion_job_body,
     ("GET", "/tracks/deletions/{operation_uuid:uuid}", "operation_uuid"): _get_deletion_job,
     ("GET", "/tracks/deletions", "after"): _list_deletions_after,
-    # 8A.4: duplicates.
+    # duplicates
     ("GET", "/tracks/duplicates", "after"): _list_duplicates_after,
     ("POST", "/tracks/duplicates/dismiss", "body"): _dismiss_duplicates,
     ("POST", "/tracks/duplicates/restore", "body"): _restore_duplicates,
-    # 9D.2a
+    # Last.fm opt-in
     ("POST", "/settings/integrations/lastfm/enable", "body"): _enable_lastfm,
-    # 9D.2c
+    # Last.fm Now Playing
     ("POST", "/settings/integrations/lastfm/now-playing", "body"): _now_playing_lastfm,
 }
+
+
+# Probes that only read the world the module's shared app was seeded with.
+READ_ONLY = frozenset({
+    ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"),
+    ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"),
+    ("GET", "/cover_art/{cover_art_id}", "cover_art_id"),
+    ("GET", "/tracks", "artist_id"),
+    ("GET", "/tracks", "album_id"),
+    ("GET", "/tracks", "cursor"),
+    ("GET", "/jobs", "uuid_id"),
+    ("GET", "/albums", "artist_id"),
+    ("GET", "/albums", "cursor"),
+    ("GET", "/artists", "cursor"),
+    ("GET", "/jobs", "cursor"),
+    ("GET", "/jobs", "batch_id"),
+    ("GET", "/tracks/uploads/{batch_uuid:uuid}", "batch_uuid"),
+    ("GET", "/tracks/uploads/items/{item_uuid:uuid}", "item_uuid"),
+    ("GET", "/tracks/uploads", "after"),
+    ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "batch_uuid"),
+    ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "after"),
+})
 
 
 # ── coverage ────────────────────────────────────────────────────────────────
@@ -1012,7 +1042,7 @@ def test_every_route_derived_id_has_a_probe(configure_app):
     app = configure_app().app
     required = required_probes(app.routes)
 
-    assert LISTED_QUERY_IDS <= required  # the derivation finds the spec's list
+    assert LISTED_QUERY_IDS <= required  # the derivation finds the listed IDs
     assert set(PROBES) == required
 
 
@@ -1053,14 +1083,6 @@ def test_a_new_changing_route_without_a_classification_fails(configure_app):
 
 # ── the matrix ──────────────────────────────────────────────────────────────
 
-# Review r1 R1-16: creating a job needs the real encoder probe (ffmpeg) to accept aac.
-_NEEDS_FFMPEG = {("POST", "/jobs", "body")}
-
-
-@pytest.mark.parametrize(
-    "probe",
-    [pytest.param(p, marks=pytest.mark.requires_ffmpeg) if p in _NEEDS_FFMPEG else p for p in sorted(PROBES)],
-    ids=lambda p: " ".join(p),
-)
-def test_another_users_id_looks_absent(world, probe):
-    PROBES[probe](world)
+@pytest.mark.parametrize("probe", sorted(PROBES), ids=lambda p: " ".join(p))
+def test_another_users_id_looks_absent(request, probe):
+    PROBES[probe](request.getfixturevalue("shared_world" if probe in READ_ONLY else "world"))

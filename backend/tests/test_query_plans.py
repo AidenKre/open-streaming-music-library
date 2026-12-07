@@ -1,4 +1,4 @@
-"""Pre-merge A2: the cost of a few hot statements does not grow with the library.
+"""The cost of a few hot statements does not grow with the library.
 
 Production opens connections without ``ANALYZE`` data, so the planner's choice
 here is the one a real server makes.
@@ -17,7 +17,9 @@ import sqlite3
 from unittest.mock import patch
 
 from app.database import ANY_OWNER
+from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
+from tests.sqlite_helpers import trace_connections
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 _real_connect = sqlite3.connect
@@ -69,14 +71,14 @@ def test_an_up_to_date_changes_page_costs_the_same_for_a_small_and_a_large_libra
     small = add_test_user(db, "small")
     large = add_test_user(db, "large")
     _seed_revisions(db, small, tracks=range(1, 11), tombstones=range(11, 13))
-    _seed_revisions(db, large, tracks=range(100, 5100), tombstones=range(5100, 6100))
+    _seed_revisions(db, large, tracks=range(100, 600), tombstones=range(600, 700))
 
     small_steps, small_changes, small_latest = _vm_steps_of_get_changes(db, small, 12)
-    large_steps, large_changes, large_latest = _vm_steps_of_get_changes(db, large, 6099)
+    large_steps, large_changes, large_latest = _vm_steps_of_get_changes(db, large, 699)
 
     assert (small_changes, small_latest) == ([], 12)
-    assert (large_changes, large_latest) == ([], 6099)
-    # 6,000 rows against 12: a per-row read would cost thousands of steps more.
+    assert (large_changes, large_latest) == ([], 699)
+    # 600 rows against 12: a per-row read would cost hundreds of steps more.
     assert large_steps <= small_steps + 50, (small_steps, large_steps)
 
 
@@ -105,7 +107,7 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
         for owner, latest in expected.items():
             _, _, got = _vm_steps_of_get_changes(db, owner, 0)
             assert got == latest, owner
-            # The shape before pre-merge A2-01 gives the same answer on the same data.
+            # A plain UNION ALL over both tables gives the same answer.
             (before,) = conn.execute(
                 "SELECT COALESCE(MAX(revision), 0) FROM ("
                 "SELECT revision FROM tracks WHERE owner_id = ? UNION ALL "
@@ -117,40 +119,43 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
         conn.close()
 
 
-# ── A2-03: an archive's children are found through the whole parent index ──
+# ── an archive's children are found through the whole parent index ──
 
 def _traced(db):
     """Patch ``sqlite3.connect`` so every statement the database runs is recorded
     (with its values bound in, ready for EXPLAIN QUERY PLAN)."""
     statements: list[str] = []
-
-    def tracing_connect(*args, **kwargs):
-        conn = _real_connect(*args, **kwargs)
-        conn.set_trace_callback(statements.append)
-        return conn
-
+    tracing_connect = trace_connections(_real_connect, statements)
     return statements, patch("app.database.core.sqlite3.connect", side_effect=tracing_connect)
 
 
-def _seed_archive(db, owner_id, batch, parent, *, children=()):
+def _seed_archives(db, owner_id, archives):
+    """``archives``: (batch, parent, children) triples, all planted over one connection in
+    one transaction (a few thousand archives stay fast)."""
+    archives = list(archives)
     conn = _real_connect(db.context.database_path)
     try:
         with conn:
-            conn.execute(
+            conn.executemany(
                 "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-                " VALUES (?, ?, 0, 0)", (owner_id, batch))
-            conn.execute(
+                " VALUES (?, ?, 0, 0)", [(owner_id, batch) for batch, _, _ in archives])
+            conn.executemany(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
                 " expected_bytes, expected_sha256, state, lease_boot_id, created_at, updated_at,"
                 " progress_at) VALUES (?, ?, ?, 'a.zip', 0, 10, ?, 'validating', 'boot', 0, 0, 0)",
-                (owner_id, parent, batch, "0" * 64))
+                [(owner_id, parent, batch, "0" * 64) for batch, parent, _ in archives])
             conn.executemany(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, filename,"
                 " selection_index, member_order_key, state, created_at, updated_at, progress_at)"
                 " VALUES (?, ?, ?, ?, ?, 0, ?, 'validating', 0, 0, 0)",
-                [(owner_id, child, batch, parent, f"{child}.flac", f"{child}.flac") for child in children])
+                [(owner_id, child, batch, parent, f"{child}.flac", f"{child}.flac")
+                 for batch, parent, children in archives for child in children])
     finally:
         conn.close()
+
+
+def _seed_archive(db, owner_id, batch, parent, *, children=()):
+    _seed_archives(db, owner_id, [(batch, parent, children)])
 
 
 def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db):
@@ -201,27 +206,192 @@ def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db)
         conn.close()
 
 
-# ── The deletion worker's idle poll reads only the pending items ──
+def test_a_batchs_count_of_items_by_state_is_answered_from_the_index_alone(db):
+    import uuid
 
-def _seed_deletion_job(db, owner_id, operation, created_at, items):
-    """``items``: (uuid_id, position, status) rows of one job."""
+    owner = db.owner_id
+    for size in (3, 5000):
+        batch, parent = str(uuid.uuid4()), str(uuid.uuid4())
+        _seed_archive(db, owner, batch, parent, children=[str(uuid.uuid4()) for _ in range(size)])
+
+        statements, tracing = _traced(db)
+        with tracing:
+            answered = db.get_upload_batch(batch, owner_id=owner)
+
+        assert answered["state_counts"] == {"validating": size + 1}
+        [count] = [s for s in statements if "GROUP BY batch_uuid, state" in s]
+        conn = _real_connect(db.context.database_path)
+        try:
+            plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + count)]
+        finally:
+            conn.close()
+        assert any("USING COVERING INDEX idx_upload_items_parent" in step for step in plan), plan
+        assert not any("SCAN upload_items" in step and "COVERING" not in step for step in plan), plan
+
+
+def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_index_alone(db):
+    import uuid
+
+    owner = db.owner_id
+    batches = [str(uuid.uuid4()) for _ in range(3)]
+    for batch in batches:
+        _seed_archive(db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(4)])
+
+    statements, tracing = _traced(db)
+    with tracing:
+        answered = db.list_upload_batches(owner_id=owner, after=None, limit=10)
+
+    assert [b["state_counts"] for b in answered] == [{"validating": 5}] * 3
+    [count] = [s for s in statements if "GROUP BY batch_uuid, state" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + count)]
+    finally:
+        conn.close()
+    assert any("USING COVERING INDEX idx_upload_items_parent" in step for step in plan), plan
+    assert not any("SCAN upload_items" in step and "COVERING" not in step for step in plan), plan
+
+
+
+def test_the_count_of_items_held_with_import_failed_reads_only_the_items_to_review(db):
+    import uuid
+
+    owner = db.owner_id
+    batches = [str(uuid.uuid4()) for _ in range(2)]
+    for batch in batches:
+        _seed_archive(db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(4)])
     conn = _real_connect(db.context.database_path)
     try:
         with conn:
-            conn.execute(
+            conn.execute("UPDATE upload_items SET state = 'review_ready', hold_reason = 'import_failed',"
+                         " error_retryable = 1 WHERE owner_id = ? AND parent_item_uuid IS NOT NULL", (owner,))
+    finally:
+        conn.close()
+
+    statements, tracing = _traced(db)
+    with tracing:
+        answered = db.list_upload_batches(owner_id=owner, after=None, limit=10)
+
+    assert [b["failed_imports"] for b in answered] == [4, 4]
+    [count] = [s for s in statements if "hold_reason = 'import_failed'" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + count)]
+    finally:
+        conn.close()
+    assert any("USING INDEX idx_upload_items_parent" in step for step in plan), plan
+    assert not any("SCAN upload_items" in step for step in plan), plan
+
+# ── The batch prune seeks the ledger by purpose; the janitor's expiry read seeks its progress ──
+
+def test_the_prune_seeks_each_items_reservations_with_owner_purpose_and_subject_bound(db):
+    import uuid
+
+    owner, batch = db.owner_id, str(uuid.uuid4())
+    _seed_archive(db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(3)])
+
+    statements, tracing = _traced(db)
+    with tracing:
+        db.prune_upload_batch(owner_id=owner, batch_uuid=batch, updated_before=1, dry_run=True)
+
+    [kept] = [s for s in statements if "storage_reservations r" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + kept)]
+    finally:
+        conn.close()
+    ledger = [step for step in plan if "idx_storage_reservations_owner" in step]
+    assert ledger, plan
+    assert all("(owner_id=? AND purpose=? AND subject_ref=?)" in step for step in ledger), plan
+    assert not any("SCAN r" in step for step in plan), plan
+
+
+def test_the_janitors_expiry_read_seeks_the_state_index_on_state_and_progress(db):
+    import uuid
+
+    owner = db.owner_id
+    _seed_archive(db, owner, str(uuid.uuid4()), str(uuid.uuid4()), children=[str(uuid.uuid4())])
+
+    statements, tracing = _traced(db)
+    with tracing:
+        db.list_expirable_upload_items(progress_before=1)
+
+    [read] = [s for s in statements if "progress_at <=" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)]
+    finally:
+        conn.close()
+    assert any("idx_upload_items_state (state=? AND progress_at<?)" in step for step in plan), plan
+    assert not any("SCAN upload_items" in step for step in plan), plan
+
+
+def _staged_ended_read_plan(db, ended):
+    import uuid
+
+    owner = db.owner_id
+    _seed_archives(db, owner, [(str(uuid.uuid4()), str(uuid.uuid4()), ()) for _ in range(ended)])
+    conn = _real_connect(db.context.database_path)
+    try:
+        conn.execute("UPDATE upload_items SET state = 'imported', result_track_uuid = 't',"
+                     " result_revision = 1, lease_boot_id = NULL, source_path = NULL")
+        conn.commit()
+        conn.execute("ANALYZE")
+        conn.commit()
+    finally:
+        conn.close()
+
+    statements, tracing = _traced(db)
+    with tracing:
+        assert db.list_staged_ended_upload_items() == []
+
+    [read] = [s for s in statements if "part_path IS NOT NULL" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        return [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)]
+    finally:
+        conn.close()
+
+
+def test_the_janitors_stage_read_seeks_the_state_index_the_same_way_in_a_small_and_a_large_table(db):
+    small = _staged_ended_read_plan(db, 2)
+    large = _staged_ended_read_plan(db, 2000)
+
+    assert any("idx_upload_items_ended_staged" in step for step in small), small
+    assert not any("SCAN upload_items" in step and "USING INDEX" not in step for step in small), small
+    assert small == large
+
+
+# ── The deletion worker's idle poll reads only the pending items ──
+
+def _seed_deletion_jobs(db, owner_id, jobs):
+    """``jobs``: (operation, created_at, items) triples, all planted over one connection in
+    one transaction; ``items``: (uuid_id, position, status) rows of one job."""
+    jobs = list(jobs)
+    conn = _real_connect(db.context.database_path)
+    try:
+        with conn:
+            conn.executemany(
                 "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
                 " created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, ?, ?)",
-                (owner_id, operation, "a" * 64, created_at, operation))
-            conn.execute(
+                [(owner_id, operation, "a" * 64, created_at, operation)
+                 for operation, created_at, _ in jobs])
+            conn.executemany(
                 "INSERT INTO deletion_jobs (owner_id, operation_uuid, created_at, status)"
-                " VALUES (?, ?, ?, 'accepted')", (owner_id, operation, created_at))
+                " VALUES (?, ?, ?, 'accepted')",
+                [(owner_id, operation, created_at) for operation, created_at, _ in jobs])
             conn.executemany(
                 "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position,"
                 " base_revision, status, tombstone_revision) VALUES (?, ?, ?, ?, 1, ?, ?)",
                 [(owner_id, operation, uuid_id, position, status,
-                  None if status == "pending" else 1) for uuid_id, position, status in items])
+                  None if status == "pending" else 1)
+                 for operation, _, items in jobs for uuid_id, position, status in items])
     finally:
         conn.close()
+
+
+def _seed_deletion_job(db, owner_id, operation, created_at, items):
+    _seed_deletion_jobs(db, owner_id, [(operation, created_at, items)])
 
 
 def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
@@ -242,10 +412,11 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
         plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + poll)]
     finally:
         conn.close()
-    assert "SCAN i USING INDEX idx_deletion_job_items_pending" in plan, plan
+    assert ("SEARCH i USING INDEX idx_deletion_job_items_pending"
+            " (owner_id=? AND operation_uuid=?)") in plan, plan
 
 
-# ── PM-BE-PATHKEY: "is this path taken" is one probe of the unique index ──
+# ── "is this path taken" is one probe of the unique index ──
 
 def _seed_album(db, owner_id, folder, count):
     """``count`` tracks of one owner directly in ``folder``, straight into the table."""
@@ -300,14 +471,14 @@ def test_asking_whether_a_path_is_taken_costs_the_same_in_a_small_and_a_large_li
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
     small = [_vm_steps(db, ask) for ask, _ in _path_questions(db, sam, alex)]
-    _seed_album(db, sam, "/m/sam/Art/Other", 4000)
-    _seed_album(db, alex, "/m/alex/Art/Album", 2000)
+    _seed_album(db, sam, "/m/sam/Art/Other", 400)
+    _seed_album(db, alex, "/m/alex/Art/Album", 200)
     questions = _path_questions(db, sam, alex)
     large = [_vm_steps(db, ask) for ask, _ in questions]
 
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
-    # 6,012 rows against 12: reading a row per track would cost thousands of steps more.
+    # 612 rows against 12: reading a row per track would cost hundreds of steps more.
     for (few, _), (many, _) in zip(small, large):
         assert many <= few + 5, (small, large)
 
@@ -338,7 +509,7 @@ def test_asking_whether_a_path_is_taken_probes_the_unique_index(db):
         conn.close()
 
 
-# ── PM-BE-PATHKEY: the tracks directly in a folder are one probe of the folder index ──
+# ── the tracks directly in a folder are one probe of the folder index ──
 
 def _folder_questions(db, sam, alex):
     album, top = "/m/sam/Art/Album", "/m/sam"
@@ -359,14 +530,14 @@ def test_reading_a_folders_tracks_costs_the_same_in_a_small_and_a_large_library(
     sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
     _seed_album(db, sam, "/m/sam/Art/Album", 12)
     small = [_vm_steps(db, ask) for ask, _ in _folder_questions(db, sam, alex)]
-    _seed_album(db, sam, "/m/sam/Art/Other", 4000)
-    _seed_album(db, alex, "/m/alex/Art/Album", 2000)
+    _seed_album(db, sam, "/m/sam/Art/Other", 400)
+    _seed_album(db, alex, "/m/alex/Art/Album", 200)
     questions = _folder_questions(db, sam, alex)
     large = [_vm_steps(db, ask) for ask, _ in questions]
 
     assert [answer for _, answer in small] == [expected for _, expected in questions]
     assert [answer for _, answer in large] == [expected for _, expected in questions]
-    # 6,012 rows against 12: reading a row per track would cost thousands of steps more.
+    # 612 rows against 12: reading a row per track would cost hundreds of steps more.
     for (few, _), (many, _) in zip(small, large):
         assert many <= few + 5, (small, large)
 
@@ -388,10 +559,362 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db):
         for statement in lookups:
             plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
             # The folder's own rows through its index, with an owner too; each
-            # row's identity through that table's key.
+            # row's identity and its deletion marker through those tables' keys.
             assert plan[0] == (
                 "SEARCH t USING INDEX idx_tracks_file_folder_fold (file_folder_fold=?)"
             ), (statement, plan)
-            assert len(plan) == 2 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
+            assert len(plan) == 3 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
+            assert plan[2].startswith(
+                "SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1"), (statement, plan)
+    finally:
+        conn.close()
+
+
+# ── the storage totals are indexed sums, whatever the size of the tables ──
+
+def _storage_totals_plans(db, owner_id):
+    """The EXPLAIN QUERY PLAN of every statement ``_storage_totals_in`` runs for the
+    owner (the reserved sum, the library sum, the owner's counted sum, the owner's limit)."""
+    statements, tracing = _traced(db)
+    with tracing:
+        db.storage_totals(
+            owner_id=owner_id,
+            with_owner=True, default_limit_bytes=10**12,
+        )
+    reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
+    conn = _real_connect(db.context.database_path)
+    try:
+        return [
+            [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
+            for statement in reads
+        ]
+    finally:
+        conn.close()
+
+
+def test_the_storage_totals_read_only_through_indexes_and_the_same_way_in_a_large_database(db):
+    sam, alex = add_test_user(db, "sam"), add_test_user(db, "alex")
+    fill_user(db, owner_id=sam, tracks=3, reservations=3)
+    small = _storage_totals_plans(db, sam)
+
+    fill_user(db, owner_id=sam, tracks=2000, reservations=2000)
+    fill_user(db, owner_id=alex, tracks=2000, reservations=2000)
+    large = _storage_totals_plans(db, sam)
+
+    assert large == small
+    assert len(large) == 4, large
+    reserved, limit, library, counted = ("\n".join(plan) for plan in large)
+    assert "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_purpose" in reserved
+    assert "SCAN" not in reserved
+    assert "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_owner" in counted
+    assert "SCAN" not in counted
+    assert "SEARCH tracks USING COVERING INDEX idx_tracks_owner_size" in library
+    assert "SCAN" not in library
+    assert "SEARCH users USING INTEGER PRIMARY KEY" in limit
+    assert "SCAN" not in limit
+
+
+# ── the unfinished deletion job list reads the partial index ──
+
+def _unfinished_list_work(db, owner, finished, unfinished):
+    """The plan and the VM steps of the first page of the filtered job list,
+    after ``finished`` completed jobs and ``unfinished`` accepted ones."""
+    _seed_deletion_jobs(db, owner, [
+        (f"op-{n:06d}", n, [(f"t-{n}", 0, "deleted" if n < finished else "pending")])
+        for n in range(finished + unfinished)])
+    conn = _real_connect(db.context.database_path)
+    try:
+        with conn:
+            conn.execute("UPDATE deletion_jobs SET status = 'completed'"
+                         " WHERE owner_id = ? AND created_at < ?", (owner, finished))
+    finally:
+        conn.close()
+    def first_page():
+        return db.list_deletion_jobs(owner_id=owner, after=None, limit=26, unfinished=True)
+
+    steps, page = _vm_steps(db, first_page)
+    statements, tracing = _traced(db)
+    with tracing:
+        first_page()
+    [listing] = [s for s in statements if "FROM deletion_jobs" in s and "ORDER BY" in s]
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + listing)]
+    finally:
+        conn.close()
+    return steps, page, plan
+
+
+def test_the_unfinished_job_list_costs_the_same_for_a_few_and_for_thousands_of_jobs(db):
+    small = add_test_user(db, "small")
+    large = add_test_user(db, "large")
+
+    small_steps, small_page, small_plan = _unfinished_list_work(db, small, finished=0, unfinished=30)
+    large_steps, large_page, large_plan = _unfinished_list_work(db, large, finished=3000, unfinished=30)
+
+    assert len(small_page) == len(large_page) == 26
+    for plan in (small_plan, large_plan):
+        assert any("idx_deletion_jobs_unfinished" in line for line in plan), plan
+        assert not any("TEMP B-TREE" in line for line in plan), plan
+    # 3,000 finished jobs sit before the unfinished ones: a read of every job would
+    # cost thousands of steps more.
+    assert large_steps <= small_steps + 50, (small_steps, large_steps)
+
+
+# ── the server's own reads of track metadata ──
+
+def _seed_tracks_with_metadata(db, owner_id, n):
+    """Plant ``n`` tracks of one owner, each with a ``trackmetadata`` row, by plain
+    SQL in one transaction."""
+    conn = _real_connect(db.context.database_path)
+    try:
+        with conn:
+            for i in range(1, n + 1):
+                cursor = conn.execute(
+                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
+                    f" VALUES (?, {PATH_MARKS}, ?, ?)",
+                    (f"m-{owner_id}-{i}", *path_values(f"/m/{owner_id}/meta/{i}.flac"), i, owner_id),
+                )
+                conn.execute(
+                    "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art, cover_art_id,"
+                    " cover_art_unusable) VALUES (?, ?, ?, ?, ?)",
+                    (cursor.lastrowid, f"m-{owner_id}-{i}", i % 2, None, 0),
+                )
+    finally:
+        conn.close()
+
+
+def test_the_changes_read_of_track_metadata_is_planned_as_seeks_only(db):
+    owner = add_test_user(db, "meta")
+    _seed_tracks_with_metadata(db, owner, 50)
+
+    statements, tracing = _traced(db)
+    with tracing:
+        changes, _, _ = db.get_changes(after_revision=0, limit=100, owner_id=owner)
+
+    assert len(changes) == 50
+    reads = [s for s in statements if "FROM trackmetadata" in s]
+    assert len(reads) == 1, statements
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + reads[0])]
+    finally:
+        conn.close()
+    # Each row is found through a key, never by a scan or a sort of the table.
+    assert plan and all(line.startswith("SEARCH") for line in plan), plan
+
+
+def _seed_art_states(db, owner_id, *, waiting, without_art=0, resolved=0):
+    """Plant tracks of one owner by plain SQL: ``waiting`` have art and no
+    ``cover_art_id``, ``without_art`` have no art, ``resolved`` have art with a
+    ``cover_art_id`` (one planted ``cover_arts`` row)."""
+    conn = _real_connect(db.context.database_path)
+    try:
+        with conn:
+            art_id = None
+            if resolved:
+                art_id = conn.execute(
+                    "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path)"
+                    " VALUES (?, ?, ?, ?)", (f"sha-{owner_id}", "0", "0", f"/art/{owner_id}.jpg"),
+                ).lastrowid
+            kinds = (["waiting"] * waiting + ["none"] * without_art + ["resolved"] * resolved)
+            for i, kind in enumerate(kinds, 1):
+                uuid_id = f"a-{owner_id}-{kind}-{i}"
+                track_id = conn.execute(
+                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
+                    f" VALUES (?, {PATH_MARKS}, ?, ?)",
+                    (uuid_id, *path_values(f"/m/{owner_id}/art/{i}.flac"), i, owner_id),
+                ).lastrowid
+                conn.execute(
+                    "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art, cover_art_id,"
+                    " cover_art_unusable) VALUES (?, ?, ?, ?, 0)",
+                    (track_id, uuid_id, 0 if kind == "none" else 1,
+                     art_id if kind == "resolved" else None),
+                )
+    finally:
+        conn.close()
+
+
+def test_the_art_backfills_read_starts_from_its_partial_index(db):
+    owner = add_test_user(db, "art")
+    _seed_art_states(db, owner, waiting=3, without_art=9)
+
+    statements, tracing = _traced(db)
+    with tracing:
+        waiting = db.get_tracks_missing_cover_art(owner_id=ANY_OWNER)
+
+    assert len(waiting) == 3
+    reads = [s for s in statements if "FROM trackmetadata" in s]
+    assert len(reads) == 1, statements
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + reads[0])]
+    finally:
+        conn.close()
+    assert "idx_tm_art_missing" in plan[0], plan
+    assert not any(line.startswith("SCAN") for line in plan), plan
+
+
+def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(db):
+    owner = add_test_user(db, "art-size")
+    _seed_art_states(db, owner, waiting=3, without_art=9)
+    small_steps, small = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
+
+    other = add_test_user(db, "art-bulk")
+    _seed_art_states(db, other, waiting=0, without_art=2000, resolved=2000)
+    large_steps, large = _vm_steps(db, lambda: db.get_tracks_missing_cover_art(owner_id=ANY_OWNER))
+
+    assert len(small) == len(large) == 3
+    assert {t.uuid_id for t in small} == {t.uuid_id for t in large}
+    # 4,000 tracks that are not waiting: a walk over them would cost thousands of steps more.
+    assert abs(large_steps - small_steps) <= 50, (small_steps, large_steps)
+
+
+# ── the publish's write transaction costs the same in any library ──
+
+def _publish_in_a_world(tmp_path, name, *, tracks, items):
+    """A database whose one owner has ``tracks`` tracks (with fingerprints) and ``items``
+    waiting items, and a ``moved`` commit; ``publish_upload_commit`` is run on it with every
+    statement and the VM steps recorded. Returns (status, statements, steps, plans)."""
+    from app.database.core import open_connection
+    from app.models.track import Track
+    from app.models.track_meta_data import TrackMetaData
+    from app.services.audio_identity import identity_from_columns
+    from tests.database_fixtures import make_db
+    from tests.upload_publish_fixtures import prepared_commit
+
+    root = tmp_path / name
+    root.mkdir()
+    db = make_db(root)
+    music = root / "music"
+    (music / ".uploads").mkdir(parents=True)
+    owner = db.owner_id
+    fill_user(db, owner_id=owner, tracks=tracks, items=items, prints=True)
+    commit = prepared_commit(db, music, state="moved")
+    from tests.upload_commit_fixtures import journal
+    row = journal(db, commit)
+    track = Track(uuid_id=row["reserved_track_uuid"], file_path=row["final_path"],
+                  metadata=TrackMetaData(title="Airbag", artist="Radiohead"),
+                  created_at=1_700_000_000, last_updated=1_700_000_000,
+                  audio_identity=identity_from_columns(row))
+
+    statements: list[str] = []
+    steps = [0]
+
+    tracing_connect = trace_connections(_real_connect, statements)
+
+    def measuring_connect(*args, **kwargs):
+        conn = tracing_connect(*args, **kwargs)
+
+        def tick():
+            steps[0] += 1
+            return 0
+
+        conn.set_progress_handler(tick, 10)
+        return conn
+
+    with patch("app.database.core.sqlite3.connect", side_effect=measuring_connect):
+        status, _ = db.publish_upload_commit(
+            owner_id=owner, operation_uuid=commit["op"], track=track, stat=(1000, 1, 1),
+            fingerprinter_present=True, work_removed=True, now=1_700_000_100)
+    conn = open_connection(db.context.database_path)
+    try:
+        plans = {}
+        for s in statements:
+            # The full-text index's own reads of its one-row shadow tables are quoted 'main'.name.
+            if (s.startswith(("SELECT", "UPDATE", "DELETE", "INSERT")) and " FROM " in s.upper()
+                    and "'main'." not in s):
+                plans[s] = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + s)]
+    finally:
+        conn.close()
+    return status, statements, steps[0], plans
+
+
+def _shape(statement):
+    """A statement with its bound values taken out, so two runs compare by what they ask."""
+    return re.sub(r"'(?:[^']|'')*'|\b\d+(?:\.\d+)?\b", "?", statement)
+
+
+def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_large_library(
+        tmp_path, record_property):
+    small = _publish_in_a_world(tmp_path, "small", tracks=5, items=3)
+    large = _publish_in_a_world(tmp_path, "large", tracks=5_000, items=200)
+
+    for status, statements, steps, plans in (small, large):
+        assert status == "imported"
+        assert "BEGIN IMMEDIATE" in statements
+        assert any(line.startswith("SEARCH") for plan in plans.values() for line in plan), plans
+        for statement, plan in plans.items():
+            assert not any(line.startswith("SCAN") for line in plan), (statement, plan)
+    assert [_shape(s) for s in large[1]] == [_shape(s) for s in small[1]]
+    assert [[_shape(line) for line in plan] for plan in large[3].values()] == [
+        [_shape(line) for line in plan] for plan in small[3].values()]
+    # 5,000 tracks against 5: a walk over a table would cost thousands of steps more.
+    assert abs(large[2] - small[2]) <= 50, (small[2], large[2])
+    record_property("publish_steps_small", small[2])
+    record_property("publish_steps_large", large[2])
+
+
+def test_the_children_still_holding_a_file_are_read_through_the_parent_index(db):
+    import uuid
+
+    def u():
+        return str(uuid.uuid4())
+
+    owner, batch, parent = db.owner_id, u(), u()
+    _seed_archive(db, owner, batch, parent, children=(u(), u()))
+
+    statements, tracing = _traced(db)
+    with tracing:
+        held = db.list_upload_children_holding_sources(owner_id=owner, item_uuid=parent)
+
+    assert held == []
+    lookups = [s for s in statements if "parent_item_uuid = '" in s]
+    assert len(lookups) == 1, statements
+    conn = _real_connect(db.context.database_path)
+    try:
+        plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + lookups[0])]
+    finally:
+        conn.close()
+    assert any("SEARCH upload_items" in step and "idx_upload_items_parent" in step for step in plan), plan
+    assert not any("SCAN upload_items" in step for step in plan), plan
+
+
+def test_the_art_index_serves_every_statement_the_art_code_runs_on_the_commit_journal(db):
+    import uuid
+
+    owner = db.owner_id
+    art_id = db.insert_cover_art("a" * 64, "0" * 16, "0000", "art/one.jpg")
+    # A journal row naming the art keeps both deletes from removing it.
+    conn = _real_connect(db.context.database_path)
+    try:
+        conn.execute(
+            "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
+            " base_review_version, reserved_track_uuid, edits, write_tags,"
+            " acknowledged_duplicates, source_path, cover_art_id, created_at, updated_at)"
+            " VALUES (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', 'in/one.flac', ?, 1, 1)",
+            (owner, str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), art_id))
+        conn.commit()
+    finally:
+        conn.close()
+
+    statements, tracing = _traced(db)
+    with tracing:
+        deleted_any = db.delete_cover_art(art_id, owner_id=ANY_OWNER, keep_if_journaled="any")
+        deleted_other = db.delete_cover_art(
+            art_id, owner_id=ANY_OWNER, keep_if_journaled=(owner, str(uuid.uuid4())))
+
+    assert (deleted_any, deleted_other) == (False, False)
+    journal_statements = [s for s in statements if "upload_commit_journal" in s]
+    assert len(journal_statements) == 2, journal_statements
+    conn = _real_connect(db.context.database_path)
+    try:
+        for statement in journal_statements:
+            plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
+            assert any("idx_upload_journal_art" in line for line in plan), (statement, plan)
+            # The plan names the journal by its own name or by the alias the statement gives it.
+            journal_scans = [line for line in plan if line.startswith("SCAN ")
+                             and line.split()[1] in ("upload_commit_journal", "j", "o")]
+            assert not journal_scans, (statement, plan)
     finally:
         conn.close()

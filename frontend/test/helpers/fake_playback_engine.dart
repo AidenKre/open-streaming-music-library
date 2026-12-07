@@ -4,8 +4,7 @@ import 'package:frontend/playback/media_token_binding.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
-// The fake playback engine the queue-player tests drive (moved out of
-// queue_player_test.dart, APP-TEST stage 1).
+// The fake playback engine the queue-player tests drive.
 
 class FakePlaybackEngine
     implements PlaybackEngine {
@@ -272,7 +271,7 @@ class FakePlaybackEngine
   /// playlist is edited, e.g. completed → buffering → completed again).
   void Function()? duringRebuild;
 
-  /// Review 6-R3-01, like the real engine: an insert (`addEntries`,
+  /// Like the real engine: an insert (`addEntries`,
   /// `replaceFutureEntries`) updates the issued playlist ([loadedItemIds])
   /// at once but applies natively later. With [holdNextEdit] set, the next
   /// such insert stays pending until [settleEdit]. A completion reported
@@ -364,7 +363,7 @@ class FakePlaybackEngine
   @override
   int playlistRevision = 0;
 
-  /// 7P.1: the playlist revision of the latest seed (what a typed command
+  /// The playlist revision of the latest seed (what a typed command
   /// failure of the current playlist carries).
   int seedRevision = 0;
 
@@ -398,7 +397,7 @@ class FakePlaybackEngine
               sessionId: null,
               itemId: entry.itemId,
               trackUuid: entry.uuidId,
-              // Like the engine: what the loaded source plays (7P.2: the
+              // Like the engine: what the loaded source plays (the
               // kind the core applied wins over the recorded download).
               localPath: (entry.filePath?.isEmpty ?? true) ||
                       _appliedKinds[entry.itemId] == PlaybackSourceKind.remote
@@ -418,14 +417,14 @@ class FakePlaybackEngine
   Stream<EngineCommandFailure> get commandFailures =>
       _commandFailuresController.stream;
 
-  /// 7P.1 (m5): native application of issued work; a test holds or fails
+  /// Native application of issued work; a test holds or fails
   /// it with [appliedGate].
   Completer<bool>? appliedGate;
 
   @override
   Future<bool> whenApplied() => appliedGate?.future ?? Future.value(true);
 
-  /// 7P.1: a typed native command failure as the real engine reports it.
+  /// A typed native command failure as the real engine reports it.
   void emitCommandFailure(EngineCommandFailure failure) =>
       _commandFailuresController.add(failure);
 
@@ -447,7 +446,7 @@ class FakePlaybackEngine
   bool hasItem(int itemId) =>
       _loadedEntries.any((entry) => entry.itemId == itemId);
 
-  /// 7P.2: kinds a seed applied over the recorded download (by item).
+  /// Kinds a seed applied over the recorded download (by item).
   final Map<int, PlaybackSourceKind> _appliedKinds = {};
 
   @override
@@ -639,6 +638,17 @@ class FakePlaybackEngine
   }
 }
 
+/// An engine whose pause is not reported inside the call (today's
+/// `JustAudioEngine` reports it there): the report comes when the test
+/// emits it.
+class LateReportEngine extends FakePlaybackEngine {
+  @override
+  Future<void> pause() async {
+    pauseCalls++;
+    wantsPlaying = false;
+  }
+}
+
 class RefreshedSource {
   final int itemId;
   final bool oldHadFile;
@@ -662,7 +672,7 @@ class SeedCall {
   final bool autoPlay;
   final bool shuffleEnabled;
 
-  /// 7P.2: the kind the core asked the engine to apply to the current item.
+  /// The kind the core asked the engine to apply to the current item.
   final PlaybackSourceKind? currentSourceKind;
 
   const SeedCall({
@@ -677,8 +687,7 @@ class SeedCall {
   });
 }
 
-/// A fake engine that also takes the gate's media-token work (OPEN-M-11
-/// step D).
+/// A fake engine that also takes the gate's media-token work.
 class TokenAwareFakeEngine extends FakePlaybackEngine implements MediaTokenSources {
   final tokenCalls = <String>[];
   @override

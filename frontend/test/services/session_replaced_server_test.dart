@@ -14,7 +14,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -22,7 +21,6 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
@@ -33,6 +31,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_credentials.dart';
 
 /// Whatever server answers at `http://s`: [instanceId] is the one answering
@@ -120,7 +121,9 @@ void main() {
   ApiClient api() => c.read(apiClientProvider);
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    // The teardown below closes the database and disposes the container, in
+    // its own order.
+    db = testDatabase(closeAtEnd: false);
     storeDirectory = await Directory.systemTemp.createTemp('replaced_server_');
     store = CredentialStore(
       secure: FakeSecureBackend(),
@@ -133,13 +136,14 @@ void main() {
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
     final originalPoll = OfflineModeNotifier.pollInterval;
     OfflineModeNotifier.pollInterval = const Duration(hours: 1);
-    c = ProviderContainer(
+    c = testContainer(
+      db: db,
+      credentials: testCredentials,
+      sessionUrl: 'http://s',
+      disposeAtEnd: false,
       overrides: [
         httpClientProvider.overrideWithValue(server),
-        sessionUrlProvider.overrideWithValue('http://s'),
-        credentialsProvider.overrideWithValue(testCredentials),
-        credentialStoreProvider.overrideWithValue(store),
-        databaseProvider.overrideWithValue(db),
+        ...sessionOverrides(store: store),
         onUnauthorizedProvider.overrideWith(
           (ref) => ref.read(sessionServiceProvider).onUnauthorized,
         ),

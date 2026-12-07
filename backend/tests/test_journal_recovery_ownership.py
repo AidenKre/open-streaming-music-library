@@ -1,43 +1,42 @@
 """Journal recovery never deletes a file at ``new_path`` that is not its own.
 
 A relocate or convert row is reverted when the database never moved to its
-``new_path``. The revert used to unlink whatever sat at ``new_path``. But a row
-can be kept (its delete failed) after its move was refused because another file
-already sat at the destination, or after the in-process revert already removed
-its copy; the file found there later is then someone else's, possibly another
-track's master. Recovery (at startup, and the idle identity worker's finisher)
-now deletes ``new_path`` only when the row shows the file is its own output:
-the staged temp it recorded was consumed by the move, and no track's master is
-that path. A temp still present means the move never happened (or was undone):
-the destination is left alone. When ownership cannot be shown, the file stays,
-the row stays and the failure is logged (once by the finisher).
+``new_path``. A row can be kept (its delete failed) after its move was refused
+because another file already sat at the destination, or after the in-process
+revert already removed its copy; the file found there later is then someone
+else's, possibly another track's master. Recovery (at startup, and the idle
+identity worker's finisher) deletes ``new_path`` only when the row shows the
+file is its own output: the staged temp it recorded was consumed by the move,
+and no track's master is that path. A temp still present means the move never
+happened (or was undone): the destination is left alone. When ownership cannot
+be shown, the file stays, the row stays and the failure is logged (once by the
+finisher).
 """
 
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from app.database import ANY_OWNER
+from app.models import TrackMetaData
+from app.services.recovery_audio import PROBE_OK, AudioReading
 
 import tests.conversion_fixtures as conv
 from app.services.track_editor import finish_kept_journal_rows, reconcile_journal
 from app.services.track_locks import TrackLocks
-from tests.identity_conversion_fixtures import _lossless_world, fixtures  # noqa: F401  (fixture)
+from tests.conversion_stand_ins import install_conversion_tools, install_media_tools, write_master
 from tests.track_editor_fixtures import _add_track, _db
 
 INTENTS = ["relocate", "convert"]
 
 
 def _other_audio(path: Path) -> bytes:
-    """A real audio file at ``path`` whose audio is not the track's (an 880 Hz sine;
-    aac for .m4a). Since 2026-11-16 (sign-off OPEN-6.5-05) startup settles every row:
-    a file at the destination that is audio of its own becomes a track; a file
-    ffprobe refuses is removed when the track's file hashed (decision D1)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    codec = "aac" if path.suffix == ".m4a" else "flac"
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                    "sine=frequency=880:duration=0.3", "-c:a", codec, str(path)], check=True)
+    """A test master at ``path`` whose audio is not the track's (aac at 192 kbps, an
+    audio ID neither the flac source, its converted output nor an edit's master
+    carries). Startup settles every row: a file at the destination that is
+    audio of its own becomes a track; a file ffprobe refuses is removed when
+    the track's file hashed."""
+    write_master(path, "aac_192", title="B", artist="Other")
     return path.read_bytes()
 
 
@@ -77,7 +76,7 @@ def test_startup_keeps_another_tracks_master_at_new_path(tmp_path, intent):
 
     assert new.read_bytes() == b"another track's master"
     assert old.read_bytes() == b"old master"
-    # Since 2026-11-16 (M1): another track's master is never touched and the row goes.
+    # Another track's master is never touched and the row goes.
     assert db.list_journal_entries() == []
 
 
@@ -125,9 +124,9 @@ def test_a_present_temp_means_the_move_never_happened_so_new_path_is_left(tmp_pa
 def test_a_row_without_a_recorded_temp_leaves_a_file_nothing_can_read_and_the_row_goes(
     tmp_path, intent, caplog
 ):
-    """M4 (since 2026-11-16): with no recorded temp the file at new_path goes to the
-    content rule; here neither it nor the track's own file is audio, so nothing
-    proves anything (decision D2): the file stays, the row goes."""
+    """M4: with no recorded temp the file at new_path goes to the content rule;
+    here neither it nor the track's own file is audio, so nothing proves
+    anything: the file stays, the row goes."""
     db, root, staging, old, track = _world(tmp_path)
     new = root / "song.m4a"
     new.write_bytes(b"a file that is not a track")
@@ -192,14 +191,32 @@ def _recover_both_ways(db, tmp_path, caplog):
     return finished
 
 
-@pytest.mark.requires_ffmpeg
+@pytest.fixture
+def media_tools():
+    """The media tool stand-ins, kept in place across a test's own ``monkeypatch.undo()``."""
+    patch = pytest.MonkeyPatch()
+    yield patch
+    patch.undo()
+
+
+def _conversion_world(tmp_path, tools):
+    """A flac track converting to aac 192 on the tool stand-ins: like a lossless
+    target, it relocates ``.flac`` to ``.m4a``."""
+    db, orch, coordinator = conv._make_orchestrator(tmp_path)
+    install_conversion_tools(tools, orch)
+    source = conv._root(tmp_path) / "song.flac"
+    write_master(source, "flac")
+    track = conv._add_track(db, source, codec="flac")
+    job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    return db, orch, coordinator, track, source, job_id
+
+
 def test_a_conversion_whose_move_was_refused_never_costs_the_file_at_its_destination(
-    tmp_path, fixtures, monkeypatch, caplog
+    tmp_path, media_tools, monkeypatch, caplog
 ):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac")
+    db, orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
     dest = source.with_suffix(".m4a")
-    real = spy.__call__
+    real = orch.compute_identity
 
     def foreign_file_appears(path, codec_hint, **kwargs):
         if ".tagged." in Path(path).name and not dest.exists():
@@ -225,16 +242,14 @@ def test_a_conversion_whose_move_was_refused_never_costs_the_file_at_its_destina
     assert conv._staging_files(tmp_path) == []
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
-    tmp_path, fixtures, monkeypatch, caplog
+    tmp_path, media_tools, monkeypatch, caplog
 ):
     """The commit fails, the in-process revert takes its copy back, the row's delete
     fails: a file that later lands at the destination is not the row's."""
     import sqlite3
 
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac")
+    db, orch, coordinator, track, source, job_id = _conversion_world(tmp_path, media_tools)
     dest = source.with_suffix(".m4a")
 
     def commit_fails(*args, **kwargs):
@@ -260,9 +275,8 @@ def test_a_conversion_whose_commit_failed_never_costs_a_file_that_appears_later(
     assert conv._staging_files(tmp_path) == []
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later(
-    tmp_path, monkeypatch, caplog
+    tmp_path, monkeypatch, caplog, media_tools
 ):
     """The same for a tag edit that relocates the master."""
     import sqlite3
@@ -271,7 +285,10 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
-    library, audio, db, track, before = _world(tmp_path)
+    install_media_tools(media_tools)
+    library, audio, db, track, before = _world(
+        tmp_path, write_audio=lambda path, title, artist: write_master(
+            path, "aac_edit_source", title=title, artist=artist))
     dest = library / "owner" / "New" / audio.name
 
     def commit_fails(*args, **kwargs):
@@ -298,10 +315,9 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
     assert not any((library / ".staging").iterdir())
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("recovery", ["finisher", "startup"])
 def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
-    tmp_path, monkeypatch, caplog, recovery
+    tmp_path, monkeypatch, caplog, recovery, media_tools
 ):
     """Edit 1's move is refused (a file that is not a track sits at its destination)
     and its row is kept; the user retries with other metadata and it succeeds. The
@@ -313,7 +329,10 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
     from tests.identity_editor_fixtures import _editor, _world
     from tests.track_editor_fixtures import _lib
 
-    library, audio, db, track, before = _world(tmp_path)
+    install_media_tools(media_tools)
+    library, audio, db, track, before = _world(
+        tmp_path, write_audio=lambda path, title, artist: write_master(
+            path, "aac_edit_source", title=title, artist=artist))
     blocked = library / "owner" / "New" / audio.name
     blocked.parent.mkdir(parents=True)
     blocked.write_bytes(b"a file that is not a track")
@@ -380,7 +399,7 @@ def test_a_new_path_that_differs_from_a_tracks_master_only_in_case_is_never_touc
 
     assert master.read_bytes() == b"another track's master"
     assert variant.read_bytes() == b"another track's master"
-    # Since 2026-11-16 (M1): a claimed path is never touched; the row goes.
+    # A claimed path is never touched; the row goes.
     assert db.list_journal_entries() == []
 
 
@@ -456,7 +475,7 @@ def test_finishing_a_case_only_move_of_the_track_itself_keeps_its_master(tmp_pat
     assert db.list_journal_entries() == []
 
 
-# --- an in-place row replays only while the track is still at its path (6-5-R3-01 belt) ---------
+# --- an in-place row replays only while the track is still at its path --------------------------
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
@@ -496,7 +515,7 @@ def test_an_in_place_row_never_replays_after_the_track_moved(tmp_path, caplog, i
     assert any(r.levelname == "WARNING" for r in caplog.records)
 
 
-# --- another track's master at a Unicode variant of the row's path (6-5-R3-02) ------------------
+# --- another track's master at a Unicode variant of the row's path ------------------------
 
 UNICODE_VARIANTS = [
     ("Élan", "élan"),       # non-ASCII case: SQLite's NOCASE folds ASCII only
@@ -554,33 +573,32 @@ def test_reverting_a_row_keeps_a_master_at_a_unicode_variant_of_new_path(
 
     assert b.read_bytes() == b"track B master"
     assert old.read_bytes() == b"old master"
-    # Since 2026-11-16 (M1): startup leaves the claimed path alone and drops the row.
+    # Startup leaves the claimed path alone and drops the row.
     assert db.list_journal_entries() == []
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("first_artist,other_spelling", UNICODE_VARIANTS)
 def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
-    tmp_path, monkeypatch, caplog, first_artist, other_spelling
+    tmp_path, monkeypatch, caplog, first_artist, other_spelling, media_tools
 ):
-    """Review r3 probe: A is edited to ``first_artist``, then edited again; that
-    second move commits but its row's delete hits a locked database. Track B lands
-    at another spelling of A's first folder; the finisher finishes the row."""
-    import sqlite3
-
+    """A is edited to ``first_artist``, then edited again; that second move
+    commits but its row's delete hits a locked database. Track B lands at
+    another spelling of A's first folder; the finisher finishes the row."""
     from app.services.track_edit import WriteMode
     from tests.identity_editor_fixtures import _editor, _world as _editor_world
     from tests.track_editor_fixtures import _lib
 
-    library, audio, db, track, before = _editor_world(tmp_path)
+    install_media_tools(media_tools)
+    library, audio, db, track, before = _editor_world(
+        tmp_path, write_audio=lambda path, title, artist: write_master(
+            path, "aac_edit_source", title=title, artist=artist))
     _editor(library).apply_edit(
         _lib(db), track.uuid_id, {"artist": first_artist}, track.revision, WriteMode.db_and_master)
     first = Path(db.get_track_file_path(track.uuid_id))
     rev = db.get_track_by_uuid(track.uuid_id).revision
     _locked_once(monkeypatch, db)
-    with pytest.raises(sqlite3.OperationalError):
-        _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master)
+    _editor(library).apply_edit(
+        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master)
     monkeypatch.undo()
     assert [e["old_path"] for e in db.list_journal_entries()] == [str(first)]
     assert not first.exists()
@@ -590,3 +608,240 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
 
     assert b.read_bytes() == b"track B master"
     assert db.list_journal_entries() == []
+
+
+# --- a refused same-file conversion whose job could not be failed and whose staged copy is gone --
+
+
+def _the_original_reads_as_aac(path):
+    """The reading start-up recovery makes of the original on disk (no ffprobe)."""
+    meta = TrackMetaData(codec="aac", bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
+                         duration=1.0, title="T", artist="Art")
+    return AudioReading(PROBE_OK, meta, None)
+
+
+def _converted_columns_over_the_original(tmp_path, recorded_size):
+    """A same-file conversion committed (job done, converted columns, its row),
+    then its swap was refused; the undo could not run (the staged copy is gone)
+    and the job could not be marked failed either. The file on disk is still
+    the original."""
+    db = _db(tmp_path)
+    root = tmp_path / "owner"
+    root.mkdir()
+    staging = tmp_path / ".staging"
+    staging.mkdir()
+    master = root / "song.m4a"
+    master.write_bytes(b"the original aac master")
+    track = _add_track(db, master, "T", "Art")  # aac, 128 kbps: the original
+    job_id = db.insert_conversion_job(track.uuid_id, "alac", "m4a", None, base_revision=track.revision)
+    assert db.mark_conversion_job_running(job_id)
+    temp = staging / f"{track.uuid_id}.{job_id}.tagged.m4a"  # never there: lost before the swap
+    size = master.stat().st_size if recorded_size == "the file's" else recorded_size
+    db.complete_conversion_job(
+        job_id, track.uuid_id, "alac", 900.0, 48000, 2,
+        inplace_journal=(str(master), str(temp)), file_size=size,
+    )
+    assert db.get_conversion_job(job_id)["status"] == "done"
+    return db, master, track
+
+
+def _columns(db, track):
+    meta = db.get_track_by_uuid(track.uuid_id).metadata
+    return (meta.codec, meta.bitrate_kbps, meta.sample_rate_hz)
+
+
+@pytest.mark.parametrize("recorded_size", [None, 1], ids=["unknown size", "another size"])
+def test_the_idle_finisher_leaves_converted_columns_it_cannot_prove_to_the_next_start(
+    tmp_path, caplog, recorded_size
+):
+    db, master, track = _converted_columns_over_the_original(tmp_path, recorded_size)
+    caplog.set_level("WARNING", logger="uvicorn.error")
+
+    finished, _ = _finisher_passes(db, tmp_path, caplog)
+
+    assert finished == [0, 0, 0]
+    assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
+    assert _columns(db, track) == ("alac", 900.0, 48000)  # untouched by the pass
+    kept = [r for r in caplog.records if r.name == "uvicorn.error"
+            and r.getMessage() == _KEPT_LINE]
+    assert len(kept) == 1
+
+    _the_start_puts_the_catalog_on_the_original(db, master, track, tmp_path)
+
+
+_KEPT_LINE = (
+    "a conversion's unfinished record for one track is kept: the track cannot be "
+    "edited or converted until the server is next started, and the start settles it "
+    "when it can read the file"
+)
+
+
+def _the_start_puts_the_catalog_on_the_original(db, master, track, tmp_path):
+    generation = db.get_audio_identity(track.uuid_id, owner_id=db.owner_id)["generation"]
+
+    reconcile_journal(db, tmp_path, read_audio=_the_original_reads_as_aac)
+
+    assert master.read_bytes() == b"the original aac master"
+    assert _columns(db, track) == ("aac", 128.0, 44100)
+    assert db.get_track_file(track.uuid_id, owner_id=db.owner_id).size == master.stat().st_size
+    identity = db.get_audio_identity(track.uuid_id, owner_id=db.owner_id)
+    assert identity["generation"] > generation and identity["exact_state"] == "pending"
+    assert db.list_journal_entries() == []
+
+
+def _owner_library(db, tmp_path):
+    from app.library import Library
+
+    return Library(db, db.owner_id, root=tmp_path / "owner")
+
+
+def _a_tag_edit(db, track, tmp_path, monkeypatch):
+    from app.services import track_editor
+    from app.services.track_edit import WriteMode
+
+    def no_tool_runs(*args, **kwargs):
+        raise AssertionError("the edit went past the kept row")
+
+    monkeypatch.setattr(track_editor, "write_metadata_tags", no_tool_runs)
+    editor = track_editor.TrackEditor(tmp_path, tmp_path / ".staging")
+    revision = db.get_track_by_uuid(track.uuid_id).revision
+    with pytest.raises(Exception) as raised:
+        editor.apply_edit(_owner_library(db, tmp_path), track.uuid_id, {"title": "New"},
+                          revision, WriteMode.db_and_master)
+    return raised.value
+
+
+def _a_conversion_start(db, track, tmp_path, monkeypatch):
+    from app.services.conversion import ConversionOrchestrator
+
+    orchestrator = ConversionOrchestrator(
+        database=db, music_library_dir=tmp_path, staging_dir=tmp_path / ".staging",
+        track_locks=TrackLocks(), encoder_coordinator=conv._FakeCoordinator(), cache=None,
+        default_cache=None, available_encoders=frozenset({"aac", "alac", "flac"}),
+        storage_ledger=None,
+    )
+    revision = db.get_track_by_uuid(track.uuid_id).revision
+    with pytest.raises(Exception) as raised:
+        orchestrator.enqueue(_owner_library(db, tmp_path), track.uuid_id, "flac", None, revision)
+    return raised.value
+
+
+def _a_deletion(db, track, tmp_path, monkeypatch):
+    from app.services.deletion_worker import DeletionExecutor
+
+    executor = DeletionExecutor(
+        db, music_library_dir=tmp_path, track_locks=TrackLocks(), cover_art=None, cache=None,
+        default_cache=None, boot_id="test-boot",
+    )
+    return executor._read_target(track.uuid_id, db.owner_id)
+
+
+def _answered_as_refused(path, answer):
+    from app.services.conversion import PendingRecovery
+    from app.services.track_editor import MasterWriteError
+
+    if path == "a tag edit":
+        assert type(answer) is MasterWriteError
+        assert str(answer) == "an earlier file operation on this track could not be finished"
+    elif path == "a conversion start":
+        assert type(answer) is PendingRecovery and answer.message is None
+    else:
+        assert answer["state"] == "live" and answer["busy"] is True
+
+
+_ON_DEMAND = {"a tag edit": _a_tag_edit, "a conversion start": _a_conversion_start,
+              "a deletion": _a_deletion}
+
+
+@pytest.mark.parametrize("recorded_size", [None, 1], ids=["unknown size", "another size"])
+@pytest.mark.parametrize("path", list(_ON_DEMAND))
+def test_no_path_settles_converted_columns_it_cannot_prove_before_the_next_start(
+    tmp_path, monkeypatch, recorded_size, path
+):
+    db, master, track = _converted_columns_over_the_original(tmp_path, recorded_size)
+
+    answer = _ON_DEMAND[path](db, track, tmp_path, monkeypatch)
+
+    assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
+    assert _columns(db, track) == ("alac", 900.0, 48000)
+    _answered_as_refused(path, answer)
+    monkeypatch.undo()
+
+    _the_start_puts_the_catalog_on_the_original(db, master, track, tmp_path)
+
+
+def test_a_track_whose_kept_row_matches_its_file_is_settled_on_demand(tmp_path):
+    from app.services.journal_recovery import finish_track_journal_rows
+
+    db, master, track = _converted_columns_over_the_original(tmp_path, "the file's")
+
+    finish_track_journal_rows(_owner_library(db, tmp_path), track.uuid_id, tmp_path, None, None)
+
+    assert db.list_journal_entries() == []
+    assert master.read_bytes() == b"the original aac master"
+
+
+def test_the_idle_finisher_settles_a_conversion_row_whose_track_is_gone(tmp_path, caplog):
+    db, master, track = _converted_columns_over_the_original(tmp_path, 1)
+    with db._connection(commit=True) as conn:
+        db._delete_track_in(conn, track.uuid_id, owner_id=db.owner_id)
+
+    finished, warnings = _finisher_passes(db, tmp_path, caplog, passes=1)
+
+    assert finished == [1] and warnings == []
+    assert db.list_journal_entries() == []
+    assert master.read_bytes() == b"the original aac master"
+
+
+def _counted_track_reads(db, monkeypatch):
+    """Every read of a track's file row (``get_track_file_path`` reads through it)."""
+    reads = []
+    real = db.get_track_file
+    monkeypatch.setattr(db, "get_track_file", lambda *a, **k: reads.append(a) or real(*a, **k))
+    return reads
+
+
+def test_the_idle_check_of_a_kept_conversion_row_is_one_lstat_and_one_track_read(
+    tmp_path, caplog, monkeypatch
+):
+    import os
+    import types
+
+    from app.services import journal_recovery
+
+    db, master, track = _converted_columns_over_the_original(tmp_path, 1)
+    lstats = []
+    counting_os = types.SimpleNamespace(**vars(os))
+    counting_os.lstat = lambda path, *a, **k: lstats.append(str(path)) or os.lstat(path, *a, **k)
+    monkeypatch.setattr(journal_recovery, "os", counting_os)
+    track_reads = _counted_track_reads(db, monkeypatch)
+
+    finished, _ = _finisher_passes(db, tmp_path, caplog)
+
+    assert finished == [0, 0, 0]
+    assert lstats == [str(master)] * 3
+    assert len(track_reads) == 3
+
+
+def test_the_idle_check_of_a_conversion_row_whose_track_is_gone_is_one_track_read(
+    tmp_path, caplog, monkeypatch
+):
+    db, master, track = _converted_columns_over_the_original(tmp_path, 1)
+    with db._connection(commit=True) as conn:
+        db._delete_track_in(conn, track.uuid_id, owner_id=db.owner_id)
+    track_reads = _counted_track_reads(db, monkeypatch)
+
+    finished, _ = _finisher_passes(db, tmp_path, caplog, passes=1)
+
+    assert finished == [1]
+    assert len(track_reads) == 1
+
+
+def test_the_idle_finisher_settles_a_conversion_whose_recorded_size_is_the_files(tmp_path, caplog):
+    db, master, track = _converted_columns_over_the_original(tmp_path, "the file's")
+
+    finished, warnings = _finisher_passes(db, tmp_path, caplog, passes=1)
+
+    assert finished == [1] and warnings == []
+    assert db.list_journal_entries() == []
+    assert master.read_bytes() == b"the original aac master"

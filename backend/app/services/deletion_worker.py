@@ -1,5 +1,4 @@
-"""Phase 8 server deletion: the deletion worker and the execution of one target
-(spec §5 "Per-target execution"; piece 8A.3c)."""
+"""Server deletion: the deletion worker and the execution of one target."""
 
 import enum
 import logging
@@ -11,19 +10,20 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir
+from app.core.owner import ANY_OWNER
+from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
 from app.core.sqlite_busy import is_sqlite_busy
-from app.database.database import ANY_OWNER, DeletionRecheckFailed
+from app.database.deletion import DeletionRecheckFailed
 from app.library import Library, library_root
 from app.services import file_ops
 from app.services.encoded_cache import evict_track_caches
 from app.services.journal_recovery import finish_track_journal_rows, reached_durable_point
-# The master-path judgements live in master_paths.py; they are still
-# importable from here.
+# The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (  # noqa: F401
+    MasterState,
     check_master_in_root,
     check_master_path,
     is_journaled_file,
-    master_exists_in_root,
     put_back_file,
     quarantine_dir,
     quarantine_state,
@@ -92,7 +92,7 @@ class DeletionExecutor:
         # The server's one registry of old files kept after a failed flush (shared
         # with the tag editor and the conversion) and the identity worker's
         # wake-up; without the registry a kept row whose old file is still there
-        # waits, as before.
+        # waits.
         self._pending_old_masters = pending_old_masters
         self._identity_signal = identity_signal
         self._releases: dict[tuple, int] = {}
@@ -229,7 +229,7 @@ class DeletionExecutor:
         The storage cleanup of a committed deletion runs after the track lock
         is released."""
         # Ownership first, lock-free: a foreign or unknown uuid must neither
-        # wait on nor create a track lock (SC-28 existence oracle).
+        # wait on nor create a track lock (an existence oracle).
         facts = self._database.read_deletion_target(
             item["uuid_id"], owner_id=item["owner_id"]
         )
@@ -240,7 +240,7 @@ class DeletionExecutor:
                 item, "already_deleted", tombstone_revision=facts["revision"]
             )
         lock = self._track_locks.lock_for(item["uuid_id"])
-        # A short bounded wait, never an unbounded one under another lock (O10).
+        # A short bounded wait, never an unbounded one under another lock.
         if not lock.acquire(timeout=self._lock_timeout_s):
             return self._finish(item, "busy", error="busy")
         try:
@@ -298,12 +298,16 @@ class DeletionExecutor:
     def _delete_live(self, item: dict, facts: dict):
         owner = item["owner_id"]
         user = self._database.get_user(owner)
-        verdict, st = check_master_path(
-            self._music_library_dir, user, facts["file_path"]
-        )
-        if verdict == "rejected":
+        verdict = check_master_path(self._music_library_dir, user, facts["file_path"])
+        if verdict.state is MasterState.REJECTED:
+            if verdict.refusal is not None:
+                path, attempt, exc = verdict.refusal
+                report_permission_refusal(
+                    user_id=owner, root=verdict.root, path=path, attempt=attempt, exc=exc,
+                )
+                return self._finish(item, "failed", error="permission_refused"), None
             return self._finish(item, "failed", error="path_rejected"), None
-        missing = verdict == "missing"
+        missing = verdict.state is MasterState.MISSING
         # Another track's row names this path, in any owner's library and in
         # any spelling a caseless disk reads as the same name: the file there
         # is not this track's to move or unlink. Only the catalog entry goes,
@@ -326,7 +330,7 @@ class DeletionExecutor:
                 assert_within(quarantine, owner_quarantine)
             except PathEscapesRoot:
                 return self._finish(item, "failed", error="path_rejected"), None
-            identity = (st.st_dev, st.st_ino, st.st_size)
+            identity = (verdict.st.st_dev, verdict.st.st_ino, verdict.st.st_size)
         key = dict(
             owner_id=owner,
             operation_uuid=item["operation_uuid"],
@@ -339,7 +343,7 @@ class DeletionExecutor:
             **key,
             boot_id=self._boot_id,
             base_revision=item["base_revision"],
-            original_path=facts["file_path"],  # as stored (8-R1-08)
+            original_path=facts["file_path"],  # as stored
             quarantine_path=None if missing else str(quarantine),
             identity=identity,
             cover_art_id=facts["cover_art_id"],
@@ -355,13 +359,15 @@ class DeletionExecutor:
         try:
             if not missing:
                 try:
-                    moved = file_ops.move_file(original, quarantine)
+                    move = file_ops.move_file(original, quarantine)
                 except Exception as exc:
                     # A raise (e.g. EACCES while looking at the paths) is a failed move.
                     logger.warning("deletion move failed: %s", type(exc).__name__)
-                    moved = False
-                if not moved:
-                    return self._rename_failed(deletion), None
+                    move = file_ops.MoveResult(moved=False)
+                if not move.moved:
+                    if move.refusal is not None:
+                        self._report_refused_move(owner, user, move.refusal, original)
+                    return self._rename_failed(deletion, refused=move.refusal is not None), None
                 if not is_journaled_file(quarantine, identity):
                     # Replaced by an outside rename after our lstat: commit
                     # nothing and put back what this call just moved.
@@ -380,7 +386,7 @@ class DeletionExecutor:
                     **key,
                     boot_id=self._boot_id,
                     base_revision=item["base_revision"],
-                    original_path=facts["file_path"],  # as stored (8-R1-08)
+                    original_path=facts["file_path"],  # as stored
                     details=[*final_details, "storage_cleanup_pending"],
                     now=int(self._clock()),
                 )
@@ -416,7 +422,24 @@ class DeletionExecutor:
         ``run_one``."""
         return self._release(item, held=True, cause=cause)
 
-    def _rename_failed(self, deletion: _Deletion) -> str:
+    def _report_refused_move(self, owner, user, refusal, original: Path) -> None:
+        """The operator's line for a move the system refused by permission: the
+        path the error names when it is inside the music folder (the holding
+        folder is), else the master's own path."""
+        try:
+            root = library_root(self._music_library_dir, user)
+        except (PathEscapesRoot, OSError):
+            return
+        named = refusal.filename if refusal.filename is not None else refusal.filename2
+        path = original
+        if named is not None and Path(os.fsdecode(named)).is_relative_to(root.parent):
+            path = Path(os.fsdecode(named))
+        report_permission_refusal(
+            user_id=owner, root=root, path=path,
+            attempt=OPEN_FOR_WRITING, exc=refusal,
+        )
+
+    def _rename_failed(self, deletion: _Deletion, *, refused: bool = False) -> str:
         """The move into quarantine failed: nothing moved. Clear the journal only
         when the master is verifiably still the journaled file and the quarantine
         path is proven not to hold it. Unknown is never "not ours"."""
@@ -437,7 +460,9 @@ class DeletionExecutor:
         if not cleared:
             return self._release_held(deletion.item)
         self._at("after_journal_clear")
-        return self._finish(deletion.item, "failed", error="rename")
+        return self._finish(
+            deletion.item, "failed", error="permission_refused" if refused else "rename"
+        )
 
     def _after_failed_commit(self, deletion: _Deletion, reason) -> str:
         """The commit raised ``deletion.cause``. It may still have landed:

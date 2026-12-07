@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -28,13 +27,17 @@ import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/recap_export_files.dart';
+import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/session_event_log.dart';
 
+import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/fake_secure_backend.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_database.dart';
 
 class _ResetQueuePlayer extends QueuePlayer {
   int stopCalls = 0;
@@ -53,39 +56,43 @@ class _ResetQueuePlayer extends QueuePlayer {
   Future<void> quiesce() async => quiesceCalls++;
 }
 
-/// Records the order in which it was reset. Used to verify the
-/// priority-sorted invocation contract.
-class _Recording implements LocalResettable {
-  _Recording(this.label, this.priority, this.log);
-
-  final String label;
-  final int priority;
-  final List<String> log;
-
-  @override
-  int get resetPriority => priority;
-
-  @override
-  Future<void> resetLocalState() async {
-    log.add(label);
-  }
-}
+/// Records the order in which it was reset, under its own [label] and
+/// priority. Used to verify the priority-sorted invocation contract.
+LocalResettable _recording(String label, int priority, List<String> log) =>
+    RecordingWipe(label, [], priority: priority, onReset: () async {
+      log.add(label);
+    });
 
 /// Throws on reset to verify per-resettable try/catch isolation.
-class _Throwing implements LocalResettable {
-  _Throwing(this.priority, this.log);
+LocalResettable _throwing(int priority, List<String> log) =>
+    RecordingWipe('throwing', [], priority: priority, onReset: () async {
+      log.add('threw');
+      throw StateError('boom');
+    });
 
-  final int priority;
-  final List<String> log;
+/// The preferences the end-to-end cases start from.
+const _seededPreferences = <String, Object>{
+  'serverUrl': 'http://localhost:8000',
+  'settings.streamQuality': '320',
+  'settings.downloadQuality': '128',
+  'lastRevision': 123,
+  'audioVolume': 0.42,
+  'future.key': 'also removed',
+};
 
+/// A binding repository that only fences: [onFence] runs at the fence (it
+/// may throw), and nothing else of the repository is used by a reset.
+class _FenceOnly extends Fake implements ServerBindingRepository {
+  _FenceOnly([this.onFence]);
+  final void Function()? onFence;
   @override
-  int get resetPriority => priority;
+  Future<void> fence() async => onFence?.call();
+}
 
-  @override
-  Future<void> resetLocalState() async {
-    log.add('threw');
-    throw StateError('boom');
-  }
+/// Mock preferences of their own, with the keys the end-to-end cases wipe.
+Future<SharedPreferences> _freshPreferences() async {
+  SharedPreferences.setMockInitialValues({..._seededPreferences});
+  return SharedPreferences.getInstance();
 }
 
 void main() {
@@ -101,18 +108,38 @@ void main() {
     late CredentialStore credentials;
     late SessionEventLogFile sessionLog;
 
+    // The real default registry over the real subsystems; the recap export
+    // platform is a fake, so no reset reaches the native recap folder.
+    ProviderContainer scopeWith({
+      SharedPreferences? preferences,
+      CredentialStore? store,
+      SessionEventLogFile? log,
+      bool disposeAtEnd = true,
+    }) => testContainer(
+      db: db,
+      offline: true,
+      disposeAtEnd: disposeAtEnd,
+      overrides: [
+        sharedPreferencesProvider.overrideWith((_) async => preferences ?? prefs),
+        localCoverArtStoreProvider.overrideWithValue(coverStore),
+        downloadManagerProvider.overrideWithValue(downloadManager),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        queuePlayerProvider.overrideWith(() => audio),
+        credentialStoreProvider.overrideWithValue(store ?? credentials),
+        recapExportPlatformProvider.overrideWithValue(
+          FakeRecapExportPlatform(tempDir),
+        ),
+        if (log != null) sessionEventLogFileProvider.overrideWithValue(log),
+      ],
+    );
+
     setUp(() async {
-      SharedPreferences.setMockInitialValues({
-        'serverUrl': 'http://localhost:8000',
-        'settings.streamQuality': '320',
-        'settings.downloadQuality': '128',
-        'lastRevision': 123,
-        'audioVolume': 0.42,
-        'future.key': 'also removed',
-      });
+      SharedPreferences.setMockInitialValues({});
       prefs = await SharedPreferences.getInstance();
 
-      db = AppDatabase(NativeDatabase.memory());
+      // The scope, the download manager, the database and the directory are
+      // released in this order by the tearDown below.
+      db = testDatabase(closeAtEnd: false);
       tempDir = await Directory.systemTemp.createTemp('local-reset-service-test');
       final api = testApiClient(
         'http://localhost:8000',
@@ -134,27 +161,13 @@ void main() {
         secure: secure,
         directory: Directory(p.join(tempDir.path, 'app-support')),
       );
-      await credentials.save(testCredentials);
-      // Sign-off s7-app-texts item 2: the session log lives next to the
-      // credential fallback file, in the app's support folder.
+      // The session log lives next to the credential fallback file, in the
+      // app's support folder.
       sessionLog = SessionEventLogFile(
         Directory(p.join(tempDir.path, 'app-support')),
       );
-      await sessionLog.append('Stored sign-in dropped at launch: reason=x');
 
-      container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          sharedPreferencesProvider.overrideWith((_) async => prefs),
-          localCoverArtStoreProvider.overrideWithValue(coverStore),
-          downloadManagerProvider.overrideWithValue(downloadManager),
-          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          queuePlayerProvider.overrideWith(() => audio),
-          offlineModeProvider.overrideWith(() => TestOffline(true)),
-          credentialStoreProvider.overrideWithValue(credentials),
-          sessionEventLogFileProvider.overrideWithValue(sessionLog),
-        ],
-      );
+      container = scopeWith(log: sessionLog, disposeAtEnd: false);
     });
 
     tearDown(() async {
@@ -174,14 +187,23 @@ void main() {
       final partialFile = File(p.join(tracksDir.path, 'partial.m4a.partial'));
       await partialFile.writeAsBytes([4, 5, 6]);
       await coverStore.fileFor(77).writeAsBytes([9]);
+      for (final entry in _seededPreferences.entries) {
+        final value = entry.value;
+        if (value is String) await prefs.setString(entry.key, value);
+        if (value is int) await prefs.setInt(entry.key, value);
+        if (value is double) await prefs.setDouble(entry.key, value);
+      }
+      await sessionLog.append('Stored sign-in dropped at launch: reason=x');
+      expect(sessionLog.file.existsSync(), isTrue,
+          reason: 'the session log exists before the reset');
 
       await db.customStatement(
         "INSERT INTO artists (id, name) VALUES (1, 'Reset Artist')",
       );
       await db.customStatement(
         "INSERT INTO tracks "
-        "(uuid_id, created_at, last_updated, file_path) "
-        "VALUES ('reset-track', 1, 2, ?)",
+        "(uuid_id, created_at, last_updated, revision, file_path) "
+        "VALUES ('reset-track', 1, 2, 1, ?)",
         [downloadFile.path],
       );
       await db.customStatement(
@@ -201,7 +223,7 @@ void main() {
 
       await container.read(localResetServiceProvider).reset();
 
-      // SC-15: playback is quiesced (the first participant), not wiped.
+      // Playback is quiesced (the first participant), not wiped.
       expect(audio.quiesceCalls, 1);
       expect(audio.stopCalls, 0);
       // Reset deliberately does NOT publish a `true → false` offline
@@ -230,10 +252,10 @@ void main() {
     });
 
     // The reset deletes downloads only through the owned-file clean-up's
-    // checks (the owner, 2026-11-17; option A). A recorded file outside the
-    // downloads folder is left, the reset says so once, and the next launch
-    // finishes the reset: the database wipe removed the row, so nothing is
-    // found again and connecting works (no loop).
+    // checks. A recorded file outside the downloads folder is left, the reset
+    // says so once, and the next launch finishes the reset: the database wipe
+    // removed the row, so nothing is found again and connecting works (no
+    // loop).
     test('a downloaded file outside the downloads folder is left, reported '
         'once, and the next launch finishes the reset', () async {
       final outside = Directory(p.join(tempDir.path, 'elsewhere'))
@@ -241,8 +263,9 @@ void main() {
       final file = File(p.join(outside.path, 'kept.m4a'))
         ..writeAsBytesSync([4, 2]);
       await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated, file_path) "
-        "VALUES ('kept', 1, 2, ?)",
+        "INSERT INTO tracks "
+        "(uuid_id, created_at, last_updated, revision, file_path) "
+        "VALUES ('kept', 1, 2, 1, ?)",
         [file.path],
       );
       final service = container.read(localResetServiceProvider);
@@ -297,8 +320,8 @@ void main() {
 
     test('default registry advertises the expected real subsystems', () {
       final registered = container.read(localResettablesProvider);
-      // Identity check the four direct implementors — the other entries are
-      // adapter classes private to local_reset_service.dart.
+      // Identity check of the direct implementors this test holds; the two
+      // adapters are private to local_reset_service.dart.
       expect(registered, contains(same(downloadManager)));
       expect(registered, contains(same(coverStore)));
       expect(registered, contains(same(db)));
@@ -309,20 +332,17 @@ void main() {
         registered.any((r) => r is CoverArtCacheManager),
         isTrue,
       );
-      // 5 direct + 2 adapters = 7 reset steps total (playback is a quiesce
-      // participant, not a wipe step; the transport URL is no longer a step:
-      // the scope rebuild after the reset replaces the client, Phase M §7.2;
-      // the credential store is a wipe participant, SC-15 Phase M; the
-      // session log file is one when the app gives it, s7-app-texts).
-      // Pre-merge review C2-03: the recap export folder is a wipe step.
+      // 7 direct + 2 adapters = 9 reset steps (playback is a quiesce
+      // participant, not a wipe step; the session log file is one when the
+      // app gives it).
       expect(registered.any((r) => r is RecapExportFiles), isTrue);
       expect(registered.length, 9);
     });
 
-    // SC-15 Phase M amendment (M-U19 store): the credential store is a wipe
-    // participant: a reset deletes the stored credentials, secure storage
-    // and fallback file alike.
+    // The credential store is a wipe participant: a reset deletes the stored
+    // credentials, secure storage and fallback file alike.
     test('reset deletes the stored credentials', () async {
+      await credentials.save(testCredentials);
       expect(await credentials.read(), testCredentials);
       await container.read(localResetServiceProvider).reset();
       expect(secure.values, isEmpty);
@@ -331,24 +351,18 @@ void main() {
 
     test('a credential wipe that fails is reported, and the other steps '
         'still run', () async {
-      // Neither the secure delete nor the signed-out marker can be written
-      // (review r1 finding 1: a failed secure delete alone is covered by the
-      // marker file).
+      // Neither the secure delete nor the signed-out marker can be written (a
+      // failed secure delete alone is covered by the marker file).
       secure.deleteError = StateError('keychain locked');
       final blocker = File(p.join(tempDir.path, 'not-a-directory'));
       await blocker.writeAsString('x');
       credentials = CredentialStore(secure: secure, directory: Directory(blocker.path));
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        sharedPreferencesProvider.overrideWith((_) async => prefs),
-        localCoverArtStoreProvider.overrideWithValue(coverStore),
-        downloadManagerProvider.overrideWithValue(downloadManager),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queuePlayerProvider.overrideWith(() => audio),
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-        credentialStoreProvider.overrideWithValue(credentials),
-      ]);
-      addTearDown(c.dispose);
+      await db.customStatement(
+        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
+        "VALUES ('seeded', 1, 2, 1)",
+      );
+      expect(await db.select(db.tracks).get(), hasLength(1));
+      final c = scopeWith();
       final error = await c
           .read(localResetServiceProvider)
           .reset()
@@ -359,23 +373,14 @@ void main() {
       expect(await db.select(db.tracks).get(), isEmpty);
     });
 
-    // U22-FE-LIFECYCLE-A-11: the real preferences step (registered by
-    // default), not a hand copy: it keeps the pending-reset marker for the
-    // end of the wipe, and a key it cannot remove fails the step.
+    // The real preferences step (registered by default), not a hand copy: it
+    // keeps the pending-reset marker for the end of the wipe, and a key it
+    // cannot remove fails the step.
     test('the preferences step keeps the reset marker and fails on a key it '
         'cannot remove', () async {
-      final refusing = _RefusingRemovePrefs(prefs, refuse: 'audioVolume');
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        sharedPreferencesProvider.overrideWith((_) async => refusing),
-        localCoverArtStoreProvider.overrideWithValue(coverStore),
-        downloadManagerProvider.overrideWithValue(downloadManager),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queuePlayerProvider.overrideWith(() => audio),
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-        credentialStoreProvider.overrideWithValue(credentials),
-      ]);
-      addTearDown(c.dispose);
+      final fresh = await _freshPreferences();
+      final refusing = _RefusingRemovePrefs(fresh, refuse: 'audioVolume');
+      final c = scopeWith(preferences: refusing);
       final error = await c
           .read(localResetServiceProvider)
           .reset()
@@ -386,8 +391,8 @@ void main() {
       expect('${failures.single.error}', contains('"audioVolume"'));
       expect(refusing.removed, isNot(contains(LocalResetService.resetPendingKey)),
           reason: 'the step skips the marker; a failed wipe keeps it');
-      expect(prefs.getBool(LocalResetService.resetPendingKey), isTrue);
-      expect(prefs.containsKey('audioVolume'), isTrue);
+      expect(fresh.getBool(LocalResetService.resetPendingKey), isTrue);
+      expect(fresh.containsKey('audioVolume'), isTrue);
     });
 
     // A key that cannot be removed does not keep the rest: every other key
@@ -397,22 +402,13 @@ void main() {
       test('the preferences step goes on past a key it cannot remove '
           '(${throws ? 'the removal throws' : 'the platform refuses'})',
           () async {
-        final first = prefs
+        final fresh = await _freshPreferences();
+        final first = fresh
             .getKeys()
             .firstWhere((k) => k != LocalResetService.resetPendingKey);
         final refusing =
-            _RefusingRemovePrefs(prefs, refuse: first, throws: throws);
-        final c = ProviderContainer(overrides: [
-          databaseProvider.overrideWithValue(db),
-          sharedPreferencesProvider.overrideWith((_) async => refusing),
-          localCoverArtStoreProvider.overrideWithValue(coverStore),
-          downloadManagerProvider.overrideWithValue(downloadManager),
-          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          queuePlayerProvider.overrideWith(() => audio),
-          offlineModeProvider.overrideWith(() => TestOffline(true)),
-          credentialStoreProvider.overrideWithValue(credentials),
-        ]);
-        addTearDown(c.dispose);
+            _RefusingRemovePrefs(fresh, refuse: first, throws: throws);
+        final c = scopeWith(preferences: refusing);
 
         final error = await c
             .read(localResetServiceProvider)
@@ -422,7 +418,7 @@ void main() {
         final failures = (error! as LocalResetException).failures;
         expect(failures, hasLength(1));
         expect('${failures.single.error}', contains('"$first"'));
-        expect(prefs.getKeys(), {first, LocalResetService.resetPendingKey},
+        expect(fresh.getKeys(), {first, LocalResetService.resetPendingKey},
             reason: 'every key after the refused one is removed too');
         expect(await c.read(localResetServiceProvider).hasPendingReset(),
             isTrue);
@@ -431,94 +427,96 @@ void main() {
 
     test('a clean wipe: the preferences step leaves the reset marker; only '
         'the end of the wipe removes it', () async {
-      final recording = _RefusingRemovePrefs(prefs, refuse: '');
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        sharedPreferencesProvider.overrideWith((_) async => recording),
-        localCoverArtStoreProvider.overrideWithValue(coverStore),
-        downloadManagerProvider.overrideWithValue(downloadManager),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queuePlayerProvider.overrideWith(() => audio),
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-        credentialStoreProvider.overrideWithValue(credentials),
-      ]);
-      addTearDown(c.dispose);
+      final fresh = await _freshPreferences();
+      final recording = _RefusingRemovePrefs(fresh, refuse: '');
+      final c = scopeWith(preferences: recording);
       await c.read(localResetServiceProvider).reset();
       expect(
           recording.removed
               .where((k) => k == LocalResetService.resetPendingKey),
           hasLength(1));
       expect(recording.removed.last, LocalResetService.resetPendingKey);
-      expect(prefs.getKeys(), isEmpty);
+      expect(fresh.getKeys(), isEmpty);
     });
   });
 
-  // Review major 2 (user, 2026-11-09): a durable marker makes an interrupted
-  // or failed reset finish before anything binds.
+  // A durable marker makes an interrupted or failed reset finish before
+  // anything binds.
   group('the pending-reset marker', () {
-    late AppDatabase markerDb;
     late SharedPreferences markerPrefs;
     setUp(() async {
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://a'});
       markerPrefs = await SharedPreferences.getInstance();
-      markerDb = AppDatabase(NativeDatabase.memory());
     });
-    tearDown(() => markerDb.close());
 
+    // Offline, with a repository that only fences: a case that asserts the
+    // binding row itself passes [db] and gets the real repository.
     ProviderContainer containerWith(List<LocalResettable> registry,
         {List<Quiescable> quiescables = const [],
-        ServerBindingRepository? bindings}) {
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(markerDb),
-        sharedPreferencesProvider.overrideWith((_) async => markerPrefs),
-        localQuiescablesProvider.overrideWithValue(quiescables),
-        localResettablesProvider.overrideWithValue(registry),
-        if (bindings != null)
-          serverBindingRepositoryProvider.overrideWithValue(bindings),
-      ]);
-      addTearDown(c.dispose);
-      return c;
+        ServerBindingRepository? bindings,
+        AppDatabase? db,
+        SharedPreferences? preferences}) {
+      return testContainer(
+        db: db,
+        offline: true,
+        overrides: [
+          sharedPreferencesProvider
+              .overrideWith((_) async => preferences ?? markerPrefs),
+          localQuiescablesProvider.overrideWithValue(quiescables),
+          localResettablesProvider.overrideWithValue(registry),
+          if (bindings != null || db == null)
+            serverBindingRepositoryProvider
+                .overrideWithValue(bindings ?? _FenceOnly()),
+        ],
+      );
     }
 
     test('is set before the fence, survives the wipe, and is cleared once '
         'every step succeeded', () async {
       final seen = <bool?>[];
+      bool? marker() => markerPrefs.getBool('resetPending');
       final c = containerWith([
-        _Probe(() => seen.add(markerPrefs.getBool('resetPending'))),
-        _PrefsWipe(markerPrefs),
-        _Probe(() => seen.add(markerPrefs.getBool('resetPending'))),
-      ]);
+        RecordingWipe('above', [],
+            priority: ResetPriority.wipeDatabase,
+            onReset: () async => seen.add(marker())),
+        ClearPrefsWipe(keepMarker: true),
+        RecordingWipe('below', [],
+            priority: ResetPriority.clearPreferences - 1,
+            onReset: () async => seen.add(marker())),
+      ], bindings: _FenceOnly(() => seen.add(marker())));
       await c.read(localResetServiceProvider).reset();
-      expect(seen, [true, true], reason: 'set during the whole wipe');
+      expect(seen, [true, true, true],
+          reason: 'set at the fence, and before and after the preferences '
+              'wipe');
       expect(markerPrefs.getBool('resetPending'), isNull);
+      expect(markerPrefs.getKeys(), isEmpty,
+          reason: 'the preferences wipe ran between the two probes');
       expect(await c.read(localResetServiceProvider).hasPendingReset(),
           isFalse);
     });
 
     test('a failed wipe step keeps it', () async {
-      final c = containerWith([_Throwing(10, [])]);
+      final c = containerWith([_throwing(10, [])]);
       await expectLater(c.read(localResetServiceProvider).reset(),
           throwsA(isA<LocalResetException>()));
       expect(await c.read(localResetServiceProvider).hasPendingReset(),
           isTrue);
     });
 
-    // Pre-merge review D5-02: the marker is what makes the next launch
-    // finish an interrupted wipe. A reset that could not save it stops
-    // before the fence: nothing is quiesced, fenced or wiped.
+    // The marker is what makes the next launch finish an interrupted wipe. A
+    // reset that could not save it stops before the fence: nothing is quiesced,
+    // fenced or wiped.
     test('a marker that cannot be saved aborts before the fence; nothing is '
         'wiped', () async {
       final log = <String>[];
-      final quiesce = _CountingQuiescable();
+      final quiesceLog = <String>[];
       final refusing = _RefusingMarkerPrefs(markerPrefs);
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(markerDb),
-        sharedPreferencesProvider.overrideWith((_) async => refusing),
-        localQuiescablesProvider.overrideWithValue([quiesce]),
-        localResettablesProvider
-            .overrideWithValue([_Recording('wipe', 10, log)]),
-      ]);
-      addTearDown(c.dispose);
+      final c = containerWith(
+        [_recording('wipe', 10, log)],
+        quiescables: [RecordingQuiescable('counting', quiesceLog)],
+        db: testDatabase(),
+        preferences: refusing,
+      );
       await c.read(serverBindingRepositoryProvider).ensureProvisional('http://a');
 
       await expectLater(c.read(localResetServiceProvider).reset(),
@@ -526,14 +524,15 @@ void main() {
 
       expect(refusing.refusedMarker, isTrue, reason: 'the save was asked');
       expect(log, isEmpty, reason: 'nothing is wiped');
-      expect(quiesce.calls, 0, reason: 'nothing is quiesced');
+      expect(quiesceLog, isEmpty, reason: 'nothing is quiesced');
       expect(await c.read(serverBindingRepositoryProvider).current(), isNotNull,
           reason: 'not fenced');
       expect(markerPrefs.getString('serverUrl'), 'http://a');
     });
 
     test('a fence that fails aborts with the marker kept', () async {
-      final c = containerWith([], bindings: _FailingFence(markerDb));
+      final c = containerWith([],
+          bindings: _FenceOnly(() => throw StateError('disk full')));
       await expectLater(c.read(localResetServiceProvider).reset(),
           throwsA(isA<LocalResetAbortedException>()));
       expect(markerPrefs.getBool('resetPending'), isTrue);
@@ -542,20 +541,21 @@ void main() {
     test('completePendingReset fences and wipes without quiescing, then '
         'clears it', () async {
       final log = <String>[];
-      final quiesce = _CountingQuiescable();
-      final c = containerWith([_Recording('wipe', 10, log)],
-          quiescables: [quiesce]);
+      final quiesceLog = <String>[];
+      final c = containerWith([_recording('wipe', 10, log)],
+          quiescables: [RecordingQuiescable('counting', quiesceLog)],
+          db: testDatabase());
       await markerPrefs.setBool('resetPending', true);
       await c.read(serverBindingRepositoryProvider).ensureProvisional('http://a');
       await c.read(localResetServiceProvider).completePendingReset();
       expect(log, ['wipe']);
-      expect(quiesce.calls, 0);
+      expect(quiesceLog, isEmpty);
       expect(await c.read(serverBindingRepositoryProvider).current(), isNull);
       expect(markerPrefs.getBool('resetPending'), isNull);
     });
 
     test('a completion whose wipe fails keeps it', () async {
-      final c = containerWith([_Throwing(10, [])]);
+      final c = containerWith([_throwing(10, [])]);
       await markerPrefs.setBool('resetPending', true);
       await expectLater(c.read(localResetServiceProvider).completePendingReset(),
           throwsA(isA<LocalResetException>()));
@@ -568,7 +568,7 @@ void main() {
     test('a marker of another type reads as pending, and finishing the '
         'reset clears it', () async {
       final log = <String>[];
-      final c = containerWith([_Recording('wipe', 10, log)]);
+      final c = containerWith([_recording('wipe', 10, log)]);
       await markerPrefs.setString('resetPending', 'x');
       final service = c.read(localResetServiceProvider);
       expect(await service.hasPendingReset(), isTrue);
@@ -587,12 +587,20 @@ void main() {
   });
 
   group('LocalResetService priority ordering', () {
-    // SC-15: every reset fences first (deletes the binding row), so each
-    // container needs a database even when the wipe steps are fakes; no
-    // quiesce participants (these tests are about the wipe bands).
-    late AppDatabase orderDb;
-    setUp(() => orderDb = AppDatabase(NativeDatabase.memory()));
-    tearDown(() => orderDb.close());
+    // Every reset fences first and saves the marker, so each scope has a
+    // repository that only fences and mock preferences of its own; no quiesce
+    // participants (these tests are about the wipe bands).
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    ProviderContainer orderScope(List<LocalResettable> registry) =>
+        testContainer(
+          offline: true,
+          overrides: [
+            serverBindingRepositoryProvider.overrideWithValue(_FenceOnly()),
+            localQuiescablesProvider.overrideWithValue(const []),
+            localResettablesProvider.overrideWithValue(registry),
+          ],
+        );
 
     test(
       'runs resettables in strict descending priority order regardless of '
@@ -602,23 +610,16 @@ void main() {
         // Deliberately shuffle insertion order so a naive iteration would
         // produce a different order than the priority sort.
         final registry = <LocalResettable>[
-          _Recording('caches', ResetPriority.clearCaches, log),
-          _Recording('audio', ResetPriority.stopBackgroundWork, log),
-          _Recording('transport', 0, log),
-          _Recording('files', ResetPriority.deleteFiles, log),
-          _Recording('downloads', ResetPriority.cancelInFlight, log),
-          _Recording('prefs', ResetPriority.clearPreferences, log),
-          _Recording('db', ResetPriority.wipeDatabase, log),
+          _recording('caches', ResetPriority.clearCaches, log),
+          _recording('audio', ResetPriority.stopBackgroundWork, log),
+          _recording('transport', 0, log),
+          _recording('files', ResetPriority.deleteFiles, log),
+          _recording('downloads', ResetPriority.cancelInFlight, log),
+          _recording('prefs', ResetPriority.clearPreferences, log),
+          _recording('db', ResetPriority.wipeDatabase, log),
         ];
 
-        final container = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(orderDb),
-            localQuiescablesProvider.overrideWithValue(const []),
-            localResettablesProvider.overrideWithValue(registry),
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = orderScope(registry);
 
         await container.read(localResetServiceProvider).reset();
 
@@ -639,18 +640,11 @@ void main() {
       'the failure as a LocalResetException',
       () async {
         final log = <String>[];
-        final container = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(orderDb),
-            localQuiescablesProvider.overrideWithValue(const []),
-            localResettablesProvider.overrideWithValue(<LocalResettable>[
-              _Recording('first', 100, log),
-              _Throwing(50, log),
-              _Recording('last', 10, log),
-            ]),
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = orderScope(<LocalResettable>[
+              _recording('first', 100, log),
+              _throwing(50, log),
+              _recording('last', 10, log),
+        ]);
 
         Object? thrown;
         try {
@@ -673,18 +667,11 @@ void main() {
       'multiple failing resettables are reported in one aggregate exception',
       () async {
         final log = <String>[];
-        final container = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(orderDb),
-            localQuiescablesProvider.overrideWithValue(const []),
-            localResettablesProvider.overrideWithValue(<LocalResettable>[
-              _Throwing(100, log),
-              _Recording('middle', 50, log),
-              _Throwing(10, log),
-            ]),
-          ],
-        );
-        addTearDown(container.dispose);
+        final container = orderScope(<LocalResettable>[
+              _throwing(100, log),
+              _recording('middle', 50, log),
+              _throwing(10, log),
+        ]);
 
         Object? thrown;
         try {
@@ -699,42 +686,13 @@ void main() {
       },
     );
 
-    test(
-      'reset completes normally (no throw) when every step succeeds',
-      () async {
-        final log = <String>[];
-        final container = ProviderContainer(
-          overrides: [
-            databaseProvider.overrideWithValue(orderDb),
-            localQuiescablesProvider.overrideWithValue(const []),
-            localResettablesProvider.overrideWithValue(<LocalResettable>[
-              _Recording('a', 100, log),
-              _Recording('b', 50, log),
-            ]),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        await container.read(localResetServiceProvider).reset();
-
-        expect(log, ['a', 'b']);
-      },
-    );
-
     test('equal-priority resettables each run exactly once', () async {
       final log = <String>[];
-      final container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(orderDb),
-          localQuiescablesProvider.overrideWithValue(const []),
-          localResettablesProvider.overrideWithValue(<LocalResettable>[
-            _Recording('a', 50, log),
-            _Recording('b', 50, log),
-            _Recording('c', 50, log),
-          ]),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = orderScope(<LocalResettable>[
+            _recording('a', 50, log),
+            _recording('b', 50, log),
+            _recording('c', 50, log),
+      ]);
 
       await container.read(localResetServiceProvider).reset();
 
@@ -745,8 +703,8 @@ void main() {
     });
   });
 
-  // U22-FE-LIFECYCLE-A-05: the default quiet order (SC-15), read from the
-  // real wiring. Building the list builds no participant's subsystem.
+  // The default quiet order, read from the real wiring. Building the list
+  // builds no participant's subsystem.
   test('the default quiesce participants, in order', () {
     final c = ProviderContainer();
     addTearDown(c.dispose);
@@ -763,9 +721,9 @@ void main() {
     ]);
   });
 
-  // Other-issues row 71 (SC-15): the warm-up's debounce timers are quieted
-  // right after playback, so no warm-up request leaves during or after the
-  // wipe. The timer is a fake one (testWidgets); the reset runs for real.
+  // The warm-up's debounce timers are quieted right after playback, so no
+  // warm-up request leaves during or after the wipe. The timer is a fake one
+  // (testWidgets); the reset runs for real.
   testWidgets('a warm-up scheduled before a reset sends nothing after the '
       'quiet step', (tester) async {
     var requests = 0;
@@ -777,25 +735,25 @@ void main() {
       }),
     );
     SharedPreferences.setMockInitialValues({});
-    final db = AppDatabase(NativeDatabase.memory());
     final warm = QueueWarmService(
       queueRepo: _NoQueueRead(),
       apiClient: api,
     );
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
+    // The stubbed offline flag only keeps the reset from taking a revoker; a
+    // fence that completes at once lets the real reset run in the fake-time
+    // zone.
+    final c = testContainer(offline: true, disposeAtEnd: false, overrides: [
+      serverBindingRepositoryProvider.overrideWithValue(_FenceOnly()),
       queuePlayerProvider.overrideWith(_ResetQueuePlayer.new),
-      offlineModeProvider.overrideWith(() => TestOffline(true)),
       queueWarmServiceProvider.overrideWithValue(warm),
       localResettablesProvider.overrideWithValue(const []),
     ]);
     c.read(queueWarmServiceProvider);
-    // The warm-up is built here with no offline check of its own; the
-    // stubbed offline flag only keeps the reset from taking a revoker.
+    // The warm-up is built here with no offline check of its own.
     warm.scheduleWarmUuids(['dl-1'], quality: '320');
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.runAsync(() => c.read(localResetServiceProvider).reset());
+    await c.read(localResetServiceProvider).reset();
     await tester.pump(const Duration(milliseconds: 700));
     expect(requests, 0);
 
@@ -805,7 +763,6 @@ void main() {
 
     c.dispose();
     warm.dispose();
-    await tester.runAsync(db.close);
   });
 
   test('quieting the warm-up never builds it', () async {
@@ -848,8 +805,7 @@ void main() {
     });
 
     test('a database participant means the database was kept', () {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       final e = LocalResetException([w(db)]);
       expect(e.databaseKept, isTrue);
       expect(e.wipeFailed, isTrue);
@@ -861,43 +817,6 @@ void main() {
       expect(e.databaseKept, isFalse);
     });
   });
-}
-
-class _Probe implements LocalResettable {
-  _Probe(this.onReset);
-  final void Function() onReset;
-  @override
-  int get resetPriority => ResetPriority.wipeDatabase;
-  @override
-  Future<void> resetLocalState() async => onReset();
-}
-
-/// The production prefs wipe's contract: everything but the marker.
-class _PrefsWipe implements LocalResettable {
-  _PrefsWipe(this.prefs);
-  final SharedPreferences prefs;
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
-  Future<void> resetLocalState() async {
-    for (final key in prefs.getKeys().toList()) {
-      if (key != LocalResetService.resetPendingKey) await prefs.remove(key);
-    }
-  }
-}
-
-class _CountingQuiescable implements Quiescable {
-  int calls = 0;
-  @override
-  String get quiesceName => 'counting';
-  @override
-  Future<void> quiesce() async => calls++;
-}
-
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError('disk full');
 }
 
 /// The real preferences, except that removing [refuse] is refused (the

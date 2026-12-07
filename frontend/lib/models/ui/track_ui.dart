@@ -22,7 +22,7 @@ class TrackUI {
   final int? discNumber;
   final String? codec;
   // Audio properties: null when the server doesn't know them; 0 is a real
-  // reading (SC-16l).
+  // reading.
   final double? duration;
   final double? bitrateKbps;
   final int? sampleRateHz;
@@ -57,7 +57,7 @@ class TrackUI {
   bool get isDownloaded => filePath != null && damagedFilePath == null;
 
   /// The download failed to play and is kept for the user to re-download
-  /// or delete (Phase 5 decision 6).
+  /// or delete.
   bool get isDownloadDamaged => damagedFilePath != null;
 
   /// A downloaded file whose track has since changed on the server (its

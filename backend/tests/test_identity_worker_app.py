@@ -1,5 +1,4 @@
-"""Phase 6.5A.2d: the identity reconcile and worker in the app's lifespan
-(spec §6.4; plan D10; review 6.5-U00 (lock), 6.5-U06).
+"""The identity reconcile and worker in the app's lifespan.
 
 - The reconcile runs at startup after the conversion-job reconcile; the
   worker starts after every reconcile, with the file watcher on or off.
@@ -59,13 +58,35 @@ def _identity(db_path, uuid_id):
 @pytest.mark.parametrize("env", [ON, ON_WATCH], ids=["watcher-off", "watcher-on"])
 def test_the_worker_runs_while_the_app_runs_and_stops_with_it(configure_app, tmp_path, env):
     with TestClient(configure_app(env=env).app) as c:
-        worker = c.app.state.identity_worker
+        worker = c.app.state.identity_worker[0]
         assert worker.is_alive()
         assert worker.registry is c.app.state.identity_registry
         assert worker.wakeup is c.app.state.identity_wakeup
 
     assert not worker.is_alive()
     assert not _lock_is_held(tmp_path / "data")
+
+
+def test_the_app_starts_one_identity_worker_per_core_on_one_shared_state(configure_app):
+    from app.services.duplicate_detection import MatcherParams
+
+    with TestClient(configure_app(env={**ON, "FP_STRONG": "0.95"}).app) as c:
+        workers = c.app.state.identity_worker
+        hard_maximum = c.app.state.work_pool.hard_maximum
+        params = MatcherParams.from_settings(c.app.state.settings)
+        shared = {id(w.shared) for w in workers}
+        instances = [w.instance for w in workers]
+        finishers = [w._journal_finisher is not None for w in workers]
+        strong = [w._params.strong for w in workers]
+        versions = {w._matcher_version for w in workers}
+
+    assert len(workers) == hard_maximum
+    assert len(shared) == 1
+    assert instances == list(range(hard_maximum))
+    assert finishers == [True] + [False] * (hard_maximum - 1)
+    assert strong == [0.95] * hard_maximum
+    assert all(w._params == params for w in workers)
+    assert versions == {identity_worker_mod.default_matcher_version()}
 
 
 def test_the_worker_is_off_when_disabled(configure_app):
@@ -87,7 +108,7 @@ def test_startup_gives_a_track_without_an_identity_row_one(configure_app, tmp_pa
 
 
 def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(configure_app, monkeypatch):
-    # Review r1 R1-13: journal recovery comes first, so the identity reconcile
+    # Journal recovery comes first, so the identity reconcile
     # sees the marks an interrupted edit or conversion leaves.
     calls = []
     import app.services.conversion as conversion_mod
@@ -121,9 +142,11 @@ def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
 
     with TestClient(configure_app(env=ON_WATCH).app) as c:
         resumed = c.app.state.conversion_orchestrator is not None
+        instances = len(c.app.state.identity_worker)
 
     assert resumed
-    assert calls == ["journal reconcile", "conversion reconcile", "identity reconcile", "worker start"]
+    assert calls == ["journal reconcile", "conversion reconcile", "identity reconcile",
+                     *["worker start"] * instances]
 
 
 class FakeWorker:
@@ -174,7 +197,7 @@ def fake_worker(monkeypatch):
 
 def test_shutdown_stops_the_worker_before_the_orchestrator(configure_app, fake_worker):
     with TestClient(configure_app(env=ON_WATCH).app) as c:
-        [worker] = fake_worker.instances
+        worker = fake_worker.instances[0]
         orchestrator = c.app.state.conversion_orchestrator
         registry = c.app.state.identity_registry
         real_shutdown, real_close = orchestrator.shutdown, registry.close
@@ -198,7 +221,7 @@ def test_shutdown_stops_the_worker_before_the_orchestrator(configure_app, fake_w
 def test_the_instance_lock_is_kept_until_a_slow_worker_ends(configure_app, fake_worker, tmp_path):
     data_dir = tmp_path / "data"
     with TestClient(configure_app(env=ON).app):
-        [worker] = fake_worker.instances
+        worker = fake_worker.instances[0]
         worker.join_ends_thread = False  # the join times out: the thread is still writing
 
     assert worker.is_alive()
@@ -210,10 +233,10 @@ def test_the_instance_lock_is_kept_until_a_slow_worker_ends(configure_app, fake_
 
 def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_the_worker_lives(
         configure_app, fake_worker, monkeypatch, tmp_path):
-    # Review r1 R1-14: a step that raises before the join does not release the
-    # lock under a live worker. Since BE-LIFE round 2 the raise skips no later
-    # step, so the join still runs; the worker outlives it, and only shutdown's
-    # final "is the worker still alive" check can keep the lock.
+    # A step that raises before the join does not release the lock under a live
+    # worker. The raise skips no later step, so the join still runs; the worker
+    # outlives it, and only shutdown's final "is the worker still alive" check
+    # can keep the lock.
     main = configure_app(env=ON)
 
     def broken_stop_watchers(*args, **kwargs):
@@ -221,7 +244,7 @@ def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_
 
     with pytest.raises(RuntimeError, match="would not stop"):
         with TestClient(main.app):
-            [worker] = fake_worker.instances
+            worker = fake_worker.instances[0]
             worker.join_ends_thread = False
             monkeypatch.setattr(main, "stop_watchers", broken_stop_watchers)
 

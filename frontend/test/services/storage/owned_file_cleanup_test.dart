@@ -1,11 +1,12 @@
-// Phase 8B.2a / 8-C04 (unit half): the durable owned-file cleanup rules
-// (spec §6 para 6). A row deletes a file only with proof that the file is the
-// one it was written for: the path lies under the app's downloads root, no
-// track row references it, and its recorded identity (size + mtime) still
-// matches. Unknown identity never matches. An unlink failure keeps the row; a
-// verified absence clears it. Every write is fenced on the binding token.
+// The durable owned-file cleanup rules. A row deletes a file only with proof
+// that the file is the one it was written for: the path lies under the app's
+// downloads root, no track row references it, and its recorded identity (size +
+// mtime) still matches. Unknown identity never matches. An unlink failure keeps
+// the row; a verified absence clears it. Every write is fenced on the binding
+// token.
 import 'dart:io';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -17,10 +18,11 @@ import 'package:path/path.dart' as p;
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) =>
     ownedFileCleanupRows(db, const [
-      'id', 'path', 'root_kind', 'dev', 'ino', 'size', 'mtime',
+      'id', 'path', 'root_kind', 'size', 'mtime',
       'local_binding_id', 'attempts', 'last_error', 'created_at',
     ]);
 
@@ -52,7 +54,7 @@ void main() {
   setUp(() async {
     docs = await Directory.systemTemp.createTemp('owned_cleanup');
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     clock = FakeClock();
     token = await seedTestBinding(db);
     unlinked = [];
@@ -93,8 +95,6 @@ void main() {
           'id': ids.single,
           'path': f.path,
           'root_kind': 'downloads',
-          'dev': null,
-          'ino': null,
           'size': 3,
           'mtime': stat.modified.microsecondsSinceEpoch,
           'local_binding_id': token,
@@ -269,25 +269,15 @@ void main() {
       expect(f.existsSync(), isTrue);
     });
 
-    test('a recorded device/inode cannot be verified, so the file survives',
-        () async {
-      final f = download('u1.m4a');
-      final ids = await enqueue([f.path]);
-      await db.customStatement(
-        'UPDATE owned_file_cleanup SET dev = 1, ino = 2',
-      );
-      expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
-      expect(f.existsSync(), isTrue);
-    });
-
     for (final column in ['file_path', 'damaged_file_path']) {
       test('a track row referencing the path ($column) keeps the file',
           () async {
         final f = download('u1.m4a');
         final ids = await enqueue([f.path]);
         await db.customStatement(
-          'INSERT INTO tracks (uuid_id, $column, created_at, last_updated) '
-          "VALUES ('u1', ?, 1, 1)",
+          'INSERT INTO tracks '
+          '(uuid_id, $column, created_at, last_updated, revision) '
+          "VALUES ('u1', ?, 1, 1, 1)",
           [f.path],
         );
         expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
@@ -338,8 +328,8 @@ void main() {
       expect(g.existsSync(), isTrue);
     });
 
-    // Path table row 19: a caller's immediate attempt and a runner pass
-    // share the app-wide path lock; the second finds the row gone.
+    // A caller's immediate attempt and a runner pass share the app-wide path
+    // lock; the second finds the row gone.
     test('two attempts on one row at once: one deletes, the other finds the '
         'row gone', () async {
       final f = download('u1.m4a');
@@ -370,9 +360,9 @@ void main() {
     });
   });
 
-  // Review r1 #4: an unexpected error in an attempt (here: the root can't be
-  // resolved) never escapes to the caller, whose transaction has committed;
-  // the row stays for the runner.
+  // An unexpected error in an attempt (here: the root can't be resolved) never
+  // escapes to the caller, whose transaction has committed; the row stays for
+  // the runner.
   test('an attempt that cannot even resolve the root keeps the row and '
       'does not throw', () async {
     final f = download('u1.m4a');
@@ -391,9 +381,59 @@ void main() {
     expect((await _rows(db)).single['path'], f.path);
   });
 
+  group('the downloads root and the reference lookup', () {
+    var rootAsked = 0;
+    OwnedFileCleanup counting() => OwnedFileCleanup(
+      db: db,
+      documentsDirectory: () async {
+        rootAsked++;
+        return docs;
+      },
+      locks: OwnedPathLocks(),
+      clock: clock,
+    );
+
+    Future<List<int>> gone(int n) =>
+        enqueue([for (var i = 0; i < n; i++) p.join(tracks.path, 'g$i.m4a')]);
+
+    setUp(() => rootAsked = 0);
+
+    test('one attempt over 50 rows asks for the documents directory once',
+        () async {
+      final ids = await gone(50);
+      rootAsked = 0;
+      final outcomes = await counting().cleanRows(ids, bindingToken: token);
+      expect(outcomes.values, everyElement(OwnedCleanupOutcome.absent));
+      expect(rootAsked, 1);
+    });
+
+    test('a pass of two batches asks for the documents directory once',
+        () async {
+      await gone(150);
+      rootAsked = 0;
+      expect(await counting().runPass({'test'}), isA<PassDone>());
+      expect(await _rows(db), isEmpty);
+      expect(rootAsked, 1);
+    });
+
+    test('the lookup of a referencing track is served by an index on each '
+        'path column', () async {
+      final plan = await db
+          .customSelect(
+            'EXPLAIN QUERY PLAN SELECT * FROM tracks '
+            'WHERE file_path = ? OR damaged_file_path = ? LIMIT 1',
+            variables: [Variable.withString('x'), Variable.withString('x')],
+          )
+          .get();
+      final text = plan.map((r) => r.read<String>('detail')).join('\n');
+      expect(text, contains('idx_tracks_file_path'));
+      expect(text, contains('idx_tracks_damaged_file_path'));
+    });
+  });
+
   group('runPass', () {
-    // Review r1 #3: a pass needs a binding row to fence on; with none (a
-    // reset under way, no session) it does nothing and the rows wait.
+    // A pass needs a binding row to fence on; with none (a reset under way, no
+    // session) it does nothing and the rows wait.
     test('with no binding row it deletes nothing and keeps the rows',
         () async {
       final a = download('a.m4a');
@@ -435,10 +475,9 @@ void main() {
       expect(await _rows(db), isEmpty);
     });
 
-    // Pre-merge review D3-01: a database of another schema version stays
-    // refused until a reset replaces it (and rebuilds the scope), so a retry
-    // cannot help: the runner parks instead of re-reading it every 30 s
-    // while the refusal screen shows.
+    // A database of another schema version stays refused until a reset replaces
+    // it (and rebuilds the scope), so a retry cannot help: the runner parks
+    // instead of re-reading it every 30 s while the refusal screen shows.
     test('a database of another version parks the runner', () async {
       final refused = AppDatabase(NativeDatabase.memory(
         setup: (raw) => raw.execute('PRAGMA user_version = 8'),

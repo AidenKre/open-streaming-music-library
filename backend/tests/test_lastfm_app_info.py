@@ -1,25 +1,19 @@
-"""9D.2a (spec §7.2 "Capability block", SC-03, 9-U11): ``/app/info`` is public,
-so the ``integrations`` block carries one server-level fact and nothing else:
-``{version: 1, lastfm: {available: <bool>}}``. ``available`` is "configured":
-true when ``LASTFM_ENABLED`` is true and the configuration is valid (spec §7.2
-literally; coordinator decision 2026-11-13 on DEV-9D2a-02), so it stays true
-through a run-time stop, when ``enable`` still works and listens still queue.
-It is false only when the feature is off: switched off, or switched on with an
-invalid configuration (which leaves the service stopped at startup). Whether
-Last.fm is being sent to right now is the status route's ``service``, never the
-block. No secret, account name or per-user status ever appears in it."""
+"""``/app/info`` is public, so the ``integrations`` block carries one
+server-level fact and nothing else: ``{version: 1, lastfm: {available:
+<bool>}}``. ``available`` is "configured": true when ``LASTFM_ENABLED`` is true
+and the configuration is valid, so it stays true through a run-time stop, when
+``enable`` still works and listens still queue. It is false only when the
+feature is off: switched off, or switched on with an invalid configuration
+(which leaves the service stopped at startup). Whether Last.fm is being sent to
+right now is the status route's ``service``, never the block. No secret,
+account name or per-user status ever appears in it."""
 
 import logging
 
 import pytest
 
 from tests import lastfm_secrets as planted
-from tests.lastfm_routes import admin_id, clean_env, open_rig, seed_connection
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
+from tests.lastfm_routes import admin_id, clean_lastfm_env, open_rig, seed_connection  # noqa: F401
 
 
 @pytest.mark.parametrize(
@@ -38,8 +32,8 @@ def test_the_block_says_whether_last_fm_is_configured(open_app_client, server_st
 
 
 def test_a_run_time_stop_keeps_the_block_available(open_app_client):
-    # DEV-9D2a-02 resolved for the spec: a stop (error 10/26, ten rejections) is shown
-    # by the status route's ``service``, while the page keeps offering opt-in.
+    # A stop (error 10/26, ten rejections) is shown by the status route's
+    # ``service``, while the page keeps offering opt-in.
     with open_rig(open_app_client) as rig:
         assert rig.client.get("/app/info").json()["integrations"]["lastfm"]["available"] is True
 

@@ -12,7 +12,7 @@ class TrackMetadataDto {
   final int? discNumber;
   final String? codec;
   // Audio properties: null when the server doesn't know them; 0 is a real
-  // reading (SC-16l).
+  // reading.
   final double? duration;
   final double? bitrateKbps;
   final int? sampleRateHz;
@@ -84,7 +84,7 @@ class TrackMetadataDto {
       };
 
   /// Duration, sample rate and channels are never really 0: a pre-v10
-  /// server sends 0 as its "unknown" stand-in (SC-16l), and its later
+  /// server sends 0 as its "unknown" stand-in, and its later
   /// upgrade bumps no revision, so the value would stay forever. Unknown is
   /// null (the unknown-vs-zero rule).
   static num? _positiveOrUnknown(Object? value) =>

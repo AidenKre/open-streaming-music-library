@@ -9,7 +9,7 @@ class PreviewLoadFailed implements Exception {
   String toString() => 'PreviewLoadFailed';
 }
 
-/// The preview player's own engine (7B.2a, SC-27): one source at a time,
+/// The preview player's own engine: one source at a time,
 /// no queue, no observations, no history. Its just_audio adapter is built
 /// with `handleInterruptions: false`; interruptions reach the preview player
 /// through `AudioFocus`. No plugin types cross this boundary.

@@ -1,9 +1,8 @@
-// Phase 9D.2d (spec §7.4 "Approve", 9-U12): the client parses the
-// authorization URL `connect` returns and accepts it only with scheme
-// https, host exactly `www.last.fm`, no user-info or port, path exactly
-// `/api/auth/`, only `api_key` and `token` in the query, and no fragment
-// (`…/api/auth/../x` is refused). It never logs or stores it: the value's
-// toString() is redacted.
+// The client parses the authorization URL `connect` returns and accepts it
+// only with scheme https, host exactly `www.last.fm`, no user-info or port,
+// path exactly `/api/auth/`, only `api_key` and `token` in the query, and no
+// fragment (`…/api/auth/../x` is refused). It never logs or stores it: the
+// value's toString() is redacted.
 //
 // Every key and token below is made up.
 import 'package:flutter_test/flutter_test.dart';

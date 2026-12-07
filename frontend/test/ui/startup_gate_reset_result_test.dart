@@ -1,6 +1,6 @@
 // What the StartupGate shows when a reset finishes, for each kind of result
-// (refactor APP-SESSION-1, guide A.1, places 4 and 5; the other places are in
-// test/services/reset_result_sites_test.dart). Today:
+// (the other places are in test/services/reset_result_sites_test.dart).
+// Today:
 //  * no failure, or only stopping (quiesce) failed: no dialog, then the
 //    reset is acknowledged (the quiesce-only case also writes a developer
 //    log line, which these tests do not observe);
@@ -9,7 +9,7 @@
 //    unsaved sign-in; "Reset incomplete" with the downloads sentence alone
 //    when every such failure is downloads left outside the app's folder;
 //    otherwise "Reset incomplete" with one fixed sentence, never the
-//    failures' own text (other-issues row 66).
+//    failures' own text.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -108,8 +108,7 @@ void main() {
     });
   }
 
-  // APP-DATA review 2, F4: the downloads sentence alone, without the
-  // exception's class names.
+  // The downloads sentence alone, without the exception's class names.
   final downloads = <String, List<LocalResetFailure> Function()>{
     'only downloads were left': () => [downloadsLeft()],
     'stopping failed and downloads were left': () =>

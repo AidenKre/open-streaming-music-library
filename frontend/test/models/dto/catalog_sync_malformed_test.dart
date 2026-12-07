@@ -1,7 +1,6 @@
-// B.13 (U16-FE-API-B-04): the catalog-sync message types read their fields
-// with typed readers. A malformed answer is a FormatException (it was a
-// TypeError from a cast); unknown stays null, never 0; a whole float is
-// still accepted where an integer is read.
+// The catalog-sync message types read their fields with typed readers. A
+// malformed answer is a FormatException; unknown stays null, never 0; a
+// whole float is still accepted where an integer is read.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/change_entry_dto.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';

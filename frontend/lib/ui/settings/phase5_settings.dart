@@ -7,12 +7,12 @@ import 'package:frontend/ui/settings/upload_diagnostics_view.dart';
 import 'package:frontend/ui/settings/phase4_settings.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
-/// Phase 5's Settings section (SC-21), registered like Phase 4's.
+/// The Sync & storage Settings section.
 const phase5SettingsSections = <SettingsSection>[
   SettingsSection(id: 'sync_storage', order: 800, title: 'Sync & storage'),
 ];
 
-/// One feature's contribution to "Sync & storage" (SC-21): a summary row in
+/// One feature's contribution to "Sync & storage": a summary row in
 /// Settings and a detail block on the diagnostics page
 /// (`SessionDestination.syncDiagnostics`). Later phases append theirs to
 /// [diagnosticsRowsProvider] instead of editing Settings or the page.

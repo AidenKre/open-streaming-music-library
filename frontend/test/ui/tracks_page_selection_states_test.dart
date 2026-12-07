@@ -1,17 +1,15 @@
-// 8B.1c S11: what the Manage library selection body adds to 8B.1a's mode
-// (spec §6 para 3: "Empty library, no matches and local-query failure have
-// distinct states; Retry retains selection/query"; "Rows show
-// title/artist/album, UUID disambiguation if needed"; 8B.1a review R1-3).
-// The owner's word (2026-11-17) replaces the disambiguation: no track ID
-// is shown. Normal browse is unchanged.
+// What the Manage library selection body adds to the selection mode: empty
+// library, no matches and local-query failure have distinct states; Retry
+// retains selection/query; rows show title/artist/album and no track ID.
+// Normal browse is unchanged.
 
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
@@ -23,6 +21,7 @@ import 'browse_harness.dart';
 import 'fake_track_selection_controls.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/server_binding.dart' show seedTestBinding;
+import '../helpers/test_database.dart';
 
 /// A repository whose browse window fails until [fail] is cleared.
 class _FailingBrowseRepo extends BrowseRepository {
@@ -71,7 +70,7 @@ void main() {
   late FakeTrackSelectionControls selection;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
     selection = FakeTrackSelectionControls();
   });
@@ -192,8 +191,8 @@ void main() {
 
     // A relaunch while the server cannot be reached: a new sync state, no
     // sync running, no error, and no complete library sync on this device.
-    // The area says so (it was blank); nothing to press, since a sync
-    // starts by itself once the server is reachable.
+    // The area says so; nothing to press, since a sync starts by itself once
+    // the server is reachable.
     testWidgets('with no complete library sync on this device it says the '
         'library has not synced yet, not that it is empty', (tester) async {
       await tester.runAsync(() => seedTestBinding(db));
@@ -246,8 +245,8 @@ void main() {
     // A complete sync finished earlier; a later one failed, then offline.
     // The library did sync to this device, so "has not synced" would be
     // untrue, and so would "is empty" (the failed sync may have had more).
-    // The area says the sync failed (it was blank); nothing to press, since
-    // a sync cannot run offline and starts by itself once back online.
+    // The area says the sync failed; nothing to press, since a sync cannot
+    // run offline and starts by itself once back online.
     testWidgets('offline after a later sync failed, with a complete sync '
         'before it, Downloaded off: it says the sync failed, with no button',
         (tester) async {
@@ -320,6 +319,63 @@ void main() {
       await teardownTree(tester);
     });
 
+    // The ordinary Tracks page shows the library sync's failure line as Home
+    // does; progress stays off there (opening Tracks starts a sync).
+    testWidgets('the Tracks page shows the refusal sentence and Retry', (
+      tester,
+    ) async {
+      await seedLibrary(db, const [
+        SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
+      ]);
+      await pump(
+        tester,
+        selectionMode: false,
+        sync: const TrackSyncState(
+          error: 'refused',
+          libraryError: 'refused',
+          libraryRefusal: libraryPermissionText,
+        ),
+      );
+      expect(find.text('Song'), findsOneWidget);
+      expect(find.text(libraryPermissionText), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+      await teardownTree(tester);
+    });
+
+    testWidgets('the Tracks page shows the general failure line and Retry', (
+      tester,
+    ) async {
+      await seedLibrary(db, const [
+        SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
+      ]);
+      await pump(
+        tester,
+        selectionMode: false,
+        sync: const TrackSyncState(error: 'boom', libraryError: 'boom'),
+      );
+      expect(find.text('Song'), findsOneWidget);
+      expect(find.text("Couldn't sync your library."), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
+      await teardownTree(tester);
+    });
+
+    testWidgets('the Tracks page shows no progress while the library syncs', (
+      tester,
+    ) async {
+      await seedLibrary(db, const [
+        SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'A'),
+      ]);
+      await pump(
+        tester,
+        selectionMode: false,
+        sync: const TrackSyncState(isSyncing: true, librarySyncing: true),
+      );
+      expect(find.text('Song'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('Syncing your library…'), findsNothing);
+      await teardownTree(tester);
+    });
+
     testWidgets('normal browse is unchanged (no such text)', (tester) async {
       await pump(tester, selectionMode: false);
       expect(find.text('Your library is empty.'), findsNothing);
@@ -376,8 +432,8 @@ void main() {
     });
   });
 
-  // The owner, 2026-11-17: "We should never reveal track ids to users."
-  // Rows that read the same are not told apart by an ID.
+  // Track ids are never revealed to users: rows that read the same are not
+  // told apart by an ID.
   group('no track ID', () {
     testWidgets('rows that would read the same show no ID', (tester) async {
       await seedLibrary(db, const [

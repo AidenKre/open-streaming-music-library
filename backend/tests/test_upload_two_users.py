@@ -1,8 +1,7 @@
-"""7A.2c review r1 R1 (blocker, SC-28) and R8: two users may hold the same
-batch and item uuids (decision O2: ids are per owner), so nothing on disk or in
-the database may be shared by them. The staged file lives under the owner's
-own folder, ``.uploads/<owner_id>/<batch>/<item>/``, and every worker and
-request path touches only its own owner's row."""
+"""Two users may hold the same batch and item uuids (ids are per owner), so
+nothing on disk or in the database may be shared by them. The staged file lives
+under the owner's own folder, ``.uploads/<owner_id>/<batch>/<item>/``, and
+every worker and request path touches only its own owner's row."""
 
 import hashlib
 from pathlib import Path
@@ -15,7 +14,8 @@ from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.database_fixtures import plain_database
 from tests.identity_worker_fixtures import sql
 from tests.tool_call_capture import tool_call
-from tests.test_uploads_api import _second_user_client, allocate, batch, uid
+from tests.test_uploads_api import allocate, batch, uid
+from tests.upload_test_fixtures import client, second_user  # noqa: F401
 from tests.upload_validation_fixtures import (
     FakeProbe,
     identity_row,
@@ -26,17 +26,12 @@ from tests.upload_validation_fixtures import (
     stage_item,
 )
 
-NOW = 1_700_000_000
 BATCH, ITEM = "b2000000-0000-4000-8000-000000000001", "b2000000-0000-4000-8000-000000000002"
 
 
 @pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    app_client.app.state.upload_receipt.uploads_root.mkdir(parents=True, exist_ok=True)
-    return app_client
+def staging_root(client):
+    client.app.state.upload_receipt.uploads_root.mkdir(parents=True, exist_ok=True)
 
 
 def _alloc_and_put(client, content, headers=None):
@@ -48,13 +43,13 @@ def _alloc_and_put(client, content, headers=None):
     assert response.status_code == 200, response.text
 
 
-def test_the_same_ids_of_two_users_stage_two_files(client):
+def test_the_same_ids_of_two_users_stage_two_files(client, staging_root):
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     alice = client.app.state.admin_user_id
     _alloc_and_put(client, b"ALICE-AUDIO")
     make_worker(db, root).process_one()
-    sam, sam_headers = _second_user_client(client)
+    sam, sam_headers = second_user(client)
 
     _alloc_and_put(client, b"SAM-BYTES!!", headers=sam_headers)
 
@@ -66,11 +61,11 @@ def test_the_same_ids_of_two_users_stage_two_files(client):
     assert client.get(f"/tracks/uploads/items/{uid(1)}/preview").content == b"ALICE-AUDIO"
 
 
-def test_one_users_cancel_never_touches_the_others_staged_file(client):
+def test_one_users_cancel_never_touches_the_others_staged_file(client, staging_root):
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     _alloc_and_put(client, b"ALICE-AUDIO")
-    sam, sam_headers = _second_user_client(client)
+    sam, sam_headers = second_user(client)
     _alloc_and_put(client, b"SAM-BYTES!!", headers=sam_headers)
     worker = make_worker(db, root)
     worker.process_one()
@@ -82,14 +77,14 @@ def test_one_users_cancel_never_touches_the_others_staged_file(client):
     assert (response.status_code, response.content) == (200, b"ALICE-AUDIO")
 
 
-# ── R8: every worker and request path is owner-scoped (same ids, two users) ──
+# ── every worker and request path is owner-scoped (same ids, two users) ───
 
 @pytest.fixture
-def pair(client):
+def pair(client, staging_root):
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     alice = client.app.state.admin_user_id
-    sam, sam_headers = _second_user_client(client)
+    sam, sam_headers = second_user(client)
     mine = stage_item(db, root, owner_id=alice, batch_uuid=BATCH, item_uuid=ITEM, content=b"alice", progress_at=1)
     theirs = stage_item(db, root, owner_id=sam, batch_uuid=BATCH, item_uuid=ITEM, content=b"sam", progress_at=2)
     return db, root, mine, theirs, sam_headers
@@ -176,8 +171,8 @@ def test_a_stale_step_of_one_user_never_releases_the_others_lease(pair_db):
     assert item_row(db, mine)["state"] == "validating"
 
 
-# R8 (continued): both users' rows in the same state at the same time, so a
-# write that lost its owner predicate would reach the other user's row.
+# Both users' rows in the same state at the same time, so a write that lost
+# its owner predicate would reach the other user's row.
 
 def _rows(db, staged):
     item = item_row(db, staged)

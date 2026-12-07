@@ -1,13 +1,14 @@
-// 8B.3 S4: "Not duplicates", Restore and Undo.
-//  * Spec §6: "Not duplicates dismisses with an Undo snackbar (restore)."
-//  * 8A.4 hand-over: dismiss/restore take {uuid_a, uuid_b}; idempotent 200;
+// "Not duplicates", Restore and Undo.
+//  * "Not duplicates" dismisses with an Undo snackbar (restore).
+//  * The server: dismiss/restore take {uuid_a, uuid_b}; idempotent 200;
 //    404 pair_not_found for an unknown pair, another user's pair, or a pair
 //    with a member pending deletion.
-//  * Brief: the row leaves the list at once and comes back on Undo or on a
-//    failure; say what the user sees when the server refuses.
+//  * The row leaves the list at once and comes back on Undo or on a
+//    failure; a server refusal tells the user what happened.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 
@@ -193,7 +194,7 @@ void main() {
     });
   });
 
-  // 8-R1-20: a list reload racing an Undo must not lose the restored pair.
+  // A list reload racing an Undo must not lose the restored pair.
   group('Undo racing a reload', () {
     test('a reload that lands while the restore is in flight keeps the '
         'pair once the restore succeeds', () async {
@@ -244,7 +245,7 @@ void main() {
       expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
     });
 
-    // Review r1 RC-2: a page answered after the server restored the pair
+    // A page answered after the server restored the pair
     // shows the server's row (fresh revisions), not the stale undone one.
     test('a reload that lists the restored pair shows the server row',
         () async {
@@ -292,7 +293,7 @@ void main() {
       expect(h.dup.message, "Couldn't undo. The pair stays under Dismissed.");
     });
 
-    // Review r1 R1: a failed Undo never brings the pair back on a later
+    // A failed Undo never brings the pair back on a later
     // page load (Load more, Retry, back online).
     test('after a failed restore, a later page load does not bring the '
         'pair back', () async {
@@ -316,7 +317,7 @@ void main() {
     });
   });
 
-  // Review r1 R3: a pair is never listed twice, and an Undo of a pair that
+  // A pair is never listed twice, and an Undo of a pair that
   // sorts past the loaded pages does not jump it to the end of the list.
   group('no pair twice', () {
     test('an Undo after a reload to page 1 (the pair now sorts past it) '
@@ -344,7 +345,113 @@ void main() {
     });
   });
 
-  // Review r1 R4: a pair whose member a sync deleted never comes back from
+  // The last pair of a loaded page is the cursor the next page starts after:
+  // that page never lists it again, so a failed action or an Undo puts it
+  // back here.
+  group('the last pair of a loaded page', () {
+    setUp(() {
+      h.pages['open']![null] = dupPage([
+        dupPair('a1', 'b1'),
+        dupPair('a2', 'b2'),
+        dupPair('a3', 'b3', band: 'strong'),
+      ], next: 'c1');
+      h.pages['open']!['c1'] = dupPage([
+        dupPair('a4', 'b4', band: 'possible', score: 0.6),
+      ]);
+    });
+
+    test('a failed dismissal puts it back as the last row', () async {
+      await h.open();
+      h.api.onDismissPair = (a, b) async =>
+          throw apiError(500, 'internal', retryable: true);
+      h.dup.setAside(h.row('a3|b3'));
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      expect(h.api.callsOf('listDuplicates'), ['listDuplicates open null']);
+    });
+
+    test('Undo puts it back at once and keeps it after the restore answer',
+        () async {
+      await h.open();
+      final row = h.row('a3|b3');
+      h.dup.setAside(row);
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2']);
+      final restore = Completer<DuplicatePairStatusDto>();
+      h.api.onRestorePair = (a, b) => restore.future;
+      h.dup.undo(row);
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      await pumpEventQueue();
+      restore.complete(dupStatus('a3', 'b3', 'open'));
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      expect(h.dup.message, isNull);
+    });
+
+    test('after it was dismissed, a failed dismissal of the pair before it '
+        'puts that pair back', () async {
+      await h.open();
+      h.dup.setAside(h.row('a3|b3'));
+      await pumpEventQueue();
+      h.api.onDismissPair = (a, b) async =>
+          throw apiError(500, 'internal', retryable: true);
+      h.dup.setAside(h.row('a2|b2'));
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2']);
+    });
+
+    test('a pair past the last loaded pair is not put back: it comes with '
+        'its own page', () async {
+      await h.open();
+      await h.dup.loadMore();
+      await pumpEventQueue();
+      final held = Completer<DuplicatePairStatusDto>();
+      h.api.onDismissPair = (a, b) => held.future;
+      h.dup.setAside(h.row('a4|b4'));
+      // Reload: page 1 again, which ends before the pair.
+      await h.dup.refresh();
+      await pumpEventQueue();
+      held.completeError(apiError(500, 'internal', retryable: true));
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      await h.dup.loadMore();
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3', 'a4|b4']);
+    });
+  });
+
+  // The reply was lost: the server may have done it, so the page does not
+  // say that nothing changed.
+  group('a connection that failed during the request', () {
+    const unsure =
+        'The connection to the server failed, so this may not have gone '
+        'through. The list is read again when the connection is back.';
+
+    test('a dismissal puts the row back and says it may not have gone '
+        'through', () async {
+      await h.open();
+      h.api.onDismissPair = (a, b) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      h.dup.setAside(h.row('a2|b2'));
+      await pumpEventQueue();
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      expect(h.dup.message, unsure);
+    });
+
+    test('an Undo says it may not have gone through', () async {
+      await h.open();
+      h.api.onRestorePair = (a, b) async =>
+          throw NetworkException('down', attemptsMade: 1);
+      final row = h.row('a2|b2');
+      h.dup.setAside(row);
+      await pumpEventQueue();
+      h.dup.undo(row);
+      await pumpEventQueue();
+      expect(h.dup.message, unsure);
+    });
+  });
+
+  // A pair whose member a sync deleted never comes back from
   // a late restore answer or from a page answered before the deletion.
   group('a deletion during an Undo or a page load', () {
     test('a restore that succeeds after the sync deleted a member does not '

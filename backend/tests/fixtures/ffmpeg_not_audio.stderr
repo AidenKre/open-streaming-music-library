@@ -1,0 +1,4 @@
+[in#0 @ 0x782b028000] moov atom not found
+[in#0 @ 0x782b024000] Error opening input: Invalid data found when processing input
+Error opening input file {path}.
+Error opening input files: Invalid data found when processing input

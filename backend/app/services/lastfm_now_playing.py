@@ -1,4 +1,4 @@
-"""Now Playing (spec §7.10): at most one waiting notice per user, in memory only.
+"""Now Playing: at most one waiting notice per user, in memory only.
 
 The route puts a notice (the newest replaces the one waiting) and wakes the
 sender; the sender sends it through the gate as ``track.updateNowPlaying`` or

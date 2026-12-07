@@ -12,9 +12,9 @@ import 'package:frontend/services/local_resettable.dart';
 export 'package:frontend/models/credential_storage_status.dart';
 
 /// Whether a secure-storage error means "this build or machine has no usable
-/// secure store" (DEV-M-04: the fallback file is then the store, and no file
-/// means signed out). Only a *transient* failure is "unknown" (DEV-M-08 as
-/// amended by review r1 m-R1-05). The one place errors are classified.
+/// secure store" (the fallback file is then the store, and no file
+/// means signed out). Only a *transient* failure is "unknown". The one place
+/// errors are classified.
 ///
 /// Permanent classes:
 /// - darwin `PlatformException('Unexpected security result code')` with status
@@ -51,8 +51,7 @@ bool secureStorageIsUnusable(Object error) {
     // dbus-daemon), and on dbus-daemon's sentence for a message without the
     // error name. A ServiceUnknown for another service (the keyring's
     // prompter) or for a unique connection name (`:1.42`, a connection that
-    // went away), and activation timeouts and crashes, are transient
-    // (m-R2-11).
+    // went away), and activation timeouts and crashes, are transient.
     final message = error.message ?? '';
     if (message.contains(_noSecretServiceSentence)) return true;
     return message.contains(_serviceUnknownErrorName) &&
@@ -70,7 +69,7 @@ const _noSecretServiceSentence =
 /// A unique D-Bus connection name such as `:1.42`, bare or quoted.
 final _uniqueBusName = RegExp(r'''(^|[\s'"]):\d+\.\d+''');
 
-/// The signed-in session's credentials (spec §7.1): immutable, scope-bound.
+/// The signed-in session's credentials: immutable, scope-bound.
 @immutable
 class Credentials {
   const Credentials({
@@ -183,9 +182,9 @@ class CredentialsUnavailableException implements Exception {
 }
 
 /// Stores the session's [Credentials] in secure storage, with an owner-only
-/// file when secure storage is unavailable (decision O4).
+/// file when secure storage is unavailable.
 ///
-/// Precedence (DEV-M3b-01): a file that exists is newer than any secure
+/// Precedence: a file that exists is newer than any secure
 /// value. A successful secure write always deletes the file, so the file
 /// exists only if it was written after the last successful secure write. It
 /// also carries the signed-out marker, written when a secure delete fails so
@@ -365,7 +364,7 @@ class CredentialStore implements LocalResettable {
     }
   }
 
-  /// Credentials go with the preferences (SC-15 wipe participant).
+  /// Credentials go with the preferences (wiped on reset).
   @override
   int get resetPriority => ResetPriority.clearPreferences;
 

@@ -1,4 +1,4 @@
-"""Phase 7A.1c (SC-16c, 7-U06 hash, decision O2 / DEV-7-01): operation receipts.
+"""Operation receipts.
 
 The request hash is SHA-256 of the canonical JSON of the *validated* request:
 keys sorted, no insignificant whitespace, sets sorted, absent fields omitted.
@@ -44,7 +44,7 @@ class Edits(BaseModel):
 
 
 class Commit(BaseModel):
-    """Shaped like the 7A.3a commit body (spec §4)."""
+    """Shaped like an upload commit body."""
 
     model_config = ConfigDict(extra="forbid")
     operation_uuid: UUID
@@ -259,7 +259,7 @@ def test_the_same_uuid_and_body_under_another_kind_is_an_operation_conflict(conn
 
 
 def test_another_users_receipt_under_the_same_uuid_is_invisible(conn):
-    """Decision O2: the same operation uuid from two users gives two
+    """The same operation uuid from two users gives two
     independent receipts; neither can tell the other's exists."""
     _op(conn, SAM, BODY)
     _set(conn, SAM, "sam")
@@ -307,11 +307,11 @@ def test_set_elements_are_listed_in_sorted_order():
     assert canonical_request_json(body) == ('{"tags":[%s]}' % ",".join(f'"{n}"' for n in names)).encode()
 
 
-# --- review 7A.1c r1 --------------------------------------------------------------------------
+# --- the primitive's guards ------------------------------------------------------------
 
 
 def test_the_primitive_refuses_to_run_outside_the_callers_write_transaction(conn):
-    """Review r1 #2: check-then-insert is atomic only under the caller's
+    """Check-then-insert is atomic only under the caller's
     BEGIN IMMEDIATE; without one a concurrent replay could fail as 'locked'."""
     with pytest.raises(RuntimeError):
         Database._with_operation_in(
@@ -327,7 +327,7 @@ UL = UUID("abcdef01-2345-4678-9abc-def012345678")
 
 @pytest.mark.parametrize("spelling", [str(UL).upper(), str(UL), UL, UL.hex, UL.hex.upper()])
 def test_any_spelling_of_the_operation_uuid_is_the_same_operation(conn, spelling):
-    """Review r1 #3: the key is the canonical uuid, not the caller's string."""
+    """The key is the canonical uuid, not the caller's string."""
     _op(conn, SAM, BODY, operation_uuid=UL)
     assert _op(conn, SAM, BODY, operation_uuid=spelling) == Replay(None)
     assert [row[1] for row in _rows(conn)] == [str(UL)]
@@ -338,6 +338,6 @@ class WithGenericSecret(BaseModel):
 
 
 def test_a_generic_secret_never_enters_a_receipt_hash():
-    """Review r1 nit: pydantic's generic Secret[T] would hash masked."""
+    """Pydantic's generic Secret[T] would hash masked."""
     with pytest.raises(TypeError):
         request_hash(WithGenericSecret(pin=1234))

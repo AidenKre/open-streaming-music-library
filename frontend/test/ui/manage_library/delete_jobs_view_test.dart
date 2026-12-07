@@ -1,6 +1,5 @@
-// Phase 8 spec §6 paras 2-3, review 8-V01 (8B.1c, S9): Deletion history shows
-// jobs (partial results, each reason) and receipts, and forwards every input
-// to ManageLibraryControls (SC-26).
+// Deletion history shows jobs (partial results, each reason) and receipts,
+// and forwards every input to ManageLibraryControls.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
@@ -289,6 +288,60 @@ void main() {
       await teardownTree(tester);
     });
 
+    testWidgets('a tap on a row whose job cannot be read says so', (
+      tester,
+    ) async {
+      fake.receiptsLoad = ReceiptsLoad.loaded;
+      fake.receipts = [receiptView('r1', receiptStatusText('succeeded'), 2)];
+      fake.onOpenReceipt = (op) {
+        fake.receiptsLoad = ReceiptsLoad.failed;
+        fake.notify();
+      };
+      await pumpPage(tester);
+      expect(find.text("Couldn't load your deletion history."), findsNothing);
+
+      await tester.tap(receipt('r1'));
+      await tester.pump();
+      expect(fake.calls, ['loadReceipts', 'openReceipt r1']);
+      expect(find.text("Couldn't load your deletion history."), findsOne);
+      await teardownTree(tester);
+    });
+
+    testWidgets('a tap on a row whose job reads shows its card', (
+      tester,
+    ) async {
+      fake.receiptsLoad = ReceiptsLoad.loaded;
+      fake.receipts = [receiptView('r1', receiptStatusText('succeeded'), 1)];
+      fake.onOpenReceipt = (op) {
+        fake.jobs = [
+          DeleteJobView(
+            operationUuid: op,
+            phase: DeleteJobPhase.completed,
+            phaseText: jobPhaseText(DeleteJobPhase.completed),
+            targets: const [
+              JobTargetView(
+                uuid: 'a',
+                title: 'First Song',
+                artist: 'Artist',
+                outcome: 'Deleted',
+                deleted: true,
+              ),
+            ],
+          ),
+        ];
+        fake.notify();
+      };
+      await pumpPage(tester);
+      expect(job('r1'), findsNothing);
+
+      await tester.tap(receipt('r1'));
+      await tester.pump();
+      expect(job('r1'), findsOne);
+      expect(find.text('Deletions'), findsOne);
+      expect(find.text("Couldn't load your deletion history."), findsNothing);
+      await teardownTree(tester);
+    });
+
     testWidgets('Load more appears only when there are more', (tester) async {
       fake.receiptsLoad = ReceiptsLoad.loaded;
       fake.receipts = [receiptView('r1', 'Finished', 2)];
@@ -350,8 +403,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // 8-R1-22 / U33-B-02: offline or with the binding unverified the page
-    // says so with Retry instead of spinning.
+    // Offline or with the binding unverified the page says so with Retry
+    // instead of spinning.
     testWidgets('needs a connection: says so, with Retry, no spinner', (
       tester,
     ) async {
@@ -366,7 +419,6 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Refactor APP-DUP (section 6 #11): the controller's reason.
     testWidgets('needs a connection says the controller\'s reason', (
       tester,
     ) async {

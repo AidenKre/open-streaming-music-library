@@ -1,4 +1,4 @@
-"""The retry ladder of both identity layers (spec §6.4 "Errors", sign-off DEV-6.5-14).
+"""The retry ladder of both identity layers.
 
 A failure that counts as an attempt waits 1 min after the 1st failure, 1 h
 after the 2nd and 1 day after the 3rd; only the 4th failure marks the layer
@@ -7,11 +7,15 @@ layer, including an unknown fingerprint duration. The expected waits are
 written out here, not read from the module under test.
 """
 
+import threading
+
 import pytest
 
 from app.services import audio_identity
 from app.services.audio_identity import ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint
+from app.services.work_pool import WorkLevel, WorkPool
+from tests.pool_rig import spy_pool_condition
 from tests.tool_call_capture import bound_to
 from tests.identity_worker_fakes import (
     T0,
@@ -23,15 +27,9 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import add_track, identity
+from tests.upload_test_fixtures import music  # noqa: F401
 
 WAITS = (60, 3600, 86400)
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):
@@ -106,7 +104,7 @@ def test_an_unchanged_missing_master_walks_the_whole_ladder(db, music):
     ],
 )
 def test_the_fingerprint_layer_waits_a_minute_an_hour_and_a_day_then_fails(db, music, result, reason, monkeypatch):
-    # 6-5-L-03: the decoded duration is unknown too (the file is not real audio).
+    # The decoded duration is unknown too (the file is not real audio).
     monkeypatch.setattr(audio_identity, "measure_decoded_duration",
                         bound_to(audio_identity.measure_decoded_duration)(lambda *a, **k: None))
     path = _file(music)
@@ -138,3 +136,83 @@ def test_the_ladder_starts_from_the_clock_not_from_a_fixed_epoch(db, music):
     worker.process_one()
 
     assert _exact(db, uuid_id) == ("pending", 1, T0 + 12345 + 60, "timeout")
+
+
+def _step_waiting_for_a_slot(db, music, results):
+    """A worker at budget zero whose step is waiting for a slot, in a thread.
+    The pool's condition is spied on, so the step is seen at the pool's real
+    wait and a wake reaches it there."""
+    uuid_id = add_track(db, _file(music))
+    clock = FakeClock()
+    compute = FakeCompute()
+    compute.results.extend(results)
+    pool = WorkPool(hard_maximum=3, base_budget=0)
+    spy = spy_pool_condition(pool)
+    worker = make_worker(db, clock=clock, compute=compute, pool=pool)
+    outcome = []
+    thread = threading.Thread(target=lambda: outcome.append(worker.process_one()), daemon=True)
+    thread.start()
+    assert spy.entered.wait(10)
+    assert pool.snapshot().waiting.get((WorkLevel.MAINTENANCE, "identity"), 0) == 1
+    return uuid_id, clock, compute, pool, spy, worker, thread, outcome
+
+
+def _cleanup(pool, thread):
+    """After the test's own assertions: a step still waiting ends here."""
+    pool.close()
+    thread.join(10)
+
+
+def test_a_long_wait_for_a_slot_leaves_the_attempts_and_the_next_attempt_unchanged(db, music):
+    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(db, music, [])
+    try:
+        before = identity(db, uuid_id)
+        clock.advance(2 * 86400)
+
+        assert compute.calls == []
+        assert identity(db, uuid_id)["attempts"] == before["attempts"]
+        assert identity(db, uuid_id)["next_attempt_at"] == before["next_attempt_at"]
+        pool.set_budget(3)
+        thread.join(10)
+
+        assert outcome[0].outcome == "written"
+        row = identity(db, uuid_id)
+        assert (row["attempts"], row["next_attempt_at"]) == (before["attempts"], before["next_attempt_at"])
+    finally:
+        _cleanup(pool, thread)
+
+
+def test_a_stop_while_waiting_for_a_slot_writes_nothing(db, music):
+    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(db, music, [])
+    try:
+        before = dict(identity(db, uuid_id))
+        clock.advance(2 * 86400)
+
+        worker.request_stop()
+        spy.wake_all()
+        thread.join(10)
+
+        assert not thread.is_alive()
+        assert pool.snapshot().budget == 0  # the stop ended the wait, not a grant or a close
+        assert outcome[0].outcome == "stopped"
+        assert compute.calls == []
+        assert dict(identity(db, uuid_id)) == before
+    finally:
+        _cleanup(pool, thread)
+
+
+def test_an_attempt_that_fails_after_a_long_wait_counts_its_backoff_from_the_grant(db, music):
+    uuid_id, clock, compute, pool, spy, worker, thread, outcome = _step_waiting_for_a_slot(
+        db, music, [ExactUnavailable("failed", "timeout")])
+    try:
+        clock.advance(WAITS[0] + 600)  # the wait outlasts the first backoff
+        granted_at = clock()
+
+        pool.set_budget(3)
+        thread.join(10)
+
+        assert _exact(db, uuid_id) == ("pending", 1, granted_at + WAITS[0], "timeout")
+        assert worker.process_one().outcome == "idle"  # not due again at once
+        assert len(compute.calls) == 1
+    finally:
+        _cleanup(pool, thread)

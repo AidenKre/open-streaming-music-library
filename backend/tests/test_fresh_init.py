@@ -1,4 +1,4 @@
-"""Phase M.0a (M-U04): fresh initialization is one transaction.
+"""Fresh initialization is one transaction.
 
 ``init.sql`` and its ``PRAGMA user_version`` run inside one ``BEGIN … COMMIT``
 in the script, so a process killed half-way through first init leaves a file

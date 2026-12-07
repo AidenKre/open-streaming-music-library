@@ -1,6 +1,5 @@
-// Phase M §7.1: confirm-match and minimum length are checked client-side
-// (a model rule, SC-26; the server's 8–1024 NFC characters stay
-// authoritative, §5.1).
+// Confirm-match and minimum length are checked client-side (a model rule;
+// the server's 8–1024 NFC characters stay authoritative).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/account_rules.dart';
 

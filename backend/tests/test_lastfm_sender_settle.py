@@ -1,7 +1,7 @@
-"""9-fix-r1 (review 9-R1-01, 9-R1-40, 9-R1-21): the sender never loses an
-answered outcome and never resends rows whose answer it knows; a row the
-client refuses locally is settled ``failed`` instead of blocking the queue; a
-row that turned 14 days old while the sender waited is not sent.
+"""The sender never loses an answered outcome and never resends rows whose
+answer it knows; a row the client refuses locally is settled ``failed``
+instead of blocking the queue; a row that turned 14 days old while the sender
+waited is not sent.
 
 A write that cannot get SQLite's write lock (another writer holding it longer
 than the busy timeout) is modelled by making the database method raise the
@@ -17,25 +17,16 @@ from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
+    ana,  # noqa: F401  (the fixture)
     connect_user,
     execute,
-    make_rig,
     queue_row,
+    rig,  # noqa: F401  (the fixture)
     row,
     sent,
 )
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
-
-
-@pytest.fixture
-def ana(rig):
-    return connect_user(rig, "ana")
 
 
 def _lock_held(monkeypatch, rig, method, *, times, owner=None):
@@ -58,7 +49,7 @@ def _status(rig, uuids):
     return [(row(rig, u)["status"], row(rig, u)["result_code"]) for u in uuids]
 
 
-# ── 9-R1-01: an answered outcome is never lost and never resent ─────────────
+# ── an answered outcome is never lost and never resent ──────────────────────
 
 
 def test_an_accepted_batch_whose_settle_write_fails_is_settled_later_and_never_resent(
@@ -149,7 +140,7 @@ def test_other_users_are_still_served_while_one_users_outcome_waits(rig, ana, mo
     assert _status(rig, [ana_row]) == [("sent", None)]
 
 
-# ── 9-R1-40: a row the client refuses locally is failed, the rest is sent ───
+# ── a row the client refuses locally is failed, the rest is sent ────────────
 
 
 def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(rig, ana):
@@ -193,7 +184,7 @@ def test_a_refused_row_alone_sends_nothing_and_is_not_a_rejection(rig, ana):
     assert rig.sender.run_pass() is False
 
 
-# ── 9-R1-21: the 14-day limit holds when the request goes out ───────────────
+# ── the 14-day limit holds when the request goes out ────────────────────────
 
 
 def test_a_row_that_turns_14_days_old_while_the_sender_waits_is_not_sent(rig, ana):
@@ -212,7 +203,6 @@ def test_a_row_that_turns_14_days_old_while_the_sender_waits_is_not_sent(rig, an
 
 
 def test_a_row_sent_alone_that_turns_14_days_old_while_the_sender_waits_is_not_sent(rig, ana):
-    """F903-O-01: the same limit for a listen that goes out one at a time."""
     aging = queue_row(rig, ana, listened_at_s=NOW_S - MAX_AGE_S + 100, alone=True)
     rig.gate_clock.on_wait.append(lambda _timeout: rig.wall.advance_s(200))
 
@@ -226,9 +216,9 @@ def test_a_row_sent_alone_that_turns_14_days_old_while_the_sender_waits_is_not_s
 
 
 def test_a_refused_listen_whose_write_fails_does_not_stop_the_send_beside_it(rig, ana, monkeypatch):
-    """F903-O-06: in one pass a row is refused (its write fails) and the next
-    row is sent and recorded; the refused outcome is written on the next pass,
-    and nothing is sent twice."""
+    """In one pass a row is refused (its write fails) and the next row is sent
+    and recorded; the refused outcome is written on the next pass, and nothing
+    is sent twice."""
     refused = queue_row(rig, ana, listened_at_s=T1, extra={"mbid": "x"})
     good = queue_row(rig, ana, listened_at_s=T2)
     rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(T2)]))
@@ -245,9 +235,9 @@ def test_a_refused_listen_whose_write_fails_does_not_stop_the_send_beside_it(rig
 
 
 def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
-    """Review of 9-fix-r1-be #1: a clean stop (shutdown, restart) right after a
-    failed settle write must not leave the accepted rows pending for the next
-    process to resend."""
+    """A clean stop (shutdown, restart) right after a failed settle write
+    must not leave the accepted rows pending for the next process to
+    resend."""
     uuids = [queue_row(rig, ana, listened_at_s=t) for t in (T1, T2)]
     rig.fake.queue(ok_scrobbles(2, 0, [scrobble_result(T1), scrobble_result(T2)]))
     _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=1)
@@ -256,7 +246,10 @@ def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
 
     rig.sender.request_stop()  # stopped before its loop runs a single pass
     rig.sender.start()
-    assert rig.sender.join(timeout=10)
+    try:
+        assert rig.sender.join(timeout=10)
+    finally:
+        rig.sender.stop(timeout=10)  # a failed assertion must not leave the thread on a closed client
 
     assert _status(rig, uuids) == [("sent", None)] * 2
     assert len(rig.fake.requests) == 1
@@ -265,9 +258,9 @@ def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
 
 
 def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(rig, ana, monkeypatch, caplog):
-    """Live gate 9-L-02 (accepted residue 9-R2-01): when the stop-time replay cannot
-    record a known answer either, the rows stay pending and the next process may send
-    them again. That is accepted; it is said once at ERROR, with no user text."""
+    """When the stop-time replay cannot record a known answer either, the rows stay
+    pending and the next process may send them again. That is accepted; it is said
+    once at ERROR, with no user text."""
     caplog.set_level(logging.DEBUG)
     uuids = [queue_row(rig, ana, listened_at_s=t, artist="Secret Artist", track="Secret Track")
              for t in (T1, T2)]
@@ -277,7 +270,10 @@ def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(rig, ana,
 
     rig.sender.request_stop()
     rig.sender.start()
-    assert rig.sender.join(timeout=10)
+    try:
+        assert rig.sender.join(timeout=10)
+    finally:
+        rig.sender.stop(timeout=10)  # a failed assertion must not leave the thread on a closed client
 
     assert _status(rig, uuids) == [("pending", None)] * 2
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
@@ -296,17 +292,20 @@ def test_a_stop_with_every_answer_recorded_logs_no_error(rig, ana, monkeypatch, 
 
     rig.sender.request_stop()
     rig.sender.start()
-    assert rig.sender.join(timeout=10)
+    try:
+        assert rig.sender.join(timeout=10)
+    finally:
+        rig.sender.stop(timeout=10)  # a failed assertion must not leave the thread on a closed client
 
     assert _status(rig, uuids) == [("sent", None)]
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 def test_a_held_answer_is_not_relabelled_too_old_by_the_prune(rig, ana, monkeypatch):
-    """Audit DR-F903-BE-B-01: a row Last.fm accepted in the last seconds before its
-    14-day mark, whose answer could not be written, keeps that answer: the prune
-    leaves out the owner whose answer is held, so the retry still finds the row
-    pending; other users' old rows are still pruned."""
+    """A row Last.fm accepted in the last seconds before its 14-day mark, whose
+    answer could not be written, keeps that answer: the prune leaves out the
+    owner whose answer is held, so the retry still finds the row pending; other
+    users' old rows are still pruned."""
     t_edge = NOW_S - MAX_AGE_S + 5
     uuids = [queue_row(rig, ana, listened_at_s=t_edge)]
     bea = connect_user(rig, "bea", opted_in=False)  # never served: only the prune touches her row
@@ -314,7 +313,7 @@ def test_a_held_answer_is_not_relabelled_too_old_by_the_prune(rig, ana, monkeypa
     rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(t_edge)]))
     _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=2)  # the answer, then the first retry
     rig.sender.run_pass()
-    rig.wall.advance_s(30)  # the row is now more than 14 days old
+    rig.wall.advance_s(60)  # the row is now more than 14 days old, and the prune is due again
 
     rig.sender.run_pass()  # the retry fails again
     assert _status(rig, [stale]) == [("dropped", "too_old")]  # other users' rows are still pruned

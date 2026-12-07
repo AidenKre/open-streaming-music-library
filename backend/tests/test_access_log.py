@@ -1,7 +1,6 @@
-"""Phase M.1b (M-U12, spec §5.3 "Access log"): no ``access_token`` value in
-the uvicorn access log.
+"""No ``access_token`` value in the uvicorn access log.
 
-The media token rides in the stream URL (SC-27 Phase M), and uvicorn's access
+The media token rides in the stream URL, and uvicorn's access
 log prints the path with its query string. A ``logging.Filter`` attached to
 the real ``uvicorn.access`` logger at startup strips the value, so the plain
 README ``uvicorn`` launch needs no ``--log-config``.
@@ -21,8 +20,8 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 from uvicorn.server import ServerState
 
 SECRET = "S3cr3t-media-token_value-0123456789abcdefghij"
-# A well-formed track ID, so the path matches the media route (7A.1a: the
-# track routes take only UUIDs).
+# A well-formed track ID, so the path matches the media route (the track
+# routes take only UUIDs).
 MEDIA_PATH = "/tracks/00000000-0000-4000-8000-000000000000/stream"
 
 
@@ -144,7 +143,7 @@ def test_the_running_app_redacts_the_media_token_from_real_access_records(
         f"access_token={SECRET}&access_token={SECRET}x",
         f"ACCESS_TOKEN={SECRET}",
         f"access%5Ftoken={SECRET}",
-        # review #4: junk around the value, a doubled "?", a fragment marker.
+        # Junk around the value, a doubled "?", a fragment marker.
         f'access_token="{SECRET}',
         f"access_token=%22{SECRET}",
         f"?access_token={SECRET}",

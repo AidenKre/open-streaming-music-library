@@ -1,6 +1,4 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,7 +13,9 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/ui/edit_controller.dart';
+import '../../helpers/pump_app.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
 
 void main() {
@@ -25,30 +25,29 @@ void main() {
       'http://localhost:8000',
       MockClient((_) async => http.Response('', 404)),
     );
-    final db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
-    addTearDown(db.close);
+    final db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
       'rejection_reason, updated_at) VALUES '
       '(\'u1\', \'{"title":"My Song"}\', \'db_only\', \'rejected\', '
       '\'Rejected by the server\', 0)',
     );
-    // D4: the name comes from the track on this device, else the edit's
+    // The name comes from the track on this device, else the edit's
     // original values (a rejected edit's new title was refused).
     await db.customStatement(
       'UPDATE pending_edits SET original_values_json = '
       '\'{"title":"My Song"}\' WHERE uuid_id = \'u1\'',
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          apiClientProvider.overrideWithValue(api),
-          databaseProvider.overrideWithValue(db),
-        ],
-        child: const MaterialApp(home: Scaffold(body: PendingEditsBanner())),
-      ),
+    await pumpApp(
+      tester,
+      const PendingEditsBanner(),
+      scaffold: true,
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        databaseProvider.overrideWithValue(db),
+      ],
     );
     await tester.pump(); // first stream emission
 
@@ -68,40 +67,78 @@ void main() {
 
     // Unmount the tree, then flush drift's stream-close timers (scheduled
     // during ProviderScope disposal) so the pending-timer invariant passes.
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 1));
+    await teardownTree(tester);
   });
 
   testWidgets('pending-only state shows a passive banner', (tester) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
-    addTearDown(db.close);
+    final db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
       'updated_at) VALUES (\'u1\', \'{"title":"T"}\', \'db_only\', '
       '\'pending\', 0)',
     );
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
-        child: const MaterialApp(home: Scaffold(body: PendingEditsBanner())),
-      ),
+    await pumpApp(
+      tester,
+      const PendingEditsBanner(),
+      scaffold: true,
+      overrides: [databaseProvider.overrideWithValue(db)],
     );
     await tester.pump();
 
     expect(find.text('1 edit pending'), findsOneWidget);
     expect(find.text('Review'), findsNothing);
+    expect(
+      find.descendant(
+          of: find.byType(PendingEditsBanner), matching: find.byType(Text)),
+      findsOneWidget,
+    );
+    expect(_bannerColor(tester), _colors(tester).secondaryContainer);
 
     // Flush drift's stream-close timers (see above).
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 1));
+    await teardownTree(tester);
+  });
+
+  // An edit the server refused with a sentence of its own (its admin must
+  // act) waits: the banner shows the count and, under it, each sentence once.
+  testWidgets("waiting edits show the server's sentences once each",
+      (tester) async {
+    const s1 = "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    const s2 = 'Another sentence.';
+    final db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
+    for (final (uuid, reason) in [('u1', s1), ('u2', s1), ('u3', s2)]) {
+      await db.customStatement(
+        'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
+        "rejection_reason, updated_at) VALUES (?, '{\"title\":\"T\"}', "
+        "'db_only', 'pending', ?, 0)",
+        [uuid, reason],
+      );
+    }
+
+    await pumpApp(
+      tester,
+      const PendingEditsBanner(),
+      scaffold: true,
+      overrides: [databaseProvider.overrideWithValue(db)],
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('3 edits pending'), findsOneWidget);
+    expect(find.text(s1), findsOneWidget);
+    expect(find.text(s2), findsOneWidget);
+    expect(find.text('Review'), findsNothing);
+    expect(_bannerColor(tester), _colors(tester).errorContainer);
+
+    await teardownTree(tester);
   });
 
   testWidgets('Dismiss goes through EditControls (SC-26)', (tester) async {
-    final db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
-    addTearDown(db.close);
+    final db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
       'rejection_reason, updated_at) VALUES '
@@ -109,14 +146,14 @@ void main() {
       '\'Rejected by the server\', 0)',
     );
     final calls = <String>[];
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          editControlsProvider.overrideWithValue(_RecordingEdits(calls)),
-        ],
-        child: const MaterialApp(home: Scaffold(body: PendingEditsBanner())),
-      ),
+    await pumpApp(
+      tester,
+      const PendingEditsBanner(),
+      scaffold: true,
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        editControlsProvider.overrideWithValue(_RecordingEdits(calls)),
+      ],
     );
     await tester.pump();
     await tester.tap(find.text('Review'));
@@ -125,21 +162,19 @@ void main() {
     await tester.pump();
     expect(calls, ['dismiss u1']);
     // Unmount inside the test so drift's stream-close timer is flushed.
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 1));
+    await teardownTree(tester);
   });
 
-  // D4 (owner, 2026-11-17): counts in words; a track is named for a person
-  // (Title — Artist, else the edit's original values, else Unknown track),
-  // never by its internal ID.
+  // Counts in words; a track is named for a person (Title — Artist, else
+  // the edit's original values, else Unknown track), never by its internal
+  // ID.
   group('D4', () {
     const id = '3f2c9a00-0000-4000-8000-000000000001';
 
     Future<AppDatabase> openDb() async {
-      final db = AppDatabase(NativeDatabase.memory());
-      await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
-      addTearDown(db.close);
-      return db;
+      final db = testDatabase();
+      await seedTestBinding(db); // queue/outbox writes are fenced
+        return db;
     }
 
     Future<void> insertEdit(
@@ -158,22 +193,20 @@ void main() {
 
     Future<void> pumpBanner(WidgetTester tester, AppDatabase db,
         {EditControls? edits, bool trackLookupFails = false}) async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            apiClientProvider.overrideWithValue(testApiClient(
-              'http://localhost:8000',
-              MockClient((_) async => http.Response('', 404)),
-            )),
-            databaseProvider.overrideWithValue(db),
-            if (edits != null) editControlsProvider.overrideWithValue(edits),
-            if (trackLookupFails)
-              browseRepositoryProvider
-                  .overrideWithValue(_FailingTrackLookup(db)),
-          ],
-          child:
-              const MaterialApp(home: Scaffold(body: PendingEditsBanner())),
-        ),
+      await pumpApp(
+        tester,
+        const PendingEditsBanner(),
+        scaffold: true,
+        overrides: [
+          apiClientProvider.overrideWithValue(testApiClient(
+            'http://localhost:8000',
+            MockClient((_) async => http.Response('', 404)),
+          )),
+          databaseProvider.overrideWithValue(db),
+          if (edits != null) editControlsProvider.overrideWithValue(edits),
+          if (trackLookupFails)
+            browseRepositoryProvider.overrideWithValue(_FailingTrackLookup(db)),
+        ],
       );
       await tester.pump();
     }
@@ -181,11 +214,6 @@ void main() {
     Future<void> openSheet(WidgetTester tester) async {
       await tester.tap(find.text('Review'));
       await tester.pumpAndSettle();
-    }
-
-    Future<void> unmount(WidgetTester tester) async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 1));
     }
 
     testWidgets('the banner counts in words, singular and plural',
@@ -203,7 +231,7 @@ void main() {
       await tester.runAsync(() => pumpEventQueue());
       await tester.pump();
       expect(find.text('2 edits pending • 2 conflicts'), findsOneWidget);
-      await unmount(tester);
+      await teardownTree(tester);
     });
 
     for (final (button, expected) in [
@@ -237,7 +265,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(AlertDialog), findsNothing);
         expect(calls, expected);
-        await unmount(tester);
+        await teardownTree(tester);
       });
     }
 
@@ -252,12 +280,12 @@ void main() {
       await openSheet(tester);
       expect(find.text('Before — Band'), findsOneWidget);
       expect(find.textContaining(id), findsNothing);
-      await unmount(tester);
+      await teardownTree(tester);
     });
 
-    // Coordinator round 2 (R1): a failed track lookup must never empty the
-    // sheet; the row keeps a name (the edit's original values, else
-    // "Unknown track") and every button still works.
+    // A failed track lookup must never empty the sheet; the row keeps a name
+    // (the edit's original values, else "Unknown track") and every button
+    // still works.
     for (final (button, expected) in [
       ('Keep mine', ['keep $id']),
       ('Take server', ['take $id']),
@@ -284,7 +312,7 @@ void main() {
         await tester.tap(find.text(button));
         await tester.pumpAndSettle();
         expect(calls, expected);
-        await unmount(tester);
+        await teardownTree(tester);
       });
     }
 
@@ -297,7 +325,7 @@ void main() {
       await openSheet(tester);
       expect(find.text('Unknown track'), findsOneWidget);
       expect(find.text('Dismiss'), findsOneWidget);
-      await unmount(tester);
+      await teardownTree(tester);
     });
 
     testWidgets('with neither, "Unknown track", never the ID',
@@ -308,10 +336,21 @@ void main() {
       await openSheet(tester);
       expect(find.text('Unknown track'), findsOneWidget);
       expect(find.textContaining(id), findsNothing);
-      await unmount(tester);
+      await teardownTree(tester);
     });
   });
 }
+
+ColorScheme _colors(WidgetTester tester) =>
+    Theme.of(tester.element(find.byType(PendingEditsBanner))).colorScheme;
+
+Color? _bannerColor(WidgetTester tester) => tester
+    .widget<Material>(find
+        .descendant(
+            of: find.byType(PendingEditsBanner),
+            matching: find.byType(Material))
+        .first)
+    .color;
 
 class _RecordingEdits implements EditControls {
   _RecordingEdits(this.calls);

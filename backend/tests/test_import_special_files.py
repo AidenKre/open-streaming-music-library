@@ -53,10 +53,10 @@ def _bounded(fifo: Path, call):
     return returned, result.get("value")
 
 
-def test_a_fifo_with_an_audio_name_never_blocks_a_worker(tmp_path, fast_stability_poll):
+def test_a_fifo_with_an_audio_name_never_blocks_a_worker(tmp_path, virtual_stability):
     fifo = _fifo(tmp_path, "song.flac")
     on_file = MagicMock(return_value=True)
-    watcher = FileWatcher(tmp_path, on_file)
+    watcher = FileWatcher(tmp_path, on_file, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
     watcher.processed.add(fifo)  # as _submit_new leaves it for the worker
     try:
         returned, handled = _bounded(fifo, lambda: watcher.process_file_after_stable(fifo))
@@ -69,6 +69,37 @@ def test_a_fifo_with_an_audio_name_never_blocks_a_worker(tmp_path, fast_stabilit
     assert handled is True
     on_file.assert_called_once_with(fifo)
     assert fifo not in watcher.processed
+
+
+def test_a_fifo_under_a_pool_blocks_no_worker_and_takes_no_slot(tmp_path, virtual_stability):
+    """With one slot at most, a FIFO is handed on before any slot is asked
+    for: the pool shows nothing running while it is handled, and a bulk
+    request beside it is granted at once."""
+    from app.services.work_pool import WorkLevel, WorkPool
+    from tests.test_work_pool import _Clock
+
+    pool = WorkPool(hard_maximum=1, base_budget=1, clock=_Clock())
+    fifo = _fifo(tmp_path, "song.flac")
+    running_while_handled = []
+
+    def on_file(path):
+        running_while_handled.append(pool.running)
+        return ImportOutcome.NOT_AUDIO
+
+    watcher = FileWatcher(tmp_path, on_file, pool=pool, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+    watcher.processed.add(fifo)
+    try:
+        returned, handled = _bounded(fifo, lambda: watcher.process_file_after_stable(fifo))
+    finally:
+        watcher.executor.shutdown(wait=True)
+
+    assert returned, "the worker blocked on the FIFO"
+    assert handled is True
+    assert running_while_handled == [0]
+    assert pool.running == 0
+    beside = pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=lambda: False, timeout_s=0)
+    assert beside is not None, "the FIFO took the pool's only slot"
+    beside.release()
 
 
 def test_the_readiness_check_refuses_a_fifo_without_waiting(tmp_path):
@@ -132,10 +163,11 @@ def test_a_fifo_put_at_the_name_after_the_look_does_not_block(tmp_path, monkeypa
     from app.services import import_outcome
 
     fifo = _fifo(tmp_path, "song.flac")
-    monkeypatch.setattr(import_outcome.os, "lstat",
-                        lambda path, *a, **kw: SimpleNamespace(st_mode=stat_module.S_IFREG | 0o644))
+    with monkeypatch.context() as scoped:
+        scoped.setattr(import_outcome.os, "lstat",
+                       lambda path, *a, **kw: SimpleNamespace(st_mode=stat_module.S_IFREG | 0o644))
 
-    returned, readable = _bounded(fifo, lambda: file_watcher.can_open_for_read(fifo))
+        returned, readable = _bounded(fifo, lambda: file_watcher.can_open_for_read(fifo))
 
     assert returned, "the open waited for a writer"
     assert readable is False
@@ -164,7 +196,7 @@ def _import_folder(tmp_path):
     ingestor = Ingestor(IngestorContext(
         workspace_dir=tmp_path / "workspace" / f"u{OWNER}", organize_function=organize,
         archives=ArchiveUnpacker(owner_id=OWNER, ledger=None, limits=lambda: tiny_limits())))
-    watcher = FileWatcher(folder, lambda p: ingestor.ingest_file(p, imported_dir=folder / ".imported"))
+    watcher = FileWatcher(folder, lambda p: ingestor.ingest(p, imported_dir=folder / ".imported"), pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
     return folder, ingestor, watcher, organize
 
 
@@ -174,7 +206,7 @@ def _drain(watcher):
 
 
 def test_a_fifo_is_named_once_over_three_scans_and_a_file_beside_it_imports(
-        tmp_path, caplog, monkeypatch, fast_stability_poll):
+        tmp_path, caplog, monkeypatch, virtual_stability):
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     folder, _, watcher, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
@@ -199,7 +231,7 @@ def test_a_fifo_is_named_once_over_three_scans_and_a_file_beside_it_imports(
     assert str(tmp_path) not in _lines(caplog)[0]
 
 
-def test_a_fifo_announced_by_events_is_named_once(tmp_path, caplog, fast_stability_poll):
+def test_a_fifo_announced_by_events_is_named_once(tmp_path, caplog, virtual_stability):
     folder, _, watcher, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
 
@@ -278,11 +310,11 @@ def test_a_fifo_written_to_is_named_once_and_never_as_a_failed_import(tmp_path, 
     organize.assert_not_called()
 
 
-def test_a_burst_of_events_for_a_remembered_fifo_does_no_import_work(tmp_path, caplog, fast_stability_poll):
+def test_a_burst_of_events_for_a_remembered_fifo_does_no_import_work(tmp_path, caplog, virtual_stability):
     folder, ingestor, _, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
-    on_file = MagicMock(side_effect=lambda p: ingestor.ingest_file(p, imported_dir=folder / ".imported"))
-    watcher = FileWatcher(folder, on_file)
+    on_file = MagicMock(side_effect=lambda p: ingestor.ingest(p, imported_dir=folder / ".imported"))
+    watcher = FileWatcher(folder, on_file, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
 
     def first_then_a_burst():
         watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))
@@ -307,7 +339,7 @@ def test_a_burst_of_events_for_a_remembered_fifo_does_no_import_work(tmp_path, c
     organize.assert_not_called()
 
 
-def test_a_file_later_put_at_a_skipped_name_is_imported(tmp_path, caplog, monkeypatch, fast_stability_poll):
+def test_a_file_later_put_at_a_skipped_name_is_imported(tmp_path, caplog, monkeypatch, virtual_stability):
     monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
     folder, _, watcher, organize = _import_folder(tmp_path)
     fifo = _fifo(folder / "Album", "x.flac")
@@ -331,7 +363,7 @@ def test_a_file_later_put_at_a_skipped_name_is_imported(tmp_path, caplog, monkey
     assert _lines(caplog) == [_skipped("Album/x.flac", "a named pipe")]  # the FIFO's, before the file
 
 
-def test_the_memory_of_skipped_entries_is_bounded(tmp_path, caplog, monkeypatch, fast_stability_poll):
+def test_the_memory_of_skipped_entries_is_bounded(tmp_path, caplog, monkeypatch, virtual_stability):
     """A user who keeps making FIFOs under new names gets each named once; the
     memory keeps only the latest ones (an older one may be named again)."""
     monkeypatch.setattr(import_outcome, "SKIPPED_ENTRIES_REMEMBERED", 3)
@@ -355,7 +387,7 @@ def test_the_memory_of_skipped_entries_is_bounded(tmp_path, caplog, monkeypatch,
 
 
 def test_an_entry_that_becomes_a_file_before_the_ingest_waits_for_stability(
-        tmp_path, caplog, monkeypatch, fast_stability_poll):
+        tmp_path, caplog, monkeypatch, virtual_stability):
     """A FIFO is swapped for a regular file between the watcher's look and the
     ingest's: that file is new, and goes through the quiet-window wait like
     any other before it is imported."""
@@ -374,9 +406,9 @@ def test_an_entry_that_becomes_a_file_before_the_ingest_waits_for_stability(
             swapped.append(path)
             fifo.unlink()
             fifo.write_bytes(b"audio")
-        return ingestor.ingest_file(path, imported_dir=folder / ".imported")
+        return ingestor.ingest(path, imported_dir=folder / ".imported")
 
-    watcher = FileWatcher(folder, swap_then_ingest)
+    watcher = FileWatcher(folder, swap_then_ingest, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
 
     def one_event():
         watcher.on_created(MagicMock(is_directory=False, src_path=str(fifo)))

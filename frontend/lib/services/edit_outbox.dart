@@ -2,7 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart'
+    show BooleanExpressionOperators, OrderingTerm, Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:unorm_dart/unorm_dart.dart' as unorm;
 
@@ -12,6 +13,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
+import 'package:frontend/models/pending_edit_display.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -49,14 +51,14 @@ enum EditSavePlan { noChanges, confirmMasterWrite, ready }
 /// writes optimistically to the local DB and queues here, then flushes via
 /// PATCH — online or on reconnect — through one path.
 ///
-/// Every state write is fenced by the session binding (SC-01 rule 4): a
+/// Every state write is fenced by the session binding: a
 /// user-initiated write captures `local_binding_id` when it starts, a flush
 /// uses the token of the verified connection it was sent on, and the write
 /// runs in a transaction that asserts the binding row still carries it. An
 /// answer or edit that outlives a reset (or a re-bind) changes nothing.
 ///
-/// Every flush response is checked against the bound server instance (SC-01
-/// rule 6, through the bound API client): a response from another instance
+/// Every flush response is checked against the bound server instance
+/// (through the bound API client): a response from another instance
 /// leaves its row untouched, stops the flush, and runs the different-server
 /// flow.
 class EditOutbox implements LossReporter {
@@ -229,14 +231,19 @@ class EditOutbox implements LossReporter {
               status: const Value(PendingEditStatus.pending),
               serverRevision: const Value(null),
               originalValuesJson: Value(original),
+              // A pending row keeps the server's sentence it waits with; any
+              // other row's reason (a rejection's) does not carry over.
+              rejectionReason: existing?.status == PendingEditStatus.pending
+                  ? const Value.absent()
+                  : const Value(null),
               updatedAt: Value(DateTime.now().millisecondsSinceEpoch),
             ),
           );
     }));
   }
 
-  /// Flush all pending rows. Waits for a verified connection first (SC-01
-  /// rule 1) WITHOUT holding the edit mutex, so a blocked server can't
+  /// Flush all pending rows. Waits for a verified connection first
+  /// WITHOUT holding the edit mutex, so a blocked server can't
   /// freeze editing; then flushes under the shared mutex so a `/changes`
   /// pull cannot interleave (and clobber an in-flight edit).
   Future<void> flush() async {
@@ -268,8 +275,7 @@ class EditOutbox implements LossReporter {
     if (ref.read(offlineModeProvider)) return true;
     // The token may predate a reset fence (the flush waited on the mutex
     // meanwhile): read the rows only while the binding still carries it, so
-    // edits the reset sheet said will be lost are never sent (review
-    // 2026-11-07).
+    // edits the reset sheet said will be lost are never sent.
     final List<PendingEdit> rows;
     try {
       rows = await binding.runFenced(
@@ -280,7 +286,7 @@ class EditOutbox implements LossReporter {
     } on BindingFencedException {
       return true;
     }
-    // Sequential on purpose: the stamp check (SC-01 rule 6) must be able to
+    // Sequential on purpose: the stamp check must be able to
     // stop the flush at the first response from another server instance, which
     // concurrent PATCHes would already have sent. Cost: one round trip per
     // pending row.
@@ -343,11 +349,25 @@ class EditOutbox implements LossReporter {
         await _delete(row.uuidId);
       });
     } on ApiException catch (e) {
+      final waits = e.statusCode >= 500 && e.finalRefusalMessage != null;
+      // A waiting edit keeps the sentence it waited with through any answer
+      // that settles nothing (a retryable 409, a 5xx not marked final, a 401):
+      // it ends only when the edit is accepted, refused in the server's own
+      // words, or goes to the conflict path below.
       switch (e.statusCode) {
         case 409:
           // A retryable 409 (e.g. track_pending_deletion) is not a revision
           // conflict: leave the row pending; the next flush sends it again.
           if (!e.isDefinitiveRefusal) rethrow;
+          // The edit's new file name is another track's: this edit is refused,
+          // not in conflict. Rejected like a 422, with the server's sentence.
+          if (e.errorCode == 'name_in_use') {
+            await binding.runFenced(bindingToken, () async {
+              await _revertToSnapshot(row);
+              await _markRejected(row.uuidId, _rejectionReasonFrom(e));
+            });
+            return;
+          }
           // A 409 can be manufactured by our own transport retry: attempt 1
           // committed server-side but its response was lost, so the retried
           // base_revision was stale. Fetch server truth and value-compare —
@@ -362,6 +382,7 @@ class EditOutbox implements LossReporter {
                 .write(PendingEditsCompanion(
               status: const Value(PendingEditStatus.conflicted),
               serverRevision: Value(_serverRevisionFrom(e)),
+              rejectionReason: const Value(null),
             )),
           );
         case 404:
@@ -394,6 +415,22 @@ class EditOutbox implements LossReporter {
             await _revertToSnapshot(row);
             await _markRejected(row.uuidId, editTooLargeRejectionReason);
           });
+        case _ when waits:
+          // The server refused (`retryable: false`) for a state of its own
+          // its admin can put right (a file or folder it may not read): the
+          // person's edit is kept and stays pending, with the server's
+          // sentence shown while it waits. The next flush sends it again.
+          await binding.runFenced(
+            bindingToken,
+            () => (db.update(db.pendingEdits)
+                  ..where((t) => t.uuidId.equals(row.uuidId))
+                  ..where((t) => t.status.equals(PendingEditStatus.pending)))
+                .write(PendingEditsCompanion(
+              rejectionReason: Value(e.finalRefusalMessage),
+            )),
+          );
+          developer.log('edit waits on the server: ${row.uuidId}',
+              name: 'EditOutbox');
         default:
           rethrow; // 5xx etc. — retry later
       }
@@ -422,6 +459,12 @@ class EditOutbox implements LossReporter {
     // field edits) has no field to verify equality against, so it can never
     // be soundly self-resolved — always fall through to the conflict path.
     if (edited.isEmpty) return false;
+    // A master-file edit the server refused while it waited: equal database
+    // values do not show the file was written, so the person resolves it.
+    if (_parseMode(row.writeMode) == EditWriteMode.dbAndMaster &&
+        row.rejectionReason != null) {
+      return false;
+    }
     for (final entry in edited.entries) {
       if (!editableMetadataColumns.contains(entry.key)) return false;
       final serverValue = dto.metadata.editableValue(entry.key);
@@ -632,6 +675,14 @@ class EditOutbox implements LossReporter {
   /// `detail` FastAPI sends for domain rejections like an empty-track edit);
   /// generic fallback for shapes we can't parse (pydantic's list detail).
   String _rejectionReasonFrom(ApiException e) {
+    if (e.errorCode == 'name_in_use') {
+      // Never detailMessage here: on a map it falls back to the error code.
+      for (final key in const ['message', 'msg']) {
+        final value = e.details?[key];
+        if (value is String && value.isNotEmpty) return value;
+      }
+      return 'Another track in your library already has this file name.';
+    }
     final detail = e.hasStringDetail ? e.detailMessage : null;
     if (detail != null) return detail;
     return 'Rejected by the server (invalid or locked field)';
@@ -666,6 +717,19 @@ class EditOutbox implements LossReporter {
         .watch();
   }
 
+  /// The server's sentences the pending edits wait with, each once.
+  Stream<List<String>> watchWaitingSentences() {
+    final query = db.selectOnly(db.pendingEdits)
+      ..addColumns([db.pendingEdits.rejectionReason])
+      ..where(db.pendingEdits.status.equals(PendingEditStatus.pending) &
+          db.pendingEdits.rejectionReason.isNotNull())
+      ..orderBy([OrderingTerm.asc(db.pendingEdits.updatedAt)]);
+    return query
+        .map((row) => row.read(db.pendingEdits.rejectionReason))
+        .watch()
+        .map(waitingEditSentences);
+  }
+
   Future<void> _delete(String uuidId) =>
       (db.delete(db.pendingEdits)..where((t) => t.uuidId.equals(uuidId))).go();
 
@@ -690,6 +754,12 @@ final editOutboxProvider = Provider<EditOutbox>((ref) {
 final pendingEditCountsProvider =
     StreamProvider<({int pending, int conflicted, int rejected})>((ref) {
   return ref.watch(databaseProvider).watchPendingEditCounts();
+});
+
+/// The server's sentences for the pending edits that wait on its admin (each
+/// once), shown under the pending-edits banner's count.
+final waitingEditSentencesProvider = StreamProvider<List<String>>((ref) {
+  return ref.watch(editOutboxProvider).watchWaitingSentences();
 });
 
 /// Live list of conflicted edits for the resolution sheet.

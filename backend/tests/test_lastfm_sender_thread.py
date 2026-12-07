@@ -1,24 +1,17 @@
-"""9D.2b (spec §7.8, plan D19): the sender is one thread on the shared worker
-base. A step survives its own errors (logged by class only), runs the next
-pass at once after it sent something and waits the pass interval otherwise,
-and a stop ends a wait inside the gate. The one real-thread test joins with a
-bound and asserts on state, never on elapsed time."""
+"""The sender is one thread on the shared worker base. A step survives its
+own errors (logged by class only), runs the next pass at once after it sent
+something and waits the pass interval otherwise, and a stop ends a wait
+inside the gate. The one real-thread test joins with a bound and asserts on
+state, never on elapsed time."""
 
 import logging
 import threading
 
-import pytest
-
 from app.services import lastfm_sender
 from tests.lastfm_fake import ok_scrobbles, scrobble_result
-from tests.lastfm_sender_rig import NOW_S, connect_user, make_rig, queue_row
+from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row, rig  # noqa: F401  (rig is a fixture)
 
 JOIN_BOUND_S = 10
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
 
 
 def test_the_sender_is_a_thread_on_the_shared_base():
@@ -63,14 +56,20 @@ def test_a_stop_ends_a_wait_inside_the_gate_and_nothing_is_sent(rig):
     blocked = threading.Event()
     rig.gate_clock.on_wait.append(lambda timeout: blocked.set() if timeout is None else None)
 
-    with rig.gate.enter():  # someone else holds the gate: the sender must wait without a bound
-        rig.sender.start()
-        try:
-            assert blocked.wait(JOIN_BOUND_S), "the sender never waited in the gate"
-            rig.sender.request_stop()
-            assert rig.sender.join(JOIN_BOUND_S)
-        finally:
-            rig.sender.request_stop()
+    try:
+        with rig.gate.enter():  # someone else holds the gate: the sender must wait without a bound
+            rig.sender.start()
+            try:
+                assert blocked.wait(JOIN_BOUND_S), "the sender never waited in the gate"
+                rig.sender.request_stop()
+                assert rig.sender.join(JOIN_BOUND_S)
+            finally:
+                rig.sender.request_stop()
+    finally:
+        # The shared rig closes the client after the test: the thread is over by then,
+        # whatever failed above (the gate is released by now).
+        rig.sender.request_stop()
+        rig.sender.join(JOIN_BOUND_S)
 
     assert not rig.sender.is_alive()
     assert rig.sender.done.done()

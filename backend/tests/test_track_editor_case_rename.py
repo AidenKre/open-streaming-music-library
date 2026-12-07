@@ -1,5 +1,4 @@
-"""A tag edit that changes only the letter case of the artist or album folder
-(U07-B-01 / OPEN-A-02).
+"""A tag edit that changes only the letter case of the artist or album folder.
 
 On a case-insensitive disk (the Mac default) the "new" path is another spelling
 of the same file: the edit is written in place, the stored path keeps the
@@ -14,6 +13,7 @@ import pytest
 from app.services import master_replace
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
+from app.services.file_ops import MoveResult
 from app.services.track_edit import WriteMode
 from app.services.track_editor import TrackEditor, reconcile_journal
 from tests.track_editor_fixtures import _add_track, _db, _lib, _make_audio
@@ -154,7 +154,7 @@ def test_a_forced_case_only_relocate_never_deletes_the_new_master(ci_tmp, monkey
     def unchecked_move(file_path, destination_path):
         destination_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.replace(destination_path)
-        return True
+        return MoveResult(moved=True)
 
     monkeypatch.setattr(master_replace, "move_file", unchecked_move)
 

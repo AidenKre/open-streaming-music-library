@@ -1,4 +1,4 @@
-"""The server's code reaches its database files only through SQLite (audit AU3-01).
+"""The server's code reaches its database files only through SQLite.
 
 SQLite's locks on the database file are, on a stock build, POSIX locks: they
 belong to the process, and the kernel drops all of them when the process
@@ -41,6 +41,7 @@ from fastapi.testclient import TestClient
 
 from app.core import durable_fs
 from app.database.database import Database, DatabaseContext
+from tests.app_source import clear_source_cache, source_and_tree
 from tests.conftest import _RAW_DATABASE_OPENS, check_no_raw_database_open
 from tests.database_file_probes import setting_in_the_main_file_alone
 from tests.database_fixtures import plain_database
@@ -57,13 +58,14 @@ NAMES_THE_DATABASE_PATH = {
     ("database/schema.py", "_existing_schema_version"): "the read-only schema check (the exception below)",
     ("database/schema.py", "require_current_schema"): "puts it into the 'No database at …' sentence",
     ("database/lastfm.py", "purge_lastfm_data"): "hands it to a SQLite connection for VACUUM",
-    ("main.py", "_startup_locked"): "creates the database's folder before the first start",
+    ("main.py", "_open_database"): "creates the database's folder before the first start",
+    ("main.py", "_build_matching_helper"): "hands it to the helper, whose child opens it read-only",
 }
-# A long function whose one use of the path is one statement: rule 2 looks at
+# A start-up step whose one use of the path is one statement: rule 2 looks at
 # the statements that name the path, not at the whole function (start-up may
 # open, replace and remove other files), and the path may not be put into a
 # variable there (it would leave the statement the rule looks at).
-ONLY_THE_NAMING_STATEMENT = {("main.py", "_startup_locked")}
+ONLY_THE_NAMING_STATEMENT = {("main.py", "_open_database")}
 
 # Rule 2. In a function that names the database path, or that spells a
 # ``-wal`` / ``-shm`` suffix, no call may have one of these names (the last
@@ -87,6 +89,11 @@ ALLOWED_RAW_FILE_CALLS = {("database/schema.py", "_existing_schema_version"): {"
 # Rule 3. A call that is given ``….database_path`` itself as an argument is a
 # SQLite open: the product's one opener, or ``sqlite3.connect``.
 MAY_BE_GIVEN_THE_DATABASE_PATH = {"open_connection", "connect"}
+# The one other place, by file and function: the helper's builder gives it to
+# ``MatchingHelper``, which keeps it for its child process; the child opens the
+# file read-only through ``sqlite3.connect`` (another process, so no descriptor
+# of this one's).
+GIVEN_THE_DATABASE_PATH_HERE = {("main.py", "_build_matching_helper"): {"MatchingHelper"}}
 
 # Rule 4. The suffixes of SQLite's two side files are spelled in code only
 # where the schema check builds their paths.
@@ -103,6 +110,9 @@ CALLS_SQLITE3_CONNECT = {
     ("database/table_rebuild.py", "rebuild_tables"):
         "the backup copy: another file, not database.db; the opener would write it "
         "through a log of its own and leave side files beside it",
+    ("services/duplicate_detection.py", "_helper_connection_to"):
+        "the matching helper's read-only connection, opened in the child process, "
+        "never in the server's (it must not switch the file's mode or write)",
 }
 
 # Rule 5. The database file's name is spelled once, where the server's
@@ -163,8 +173,8 @@ def _is_the_database_path(node) -> bool:
     return isinstance(node, ast.Attribute) and node.attr == "database_path"
 
 
-def _scan_source(module: str, source: str, found: dict) -> None:
-    for function, nodes, statements in _functions(ast.parse(source)):
+def _scan_source(module: str, tree: ast.Module, found: dict) -> None:
+    for function, nodes, statements in _functions(tree):
         key = (module, function)
         mentions = any(_is_the_database_path(n) for n in nodes)
         constants = {n.value for n in nodes if isinstance(n, ast.Constant) and isinstance(n.value, str)}
@@ -201,12 +211,18 @@ def _empty_scan() -> dict:
             "spells_file_name": set(), "sqlite3_connect": set()}
 
 
+_SCAN_OF_THE_APP: list[dict] = []
+
+
 def _scan() -> dict:
-    """What the six rules look at, per (module, function), over backend/app."""
-    found = _empty_scan()
-    for path in sorted(APP.rglob("*.py")):
-        _scan_source(path.relative_to(APP).as_posix(), path.read_text(), found)
-    return found
+    """What the six rules look at, per (module, function), over backend/app.
+    The tests only read the answer, so the scan runs once for the module."""
+    if not _SCAN_OF_THE_APP:
+        found = _empty_scan()
+        for path in sorted(APP.rglob("*.py")):
+            _scan_source(path.relative_to(APP).as_posix(), source_and_tree(path)[1], found)
+        _SCAN_OF_THE_APP.append(found)
+    return _SCAN_OF_THE_APP[0]
 
 
 def test_only_the_listed_functions_name_the_database_path():
@@ -218,13 +234,36 @@ def test_a_function_that_names_the_database_files_makes_no_raw_file_call():
     assert _scan()["raw_calls"] == ALLOWED_RAW_FILE_CALLS
 
 
+def _refused_handoffs(given_to: dict) -> dict:
+    """The calls given the database path that rule 3 does not allow, per function."""
+    refused = {
+        key: names - MAY_BE_GIVEN_THE_DATABASE_PATH - GIVEN_THE_DATABASE_PATH_HERE.get(key, set())
+        for key, names in given_to.items()
+    }
+    return {key: names for key, names in refused.items() if names}
+
+
 def test_the_database_path_is_handed_only_to_a_sqlite_open():
     given_to = _scan()["given_to"]
 
-    assert {key: names - MAY_BE_GIVEN_THE_DATABASE_PATH for key, names in given_to.items()} == {
-        key: set() for key in given_to
-    }
+    assert _refused_handoffs(given_to) == {}
     assert given_to  # the scan found the opens it is about
+
+
+def test_a_matching_helper_given_the_database_path_outside_its_builder_is_refused():
+    elsewhere = (
+        "def _build_another_helper(database, pool):\n"
+        "    return MatchingHelper(database_path=database.context.database_path, token=pool.matcher_token)\n"
+    )
+    builder = elsewhere.replace("_build_another_helper", "_build_matching_helper")
+
+    assert _refused_handoffs(_scan_text("main.py", elsewhere)["given_to"]) == {
+        ("main.py", "_build_another_helper"): {"MatchingHelper"}
+    }
+    assert _refused_handoffs(_scan_text("services/identity_worker.py", builder)["given_to"]) == {
+        ("services/identity_worker.py", "_build_matching_helper"): {"MatchingHelper"}
+    }
+    assert _refused_handoffs(_scan_text("main.py", builder)["given_to"]) == {}
 
 
 def test_only_the_schema_check_spells_the_side_files_suffixes():
@@ -241,7 +280,7 @@ def test_sqlite3_connect_is_called_only_where_listed():
 
 def _scan_text(module: str, source: str) -> dict:
     found = _empty_scan()
-    _scan_source(module, source, found)
+    _scan_source(module, ast.parse(source), found)
     return found
 
 
@@ -263,22 +302,22 @@ def test_the_guard_sees_a_raw_open_of_the_database_path():
 def test_in_the_startup_function_the_guard_looks_at_the_statement_that_names_the_path():
     """Start-up may open and replace other files; it may not touch the database's."""
     harmless = (
-        "def _startup_locked():\n"
+        "def _open_database():\n"
         "    database.context.database_path.parent.mkdir(parents=True, exist_ok=True)\n"
         "    name = folder.name.replace('a', 'b')\n"
         "    with open(other_file) as f:\n"
         "        f.read()\n"
     )
     direct = (
-        "def _startup_locked():\n"
+        "def _open_database():\n"
         "    size = len(database.context.database_path.read_bytes())\n"
     )
     through_a_variable = (
-        "def _startup_locked():\n"
+        "def _open_database():\n"
         "    path = database.context.database_path\n"
         "    open(path).close()\n"
     )
-    key = ("main.py", "_startup_locked")
+    key = ("main.py", "_open_database")
 
     assert _scan_text("main.py", harmless)["raw_calls"] == {}
     assert _scan_text("main.py", direct)["raw_calls"] == {key: {"read_bytes", "<the path is put into a variable>"}}
@@ -501,3 +540,17 @@ def test_the_run_time_guard_is_on_for_every_test(request):
     """The check runs at the end of each test without being asked for."""
     assert "_no_raw_open_of_a_held_database" in request.fixturenames
 
+
+
+def test_a_raw_open_planted_in_an_ordinary_module_is_seen_from_its_tree(tmp_path):
+    module = tmp_path / "ordinary.py"
+    clear_source_cache(module)
+    source = "def peek(database):\n    return open(database.context.database_path).read()\n"
+    module.write_text(source, encoding="utf-8")
+
+    from_tree = _empty_scan()
+    _scan_source("ordinary.py", source_and_tree(module)[1], from_tree)
+
+    assert from_tree == _scan_text("ordinary.py", source)
+    assert from_tree["raw_calls"] == {("ordinary.py", "peek"): {"open"}}
+    clear_source_cache(module)

@@ -1,5 +1,4 @@
-"""Phase 9D.1b (spec §7.3, §7.4, review 9-U08c, SC-28 rule 3): the owned
-``Database`` methods behind the Last.fm routes.
+"""The owned ``Database`` methods behind the Last.fm routes.
 
 Every method takes a required keyword-only ``owner_id`` and is reached
 through the caller's ``Library``. They store and return Fernet ciphertext as
@@ -164,7 +163,7 @@ def test_a_users_token_calls_never_touch_another_users_row(db, sam, alex):
     assert _row(db, sam.owner_id) == before
 
 
-# --- complete: the conditional bind (spec §7.4 table) ---------------------------------------
+# --- complete: the conditional bind ---------------------------------------------------------
 
 
 def test_the_first_binding_stores_the_key_and_name_mints_the_id_and_clears_the_token(db, sam):
@@ -241,7 +240,7 @@ def test_account_names_are_compared_exactly(db, sam):
 
 @pytest.mark.parametrize("situation", ["started_over", "disconnected", "never_connected"])
 def test_a_bind_whose_token_is_no_longer_held_binds_nothing(db, sam, situation):
-    """Spec §7.4: complete applies its result only if the row still holds the
+    """Complete applies its result only if the row still holds the
     token it sent; otherwise it answers 410 and binds nothing."""
     sent = _enc(TOKEN)
     if situation != "never_connected":
@@ -285,7 +284,7 @@ def test_two_users_may_bind_the_same_lastfm_account(db, sam, alex):
     assert _row(db, alex.owner_id)["connection_id"] == "conn-a"
 
 
-# --- enable: the opt-in (spec §7.4) --------------------------------------------------------
+# --- enable: the opt-in --------------------------------------------------------------------
 
 
 def test_enable_opts_in_the_current_connection_and_is_harmless_twice(db, sam):
@@ -309,7 +308,7 @@ def test_enable_without_a_session_key_is_not_connected(db, sam, situation):
 
 
 def test_a_stale_unknown_or_foreign_connection_id_answers_alike(db, sam, alex):
-    """9-U08c: a connection_id that is not the caller's current one is
+    """A connection_id that is not the caller's current one is
     refused the same way whether it is stale, unknown or another user's."""
     _bound(sam, connection_id="conn-old")
     sam.disconnect_lastfm()
@@ -336,7 +335,7 @@ def test_enable_while_the_connection_needs_repair_is_refused(db, sam):
     assert _row(db, sam.owner_id)["opted_in"] == 0
 
 
-# --- disconnect (spec §7.4) ----------------------------------------------------------------
+# --- disconnect ----------------------------------------------------------------------------
 
 
 def _queue(db, owner_id, event, status="pending", code=None, done_at=None, *,
@@ -398,7 +397,7 @@ def test_disconnect_removes_outbox_rows_even_without_a_connection_row(db, sam):
     assert _outbox(db, sam.owner_id) == []
 
 
-# --- the status body's outbox facts (spec §7.4 "Status body") ---------------------------
+# --- the status body's outbox facts -----------------------------------------------------
 
 WINDOW = NOW - 30 * 86_400_000  # the route passes now minus 30 days
 
@@ -479,9 +478,6 @@ def test_one_users_outbox_never_appears_in_anothers_summary(db, sam, alex):
     }
 
 
-# --- review r1 --------------------------------------------------------------------------------
-
-
 def test_review_r1_f1_a_bind_without_any_token_binds_nothing(db, sam):
     """Neither side holding a token is not a match (SQL ``= NULL`` never is)."""
     _bound(sam)
@@ -541,7 +537,7 @@ def test_review_r1_f2_the_summary_is_one_consistent_read(db, sam, monkeypatch):
     assert summary["last_success_at"] is None
 
 
-# --- the sender's writes (pre-merge C1-02) ---------------------------------------------------
+# --- the sender's writes ---------------------------------------------------------------------
 # The sender passes the owner it read from the due scan; each write's own owner
 # condition is the only owner check on these statements.
 

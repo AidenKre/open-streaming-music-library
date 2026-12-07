@@ -1,13 +1,12 @@
-"""9D.2a (spec §7.7 steps 5 and 6 and the frozen payload, 9-U09 subscriber
-part).
+"""The track fields of a queued listen and the frozen payload.
 
-Step 5: after trimming, ``artist`` is the track's artist, or the album artist
+Fields: after trimming, ``artist`` is the track's artist, or the album artist
 when the artist is empty and the album artist is not a various-artists marker
 (``va`` in any case, or anything containing "various artists"); ``artist`` and
 ``track`` are non-empty; no field is longer than 1,024 characters; none has a
 control character. Never a filename or a placeholder.
 
-Step 6: the listen start is at most 24 hours ahead of the server clock.
+Listen start: at most 24 hours ahead of the server clock.
 
 Payload: ``artist``, ``track``, ``timestamp``, and only when non-empty
 ``album``; ``albumArtist`` only when it differs from ``artist`` (compared
@@ -19,18 +18,13 @@ the expected payloads are written out by hand."""
 
 import pytest
 
-from tests.lastfm_routes import clean_env
-from tests.lastfm_outbox_helpers import TIMESTAMP, queue as _queue
+from tests.lastfm_outbox_helpers import TIMESTAMP, direct_matrix, queue_direct as _queue  # noqa: F401
+from tests.lastfm_routes import clean_lastfm_env  # noqa: F401
 
 DAY_MS = 86_400_000
 
 
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
-
-
-# ── step 5: what is sent ─────────────────────────────────────────────────────
+# ── what is sent ─────────────────────────────────────────────────────────────
 
 
 def _expect(artist="Radiohead", track="Airbag", **optional):
@@ -93,8 +87,8 @@ def _expect(artist="Radiohead", track="Airbag", **optional):
                      id="title-1024-after-trim"),
     ],
 )
-def test_the_payload_holds_the_trimmed_tags_by_the_rules(open_app_client, tmp_path, tags, expected):
-    assert _queue(open_app_client, tmp_path, tags=tags) == expected
+def test_the_payload_holds_the_trimmed_tags_by_the_rules(direct_matrix, tmp_path, tags, expected):
+    assert _queue(direct_matrix, tmp_path, tags=tags) == expected
 
 
 @pytest.mark.parametrize(
@@ -124,11 +118,11 @@ def test_the_payload_holds_the_trimmed_tags_by_the_rules(open_app_client, tmp_pa
         pytest.param({"title": "Air\x85bag"}, id="c1-control"),
     ],
 )
-def test_a_listen_that_cannot_be_described_is_not_queued(open_app_client, tmp_path, tags):
-    assert _queue(open_app_client, tmp_path, tags=tags) is None
+def test_a_listen_that_cannot_be_described_is_not_queued(direct_matrix, tmp_path, tags):
+    assert _queue(direct_matrix, tmp_path, tags=tags) is None
 
 
-# ── step 6: not far in the future ────────────────────────────────────────────
+# ── not far in the future ────────────────────────────────────────────────────
 
 WALL_MS = 1_800_000_000_000
 
@@ -141,21 +135,21 @@ WALL_MS = 1_800_000_000_000
         (WALL_MS - 20 * DAY_MS, 1_798_272_000),    # old listens are the sender's to drop
     ],
 )
-def test_a_listen_up_to_24_hours_ahead_is_queued(open_app_client, tmp_path, occurred_at, timestamp):
-    payload = _queue(open_app_client, tmp_path, occurred_at=occurred_at)
+def test_a_listen_up_to_24_hours_ahead_is_queued(direct_matrix, tmp_path, occurred_at, timestamp):
+    payload = _queue(direct_matrix, tmp_path, occurred_at=occurred_at)
 
     assert payload is not None and payload["timestamp"] == timestamp
 
 
 @pytest.mark.parametrize("occurred_at", [WALL_MS + DAY_MS + 1, WALL_MS + 2 * DAY_MS, 253402300799999])
-def test_a_listen_more_than_24_hours_ahead_is_not_queued(open_app_client, tmp_path, occurred_at):
-    assert _queue(open_app_client, tmp_path, occurred_at=occurred_at) is None
+def test_a_listen_more_than_24_hours_ahead_is_not_queued(direct_matrix, tmp_path, occurred_at):
+    assert _queue(direct_matrix, tmp_path, occurred_at=occurred_at) is None
 
 
-# Review r1 F3 (lead decision): trimming is Python's ``str.strip()``, which also
-# removes the separator controls U+001C..U+001F and U+0085 at the ends; a control
-# character left inside a field still refuses the listen (see above).
-def test_r1_separator_controls_at_the_ends_are_trimmed_like_spaces(open_app_client, tmp_path):
+# Trimming is Python's ``str.strip()``, which also removes the separator
+# controls U+001C..U+001F and U+0085 at the ends; a control character left
+# inside a field still refuses the listen (see above).
+def test_r1_separator_controls_at_the_ends_are_trimmed_like_spaces(direct_matrix, tmp_path):
     tags = {"title": "Airbag\x1f", "artist": "\x85Radiohead\x1c", "album": "OK Computer\x1e"}
 
-    assert _queue(open_app_client, tmp_path, tags=tags) == _expect(album="OK Computer")
+    assert _queue(direct_matrix, tmp_path, tags=tags) == _expect(album="OK Computer")

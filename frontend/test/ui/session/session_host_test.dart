@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
@@ -19,8 +18,9 @@ import 'package:frontend/ui/session_controller.dart';
 
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
+import '../../helpers/test_database.dart';
 
-/// SC-08: session-level destinations are pushed above the shell by the
+/// Session-level destinations are pushed above the shell by the
 /// session host, from anywhere below it (including nested tab navigators).
 void main() {
   late AppDatabase db;
@@ -32,13 +32,9 @@ void main() {
     noSessionApi = apiClientProvider.overrideWithValue(
       testApiClient('', MockClient((_) async => fail('no session: no requests'))),
     );
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {
@@ -86,7 +82,7 @@ void main() {
     });
   }
 
-  // 4A.4 back dispatch (phase-4 §4): Escape follows system back's order.
+  // Back dispatch: Escape follows system back's order.
   testWidgets('Escape pops session routes in order, then stops at the shell', (
     tester,
   ) async {
@@ -113,8 +109,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c) #4/M11: a non-route overlay (menu anchor, autocomplete)
-  // dismisses itself on Escape; the host must not pop the page instead.
+  // A non-route overlay (menu anchor, autocomplete) dismisses itself on
+  // Escape; the host must not pop the page instead.
   testWidgets('Escape goes to an enabled DismissIntent near the focus, not '
       'to back', (tester) async {
     final ctx = await pumpHost(tester);
@@ -143,8 +139,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Re-audit 4A #2: in a field, Escape first lets the field's own chain
-  // act (Autocomplete options, a dialog) before leaving the field.
+  // In a field, Escape first lets the field's own chain act (Autocomplete
+  // options, a dialog) before leaving the field.
   testWidgets('Escape hides Autocomplete options, then leaves the field',
       (tester) async {
     final ctx = await pumpHost(tester);

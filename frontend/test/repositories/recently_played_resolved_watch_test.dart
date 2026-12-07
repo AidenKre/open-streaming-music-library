@@ -1,13 +1,11 @@
-// Phase 6 §7 / 6-U08, 6-G03, 6-G04 (unit halves): See all's loaded rows
-// update live (payloads, download badges) without reordering. The stream
-// re-hydrates exactly the refs it was given, in their given order: deleted
-// entities drop out, under Downloaded a row losing membership drops out and
-// stays out, and nothing outside the list is ever inserted (newly eligible
-// rows wait for an explicit Refresh).
+// See all's loaded rows update live (payloads, download badges) without
+// reordering. The stream re-hydrates exactly the refs it was given, in
+// their given order: deleted entities drop out, under Downloaded a row
+// losing membership drops out and stays out, and nothing outside the list
+// is ever inserted (newly eligible rows wait for an explicit Refresh).
 import 'dart:async';
 
 import 'package:drift/drift.dart' show OrderingTerm, Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -20,6 +18,7 @@ import 'package:frontend/repositories/recents_snapshot_pager.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// `type:id:label`, plus a track's download state as `1/1` (downloaded) or
@@ -94,7 +93,7 @@ void main() {
   ];
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     repo = RecentlyPlayedRepository(db, BrowseRepository(db));
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
@@ -110,8 +109,6 @@ void main() {
     await seed.click('artist', 'srv-1:2', at: 800);
     await seed.click('track', 'c', at: 700);
   });
-
-  tearDown(() => db.close());
 
   Future<void> setDownload(String uuid, {required bool on}) =>
       (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
@@ -237,7 +234,7 @@ void main() {
     await rec2.cancel();
   });
 
-  // 6-R1-06: one eligibility rule. The loaded rows keep exactly the refs the
+  // One eligibility rule. The loaded rows keep exactly the refs the
   // recents query itself would return, under each filter and readiness.
   group('parity with the recents query', () {
     /// Every clicked entity in history, newest first, as a ref list.

@@ -1,13 +1,11 @@
-// SC-14 durable submissions, 7B.1d: a caller-supplied failure hook decides
-// what a failure the helper can't classify does to the row (7B.1c handover,
-// trap 1): leave the row exactly as it was before the call (an answer from
-// another server, DEV-7-09), settle it as a terminal rejection (a source
-// that changed), or keep it ambiguous under the caller's code (a transfer
-// the caller stopped). The helper itself stays free of any feature
-// knowledge. Rows are asserted through raw SQL.
+// A caller-supplied failure hook decides what a failure the helper can't
+// classify does to the row: leave the row exactly as it was before the call (an
+// answer from another server), settle it as a terminal rejection (a source that
+// changed), or keep it ambiguous under the caller's code (a transfer the caller
+// stopped). The helper itself stays free of any feature knowledge. Rows are
+// asserted through raw SQL.
 
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
@@ -16,6 +14,7 @@ import 'package:frontend/services/operations/durable_submission.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 
 /// A failure type the helper knows nothing about.
 class _ForeignAnswer implements Exception {
@@ -50,7 +49,7 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     clock = FakeClock(startUtcMs: 5000);
     token = await seedTestBinding(db, reconciled: true);
     submissions = DurableSubmission(
@@ -65,7 +64,6 @@ void main() {
       bindingToken: token,
     );
   });
-  tearDown(() => db.close());
 
   Future<SubmissionStatus> noStatus(String op) async =>
       throw StateError('unexpected status query');

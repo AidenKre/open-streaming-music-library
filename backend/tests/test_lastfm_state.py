@@ -1,32 +1,23 @@
-"""9D.1a (spec §7.2, 9-U08): the Last.fm server state is held in memory and
-thread-safe. ``off`` is the operator's decision; ``stopped`` is entered for an
-invalid configuration or at run time, with the cause logged at ERROR on the
-operator logger, and lasts until a restart (O10)."""
+"""The Last.fm server state is held in memory and thread-safe. ``off`` is the
+operator's decision; ``stopped`` is entered for an invalid configuration or at
+run time, with the cause logged at ERROR on the operator logger, and lasts
+until a restart."""
 
 import logging
 import threading
 
 import pytest
-from pydantic import SecretStr
 
 from app.config import Settings
 from app.core.operator_log import operator_logger
 from app.services.lastfm_config import LastfmConfig
 from app.services.lastfm_state import LastfmService, LastfmState, start_lastfm
 from tests import lastfm_secrets as planted
-from tests.lastfm_secrets import LASTFM_ENV, assert_no_secret, valid_env
+from tests.lastfm_fake import make_config
+from tests.lastfm_routes import clean_env
+from tests.lastfm_secrets import assert_no_secret, valid_env
 
 OPERATOR = operator_logger.name
-
-
-def _config() -> LastfmConfig:
-    return LastfmConfig(
-        api_key=SecretStr(planted.API_KEY),
-        api_secret=SecretStr(planted.API_SECRET),
-        credential_key=SecretStr(planted.CREDENTIAL_KEY),
-        settle_delay_s=60,
-        min_request_gap_s=5,
-    )
 
 
 def _errors(caplog):
@@ -36,10 +27,9 @@ def _errors(caplog):
 @pytest.fixture
 def settings_from_env(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
-    for name in LASTFM_ENV:
-        monkeypatch.delenv(name, raising=False)
 
     def _build(env):
+        clean_env(monkeypatch)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
         return Settings(_env_file=None)
@@ -54,8 +44,8 @@ def test_the_three_values_are_the_client_strings():
     assert [s.value for s in LastfmService] == ["off", "running", "stopped"]
 
 
-def test_running_holds_its_config():
-    config = _config()
+def test_running_holds_itsmake_config():
+    config = make_config()
     state = LastfmState(LastfmService.RUNNING, config)
     assert state.service is LastfmService.RUNNING
     assert state.is_running
@@ -64,7 +54,7 @@ def test_running_holds_its_config():
 
 def test_stop_moves_running_to_stopped_and_logs_the_cause_once(caplog):
     caplog.set_level(logging.DEBUG)
-    state = LastfmState(LastfmService.RUNNING, _config())
+    state = LastfmState(LastfmService.RUNNING, make_config())
 
     assert state.stop("Last.fm rejected the API key (error 10)") is True
     assert state.stop("ten rejected scrobble requests in a row") is False
@@ -90,7 +80,7 @@ def test_off_never_becomes_stopped(caplog):
 
 def test_concurrent_stops_change_the_state_once_and_log_once(caplog):
     caplog.set_level(logging.DEBUG)
-    state = LastfmState(LastfmService.RUNNING, _config())
+    state = LastfmState(LastfmService.RUNNING, make_config())
     barrier = threading.Barrier(32, timeout=10)
     results = []
     lock = threading.Lock()
@@ -107,7 +97,7 @@ def test_concurrent_stops_change_the_state_once_and_log_once(caplog):
     for t in threads:
         t.join(timeout=10)
 
-    assert not any(t.is_alive() for t in threads)  # 9-R1-34: a hang fails here, no thread leaks on
+    assert not any(t.is_alive() for t in threads)  # a hang fails here, no thread leaks on
     assert results.count(True) == 1
     assert len(results) == 32
     assert len(_errors(caplog)) == 1
@@ -115,7 +105,7 @@ def test_concurrent_stops_change_the_state_once_and_log_once(caplog):
 
 
 def test_the_holder_never_shows_secrets():
-    state = LastfmState(LastfmService.RUNNING, _config())
+    state = LastfmState(LastfmService.RUNNING, make_config())
     assert_no_secret(repr(state), "repr(LastfmState)")
     assert_no_secret(str(state), "str(LastfmState)")
 
@@ -123,8 +113,13 @@ def test_the_holder_never_shows_secrets():
 # ── start_lastfm: resolve, log, hold ────────────────────────────────────────
 
 
-def test_default_starts_off_and_quiet(settings_from_env, caplog):
+def test_default_starts_off_and_quiet(settings_from_env, caplog, monkeypatch):
     caplog.set_level(logging.DEBUG)
+    # A complete configuration left in the process environment must not reach
+    # the settings: building them starts from a clean environment.
+    for name, value in valid_env().items():
+        monkeypatch.setenv(name, value)
+
     state = start_lastfm(settings_from_env({}))
     assert state.service is LastfmService.OFF
     assert state.config is None
@@ -199,12 +194,12 @@ def test_a_refused_simulator_url_starts_stopped(settings_from_env, caplog):
     assert "10.0.0.1" not in caplog.text
 
 
-# ── signoff-9-lastfm-app-name (DEV-9-06): LASTFM_APP_NAME at startup ────────
+# ── LASTFM_APP_NAME at startup ──────────────────────────────────────────────
 
 
 @pytest.mark.parametrize("value", ["planted-app-name\x01", "planted-app-name" + "z" * 120])
 def test_a_bad_app_name_is_ignored_with_one_warning_naming_the_setting(settings_from_env, caplog, value):
-    # User decision 2026-11-14 (DEV-s9an-01): ignored with a warning, never stopped.
+    # Ignored with a warning, never stopped.
     caplog.set_level(logging.DEBUG)
 
     state = start_lastfm(settings_from_env(valid_env(LASTFM_APP_NAME=value)))

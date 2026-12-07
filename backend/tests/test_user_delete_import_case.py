@@ -1,4 +1,4 @@
-"""Review r1 m-R1-01: ``users delete`` removes the user's import folder in the
+"""``users delete`` removes the user's import folder in the
 spelling it has on disk.
 
 Signup adopts, and the dispatcher routes, every ``USER_IMPORT_DIR`` entry whose

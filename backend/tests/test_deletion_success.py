@@ -1,23 +1,19 @@
-"""Phase 8A.3c (spec §5 steps 2-5; plan exit proof 1; review 8-D02, 8-U04,
-8-U06): a one-track job deletes the master through the journal and the
-quarantine, writes the tombstone, removes the FTS row and orphaned parents, and
-keeps history rows, conversion audit rows and upload receipts.
+"""A one-track job deletes the master through the journal and the quarantine,
+writes the tombstone, removes the FTS row and orphaned parents, and keeps
+history rows, conversion audit rows and upload receipts.
 
 The test seam records each boundary; the state seen there is what a crash at
-that point would leave for startup recovery (piece 8A.3d).
+that point would leave for startup recovery.
 """
 
 import os
 from pathlib import Path
-
-import pytest
 
 from app.services.deletion_worker import RunResult
 from tests.deletion_world import (
     BOOT,
     accept_job,
     add_master,
-    build_world,
     files_under,
     item,
     journal,
@@ -28,17 +24,13 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
+    world,  # noqa: F401  (fixture)
 )
 
 SEAMS = [
     "after_claim", "after_journal", "after_rename", "after_moved",
     "after_commit", "after_evict", "after_unlink",
 ]
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _fts(world, token):
@@ -216,8 +208,7 @@ def test_the_quarantine_is_per_owner_and_per_operation(world):
 
 
 def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world):
-    # Spec §4 "Deletion is atomic per track, not all-or-nothing across a batch";
-    # review 8-D03.
+    # Deletion is atomic per track, not all-or-nothing across a batch.
     a = add_master(world, "X/a.flac", title="Alpha")
     b = add_master(world, "X/b.flac", title="Bravo")
     c = add_master(world, "X/c.flac", title="Charlie")

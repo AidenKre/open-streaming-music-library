@@ -1,9 +1,8 @@
-// 8B.1c S3: when Manage library may offer server deletion (spec §3
-// "The client shows Manage library's server-delete action ... only when
-// `server_delete` is true"; O6 "Server deletion is turned off on this
-// server" differs from "this server doesn't offer library tools"; a cached
-// block never enables a network action), and the typed-count rule (spec §4
-// para 3 "For N>1, type the displayed track count").
+// When Manage library may offer server deletion (only when `server_delete`
+// is true; "Server deletion is turned off on this server" differs from "this
+// server doesn't offer library tools"; a cached block never enables a
+// network action), and the typed-count rule (for N>1, type the displayed
+// track count).
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/feature_blocks.dart';

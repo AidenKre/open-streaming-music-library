@@ -1,8 +1,6 @@
-// Phase 9 §5 / SC-07 / SC-21 / D12 / 9-R02 (unit half: hide/show sections
-// in Settings, persisted local hide preference): Settings registers a "Home"
-// section with one toggle per hideable Home rail. A toggle shows whether the
-// rail is shown; flipping it goes through the Settings controller (SC-26) and
-// lands in `HomeLayoutPreferences`.
+// Settings registers a "Home" section with one toggle per hideable Home
+// rail. A toggle shows whether the rail is shown; flipping it goes through
+// the Settings controller and lands in `HomeLayoutPreferences`.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -20,6 +18,7 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/settings_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
 
+import '../../helpers/pump_app.dart';
 import '../../helpers/test_credentials.dart';
 import '../../helpers/test_offline.dart';
 
@@ -71,22 +70,23 @@ void main() {
     WidgetTester tester, {
     List<Override> overrides = const [],
   }) async {
-    tester.view.physicalSize = const Size(800, 3000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
     final prefs = await SharedPreferences.getInstance();
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          apiClientProvider.overrideWithValue(api),
-          sharedPreferencesProvider.overrideWith((_) async => prefs),
-          credentialStoreTestOverride(),
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-          ...overrides,
-        ],
+    await pumpApp(
+      tester,
+      const SettingsPage(),
+      surface: const Size(800, 3000),
+      overrides: [
+        apiClientProvider.overrideWithValue(api),
+        sharedPreferencesProvider.overrideWith((_) async => prefs),
+        credentialStoreTestOverride(),
+        offlineModeProvider.overrideWith(() => TestOffline(false)),
+        ...overrides,
+      ],
+      wrap: (home, overrides) => ProviderScope(
+        overrides: overrides,
         child: MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
-          home: const SettingsPage(),
+          home: home,
         ),
       ),
     );
@@ -96,11 +96,6 @@ void main() {
   bool switchValue(WidgetTester tester, String title) => tester
       .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, title))
       .value;
-
-  Future<void> teardown(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 1));
-  }
 
   testWidgets('a Home section after Notifications holds both toggles, on by '
       'default', (tester) async {
@@ -121,7 +116,7 @@ void main() {
     expect(notifications < home && home < tools, isTrue);
     expect(switchValue(tester, _showRediscover), isTrue);
     expect(switchValue(tester, _showMore), isTrue);
-    await teardown(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a stored hidden rail shows its toggle off', (tester) async {
@@ -131,7 +126,7 @@ void main() {
     await pumpSettings(tester);
     expect(switchValue(tester, _showRediscover), isTrue);
     expect(switchValue(tester, _showMore), isFalse);
-    await teardown(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a toggle sends its section id to the Settings controller', (
@@ -150,10 +145,10 @@ void main() {
       (HomeSectionIds.rediscover, true),
       (HomeSectionIds.moreFromArtists, true),
     ]);
-    await teardown(tester);
+    await teardownTree(tester);
   });
 
-  // 9-R1-30: a failed save is not an uncaught async error; the user is told
+  // A failed save is not an uncaught async error; the user is told
   // and the switch keeps showing the stored state.
   testWidgets('a toggle whose save fails says so and stays as stored', (
     tester,
@@ -166,7 +161,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text("Couldn't save this setting."), findsOneWidget);
     expect(switchValue(tester, _showRediscover), isTrue);
-    await teardown(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('switching a rail off and on again persists through the real '
@@ -184,6 +179,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(switchValue(tester, _showRediscover), isTrue);
     expect(prefs.getStringList('settings.homeHiddenSections'), isEmpty);
-    await teardown(tester);
+    await teardownTree(tester);
   });
 }

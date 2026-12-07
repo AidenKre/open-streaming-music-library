@@ -12,7 +12,7 @@ import sqlite3
 import time
 
 from app.auth.sessions import SessionTokens, new_session_tokens
-from app.models import Track, TrackMetaData
+from tests.rows import MARKER, track_of
 
 
 def create_session(database, user_id: int) -> SessionTokens:
@@ -37,13 +37,4 @@ def sha256_hex(token: str) -> str:
 
 def flac_track(source, title):
     """A track to add for a user: a stand-in file (not real FLAC) and fixed tags."""
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_bytes(b"not really flac")
-    return Track(
-        file_path=source,
-        metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            track_number=1, disc_number=1,
-        ),
-    )
+    return track_of(source, title, artist="Radiohead", album="OK Computer", write=MARKER)

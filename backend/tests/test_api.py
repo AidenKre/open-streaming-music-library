@@ -16,7 +16,7 @@ from app.models import (
     TrackMetaData,
 )
 from app.models.client_track import ClientTrack
-from app.database.database import EDITABLE_METADATA_COLUMNS
+from app.database.tracks import EDITABLE_METADATA_COLUMNS
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.track_removal import delete_track
 
@@ -27,7 +27,6 @@ def client(app_client):
 
 
 def get_artist_id(client, artist_name: str) -> int:
-    """Look up artist ID by name from the database."""
     artists = client.app.state.admin_library.get_artists()
     for a in artists:
         if a.name.lower() == artist_name.lower():
@@ -36,7 +35,6 @@ def get_artist_id(client, artist_name: str) -> int:
 
 
 def get_album_id(client, album_name: str, artist_name: Optional[str] = None) -> int:
-    """Look up album ID by name (and optionally artist name) from the database."""
     artist_id = None
     if artist_name:
         artist_id = get_artist_id(client, artist_name)
@@ -48,7 +46,6 @@ def get_album_id(client, album_name: str, artist_name: Optional[str] = None) -> 
 
 
 def get_singles_album_id(client, artist_name: str) -> int:
-    """Look up single grouping album ID for an artist."""
     artist_id = get_artist_id(client, artist_name)
     albums = client.app.state.admin_library.get_albums(artist_id=artist_id)
     for a in albums:
@@ -135,8 +132,7 @@ class TestGetTracks:
 
     def test_tracks__album_id_without_artist_id__rejected(self, client):
         """album_id is meaningful only when paired with artist_id (album IDs
-        are not globally unique across artists). The query layer used to
-        500 in this case; the API should reject it as 422 instead."""
+        are not globally unique across artists)."""
         add_tracks_to_client(client=client, amount_to_add=3)
         r = client.get("/tracks", params={"album_id": 1})
         assert r.status_code == 422, r.text
@@ -338,7 +334,6 @@ class TestGetTracks:
         # Ensure that database is populated so no other codes return
         add_tracks_to_client(client=client, amount_to_add=5)
 
-        # Bad limit tests
         r = client.get("/tracks?limit=0")
         assert r.status_code == 422, r.text
 
@@ -348,7 +343,6 @@ class TestGetTracks:
         r = client.get("/tracks?limit=2000")
         assert r.status_code == 422, r.text
 
-        # Bad offset tests
         r = client.get("/tracks?offset=-1")
         assert r.status_code == 422, r.text
 
@@ -433,8 +427,7 @@ class TestGetChanges:
         assert entries[-1]["track"] is None
 
     def test_changes__delete_on_later_page__is_not_missed(self, client):
-        # Regression for the old design where deletes only rode page 1: with
-        # limit=1 the delete lands on a later page and must still surface.
+        # With limit=1 the delete lands on a later page and must still surface.
         tracks = add_tracks_to_client(client=client, amount_to_add=3)
         assert delete_track(client.app.state.admin_library, uuid_id=tracks[0].uuid_id)
 
@@ -457,11 +450,11 @@ class TestGetChanges:
     def test_changes__upsert_unhydratable_on_full_page__still_paginates(
         self, client
     ):
-        # Regression: an upsert whose metadata can't hydrate (simulating a
-        # track concurrently hard-deleted between the stream query and the
-        # hydration JOIN) is dropped from `changes`, shrinking the page below
-        # the limit. nextCursor must still be derived from the raw stream so
-        # pagination does not falsely report "caught up" and strand newer rows.
+        # An upsert whose metadata can't hydrate (simulating a track
+        # concurrently hard-deleted between the stream query and the hydration
+        # JOIN) is dropped from `changes`, shrinking the page below the limit.
+        # nextCursor must still be derived from the raw stream so pagination
+        # does not falsely report "caught up" and strand newer rows.
         tracks = add_tracks_to_client(client=client, amount_to_add=2)
 
         # Insert a bare `tracks` row (revision 3, no trackmetadata) so the
@@ -481,7 +474,6 @@ class TestGetChanges:
         body = GetChangesResponse.model_validate(r.json())
         assert len(body.changes) == 2
         assert {c.uuid_id for c in body.changes} == {t.uuid_id for t in tracks}
-        # Must not be None — the old len(entries)==limit logic returned None here.
         assert body.nextCursor == 3
 
         # A later real change is reachable by resuming from the cursor.
@@ -593,7 +585,6 @@ class TestGetTracksStream:
         track_added = client.app.state.admin_library.add_track(track=track)
         assert track_added
 
-        # Get tracks uuid_id and test that it was added
         r = client.get("/tracks")
         assert r.status_code == 200, r.text
 
@@ -609,7 +600,6 @@ class TestGetTracksStream:
         track_uuid = gotten_track.uuid_id
         assert track_uuid == track.uuid_id
 
-        # Stream the whole track
         with client.stream("GET", f"/tracks/{track_uuid}/stream") as resp:
             assert resp.status_code == 200, r.text
             assert resp.headers.get("accept-ranges") == "bytes"
@@ -618,7 +608,6 @@ class TestGetTracksStream:
 
         assert body == data
 
-        # Stream some specific bytes of the track_file
         headers = {"Range": "bytes=10-19"}
         with client.stream(
             "GET", f"/tracks/{track_uuid}/stream", headers=headers
@@ -713,7 +702,6 @@ class TestGetArtists:
         # Add tracks to database so no other errors get thrown
         add_tracks_to_client(client=client, amount_to_add=5)
 
-        # Bad limit tests
         r = client.get("/artists?limit=0")
         assert r.status_code == 422, r.text
 
@@ -723,7 +711,6 @@ class TestGetArtists:
         r = client.get("/artists?limit=2000")
         assert r.status_code == 422, r.text
 
-        # Bad offset tests
         r = client.get("/artists?offset=-1")
         assert r.status_code == 422, r.text
 
@@ -943,7 +930,6 @@ class TestGetAlbums:
 
         artist_id = get_artist_id(client, artist)
 
-        # Bad limit tests
         r = client.get(f"/albums?artist_id={artist_id}&limit=0")
         assert r.status_code == 422, r.text
 
@@ -953,7 +939,6 @@ class TestGetAlbums:
         r = client.get(f"/albums?artist_id={artist_id}&limit=2000")
         assert r.status_code == 422, r.text
 
-        # Bad offset tests
         r = client.get(f"/albums?artist_id={artist_id}&offset=-1")
         assert r.status_code == 422, r.text
 
@@ -1217,9 +1202,8 @@ class TestSearch:
 
 
 class TestAppInfo:
-    # Review r1 R1-16: the convert action is advertised only when the real
-    # encoder probe (ffmpeg) finds an encoder.
-    @pytest.mark.requires_ffmpeg
+    # The convert action is advertised when start-up's encoder
+    # probe (the test default set) finds an encoder.
     def test_app_info__advertises_track_edit_fields(self, client):
         r = client.get("/app/info")
         assert r.status_code == 200, r.text
@@ -1228,7 +1212,7 @@ class TestAppInfo:
         track = body["entities"]["track"]
         keys = [f["key"] for f in track["fields"]]
         assert keys == EDITABLE_METADATA_COLUMNS  # advertised == accepted
-        assert track["actions"] == ["convert"]  # Phase 2 master-type conversion
+        assert track["actions"] == ["convert"]  # master-type conversion
         assert all(f["editable"] for f in track["fields"])
 
 
@@ -1284,12 +1268,12 @@ class TestPatchTrack:
         assert r.status_code == 422, r.text
 
     def test_patch__null_base_revision__409_conflict_not_422(self, client):
-        # Option A: a NULL client-side revision means "unknown base" and must
-        # force the conflict-prompt path (do NOT treat NULL as 0). The client
-        # really sends null — e.g. resolveKeepMine rebasing onto an
-        # unparseable 409 body. A 422 would be fatal client-side: the outbox
-        # treats 422 as a permanent rejection and silently reverts + discards
-        # the user's edit, so null must get the 409 conflict shape instead.
+        # A NULL client-side revision means "unknown base" and must force the
+        # conflict-prompt path (do NOT treat NULL as 0). The client really
+        # sends null — e.g. resolveKeepMine rebasing onto an unparseable 409
+        # body. A 422 would be fatal client-side: the outbox treats 422 as a
+        # permanent rejection and silently reverts + discards the user's edit,
+        # so null must get the 409 conflict shape instead.
         track = self._add_one(client)
         r = client.patch(
             f"/tracks/{track.uuid_id}",
@@ -1331,21 +1315,27 @@ class TestPatchTrack:
         assert body["master_written"] is False
         assert body["revision"] > track.revision
 
-    @pytest.mark.requires_ffmpeg
-    def test_patch__committed_edit_whose_master_swap_fails__503_then_old_conflict(
+    def test_patch__committed_edit_whose_master_swap_fails__200_then_old_conflict(
         self, client, monkeypatch
     ):
-        # U07-B-02: the edit commits, then swapping the new master in fails.
-        # The answer is a retryable 503 (the app's PATCH retries it), and the
-        # retry with the same base revision gets the unchanged revision_conflict
-        # body, which the app resolves as its own applied edit.
+        # The edit commits, then swapping the new master in fails.
+        # The edit is saved, so the answer is 200 with the new revision and the
+        # master not written; a resend with the same base revision gets the
+        # unchanged revision_conflict body.
         import os
 
-        from tests.track_editor_fixtures import _make_audio
+        from app.services.metadata import write_metadata_tags
+        from tests.tool_call_capture import bound_to
+        from tests.tool_stand_ins import copying_tags
 
+        monkeypatch.setattr(
+            "app.services.track_editor.write_metadata_tags",
+            bound_to(write_metadata_tags)(copying_tags),
+        )
         library = client.app.state.admin_library
         audio = library.root / "Art" / "song.m4a"
-        _make_audio(audio, title="Old", artist="Art")
+        audio.parent.mkdir(parents=True, exist_ok=True)
+        audio.write_bytes(b"old master")
         track = Track(
             file_path=audio,
             metadata=TrackMetaData(codec="aac", duration=1.0, title="Old", artist="Art"),
@@ -1370,7 +1360,7 @@ class TestPatchTrack:
 
         r = client.patch(f"/tracks/{track.uuid_id}", json=body)
         assert refused
-        assert r.status_code == 503, r.text
+        assert r.status_code == 200, r.text
 
         current = client.get(f"/tracks/{track.uuid_id}").json()
         assert current["metadata"]["title"] == "New"

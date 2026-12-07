@@ -1,6 +1,6 @@
 // A See all recents pager and freshness watcher whose every result the test
 // releases by hand, and the page rows they answer with (moved here from
-// see_all_recents_generation_test.dart, APP-TEST stage 2).
+// see_all_recents_generation_test.dart).
 import 'dart:async';
 
 import 'package:frontend/models/ui/track_ui.dart';

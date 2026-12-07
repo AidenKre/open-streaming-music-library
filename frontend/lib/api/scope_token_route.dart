@@ -2,12 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:http/http.dart' as http;
 
-/// A process-wide route to the live scope's token client (review F2, sign-off
-/// OPEN-M-11). The cover-art disk cache queues downloads process-wide and
-/// sends them later, so the token decision must be made at the real send: its
-/// HTTP goes through [client], which hands every request to the currently
-/// attached [AuthenticatedClient] (it asks the permit at that moment). With no
-/// scope attached, a request is withheld.
+/// A process-wide route to the live scope's token client. The cover-art disk
+/// cache queues downloads process-wide and sends them later, so the token
+/// decision must be made at the real send: its HTTP goes through [client],
+/// which hands every request to the currently attached [AuthenticatedClient]
+/// (it asks the permit at that moment). With no scope attached, a request is
+/// withheld.
 class ScopeTokenRoute {
   AuthenticatedClient? _current;
   late final http.Client _client = _RouteClient(this);

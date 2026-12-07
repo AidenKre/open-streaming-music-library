@@ -1,9 +1,8 @@
-// Phase 9A.2b end to end over real Drift (exit proof "tap spies: exactly one
-// `PlaybackRequests.submit` path, and no history created by the statistics
-// side"; spec §4 para 2; SC-05, SC-10, SC-27; review 9-U03, 9-U11, 9-S06
-// and 9-S07 unit halves). Real statistics and See all controllers, real
-// pagers, `LibraryActions`, `PlaybackRequests` and click recorder; only the
-// audio player is faked.
+// End to end over real Drift: tap spies see exactly one
+// `PlaybackRequests.submit` path, and no history is created by the
+// statistics side. Real statistics and See all controllers, real pagers,
+// `LibraryActions`, `PlaybackRequests` and click recorder; only the audio
+// player is faked.
 //
 //  * Opening, Refresh, a range change, See all paging through more than
 //    100 tied tracks and an expiry write no history row and leave the
@@ -16,21 +15,15 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/playback/playback_target_resolver.dart';
-import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/listening_stats/listening_ranking_controller.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
@@ -39,40 +32,20 @@ import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../repositories/catalog_seed.dart';
+import '../../helpers/recording_queue_player.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 const _now = 1800000000000;
 const _hour = 3600000;
-
-/// The audio player, faked: every activation succeeds.
-class _Player extends QueuePlayer {
-  final activated = <int>[];
-
-  @override
-  AudioState build() => const AudioState();
-
-  @override
-  Future<ActivationResult> activatePreparedSession(
-    int sessionId,
-    PlaybackTarget target, {
-    required bool autoPlay,
-    required int requestRevision,
-  }) async {
-    activated.add(sessionId);
-    return ActivationResult.accepted;
-  }
-
-  @override
-  Future<void> reportIssues(Iterable<Object?> issues,
-      {bool publish = true}) async {}
-}
 
 String _key(StatsRankedCard c) => (c.entity.key as ValueKey<String>).value;
 
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
-  late _Player player;
+  late RecordingQueuePlayer player;
   late CatalogSeed seed;
   late TestOffline offline;
   var seq = 0;
@@ -93,7 +66,7 @@ void main() {
 
   setUp(() async {
     seq = 0;
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     seed = CatalogSeed(db);
     // One transaction: ~244 single inserts, one commit.
@@ -114,19 +87,20 @@ void main() {
         await listen(uuid, 100);
       }
     });
-    player = _Player();
+    player = RecordingQueuePlayer();
     offline = TestOffline(false);
-    container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      queuePlayerProvider.overrideWith(() => player),
-      offlineModeProvider.overrideWith(() => offline),
-      clockProvider.overrideWithValue(FakeClock(startUtcMs: _now)),
-    ]);
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await db.close();
+    container = testContainer(
+      db: db,
+      clock: FakeClock(startUtcMs: _now),
+      overrides: [
+        queuePlayerProvider.overrideWith(() => player),
+        offlineModeProvider.overrideWith(() => offline),
+      ],
+      disposeAtEnd: false,
+    );
+    // After the database's own teardown was registered, so the scope in force
+    // at the end (the offline case replaces it) is disposed before the close.
+    addTearDown(() => container.dispose());
   });
 
   /// Rows of history and the history-content counter, to compare.
@@ -280,12 +254,15 @@ void main() {
   test('offline: the statistics load from local history', () async {
     offline = TestOffline(true);
     container.dispose();
-    container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      queuePlayerProvider.overrideWith(() => player),
-      offlineModeProvider.overrideWith(() => offline),
-      clockProvider.overrideWithValue(FakeClock(startUtcMs: _now)),
-    ]);
+    container = testContainer(
+      db: db,
+      clock: FakeClock(startUtcMs: _now),
+      overrides: [
+        queuePlayerProvider.overrideWith(() => player),
+        offlineModeProvider.overrideWith(() => offline),
+      ],
+      disposeAtEnd: false,
+    );
     final stats = await openStats();
     final ready = stats.state as StatsReady;
     expect(ready.hasHistory, isTrue);

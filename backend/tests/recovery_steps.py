@@ -1,4 +1,4 @@
-"""The start-up recovery order of ``main.py``, written down once (U01-B-07).
+"""The start-up recovery order of ``main.py``, written down once.
 
 ``tests/test_startup_recovery_order.py`` is the one test that compares the full
 order with the steps a real start hands to ``run_startup_recovery``. Other tests
@@ -11,7 +11,7 @@ EXPECTED_ORDER = [
     ("edit journal", True),
     ("conversion jobs", True),
     ("audio identity", True),
-    # Before receipts and job reclaim (SC-16e).
+    # Before receipts and job reclaim.
     ("upload commit journal", False),
     ("deletion journal", False),
     # Receipts settle or release their rows before job reclaim.
@@ -19,7 +19,7 @@ EXPECTED_ORDER = [
     ("upload validation", False),
     ("deletion jobs", False),
     ("storage reservations", False),
-    # The janitors last (SC-16e).
+    # The janitors last.
     ("upload janitor", False),
     ("deletion janitor", False),
 ]

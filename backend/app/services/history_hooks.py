@@ -1,4 +1,4 @@
-"""SC-23: server-side `on_history_events_inserted(conn, new_events)` hooks.
+"""Server-side `on_history_events_inserted(conn, new_events)` hooks.
 
 `POST /history` calls every registered hook inside its write transaction,
 with ONLY the newly inserted rows (never exact duplicates). Each hook runs in

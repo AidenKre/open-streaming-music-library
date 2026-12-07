@@ -1,16 +1,15 @@
-// Phase 9D.2d: the app side of Last.fm Now Playing (spec §7.10, O7, D11,
-// 9-U10 client part).
-//  * "The app sends it when a track is playing, has been the current track
-//    for 5 seconds, the app is online, and the user's state is `enabled`."
-//    O7: `PlayerStatus.playing` (actual playback, not desired transport)
-//    for 5 s on the same current item. As built: the 5 s must be one
+// The app side of Last.fm Now Playing.
+//  * The app sends it when a track is playing, has been the current track
+//    for 5 seconds, the app is online, and the user's state is `enabled`.
+//    Playing means `PlayerStatus.playing` (actual playback, not desired
+//    transport) for 5 s on the same current item: the 5 s must be one
 //    uninterrupted stretch of playing; a pause, a load, going offline or
-//    losing `enabled` restarts it (DEV-9D2d-03).
+//    losing `enabled` restarts it.
 //  * One notice per item becoming current; a new item restarts the dwell.
 //  * Nothing is queued and a failed notice is never retried; a failure is
 //    not shown (no error escapes).
-//  * SC-27: playback state is read only through one `select` over the
-//    QueuePlayer state; no playback-core change, no history record.
+//  * Playback state is read only through one `select` over the QueuePlayer
+//    state; no playback-core change, no history record.
 //  * Disposal (session or user switch) cancels a pending dwell.
 // Fake time throughout (testWidgets + pump); no network.
 import 'dart:io';
@@ -122,9 +121,9 @@ class _Rig {
   void dispose() => container.dispose();
 }
 
-/// 9-R2-07: a QueuePlayer whose state the test sets, so the production
-/// [lastfmPlaybackSignalProvider] (its `select` and its `atStart` rule) is
-/// what the notifier sees.
+/// A QueuePlayer whose state the test sets, so the production
+/// [lastfmPlaybackSignalProvider] (its `select` and its `atStart` rule) is what
+/// the notifier sees.
 class _Player extends QueuePlayer {
   @override
   AudioState build() => const AudioState();
@@ -287,9 +286,9 @@ void main() {
     expect(rig.sent, ['nowPlaying $_a']);
   });
 
-  // 9-R1-06: the same item playing again from its start (repeat-one, a
-  // one-item repeat-all queue, Previous restarting the track) is a new
-  // notice after another 5 s; a resume at the same place is not.
+  // The same item playing again from its start (repeat-one, a one-item
+  // repeat-all queue, Previous restarting the track) is a new notice after
+  // another 5 s; a resume at the same place is not.
   testWidgets('the same item restarting from its start sends again',
       (t) async {
     final rig = _Rig(_known());
@@ -349,7 +348,7 @@ void main() {
     ('not connected', _known(state: 'not_connected')),
     ('awaiting authorization', _known(state: 'awaiting_authorization')),
     ('server off', _known(service: 'off')),
-    // 9-R1-26: the server would drop these notices.
+    // The server would drop these notices.
     ('server stopped', _known(service: 'stopped')),
     ('needs reconnect', _known(needsReconnect: true)),
     ('reconnect unknown', _known(needsReconnect: null)),
@@ -367,9 +366,9 @@ void main() {
     });
   }
 
-  // 9-R2-09: a server state this app does not know is unknown, not
-  // stopped: the route answers 202 in every state except off (spec §7.4),
-  // so only the states known to drop the notice (off, stopped) block it.
+  // A server state this app does not know is unknown, not stopped: the route
+  // answers 202 in every state except off, so only the states known to drop the
+  // notice (off, stopped) block it.
   testWidgets('an unknown server state: the notice is sent', (t) async {
     final rig = _Rig(_known(service: 'a_newer_state'));
     addTearDown(rig.dispose);
@@ -405,8 +404,7 @@ void main() {
     expect(rig.sent, isEmpty);
   });
 
-  // Review r1 #1: a failed status re-read (e.g. after Disconnect) is not
-  // "still enabled".
+  // A failed status re-read (e.g. after Disconnect) is not "still enabled".
   testWidgets('a failed status re-read stops Now Playing', (t) async {
     final rig = _Rig(_known());
     addTearDown(rig.dispose);
@@ -442,10 +440,9 @@ void main() {
     expect(rig.sent, isEmpty);
   });
 
-  // 9-R2-07: the restart rule through the production signal: the position
-  // wrapping to 0 on the same item (repeat-one) or a seek back to 0 from
-  // mid-track starts a fresh notice; a pause and resume inside the first
-  // 5 s does not.
+  // The restart rule through the production signal: the position wrapping to 0
+  // on the same item (repeat-one) or a seek back to 0 from mid-track starts a
+  // fresh notice; a pause and resume inside the first 5 s does not.
   group('through the real playback signal (9-R2-07)', () {
     testWidgets('repeat-one: the position wraps to 0, a second notice',
         (t) async {
@@ -494,8 +491,8 @@ void main() {
       expect(rig.sent, hasLength(2));
     });
 
-    // O-332-05, F903-O-16: the item and track the notice names come from
-    // the real signal, not an overridden one.
+    // The item and track the notice names come from the real signal, not an
+    // overridden one.
     testWidgets('track A on one item, then track B on another: two notices, '
         'A then B', (t) async {
       final rig = _RealSignalRig();

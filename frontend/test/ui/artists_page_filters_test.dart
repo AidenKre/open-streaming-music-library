@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,13 +13,14 @@ import 'package:frontend/ui/widgets/search_status.dart';
 
 import 'browse_harness.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'd1',
@@ -161,7 +161,7 @@ void main() {
       tester,
     ) async {
       await seedLibrary(db, [
-        for (var i = 0; i < 200; i++)
+        for (var i = 0; i < 65; i++)
           SeedTrack(
             uuid: 'bulk$i',
             title: 'Bulk $i',
@@ -172,13 +172,26 @@ void main() {
       ]);
       await pumpRoot(tester);
       final grid = find.byType(GridView);
-      for (var i = 0; i < 15; i++) {
-        await tester.drag(grid, const Offset(0, -3000));
-        await tester.pumpAndSettle();
-      }
       final state =
           tester.state(find.byType(ArtistsPage))
               as CursorPaginationMixin<ArtistUI>;
+      var gestures = 0;
+      while (state.paginatedItems.length <= 60) {
+        expect(
+          gestures,
+          lessThan(10),
+          reason: 'ten drags did not load past 60 artists',
+        );
+        final before = state.paginatedItems.length;
+        await tester.drag(grid, const Offset(0, -3000));
+        await tester.pumpAndSettle();
+        gestures++;
+        expect(
+          state.paginatedItems.length,
+          greaterThan(before),
+          reason: 'a drag loaded no further window',
+        );
+      }
       expect(state.paginatedItems.length, greaterThan(60));
 
       await tester.tap(find.byKey(FilterBar.downloadedChipKey));
@@ -226,6 +239,7 @@ void main() {
 
       expect(find.byType(FilterBar), findsNothing);
       expect(find.byType(DownloadedOnlyBadge), findsOneWidget);
+      expect(find.text('Showing downloaded only'), findsOneWidget);
       await teardownTree(tester);
     });
   });
@@ -464,7 +478,6 @@ void main() {
       final grid = tester.widget<GridView>(find.byType(GridView));
       final delegate = grid.childrenDelegate as SliverChildBuilderDelegate;
       expect(delegate.childCount, 100);
-      // 4A.3: the per-type hint (was "… 100 matches …", changed on purpose).
       expect(
         find.text('Showing the first 100 artists — refine your search.'),
         findsOne,

@@ -67,7 +67,7 @@ void _fakeTest(String name, Future<void> Function(WidgetTester tester) body) {
   testWidgets(name, body);
 }
 
-/// Refuses the token: the server is not verified (sign-off OPEN-M-11).
+/// Refuses the token: the server is not verified.
 class _Refuse implements TokenPermit {
   @override
   bool allowsTokenTo(Uri url) => false;
@@ -76,13 +76,13 @@ class _Refuse implements TokenPermit {
 }
 
 /// Longer than the service's private 500 ms warm-up debounce, so a pump of
-/// this much fires a pending warm-up (DR-A-04: one value for every wait).
+/// this much fires a pending warm-up (one value for every wait).
 const _pastDebounce = Duration(milliseconds: 700);
 
 void main() {
-  // Sign-off OPEN-M-11: while the server is not verified the token client
-  // withholds the warm-up. It is advisory: one log line, no retry, and no
-  // unhandled error (testWidgets fails on one).
+  // While the server is not verified the token client withholds the warm-up. It
+  // is advisory: one log line, no retry, and no unhandled error (testWidgets
+  // fails on one).
   group('while the server is not verified', () {
     late int requests;
     setUp(() {
@@ -126,8 +126,8 @@ void main() {
     });
   });
 
-  // U20-FE-QUEUE-B-10: warming is advisory; nothing in it may raise an
-  // unhandled error from its timer (testWidgets fails on one).
+  // Warming is advisory; nothing in it may raise an unhandled error from its
+  // timer (testWidgets fails on one).
   _fakeTest('U20-FE-QUEUE-B-10: a failing queue read is logged, not raised',
       (tester) async {
     var requests = 0;
@@ -192,9 +192,9 @@ void main() {
     expect(capturedBody?['track_uuids'], ['a', 'b']);
   });
 
-  // Review r1 m-R1-30: the queue-path warm also waits while offline or
-  // signed out (the 401 signed-out reason turns offline on); with a queue
-  // that has entries, only the guard stops the POST.
+  // The queue-path warm also waits while offline or signed out (the 401
+  // signed-out reason turns offline on); with a queue that has entries, only
+  // the guard stops the POST.
   _fakeTest('scheduleWarm sends nothing while offline or signed out', (tester) async {
     var requests = 0;
     _installMockClient(MockClient((req) async {
@@ -591,10 +591,9 @@ void main() {
     });
   });
 
-  // Other-issues row 71 (SC-15): a reset quiets the warm-up. Both pending
-  // timers are cancelled, a warm already reading the queue sends nothing,
-  // and no later schedule starts a timer (quiesced is terminal: the scope is
-  // rebuilt after the reset).
+  // A reset quiets the warm-up. Both pending timers are cancelled, a warm
+  // already reading the queue sends nothing, and no later schedule starts a
+  // timer (quiesced is terminal: the scope is rebuilt after the reset).
   group('quiesce', () {
     late int requests;
     setUp(() {

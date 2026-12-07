@@ -1,4 +1,4 @@
-// Phase 6B.3a (SC-10): snapshot page reads, through a toy consumer pager.
+// Snapshot page reads, through a toy consumer pager.
 //
 //  * readPage runs the whole page in ONE Drift transaction that first
 //    re-reads the counters the token carries; a mismatch is SnapshotExpired
@@ -10,13 +10,13 @@
 //    not expiry (the boundary hides it; freshness reports it).
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 
+import '../helpers/test_database.dart';
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
 import 'history_snapshot_fixtures.dart';
@@ -30,14 +30,12 @@ void main() {
   late ToyListenPager pager;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
     history = HistoryRepository(db);
     service = HistorySnapshotService(db, clock: FakeClock());
     pager = ToyListenPager(db, service);
   });
-
-  tearDown(() => db.close());
 
   Future<void> seed(Map<String, int> uuidToTime, {String kind = 'play'}) async {
     for (final e in uuidToTime.entries) {

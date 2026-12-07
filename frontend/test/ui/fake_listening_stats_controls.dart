@@ -10,7 +10,7 @@ import 'package:frontend/ui/listening_stats/stats_ranked_card.dart';
 /// state and reads back every input the view forwarded.
 class FakeListeningStatsControls extends ChangeNotifier
     implements ListeningStatsControls {
-  // The real controller's opening range (sign-off DEV-9-15 item 9).
+  // The real controller's opening range.
   StatsRange _range = StatsRange.last7Days;
   ListeningStatsState _state = const StatsLoading();
   SnapshotStaleness _notice = SnapshotStaleness.fresh;

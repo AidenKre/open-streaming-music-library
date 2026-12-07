@@ -1,4 +1,4 @@
-"""Phase 6.5 (SC-25): the audio-identity maintenance worker (spec §6.4).
+"""The audio-identity maintenance worker.
 
 ``process_one()`` is one synchronous step: take the next queued row, stat()
 the master, compute the pending layers and write them with a compare-and-set
@@ -12,15 +12,18 @@ from __future__ import annotations
 import itertools
 import logging
 import os
+import threading
 import time
-from dataclasses import dataclass
+from collections.abc import Mapping, Set as AbstractSet
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 from app import config
 from app.core.operator_log import operator_logger
 from app.core.sqlite_busy import is_sqlite_busy
-from app.database.database import ANY_OWNER
+from app.core.owner import ANY_OWNER
+from app.database.core import FINGERPRINT_COLUMNS
 from app.services import audio_identity
 from app.services.audio_identity import (
     AudioIdentity,
@@ -35,13 +38,23 @@ from app.services.audio_identity import (
 )
 from app.services.duplicate_detection import (
     MatcherParams,
+    _rank_key,
     classifier_version,
     matcher_version as _matcher_version_of,
 )
 from app.services.fingerprinter import RawFingerprint, classify as classify_print
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.identity_wakeup import IdentityWakeup
-from app.services.worker_thread import WorkerThread
+from app.services.matching_helper import MatchingHelper, MatchingUnavailable
+from app.services.work_pool import (
+    BUSY_RETRY_S,
+    WIDE_DECODE_SLOTS,
+    WorkPool,
+    WorkSource,
+    acquire_for,
+    needs_wide_decode,
+)
+from app.services.worker_thread import PooledWorker, WorkerThread
 
 logger = logging.getLogger(__name__)
 
@@ -49,12 +62,12 @@ IDLE_POLL_S = 60.0
 JOIN_TIMEOUT_S = 10.0
 BACKOFF_S = (60, 3600, 86400)
 MAX_ATTEMPTS = len(BACKOFF_S) + 1  # 1 min, 1 h and 1 day waits, then failed on the 4th failure
-BUSY_RETRY_S = 5.0
 TOOL_MISSING_RETRY_S = 300.0
 
 _Stat = tuple[int, int, int]
 _stat = audio_identity.stat_snapshot
-_FP_SETTLED = frozenset({"pending", "unavailable"})
+# States that hold no print: a changed digest leaves them as they are.
+_FP_NO_PRINT = frozenset({"pending", "unavailable"})
 _MAX_DEFERRED = 256
 
 
@@ -70,47 +83,95 @@ class StepResult:
     delay_s: float = 0.0  # how long the loop waits before the next step
 
 
-class AudioIdentityWorker(WorkerThread):
+class IdentityWorkerShared:
+    """What every identity worker instance shares: the tracks in flight, the
+    rows set aside (uuid -> generation it is set aside at, and until when; a
+    generation bump or the expiry lifts it) and the two tool pauses. Every
+    attribute is touched only under ``lock``; no slot, token or track lock is
+    ever taken while it is held."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.in_flight: set[str] = set()
+        self.deferred: dict[str, int] = {}
+        self.deferred_until: dict[str, float] = {}
+        self.ffmpeg_paused_until: float = 0.0
+        self.fp_paused_until: float = 0.0
+        self.warned: set[str] = set()
+
+    def pick(
+        self, choose: Callable[[Mapping[str, int], AbstractSet[str]], Optional[str]]
+    ) -> Optional[str]:
+        """Choose a track and register it as in flight, in one step under the lock."""
+        with self.lock:
+            uuid_id = choose(self.deferred, self.in_flight)
+            if uuid_id is not None:
+                self.in_flight.add(uuid_id)
+            return uuid_id
+
+    def done(self, uuid_id: str) -> None:
+        """The track is no longer in flight (idempotent)."""
+        with self.lock:
+            self.in_flight.discard(uuid_id)
+
+    def pause(self, kind: Literal["ffmpeg", "fpcalc"], until: float) -> bool:
+        """Pause ``kind`` until ``until``; True only the first time it is paused."""
+        with self.lock:
+            if kind == "ffmpeg":
+                self.ffmpeg_paused_until = until
+            else:
+                self.fp_paused_until = until
+            if kind in self.warned:
+                return False
+            self.warned.add(kind)
+            return True
+
+
+class AudioIdentityWorker(PooledWorker, WorkerThread):
     thread_name = "audio-identity-worker"
     join_timeout_s = JOIN_TIMEOUT_S
+    job_kind = "identity"
 
     def __init__(
         self,
         database,
         *,
+        shared: IdentityWorkerShared,
+        instance: int,
+        pool: WorkPool,
         wakeup: IdentityWakeup,
         registry: FfmpegProcessRegistry,
-        clock: Callable[[], float] = time.time,
-        compute_exact=audio_identity.compute_exact,
-        tool_versions=None,
-        idle_poll_s: float = IDLE_POLL_S,
-        matcher_version: Optional[str] = None,
+        params: MatcherParams,
+        matcher_version: str,
         fingerprinter=None,
         journal_finisher: Optional[Callable[[], Any]] = None,
+        clock: Callable[[], float] = time.time,
+        compute_exact=audio_identity.compute_exact,
+        tool_versions: Optional[Callable[[ToolOptions], Optional[str]]] = None,
+        idle_poll_s: float = IDLE_POLL_S,
+        matching_helper: Optional[MatchingHelper] = None,
     ):
         self.database = database
-        super().__init__(kill_registry=registry)
-        self.wakeup = wakeup
+        self.wakeup = wakeup  # before the pool can reach on_tick
+        super().__init__(pool=pool, source=WorkSource.IDENTITY, instance=instance, kill_registry=registry)
+        self.shared = shared
         self.registry = registry
         self._clock = clock
         self._compute_exact = compute_exact
         self._fingerprinter = fingerprinter
         self._journal_finisher = journal_finisher
-        self._params = MatcherParams.from_settings(config.settings)  # classification thresholds
+        self._params = params  # classification thresholds
         self._tool_versions = tool_versions or (
-            lambda: audio_identity.tool_versions(fingerprinter=self._fingerprinter)
+            lambda options: audio_identity.tool_versions(
+                fingerprinter=self._fingerprinter, options=options)
         )
         self._idle_poll_s = idle_poll_s
-        self._matcher_version = matcher_version or default_matcher_version()
+        # None only for a worker built directly by a test: it then compares
+        # prints in this process. A worker given a helper never does.
+        self._matching_helper = matching_helper
+        self._matcher_version = matcher_version
         self._layer: Optional[str] = None  # which layer the step in flight is on
-        # Rows set aside in memory: uuid -> generation it is set aside at, and
-        # until when. A generation bump or the expiry lifts it.
-        self._deferred: dict[str, int] = {}
-        self._deferred_until: dict[str, float] = {}
         self._job_ids = itertools.count(1)
-        self._tool_paused = False
-        self._fp_paused_until = 0.0
-        self._fp_tool_paused = False
         # What the step in flight knows, for recording an unexpected failure.
         self._uuid: Optional[str] = None
         self._subject: Optional[dict] = None
@@ -122,6 +183,10 @@ class AudioIdentityWorker(WorkerThread):
 
     def _signal(self):
         self.wakeup.notify()
+
+    def on_tick(self) -> None:
+        """The pool's clock does not end the idle wait: the worker is woken by
+        the writers' ``IdentityWakeup`` and idles ``IDLE_POLL_S`` otherwise."""
 
     def run_step(self):
         result = self.process_one()
@@ -136,14 +201,26 @@ class AudioIdentityWorker(WorkerThread):
             return self._step()
         except Exception as e:  # noqa: BLE001 - the loop must survive anything
             return self._after_exception(e)
+        finally:
+            if self._uuid is not None:
+                self.shared.done(self._uuid)
 
     def _step(self) -> StepResult:
         db = self.database
         now = int(self._clock())
-        for expired in [u for u, t in self._deferred_until.items() if t <= now]:
-            self._undefer(expired)
-        uuid_id = db.next_identity_work(
-            now, skip=self._deferred, owner_id=ANY_OWNER, fingerprint=self._fingerprint_enabled(now)
+        shared = self.shared
+        with shared.lock:
+            for expired in [u for u, t in shared.deferred_until.items() if t <= now]:
+                shared.deferred.pop(expired, None)
+                shared.deferred_until.pop(expired, None)
+            ffmpeg_paused_until = shared.ffmpeg_paused_until
+        if now < ffmpeg_paused_until:
+            # Paused for a missing tool: a wake-up does not end the wait.
+            return StepResult("tool_missing", delay_s=ffmpeg_paused_until - now)
+        fingerprint = self._fingerprint_enabled(now)
+        uuid_id = self._uuid = shared.pick(
+            lambda deferred, in_flight: db.next_identity_work(
+                now, skip=deferred, owner_id=ANY_OWNER, fingerprint=fingerprint, in_flight=in_flight)
         )
         if uuid_id is None:
             if self._journal_finisher is not None:
@@ -152,19 +229,34 @@ class AudioIdentityWorker(WorkerThread):
                 except Exception as e:  # noqa: BLE001 - idling must survive it
                     logger.warning("journal finisher failed: %s", type(e).__name__)
             return StepResult("idle", delay_s=self._idle_poll_s)
-        self._uuid = uuid_id
         subject = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
         if subject is None:
             return StepResult("vanished", uuid_id)
         self._subject = subject
         layer = self._work_layer(subject, now)
-        if layer == "exact":
-            return self._exact_step(subject, now)
-        if layer == "fingerprint":
-            return self._fingerprint_step(subject, now)
+        if layer in ("exact", "fingerprint"):
+            return self._in_slot(layer, subject, now)
         if layer == "match":
-            self._layer = "match"
-            result = self._match(subject, now)
+            slot = acquire_for(self.pool, self.source, should_stop=self._stop.is_set)
+            if slot is None:  # a stop or a closed pool
+                return StepResult("stopped", uuid_id)
+            # Everything after the grant runs inside the release: a read that raises leaks nothing.
+            token = finished = False
+            try:
+                now = int(self._clock())  # the backoff counts from the attempt, not from before the wait
+                if not self._still_due(subject, "match"):
+                    return StepResult("discarded", uuid_id, delay_s=0)
+                token = self.pool.matcher_token.try_take()
+                if token:
+                    self._layer = "match"
+                    result = self._match(subject, now)
+                    finished = True  # only a match that returned is a finished job
+            finally:
+                if token:
+                    self.pool.matcher_token.release()
+                slot.release(finished=finished)
+            if not token:
+                return self._while_token_taken(now)
             if result.outcome == "discarded":
                 # An unexplained refusal must not hot-loop; a generation bump retries now.
                 current = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
@@ -174,6 +266,64 @@ class AudioIdentityWorker(WorkerThread):
         # Queued but nothing is due for this worker: set it aside, never spin.
         self._defer(uuid_id, subject["generation"], now + BACKOFF_S[0])
         return StepResult("discarded", uuid_id, delay_s=0)
+
+    def _while_token_taken(self, now: int) -> StepResult:
+        """The matcher token is taken: do a hash or a print instead; with none to
+        do, wait for the token holding no slot and no lock, then pick again from
+        the top."""
+        db, shared = self.database, self.shared
+        shared.done(self._uuid)
+        self._uuid = self._subject = None
+        fingerprint = self._fingerprint_enabled(now)
+        uuid_id = self._uuid = shared.pick(
+            lambda deferred, in_flight: db.next_identity_work(
+                now, skip=deferred, owner_id=ANY_OWNER, fingerprint=fingerprint,
+                layers=("exact", "fingerprint"), in_flight=in_flight)
+        )
+        subject = None
+        if uuid_id is not None:
+            subject = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
+            if subject is None:
+                return StepResult("vanished", uuid_id)
+            self._subject = subject
+            layer = self._work_layer(subject, now)
+            if layer in ("exact", "fingerprint"):
+                return self._in_slot(layer, subject, now)
+            shared.done(uuid_id)  # nothing to do on it here: not kept in flight while waiting
+            self._uuid = self._subject = None
+        if not self.pool.matcher_token.wait_free(should_stop=self._stop.is_set):
+            return StepResult("stopped")
+        return StepResult("token_free")
+
+    def _in_slot(self, layer: str, subject: dict, now: int) -> StepResult:
+        """Run an exact or fingerprint step holding a pool slot: three for an
+        exact step of a wide codec, else one. No lock is held while it waits."""
+        wide = layer == "exact" and needs_wide_decode(subject["codec"])
+        slot = acquire_for(
+            self.pool, self.source, should_stop=self._stop.is_set,
+            slots=WIDE_DECODE_SLOTS if wide else 1,
+        )
+        if slot is None:  # a stop or a closed pool
+            return StepResult("stopped", subject["uuid_id"])
+        started = False
+        try:  # everything after the grant: a read that raises leaks no slot
+            now = int(self._clock())  # the backoff counts from the attempt, not from before the wait
+            if not self._still_due(subject, layer):
+                return StepResult("discarded", subject["uuid_id"], delay_s=0)
+            self.slot = slot
+            started = True
+            if layer == "exact":
+                return self._exact_step(subject, now)
+            return self._fingerprint_step(subject, now)
+        finally:
+            self.slot = None
+            slot.release(finished=started)
+
+    def _still_due(self, subject: dict, layer: str) -> bool:
+        """After a wait for a slot: an edit, a deletion or another worker's result
+        may have come meanwhile. Work that is no longer due starts no tool."""
+        return self.database.identity_work_still_due(
+            uuid_id=subject["uuid_id"], owner_id=subject["owner_id"], kind=layer)
 
     def _work_layer(self, subject: dict, now: int) -> Optional[str]:
         """The one layer a step works on for this row (exact, fingerprint, match),
@@ -192,7 +342,15 @@ class AudioIdentityWorker(WorkerThread):
         return None
 
     def _fingerprint_enabled(self, now: int) -> bool:
-        return self._fingerprinter is not None and now >= self._fp_paused_until
+        if self._fingerprinter is None:
+            return False
+        with self.shared.lock:
+            return now >= self.shared.fp_paused_until
+
+    def _tool_runs(self, kind: str) -> None:
+        """A step of ``kind`` succeeded: a tool that goes missing again warns again."""
+        with self.shared.lock:
+            self.shared.warned.discard(kind)
 
     def _exact_step(self, subject: dict, now: int) -> StepResult:
         uuid_id = subject["uuid_id"]
@@ -205,14 +363,31 @@ class AudioIdentityWorker(WorkerThread):
         if isinstance(exact, ExactUnavailable) and exact.state == "failed":
             return self._handle_failure(subject, exact, now)
         values = self._exact_values(subject, exact, stat1, now)
-        self._tool_paused = False
+        self._tool_runs("ffmpeg")
         if self._write(subject, values):
             self._undefer(uuid_id)
             return StepResult("written", uuid_id)
         return StepResult("discarded", uuid_id)
 
+    def _matches_through_helper(self, uuid_id: str, owner: int, identity, fingerprint):
+        """The exact matches here, the fingerprint matches from the helper, merged
+        and ordered as ``find_matches`` does. The caller holds the matcher token.
+        A failed request raises ``MatchingUnavailable``; nothing is compared here."""
+        exact_matches = self.database.find_duplicates_for_track(
+            uuid_id, replace(identity, fingerprint=None), owner_id=owner
+        )
+        if fingerprint is None or fingerprint.state != "current":
+            return exact_matches
+        seen = {m.subject for m in exact_matches}
+        found = self._matching_helper.match(
+            owner_id=owner, subject_print=fingerprint, params=self._params,
+            exclude=frozenset({uuid_id}), staged=None, include_waiting=False,
+        )
+        merged = list(exact_matches) + [m for m in found if m.subject not in seen]
+        return tuple(sorted(merged, key=_rank_key))
+
     def _match(self, subject: dict, now: int) -> StepResult:
-        """Find and store the subject's duplicate pairs (spec 6.4 matching)."""
+        """Find and store the subject's duplicate pairs."""
         uuid_id, owner = subject["uuid_id"], subject["owner_id"]
         if subject["exact_state"] == "current":
             exact = ExactAudioHash(
@@ -225,7 +400,10 @@ class AudioIdentityWorker(WorkerThread):
         if subject["fp_state"] == "current":
             fingerprint = self.database.get_identity_fingerprint(uuid_id, owner_id=owner)
         identity = AudioIdentity(exact=exact, tool_versions=None, computed_at=now, fingerprint=fingerprint)
-        matches = self.database.find_duplicates_for_track(uuid_id, identity, owner_id=owner)
+        if self._matching_helper is None:
+            matches = self.database.find_duplicates_for_track(uuid_id, identity, owner_id=owner)
+        else:
+            matches = self._matches_through_helper(uuid_id, owner, identity, fingerprint)
         if self.database.store_duplicate_candidates(
             uuid_id, generation=subject["generation"], exact_state=subject["exact_state"],
             fp_state=subject["fp_state"], matches=matches,
@@ -236,15 +414,21 @@ class AudioIdentityWorker(WorkerThread):
         return StepResult("discarded", uuid_id)
 
     def _undefer(self, uuid_id: str) -> None:
-        self._deferred.pop(uuid_id, None)
-        self._deferred_until.pop(uuid_id, None)
+        shared = self.shared
+        with shared.lock:
+            shared.deferred.pop(uuid_id, None)
+            shared.deferred_until.pop(uuid_id, None)
 
     def _defer(self, uuid_id: str, generation: int, until: float) -> None:
         """Set a row aside (bounded; the oldest entry goes first when full)."""
-        if uuid_id not in self._deferred and len(self._deferred) >= _MAX_DEFERRED:
-            self._undefer(next(iter(self._deferred)))
-        self._deferred[uuid_id] = generation
-        self._deferred_until[uuid_id] = until
+        shared = self.shared
+        with shared.lock:
+            if uuid_id not in shared.deferred and len(shared.deferred) >= _MAX_DEFERRED:
+                oldest = next(iter(shared.deferred))
+                shared.deferred.pop(oldest, None)
+                shared.deferred_until.pop(oldest, None)
+            shared.deferred[uuid_id] = generation
+            shared.deferred_until[uuid_id] = until
 
     def _write(self, subject: dict, values: dict[str, Any], fingerprint: Optional[dict] = None) -> bool:
         """The CAS write. A refusal while the master's stat moved (bytes changing
@@ -267,7 +451,7 @@ class AudioIdentityWorker(WorkerThread):
         )
 
     def _compute_exact_layer(self, subject: dict, path: str):
-        job_id = ("identity", next(self._job_ids))
+        job_id = self.job_id(next(self._job_ids))
         try:
             return self._process_step(self._exact_job, subject, path, job_id=job_id)
         finally:
@@ -286,13 +470,21 @@ class AudioIdentityWorker(WorkerThread):
             known_duration_s=subject["duration"], options=self._tool_options(job_id),
         )
 
+    def _versions(self) -> Optional[str]:
+        """The tool versions to record: inside a step through the step's options
+        (its slot); outside a slot from the cache only, which starts no process
+        and is None when empty."""
+        if self.slot is None:
+            return audio_identity.cached_tool_versions(fingerprinter=self._fingerprinter)
+        return self._tool_versions(self._tool_options(None))
+
     def _tool_options(self, job_id) -> ToolOptions:
         """Every identity tool run: killable through this worker's registry, low priority."""
-        return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True)
+        return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True, held=self.slot)
 
     def _exact_values(self, subject: dict, exact, stat1: Optional[_Stat], now: int) -> dict[str, Any]:
         values = identity_to_columns(
-            AudioIdentity(exact=exact, tool_versions=self._tool_versions(), computed_at=now)
+            AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )
         if stat1 is not None:
             values.update(zip(("stat_size", "stat_mtime_ns", "stat_inode"), stat1))
@@ -314,7 +506,7 @@ class AudioIdentityWorker(WorkerThread):
                 "audio identity anomaly: digest changed for %s while the fingerprint was kept",
                 subject["uuid_id"],
             )
-        return {} if fp_state in _FP_SETTLED else {"fp_state": "pending"}
+        return {} if fp_state in _FP_NO_PRINT else {"fp_state": "pending"}
 
     @staticmethod
     def _attempt_values(attempts: int, reason: str, now: int) -> dict[str, Any]:
@@ -331,7 +523,7 @@ class AudioIdentityWorker(WorkerThread):
         (a final failure is written through ``fingerprint=`` and drops the blob)."""
         attempt = self._attempt_values(subject["attempts"], reason, now)
         state = attempt.pop("state")
-        attempt["tool_versions"] = self._tool_versions()  # so an unchanged tool never revives it
+        attempt["tool_versions"] = self._versions()  # so an unchanged tool never revives it
         fingerprint = None
         if layer == "exact":
             attempt["exact_state"] = state
@@ -351,7 +543,7 @@ class AudioIdentityWorker(WorkerThread):
 
     def _failed_fingerprint(self) -> dict[str, Any]:
         """The final-failure fingerprint write: state failed with the algorithm, no blob."""
-        fingerprint = dict.fromkeys(audio_identity.FINGERPRINT_COLUMNS)
+        fingerprint = dict.fromkeys(FINGERPRINT_COLUMNS)
         fingerprint.update(fp_state="failed", fp_algorithm=self._fingerprinter.algorithm)
         return fingerprint
 
@@ -360,8 +552,7 @@ class AudioIdentityWorker(WorkerThread):
         if reason == REASON_KILLED and (self._stop.is_set() or self.registry.closed):
             return StepResult("stopped", uuid_id)
         if reason == REASON_TOOL_MISSING:
-            if not self._tool_paused:
-                self._tool_paused = True
+            if self.shared.pause("ffmpeg", now + TOOL_MISSING_RETRY_S):
                 logger.warning("audio identity paused: tool (ffmpeg/ffprobe) cannot run; retrying later")
             return StepResult("tool_missing", uuid_id, TOOL_MISSING_RETRY_S)
         return self._record_attempt(subject, reason, now)
@@ -374,9 +565,15 @@ class AudioIdentityWorker(WorkerThread):
         if uuid_id is None:
             logger.warning("audio identity worker: queue read failed: %s", type(e).__name__)
             return StepResult("error", None, BUSY_RETRY_S)
-        logger.warning("audio identity worker: step failed for %s: %s", uuid_id, type(e).__name__)
         subject = self._subject
         layer = self._layer
+        if isinstance(e, MatchingUnavailable) and layer == "match" and subject is not None:
+            # As for a busy database: set aside, nothing written, no row named.
+            # The helper writes one operator line when it stops answering and one when it answers again.
+            logger.info("audio identity worker: the matching helper is not available; retrying later")
+            self._defer(uuid_id, subject["generation"], self._clock() + BACKOFF_S[0])
+            return StepResult("error", uuid_id, BUSY_RETRY_S)
+        logger.warning("audio identity worker: step failed for %s: %s", uuid_id, type(e).__name__)
         if layer == "match" and subject is not None:
             # A match failure is not an exact-layer attempt: set the row aside.
             self._defer(uuid_id, subject["generation"], self._clock() + BACKOFF_S[0])
@@ -410,7 +607,7 @@ class AudioIdentityWorker(WorkerThread):
         self._layer = "fingerprint"
         self._stat1 = _stat(path)
         self._stat_known = True
-        job_id = ("identity", next(self._job_ids))
+        job_id = self.job_id(next(self._job_ids))
         try:
             result = self._process_step(self._fingerprint_job, subject, path, job_id=job_id)
         finally:
@@ -418,9 +615,9 @@ class AudioIdentityWorker(WorkerThread):
         if isinstance(result, FingerprintUnavailable):
             return self._fingerprint_failure(subject, result.reason, now)
         values = {"attempts": 0, "next_attempt_at": None, "failure_reason": None,
-                  "tool_versions": self._tool_versions()}
+                  "tool_versions": self._versions()}
         if self._write(subject, values, fingerprint=fingerprint_to_columns(result)):
-            self._fp_tool_paused = False
+            self._tool_runs("fpcalc")
             self._undefer(uuid_id)
             return StepResult("written", uuid_id)
         return StepResult("discarded", uuid_id)
@@ -432,9 +629,7 @@ class AudioIdentityWorker(WorkerThread):
             return StepResult("stopped", uuid_id)
         if reason == REASON_TOOL_MISSING:
             # Not an attempt: pause fingerprint work only; exact work and matching go on.
-            self._fp_paused_until = now + TOOL_MISSING_RETRY_S
-            if not self._fp_tool_paused:
-                self._fp_tool_paused = True
+            if self.shared.pause("fpcalc", now + TOOL_MISSING_RETRY_S):
                 logger.warning("audio identity: fingerprinting paused: a tool (fpcalc or ffmpeg) cannot run; retrying later")
             return StepResult("tool_missing", uuid_id, delay_s=0)
         return self._record_attempt(subject, reason, now, layer="fingerprint")
@@ -450,7 +645,7 @@ def reconcile_audio_identity(
     fingerprint_algorithm: Optional[str] = None,
     classifier_params: Optional[MatcherParams] = None,
 ) -> None:
-    """Startup reconcile (spec §6.4): idempotent and non-fatal. Inserts missing
+    """Startup reconcile: idempotent and non-fatal. Inserts missing
     rows, sets fingerprint availability and re-queues prints of another
     algorithm, retries failed rows after a tool-version change, and retries
     master_missing rows whose master is back. When ``matcher_version`` is given
@@ -459,67 +654,82 @@ def reconcile_audio_identity(
     stored prints are reclassified if the item or diversity minimum changed, with
     or without a fingerprinter (matching re-runs only for rows whose class
     changed). Each part runs on its own."""
-    inserted = reset = revived = requeued = availability = realgorithm = reclassified = rule_requeued = 0
-    try:
-        inserted = database.insert_missing_identity_rows(
-            fingerprinter_present=fingerprinter_present, owner_id=ANY_OWNER)
-    except Exception as e:  # noqa: BLE001
-        logger.warning("identity reconcile: inserting missing rows failed: %s", type(e).__name__)
-    try:
-        availability = database.set_fingerprint_availability(
-            fingerprinter_present, algorithm=fingerprint_algorithm if fingerprinter_present else None,
-            owner_id=ANY_OWNER)
-    except Exception as e:  # noqa: BLE001
-        logger.warning("identity reconcile: fingerprint availability failed: %s", type(e).__name__)
-    if fingerprinter_present and fingerprint_algorithm is not None:
+    failed: set[str] = set()  # a part that raised is told apart from one that was skipped
+
+    def part(key: str, what: str, call):
         try:
-            realgorithm = database.requeue_fingerprint_algorithm(fingerprint_algorithm, owner_id=ANY_OWNER)
+            return call()
         except Exception as e:  # noqa: BLE001
-            logger.warning("identity reconcile: re-queueing fingerprints failed: %s", type(e).__name__)
-    if classifier_params is not None:
-        try:
-            # Without a fingerprinter stored prints are still matched, so they are
-            # reclassified too (any algorithm; too_short waits as 'unavailable').
-            reclassified = database.reclassify_fingerprints(
-                classifier_version(classifier_params),
-                fingerprint_algorithm if fingerprinter_present else None,
-                lambda items: classify_print(RawFingerprint(items, None), classifier_params),
-                owner_id=ANY_OWNER, fingerprinter_present=fingerprinter_present)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("identity reconcile: reclassifying prints failed: %s", type(e).__name__)
-    if tool_versions is not None:  # a missing tool is not a version change
-        try:
-            reset = database.reset_failed_identity_rows(
-                tool_versions, owner_id=ANY_OWNER, fingerprint=fingerprinter_present)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("identity reconcile: resetting failed rows failed: %s", type(e).__name__)
-    if fingerprinter_present:
-        try:
-            rule_requeued = database.requeue_unknown_duration_prints(
-                audio_identity.FINGERPRINT_DURATION_RULE, owner_id=ANY_OWNER)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("identity reconcile: re-queueing duration_unknown prints failed: %s", type(e).__name__)
-    if matcher_version is not None:
-        try:
-            requeued = database.requeue_matching(matcher_version, owner_id=ANY_OWNER)
-        except Exception as e:  # noqa: BLE001
-            logger.warning("identity reconcile: re-queueing matching failed: %s", type(e).__name__)
-    try:
+            logger.warning("identity reconcile: %s failed: %s", what, type(e).__name__)
+            failed.add(key)
+            return None
+
+    def revive() -> int:
         back = [
             uuid_id
             for uuid_id, file_path in database.list_master_missing_identity(
                 owner_id=ANY_OWNER, fingerprint=fingerprinter_present)
             if Path(file_path).is_file()
         ]
-        for i in range(0, len(back), batch_size):
-            revived += database.reset_master_missing_identity(
+        return sum(
+            database.reset_master_missing_identity(
                 back[i:i + batch_size], owner_id=ANY_OWNER, fingerprint=fingerprinter_present)
-    except Exception as e:  # noqa: BLE001
-        logger.warning("identity reconcile: master_missing sweep failed: %s", type(e).__name__)
+            for i in range(0, len(back), batch_size))
+
+    realgorithm = reclassified = reset = rule_requeued = requeued = None
+    inserted = part(
+        "inserted", "inserting missing rows",
+        lambda: database.insert_missing_identity_rows(
+            fingerprinter_present=fingerprinter_present, owner_id=ANY_OWNER))
+    availability = part(
+        "availability", "fingerprint availability",
+        lambda: database.set_fingerprint_availability(
+            fingerprinter_present, algorithm=fingerprint_algorithm if fingerprinter_present else None,
+            owner_id=ANY_OWNER))
+    if fingerprinter_present and fingerprint_algorithm is not None:
+        realgorithm = part(
+            "realgorithm", "re-queueing fingerprints",
+            lambda: database.requeue_fingerprint_algorithm(fingerprint_algorithm, owner_id=ANY_OWNER))
+    if classifier_params is not None:
+        # Without a fingerprinter stored prints are still matched, so they are
+        # reclassified too (any algorithm; too_short waits as 'unavailable').
+        reclassified = part(
+            "reclassified", "reclassifying prints",
+            lambda: database.reclassify_fingerprints(
+                classifier_version(classifier_params),
+                fingerprint_algorithm if fingerprinter_present else None,
+                lambda items: classify_print(RawFingerprint(items, None), classifier_params),
+                owner_id=ANY_OWNER, fingerprinter_present=fingerprinter_present))
+    if tool_versions is not None:  # a missing tool is not a version change
+        reset = part(
+            "reset", "resetting failed rows",
+            lambda: database.reset_failed_identity_rows(
+                tool_versions, owner_id=ANY_OWNER, fingerprint=fingerprinter_present))
+    if fingerprinter_present:
+        rule_requeued = part(
+            "rule_requeued", "re-queueing duration_unknown prints",
+            lambda: database.requeue_unknown_duration_prints(
+                audio_identity.FINGERPRINT_DURATION_RULE, owner_id=ANY_OWNER))
+    if matcher_version is not None:
+        requeued = part(
+            "requeued", "re-queueing matching",
+            lambda: database.requeue_matching(matcher_version, owner_id=ANY_OWNER))
+    revived = part("revived", "master_missing sweep", revive)
+    parts = (
+        ("inserted", inserted, "rows inserted"),
+        ("availability", availability, "fingerprint availability changes"),
+        ("realgorithm", realgorithm, "prints re-queued for a new algorithm"),
+        ("reset", reset, "failed rows reset"),
+        ("revived", revived, "missing masters back"),
+        ("requeued", requeued, "rows re-queued for matching"),
+        ("reclassified", reclassified, "prints reclassified"),
+        ("rule_requeued", rule_requeued, "prints re-queued for the new duration rule"),
+    )
     operator_logger.info(
-        "identity reconcile: %d rows inserted, %d fingerprint availability changes, "
-        "%d prints re-queued for a new algorithm, %d failed rows reset, %d missing masters back, "
-        "%d rows re-queued for matching, %d prints reclassified, "
-        "%d prints re-queued for the new duration rule",
-        inserted, availability, realgorithm, reset, revived, requeued, reclassified, rule_requeued,
+        "identity reconcile: %s",
+        ", ".join(
+            f"{label}: failed" if key in failed
+            else f"{label}: not run" if count is None
+            else f"{count} {label}"
+            for key, count, label in parts),
     )

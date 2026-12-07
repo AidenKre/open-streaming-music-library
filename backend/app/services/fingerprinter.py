@@ -1,4 +1,4 @@
-"""Phase 6.5 (spec §4): acoustic fingerprints.
+"""Acoustic fingerprints.
 
 Holds the Fingerprinter protocol and its result types, FpcalcFingerprinter,
 ``classify``, the stored blob format (little-endian uint32 sub-fingerprints),
@@ -25,7 +25,7 @@ from typing import Protocol, runtime_checkable
 from app.config import Settings
 from app.core.operator_log import operator_logger
 from app.services.duplicate_detection import MatcherParams, coarse_diversity
-from app.services.ffmpeg_runner import NO_OPTIONS, ToolOptions, run_capture
+from app.services.ffmpeg_runner import NO_OPTIONS, ToolLane, ToolOptions, run_capture
 from app.services.media_input import fpcalc_input_args
 from app.services.identity_reasons import (
     CaptureFailed,
@@ -44,7 +44,7 @@ from app.services.identity_reasons import (
 
 logger = logging.getLogger(__name__)
 
-# Spec 4.1: only the first 120 s are fingerprinted.
+# Only the first 120 s are fingerprinted.
 FINGERPRINT_SECONDS = 120
 # Upper bound on items in one print: 16 items/s (about twice the nominal
 # ~8.1/s), so a stored blob is at most 7680 bytes.
@@ -231,7 +231,6 @@ class FpcalcFingerprinter:
         return FingerprintFailure(reason)
 
 
-# Spec 4.1: minimum supported fpcalc (Chromaprint) version.
 MIN_FPCALC_VERSION = (1, 5)
 
 _VERSION_TIMEOUT_S = 10
@@ -250,6 +249,7 @@ def probe_fpcalc_version(executable: str) -> str | None:
             [executable, "-version"],
             timeout_s=_VERSION_TIMEOUT_S,
             max_stdout_bytes=_VERSION_MAX_STDOUT_BYTES,
+            options=ToolOptions(held=ToolLane.STARTUP),
         )
         if result.returncode != 0:
             return None

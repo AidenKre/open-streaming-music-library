@@ -1,4 +1,4 @@
-"""Offline hard delete of one user (spec §6.4 ``users delete``).
+"""Offline hard delete of one user (``users delete``).
 
 Five idempotent steps; the ``users`` row goes last so a rerun always finds
 the user. Only ever run with the server stopped.
@@ -12,7 +12,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.core.internal_dirs import DELETING, STAGING, UPLOADS
+from app.core.internal_dirs import DELETING, IMPORT_UNPACK_DIR, STAGING, UPLOADS
 from app.database.table_registry import delete_order
 from app.library import library_root
 from app.library_folders import matching_import_dirs
@@ -51,7 +51,7 @@ class DeletePaths:
             import_dir=Path(settings.import_dir),
             music_library_dir=music,
             user_import_dir=Path(settings.user_import_dir),
-            workspace_root=data / "workspace",
+            workspace_root=music / IMPORT_UNPACK_DIR,
             staging_dir=music / STAGING,
             uploads_dir=music / UPLOADS,
             deleting_dir=music / DELETING,
@@ -122,11 +122,23 @@ def mark(db, user, paths):
     db.mark_user_deleting(user["id"], int(time.time()))
 
 
-def _remove_matching(directory, prefixes, exact=()):
+def _name_has_key(name, keys, separator, whole_name):
+    """True when ``name`` is a key, or starts with a key followed by ``separator``."""
+    if whole_name and name in keys:
+        return True
+    at = name.find(separator)
+    while at != -1:
+        if name[:at] in keys:
+            return True
+        at = name.find(separator, at + 1)
+    return False
+
+
+def _remove_matching(directory, keys, separator, whole_name=False):
     if not directory.is_dir():
         return
     for entry in directory.iterdir():
-        if (entry.name in exact or entry.name.startswith(prefixes)) and (
+        if _name_has_key(entry.name, keys, separator, whole_name) and (
             entry.is_symlink() or entry.is_file()
         ):
             entry.unlink(missing_ok=True)
@@ -142,9 +154,10 @@ def remove_files(db, user, paths):
     uuids = db.list_user_track_uuids_for_delete(user["id"])
     if not uuids:
         return
-    _remove_matching(paths.staging_dir, tuple(u + "." for u in uuids), exact=uuids)
+    _remove_matching(paths.staging_dir, set(uuids), ".", whole_name=True)
+    cache_keys = {u.replace("/", "_") for u in uuids}
     for cache_dir in paths.cache_dirs:
-        _remove_matching(cache_dir, tuple(u.replace("/", "_") + "__q" for u in uuids))
+        _remove_matching(cache_dir, cache_keys, "__q")
 
 
 def delete_rows(db, user, paths):

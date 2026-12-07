@@ -4,10 +4,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/uploads_api.dart';
 
-/// Which review action a request is.
-enum ReviewActionKind { commit, resolveDuplicate }
+/// Which review action a request is, with the submission kind its request
+/// record is stored under (and the record pruner reaches).
+enum ReviewActionKind {
+  commit('upload_commit'),
+  resolveDuplicate('upload_resolve_duplicate');
 
-/// Sends one frozen review request and returns the server's item JSON.
+  const ReviewActionKind(this.submissionKind);
+
+  final String submissionKind;
+}
+
+/// Sends one frozen review request and returns the receipt it is stored
+/// under: at least the item's `state`.
 abstract interface class UploadReviewTransport {
   Future<Map<String, dynamic>> send(
     ReviewActionKind kind,
@@ -17,7 +26,8 @@ abstract interface class UploadReviewTransport {
   });
 }
 
-/// Sends review requests through [UploadsApi] and returns the item as JSON.
+/// Sends review requests through [UploadsApi] and returns the item's
+/// receipt (`UploadItem.toReceipt`).
 class HttpUploadReviewTransport implements UploadReviewTransport {
   HttpUploadReviewTransport(this._api);
   final UploadsApi _api;
@@ -41,7 +51,7 @@ class HttpUploadReviewTransport implements UploadReviewTransport {
         abortTrigger: abortTrigger,
       ),
     };
-    return item.toJson();
+    return item.toReceipt();
   }
 }
 

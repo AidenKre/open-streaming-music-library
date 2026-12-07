@@ -5,11 +5,10 @@ temporary name), prove a name is our own hard link, flush a move to disk, and
 remove folders a track left empty. They take a per-folder lock so a move into
 a folder and the removal of that folder never interleave.
 
-These helpers used to live in ``organizer.py``; that module still exports
-every public name of this one, so ``organizer.move_file`` and friends keep
-working for existing callers.
+``organizer.py`` re-exports every public name of this one.
 """
 
+import contextvars
 import errno
 import hashlib
 import logging
@@ -17,13 +16,15 @@ import os
 import re
 import shutil
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from app.core.disk_room import Room, room_for
 from app.core.durable_fs import fsync_dir, fsync_file
 from app.core.internal_dirs import is_internal_path
 from app.core.operator_log import operator_logger
-from app.database.database import _fold_path
+from app.database.core import _fold_path
 from app.services.keyed_locks import KeyedLocks
 
 # The lines these helpers log keep the logger name they had in organizer.py.
@@ -78,36 +79,105 @@ def _is_regular_file(path: Path) -> bool:
         return False
 
 
-def move_file(file_path: Path, destination_path: Path) -> bool:
-    if not _is_regular_file(file_path):
-        return False
+@dataclass(frozen=True)
+class MoveResult:
+    """move_file's answer. ``refusal`` is the system's error when it refused the
+    move by permission (never with ``moved``), for a caller that tells a person;
+    every other failure carries none."""
+
+    moved: bool
+    refusal: PermissionError | None = None
+
+
+_MOVED = MoveResult(moved=True)
+_NOT_MOVED = MoveResult(moved=False)
+
+
+@dataclass(frozen=True)
+class OpenedSource:
+    """A loose import file's own folder, opened from the import folder one
+    folder at a time without following a link, and the file's identity there
+    when it was checked. The file is looked at and moved through ``folder``:
+    a folder on the way swapped for a link later cannot hand over another file."""
+
+    path: Path
+    folder: int
+    name: str
+    identity: tuple
+
+
+# Set by the ingest around the organizer's import of a loose file; None for every other caller.
+opened_source: contextvars.ContextVar = contextvars.ContextVar("opened_source", default=None)
+
+
+def left_its_path(path: Path, source: OpenedSource | None = None) -> bool:
+    """True when ``path`` no longer leads to the file being imported: nothing can
+    be looked at there (the file, or a folder above it, was moved away or
+    removed), or, with ``source``, another file lies there. A probe that failed
+    on such a path says nothing about the file's content."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return True
+    return source is not None and (st.st_dev, st.st_ino) != tuple(source.identity[:2])
+
+
+def move_file(file_path: Path, destination_path: Path, *,
+              source: OpenedSource | None = None) -> MoveResult:
+    """Move ``file_path`` to ``destination_path`` without replacing anything.
+    A refusal by permission is carried in the answer and not logged here: the
+    caller names the refused path once. With ``source`` the file is taken by
+    its name in that opened folder, never through the path."""
+    try:
+        source_mode = (os.lstat(file_path) if source is None else os.stat(
+            source.name, dir_fd=source.folder, follow_symlinks=False)).st_mode
+    except PermissionError as e:
+        return MoveResult(moved=False, refusal=e)
+    except OSError:
+        return _NOT_MOVED
+    if not stat.S_ISREG(source_mode):
+        return _NOT_MOVED
     parent = destination_path.parent
 
     # Held for the whole exists-check + mkdir + replace sequence so a
     # concurrent move_file to the same destination, or a concurrent
     # prune_empty_dirs on this same directory, can't interleave with it.
     with _directory_locks.lock(directory_lock_key(parent)):
-        if parent.exists() and not parent.is_dir():
+        try:
+            blocked = parent.exists() and not parent.is_dir()
+        except PermissionError as e:
+            return MoveResult(moved=False, refusal=e)
+        if blocked:
             logger.warning("could not move a file: the destination's parent is not a directory")
-            return False
-        # Currently only supporting atomic move, so if file exists (even a
-        # dangling symbolic link), return false
+            return _NOT_MOVED
+        # Never replaces anything, not even a dangling symbolic link.
         if os.path.lexists(destination_path):
             logger.warning("could not move a file: the destination already exists")
-            return False
+            return _NOT_MOVED
         try:
             parent.mkdir(parents=True, exist_ok=True)
             # Fails if moving to a different filesystem, since it is an atomic move
-            file_path.replace(destination_path)
-        except (PermissionError, FileExistsError, OSError) as e:
+            if source is None:
+                file_path.replace(destination_path)
+            else:
+                os.rename(source.name, destination_path, src_dir_fd=source.folder)
+        except PermissionError as e:
+            return MoveResult(moved=False, refusal=e)
+        except (FileExistsError, OSError) as e:
             logger.warning("could not move a file: %s", e.strerror or type(e).__name__)
-            return False
+            return _NOT_MOVED
         # A link swapped in between the look above and the rename: put it back.
         if not _is_regular_file(destination_path):
             logger.warning("could not move a file: it is not a regular file")
-            move_back(destination_path, file_path)
-            return False
-        return True
+            if source is None:
+                move_back(destination_path, file_path)
+            else:
+                try:
+                    os.rename(destination_path, source.name, dst_dir_fd=source.folder)
+                except OSError as e:
+                    logger.warning("could not move a file back: %s", e.strerror or type(e).__name__)
+            return _NOT_MOVED
+        return _MOVED
 
 
 class LinkUnknown(OSError):
@@ -164,7 +234,8 @@ def is_temp_name(name: str) -> bool:
 
 
 def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback=None,
-                     allow_copy: bool = True, copy_floor_bytes=None, seam=None, before_temp=None):
+                     allow_copy: bool = True, copy_floor_bytes=None, seam=None, before_temp=None,
+                     made=None, root=None):
     """Put ``source`` at ``destination`` under the destination directory lock
     without ever replacing anything: ``"linked"`` (hard link, or our own earlier
     link), ``"moved"``, ``"copied"``, or None when the name is taken, is a
@@ -181,10 +252,16 @@ def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback
     unrecorded), creates ``temp_name_for(destination)`` with O_EXCL (a file
     already there raises ``FileExistsError`` before the hook), calls
     ``before_fallback("copy")``, then copies through the temp and leaves the
-    source alone. A fallback failure removes this call's temp and folders and
-    propagates unchanged. ``seam(name)`` is a test hook."""
+    source alone. The measure and the copy run outside the directory lock;
+    the temp is created, and linked or renamed to ``destination``, under it.
+    A fallback failure removes this call's temp and folders and propagates
+    unchanged. A placed file adds the folders this call made, deepest first,
+    to ``made`` when given; our own earlier link found again adds the
+    destination's folders up to ``root`` (when given), since an earlier attempt
+    may have made them and not synced them. ``seam(name)`` is a test hook."""
     parent = destination.parent
     created = []  # the directories this call makes, deepest first
+    copy = False
     with _directory_locks.lock(directory_lock_key(parent)):
         if parent.exists() and not parent.is_dir():
             return None
@@ -195,28 +272,45 @@ def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback
             created.append(ancestor)
             ancestor = ancestor.parent
         try:
-            parent.mkdir(parents=True, exist_ok=True)
+            _make_folders(parent)
             try:
                 os.link(source, destination)
             except FileExistsError:
                 # Our own earlier link (a crash before the journal moved) is not a collision.
-                return "linked" if is_own_hard_link(source, destination) else None
+                if not is_own_hard_link(source, destination):
+                    return None
+                if made is not None and root is not None:
+                    folder = parent
+                    while folder != root and root in folder.parents:
+                        made.append(folder)
+                        folder = folder.parent
+                return "linked"
             except OSError as e:
                 if e.errno not in FALLBACK_ERRNOS:
                     failure = HardLinkError(e.errno, e.strerror)
                     failure.__cause__ = e
                 elif e.errno == errno.EXDEV and not allow_copy:
                     failure = OSError(errno.EXDEV, os.strerror(errno.EXDEV))
+                elif e.errno == errno.EXDEV:
+                    copy = True
                 else:
                     try:
-                        return _fall_back(source, destination, e.errno, before_fallback,
-                                          copy_floor_bytes, seam, before_temp)
-                    except Exception as fallback_error:  # never BaseException: a kill keeps the temp
+                        return _made(_rename_fallback(source, destination, before_fallback),
+                                     created, made)
+                    except Exception as fallback_error:
+                        # The refused link is not why the move failed.
+                        fallback_error.__context__ = None
                         failure = fallback_error
             else:
-                return "linked"
+                return _made("linked", created, made)
         except OSError as e:
             failure = e
+    if copy:
+        try:
+            return _made(_copy_through_temp(source, destination, before_fallback,
+                                            copy_floor_bytes, seam, before_temp), created, made)
+        except Exception as copy_error:  # never BaseException: a kill keeps the temp
+            failure = copy_error
     for directory in created:  # after the parent's lock: an ancestor may be in use
         with _directory_locks.lock(directory_lock_key(directory)):
             try:
@@ -226,21 +320,38 @@ def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback
     raise failure
 
 
-def _fall_back(source, destination, link_errno, before_fallback, copy_floor_bytes, seam,
-               before_temp=None):
-    if link_errno == errno.EXDEV:
-        result = _copy_through_temp(source, destination, before_fallback, copy_floor_bytes, seam,
-                                    before_temp)
-    else:
-        if before_fallback is not None:
-            before_fallback("rename")
-        result = None
-        if _is_absent(destination):
-            os.rename(source, destination)
-            result = "moved"
-    if result is not None:
-        fsync_dir(destination.parent)
+_MKDIR_ATTEMPTS = 3
+
+
+def _make_folders(parent: Path) -> None:
+    """``parent`` and its missing ancestors. Another placement's prune may
+    remove an empty ancestor (it locks only that folder) between its creation
+    and the creation of the folder below it; the folders are then made again,
+    a bounded number of times."""
+    for attempt in range(_MKDIR_ATTEMPTS):
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+            return
+        except FileNotFoundError:
+            if attempt == _MKDIR_ATTEMPTS - 1:
+                raise
+
+
+def _made(result, created, made):
+    if result is not None and made is not None:
+        made.extend(created)
     return result
+
+
+def _rename_fallback(source, destination, before_fallback):
+    """Under the directory lock: the source renamed to a free ``destination``."""
+    if before_fallback is not None:
+        before_fallback("rename")
+    if not _is_absent(destination):
+        return None
+    os.rename(source, destination)
+    fsync_dir(destination.parent)
+    return "moved"
 
 
 def _is_absent(path) -> bool:
@@ -254,33 +365,91 @@ def _is_absent(path) -> bool:
 
 def _copy_through_temp(source, destination, before_fallback, copy_floor_bytes, seam,
                        before_temp=None):
-    if not _is_absent(destination):
-        return None  # a taken name is a collision, even on a nearly full disk
-    if copy_floor_bytes is not None:
-        free = shutil.disk_usage(destination.parent).free
-        if free - os.stat(source).st_size < copy_floor_bytes:
-            raise OSError(errno.ENOSPC, "copy would go below the free-space floor")
+    """The EXDEV fallback: copy ``source`` into a fresh temp beside ``destination``
+    (O_EXCL), fsync it, then link it to ``destination`` (rename where links are
+    refused), so a taken name is never replaced and no partial file ever has the
+    final name. Returns ``"copied"``, or None when the name is taken. Holds the
+    directory lock only to look at names and to create and place the temp, so
+    other moves into the folder do not wait for the measure and the copy."""
+    parent = destination.parent
+    with _directory_locks.lock(directory_lock_key(parent)):
+        if not _is_absent(destination):
+            return None  # a taken name is a collision, even on a nearly full disk
+        if copy_floor_bytes is not None:
+            _refuse_below_floor(source, parent, copy_floor_bytes)
     if before_temp is not None:  # no temp exists yet: a failure here leaves only the folders
         before_temp()
-    temp = temp_name_for(destination)
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)  # never someone else's file
+    created = _create_temp(destination)
+    if created is None:
+        return None
+    temp, fd = created
     try:
-        if before_fallback is not None:  # only now is the temp provably this call's
+        _fill_temp(fd, temp, source, before_fallback, seam)
+        placed = _place_temp(temp, destination)
+    except Exception:
+        _remove_temp(temp)
+        raise
+    if placed is None:
+        return None
+    if seam is not None:
+        seam("after_temp_placed")
+    if placed == "linked":
+        _remove_temp(temp)  # best effort: the destination is already in place
+    fsync_dir(parent)
+    return "copied"
+
+
+def _refuse_below_floor(source, parent, floor) -> None:
+    """ENOSPC when a copy of ``source`` would leave ``parent``'s disk less than
+    ``floor`` bytes free; unreadable free space raises its own error."""
+    # Read before the source is looked at: when both fail, this error is the one raised.
+    usage = shutil.disk_usage(parent)
+    room = room_for(parent, os.stat(source).st_size, floor, reader=lambda _directory: usage)
+    if room.answer is Room.NOT_ENOUGH:
+        raise OSError(errno.ENOSPC, "copy would go below the free-space floor")
+
+
+def _create_temp(destination) -> Optional[tuple[Path, int]]:
+    """Under the directory lock: the temp of a still free ``destination``, created
+    with O_EXCL (never someone else's file), and its descriptor. None when the
+    name is taken."""
+    temp = temp_name_for(destination)
+    parent = destination.parent
+    with _directory_locks.lock(directory_lock_key(parent)):
+        _make_folders(parent)  # another placement's prune may have taken them while unlocked
+        if not _is_absent(destination):
+            return None
+        return temp, os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+
+
+def _fill_temp(fd, temp, source, before_fallback, seam) -> None:
+    """Copy ``source`` into the temp and fsync it. ``before_fallback("copy")``
+    runs first: only now is the temp provably this call's."""
+    with open(fd, "wb") as out:  # owns the descriptor: closed on every way out
+        if before_fallback is not None:
             before_fallback("copy")
-        with open(fd, "wb") as out, open(source, "rb") as src:
+        with open(source, "rb") as src:
             first = True
             while block := src.read(COPY_BLOCK_BYTES):
                 out.write(block)
                 if first and seam is not None:
                     seam("mid_copy")
                 first = False
-            out.flush()
-        fsync_file(temp)
-        if seam is not None:
-            seam("after_copy")
+        out.flush()
+    fsync_file(temp)
+    if seam is not None:
+        seam("after_copy")
+
+
+def _place_temp(temp, destination) -> Optional[str]:
+    """Under the directory lock: give the filled temp the final name. ``"linked"``
+    (the temp name remains, still ours), ``"renamed"`` where links are refused
+    (the temp name is not ours any more), or None when the name was taken (the
+    temp is removed)."""
+    with _directory_locks.lock(directory_lock_key(destination.parent)):
         try:
             os.link(temp, destination)
-            linked = True
+            return "linked"
         except FileExistsError:
             _remove_temp(temp)
             return None
@@ -290,16 +459,8 @@ def _copy_through_temp(source, destination, before_fallback, copy_floor_bytes, s
             if not _is_absent(destination):
                 _remove_temp(temp)
                 return None
-            os.rename(temp, destination)  # from here the temp name is not ours any more
-            linked = False
-    except Exception:
-        _remove_temp(temp)
-        raise
-    if seam is not None:
-        seam("after_temp_placed")
-    if linked:
-        _remove_temp(temp)  # best effort: the destination is already in place
-    return "copied"
+            os.rename(temp, destination)
+            return "renamed"
 
 
 def _remove_temp(temp) -> None:
@@ -333,18 +494,33 @@ def prune_empty_dirs(directory: Path, root: Path) -> None:
         current = current.parent
 
 
-def rollback_move(destination_path: Path, original_path: Path) -> bool:
+def _name_taken_in(source: OpenedSource) -> bool:
+    """Whether ``source.name`` names anything (never followed) in its opened folder."""
+    try:
+        os.stat(source.name, dir_fd=source.folder, follow_symlinks=False)
+        return True
+    except OSError:
+        return False
+
+
+def rollback_move(destination_path: Path, original_path: Path, *,
+                  source: OpenedSource | None = None) -> bool:
+    """Undo an import's move. With ``source`` the file goes back by its name
+    into that opened folder, never through the path."""
     if not destination_path.exists():
         return False
-    if original_path.exists():
+    if (original_path.exists() if source is None else _name_taken_in(source)):
         operator_logger.warning(
             "Cannot roll back move because the original name is taken: %s",
             original_path.name,
         )
         return False
     try:
-        original_path.parent.mkdir(parents=True, exist_ok=True)
-        destination_path.replace(original_path)
+        if source is None:
+            original_path.parent.mkdir(parents=True, exist_ok=True)
+            destination_path.replace(original_path)
+        else:
+            os.rename(destination_path, source.name, dst_dir_fd=source.folder)
         return True
     except (PermissionError, FileExistsError, OSError) as e:
         operator_logger.warning(

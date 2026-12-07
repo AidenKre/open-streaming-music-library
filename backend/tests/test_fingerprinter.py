@@ -1,6 +1,5 @@
-"""Phase 6.5B.1a (spec §4.1, §4.2; review 6.5-U07): the fingerprinter module,
-with the process boundary mocked. Real ``fpcalc`` runs live in
-``test_fingerprinter_fpcalc.py`` (``requires_fpcalc``)."""
+"""The fingerprinter module, with the process boundary mocked. Real ``fpcalc``
+runs live in ``test_fingerprinter_fpcalc.py`` (``requires_fpcalc``)."""
 
 from __future__ import annotations
 
@@ -21,7 +20,6 @@ from app.services.ffmpeg_runner import (
     FfmpegError,
     FfmpegProcessRegistry,
     ToolOptions,
-    run_capture,
 )
 from app.services.fingerprinter import (
     FP_CURRENT,
@@ -124,7 +122,7 @@ def test_result_types_are_immutable_values():
         failure.reason = "x"  # type: ignore[misc]
 
 
-# --- classification (spec §4.2) ----------------------------------------------
+# --- classification ----------------------------------------------
 
 COARSE_SHIFT = 18  # top 14 bits of a uint32
 
@@ -194,7 +192,7 @@ def test_diversity_at_the_threshold_is_current():
 
 def test_diversity_counts_coarse_keys_not_full_32_bit_values():
     # Hiss in the low bits makes every 32-bit value unique; the top 14 bits
-    # still repeat, so this is low information (spec §4.2).
+    # still repeat, so this is low information.
     raw = _print(221, 2, low_bit_noise=True)
     assert len(set(raw.items)) == 221
 
@@ -210,25 +208,9 @@ def test_min_diversity_comes_from_the_parameters():
 
 # --- FpcalcFingerprinter: parsing (process boundary mocked) ------------------
 
-from tests.tool_call_capture import tool_call
+from tests.tool_stand_ins import CaptureRunner
 
 EXE = "/opt/tools/fpcalc"
-
-
-class FakeRunner:
-    """Stands in for ``run_capture``: returns ``result`` (or raises ``error``)
-    and records every call."""
-
-    def __init__(self, result: CaptureResult | None = None, error: BaseException | None = None):
-        self.result = result
-        self.error = error
-        self.calls: list[tuple[list[str], dict]] = []
-
-    def __call__(self, cmd, **kwargs):
-        self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))
-        if self.error is not None:
-            raise self.error
-        return self.result
 
 
 def _ok(stdout: bytes | str, stderr: str = "") -> CaptureResult:
@@ -250,7 +232,7 @@ def audio_file(tmp_path) -> Path:
 
 @pytest.fixture
 def runner(monkeypatch):
-    fake = FakeRunner(_ok(_json(30.0, [1, 2, 3])))
+    fake = CaptureRunner({EXE: _ok(_json(30.0, [1, 2, 3]))})
     monkeypatch.setattr(fingerprinter, "run_capture", fake)
     return fake
 
@@ -323,7 +305,7 @@ def test_defaults_are_no_registry_and_normal_priority(runner, audio_file):
 
 
 def test_parses_items_and_the_reported_duration(runner, audio_file):
-    runner.result = _ok(b'{"duration": 30.00, "fingerprint": [558758263,3779983735,0,4294967295]}\n')
+    runner.answers[EXE] = _ok(b'{"duration": 30.00, "fingerprint": [558758263,3779983735,0,4294967295]}\n')
 
     raw = _fp().fingerprint(audio_file)
 
@@ -332,7 +314,7 @@ def test_parses_items_and_the_reported_duration(runner, audio_file):
 
 
 def test_an_integer_duration_is_accepted_as_seconds(runner, audio_file):
-    runner.result = _ok(_json(215, [7]))
+    runner.answers[EXE] = _ok(_json(215, [7]))
 
     raw = _fp().fingerprint(audio_file)
 
@@ -342,7 +324,7 @@ def test_an_integer_duration_is_accepted_as_seconds(runner, audio_file):
 
 def test_the_full_track_duration_is_kept_beyond_the_fingerprinted_window(runner, audio_file):
     # fpcalc reports the decoded track duration (150 s), not the 120 s window.
-    runner.result = _ok(_json(150.0, [1] * 948))
+    runner.answers[EXE] = _ok(_json(150.0, [1] * 948))
 
     raw = _fp().fingerprint(audio_file)
 
@@ -352,7 +334,7 @@ def test_the_full_track_duration_is_kept_beyond_the_fingerprinted_window(runner,
 
 def test_signed_items_are_read_as_uint32(runner, audio_file):
     # fpcalc -signed (pg_acoustid style) prints int32; mask to uint32.
-    runner.result = _ok(_json(30.0, [-1, -2147483648, -2, 5]))
+    runner.answers[EXE] = _ok(_json(30.0, [-1, -2147483648, -2, 5]))
 
     raw = _fp().fingerprint(audio_file)
 
@@ -360,7 +342,7 @@ def test_signed_items_are_read_as_uint32(runner, audio_file):
 
 
 def test_a_maximal_print_is_accepted(runner, audio_file):
-    runner.result = _ok(_json(120.0, [3] * MAX_FINGERPRINT_ITEMS))
+    runner.answers[EXE] = _ok(_json(120.0, [3] * MAX_FINGERPRINT_ITEMS))
 
     raw = _fp().fingerprint(audio_file)
 
@@ -368,7 +350,7 @@ def test_a_maximal_print_is_accepted(runner, audio_file):
 
 
 def test_stderr_warnings_on_a_clean_exit_do_not_fail(runner, audio_file):
-    runner.result = _ok(_json(30.0, [1, 2]), stderr="WARNING: something odd\n")
+    runner.answers[EXE] = _ok(_json(30.0, [1, 2]), stderr="WARNING: something odd\n")
 
     assert _fp().fingerprint(audio_file) == RawFingerprint(items=(1, 2), duration_s=30.0)
 
@@ -412,7 +394,7 @@ def test_a_directory_is_not_a_master(runner, tmp_path):
     ],
 )
 def test_runner_errors_become_typed_failures(runner, audio_file, error, reason):
-    runner.error = error
+    runner.answers[EXE] = error
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(reason)
 
@@ -431,19 +413,19 @@ def test_runner_errors_become_typed_failures(runner, audio_file, error, reason):
     ],
 )
 def test_a_failed_exit_is_classified(runner, audio_file, returncode, stderr, reason):
-    runner.result = CaptureResult(returncode, b"", stderr)
+    runner.answers[EXE] = CaptureResult(returncode, b"", stderr)
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(reason)
 
 
 def test_a_failed_exit_with_plausible_stdout_is_still_a_failure(runner, audio_file):
-    runner.result = CaptureResult(2, _json(30.0, [1, 2, 3]), "ERROR: Could not open the input file\n")
+    runner.answers[EXE] = CaptureResult(2, _json(30.0, [1, 2, 3]), "ERROR: Could not open the input file\n")
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_DECODE_ERROR)
 
 
 def test_an_empty_fingerprint_on_a_clean_exit_is_empty_fingerprint(runner, audio_file):
-    runner.result = _ok(_json(1.5, []))
+    runner.answers[EXE] = _ok(_json(1.5, []))
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_EMPTY_FINGERPRINT)
 
@@ -468,7 +450,7 @@ def test_an_empty_fingerprint_on_a_clean_exit_is_empty_fingerprint(runner, audio
     ],
 )
 def test_malformed_output_is_an_output_error(runner, audio_file, stdout):
-    runner.result = _ok(stdout)
+    runner.answers[EXE] = _ok(stdout)
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_OUTPUT_ERROR)
 
@@ -491,19 +473,19 @@ def test_malformed_output_is_an_output_error(runner, audio_file, stdout):
     ],
 )
 def test_an_item_outside_int32_and_uint32_or_not_an_integer_is_an_output_error(runner, audio_file, item):
-    runner.result = _ok(json.dumps({"duration": 30.0, "fingerprint": [1, item, 2]}))
+    runner.answers[EXE] = _ok(json.dumps({"duration": 30.0, "fingerprint": [1, item, 2]}))
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_OUTPUT_ERROR)
 
 
 def test_a_huge_integer_literal_is_an_output_error(runner, audio_file):
-    runner.result = _ok(b'{"duration": 30.0, "fingerprint": [1, ' + b"9" * 5000 + b"]}")
+    runner.answers[EXE] = _ok(b'{"duration": 30.0, "fingerprint": [1, ' + b"9" * 5000 + b"]}")
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_OUTPUT_ERROR)
 
 
 def test_more_than_the_maximum_items_is_an_output_error(runner, audio_file):
-    runner.result = _ok(_json(120.0, [3] * (MAX_FINGERPRINT_ITEMS + 1)))
+    runner.answers[EXE] = _ok(_json(120.0, [3] * (MAX_FINGERPRINT_ITEMS + 1)))
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_OUTPUT_ERROR)
 
@@ -513,7 +495,7 @@ def test_more_than_the_maximum_items_is_an_output_error(runner, audio_file):
     [b"-1", b"-0.5", b"NaN", b"Infinity", b"-Infinity", b"true", b'"30.0"', b"null", b"[30]", b"1e400", b"1" + b"0" * 400],
 )
 def test_a_duration_that_is_negative_or_not_a_finite_number_is_an_output_error(runner, audio_file, duration):
-    runner.result = _ok(b'{"duration": ' + duration + b', "fingerprint": [1, 2, 3]}')
+    runner.answers[EXE] = _ok(b'{"duration": ' + duration + b', "fingerprint": [1, 2, 3]}')
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_OUTPUT_ERROR)
 
@@ -535,10 +517,7 @@ def _failure_cases():
 
 @pytest.mark.parametrize("case", _failure_cases())
 def test_failures_never_leak_the_path_or_tool_output(runner, audio_file, caplog, case):
-    if isinstance(case, BaseException):
-        runner.error = case
-    else:
-        runner.result = case
+    runner.answers[EXE] = case
 
     with caplog.at_level(logging.DEBUG, logger="app.services.fingerprinter"):
         result = _fp().fingerprint(audio_file)
@@ -559,7 +538,7 @@ def test_a_missing_file_log_has_no_path(runner, tmp_path, caplog):
     assert str(tmp_path) not in caplog.text
 
 
-# --- fpcalc version probe and minimum (spec §4.1: pin 1.5+) -------------------
+# --- fpcalc version probe and minimum (pin 1.5+) -------------------
 
 
 @pytest.mark.parametrize(
@@ -573,7 +552,7 @@ def test_a_missing_file_log_has_no_path(runner, tmp_path, caplog):
     ],
 )
 def test_the_version_probe_reads_real_version_lines(runner, stdout, version):
-    runner.result = _ok(stdout)
+    runner.answers[EXE] = _ok(stdout)
 
     assert probe_fpcalc_version(EXE) == version
     [(cmd, kwargs)] = runner.calls
@@ -594,7 +573,7 @@ def test_the_version_probe_reads_real_version_lines(runner, stdout, version):
     ],
 )
 def test_an_unrecognised_or_failed_probe_is_none(runner, result):
-    runner.result = result
+    runner.answers[EXE] = result
 
     assert probe_fpcalc_version(EXE) is None
 
@@ -603,7 +582,7 @@ def test_an_unrecognised_or_failed_probe_is_none(runner, result):
     "error", [FfmpegError("fpcalc not found"), CaptureTimeout("t"), CaptureOverflow("o"), RuntimeError("x")]
 )
 def test_a_probe_that_cannot_run_is_none_and_never_raises(runner, error):
-    runner.error = error
+    runner.answers[EXE] = error
 
     assert probe_fpcalc_version(EXE) is None
 
@@ -631,7 +610,7 @@ def test_the_minimum_supported_version_is_1_5(version, supported):
     assert fpcalc_version_supported(version) is supported
 
 
-# --- detect_fingerprinter (spec §4.1 "Selection"; plan O6 / DEV-6.5-05) -------
+# --- detect_fingerprinter -------
 
 VERSION_162 = "fpcalc version 1.6.2 (FFmpeg Lavc63.1.102 Lavf63.1.102 SwR7.1.102)\n"
 
@@ -654,7 +633,8 @@ def path_dir(tmp_path, monkeypatch) -> Path:
 
 @pytest.fixture
 def version_runner(runner):
-    runner.result = _ok(VERSION_162)
+    """The runner with no answer for ``EXE``: a test answers the executable it makes."""
+    runner.answers.clear()
     return runner
 
 
@@ -671,6 +651,7 @@ def clean_env(monkeypatch):
 @pytest.mark.parametrize("mode", ["auto", "fpcalc"])
 def test_fpcalc_on_path_is_selected(clean_env, path_dir, version_runner, mode, caplog):
     exe = _executable(path_dir / "fpcalc")
+    version_runner.answers[str(exe)] = _ok(VERSION_162)
 
     with caplog.at_level(logging.INFO, logger="app.services.fingerprinter"):
         fp = detect_fingerprinter(_settings(audio_fingerprint_backend=mode, fpcalc_timeout_s=33))
@@ -695,7 +676,7 @@ def test_off_selects_nothing_and_runs_nothing(clean_env, path_dir, version_runne
 
 
 def test_ffmpeg_is_not_supported_in_this_build(clean_env, path_dir, version_runner, caplog):
-    # DEV-6.5-05: the ffmpeg chromaprint backend is skipped; forcing it
+    # The ffmpeg chromaprint backend is skipped; forcing it
     # resolves to no fingerprinter, even when fpcalc is available.
     _executable(path_dir / "fpcalc")
 
@@ -722,6 +703,7 @@ def test_no_fpcalc_resolves_to_none(clean_env, path_dir, version_runner, mode, l
 def test_fpcalc_path_wins_over_path(clean_env, path_dir, version_runner, tmp_path, mode):
     _executable(path_dir / "fpcalc")
     configured = _executable(tmp_path / "tools" / "fpcalc-1.6")
+    version_runner.answers[str(configured)] = _ok(VERSION_162)
 
     fp = detect_fingerprinter(_settings(audio_fingerprint_backend=mode, fpcalc_path=configured))
 
@@ -732,6 +714,7 @@ def test_fpcalc_path_wins_over_path(clean_env, path_dir, version_runner, tmp_pat
 
 def test_fpcalc_path_is_an_executable_path_never_a_shell_string(clean_env, path_dir, version_runner, tmp_path):
     configured = _executable(tmp_path / "odd dir; touch pwned" / "fp calc $(x)")
+    version_runner.answers[str(configured)] = _ok(VERSION_162)
 
     fp = detect_fingerprinter(_settings(fpcalc_path=configured))
 
@@ -742,6 +725,7 @@ def test_fpcalc_path_is_an_executable_path_never_a_shell_string(clean_env, path_
 
 def test_a_relative_fpcalc_path_is_made_absolute(clean_env, path_dir, version_runner, tmp_path, monkeypatch):
     configured = _executable(tmp_path / "tools" / "fpcalc")
+    version_runner.answers[str(configured)] = _ok(VERSION_162)
     monkeypatch.chdir(tmp_path)
 
     fp = detect_fingerprinter(_settings(fpcalc_path=Path("tools/fpcalc")))
@@ -774,8 +758,8 @@ def test_a_bad_fpcalc_path_gives_none_with_a_log_and_no_path_fallback(
 
 @pytest.mark.parametrize("stdout", ["fpcalc version 1.4.3\n", "nonsense\n"])
 def test_an_old_or_unknown_version_gives_none_with_a_log(clean_env, path_dir, version_runner, stdout, caplog):
-    _executable(path_dir / "fpcalc")
-    version_runner.result = _ok(stdout)
+    exe = _executable(path_dir / "fpcalc")
+    version_runner.answers[str(exe)] = _ok(stdout)
 
     with caplog.at_level(logging.INFO, logger="app.services.fingerprinter"):
         assert detect_fingerprinter(_settings()) is None
@@ -784,9 +768,8 @@ def test_an_old_or_unknown_version_gives_none_with_a_log(clean_env, path_dir, ve
 
 
 def test_a_probe_that_fails_to_run_gives_none(clean_env, path_dir, version_runner):
-    _executable(path_dir / "fpcalc")
-    version_runner.result = None
-    version_runner.error = FfmpegError("fpcalc failed to start")
+    exe = _executable(path_dir / "fpcalc")
+    version_runner.answers[str(exe)] = FfmpegError("fpcalc failed to start")
 
     assert detect_fingerprinter(_settings()) is None
 
@@ -818,39 +801,39 @@ def test_a_window_beyond_the_120_second_item_cap_is_refused_without_running(runn
 @pytest.mark.parametrize("duration", [b"0", b"0.0", b"0.00", b"-0.0"])
 def test_a_zero_duration_is_unknown_and_the_print_is_kept(runner, audio_file, duration):
     # fpcalc reports the container duration; a stream-written FLAC (no
-    # duration in its header) prints "duration": 0.00 next to a valid print
-    # (review F1). Unknown is None, never 0, and the print is not thrown away.
-    runner.result = _ok(b'{"duration": ' + duration + b', "fingerprint": [1, 2, 3]}')
+    # duration in its header) prints "duration": 0.00 next to a valid print.
+    # Unknown is None, never 0, and the print is not thrown away.
+    runner.answers[EXE] = _ok(b'{"duration": ' + duration + b', "fingerprint": [1, 2, 3]}')
 
     assert _fp().fingerprint(audio_file) == RawFingerprint(items=(1, 2, 3), duration_s=None)
 
 
-# --- review round 1 (6.5B.1a-review.md F2, F3, F4, F6) -------------------------
+# --- process and output edge cases -------------------------
 
 
 def test_deeply_nested_json_is_an_output_error(runner, audio_file):
-    # F2: json.loads raises RecursionError (not a ValueError) between 8000
+    # json.loads raises RecursionError (not a ValueError) between 8000
     # and 10000 levels on CPython 3.12; 11000 levels still fit the stdout cap.
     depth = 11000
     assert 2 * depth + 64 < FPCALC_MAX_STDOUT_BYTES
-    runner.result = _ok(b'{"duration": 30.0, "fingerprint": ' + b"[" * depth + b"]" * depth + b"}")
+    runner.answers[EXE] = _ok(b'{"duration": 30.0, "fingerprint": ' + b"[" * depth + b"]" * depth + b"}")
 
     assert _fp().fingerprint(audio_file) == FingerprintFailure(REASON_OUTPUT_ERROR)
 
 
 @pytest.mark.parametrize("returncode", [126, 127])
 def test_a_tool_that_cannot_execute_is_tool_missing(runner, audio_file, returncode):
-    # F3: with the low-priority prefix, `nice` exits 126 (cannot execute) or
+    # With the low-priority prefix, `nice` exits 126 (cannot execute) or
     # 127 (not found) when fpcalc exists on PATH but cannot run. fpcalc
     # itself only exits 0, 1 or 2.
-    runner.result = CaptureResult(returncode, b"", "nice: fpcalc: No such file or directory\n")
+    runner.answers[EXE] = CaptureResult(returncode, b"", "nice: fpcalc: No such file or directory\n")
 
     assert _fp().fingerprint(audio_file, options=ToolOptions(low_priority=True)) \
         == FingerprintFailure(REASON_TOOL_MISSING)
 
 
 def test_the_algorithm_is_passed_explicitly_so_the_label_is_a_guarantee(runner, audio_file):
-    # F4: algorithm "chromaprint-2" is stored on every row; don't rely on
+    # Algorithm "chromaprint-2" is stored on every row; don't rely on
     # fpcalc's default.
     _fp().fingerprint(audio_file)
 
@@ -862,8 +845,9 @@ def test_the_algorithm_is_passed_explicitly_so_the_label_is_a_guarantee(runner, 
 def test_fpcalc_found_through_a_relative_path_entry_is_made_absolute(
     clean_env, version_runner, tmp_path, monkeypatch
 ):
-    # F6: shutil.which returns a relative path for a relative PATH entry.
+    # shutil.which returns a relative path for a relative PATH entry.
     exe = _executable(tmp_path / "relbin" / "fpcalc")
+    version_runner.answers[str(exe)] = _ok(VERSION_162)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("PATH", "relbin")
 

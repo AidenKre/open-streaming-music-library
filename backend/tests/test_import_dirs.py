@@ -1,4 +1,4 @@
-"""Phase M.2a (M-U16, spec §6.3): ``user_import_dir`` is validated at startup
+"""``user_import_dir`` is validated at startup
 as non-overlapping with ``import_dir`` and ``music_library_dir``: every pair of
 the three trees, equal or nested either way, refuses to start."""
 
@@ -43,7 +43,7 @@ def test_sibling_import_trees_start(configure_app, tmp_path):
         assert client.get("/").status_code == 200
 
 
-# Review r1 m-R1-13: the data dir joins the check. A data dir inside a watched
+# The data dir joins the check. A data dir inside a watched
 # import tree would have its caches dispatched (and a user named like it could
 # adopt it); inside the library a user folder could be it. The data dir may
 # still hold the other trees (a single /data volume).

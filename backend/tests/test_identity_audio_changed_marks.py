@@ -1,12 +1,12 @@
-"""Pre-merge review A3-01: once a track's audio has changed, its old exact
-digest must not keep matching as "exact".
+"""Once a track's audio has changed, its old exact digest must not keep
+matching as "exact".
 
-The finder matches ``pending`` rows that still carry a digest (spec §5): "a
-library copy whose tag write has not been re-verified yet", where the audio
-did not change. The marks ``conversion`` (journal recovery of a conversion)
-and ``settle`` (the file changed after import; the conversion's own re-hash
-found the stored digest wrong) are made after the audio itself changed or may
-have changed, so the old digest describes audio the file no longer holds.
+The finder matches ``pending`` rows that still carry a digest: a library copy
+whose tag write has not been re-verified yet, where the audio did not change.
+The marks ``conversion`` (journal recovery of a conversion) and ``settle`` (the
+file changed after import; the conversion's own re-hash found the stored digest
+wrong) are made after the audio itself changed or may have changed, so the old
+digest describes audio the file no longer holds.
 
 The questions are the ones a person's action asks: does an upload of the
 original audio still meet the changed track as an exact copy (the upload
@@ -20,19 +20,13 @@ from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.upload_test_fixtures import music  # noqa: F401
 
 ORIGINAL = ExactAudioHash("pcm_sha256", DIGEST_A, 44100, 2, 16)
 CURRENT = {
     "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
     "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "match_state": "current",
 }
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def _twins(db, music):
@@ -72,7 +66,7 @@ def _settle(db, uuid_id):
     """The settle check found the file changed after import (settle_check.make_settle_refresh)."""
     return db.refresh_track_audio_properties(
         uuid_id, codec="flac", bitrate_kbps=None, sample_rate_hz=44100, channels=2,
-        duration=None, owner_id=db.owner_id)
+        duration=None, owner_id=db.owner_id, file_size=None)
 
 
 def _conversion_recovered(db, uuid_id):
@@ -109,7 +103,7 @@ def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(db, music, reaso
 
 
 def test_a_tag_write_keeps_the_digest_matchable(db, music):
-    # Spec §5: a tag write does not change the audio, so the stale digest still
+    # A tag write does not change the audio, so the stale digest still
     # matches (the safe direction for every consumer) and the pair stays open.
     original, edited = _twins(db, music)
 

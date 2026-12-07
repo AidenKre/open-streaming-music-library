@@ -1,14 +1,14 @@
-// Phase 9D.2d: the Last.fm model's account state and its one error home.
-//  * SC-03: the status route is read only when the server sent the
-//    `integrations` block with a `lastfm` entry on this read; a cached
-//    block (offline, failed refresh) never starts network work, and an
-//    absent block means Last.fm is not offered.
-//  * Spec §7.12: with `available: false` the status is still read, so the
-//    page can offer status and Disconnect to a user who still has a
-//    connection; `available` travels with the status.
-//  * SC-22: every failure becomes one typed `LastfmException`; the user
-//    reads OSML's own words for it, never the server's text or code.
-//  * §7.8: a timeout is not "offline".
+// The Last.fm model's account state and its one error home.
+//  * The status route is read only when the server sent the `integrations`
+//    block with a `lastfm` entry on this read; a cached block (offline,
+//    failed refresh) never starts network work, and an absent block means
+//    Last.fm is not offered.
+//  * With `available: false` the status is still read, so the page can offer
+//    status and Disconnect to a user who still has a connection; `available`
+//    travels with the status.
+//  * Every failure becomes one typed `LastfmException`; the user reads OSML's
+//    own words for it, never the server's text or code.
+//  * A timeout is not "offline".
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/gated_send.dart';
+import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -25,17 +26,17 @@ import 'package:frontend/services/lastfm/lastfm_service.dart';
 import 'package:http/http.dart' as http;
 
 import '../../helpers/fake_lastfm_api.dart';
+import '../../helpers/run_async_until.dart';
+import '../../helpers/test_container.dart';
 
 ProviderContainer _scope(
   FakeLastfmApi api, {
   AdvertisedFeature<IntegrationsFeature>? block,
   bool absent = false,
 }) {
-  final c = ProviderContainer(
+  return testContainer(
     overrides: lastfmOverrides(api, block: block, absent: absent),
   );
-  addTearDown(c.dispose);
-  return c;
 }
 
 /// Riverpod 3 pauses an unlistened provider: listen, then await.
@@ -43,6 +44,19 @@ Future<LastfmAccount> _account(ProviderContainer c) {
   c.listen(lastfmServiceProvider, (_, _) {});
   return c.read(lastfmServiceProvider.future);
 }
+
+/// The first state of a re-read that is a known account: data, not the
+/// error before it and not a loading state. Listens before [trigger] runs.
+Future<AsyncValue<LastfmAccount>> _known(
+  ProviderContainer c, {
+  FutureOr<void> Function()? trigger,
+}) =>
+    waitForEmission<AsyncValue<LastfmAccount>>(
+      subscribe: (onValue) =>
+          c.listen(lastfmServiceProvider, (_, next) => onValue(next)).close,
+      matches: (v) => v is AsyncData<LastfmAccount> && v.value is LastfmKnown,
+      trigger: trigger,
+    );
 
 void main() {
   group('account state', () {
@@ -81,6 +95,22 @@ void main() {
       expect(api.calls, isEmpty);
     });
 
+    test('nothing known about the server: unreachable, nothing sent', () async {
+      final api = FakeLastfmApi();
+      final c = testContainer(overrides: [
+        lastfmApiProvider.overrideWithValue(api),
+        integrationsFeatureProvider
+            .overrideWith((ref) async => throw const FeatureInfoUnknown()),
+      ]);
+      expect(await _account(c), isA<LastfmUnreachable>());
+      await expectLater(
+        c.read(lastfmServiceProvider.notifier).connect(),
+        throwsA(isA<LastfmException>()
+            .having((e) => e.problem, 'problem', LastfmProblem.unreachable)),
+      );
+      expect(api.calls, isEmpty);
+    });
+
     test('a live block: the status is read once', () async {
       final api = FakeLastfmApi()
         ..onStatus = () async => lastfmStatus(state: 'connected_disabled');
@@ -97,7 +127,8 @@ void main() {
     test('available false still reads the status (status and Disconnect)',
         () async {
       final api = FakeLastfmApi()
-        ..onStatus = () async => lastfmStatus(service: 'off');
+        ..onStatus = () async =>
+            LastfmStatus.fromJson({'service': 'off', 'state': 'enabled'});
       final c = _scope(api, block: liveIntegrations(available: false));
       final known = await _account(c) as LastfmKnown;
       expect(known.available, isFalse);
@@ -120,13 +151,13 @@ void main() {
     });
   });
 
-  // 9-R1-38 / 9-R1-07: a status read that failed (the binding not verified
-  // now, or any other failure) is read again once, by itself, when the gate
-  // next publishes a verified connection; nothing polls, and a disposed
-  // scope reads nothing more.
+  // A status read that failed (the binding not verified now, or any other
+  // failure) is read again once, by itself, when the gate next publishes a
+  // verified connection; nothing polls, and a disposed scope reads nothing
+  // more.
   group('re-read on the next verified connection', () {
-    test('not verified: needs a connection, then read when verified',
-        () async {
+    testWidgets('not verified: needs a connection, then read when verified',
+        (tester) async {
       var reads = 0;
       final api = FakeLastfmApi()
         ..onStatus = () async {
@@ -136,21 +167,24 @@ void main() {
         };
       final c = _scope(api);
       c.listen(lastfmServiceProvider, (_, _) {});
-      await expectLater(
+      final failed = expectLater(
         c.read(lastfmServiceProvider.future),
         throwsA(isA<LastfmException>().having(
             (e) => e.problem, 'problem', LastfmProblem.needsConnection)),
       );
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
+      await failed;
       expect(api.calls, ['status'], reason: 'no polling');
 
-      api.verifyAgain();
-      await pumpEventQueue();
+      final recovered = _known(c, trigger: api.verifyAgain);
+      await tester.pump(Duration.zero);
+      await recovered;
       expect(api.calls, ['status', 'status']);
       expect(c.read(lastfmServiceProvider).value, isA<LastfmKnown>());
+      expect(api.verifiedListeners, 0, reason: 'known: nothing armed');
 
       api.verifyAgain();
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
       expect(api.calls, hasLength(2), reason: 'known: no further read');
     });
 
@@ -169,16 +203,17 @@ void main() {
         c.read(lastfmServiceProvider.future),
         throwsA(isA<LastfmException>()),
       );
-      api.verifyAgain();
-      await pumpEventQueue();
+      expect(api.verifiedListeners, 1, reason: 'one re-read armed');
+      await _known(c, trigger: api.verifyAgain);
       expect(api.calls, ['status', 'status']);
       final account = c.read(lastfmServiceProvider).value;
       expect(account, isA<LastfmKnown>());
       expect((account as LastfmKnown).status.state, LastfmAccountState.enabled);
+      expect(api.verifiedListeners, 0, reason: 'known: nothing armed');
     });
 
-    // R2-FE-03: the gate verified between the fast fail and the arming of
-    // the re-read: its edge is gone, so the re-read happens at once.
+    // The gate verified between the fast fail and the arming of the re-read:
+    // its edge is gone, so the re-read happens at once.
     test('verified again before the re-read was armed: read at once',
         () async {
       var reads = 0;
@@ -193,83 +228,121 @@ void main() {
       };
       final c = _scope(api);
       c.listen(lastfmServiceProvider, (_, _) {});
-      await expectLater(
+      final failed = expectLater(
         c.read(lastfmServiceProvider.future),
         throwsA(isA<LastfmException>()),
       );
-      await pumpEventQueue();
+      final recovered = _known(c);
+      await failed;
+      await recovered;
       expect(api.calls, ['status', 'status']);
       expect(c.read(lastfmServiceProvider).value, isA<LastfmKnown>());
+      expect(api.verifiedListeners, 0, reason: 'known: nothing armed');
     });
 
-    test('a 502 while verified does not re-read in a loop', () async {
+    testWidgets('a 502 while verified does not re-read in a loop',
+        (tester) async {
+      var reads = 0;
       final api = FakeLastfmApi()
         ..verifiedNow = true
-        ..onStatus = () async => throw ApiException(502, 'bad gateway');
+        // A second read never answers: a loop shows as a second call, not
+        // as a virtual pump that never ends.
+        ..onStatus = () async {
+          if (++reads > 1) return Completer<LastfmStatus>().future;
+          throw ApiException(502, 'bad gateway');
+        };
       final c = _scope(api);
       c.listen(lastfmServiceProvider, (_, _) {});
-      await expectLater(
+      final failed = expectLater(
         c.read(lastfmServiceProvider.future),
         throwsA(isA<LastfmException>()),
       );
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
+      await failed;
       expect(api.calls, ['status'], reason: 'waits for the next edge');
+      expect(api.verifiedListeners, 1, reason: 'one re-read armed');
     });
 
-    // Sign-off OPEN-M-11 (E9): verified but offline, the status read is
-    // withheld; it reads as needing a connection and waits for the next
-    // verified edge (the reconnect), never re-reading in a loop.
-    test('a withheld status read: needs a connection, no re-read loop',
-        () async {
+    // Verified but offline, the status read is withheld; it reads as needing a
+    // connection and waits for the next verified edge (the reconnect), never
+    // re-reading in a loop.
+    testWidgets('a withheld status read: needs a connection, no re-read loop',
+        (tester) async {
+      var reads = 0;
       final api = FakeLastfmApi()
         ..verifiedNow = true
-        ..onStatus = () async => throw const TokenWithheldException();
+        // A second read never answers: a loop shows as a second call, not
+        // as a virtual pump that never ends.
+        ..onStatus = () async {
+          if (++reads > 1) return Completer<LastfmStatus>().future;
+          throw const TokenWithheldException();
+        };
       final c = _scope(api);
       c.listen(lastfmServiceProvider, (_, _) {});
-      await expectLater(
+      final failed = expectLater(
         c.read(lastfmServiceProvider.future),
         throwsA(isA<LastfmException>().having(
             (e) => e.problem, 'problem', LastfmProblem.needsConnection)),
       );
-      await pumpEventQueue(times: 20);
+      await tester.pump(Duration.zero);
+      await failed;
       expect(api.calls, ['status'], reason: 'waits for the next edge');
+      expect(api.verifiedListeners, 1, reason: 'one re-read armed');
     });
 
-    // R2-FE-04: a build that was superseded while its read ran does not arm
-    // a re-read when that read fails late.
-    test('a superseded build failing late arms nothing', () async {
+    // A build that was superseded while its read ran does not arm a re-read
+    // when that read fails late.
+    testWidgets('a superseded build failing late arms nothing',
+        (tester) async {
       final first = Completer<LastfmStatus>();
+      final entered = Completer<void>();
       var reads = 0;
       final api = FakeLastfmApi()
         ..onStatus = () {
           reads++;
-          return reads == 1 ? first.future : Future.value(lastfmStatus());
+          if (reads == 1) {
+            entered.complete();
+            return first.future;
+          }
+          return Future.value(lastfmStatus());
         };
       final c = _scope(api);
       c.listen(lastfmServiceProvider, (_, _) {});
-      await pumpEventQueue();
-      c.invalidate(lastfmServiceProvider);
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
+      await entered.future;
+      final replaced =
+          _known(c, trigger: () => c.invalidate(lastfmServiceProvider));
+      await tester.pump(Duration.zero);
+      await replaced;
       expect(c.read(lastfmServiceProvider).value, isA<LastfmKnown>());
       first.completeError(ApiException(502, 'late'));
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
+      expect(api.verifiedListeners, 0, reason: 'the late failure armed nothing');
       api.verifyAgain();
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
       expect(api.calls, ['status', 'status']);
     });
 
-    test('a disposed scope reads nothing on a later verification', () async {
+    testWidgets('a disposed scope reads nothing on a later verification',
+        (tester) async {
       final api = FakeLastfmApi()
         ..onStatus = () async => throw const BindingNotVerified();
-      final c = ProviderContainer(overrides: lastfmOverrides(api));
+      final c = testContainer(
+        overrides: lastfmOverrides(api),
+        disposeAtEnd: false,
+      );
       c.listen(lastfmServiceProvider, (_, _) {});
-      await expectLater(
+      final failed = expectLater(
         c.read(lastfmServiceProvider.future),
         throwsA(isA<LastfmException>()),
       );
+      await tester.pump(Duration.zero);
+      await failed;
+      expect(api.verifiedListeners, 1, reason: 'one re-read armed');
       c.dispose();
+      expect(api.verifiedListeners, 0, reason: 'disposal disarms the re-read');
       api.verifyAgain();
-      await pumpEventQueue();
+      await tester.pump(Duration.zero);
       expect(api.calls, ['status']);
       expect(api.verifiedListeners, 0, reason: 'nothing outlives the scope');
     });
@@ -357,16 +430,15 @@ void main() {
           'again once the app reconnects.');
     });
 
-    // Sign-off OPEN-M-11 (E9): a request the token client withheld (not
-    // verified, or the app offline) needs a connection, in the existing
-    // words; not "Something went wrong".
+    // A request the token client withheld (not verified, or the app offline)
+    // needs a connection, in the existing words; not "Something went wrong".
     test('a withheld token is "needs a connection"', () {
       expect(LastfmException.from(const TokenWithheldException()).problem,
           LastfmProblem.needsConnection);
     });
 
-    // 9-R2-04: "they load again once the app reconnects" is said only when
-    // that can happen; a different server and no session say what is true.
+    // "They load again once the app reconnects" is said only when that can
+    // happen; a different server and no session say what is true.
     test('a different server and no session have their own words', () {
       expect(
           LastfmException.from(

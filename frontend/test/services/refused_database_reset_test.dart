@@ -1,12 +1,11 @@
-// Pre-merge review D3-01 (owner, 2026-11-18): a local database of another
-// schema version is refused when it opens, and the reset ("Reset and
-// disconnect") must still work on it. Its first step, the fence, cannot write
-// to that database: the reset then deletes the database file and its side
-// files, opens a fresh one, and goes on with every other step (downloads
-// through the owned-file checks, cover art, the recap folder, caches, the
-// database, preferences, the stored sign-in, the session log). A reset that
-// was killed anywhere on the way ends, on the next launch, in the same clean
-// state. These tests use real files and the real reset participants.
+// A local database of another schema version is refused when it opens, and the
+// reset ("Reset and disconnect") must still work on it. Its first step, the
+// fence, cannot write to that database: the reset then deletes the database
+// file and its side files, opens a fresh one, and goes on with every other step
+// (downloads through the owned-file checks, cover art, the recap folder,
+// caches, the database, preferences, the stored sign-in, the session log). A
+// reset that was killed anywhere on the way ends, on the next launch, in the
+// same clean state. These tests use real files and the real reset participants.
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
@@ -250,10 +249,10 @@ void main() {
     await device.expectClean();
   });
 
-  // Review R-3: a discard that fails part-way (the folder cannot be
-  // written, so the file cannot be deleted) aborts that reset and leaves a
-  // working connection: a second Reset in the same run finishes the job, and
-  // a third (on the fresh database) is an ordinary reset.
+  // A discard that fails part-way (the folder cannot be written, so the file
+  // cannot be deleted) aborts that reset and leaves a working connection: a
+  // second Reset in the same run finishes the job, and a third (on the fresh
+  // database) is an ordinary reset.
   for (final (name, QueryExecutor Function(File) open) in [
     ('on the background isolate (as the app)',
         NativeDatabase.createInBackground),

@@ -25,24 +25,104 @@ Future<void> runAsyncUntil(
   fail('Waited $maxTurns event-loop turns for: $reason');
 }
 
-/// For a plain test: event-loop turns until [done] holds, at most
-/// [maxTurns]; fails with [reason] if it never does, instead of hanging
-/// until the test's timeout.
+/// How long [turnsUntil] waits, by default, before it fails.
+const turnsUntilLimit = Duration(seconds: 10);
+
+/// Turns after which each further turn of [turnsUntil] also waits a real
+/// millisecond, so that work on other threads gets time without a core
+/// spinning; a condition that holds sooner costs no more than plain turns.
+const _quickTurns = 300;
+
+/// For a plain test (inside `testWidgets` real delays do not run): event-loop
+/// turns until [done] holds; fails with [reason] if it does not within
+/// [limit] of wall-clock time, instead of hanging until the test's timeout.
+/// The wait ends by the clock, not by a count of turns, because what it
+/// waits for may take real time on another thread and, under load, any
+/// count of turns can pass first. [maxTurns] is ignored.
 Future<void> turnsUntil(
   bool Function() done, {
   required String reason,
   int maxTurns = 1000,
+  Duration limit = turnsUntilLimit,
 }) async {
-  for (var i = 0; i < maxTurns && !done(); i++) {
+  final watch = Stopwatch()..start();
+  for (var turn = 0; !done() && watch.elapsed < limit; turn++) {
     await pumpEventQueue(times: 1);
+    if (turn >= _quickTurns) {
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+    }
   }
-  expect(done(), isTrue,
-      reason: 'Waited $maxTurns event-loop turns for: $reason');
+  final seconds = (watch.elapsedMilliseconds / 1000).toStringAsFixed(1);
+  expect(done(), isTrue, reason: 'Waited $seconds s for: $reason');
 }
 
-/// [future]'s result, waited for at most [maxTurns] event-loop turns; fails
-/// with [reason] if it has not completed by then. An error it completes
-/// with is rethrown.
+/// For something that takes real time (a file read on another thread),
+/// where a count of turns depends on the machine's load: [future]'s result,
+/// waited for until it completes; [limit] of wall-clock time is only the
+/// failure bound, after which it fails with [reason].
+Future<T> withinTime<T>(
+  Future<T> future, {
+  required String reason,
+  Duration limit = const Duration(seconds: 10),
+}) =>
+    future.timeout(
+      limit,
+      onTimeout: () => fail('Waited ${limit.inSeconds} s for: $reason'),
+    );
+
+/// A wait on the thing's own signal: the first value [subscribe] delivers
+/// that [matches] holds for. [subscribe] takes a value callback and returns
+/// its unsubscribe callback; an adapter registers its listener before it
+/// reads the current state, and may hand that state over inline, before the
+/// unsubscribe callback exists. The wait listens before [trigger] runs, so a
+/// value published inside the trigger is seen. It completes once and stops
+/// listening on a match, on an error of [matches] or [trigger] (rethrown
+/// with its own stack), or when the test ends. No limit of its own: a value
+/// that never comes fails at the test runner's timeout.
+Future<T> waitForEmission<T>({
+  required void Function() Function(void Function(T value) onValue) subscribe,
+  required bool Function(T value) matches,
+  FutureOr<void> Function()? trigger,
+}) async {
+  final result = Completer<T>();
+  void Function()? unsubscribe;
+  var closed = false;
+  void close() {
+    final stop = unsubscribe;
+    if (closed || stop == null) return;
+    closed = true;
+    stop();
+  }
+
+  void onValue(T value) {
+    if (result.isCompleted) return;
+    try {
+      if (!matches(value)) return;
+      result.complete(value);
+    } catch (error, stack) {
+      result.completeError(error, stack);
+    }
+    close();
+  }
+
+  unsubscribe = subscribe(onValue);
+  if (result.isCompleted) close();
+  addTearDown(close);
+  if (trigger != null) {
+    try {
+      await trigger();
+    } catch (_) {
+      close();
+      result.future.ignore();
+      rethrow;
+    }
+  }
+  return result.future;
+}
+
+/// [future]'s result, waited for through [turnsUntil] (so the wait ends by
+/// its clock limit, not by [maxTurns]); fails with [reason] if it has not
+/// completed by then. An error it completes with is rethrown.
 Future<T> withinTurns<T>(
   Future<T> future, {
   required String reason,

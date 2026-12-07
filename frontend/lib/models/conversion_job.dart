@@ -1,14 +1,12 @@
 import 'package:flutter/foundation.dart';
 
-/// Lifecycle state of a [ConversionJob], mirroring [DownloadStatus]'s sealed
-/// shape (`lib/services/download/download_queue.dart`) 1:1 with the backend's
-/// job status enum. Prefixed `Conversion*` (unlike `DownloadStatus`'s bare
-/// `Queued`/`Failed`) to avoid a top-level name collision where both are
-/// imported together (e.g. a track row showing both download and conversion
-/// state).
+/// Lifecycle state of a [ConversionJob], 1:1 with the backend's job status
+/// enum. Prefixed `Conversion*` so the names do not collide with
+/// `DownloadStatus`'s `Queued`/`Failed` where both are imported.
 ///
-/// Value-equal (by type, plus [ConversionFailed.message]) so the notifier
-/// can skip publishing a poll result identical to its current state.
+/// Value-equal (by type, plus [ConversionFailed.message] and
+/// [ConversionFailed.retryable]) so the notifier can skip publishing a poll
+/// result identical to its current state.
 sealed class ConversionStatus {
   const ConversionStatus();
 
@@ -34,14 +32,19 @@ class ConversionDone extends ConversionStatus {
 
 class ConversionFailed extends ConversionStatus {
   final String message;
-  const ConversionFailed({required this.message});
+
+  /// Whether trying again can help, as the server says: null is unknown.
+  final bool? retryable;
+  const ConversionFailed({required this.message, this.retryable});
 
   @override
   bool operator ==(Object other) =>
-      other is ConversionFailed && other.message == message;
+      other is ConversionFailed &&
+      other.message == message &&
+      other.retryable == retryable;
 
   @override
-  int get hashCode => Object.hash(ConversionFailed, message);
+  int get hashCode => Object.hash(ConversionFailed, message, retryable);
 }
 
 class ConversionCancelled extends ConversionStatus {
@@ -116,7 +119,9 @@ class ConversionJob {
       'done' => const ConversionDone(),
       'cancelled' => const ConversionCancelled(),
       'failed' => ConversionFailed(
-        message: json['error_text'] as String? ?? 'Conversion failed',
+        // No text of its own: the page shows its one fallback sentence.
+        message: json['error_text'] as String? ?? '',
+        retryable: json['retryable'] as bool?,
       ),
       final other => throw FormatException('unknown job status: $other'),
     };

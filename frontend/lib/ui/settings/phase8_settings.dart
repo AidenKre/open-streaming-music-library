@@ -4,7 +4,7 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
-/// Phase 8's Settings rows (SC-21), under Library tools: Manage library and
+/// The Settings rows under Library tools: Manage library and
 /// Possible duplicates.
 final phase8SettingsRows = <SettingsRowContribution>[
   SettingsRowContribution(

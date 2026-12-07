@@ -1,7 +1,7 @@
-"""A listen carried end to end (pre-merge C1-01): ``POST /history`` through the
-real outbox hook into ``scrobble_outbox``, then one ``ScrobbleSender.run_pass``
-over the app's own database and Last.fm state to the request the in-process
-fake of Last.fm receives. The same for Now Playing through its route.
+"""A listen carried end to end: ``POST /history`` through the real outbox hook
+into ``scrobble_outbox``, then one ``ScrobbleSender.run_pass`` over the app's
+own database and Last.fm state to the request the in-process fake of Last.fm
+receives. The same for Now Playing through its route.
 
 Two users with different made-up session keys: each listen and each notice
 reaches only its own user's account, with exactly that user's track fields.
@@ -11,22 +11,22 @@ own rows). Nothing here opens a socket; every value is made up."""
 
 from urllib.parse import parse_qsl
 
-import pytest
-
 from app.services.lastfm_now_playing import NowPlayingNotices
 from app.services.lastfm_sender import ScrobbleSender
 from tests.lastfm_fake import ok_now_playing, ok_scrobbles, scrobble_result
 from tests.lastfm_outbox_helpers import listen, outbox, outbox_rig, post
-from tests.lastfm_routes import BASE, admin_id, clean_env, second_user, seed_connection
+from tests.lastfm_routes import (  # noqa: F401
+    BASE,
+    admin_id,
+    clean_lastfm_env,
+    lastfm_app_client,
+    second_user,
+    seed_connection,
+)
 from tests.lastfm_sender_rig import SETTLE_S, WallClock, add_track
 
 ADMIN_KEY = "made-up-session-key-of-the-admin"
 BEA_KEY = "made-up-session-key-of-bea"
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
 
 
 def _form(request) -> dict:
@@ -68,8 +68,8 @@ def _by_key(requests) -> dict:
     return by_key
 
 
-def test_two_users_listens_reach_only_their_own_session_keys(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
+def test_two_users_listens_reach_only_their_own_session_keys(lastfm_app_client, tmp_path):
+    with outbox_rig(lastfm_app_client) as rig:
         admin, bea, bea_headers = _two_connected_users(rig)
         admin_track = add_track(rig, tmp_path, admin, title="Airbag", artist="Radiohead",
                                 album="OK Computer", album_artist=None)
@@ -113,8 +113,8 @@ def test_two_users_listens_reach_only_their_own_session_keys(open_app_client, tm
         assert [rows[o]["status"] for o in (admin, bea)] == ["sent", "sent"]
 
 
-def test_two_users_now_playing_reaches_only_their_own_session_keys(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
+def test_two_users_now_playing_reaches_only_their_own_session_keys(lastfm_app_client, tmp_path):
+    with outbox_rig(lastfm_app_client) as rig:
         admin, bea, bea_headers = _two_connected_users(rig)
         admin_track = add_track(rig, tmp_path, admin, duration=284.2, title="Airbag",
                                 artist="Radiohead", album="OK Computer", album_artist=None)

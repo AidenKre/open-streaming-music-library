@@ -48,7 +48,7 @@ final class LibraryTrackPreview extends PreviewSource {
   int get hashCode => Object.hash(LibraryTrackPreview, trackUuid);
 }
 
-/// The preview player's state. [needsConnection]: offline (O11, no cache);
+/// The preview player's state. [needsConnection]: offline (no cache);
 /// [unavailable]: the token may not go to this server, or there is none.
 enum PreviewStatus {
   idle,
@@ -74,7 +74,7 @@ class PreviewUriResolution {
 }
 
 /// Builds the media-token URI of a preview source, only when the binding
-/// gate allows the token to go to this server (OPEN-M-11). Never logs it.
+/// gate allows the token to go to this server. Never logs it.
 /// A library preview prefers original but follows the device codec rule
 /// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a codec.
 class PreviewSourceUris {
@@ -140,7 +140,7 @@ final previewSourceUrisProvider = Provider<PreviewSourceUris>((ref) {
     mediaToken: ref.read(credentialsProvider)?.mediaToken,
     mayAttachToken: () =>
         ref.read(serverBindingGateProvider).whenMaySendTokenTo(baseUrl),
-    // Offline, or the server check failed (sign-off OPEN-M-11: as playback).
+    // Offline, or the server check failed (as playback).
     isOffline: () => ref.read(streamsUnavailableProvider)(),
     localSources: ref.read(localSourcePolicyProvider),
     sourceCodecOf: ref.read(trackSourceCodecLookupProvider),
@@ -163,7 +163,7 @@ final previewEngineFactoryProvider = Provider<PreviewEngine Function()>(
 final previewPlayerProvider =
     NotifierProvider<PreviewPlayer, PreviewState>(PreviewPlayer.new);
 
-/// The preview/audition player (SC-27, spec §5 Preview). Model: it loads and
+/// The preview/audition player. Model: it loads and
 /// plays one source on its own engine, never a queue row, history click or
 /// listen. Every load is generation-cancelled (a new play, a relinquish,
 /// close or dispose makes older work a no-op), and output happens only while
@@ -334,7 +334,7 @@ class PreviewPlayer extends Notifier<PreviewState>
     if (source != null) await play(source);
   }
 
-  /// SC-15 reset participant: closes admission synchronously, cancels
+  /// Reset participant: closes admission synchronously, cancels
   /// pending loads, stops and disposes the engine and releases the output.
   /// Terminal and idempotent.
   Future<void> quiesce() async {

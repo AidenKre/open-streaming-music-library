@@ -50,13 +50,13 @@ Future<void> main() async {
       androidNotificationOngoing: true,
     ),
   );
-  // Which codecs this device can decode, asked once (review major 1).
+  // Which codecs this device can decode, asked once.
   final codecSupport = await CodecSupport.probe();
   // The app's support folder holds the credential fallback file and the
   // session log file.
   final supportDirectory = await getApplicationSupportDirectory();
   // One credential store for the process. iOS keychain items survive an
-  // uninstall, so a first launch with no prefs clears stale items (spec 7.1).
+  // uninstall, so a first launch with no prefs clears stale items.
   final credentialStore = CredentialStore(
     secure: FlutterSecureCredentialBackend(),
     directory: supportDirectory,
@@ -138,8 +138,8 @@ class _FrontendAppState extends State<FrontendApp> {
   }
 
   /// Re-reads the saved server URL and the stored credentials, then builds a
-  /// fresh keyed scope from them (spec 7.2: credentials enter the scope before
-  /// it is built).
+  /// fresh keyed scope from them (credentials enter the scope before it is
+  /// built).
   ///
   /// Only the newest call applies its result, so overlapping calls cannot
   /// let an older load replace a newer one. A failing URL load is logged and
@@ -209,7 +209,7 @@ class _FrontendAppState extends State<FrontendApp> {
         ),
         credentialStoreProvider.overrideWithValue(widget.credentialStore),
         onSessionChangedProvider.overrideWithValue(_onSessionChanged),
-        // A 401 (spec 7.7): signed out if the bound server sent it, the
+        // A 401: signed out if the bound server sent it, the
         // different-server block if another server did. Memory only.
         onUnauthorizedProvider.overrideWith(
           (ref) => ref.read(sessionServiceProvider).onUnauthorized,
@@ -237,7 +237,7 @@ class _FrontendState extends ConsumerState<Frontend>
   // but capturing once removes any doubt.
   late final void Function() _offlineListener;
   late final ApiClient _apiClient;
-  // Keeps the OS media-session wiring alive for this provider scope (SC-27);
+  // Keeps the OS media-session wiring alive for this provider scope;
   // a reset builds a new keyed scope, and so a fresh subscription.
   late final ProviderSubscription<PlaybackWiring> _playbackWiring;
 

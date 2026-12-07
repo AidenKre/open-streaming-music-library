@@ -1,4 +1,4 @@
-// Refactor A.3 slice 3, characterization: the upload manager's and the
+// The upload manager's and the
 // deletion manager's "wait for the server check unless we are closing", and
 // what `idle()` means around it (the test harnesses' `pump()` rests on it).
 //
@@ -142,6 +142,7 @@ void main() {
       expect(h.api.calls, isEmpty);
 
       await h.verify();
+      await h.settlePass();
       expect(h.api.callsOf('getJob'), ['getJob op-x']);
       final idle = _Done(h.manager.idle());
       await pumpEventQueue();

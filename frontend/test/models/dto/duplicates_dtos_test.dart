@@ -1,9 +1,8 @@
-// Phase 8B.1b (for 8B.3): the Possible duplicates DTOs mirror the server as
-// built by 8A.4 (backend/app/models/duplicates.py, its hand-over in
-// phase-8/8A.4-progress.md). Unknown fields are tolerated; a required field
-// missing or of the wrong type is a FormatException; a null track fact is
-// unknown (never 0, never a difference); a float may arrive as a JSON
-// integer. Summary counts: a count that is missing or not an int is
+// The Possible duplicates DTOs mirror the server's
+// (backend/app/models/duplicates.py). Unknown fields are tolerated; a
+// required field missing or of the wrong type is a FormatException; a null
+// track fact is unknown (never 0, never a difference); a float may arrive as
+// a JSON integer. Summary counts: a count that is missing or not an int is
 // unknown (null), never 0, so a header can never claim "No duplicates" from
 // a count it did not receive.
 import 'dart:convert';

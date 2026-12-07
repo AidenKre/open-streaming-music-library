@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
@@ -7,6 +6,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -14,13 +14,9 @@ void main() {
   late LibraryFixture fixture;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = BrowseRepository(db);
     fixture = LibraryFixture(db);
-  });
-
-  tearDown(() async {
-    await db.close();
   });
 
   test('watchAlbums returns AlbumUI list in order', () async {
@@ -401,8 +397,8 @@ void main() {
       ('bravo', 100),
       ('charlie', 100),
     ]) {
-      // Audit 4A(c) #3: albums at the real layer too (each fixture album
-      // carries the token in its own name).
+      // Albums at the real layer too (each fixture album carries the token in
+      // its own name).
       test('"$token" → $n artists, $n albums and $n tracks', () async {
         final albums = await repo.search(
           token,
@@ -447,6 +443,93 @@ void main() {
         limitPerType: 100,
       );
       expect(refined.artists.map((a) => a.name), contains(excluded.single));
+    });
+  });
+
+  group('more matches than shown', () {
+    for (final (token, n, rows, more) in [
+      ('alpha', 99, 99, false),
+      ('bravo', 100, 100, false),
+      ('charlie', 101, 100, true),
+    ]) {
+      test('"$token" ($n matches per kind): $rows rows, more exist: $more '
+          'for artists, albums and songs', () async {
+        for (var i = 1; i <= n; i++) {
+          await fixture.insertAlbum(
+            artist: '$token Artist $i',
+            album: '$token Album $i',
+            uuids: ['$token$i'],
+            trackTitlePrefix: '$token Song',
+          );
+        }
+        await _populateFts(db);
+
+        final r = await repo.search(token, limitPerType: 100);
+
+        expect(r.artists, hasLength(rows));
+        expect(r.albums, hasLength(rows));
+        expect(r.tracks, hasLength(rows));
+        expect(r.moreArtists, more);
+        expect(r.moreAlbums, more);
+        expect(r.moreTracks, more);
+      });
+    }
+
+    test('a mixed query flags only the kind with more than 100', () async {
+      // 100 artists, 101 albums (the last two albums share an artist).
+      for (var i = 1; i <= 101; i++) {
+        await fixture.insertAlbum(
+          artist: 'mixed Artist ${i > 100 ? 100 : i}',
+          album: 'mixed Album $i',
+          uuids: ['mixed$i'],
+        );
+      }
+      await _populateFts(db);
+
+      final r = await repo.search(
+        'mixed',
+        types: {SearchType.artists, SearchType.albums},
+        limitPerType: 100,
+      );
+
+      expect(r.artists, hasLength(100));
+      expect(r.albums, hasLength(100));
+      expect(r.moreArtists, isFalse);
+      expect(r.moreAlbums, isTrue);
+      expect(r.moreTracks, isFalse, reason: 'tracks were not requested');
+    });
+
+    test('the Downloaded filter applies before the look-ahead: 100 downloaded '
+        'matches and 5 not downloaded give 100 rows and no flag', () async {
+      for (var i = 1; i <= 105; i++) {
+        await fixture.insertAlbum(
+          artist: 'dl Artist $i',
+          album: 'dl Album $i',
+          uuids: ['dl$i'],
+          trackTitlePrefix: 'dl Song',
+        );
+        if (i <= 100) {
+          await (db.update(db.tracks)..where((t) => t.uuidId.equals('dl$i')))
+              .write(TracksCompanion(filePath: Value('/dl/$i.flac')));
+        }
+      }
+      await _populateFts(db);
+
+      final r = await repo.search(
+        'dl',
+        limitPerType: 100,
+        downloadedOnly: true,
+      );
+
+      expect(r.artists, hasLength(100));
+      expect(r.albums, hasLength(100));
+      expect(r.tracks, hasLength(100));
+      expect(r.moreArtists, isFalse);
+      expect(r.moreAlbums, isFalse);
+      expect(r.moreTracks, isFalse);
+
+      final all = await repo.search('dl', limitPerType: 100);
+      expect(all.moreTracks, isTrue, reason: 'without the filter 105 match');
     });
   });
 
@@ -576,7 +659,7 @@ void main() {
       types: {SearchType.artists},
     );
     expect(oneMissing.artists, isEmpty);
-    // Tokenizer behaviour the live run relies on (unicode61, prefix terms).
+    // Tokenizer behaviour the search relies on (unicode61, prefix terms).
     final apostrophe = await repo.search(
       "guns n'",
       types: {SearchType.artists},
@@ -636,8 +719,8 @@ void main() {
       expect(p2.damagedFilePath, '/dl/p2.m4a');
     });
 
-    // Pre-Phase-10 download-state tidy (A2-5 (c)): the listed rows are read
-    // again whole, so a tag that changed since the list was read shows too.
+    // The listed rows are read again whole, so a tag that changed since the
+    // list was read shows too.
     test('re-reads the whole row: a changed tag shows with the download',
         () async {
       final before = await loadTracks();
@@ -710,7 +793,7 @@ void main() {
       expect(p1.damagedFilePath, equals(null));
       expect(p1.revision, before.first.revision, reason: 'not a download col');
     });
-    // U29-B-11: a damaged download is read from the row, so a list shows the
+    // A damaged download is read from the row, so a list shows the
     // track as damaged, not as downloaded.
     test('a damaged download is read from the row', () async {
       await (db.update(db.tracks)..where((t) => t.uuidId.equals('p2'))).write(

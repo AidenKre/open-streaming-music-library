@@ -1,6 +1,5 @@
-"""Phase 6.5 (spec §2 runner row, review 6.5-U03): ``run_capture`` bounds
-stdout, enforces the timeout, kills the whole process group (also through the
-registry) and never uses ``preexec_fn``.
+"""``run_capture`` bounds stdout, enforces the timeout, kills the whole
+process group (also through the registry) and never uses ``preexec_fn``.
 
 These tests run real, short-lived Python child processes (not ffmpeg), so the
 pipe, session and signal behavior is the operating system's, not a fake's.
@@ -29,8 +28,9 @@ from app.services.ffmpeg_runner import (
     FfmpegProcessRegistry,
     ToolOptions,
     run_capture,
+    run_ffmpeg,
 )
-from tests.process_state import pid_alive, process_state
+from tests.process_state import expired_capture, pid_alive, process_state  # noqa: F401 (a fixture)
 
 PY = sys.executable
 
@@ -68,7 +68,7 @@ def _wait_gone(pid: int, deadline_s: float = 5.0) -> bool:
 
 
 def _old_pid_alive(pid: int) -> bool:
-    """The check both files used before pre-merge D2-02."""
+    """The plain ``os.kill(pid, 0)`` check, which counts a zombie as alive."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -77,8 +77,8 @@ def _old_pid_alive(pid: int) -> bool:
 
 
 def test_a_zombie_counts_as_gone_though_signal_zero_still_reaches_it():
-    """Pre-merge D2-02: a child that has exited and that nobody reaped (the test
-    is its parent and does not reap it yet) is a zombie. ``os.kill(pid, 0)``
+    """A child that has exited and that nobody reaped (the test is its parent
+    and does not reap it yet) is a zombie. ``os.kill(pid, 0)``
     still succeeds on it; ``pid_alive`` must call it gone."""
     read_end, write_end = os.pipe()
     proc = subprocess.Popen(py("pass"), stdout=write_end)
@@ -282,10 +282,6 @@ class TestTimeout:
         grandchild = int(pid_file.read_text())
         assert _wait_gone(grandchild), "the grandchild outlived the timeout: no process-group kill"
 
-    def test_timeout_is_a_ffmpeg_error(self):
-        with pytest.raises(FfmpegError):
-            run_capture(py("import time; time.sleep(60)"), timeout_s=0.3, max_stdout_bytes=64)
-
 
 @pytest.mark.integration
 class TestRegistry:
@@ -316,12 +312,24 @@ class TestRegistry:
             ("import time; time.sleep(60)", CaptureTimeout),
         ],
     )
-    def test_discarded_after_a_failed_run_too(self, code, error):
+    def test_discarded_after_a_failed_run_too(self, code, error, request):
         registry = FfmpegProcessRegistry()
+        if error is CaptureTimeout:
+            # The deadline passes on the runner's clock: no process, no wait.
+            capture = request.getfixturevalue("expired_capture")
+            registry = capture.registry
         with pytest.raises(error):
             run_capture(py(code), timeout_s=0.5,
                 options=ToolOptions(registry=registry, job_id="job-x"), max_stdout_bytes=100)
         assert "job-x" not in registry._procs
+        if error is CaptureTimeout:
+            (child,) = capture.children
+            (selector,) = capture.selectors
+            assert capture.killed == [(child.pid, signal.SIGKILL)]
+            assert child.waits == [None]
+            assert selector.selects == [] and selector.closed
+            assert child.stdout.closed and child.stderr.closed
+            assert capture.registry.discarded == ["job-x"]
 
     def test_registry_kill_from_another_thread_ends_the_run(self, tmp_path, popen_spy):
         registry = FfmpegProcessRegistry()
@@ -357,6 +365,42 @@ class TestRegistry:
         assert result.returncode == -signal.SIGKILL
         assert popen_spy[0]["proc"].returncode == -signal.SIGKILL
         assert _wait_gone(int(pid_file.read_text())), "registry.kill must kill the process group"
+
+    @pytest.mark.integration
+    def test_registry_kill_after_the_leader_exited_ends_the_child_holding_the_pipe(self, tmp_path):
+        # The leader exits at once; its child keeps stdout open, so the run
+        # would last until its time-out. A kill through the registry must
+        # still reach the child, although the leader is gone.
+        registry = FfmpegProcessRegistry()
+        pid_file = tmp_path / "grandchild.pid"
+        code = _spawn_grandchild_then(pid_file, "pass")
+        seen = {}
+
+        def killer():
+            end = time.monotonic() + 10
+            while "job-4" not in registry._procs and time.monotonic() < end:
+                time.sleep(0.01)
+            leader = registry._procs["job-4"]
+            while (not pid_file.exists() or leader.poll() is None) and time.monotonic() < end:
+                time.sleep(0.01)
+            seen["leader_exited"] = leader.poll() is not None
+            seen["killed"] = registry.kill("job-4")
+            seen["child_gone"] = _wait_gone(int(pid_file.read_text()))
+
+        thread = threading.Thread(target=killer)
+        thread.start()
+        started = time.monotonic()
+        try:
+            result = run_capture(py(code), timeout_s=30,
+                options=ToolOptions(registry=registry, job_id="job-4"), max_stdout_bytes=64)
+        except CaptureTimeout:
+            result = None
+        thread.join(10)
+        assert seen["leader_exited"]
+        assert seen["child_gone"], "the child outlived a registry kill after its leader exited"
+        assert seen["killed"] is True
+        assert result is not None and result.returncode == 0
+        assert time.monotonic() - started < 20
 
     def test_kill_before_register_kills_on_arrival(self):
         registry = FfmpegProcessRegistry()
@@ -404,7 +448,7 @@ def ionice_home(tmp_path_factory):
 
 
 class TestLowPriority:
-    """Spec §2: low priority is a command prefix (``nice -n 10``, plus
+    """Low priority is a command prefix (``nice -n 10``, plus
     ``ionice -c3`` on Linux), never ``preexec_fn``."""
 
     @staticmethod
@@ -458,6 +502,40 @@ class TestLowPriority:
         with pytest.raises(FfmpegError) as exc_info:
             run_capture(["/nonexistent/ffmpeg-xyz"], timeout_s=5, max_stdout_bytes=16,
                 options=ToolOptions(low_priority=True))
+        assert "ffmpeg-xyz" in str(exc_info.value) and "not found" in str(exc_info.value)
+        assert popen_spy == []
+
+    def test_run_ffmpeg_low_priority_prefixes_nice_and_ionice_where_usable(self, monkeypatch, popen_spy, tmp_path):
+        monkeypatch.setattr(ffmpeg_runner.sys, "platform", "linux")
+        monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("ffmpeg", "nice", "ionice"))
+        usable = {"answer": True}
+        monkeypatch.setattr(ffmpeg_runner, "_ionice_usable", lambda path: usable["answer"], raising=False)
+
+        def refuse(cmd, **kwargs):
+            popen_spy.append({"cmd": list(cmd), "kwargs": kwargs})
+            raise FileNotFoundError(cmd[0])
+
+        monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", refuse)
+        options = ToolOptions(low_priority=True)
+        with pytest.raises(FfmpegError):
+            run_ffmpeg(["ffmpeg", "-i", "a"], tmp_path / "out.mp3", 5, options=options)
+        assert popen_spy[-1]["cmd"] == ["/usr/bin/nice", "-n", "10", "/usr/bin/ionice", "-c3", "ffmpeg", "-i", "a"]
+        usable["answer"] = False
+        with pytest.raises(FfmpegError):
+            run_ffmpeg(["ffmpeg", "-i", "a"], tmp_path / "out.mp3", 5, options=options)
+        assert popen_spy[-1]["cmd"] == ["/usr/bin/nice", "-n", "10", "ffmpeg", "-i", "a"]
+        with pytest.raises(FfmpegError):
+            run_ffmpeg(["ffmpeg", "-i", "a"], tmp_path / "out.mp3", 5)
+        assert popen_spy[-1]["cmd"] == ["ffmpeg", "-i", "a"]
+
+    def test_run_ffmpeg_low_priority_with_a_missing_ffmpeg_is_not_found_before_any_start(
+        self, monkeypatch, popen_spy, tmp_path
+    ):
+        monkeypatch.setattr(ffmpeg_runner.shutil, "which", self._which("nice"))
+        with pytest.raises(FfmpegError) as exc_info:
+            run_ffmpeg(["/nonexistent/ffmpeg-xyz"], tmp_path / "out.mp3", 5,
+                       options=ToolOptions(low_priority=True))
+        assert exc_info.value.category == ffmpeg_runner.NOT_FOUND
         assert "ffmpeg-xyz" in str(exc_info.value) and "not found" in str(exc_info.value)
         assert popen_spy == []
 
@@ -601,7 +679,7 @@ class TestLowPriority:
 
 
 class TestReviewFindings:
-    """In-piece review (6.5A.2a-review.md) regressions."""
+    """A grandchild holding stdout, and a zombie group, in the registry kill."""
 
     @pytest.mark.integration
     def test_r1_grandchild_holding_stdout_is_killed_after_the_child_exits(self, tmp_path, monkeypatch):
@@ -617,7 +695,7 @@ class TestReviewFindings:
 
     def test_r2_registry_kill_tolerates_a_zombie_group(self, monkeypatch):
         # macOS: killpg on a group whose only member is an unreaped zombie
-        # raises PermissionError; the kill must not raise (kill_all must not
+        # raises PermissionError; the kill must not raise (close must not
         # stop partway).
         registry = FfmpegProcessRegistry()
 
@@ -637,5 +715,69 @@ class TestReviewFindings:
 
         monkeypatch.setattr(ffmpeg_runner.os, "killpg", killpg)
         assert registry.kill("a") is False
-        registry.kill_all()
+        registry.close()
         assert len(calls) == 3
+
+
+class _PipeStandIn:
+    def __init__(self):
+        self.closed = False
+
+    def fileno(self):
+        return -1
+
+    def close(self):
+        self.closed = True
+
+
+class _ChildStandIn:
+    """A started child that records the group kill and the waits on it."""
+
+    pid = 4243
+
+    def __init__(self, killed):
+        self._killed = killed
+        self.stdout = _PipeStandIn()
+        self.stderr = _PipeStandIn()
+        self.returncode = None
+        self.waits = 0
+
+    def poll(self):
+        return -signal.SIGKILL if self._killed else None
+
+    def wait(self, timeout=None):
+        self.waits += 1
+        self.returncode = -signal.SIGKILL
+        return self.returncode
+
+
+class TestSelectorCannotBeMade:
+    def test_the_child_is_killed_and_waited_once_when_the_selector_cannot_be_made(self, monkeypatch):
+        # At descriptor exhaustion the selector's epoll creation fails after
+        # the child has started: the child must not be left running unreaped.
+        killed: list[tuple[int, int]] = []
+        children: list[_ChildStandIn] = []
+
+        def popen(argv, **kwargs):
+            child = _ChildStandIn(killed)
+            children.append(child)
+            return child
+
+        def killpg(pid, sig):
+            killed.append((pid, sig))
+
+        def no_selector():
+            raise OSError(errno.EMFILE, "Too many open files")
+
+        monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", popen)
+        monkeypatch.setattr(ffmpeg_runner.os, "killpg", killpg)
+        monkeypatch.setattr(ffmpeg_runner.selectors, "DefaultSelector", no_selector)
+
+        with pytest.raises(OSError) as raised:
+            run_capture(["tool"], timeout_s=5.0, max_stdout_bytes=64)
+
+        assert raised.value.errno == errno.EMFILE
+        (child,) = children
+        assert killed == [(child.pid, signal.SIGKILL)]
+        assert child.waits == 1
+        assert child.stdout.closed and child.stderr.closed

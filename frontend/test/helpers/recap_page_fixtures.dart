@@ -1,6 +1,6 @@
 // The Year in music page's fixtures: a fixed now, its token, recaps built
 // through listeningStatsOf, and the fake page controller (moved here from
-// annual_recap_page_test.dart, APP-TEST stage 2).
+// annual_recap_page_test.dart).
 import 'dart:async';
 import 'dart:ui' show Rect;
 

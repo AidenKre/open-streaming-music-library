@@ -1,6 +1,5 @@
-// Phase 8 spec §4 para 3, §6 paras 1-3, review 8-V01 (8B.1c, S8): the
-// deletion review sheet and its confirmation render what
-// DeletionReviewControls says and forward every input to it (SC-26).
+// The deletion review sheet and its confirmation render what
+// DeletionReviewControls says and forward every input to it.
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
@@ -489,8 +488,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // DR-B-01: only Cancel or the confirm button closes it (PopScope with
-    // canPop false): Escape and the system back action leave it open.
+    // Only Cancel or the confirm button closes it (PopScope with canPop
+    // false): Escape and the system back action leave it open.
     testWidgets('Escape and the back action leave the dialog open', (
       tester,
     ) async {
@@ -658,7 +657,7 @@ void main() {
   });
 
   group('review r1', () {
-    // R1-1: while the deletion is being handed over, the dialog cannot be
+    // While the deletion is being handed over, the dialog cannot be
     // dismissed (a dismissal would look like Cancel while it is sent).
     testWidgets('the confirmation cannot be dismissed by tapping outside',
         (tester) async {
@@ -674,9 +673,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // R1-4: look-alike copies show their album, and no ID, in the review
-    // or in the confirmation (owner, 2026-11-17: "We should never reveal
-    // track ids to users.").
+    // Look-alike copies show their album, and no ID, in the review or in
+    // the confirmation (track ids are never revealed to users).
     testWidgets('look-alike targets show their album and no ID in the '
         'review and in the confirmation', (tester) async {
       Map<String, dynamic> twin(String uuid) => {
@@ -718,8 +716,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // R1 nit: after a review goes out of date or fails, it can be asked
-    // again from the sheet.
+    // After a review goes out of date or fails, it can be asked again from
+    // the sheet.
     for (final stage in [ReviewStage.idle, ReviewStage.failed]) {
       testWidgets('Review again from ${stage.name}', (tester) async {
         fake.stage = stage;

@@ -1,8 +1,8 @@
-"""Phase 7A.2a: POST /jobs answers a storage refusal with the SC-22 envelope.
+"""POST /jobs answers a storage refusal with the typed error envelope.
 
-507, a stable code, retryable, the needed byte count, and never a path.
-Review r2 7-R2-06: no ``available`` figure (it moves with other users'
-reservations); unknown free space has its own code, never 0.
+507, a stable code, retryable, the needed byte count, and never a path. No
+``available`` figure (it moves with other users' reservations); unknown free
+space has its own code, never 0.
 """
 
 from types import SimpleNamespace
@@ -34,7 +34,7 @@ def test_a_conversion_without_room_answers_507_with_the_typed_envelope(held_clie
     assert {k: detail[k] for k in ("error", "retryable")} == {
         "error": "insufficient_storage", "retryable": True,
     }
-    assert "available" not in detail  # review r2 7-R2-06: no server-wide figure
+    assert "available" not in detail  # no server-wide figure
     # 1.0 s of 192 kbps AAC = 24000 bytes; x2.2 + 16 MiB headroom.
     assert detail["needed"] == int(24000 * 2.2) + 16 * MIB
     assert floor > 1  # the floor alone already refuses
@@ -63,8 +63,8 @@ def test_unknown_free_space_answers_507_with_available_null(held_client, tmp_pat
 
 
 def test_a_refusal_carries_no_figure_that_moves_with_other_users(held_client, tmp_path):
-    """Review r2 7-R2-06 (as 7-R1-19 for uploads): the caller learns what is
-    needed, never the free room, which moves with other users' reservations."""
+    """The caller learns what is needed, never the free room, which moves with
+    other users' reservations."""
     from app.services.storage_ledger import CONVERSION
     from tests.owned_database import add_test_user
 

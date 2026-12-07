@@ -1,31 +1,35 @@
-// 7B.1d S12: SC-15 for uploads. `quiesce()` cancels transfers, polling,
-// status queries and the runner and returns promptly; the reset runs it
-// after history and before durable submissions, without building the
-// manager just to stop it. The Disconnect confirmation gets "N uploads not
-// yet sent" for this binding's files whose bytes the server doesn't have
-// (round 3: rows kept from an ended sign-in are counted too: a reset
-// removes them). One manager per scope, sharing the scope's DurableSubmission.
+// Reset for uploads. `quiesce()` cancels transfers, polling, status queries and
+// the runner and returns promptly; the reset runs it after history and before
+// durable submissions, without building the manager just to stop it. The
+// Disconnect confirmation gets "N uploads not yet sent" for this binding's
+// files whose bytes the server doesn't have (rows kept from an ended sign-in
+// are counted too: a reset removes them). One manager per scope, sharing the
+// scope's DurableSubmission.
 import 'dart:async';
 
-import 'package:drift/native.dart';
+import 'package:drift/drift.dart' show QueryExecutor, QueryInterceptor;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/clock.dart';
+import 'package:frontend/models/feature_blocks.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_import_sync.dart';
+import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_source.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart';
 
 void main() {
@@ -80,6 +84,100 @@ void main() {
       await expectLater(h.manager.quiesce(), completes);
     });
 
+    test('a quiesce while a file is being hashed: nothing more is hashed '
+        'or stored, nothing is written afterwards, and the run stays '
+        'preparing', () async {
+      final writes = _Writes();
+      final fresh = await UploadHarness.create(interceptor: writes);
+      addTearDown(fresh.dispose);
+      fresh.feature = const AdvertisedFeature(
+        UploadsFeature(
+          version: 1,
+          limits: UploadLimits(receivesPerDevice: 2, maxFilesPerBatch: 2),
+        ),
+        fromCache: false,
+      );
+      final third = _HeldSource(await fresh.file('c.flac', 'abcde'));
+      final fourth = _HeldSource(await fresh.file('d.flac', 'abcdef'));
+      final adding = fresh.manager.addFiles([
+        await fresh.file('a.flac', 'abc'),
+        await fresh.file('b.flac', 'abcd'),
+        third,
+        fourth,
+      ]);
+      await withinTime(third.opened.future, reason: 'the third file read');
+      // Changed while read: a preparation that went on would count it.
+      fresh.writeFile(third, 'abcdefgh');
+
+      await withinTurns(fresh.manager.quiesce(), reason: 'the quiesce');
+      writes.armed = true;
+      third.release.complete();
+      await withinTime(adding, reason: 'the preparation ended');
+      await pumpEventQueue();
+
+      expect(writes.statements, isEmpty);
+      expect(fourth.opens, 0);
+      final run = (await fresh.db
+              .customSelect('SELECT state, files_prepared FROM upload_runs')
+              .get())
+          .single
+          .data;
+      expect(run, {'state': 'preparing', 'files_prepared': 2});
+      expect((await fresh.intents()).map((r) => r['batch_uuid']),
+          ['u-1', 'u-1']);
+      expect((await fresh.submissions()).map((r) => r['operation_uuid']),
+          ['u-1']);
+    });
+
+    test('a quiesce while a batch is being stored: nothing is written '
+        'afterwards, and the next manager allocates the batch with the '
+        'body the run froze', () async {
+      final writes = _Writes();
+      final fresh = await UploadHarness.create(interceptor: writes);
+      addTearDown(fresh.dispose);
+      Future<void>? quiescing;
+      final stored = Completer<void>();
+      final storing = Completer<void>();
+      writes.beforeInsert = (statement) async {
+        if (quiescing == null && statement.contains('upload_intents')) {
+          quiescing = fresh.manager.quiesce();
+          storing.complete();
+          await stored.future;
+        }
+      };
+      final adding = fresh.manager.addFiles([await fresh.file('a.flac', 'abc')]);
+      await withinTime(storing.future, reason: 'the intents stored');
+      var quiesced = false;
+      unawaited(quiescing!.then((_) => quiesced = true));
+      await pumpEventQueue();
+      // The quiesce waits for the batch being stored.
+      expect(quiesced, isFalse);
+      stored.complete();
+      await withinTurns(quiescing!, reason: 'the quiesce');
+      writes.armed = true;
+      await withinTurns(adding, reason: 'the preparation ended');
+      await pumpEventQueue();
+      expect(writes.statements, isEmpty);
+      writes.armed = false;
+
+      fresh.manager = fresh.build();
+      fresh.manager.start();
+      await fresh.verify();
+      await fresh.pump();
+
+      expect(fresh.api.calls, contains('allocate u-1'));
+      final frozen = (await fresh.db
+              .customSelect(
+                "SELECT frozen_body_json, state FROM durable_submissions "
+                "WHERE operation_uuid = 'u-1'",
+              )
+              .get())
+          .single
+          .data;
+      expect(frozen['state'], 'accepted');
+      expect(fresh.api.allocations, [frozen['frozen_body_json']]);
+    });
+
     test('a quiesce while the gate is unverified ends the wait', () async {
       final fresh = await UploadHarness.create();
       addTearDown(fresh.dispose);
@@ -118,8 +216,7 @@ void main() {
         expect(await reporter.pendingLossSummary(), '1 upload not yet sent',
             reason: s);
       }
-      // Those that still need sending do; so does a part-received one
-      // (signoff-8-logout-warning #4).
+      // Those that still need sending do; so does a part-received one.
       for (final s in ['allocated', 'transferring', 'receiving',
           'needs_reselect', 'source_changed']) {
         await h.db.customStatement(
@@ -129,16 +226,15 @@ void main() {
             reason: s);
       }
 
-      // Kept from an ended sign-in (round 3): a reset removes them, so they
-      // count.
+      // Kept from an ended sign-in: a reset removes them, so they count.
       await h.binding.rotate();
       expect(await reporter.pendingLossSummary(), '2 uploads not yet sent');
     });
   });
 
-  // signoff-8-logout-warning round 3: a log-out that kept the unsent
-  // records, then the same user's login took them over: a file cut off
-  // mid-transfer continues from this device, under the new sign-in.
+  // A log-out that kept the unsent records, then the same user's login took
+  // them over: a file cut off mid-transfer continues from this device, under
+  // the new sign-in.
   group('taken over after the same user signs in again', () {
     late UploadHarness h;
     setUp(() async {
@@ -177,21 +273,24 @@ void main() {
     late AppDatabase db;
     late ProviderContainer c;
 
-    setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
-      await seedTestBinding(db, reconciled: true);
-      c = ProviderContainer(
+    // The scope is disposed at the end of the case, before the database's
+    // own close; a case that disposes its scope itself asks for none.
+    ProviderContainer scope({bool disposeAtEnd = true}) {
+      return testContainer(
+        db: db,
+        clock: FakeClock(),
         overrides: [
-          databaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(FakeClock()),
           autoVerifiedGateOverride(startOnRead: false),
           uploadsApiProvider.overrideWithValue(FakeUploadsApi()),
         ],
+        disposeAtEnd: disposeAtEnd,
       );
-    });
-    tearDown(() async {
-      c.dispose();
-      await db.close();
+    }
+
+    setUp(() async {
+      db = testDatabase();
+      await seedTestBinding(db, reconciled: true);
+      c = scope();
     });
 
     test('a reset quiesces uploads after history and before submissions, '
@@ -222,8 +321,8 @@ void main() {
           isTrue);
     });
 
-    // TR-UPLOAD-06: the library sync after an import needs no page; it
-    // lives as long as the manager (built at cold start by recovery).
+    // The library sync after an import needs no page; it lives as long as the
+    // manager (built at cold start by recovery).
     test('TR-UPLOAD-06 the import sync lives with the manager', () {
       expect(c.exists(uploadImportSyncProvider), isFalse);
       c.read(uploadManagerProvider);
@@ -231,10 +330,83 @@ void main() {
     });
 
     test('disposing the scope quiesces the manager', () async {
-      final m = c.read(uploadManagerProvider);
-      c.dispose();
+      final own = scope(disposeAtEnd: false);
+      final m = own.read(uploadManagerProvider);
+      own.dispose();
       await Future<void>.delayed(Duration.zero);
       expect(m.isClosed, isTrue);
     });
   });
+}
+
+/// Records the writes that reach SQLite while [armed]; every insert waits
+/// for [beforeInsert] first.
+class _Writes extends QueryInterceptor {
+  bool armed = false;
+  final statements = <String>[];
+  Future<void> Function(String statement)? beforeInsert;
+
+  void _note(String statement) {
+    if (armed) statements.add(statement);
+  }
+
+  @override
+  Future<int> runInsert(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    await beforeInsert?.call(statement);
+    _note(statement);
+    return super.runInsert(executor, statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _note(statement);
+    return super.runUpdate(executor, statement, args);
+  }
+
+  @override
+  Future<int> runDelete(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _note(statement);
+    return super.runDelete(executor, statement, args);
+  }
+}
+
+/// A file whose reading waits for [release].
+class _HeldSource extends FileUploadSource {
+  _HeldSource(this._file)
+    : super(
+        path: _file.path,
+        displayName: _file.displayName,
+        length: _file.length,
+        mtimeMs: _file.mtimeMs,
+      );
+
+  final FileUploadSource _file;
+  final release = Completer<void>();
+
+  /// Completed at the first read.
+  final opened = Completer<void>();
+  int opens = 0;
+
+  @override
+  Stream<List<int>> openRead() async* {
+    opens++;
+    if (!opened.isCompleted) opened.complete();
+    await release.future;
+    yield* _file.openRead();
+  }
+
+  @override
+  Future<bool> unchangedSinceSelected() => _file.unchangedSinceSelected();
 }

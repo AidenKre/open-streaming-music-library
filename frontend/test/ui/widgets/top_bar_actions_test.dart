@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
@@ -17,21 +16,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
+import '../../helpers/test_database.dart';
 
-/// SC-08: the top bar renders the derived TopBarAction list and navigates
-/// through the session host.
+/// The top bar renders the derived TopBarAction list and navigates through
+/// the session host.
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
   Widget shell({List<Object> overrides = const []}) => harness.wrap(
@@ -86,7 +83,7 @@ void main() {
     );
     expect(find.byTooltip('Downloads'), findsNothing);
     expect(find.byTooltip('Settings'), findsOneWidget);
-    // Audit 4A(c): the action appears as soon as it becomes available.
+    // The action appears as soon as it becomes available.
     ProviderScope.containerOf(
       tester.element(find.byTooltip('Settings')),
     ).read(off.notifier).state = true;
@@ -109,7 +106,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // ---- Phase 7 (SC-08): the Uploads action, gated by the uploads block ----
+  // ---- The Uploads action, gated by the uploads block ----
 
   const uploads = FeatureBlocks(uploads: UploadsFeature(version: 1));
 

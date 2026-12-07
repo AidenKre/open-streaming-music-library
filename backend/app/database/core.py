@@ -6,8 +6,10 @@ than one domain uses it:
 
 - the connection (``open_connection``, ``_connection``) and the durable point (``make_durable``);
 - the revision counter (``_next_revision``, ``_bump_track_revision``);
-- operation receipts (SC-16c) and the storage settle;
-- the transaction primitives (SC-16a) that more than one domain runs inside a
+- operation receipts, the storage settle and the storage-usage reads
+  (the ledger's totals and the owner's usage, whose sums the ledger's
+  admission and ``StorageUsagePart`` both read);
+- the transaction primitives that more than one domain runs inside a
   transaction of its own: a track's rows with its artist, album and search
   rows; a track's audio-identity row; the release of a cover-art row.
 
@@ -34,6 +36,8 @@ from pathlib import Path
 from typing import Any, Mapping, Optional
 
 from app.core.owner import _require_owner
+from app.core.storage_limit import StorageLimitKind, effective_limit_bytes
+from app.core.storage_purposes import COUNTED_FOR_OWNER, ON_DISK
 from app.database.operation_receipts import (
     New as OpNew,
     OperationConflict,
@@ -43,7 +47,23 @@ from app.database.operation_receipts import (
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 
-# TODO: catch specific sqlite3 exceptions rather than broad Exception
+# The rows one write transaction of a long run writes (a ZIP's manifest, its
+# publication, an archive's cancel), so that none holds the write lock long.
+ROWS_PER_TRANSACTION = 1_000
+
+# Identity-value columns of the identity tables only. Lifecycle columns
+# (generation, match_state, attempts, priority, stat_*, ...) belong to the
+# database writers.
+IDENTITY_COLUMNS: tuple[str, ...] = (
+    "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
+    "bits_per_sample", "failure_reason", "computed_at", "tool_versions",
+)
+
+# Fingerprint-layer value columns, disjoint from IDENTITY_COLUMNS. Written by
+# identity_to_columns only for a computed FingerprintIdentity.
+FINGERPRINT_COLUMNS: tuple[str, ...] = (
+    "fp_state", "fp_algorithm", "fp_backend", "fp_duration_s", "fp_item_count", "fp_data",
+)
 
 # Why a track's audio identity went stale (see _mark_audio_identity_stale_in).
 STALE_REASONS = frozenset({"tag_write", "conversion", "settle"})
@@ -99,6 +119,11 @@ class OwnerMismatch(Exception):
     """
 
 
+DatabaseError = sqlite3.Error
+DatabaseRefused = sqlite3.OperationalError
+DatabaseConstraintError = sqlite3.IntegrityError
+
+
 class TrackNotFound(Exception):
     """Raised when a metadata edit targets a uuid that no longer exists."""
 
@@ -123,6 +148,22 @@ def effective_artist(album_artist: Optional[str], artist: Optional[str]) -> Opti
     if artist and artist.strip():
         return artist.strip()
     return None
+
+
+_ASCII_LOWER = {code: code + 32 for code in range(ord("A"), ord("Z") + 1)}
+
+
+def tag_match_key(value: Optional[str]) -> Optional[str]:
+    """The key two tags are compared by: NFC, surrounding white space stripped,
+    ASCII ``A-Z`` lowered only (as SQLite ``LOWER()`` does, which is how the
+    catalog finds an artist or album again). Empty is ``None``, a missing value.
+    Two values match when both are ``None`` or both are present and equal."""
+    if value is None:
+        return None
+    key = unicodedata.normalize("NFC", value).strip()
+    if not key:
+        return None
+    return key.translate(_ASCII_LOWER)
 
 
 def _library_identity(
@@ -194,6 +235,11 @@ TRACK_SELECT_COLUMNS = (
     "t.created_at, t.last_updated, t.revision, t.owner_id"
 )
 
+CONVERSION_JOB_COLUMNS = (
+    "id, uuid_id, target_codec, target_container, target_bitrate, "
+    "base_revision, status, error_text, retryable, batch_id, created_at, updated_at, owner_id"
+)
+
 
 def _track_select_columns(*extra_columns: str) -> str:
     columns = TRACK_SELECT_COLUMNS
@@ -254,6 +300,46 @@ def open_connection(
     return conn
 
 
+@dataclass(frozen=True)
+class OwnerUsage:
+    """What one user's storage limit is read against. ``library_known`` is the sum of the
+    known track sizes and ``sizes_unknown`` the number of tracks whose size is not known
+    (never counted as zero); ``counted`` is the user's ledger rows that count toward the
+    limit; ``limit_bytes`` is None when the user has no limit; ``limit_kind`` is the
+    stored kind of the user's limit. The three figures are None when they were not read
+    (an admission for a user without a limit): not read is not zero."""
+
+    library_known: int | None
+    sizes_unknown: int | None
+    counted: int | None
+    limit_bytes: int | None
+    limit_kind: StorageLimitKind
+
+
+@dataclass(frozen=True)
+class StorageTotals:
+    """Bytes held by the storage ledger: ``reserved`` (every row whose bytes are not already
+    on disk) and ``owner`` (None when nothing about the owner was read)."""
+
+    reserved: int
+    owner: OwnerUsage | None
+
+
+@dataclass(frozen=True)
+class AllocationTotals:
+    """What an allocation is admitted against: the owner's usage and ``announced``, the
+    summed expected bytes of the owner's items that are allocated and not yet received (None
+    when not read: the owner has no limit)."""
+
+    usage: OwnerUsage
+    announced: int | None
+
+
+def _age(now: int, oldest: int | None) -> int | None:
+    """Seconds since ``oldest`` (None when nothing waits)."""
+    return None if oldest is None else max(0, now - oldest)
+
+
 class DatabaseCore:
     """What every part of ``Database`` shares. See the module docstring."""
 
@@ -266,14 +352,10 @@ class DatabaseCore:
         conn = open_connection(self.context.database_path, timeout=timeout)
         try:
             if immediate:
-                # Acquire SQLite's write lock up front, before the caller reads
-                # anything: a plain SELECT (the default, non-immediate mode)
-                # holds no lock, so a check-then-write sequence built on it is
-                # not atomic across connections -- a second connection's own
-                # check can pass against the same stale value before the first
-                # connection's write lands. immediate=True closes that gap by
-                # making a concurrent caller's own BEGIN IMMEDIATE block until
-                # this transaction commits or rolls back.
+                # Take the write lock before the caller reads anything, so a
+                # check-then-write is atomic across connections: a plain SELECT
+                # holds no lock, and another connection's check could pass on
+                # the same stale value before this write lands.
                 conn.execute("BEGIN IMMEDIATE")
             yield conn
             if commit:
@@ -325,7 +407,7 @@ class DatabaseCore:
 
     @staticmethod
     def _with_operation_in(conn, *, owner_id, operation_uuid, kind, request_model, now):
-        """Record or replay an operation receipt (SC-16c).
+        """Record or replay an operation receipt.
 
         The caller must hold BEGIN IMMEDIATE, so the check-then-insert is atomic
         across connections; without an open transaction this raises RuntimeError.
@@ -374,15 +456,152 @@ class DatabaseCore:
             raise LookupError(f"no operation receipt for {operation_uuid}")
 
     @staticmethod
-    def _settle_storage_in(conn, reservation_id: int, *, purpose: str) -> bool:
-        """Turn a reservation into a durable (unleased) row of ``purpose``; never opens
-        or commits a transaction. False when nothing changed (unknown id, already settled)."""
+    def _record_uploaded_file_in(
+        conn, *, owner_id: int, sha256: str, byte_length: int, track_uuid: str, now: int
+    ) -> None:
+        """Remember that the file with this digest and length ended as one of the owner's
+        library tracks (``uploaded_files``); never opens or commits a transaction. Two items
+        may carry the same bytes: while the first track is live the second changes nothing;
+        a row whose track is pending deletion is taken over by the new track, so the file
+        stays known when the old track's row goes."""
+        conn.execute(
+            "INSERT INTO uploaded_files "
+            "(owner_id, sha256, byte_length, track_uuid, recorded_at) VALUES (?, ?, ?, ?, ?) "
+            "ON CONFLICT (owner_id, sha256, byte_length) DO UPDATE SET "
+            "track_uuid = excluded.track_uuid, recorded_at = excluded.recorded_at "
+            "WHERE NOT EXISTS (SELECT 1 FROM live_tracks l "
+            "WHERE l.uuid_id = uploaded_files.track_uuid AND l.owner_id = uploaded_files.owner_id)",
+            (owner_id, sha256, byte_length, track_uuid, now),
+        )
+
+    @staticmethod
+    def _storage_totals_in(
+        conn,
+        owner_id: int,
+        *,
+        with_owner: bool,
+        default_limit_bytes: int | None,
+        on_disk_purposes=ON_DISK,
+        minus=("", ()),
+    ) -> StorageTotals:
+        """The ledger's totals inside the caller's transaction, from indexed sums.
+
+        ``reserved`` leaves out the on-disk purposes (their bytes are already off the free
+        count): the ranges of purpose names between the on-disk ones, read through
+        ``idx_storage_reservations_purpose``. With ``with_owner`` the owner's usage is read
+        too (``_owner_usage_in``); without it nothing about the owner is read. ``minus`` (a
+        SQL term and its values) is subtracted from ``reserved`` in the same statement."""
+        names = sorted(set(on_disk_purposes))
+        if names:
+            terms = ["purpose < ?"]
+            args = [names[0]]
+            for low, high in zip(names, names[1:]):
+                terms.append("(purpose > ? AND purpose < ?)")
+                args += [low, high]
+            terms.append("purpose > ?")
+            args.append(names[-1])
+            where = " WHERE " + " OR ".join(terms)
+        else:
+            where, args = "", []
+        reserved = conn.execute(
+            "SELECT COALESCE(SUM(bytes), 0)" + minus[0] + " FROM storage_reservations" + where,
+            [*minus[1], *args],
+        ).fetchone()[0]
+        owner = (
+            DatabaseCore._owner_usage_in(
+                conn, owner_id, default_limit_bytes=default_limit_bytes, sums_when_unlimited=False
+            )
+            if with_owner
+            else None
+        )
+        return StorageTotals(reserved=reserved, owner=owner)
+
+    @staticmethod
+    def _owner_usage_in(
+        conn, owner_id: int, *, default_limit_bytes: int | None, sums_when_unlimited: bool = True
+    ) -> OwnerUsage:
+        """One user's usage inside the caller's transaction: the known track sizes and the
+        number of unknown ones through ``idx_tracks_owner_size``, and the counted ledger rows
+        through ``idx_storage_reservations_owner``; the user's own limit from the two
+        columns of ``users`` (a missing row reads as the default kind). The user's limit is
+        read first: with ``sums_when_unlimited`` False and no limit, the three sums are not
+        read and stay None (an admission never uses them for a user without a limit)."""
+        row = conn.execute(
+            "SELECT storage_limit_kind, storage_limit_bytes FROM users WHERE id = ?",
+            (owner_id,),
+        ).fetchone()
+        if row is None:
+            kind, stored_bytes = StorageLimitKind.DEFAULT, None
+        else:
+            kind, stored_bytes = StorageLimitKind(row[0]), row[1]
+        limit = effective_limit_bytes(kind, stored_bytes, default_limit_bytes)
+        if limit is None and not sums_when_unlimited:
+            return OwnerUsage(
+                library_known=None,
+                sizes_unknown=None,
+                counted=None,
+                limit_bytes=None,
+                limit_kind=kind,
+            )
+        known, unknown = conn.execute(
+            "SELECT COALESCE(SUM(file_size), 0), COUNT(*) - COUNT(file_size)"
+            " FROM tracks WHERE owner_id = ?",
+            (owner_id,),
+        ).fetchone()
+        marks = ",".join("?" * len(COUNTED_FOR_OWNER))
+        counted = conn.execute(
+            "SELECT COALESCE(SUM(bytes), 0) FROM storage_reservations"
+            f" WHERE owner_id = ? AND purpose IN ({marks})",
+            (owner_id, *COUNTED_FOR_OWNER),
+        ).fetchone()[0]
+        return OwnerUsage(
+            library_known=known,
+            sizes_unknown=unknown,
+            counted=counted,
+            limit_bytes=limit,
+            limit_kind=kind,
+        )
+
+    @staticmethod
+    def _announced_bytes_in(conn, owner_id: int) -> int:
+        """The summed ``expected_bytes`` of the owner's ``allocated`` upload items, inside
+        the caller's transaction."""
+        return conn.execute(
+            "SELECT COALESCE(SUM(expected_bytes), 0) FROM upload_items"
+            " WHERE owner_id = ? AND state = 'allocated'",
+            (owner_id,),
+        ).fetchone()[0]
+
+    @staticmethod
+    def _insert_reservation_in(
+        conn, *, owner_id, purpose, subject_ref, nbytes, lease_boot_id
+    ) -> int:
+        """Insert one reservation row inside the caller's transaction; its id."""
+        cursor = conn.execute(
+            "INSERT INTO storage_reservations"
+            " (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
+            " VALUES (?, ?, ?, ?, ?, unixepoch())",
+            (owner_id, purpose, subject_ref, nbytes, lease_boot_id),
+        )
+        return cursor.lastrowid
+
+    @staticmethod
+    def _settle_reservation_in(conn, reservation_id, *, purpose) -> bool:
+        """Make a reservation a durable (unleased) row of ``purpose`` inside the caller's
+        transaction. False when nothing changed (unknown id, already settled)."""
         cursor = conn.execute(
             "UPDATE storage_reservations SET purpose = ?, lease_boot_id = NULL"
             " WHERE id = ? AND (purpose <> ? OR lease_boot_id IS NOT NULL)",
             (purpose, reservation_id, purpose),
         )
         return cursor.rowcount > 0
+
+    @staticmethod
+    def _delete_reservations_in(conn, *, where: str, args: tuple) -> int:
+        """Delete the reservation rows matching ``where`` inside the caller's transaction;
+        the number deleted."""
+        cursor = conn.execute(f"DELETE FROM storage_reservations WHERE {where}", args)
+        return cursor.rowcount
 
     @staticmethod
     def _next_revision(conn) -> int:
@@ -415,8 +634,8 @@ class DatabaseCore:
         hash and a missing identity are both ``exact_state='pending'`` with every
         identity value NULL (unknown, not failed). Only ``IDENTITY_COLUMNS`` are
         returned: a carried fingerprint (fp_* keys) is never an identity-table value."""
-        # Local import: app.services' package init imports this module (cycle).
-        from app.services.audio_identity import IDENTITY_COLUMNS, ExactUnavailable, identity_to_columns
+        # app.services imports this module
+        from app.services.audio_identity import ExactUnavailable, identity_to_columns
         if identity is None or (
             isinstance(identity.exact, ExactUnavailable) and identity.exact.state == "failed"
         ):
@@ -452,12 +671,12 @@ class DatabaseCore:
         conn, uuid_id: str, identity, *, fingerprinter_present: bool,
         stat: Optional[tuple[int, int, int]] = None,
     ) -> None:
-        """SC-16a primitive: (re)write a track's audio-identity row on the caller's
+        """Transaction primitive: (re)write a track's audio-identity row on the caller's
         connection (never opens, commits or closes one). A computed ``failed`` hash
         and a missing identity are both stored as ``exact_state='pending'`` with
         every identity value NULL (unknown, not failed); the worker retries. A
         precomputed print (``identity.fingerprint`` is a ``FingerprintIdentity``,
-        e.g. Phase 7's staged identity) is stored in the same transaction through
+        e.g. an upload's staged identity) is stored in the same transaction through
         ``_write_fingerprint_in``; otherwise fp_state is 'pending' with a
         fingerprinter, else 'unavailable'. match_state is 'pending' either way.
         A track written as exact 'unsupported' loses its open exact pairs in the
@@ -465,7 +684,7 @@ class DatabaseCore:
         ``stat`` (size, mtime_ns, inode of the master the identity describes) is
         stored only when an identity value is written; otherwise, or when None,
         the stat columns are NULL (unknown)."""
-        # Local import: app.services' package init imports this module (cycle).
+        # app.services imports this module
         from app.services.audio_identity import FingerprintIdentity, fingerprint_to_columns
 
         values = DatabaseCore._identity_column_values(identity)
@@ -488,7 +707,7 @@ class DatabaseCore:
 
     @staticmethod
     def _mark_audio_identity_stale_in(conn, uuid_id: str, reason: str) -> bool:
-        """SC-16a primitive: the audio bytes changed, so bump ``generation`` and
+        """Transaction primitive: the audio bytes changed, so bump ``generation`` and
         send the exact layer and the match back to pending. The exact digest is
         kept only for 'tag_write' (the audio did not change). For 'conversion'
         / 'settle' the audio changed, so the digest is cleared (unknown until
@@ -522,7 +741,7 @@ class DatabaseCore:
         conn, uuid_id: str, identity, *, audio_unchanged: bool,
         stat: Optional[tuple[int, int, int]] = None,
     ) -> bool:
-        """SC-16a primitive: store the identity a conversion computed. UPDATE only
+        """Transaction primitive: store the identity a conversion computed. UPDATE only
         (False if there is no row). Bumps ``generation``, keeps the fingerprint
         when the audio is unchanged (except a print failed only with the exact
         hash, which is re-pended), else re-pends it unless 'unavailable'; and
@@ -531,7 +750,13 @@ class DatabaseCore:
         the stored exact state is 'unsupported' the track's open exact pairs are
         removed in the same transaction (dismissed pairs stay). The old stat
         snapshot described the old master: it is replaced by ``stat`` (the new
-        master's, stored only when an identity value is written), else NULL."""
+        master's, stored only when an identity value is written), else NULL.
+        The track's ``file_size`` is written from ``stat`` too (NULL without one):
+        the size of the placed file, never the old master's."""
+        conn.execute(
+            "UPDATE tracks SET file_size = ? WHERE uuid_id = ?",
+            (None if stat is None else stat[0], uuid_id),
+        )
         values = DatabaseCore._identity_column_values(identity)
         values.update(match_state="pending", priority=0, attempts=0, next_attempt_at=None)
         values.update(DatabaseCore._stat_columns(values["exact_state"], stat))
@@ -539,7 +764,7 @@ class DatabaseCore:
         if not audio_unchanged:
             sets.append("fp_state = CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END")
         else:
-            # DEV-6.5-12: a print failed only because the exact hash could not be made
+            # A print failed only because the exact hash could not be made
             # (stored exact 'failed', or 'pending' again after a tag-edit mark) is retried
             # now that a current exact hash is written, as the worker's own exact compute
             # would (``_fp_after_exact``). SET reads the old row, so exact_state is the
@@ -615,7 +840,7 @@ class DatabaseCore:
 
     def _insert_track_in(
         self, conn, track: Track, *, owner_id: int, fingerprinter_present: bool,
-        stat: Optional[tuple[int, int, int]],
+        stat: Optional[tuple[int, int, int]], file_size: Optional[int],
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
 
@@ -632,15 +857,12 @@ class DatabaseCore:
         self._assert_parents_owned(conn, owner_id, artist_id, album_id)
 
         # Clear the owner's own stale tombstone so a re-added uuid is not also
-        # streamed as a delete; the fresh row's higher revision would
-        # supersede it anyway, but dropping it keeps the stream clean.
-        # Never another user's tombstone: that one is theirs.
+        # streamed as a delete. Never another user's tombstone: that one is theirs.
         conn.execute(
             "DELETE FROM track_tombstones WHERE uuid_id = ? AND owner_id = ?",
             (track.uuid_id, owner_id),
         )
 
-        # Insert track with a freshly allocated monotonic revision.
         revision = self._next_revision(conn)
         track.revision = revision
         track.owner_id = owner_id
@@ -651,11 +873,12 @@ class DatabaseCore:
             track.last_updated,
             revision,
             owner_id,
+            file_size,
         )
         tracks_sql_query = (
             "INSERT INTO tracks "
             "(uuid_id, file_path, file_path_fold, file_folder_fold, created_at, last_updated, "
-            "revision, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            "revision, owner_id, file_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
         try:
             temp = conn.cursor().execute(tracks_sql_query, tracks_entry)
@@ -672,7 +895,6 @@ class DatabaseCore:
         ).fetchone() is None:
             raise CoverArtGone(metadata.cover_art_id)
 
-        # Insert trackmetadata
         trackmetadata_entry = (
             track_db_id,
             track.uuid_id,
@@ -768,14 +990,12 @@ class DatabaseCore:
         self, conn, album_name: str | None, artist_id: int, year: int | None, effective_artist: str
     ) -> int:
         if album_name is not None:
-            # Regular album
             conn.execute(
                 'INSERT OR IGNORE INTO albums ("name", "artist_id", "year", "is_single_grouping") '
                 "VALUES (?, ?, ?, 0)",
                 (album_name, artist_id, year),
             )
             was_new_album = conn.execute("SELECT changes()").fetchone()[0] > 0
-            # Update year if new track's year is higher
             conn.execute(
                 "UPDATE albums SET year = ? "
                 "WHERE name_lower = LOWER(?) AND artist_id = ? AND is_single_grouping = 0 "
@@ -794,7 +1014,6 @@ class DatabaseCore:
                     (album_id, album_name, effective_artist),
                 )
         else:
-            # Single grouping
             conn.execute(
                 'INSERT OR IGNORE INTO albums ("name", "artist_id", "year", "is_single_grouping") '
                 "VALUES (NULL, ?, ?, 1)",
@@ -814,6 +1033,22 @@ class DatabaseCore:
                 )
 
         return album_id
+
+    @staticmethod
+    def _recompute_named_album_year(conn, album_id: Optional[int]) -> None:
+        """Reset a *named* album's year to MAX over its remaining members.
+        ``_upsert_album`` only ever raises an album's year, so a downward edit
+        (a member lowering/clearing its year, or leaving the album) needs this.
+        Single-grouping albums carry year as identity and are reconciled by the
+        normal upsert path, so they are excluded."""
+        if album_id is None:
+            return
+        conn.execute(
+            'UPDATE albums SET "year" = '
+            '(SELECT MAX("year") FROM trackmetadata WHERE album_id = ?) '
+            "WHERE id = ? AND is_single_grouping = 0",
+            (album_id, album_id),
+        )
 
     @staticmethod
     def _orphan_gc_album(conn, album_id: Optional[int]) -> None:
@@ -873,7 +1108,7 @@ class DatabaseCore:
 
     def make_durable(self, *, timeout: float = 1) -> bool:
         """True only when every transaction committed before this call is in
-        the database file and that file was synced (OPEN-8-01 part B). A reader
+        the database file and that file was synced. A reader
         on an older snapshot or a writer that outlasts ``timeout`` answers
         False (a FULL checkpoint holds the write lock while it waits for
         readers; the next pass retries). Exceptions propagate.
@@ -892,9 +1127,8 @@ class DatabaseCore:
         file or its -wal or -shm file: closing one drops every lock the
         process holds on that file (SQLite, "How To Corrupt An SQLite Database
         File", section 2.2), and with the held connection they would not come
-        back (audit AU3-01)."""
+        back."""
         with self._connection(timeout=timeout) as conn:
-            conn.execute("PRAGMA fullfsync=ON")
             busy, log, checkpointed = conn.execute("PRAGMA wal_checkpoint(FULL)").fetchone()
         return busy == 0 and log >= 0 and log == checkpointed
 
@@ -962,10 +1196,7 @@ class DatabaseCore:
         artist_id = meta_row["artist_id"]
         album_id = meta_row["album_id"]
 
-        # Record a tombstone before the hard delete so incremental
-        # sync clients can reconcile the removal — the row is about to
-        # vanish from `tracks`/`trackmetadata`, leaving the frontend no
-        # other signal that it ever existed.
+        # The tombstone is the sync clients' only sign that the track is gone.
         revision = self._next_revision(conn)
         conn.execute(
             "INSERT INTO track_tombstones "
@@ -974,16 +1205,15 @@ class DatabaseCore:
             (uuid_id, revision, owner_id),
         )
 
-        # Delete trackmetadata and tracks
         conn.execute("DELETE FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))
         conn.execute("DELETE FROM tracks WHERE uuid_id = ?", (uuid_id,))
 
-        # Delete from FTS for tracks
         self._fts_delete_track_in(conn, meta_row)
 
+        # The album lost a member: a named album's year may have to come down.
+        self._recompute_named_album_year(conn, album_id)
         # Cleanup now-orphaned parents (album before artist — an album
-        # row references an artist). Shared with the metadata-edit
-        # spine so add/update/delete reconcile orphans one way.
+        # row references an artist).
         self._orphan_gc_album(conn, album_id)
         self._orphan_gc_artist(conn, artist_id)
         return revision

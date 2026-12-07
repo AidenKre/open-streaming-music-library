@@ -1,5 +1,4 @@
-"""Piece 8A.2b S3 (spec §4 preview row and para 3, SC-16b, SC-22, SC-28 rule 4;
-review 8-U02 body cap, 8-U03): ``POST /tracks/deletions/preview``.
+"""``POST /tracks/deletions/preview``.
 
 ``{targets: [{uuid_id, base_revision}]}``, 1–100 distinct UUIDs, read through a
 64 KiB bounded body. Each target answers, in request order, its current
@@ -9,14 +8,20 @@ flags ``unknown`` / ``already_deleted`` / ``missing_master`` / ``conflict`` /
 UUID. The preview writes nothing and the response carries no path.
 """
 
+import contextlib
+import errno
 import json
+import logging
+import os
 import sqlite3
 import uuid
 
 import pytest
 
+from app.core import permission_refusal
 from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.deletion_world import dump
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.track_removal import delete_track
@@ -26,14 +31,38 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ee"
 KEYS = {
     "uuid_id", "base_revision", "revision", "title", "artist", "album",
     "master_exists", "master_size", "unknown", "already_deleted",
-    "missing_master", "conflict", "busy",
+    "missing_master", "conflict", "busy", "master_error",
 }
+
+
+@pytest.fixture
+def fresh_names(monkeypatch):
+    """A fresh record of the paths already named, so a test counts its own lines."""
+    monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
+
+
+@contextlib.contextmanager
+def _mode_000(path):
+    """``path`` at mode 000, its mode given back before the test ends."""
+    if os.geteuid() == 0:
+        pytest.skip("root is not stopped by a folder's mode")
+    original = path.stat().st_mode & 0o7777
+    path.chmod(0)
+    try:
+        yield
+    finally:
+        path.chmod(original)
 
 
 @pytest.fixture
 def client(open_app_client):
     with open_app_client(env={"LIBRARY_DELETE_ENABLED": "true"}) as client:
         yield client
+
+
+@pytest.fixture(scope="module")
+def module_app_env():
+    return {"LIBRARY_DELETE_ENABLED": "true"}
 
 
 @pytest.fixture
@@ -53,8 +82,8 @@ def _root(library, tmp_path):
 
 
 def _add(library, tmp_path, title, *, content=b"0123456789", write=True):
-    # Fix round 1 (8-R1-29): masters live under the owner's root, as in
-    # production; the preview now judges them with the worker's path check.
+    # Masters live under the owner's root, as in production; the preview judges
+    # them with the worker's path check.
     path = _root(library, tmp_path) / "masters" / f"{title}.flac"
     _root(library, tmp_path).mkdir(parents=True, exist_ok=True)  # an owner's root exists
     if write:
@@ -75,24 +104,13 @@ def _preview(client, *targets):
     ]})
 
 
-def _dump(db):
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        tables = [r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-            " ORDER BY name")]
-        return {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
-    finally:
-        conn.close()
-
-
 def _unknown_row(uuid_id, base_revision):
     return {
         "uuid_id": uuid_id, "base_revision": base_revision, "revision": None,
         "title": None, "artist": None, "album": None,
         "master_exists": None, "master_size": None,
         "unknown": True, "already_deleted": False, "missing_master": False,
-        "conflict": False, "busy": False,
+        "conflict": False, "busy": False, "master_error": None,
     }
 
 
@@ -109,7 +127,7 @@ def test_a_live_track_with_its_master(client, me, tmp_path):
         "title": "Airbag", "artist": "Radiohead", "album": "OK Computer",
         "master_exists": True, "master_size": 1234,
         "unknown": False, "already_deleted": False, "missing_master": False,
-        "conflict": False, "busy": False,
+        "conflict": False, "busy": False, "master_error": None,
     }]}
 
 
@@ -120,12 +138,13 @@ def test_a_missing_master_is_flagged_and_still_a_live_track(client, me, tmp_path
 
     assert (row["master_exists"], row["master_size"], row["missing_master"]) == (False, None, True)
     assert (row["unknown"], row["already_deleted"], row["title"]) == (False, False, "Lost")
+    assert row["master_error"] is None
 
 
 def test_a_symlinked_master_is_judged_like_the_worker_judges_it(client, me, tmp_path):
-    """8-R1-29 / U13 B-02: the preview uses the worker's path check, so a master
-    that is a symlink to a file outside the root is neither "present" (with
-    the target's size) nor "missing": the worker would refuse it."""
+    """The preview uses the worker's path check, so a master that is a symlink to
+    a file outside the root is neither "present" (with the target's size) nor
+    "missing": the worker would refuse it."""
     outside = tmp_path / "elsewhere" / "big.flac"
     outside.parent.mkdir(parents=True)
     outside.write_bytes(b"y" * 4321)
@@ -136,13 +155,14 @@ def test_a_symlinked_master_is_judged_like_the_worker_judges_it(client, me, tmp_
     [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
 
     assert (row["master_exists"], row["master_size"], row["missing_master"]) == (None, None, False)
+    assert row["master_error"] is None
 
 
 def test_a_master_under_a_symlinked_folder_is_judged_like_the_worker_judges_it(
     client, me, tmp_path
 ):
-    """Review r2 8-R2-05(b): a symlink in a parent folder, not only the final
-    component, makes the master neither present nor missing."""
+    """A symlink in a parent folder, not only the final component, makes the
+    master neither present nor missing."""
     outside = tmp_path / "elsewhere"
     outside.mkdir()
     (outside / "Folded.flac").write_bytes(b"y" * 4321)
@@ -153,6 +173,44 @@ def test_a_master_under_a_symlinked_folder_is_judged_like_the_worker_judges_it(
     [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
 
     assert (row["master_exists"], row["master_size"], row["missing_master"]) == (None, None, False)
+    assert row["master_error"] is None
+
+
+def test_a_master_the_system_refuses_to_look_at_names_the_cause(
+        client, me, tmp_path, caplog, fresh_names):
+    track = _add(me, tmp_path, "Shut", content=b"x")
+
+    with _mode_000(track.file_path.parent):
+        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+            [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
+
+    assert (row["master_error"], row["master_exists"], row["master_size"],
+            row["missing_master"]) == ("permission_refused", None, None, False)
+    assert row["title"] == "Shut"
+    lines = [r.getMessage() for r in caplog.records if "Permission refused for user" in r.getMessage()]
+    assert len(lines) == 1
+    assert "the server tried to read the file's details" in lines[0]
+
+
+def test_an_io_fault_on_the_way_is_not_named_as_a_permission_refusal(
+        client, me, tmp_path, monkeypatch, caplog, fresh_names):
+    track = _add(me, tmp_path, "Faulty", content=b"x")
+    folder = os.fspath(track.file_path.parent)
+    real_lstat = os.lstat
+
+    def lstat(path, *args, **kwargs):
+        if os.fspath(path) == folder:
+            raise OSError(errno.EIO, "x")
+        return real_lstat(path, *args, **kwargs)
+
+    with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        with monkeypatch.context() as faulty:
+            faulty.setattr(os, "lstat", lstat)
+            [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
+
+    assert row["master_exists"] is None
+    assert row["master_error"] is None
+    assert not [r for r in caplog.records if "Permission refused" in r.getMessage()]
 
 
 def test_a_directory_where_the_master_should_be_is_not_reported_present(client, me, tmp_path):
@@ -193,7 +251,8 @@ def test_an_own_tombstone_is_already_deleted_with_its_revision(client, me, tmp_p
     }
 
 
-def test_an_unknown_uuid(client):
+def test_an_unknown_uuid(module_app_client):
+    client = module_app_client
     [row] = _preview(client, (UNKNOWN, 3)).json()["targets"]
 
     assert row == _unknown_row(UNKNOWN, 3)
@@ -259,13 +318,13 @@ def test_the_preview_writes_nothing(client, me, sam, tmp_path):
     gone = _add(me, tmp_path, "Gone")
     assert delete_track(me, gone.uuid_id)
     theirs = _add(sam, tmp_path, "Theirs")
-    before = _dump(me.unbound_database)
+    before = dump(me.unbound_database)
 
     response = _preview(client, (mine.uuid_id, mine.revision), (gone.uuid_id, 1),
                         (theirs.uuid_id, 1), (UNKNOWN, 1))
 
     assert response.status_code == 200
-    assert _dump(me.unbound_database) == before
+    assert dump(me.unbound_database) == before
 
 
 def test_the_response_carries_no_path(client, me, tmp_path):
@@ -278,9 +337,10 @@ def test_the_response_carries_no_path(client, me, tmp_path):
     assert set(response.json()["targets"][0]) == KEYS
 
 
-# ── shape and count (exit proof: 0/1/100/101 and duplicate IDs) ─────────────
+# ── shape and count (0/1/100/101 and duplicate IDs) ─────────────────────────
 
-def test_one_and_a_hundred_distinct_targets_are_accepted(client):
+def test_one_and_a_hundred_distinct_targets_are_accepted(module_app_client):
+    client = module_app_client
     one = _preview(client, (UNKNOWN, 1))
     hundred = _preview(client, *[(str(uuid.uuid4()), 1) for _ in range(100)])
 
@@ -307,7 +367,8 @@ def test_one_and_a_hundred_distinct_targets_are_accepted(client):
 ], ids=["zero", "101", "duplicate", "duplicate-case", "no-targets", "bad-uuid",
         "string-revision", "negative-revision", "float-revision", "huge-revision", "no-revision",
         "extra-target-field", "extra-field", "not-a-list"])
-def test_an_invalid_body_is_422_without_echoing_input(client, body):
+def test_an_invalid_body_is_422_without_echoing_input(module_app_client, body):
+    client = module_app_client
     response = client.post(PATH, json=body)
 
     assert response.status_code == 422, response.text
@@ -316,20 +377,22 @@ def test_an_invalid_body_is_422_without_echoing_input(client, body):
     assert all("input" not in error for error in detail)
 
 
-def test_malformed_json_is_422(client):
+def test_malformed_json_is_422(module_app_client):
+    client = module_app_client
     response = client.post(PATH, content=b"{not json", headers={"Content-Type": "application/json"})
 
     assert response.status_code == 422
 
 
-# ── the 64 KiB body cap (8-U02, SC-16b) ─────────────────────────────────────
+# ── the 64 KiB body cap ─────────────────────────────────────────────────────
 
 def _padded(size: int) -> bytes:
     body = json.dumps({"targets": [{"uuid_id": UNKNOWN, "base_revision": 1}]}).encode()
     return body[:-1] + b" " * (size - len(body)) + body[-1:]
 
 
-def test_a_body_of_exactly_64_kib_is_read(client):
+def test_a_body_of_exactly_64_kib_is_read(module_app_client):
+    client = module_app_client
     raw = _padded(64 * 1024)
     assert len(raw) == 64 * 1024
 
@@ -338,7 +401,8 @@ def test_a_body_of_exactly_64_kib_is_read(client):
     assert response.status_code == 200, response.text
 
 
-def test_a_body_over_64_kib_without_content_length_is_413(client):
+def test_a_body_over_64_kib_without_content_length_is_413(module_app_client):
+    client = module_app_client
     raw = _padded(64 * 1024 + 1)
 
     response = client.post(PATH, content=iter([raw[:1000], raw[1000:]]),
@@ -349,10 +413,11 @@ def test_a_body_over_64_kib_without_content_length_is_413(client):
     assert UNKNOWN not in response.text
 
 
-# Review r2 8-R2-05(c): the other two pairings of size and framing.
+# The other two pairings of size and framing.
 
 
-def test_a_chunked_body_of_exactly_64_kib_is_read(client):
+def test_a_chunked_body_of_exactly_64_kib_is_read(module_app_client):
+    client = module_app_client
     raw = _padded(64 * 1024)
 
     response = client.post(PATH, content=iter([raw[:1000], raw[1000:]]),
@@ -361,7 +426,8 @@ def test_a_chunked_body_of_exactly_64_kib_is_read(client):
     assert response.status_code == 200, response.text
 
 
-def test_a_declared_length_over_64_kib_is_413(client):
+def test_a_declared_length_over_64_kib_is_413(module_app_client):
+    client = module_app_client
     raw = _padded(64 * 1024 + 1)
 
     response = client.post(PATH, content=raw, headers={"Content-Type": "application/json"})
@@ -371,7 +437,7 @@ def test_a_declared_length_over_64_kib_is_413(client):
     assert UNKNOWN not in response.text
 
 
-# ── sign-off OPEN-A-11: Possible duplicates gives the same three answers ─────
+# ── Possible duplicates gives the same three answers ─────────────────────────
 
 
 def _symlinked_file(me, tmp_path):

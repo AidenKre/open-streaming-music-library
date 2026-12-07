@@ -1,11 +1,10 @@
-"""Phase 8A.3b (spec §5 step 2, plan D14, decision O9; review 8-U05 mutation
-side): a track edit refuses a track that is pending deletion.
+"""A track edit refuses a track that is pending deletion.
 
-"Mark deletion pending so other mutators and ``open_track_source`` refuse new
-opens. The marker is the existence of a ``deletion_journal`` row for the UUID
-(removed when a deletion rolls back). ``TrackEditor`` ... also refuse[s] such
-UUIDs." The answer is 409 ``track_pending_deletion``, retryable (O9): a
-rolled-back deletion leaves a healthy track, and the same edit then succeeds.
+The marker is the existence of a ``deletion_journal`` row for the UUID
+(removed when a deletion rolls back); other mutators and ``open_track_source``
+refuse new opens, and so does ``TrackEditor``. The answer is 409
+``track_pending_deletion``, retryable: a rolled-back deletion leaves a
+healthy track, and the same edit then succeeds.
 
 The refusal is checked under the track lock, where the editor would otherwise
 start changing the row or the file, so a deletion that marks the track while

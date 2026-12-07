@@ -1,26 +1,28 @@
-// Phase 9D.2e S3: the Integrations page controller over the real Last.fm
-// model (9D.2d `LastfmService`), a scripted API and a recording browser.
-//  * SC-26: the controller turns input into model calls and holds
-//    presentation state (busy, message); the offer and the problem wording
-//    come from the model's policy.
-//  * Spec §7.4 "Approve": "The client opens the URL in the system browser on
-//    an explicit tap" — the Connect tap — and only a URL the validator
-//    accepted.
-//  * Spec §7.12 / SC-22: errors are shown in OSML's words
-//    (`lastfmProblemText`); an account mismatch names both accounts.
-//  * 9D.2d hand-over: Connect only when not connected or a reconnect is
-//    needed; connect/finish only online; one action at a time (review r1
-//    #2: concurrent actions could publish re-reads out of order).
+// The Integrations page controller over the real Last.fm model
+// (`LastfmService`), a scripted API and a recording browser.
+//  * The controller turns input into model calls and holds presentation
+//    state (busy, message); the offer and the problem wording come from the
+//    model's policy.
+//  * The client opens the URL in the system browser on an explicit tap (the
+//    Connect tap), and only a URL the validator accepted.
+//  * Errors are shown in OSML's words (`lastfmProblemText`); an account
+//    mismatch names both accounts.
+//  * Connect only when not connected or a reconnect is needed;
+//    connect/finish only online; one action at a time (concurrent actions
+//    could publish re-reads out of order).
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart' show NetworkException;
 import 'package:frontend/api/gated_send.dart';
+import 'package:frontend/api/lastfm_api.dart';
+import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/external_browser.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
@@ -66,7 +68,7 @@ class _Rig {
   }
 }
 
-/// A user action refused while the binding was not verified yet (9-R2-11).
+/// A user action refused while the binding was not verified yet.
 const _notSentYet =
     "Nothing was changed: the app wasn't connected to your server yet. "
     'Try again.';
@@ -131,6 +133,46 @@ void main() {
       expect(c.view.load, IntegrationsLoad.unreachable);
       expect(c.view.offer, isNull);
       expect(rig.api.calls, isEmpty);
+    });
+
+    // One failed /app/info read while online leaves the cached blob: Retry
+    // reads the capabilities again, not only the same cached answer.
+    test('refresh re-reads app info after an unreachable first answer',
+        () async {
+      var loads = 0;
+      const info = AppInfo(
+        features: FeatureBlocks(
+          integrations: IntegrationsFeature(
+            version: 1,
+            lastfm: LastfmIntegration(available: true),
+          ),
+        ),
+      );
+      final api = FakeLastfmApi()
+        ..onStatus = () async => lastfmStatus(state: 'not_connected');
+      final container = ProviderContainer(
+        overrides: [
+          lastfmApiProvider.overrideWithValue(api),
+          appInfoProvider.overrideWith((ref) async {
+            loads++;
+            return loads == 1 ? info.asCached() : info;
+          }),
+          externalBrowserProvider.overrideWithValue(FakeExternalBrowser()),
+          offlineModeProvider.overrideWith(() => TestOffline(false)),
+        ],
+      );
+      addTearDown(container.dispose);
+      final c = container.read(integrationsControllerFactoryProvider)();
+      addTearDown(c.dispose);
+      await settle();
+      expect(c.view.load, IntegrationsLoad.unreachable);
+      expect(api.calls, isEmpty);
+
+      await c.refresh();
+      await settle();
+      expect(loads, 2);
+      expect(c.view.load, IntegrationsLoad.known);
+      expect(api.calls.where((x) => x == 'status'), hasLength(1));
     });
 
     test('available: false travels into the view and the offer', () async {
@@ -314,8 +356,7 @@ void main() {
       expect(c.message, lastfmProblemText(LastfmProblem.notAuthorizedYet));
     });
 
-    // Sign-off s7-app-texts Phase 9 tail (owner 2026-11-17): Finish and
-    // Connect share the server's cooldown answer (OPEN-9-03); each says its
+    // Finish and Connect share the server's cooldown answer; each says its
     // own words.
     test('finish refused as too soon (OPEN-9-03) says it is waiting on '
         'Last.fm', () async {
@@ -432,8 +473,8 @@ void main() {
   });
 
   group('review r1', () {
-    // #2: a status re-read that fails after an action must not leave the
-    // old state on screen with its old buttons.
+    // A status re-read that fails after an action must not leave the old
+    // state on screen with its old buttons.
     test('a failed re-read after an action is shown, with Retry', () async {
       final rig = _rig(state: 'enabled', needsReconnect: false);
       final c = await rig.start();
@@ -450,7 +491,7 @@ void main() {
       expect(c.view.status!.state, LastfmAccountState.notConnected);
     });
 
-    // #7: the approval opens only on the tap's own page.
+    // The approval opens only on the tap's own page.
     test('the page closed while connect ran: no browser opens', () async {
       final rig = _Rig();
       rig.api.onStatus = () async => lastfmStatus(state: 'not_connected');
@@ -468,7 +509,7 @@ void main() {
       rig.container.dispose();
     });
 
-    // #1: finishing a reconnect (the server still says `enabled`).
+    // Finishing a reconnect (the server still says `enabled`).
     test('a reconnect waiting for its approval can be finished', () async {
       final rig = _rig(state: 'enabled', needsReconnect: true);
       rig.api.onStatus = () async => lastfmStatus(
@@ -484,8 +525,8 @@ void main() {
   });
 
   group('fix r1', () {
-    // 9-R1-08: the action's own words survive a failing re-read; both are
-    // shown, and Retry clears the action's words.
+    // The action's own words survive a failing re-read; both are shown, and
+    // Retry clears the action's words.
     test('action error + failing re-read: both texts; Retry clears it',
         () async {
       final rig = _rig(state: 'awaiting_authorization');
@@ -515,8 +556,8 @@ void main() {
       expect(c.message, isNull);
     });
 
-    // U35-A-05 = U35-B-04: Retry from the failed state shows loading while
-    // the new read runs (Riverpod 3 keeps the error while it reloads).
+    // Retry from the failed state shows loading while the new read runs
+    // (Riverpod 3 keeps the error while it reloads).
     test('Retry from failed shows loading until the read settles', () async {
       final rig = _rig();
       rig.api.onStatus = () async => throw lastfmApiError(500, 'boom');
@@ -532,8 +573,8 @@ void main() {
       expect(c.view.load, IntegrationsLoad.known);
     });
 
-    // 9-R1-38: the binding not verified is a stable, explained state with
-    // Retry, never an endless spinner.
+    // The binding not verified is a stable, explained state with Retry,
+    // never an endless spinner.
     test('binding not verified: needs a connection, explained, not loading',
         () async {
       final rig = _rig();
@@ -544,15 +585,15 @@ void main() {
           lastfmProblemText(LastfmProblem.needsConnection));
     });
 
-    // 9-R1-38: an action answered by another server ends (busy cleared)
-    // with its own words, although the re-read then fails fast.
+    // An action answered by another server ends (busy cleared) with its own
+    // words, although the re-read then fails fast.
     test('an action answered by another server ends with its words',
         () async {
       final rig = _rig(state: 'enabled', needsReconnect: false);
       final c = await rig.start();
       rig.api.onDisconnect = () async => throw ServerInstanceChangedException(
           boundInstanceId: 'a', servedBy: 'b');
-      // The gate now blocks as a different server (9-R2-04: its own words).
+      // The gate now blocks as a different server (its own words).
       rig.api.onStatus = () async =>
           throw const BindingNotVerified(BindingRefusal.differentServer);
       await c.disconnect();
@@ -564,7 +605,7 @@ void main() {
           lastfmProblemText(LastfmProblem.differentServer));
     });
 
-    // 9-R2-04: the page says what is true for each gate state.
+    // The page says what is true for each gate state.
     for (final (why, problem) in [
       (BindingRefusal.differentServer, LastfmProblem.differentServer),
       (BindingRefusal.noSession, LastfmProblem.signedOut),
@@ -582,10 +623,10 @@ void main() {
   });
 
   group('fix r1 review', () {
-    // R2-FE-02, refined by 9-R2-11: an action refused because the binding
-    // is not verified says that nothing was changed, in words other than the
-    // load error's (never the same text twice), and that survives the page
-    // recovering by itself (9-R2-05): otherwise the tap silently did nothing.
+    // An action refused because the binding is not verified says that
+    // nothing was changed, in words other than the load error's (never the
+    // same text twice), and that survives the page recovering by itself:
+    // otherwise the tap silently did nothing.
     test('refused for no connection: nothing was changed, said once, kept',
         () async {
       final rig = _rig(state: 'enabled', needsReconnect: false);
@@ -608,9 +649,8 @@ void main() {
       expect(c.message, _notSentYet);
     });
 
-    // 9-R2-11: the gate verified between the refused tap and its re-read:
-    // the page is known again, and the tap must not have silently done
-    // nothing.
+    // The gate verified between the refused tap and its re-read: the page is
+    // known again, and the tap must not have silently done nothing.
     test('refused, then the re-read succeeds: nothing was changed is said',
         () async {
       final rig = _rig(state: 'awaiting_authorization');
@@ -636,10 +676,9 @@ void main() {
       expect(c.message, 'Nothing was changed.');
     });
 
-    // 9-R2-05 (coordinator decision): an automatic recovery (a status
-    // re-read after reconnecting) never clears an action's result message;
-    // it stays until the user acts again (a new action or Retry) or leaves
-    // the page.
+    // An automatic recovery (a status re-read after reconnecting) never
+    // clears an action's result message; it stays until the user acts again
+    // (a new action or Retry) or leaves the page.
     test('an action message survives the account recovering by itself',
         () async {
       final rig = _rig(state: 'awaiting_authorization');

@@ -1,7 +1,7 @@
-"""7A.2c in-piece review r1 regressions (7A.2c-review.md R2–R7, R9–R13, R16).
-Each test failed before its fix for the reason its finding names."""
+"""The failure paths of the validation worker."""
 
 import json
+import logging
 import os
 import sqlite3
 import threading
@@ -16,40 +16,25 @@ from app.services.upload_receipt import reconcile_upload_receipts
 from app.services.upload_validation import ValidationFailed, ValidationInterrupted, probe_upload
 from tests.identity_worker_fixtures import sql
 from tests.tool_call_capture import tool_call
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 from tests.upload_validation_fixtures import (
+    BOOT,
+    CheckPool,
     FakeProbe,
     FakeRegistry,
     item_row,
     make_worker,
     source_rows,
-    stage_item,
 )
 
-NOW = 1_700_000_000
 WAIT_S = 10
 
 
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
-
-
-class Env:
+class Env(UploadApi):
     def __init__(self, client):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
+        super().__init__(client)
         self.tokens = client.app.state.upload_cancel_tokens
         self.registry = FakeRegistry()
-
-    def stage(self, **kwargs):
-        kwargs.setdefault("owner_id", self.admin)
-        return stage_item(self.db, self.root, **kwargs)
 
     def worker(self, **kwargs):
         kwargs.setdefault("tokens", self.tokens)
@@ -65,7 +50,7 @@ def env(client):
     return Env(client)
 
 
-# R2: one database error must not end the worker.
+# One database error must not end the worker.
 def test_a_claim_that_raises_is_survived_and_the_item_validated_next(env):
     staged = env.stage()
     worker = env.worker()
@@ -80,7 +65,7 @@ def test_a_claim_that_raises_is_survived_and_the_item_validated_next(env):
 
     env.db.claim_upload_validation = flaky
 
-    assert worker.process_one() == "error"
+    assert worker.process_one() == "busy"
     worker.process_one()
     assert item_row(env.db, staged)["state"] == "review_ready"
 
@@ -90,10 +75,12 @@ def test_the_thread_lives_through_a_database_error(env):
     finished = threading.Event()
     real_claim, real_finish = env.db.claim_upload_validation, env.db.finish_upload_validation
     calls = []
+    check_pool = CheckPool(env.db)
 
     def flaky(**kwargs):
         calls.append(1)
         if len(calls) == 1:
+            check_pool.level.refresh()  # ends the busy wait at once
             raise sqlite3.OperationalError("database is locked")
         return real_claim(**kwargs)
 
@@ -104,17 +91,20 @@ def test_the_thread_lives_through_a_database_error(env):
             finished.set()
 
     env.db.claim_upload_validation, env.db.finish_upload_validation = flaky, finish
-    worker = env.worker(idle_poll_s=0.01)
+    worker = env.worker(idle_poll_s=0.01, pool=check_pool.pool, sources=check_pool.sources,
+                        turns=check_pool.turns)
+    check_pool.workers.append(worker)
+    check_pool.level.refresh()
     worker.start()
     try:
         assert finished.wait(WAIT_S)
         assert worker.is_alive()
     finally:
         assert worker.stop(timeout=WAIT_S)
+        check_pool.close()
     assert item_row(env.db, staged)["state"] == "review_ready"
 
 
-# R3: a cancel that kills the real probe leaves no lease on the cancelled item.
 def test_a_cancel_that_kills_the_probe_leaves_no_lease(env):
     staged = env.stage()
     probe = FakeProbe(ValidationInterrupted())  # what probe_upload raises on SIGKILL
@@ -126,7 +116,7 @@ def test_a_cancel_that_kills_the_probe_leaves_no_lease(env):
     assert (outcome, row["state"], row["lease_boot_id"]) == ("cancelled", "cancelled", None)
 
 
-# R4: a kill that is neither a stop nor a cancel fails the item retryably.
+# A kill that is neither a stop nor a cancel fails the item retryably.
 def test_a_process_killed_from_outside_fails_the_item_retryably(env):
     staged = env.stage()
 
@@ -138,7 +128,7 @@ def test_a_process_killed_from_outside_fails_the_item_retryably(env):
     assert staged["source"].exists()
 
 
-# R5: a stop that lands between the probe and the identity step writes nothing.
+# A stop that lands between the probe and the identity step writes nothing.
 def test_a_stop_between_the_process_steps_writes_nothing(env):
     staged = env.stage()
     worker = env.worker()
@@ -160,7 +150,6 @@ def test_a_stop_between_the_process_steps_writes_nothing(env):
     assert (row["state"], row["duplicate_report"], row["detected_metadata"]) == ("validating", None, None)
 
 
-# R7: a receipt token still registered never hides a cancel from the worker.
 def test_a_cancel_reaches_the_worker_even_while_the_receipts_token_is_registered(env):
     staged = env.stage()
     key = (staged["owner_id"], staged["item_uuid"])
@@ -177,7 +166,7 @@ def test_a_cancel_reaches_the_worker_even_while_the_receipts_token_is_registered
     assert env.registry.killed == [probe.calls[0]["job_id"]]
 
 
-# R9: the failure write is guarded by lease and review_version too.
+# The failure write is guarded by lease and review_version too.
 @pytest.mark.parametrize("change", [
     "UPDATE upload_items SET review_version = 3 WHERE item_uuid = ?",
     "UPDATE upload_items SET lease_boot_id = 'boot-other' WHERE item_uuid = ?",
@@ -193,7 +182,6 @@ def test_a_stale_failure_is_never_written(env, change):
     assert (row["state"], row["error_code"]) == ("validating", None)
 
 
-# R11: an internal runner error is not the file's fault.
 def test_an_internal_runner_error_is_retryable_not_invalid_audio(tmp_path):
     source = tmp_path / "source"
     source.write_bytes(b"x")
@@ -208,7 +196,7 @@ def test_an_internal_runner_error_is_retryable_not_invalid_audio(tmp_path):
     assert (caught.value.error.code, caught.value.error.retryable) == ("upload_validation_failed", True)
 
 
-# R12: a stale step never touches the filesystem.
+# A stale step never touches the filesystem.
 def test_a_stale_non_retryable_failure_keeps_the_source(env):
     staged = env.stage()
     probe = FakeProbe(ValidationFailed(upload_unsupported_audio()))
@@ -222,7 +210,7 @@ def test_a_stale_non_retryable_failure_keeps_the_source(env):
     assert source_rows(env.db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 7}]
 
 
-# R16: a retried item is claimable again even if it ever carried the cancel flag.
+# A retried item is claimable again even if it ever carried the cancel flag.
 def test_a_retry_to_validating_clears_the_cancel_flag(env):
     staged = env.stage()
     env.worker(probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
@@ -236,7 +224,7 @@ def test_a_retry_to_validating_clears_the_cancel_flag(env):
     assert item_row(env.db, staged)["state"] == "review_ready"
 
 
-# R13: retry gives a source up only when it is verifiably gone.
+# Retry gives a source up only when it is verifiably gone.
 def test_a_source_that_cannot_be_inspected_is_not_treated_as_gone(env, monkeypatch):
     staged = env.stage()
     env.worker(probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
@@ -260,7 +248,6 @@ def test_a_source_that_cannot_be_inspected_is_not_treated_as_gone(env, monkeypat
     assert source_rows(env.db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 7}]
 
 
-# R10: a restart never releases the quota of a cancelled item whose file is still there.
 def test_a_restart_keeps_the_quota_of_a_cancelled_items_remaining_file(env):
     staged = env.stage()
     env.worker().process_one()
@@ -272,7 +259,7 @@ def test_a_restart_keeps_the_quota_of_a_cancelled_items_remaining_file(env):
     assert source_rows(env.db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 7}]
 
 
-# R6: a stored report in an unexpected shape reads as a failed check, never a 500.
+# A stored report in an unexpected shape reads as a failed check, never a 500.
 GOOD_LAYER = {"subject_state": "current", "library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
 
 
@@ -298,3 +285,334 @@ def test_a_corrupted_report_reads_as_a_failed_check(env, report):
     assert (item.status_code, page.status_code) == (200, 200)
     assert item.json()["duplicate_check"]["status"] == "failed"
     assert item.json()["duplicate_check"]["no_duplicates_found"] is False
+
+
+from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork  # noqa: E402
+
+UNRECORDED_CHECK_LINE = (
+    "An upload's file check could not be recorded now (the disk is full); it is tried again later.")
+
+
+def _no_room_question(path):
+    raise AssertionError("a refused bookkeeping write asks no room question")
+
+
+def _full_database_at_the_outcome(env, monkeypatch, full):
+    """The check's failure write raises SQLite's full-disk error while ``full[0]``;
+    ``written`` counts the writes that landed."""
+    real = env.db.fail_upload_validation
+    written = []
+
+    def refusing(**kwargs):
+        if full[0]:
+            raise sqlite3.OperationalError("database or disk is full")
+        result = real(**kwargs)
+        if result is not None:
+            written.append(kwargs["review_version"])
+        return result
+
+    monkeypatch.setattr(env.db, "fail_upload_validation", refusing)
+    return written
+
+
+def _waiting_worker(env, probe, now):
+    waiting = WaitingWork(clock=lambda: now[0], reader=_no_room_question)
+    worker = env.worker(probe=probe, waiting_work=waiting)
+    woken = []
+    worker.wake = lambda: woken.append(now[0])
+    return waiting, worker, woken
+
+
+def test_full_database_retains_validation_failure_until_it_can_be_recorded(env, monkeypatch, caplog):
+    staged = env.stage()
+    probe = FakeProbe(ValidationFailed(probe_timeout()))
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, probe, now)
+    full = [True]
+    written = _full_database_at_the_outcome(env, monkeypatch, full)
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        assert worker.process_one() == "error"
+
+        # Nothing recorded, and the claim stays this boot's: no claim checks the file again.
+        row = item_row(env.db, staged)
+        assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("validating", None, BOOT)
+        assert worker.process_one() == "idle"
+
+        now[0] = LOOK_INTERVAL_S - 1
+        waiting.pass_due(now[0])
+        assert woken == []
+
+        now[0] = LOOK_INTERVAL_S
+        waiting.pass_due(now[0])
+        assert woken == [LOOK_INTERVAL_S]
+        assert worker.run_step() is None  # still full: it waits again
+        assert item_row(env.db, staged)["state"] == "validating"
+
+        full[0] = False
+        now[0] = 2 * LOOK_INTERVAL_S
+        waiting.pass_due(now[0])
+        assert worker.run_step() is None
+
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["error_retryable"], row["lease_boot_id"]) == (
+        "failed", "probe_timeout", 1, None)
+    assert written == [0]  # once, against the review version the check read
+    assert len(probe.calls) == 1  # the file was never checked again
+    assert staged["source"].exists()
+    lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
+    assert lines.count(UNRECORDED_CHECK_LINE) == 1
+    now[0] = 3 * LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    assert woken == [LOOK_INTERVAL_S, 2 * LOOK_INTERVAL_S]  # recorded: nothing waits any more
+    # The item's existing Retry takes it.
+    response = env.client.post(f"/tracks/uploads/items/{staged['item_uuid']}/retry",
+                               json={"expected_review_version": 0})
+    assert response.json()["state"] == "validating"
+
+
+def test_a_check_outcome_waiting_for_the_database_is_dropped_when_the_item_is_cancelled(env, monkeypatch):
+    staged = env.stage()
+    probe = FakeProbe(ValidationFailed(probe_timeout()))
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, probe, now)
+    full = [True]
+    written = _full_database_at_the_outcome(env, monkeypatch, full)
+    assert worker.process_one() == "error"
+
+    env.delete(staged)
+    full[0] = False
+    now[0] = LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    worker.run_step()
+
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("cancelled", None, None)
+    assert written == []
+    assert len(probe.calls) == 1
+    now[0] = 2 * LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    assert woken == [LOOK_INTERVAL_S]  # the wait ended
+
+
+UNRECORDED_CHECK_BUSY_LINE = (
+    "An upload's file check could not be recorded now (the database was busy); it is tried again later.")
+
+
+def _outcome_refused(env, monkeypatch, reason):
+    """The check's failure write raises SQLite's ``reason[0]`` (none: it is
+    written); ``written`` counts the writes that landed."""
+    real = env.db.fail_upload_validation
+    written = []
+
+    def refusing(**kwargs):
+        if reason[0] is not None:
+            raise sqlite3.OperationalError(reason[0])
+        result = real(**kwargs)
+        if result is not None:
+            written.append(kwargs["review_version"])
+        return result
+
+    monkeypatch.setattr(env.db, "fail_upload_validation", refusing)
+    return written
+
+
+def _check_lines(caplog):
+    return [r.getMessage() for r in caplog.records
+            if r.name == "uvicorn.error" and "file check could not be recorded" in r.getMessage()]
+
+
+def test_an_owed_check_failure_refused_for_a_new_reason_gets_one_new_line(env, monkeypatch, caplog):
+    staged = env.stage()
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, FakeProbe(ValidationFailed(probe_timeout())), now)
+    reason = ["database or disk is full"]
+    written = _outcome_refused(env, monkeypatch, reason)
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        assert worker.process_one() == "error"
+        for look, again in enumerate(("database is locked", "database is locked", None), start=1):
+            reason[0] = again
+            now[0] = look * LOOK_INTERVAL_S
+            waiting.pass_due(now[0])
+            assert worker.run_step() is None
+            if again is not None:  # busy: it waits again, the lease kept
+                assert item_row(env.db, staged)["lease_boot_id"] == BOOT
+
+    assert woken == [LOOK_INTERVAL_S, 2 * LOOK_INTERVAL_S, 3 * LOOK_INTERVAL_S]
+    assert written == [0]
+    assert item_row(env.db, staged)["error_code"] == "probe_timeout"
+    assert _check_lines(caplog) == [UNRECORDED_CHECK_LINE, UNRECORDED_CHECK_BUSY_LINE]
+
+
+def test_a_check_failure_refused_for_another_reason_waits_for_nothing(env, monkeypatch, caplog):
+    staged = env.stage()
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, FakeProbe(ValidationFailed(probe_timeout())), now)
+    _outcome_refused(env, monkeypatch, ["disk I/O error"])
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        assert worker.process_one() == "error"
+        now[0] = LOOK_INTERVAL_S
+        waiting.pass_due(now[0])
+
+    # The lease is given back and the item is queued again.
+    assert woken == []
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("validating", None, None)
+    assert _check_lines(caplog) == []
+
+
+def test_without_the_list_a_full_database_gives_the_check_back(env, monkeypatch):
+    staged = env.stage()
+    worker = env.worker(probe=FakeProbe(ValidationFailed(probe_timeout())))
+    _outcome_refused(env, monkeypatch, ["database or disk is full"])
+
+    assert worker.process_one() == "error"
+
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("validating", None, None)
+
+
+def test_an_owed_check_failure_whose_review_version_changed_writes_nothing(env, monkeypatch):
+    staged = env.stage()
+    probe = FakeProbe(ValidationFailed(probe_timeout()))
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, probe, now)
+    reason = ["database or disk is full"]
+    written = _outcome_refused(env, monkeypatch, reason)
+    assert worker.process_one() == "error"
+
+    sql(env.db, "UPDATE upload_items SET review_version = 3 WHERE item_uuid = ?", (staged["item_uuid"],))
+    reason[0] = None
+    now[0] = LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    worker.run_step()
+
+    assert written == []
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["review_version"]) == ("validating", None, 3)
+    assert len(probe.calls) == 1
+    now[0] = 2 * LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    assert woken == [LOOK_INTERVAL_S]  # the wait ended
+
+
+def test_an_owed_check_failure_found_stale_gives_its_own_claims_lease_back(env, monkeypatch):
+    # The person retried while the failure waited: the version moved, the
+    # claim is still this one's. The late give-back puts the item back in the queue.
+    staged = env.stage()
+    probe = FakeProbe(ValidationFailed(probe_timeout()))
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, probe, now)
+    reason = ["database or disk is full"]
+    written = _outcome_refused(env, monkeypatch, reason)
+    assert worker.process_one() == "error"
+
+    sql(env.db, "UPDATE upload_items SET review_version = review_version + 1 WHERE item_uuid = ?",
+        (staged["item_uuid"],))
+    reason[0] = None
+    now[0] = LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    worker.run_step()
+
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("validating", None, None)
+    assert written == []
+    assert len(probe.calls) == 1
+
+
+def test_an_owed_check_failure_found_stale_after_a_newer_claim_gives_this_boots_lease_back(env, monkeypatch):
+    # No value of the row changes at every claim, so a late give-back cannot
+    # tell a newer claim of this server from its own: it clears this boot's
+    # lease and the item is checked once more. The stale failure is never written.
+    staged = env.stage()
+    probe = FakeProbe(ValidationFailed(probe_timeout()))
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, probe, now)
+    reason = ["database or disk is full"]
+    written = _outcome_refused(env, monkeypatch, reason)
+    assert worker.process_one() == "error"
+
+    # The row moved on (a newer review version, back in the queue, as a retry
+    # leaves it), and another checker of this server claimed it.
+    sql(env.db, "UPDATE upload_items SET review_version = review_version + 1, lease_boot_id = NULL"
+                " WHERE item_uuid = ?", (staged["item_uuid"],))
+    claimed = env.worker().claim(None)
+    assert claimed["item_uuid"] == staged["item_uuid"]
+    reason[0] = None
+    now[0] = LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    worker.run_step()
+
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("validating", None, None)
+    assert written == []
+    assert len(probe.calls) == 1
+    now[0] = 2 * LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    assert woken == [LOOK_INTERVAL_S]  # the wait ended
+
+
+def test_an_owed_check_failure_handed_back_after_the_stop_writes_nothing(env, monkeypatch):
+    staged = env.stage()
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, FakeProbe(ValidationFailed(probe_timeout())), now)
+    reason = ["database or disk is full"]
+    written = _outcome_refused(env, monkeypatch, reason)
+    assert worker.process_one() == "error"
+    reason[0] = None
+    now[0] = LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    assert woken == [LOOK_INTERVAL_S]
+
+    worker.request_stop()
+    worker.run_step()
+
+    assert written == []
+    row = item_row(env.db, staged)
+    assert (row["state"], row["error_code"], row["lease_boot_id"]) == ("validating", None, BOOT)
+
+
+@pytest.mark.parametrize("content, code", [
+    (None, "upload_source_missing"),
+    (b"PK\x03\x04 an archive", "upload_archive_unsupported"),
+], ids=["source-missing", "archive"])
+def test_a_check_failure_found_before_the_probe_waits_for_the_full_database_too(
+        env, monkeypatch, content, code):
+    staged = env.stage(content=content or b"audio-A")
+    if content is None:
+        staged["source"].unlink()
+    probe = FakeProbe()
+    now = [0.0]
+    waiting, worker, woken = _waiting_worker(env, probe, now)
+    reason = ["database or disk is full"]
+    written = _outcome_refused(env, monkeypatch, reason)
+
+    assert worker.process_one() == "error"
+    assert item_row(env.db, staged)["lease_boot_id"] == BOOT
+    reason[0] = None
+    now[0] = LOOK_INTERVAL_S
+    waiting.pass_due(now[0])
+    worker.run_step()
+
+    # The owed failure is the one found, written once.
+    assert written == [0]
+    assert item_row(env.db, staged)["error_code"] == code
+    assert probe.calls == []
+
+
+def test_the_checker_the_server_builds_is_given_the_list_of_waiting_work(env):
+    from types import SimpleNamespace
+
+    from app import main
+
+    state = env.client.app.state
+    built = SimpleNamespace(
+        database=env.db, boot_id=BOOT, upload_cancel_tokens=env.tokens,
+        upload_validation_registry=env.registry, fingerprinter=None, work_pool=None,
+        storage_ledger=state.storage_ledger, matching_helper=None, waiting_work=state.waiting_work)
+
+    worker = main._build_upload_checker(built, 0, sources=None, turns=None)
+
+    assert worker.waiting_work is state.waiting_work

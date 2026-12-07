@@ -1,4 +1,4 @@
-"""SC-16c operation receipts: canonical request hash and replay outcomes."""
+"""Operation receipts: canonical request hash and replay outcomes."""
 
 import hashlib
 import json

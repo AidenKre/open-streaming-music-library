@@ -1,7 +1,6 @@
-"""Phase 7A.2b S1 (plan D18, SC-16b): the one body counter, shared by
-``bounded_body`` and the upload content stream. It counts the bytes actually
-received, never a declared length, and refuses the first chunk that would
-pass the cap before handing it on."""
+"""The one body counter, shared by ``bounded_body`` and the upload content
+stream. It counts the bytes actually received, never a declared length, and
+refuses the first chunk that would pass the cap before handing it on."""
 
 import anyio
 import pytest

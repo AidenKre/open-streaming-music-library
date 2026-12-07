@@ -1,11 +1,9 @@
-// Phase 6 §3 (Home chip, Home rail) / §6 (generation) / SC-07, SC-09,
-// SC-26: the Home controller owns one `manual` Downloaded filter, maps the
-// live recents to feed entities, and never lets an older subscription
-// overwrite a newer filter. Real Drift where the model matters; a scripted
+// The Home controller owns one `manual` Downloaded filter, maps the live
+// recents to feed entities, and never lets an older subscription overwrite
+// a newer filter. Real Drift where the model matters; a scripted
 // repository where the test must control delivery.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -24,6 +22,8 @@ import 'package:frontend/ui/home/home_controller.dart';
 import '../../helpers/server_binding.dart';
 import '../../repositories/catalog_seed.dart';
 import '../../helpers/library_seed.dart' show markDownloaded;
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 /// `loading` / `failed` / `empty` / `empty filtered` / `ready k1,k2,…`.
@@ -122,7 +122,7 @@ class _ScriptedRecents implements RecentlyPlayedRepository {
     return s;
   }
 
-  /// 6-R1-07: the cheap "any eligible history" probes (no hydration).
+  /// The cheap "any eligible history" probes (no hydration).
   final historyProbes = <StreamController<bool>>[];
 
   @override
@@ -177,23 +177,15 @@ void main() {
     bool isOffline = false,
     List<Override> overrides = const [],
   }) async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     offline = TestOffline(isOffline);
-    container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        offlineModeProvider.overrideWith(() => offline),
-        ...overrides,
-      ],
+    container = testContainer(
+      db: db,
+      overrides: [offlineModeProvider.overrideWith(() => offline), ...overrides],
     );
   }
-
-  tearDown(() async {
-    container.dispose();
-    await db.close();
-  });
 
   HomeControls controls() {
     container.listen(homeControlsProvider, (_, _) {});
@@ -277,11 +269,9 @@ void main() {
       controls().setDownloaded(true);
       container.dispose();
       offline = TestOffline(false);
-      container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          offlineModeProvider.overrideWith(() => offline),
-        ],
+      container = testContainer(
+        db: db,
+        overrides: [offlineModeProvider.overrideWith(() => offline)],
       );
       expect(controls().filters.downloaded, isFalse);
     });
@@ -382,7 +372,7 @@ void main() {
       expect(repo.streams.single.downloadedOnly, isFalse);
     });
 
-    // 6-R1-07: chip ON opens one hydrating stream, not a second
+    // Chip ON opens one hydrating stream, not a second
     // `watchRecent` just to learn whether history exists.
     test('chip ON: one hydrated stream plus the cheap history probe',
         () async {
@@ -403,7 +393,7 @@ void main() {
       expect(describe(c.recents), 'empty');
     });
 
-    // Pre-merge A6-02: a failed "is there any history?" check is unknown,
+    // A failed "is there any history?" check is unknown,
     // never "no history" (which hides the section).
     test('chip ON, nothing downloaded: a failed history probe shows failed '
         'with Retry, not a hidden section', () async {

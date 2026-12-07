@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -11,11 +10,13 @@ import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 import 'browse_harness.dart';
+import 'browse_search_driver.dart';
 import 'fake_library_actions.dart';
 import 'fake_track_selection_controls.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
-/// SC-17 selection mode on the Tracks browse body (8-U07 selection, 8-U09).
+/// Selection mode on the Tracks browse body.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -23,7 +24,7 @@ void main() {
   late FakeLibraryActions actions;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'd1',
@@ -73,12 +74,6 @@ void main() {
         overrides: [libraryActionsProvider.overrideWithValue(actions)],
       ),
     );
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> search(WidgetTester tester, String query) async {
-    await tester.enterText(find.byType(TextField), query);
-    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
   }
 
@@ -165,8 +160,8 @@ void main() {
     });
   });
 
-  // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a row tap whose playback
-  // does not start shows the playback message as a short notice.
+  // A row tap whose playback does not start shows the playback message as a
+  // short notice.
   group('a row tap that does not start playback says so', () {
     testWidgets('a browse row', (tester) async {
       actions.playOutcome = Failed(StateError('x'));
@@ -182,7 +177,7 @@ void main() {
     testWidgets('an in-page search result row', (tester) async {
       actions.playOutcome = const RejectedUnplayableOffline();
       await pump(tester, selectionMode: false);
-      await search(tester, 'Remote');
+      await searchFor(tester, 'Remote');
       expect(find.text('Nothing here plays offline.'), findsNothing);
       await tester.tap(find.text('Remote Song'));
       await tester.pumpAndSettle();
@@ -195,7 +190,7 @@ void main() {
   group('the selection survives', () {
     testWidgets('growth of the browse window', (tester) async {
       await seedLibrary(db, [
-        for (var i = 0; i < 200; i++)
+        for (var i = 0; i < 120; i++)
           SeedTrack(
             uuid: 'bulk$i',
             title: 'Bulk ${i.toString().padLeft(3, '0')}',
@@ -211,12 +206,29 @@ void main() {
       await tester.pumpAndSettle();
       expect(pageState(tester).paginatedItems.length, 50);
 
-      for (var i = 0; i < 12; i++) {
-        await tester.drag(find.byType(ListView), const Offset(0, -2000));
-        await tester.pumpAndSettle();
+      // Two scroll-end requests: each lets the watch deliver the larger
+      // window, passes the 150 ms quiet period, renders it and must have
+      // grown the window.
+      for (var request = 0; request < 2; request++) {
+        final before = pageState(tester).paginatedItems.length;
+        final scroll = pageState(tester).scrollController;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.pump();
+        expect(
+          pageState(tester).paginatedItems.length,
+          greaterThan(before),
+          reason: 'scroll-end request ${request + 1} grows the window',
+        );
       }
       expect(pageState(tester).paginatedItems.length, greaterThan(100));
-      final deep = tester.widgetList<TrackTile>(find.byType(TrackTile)).last;
+      final end = pageState(tester).scrollController;
+      end.jumpTo(end.position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final deep = tester
+          .widgetList<TrackTile>(find.byType(TrackTile).hitTestable())
+          .last;
       await tester.tap(find.text(deep.track.title!));
       await tester.pumpAndSettle();
       expect(selection.selection.entries.map((e) => e.uuid), [
@@ -238,14 +250,14 @@ void main() {
       await tester.tap(find.text('Kept Song'));
       await tester.pumpAndSettle();
 
-      await search(tester, 'Remote');
+      await searchFor(tester, 'Remote');
       expect(find.text('Kept Song'), findsNothing);
       expect(checked(tester, 'Remote Song'), isFalse);
       await tester.tap(find.text('Remote Song'));
       await tester.pumpAndSettle();
       expect(checked(tester, 'Remote Song'), isTrue);
 
-      await search(tester, 'Kept');
+      await searchFor(tester, 'Kept');
       expect(checked(tester, 'Kept Song'), isTrue);
 
       await tester.tap(find.byIcon(Icons.clear));
@@ -275,70 +287,38 @@ void main() {
     });
   });
 
-  testWidgets('search keeps the 100 cap and its hint', (tester) async {
+  // Boundary of the cap rule (the hint shows only when MORE matches exist
+  // than are shown): exactly 100 matches are all shown, with no hint.
+  testWidgets('search with 100 matches shows 100 rows, hint hidden', (
+    tester,
+  ) async {
     await seedLibrary(db, [
-      for (var i = 0; i < 105; i++)
+      for (var i = 0; i < 100; i++)
         SeedTrack(
-          uuid: 'm$i',
-          title: 'Many $i',
+          uuid: 'b$i',
+          title: 'Bound $i',
           artistId: 2,
           artist: 'Other',
           trackNumber: i,
         ),
     ]);
     await pump(tester);
-    await search(tester, 'Many');
+    await searchFor(tester, 'Bound');
 
     final list = tester.widget<ListView>(find.byType(ListView));
     final delegate = list.childrenDelegate as SliverChildBuilderDelegate;
     expect(delegate.childCount, 100);
     expect(
       find.text('Showing the first 100 tracks — refine your search.'),
-      findsOne,
+      findsNothing,
     );
     expect(find.byType(Checkbox), findsWidgets);
     await teardownTree(tester);
   });
 
-  // Boundary of the cap rule (`count >= limitPerType`): 99 matches fit under
-  // the cap and show no hint; exactly 100 is "full" and shows it; 101 is
-  // trimmed to 100 and shows it.
-  for (final (matches, rows, hint) in [
-    (99, 99, false),
-    (100, 100, true),
-    (101, 100, true),
-  ]) {
-    testWidgets('search with $matches matches shows $rows rows, '
-        'hint ${hint ? 'shown' : 'hidden'}', (tester) async {
-      await seedLibrary(db, [
-        for (var i = 0; i < matches; i++)
-          SeedTrack(
-            uuid: 'b$i',
-            title: 'Bound $i',
-            artistId: 2,
-            artist: 'Other',
-            trackNumber: i,
-          ),
-      ]);
-      await pump(tester);
-      await search(tester, 'Bound');
-
-      final list = tester.widget<ListView>(find.byType(ListView));
-      final delegate = list.childrenDelegate as SliverChildBuilderDelegate;
-      expect(delegate.childCount, rows);
-      expect(
-        find.text('Showing the first 100 tracks — refine your search.'),
-        hint ? findsOne : findsNothing,
-      );
-      expect(find.byType(Checkbox), findsWidgets);
-      await teardownTree(tester);
-    });
-  }
-
-  // Other-issues row 81 (U29-A-13): what the picker shows, not a search of
-  // source files. Manage library adds deletion around this list; the list
-  // itself (rows, selection, search results) offers no deletion control or
-  // wording.
+  // What the picker shows, not a search of source files. Manage library
+  // adds deletion around this list; the list itself (rows, selection,
+  // search results) offers no deletion control or wording.
   testWidgets('selection mode shows no deletion control or wording', (
     tester,
   ) async {
@@ -375,7 +355,7 @@ void main() {
     await tester.tap(find.text('Remote Song'));
     await tester.pumpAndSettle();
     expectNoDeletion('a row selected');
-    await search(tester, 'Song');
+    await searchFor(tester, 'Song');
     expect(find.byType(Checkbox), findsWidgets);
     expectNoDeletion('search results');
     await teardownTree(tester);

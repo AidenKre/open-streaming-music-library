@@ -1,4 +1,4 @@
-"""What happened to one file offered to the import pipeline (review r2 m-R2-01).
+"""What happened to one file offered to the import pipeline.
 
 The one place that says which failures belong to the file itself and which
 come from the environment. An archive leaves its import folder only when every
@@ -14,14 +14,25 @@ import os
 import stat
 import threading
 from collections import OrderedDict
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import TYPE_CHECKING, NamedTuple
+
+from app.core.operator_log import operator_logger
+
+if TYPE_CHECKING:
+    from app.services.waiting_work import RoomNeeded
 
 
 class ImportOutcome(Enum):
     IMPORTED = "imported"
     # The file's own reasons: retrying the same bytes cannot succeed.
     DUPLICATE = "duplicate"
+    # An archive member whose library file under its name holds the very same
+    # bytes (an earlier, interrupted import of the same archive put it in): the
+    # track is in. A loose file meets it as DUPLICATE.
+    ALREADY_IN = "already_in"
     NOT_AUDIO = "not_audio"
     FAILS_CHECK = "fails_check"
     # Environmental: the same bytes may import on a later attempt.
@@ -47,44 +58,61 @@ class ImportOutcome(Enum):
 
 
 _FILES_OWN = frozenset(
-    {ImportOutcome.DUPLICATE, ImportOutcome.NOT_AUDIO, ImportOutcome.FAILS_CHECK}
+    {ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN, ImportOutcome.NOT_AUDIO,
+     ImportOutcome.FAILS_CHECK}
 )
 
 
-def file_signature(path: Path) -> tuple[int, int] | None:
-    """(size, mtime_ns) of ``path``, or None when it cannot be read. Compared
+class FileSignature(NamedTuple):
+    size: int
+    mtime_ns: int
+
+
+class FileIdentity(NamedTuple):
+    device: int
+    inode: int
+    size: int
+    mtime_ns: int
+
+
+class EntryKey(NamedTuple):
+    device: int
+    inode: int
+    kind: int  # the ``S_IFMT`` bits of the mode
+
+
+def file_signature(path: Path) -> FileSignature | None:
+    """The size and mtime of ``path``, or None when it cannot be read. Compared
     before and after an attempt to tell whether the file changed under it."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    return st.st_size, st.st_mtime_ns
+    return FileSignature(st.st_size, st.st_mtime_ns)
 
 
-def file_identity(path: Path, *, dir_fd: int | None = None) -> tuple[int, int, int, int] | None:
-    """(device, inode, size, mtime_ns) of ``path`` itself (a symlink is not
-    followed; relative to the opened folder ``dir_fd`` if given), or None when
-    it cannot be read or is not a regular file. Two equal identities mean the
-    same, unchanged file."""
+def file_identity(path: Path, *, dir_fd: int | None = None) -> FileIdentity | None:
+    """The identity of ``path`` itself (a symlink is not followed; relative to
+    the opened folder ``dir_fd`` if given), or None when it cannot be read or
+    is not a regular file. Two equal identities mean the same, unchanged file."""
     try:
         st = os.stat(path, dir_fd=dir_fd, follow_symlinks=False)
     except OSError:
         return None
     if not stat.S_ISREG(st.st_mode):
         return None
-    return st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns
+    return FileIdentity(st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
-def entry_key(path: Path) -> tuple[int, int, int] | None:
-    """(device, inode, type) of the entry at ``path`` itself (a link is not
-    followed), or None when it cannot be looked at. Writes to the entry (a
-    FIFO's times move with each) leave it unchanged; a new entry at the name
-    changes it."""
+def entry_key(path: Path) -> EntryKey | None:
+    """The key of the entry at ``path`` itself (a link is not followed), or
+    None when it cannot be looked at. Writes to the entry (a FIFO's times move
+    with each) leave it unchanged; a new entry at the name changes it."""
     try:
         st = os.lstat(path)
     except OSError:
         return None
-    return st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode)
+    return EntryKey(st.st_dev, st.st_ino, stat.S_IFMT(st.st_mode))
 
 
 # The most entries that are no regular file one memory keeps (read when it is built).
@@ -131,6 +159,59 @@ class EntryMemory:
 # time the ingest looks, that is a new file, not imported without its wait.
 expected_special_entry: contextvars.ContextVar = contextvars.ContextVar(
     "expected_special_entry", default=None)
+
+
+@dataclass(eq=False)
+class AttemptNote:
+    """What one attempt of an import-folder watcher learns beside its outcome (the
+    outcome's other callers see nothing of it): the operator lines of an outcome
+    the same file may meet again, which the watcher writes once while the file
+    waits; for a lack of room, the question a later look asks first; ``retry``
+    False for a refusal only the operator can clear. ``promises`` are the sentences among ``lines`` that say
+    the file is tried again later: the watcher writes them only where it
+    registered the wait that keeps the promise. ``logged_lines`` are
+    ``(logger, line)`` pairs written on their own logger, not the operator's: once
+    per version of a file that waits, at once where it does not."""
+
+    lines: list = field(default_factory=list)
+    room: "RoomNeeded | None" = None
+    retry: bool = True
+    promises: list = field(default_factory=list)
+    logged_lines: list = field(default_factory=list)
+
+    def promise(self, line: str) -> None:
+        """One of ``lines`` that promises a later try."""
+        self.lines.append(line)
+        self.promises.append(line)
+
+    def kept_lines(self) -> list:
+        """The lines that promise nothing: true whether or not a wait was registered."""
+        return [line for line in self.lines if line not in self.promises]
+
+
+# Set by the watcher around one attempt; None for every other caller.
+attempt_note: contextvars.ContextVar = contextvars.ContextVar("attempt_note", default=None)
+
+# True while an archive's members are imported: the archive, their only other
+# copy, may be deleted afterwards, so each move is forced to disk before its row.
+importing_archive_members: contextvars.ContextVar = contextvars.ContextVar(
+    "importing_archive_members", default=False)
+
+
+def tell_operator(fmt: str, *args, promise: bool = False, own_logger=None) -> None:
+    """An operator line of an outcome the same file may meet at its next attempt:
+    kept in the attempt's note when the watcher set one, written now otherwise.
+    ``promise``: the line says the file is tried again later. ``own_logger``: the
+    line is written on that logger instead (kept in the note's ``logged_lines``)."""
+    note = attempt_note.get()
+    if note is None:
+        (own_logger or operator_logger).warning(fmt, *args)
+    elif own_logger is not None:
+        note.logged_lines.append((own_logger, fmt % args))
+    elif promise:
+        note.promise(fmt % args)
+    else:
+        note.lines.append(fmt % args)
 
 
 class NotARegularFile(OSError):

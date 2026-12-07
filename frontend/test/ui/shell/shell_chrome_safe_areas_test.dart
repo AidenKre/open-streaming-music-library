@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +5,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/home/home_page.dart';
+import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/session/session_host.dart';
@@ -16,19 +16,21 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../browse_harness.dart';
+import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
-/// Audit 4B(a) fixes: sheets above the chrome, safe areas counted once,
-/// a stable bottom stack, snackbars above the chrome, the bar returning
-/// only after a pop, tiny windows, title capsule text scale, status text.
+/// Sheets above the chrome, safe areas counted once, a stable bottom stack,
+/// snackbars above the chrome, the bar returning only after a pop, tiny
+/// windows, title capsule text scale, status text.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'd1',
@@ -65,6 +67,11 @@ void main() {
         const SessionHost(root: AppShell()),
         overrides: [
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+          homeSuggestionsControlsProvider.overrideWith((ref) {
+            final fake = FakeHomeSuggestionsControls();
+            ref.onDispose(fake.dispose);
+            return fake;
+          }),
         ],
       ),
     );
@@ -224,7 +231,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4B(b) F2: compare with the text's own (unclamped) height.
+  // Compare with the text's own (unclamped) height.
   testWidgets('m5: the title capsule grows with the text', (tester) async {
     await pumpShell(tester, textScale: 2);
     final title = find.descendant(
@@ -266,8 +273,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4B(b) F3: inside Search's padded feed the message is not padded
-  // by the chrome again.
+  // Inside Search's padded feed the message is not padded by the chrome
+  // again.
   testWidgets('Search no-match message: chrome insets applied once', (
     tester,
   ) async {
@@ -291,8 +298,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4B(b) F4: the root keeps its top inset while covered, so it does
-  // not jump when the pushed route leaves.
+  // The root keeps its top inset while covered, so it does not jump when
+  // the pushed route leaves.
   testWidgets('the root feed keeps its top inset under a pushed route', (
     tester,
   ) async {
@@ -306,7 +313,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4B(b) F5: mid-session resize and safe-area change; reduced motion.
+  // Mid-session resize and safe-area change; reduced motion.
   testWidgets('a window resize and a safe-area change keep the insets right', (
     tester,
   ) async {
@@ -346,8 +353,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Re-audit 4B #5: side safe areas on Search and on the bottom stack; a
-  // snackbar sits just above a soft keyboard.
+  // Side safe areas on Search and on the bottom stack; a snackbar sits just
+  // above a soft keyboard.
   testWidgets('Search and the bottom stack keep the side safe areas', (
     tester,
   ) async {

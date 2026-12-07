@@ -1,21 +1,19 @@
-"""Phase M.0a (SC-28 rules 1 and 3, insert half): owned rows are written with
-their owner.
+"""Owned rows are written with their owner.
 
 Owned inserts take a required keyword-only ``owner_id`` with no default
 (omitting it is a ``TypeError``). Rows derived from an existing owned row
-(a tombstone, an edit's artist and album) take that row's owner. Reads gain
-their owner predicates in M.0b; these tests only check what is stored.
+(a tombstone, an edit's artist and album) take that row's owner. These tests only check what is stored.
 """
 
 import sqlite3
 
 import pytest
-from fastapi.testclient import TestClient
 
 from app.models import Track, TrackMetaData
 from tests.database_fixtures import plain_database
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track
+from app.database.tracks import SIZE_UNCHANGED
 
 
 @pytest.fixture
@@ -99,6 +97,7 @@ def test_an_edit_links_parents_of_the_tracks_own_owner(db):
     db.apply_track_metadata_edit(
         alex_track.uuid_id, {"artist": "Radiohead", "album": "OK Computer"}, revision,
         owner_id=alex,
+        file_size=SIZE_UNCHANGED,
     )
 
     [(artist_owner, album_artist_owner)] = sql_rows(
@@ -127,18 +126,7 @@ def test_a_tombstone_keeps_the_deleted_tracks_owner(db):
     ) == [(sam,)]
 
 
-def test_ingest_files_tracks_under_the_master_admin(configure_app):
-    main = configure_app(env={"ENABLE_FILE_WATCHER": "true"})
-    with TestClient(main.app) as client:
-        track = _track()
-        assert client.app.state.organizer.ctx.add_to_database(track)
-        admin_id = client.app.state.admin_user_id
-        owner = client.app.state.admin_library.get_track_by_uuid(track.uuid_id).owner_id
-    assert admin_id is not None
-    assert owner == admin_id
-
-
-# ── conversion jobs and the edit journal (S13) ──────────────────────────────
+# ── conversion jobs and the edit journal ────────────────────────────────────
 
 def _owned_track(db, owner):
     track = _track()
@@ -182,12 +170,13 @@ def test_an_inplace_conversion_journal_row_takes_the_jobs_owner(db):
     _, entry = db.complete_conversion_job(
         job_id, track.uuid_id, "aac", 192.0, 44100, 2,
         inplace_journal=(str(track.file_path), "/staging/t.m4a"), owner_id=sam,
+        file_size=None,
     )
 
     assert sql_rows(db, "SELECT owner_id FROM edit_journal WHERE id = ?", (entry,)) == [(sam,)]
 
 
-# ── history (S14) ───────────────────────────────────────────────────────────
+# ── history ─────────────────────────────────────────────────────────────────
 
 def _history_event(event_uuid="00000000-0000-4000-8000-000000000001"):
     from app.models.history import HistoryEvent

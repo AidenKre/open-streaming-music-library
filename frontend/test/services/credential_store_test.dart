@@ -1,11 +1,11 @@
-// Phase M §7.1 (M-U19 store): `CredentialStore` keeps
-// `{token, mediaToken, userId, username}` in secure storage, falls back to an
-// owner-only file in app-support when secure storage is unavailable (decision
-// O4: an unsigned or ad-hoc macOS build gets `-34018`), reads secure storage
-// first and then the file, deletes the file after a successful secure write,
-// reports which store it used for diagnostics, and clears stale iOS keychain
-// items on a first launch with no prefs. Every test uses the in-memory fake
-// and a temp directory: never the real keychain or app-support folder.
+// `CredentialStore` keeps `{token, mediaToken, userId, username}` in secure
+// storage, falls back to an owner-only file in app-support when secure
+// storage is unavailable (an unsigned or ad-hoc macOS build gets `-34018`),
+// reads secure storage first and then the file, deletes the file after a
+// successful secure write, reports which store it used for diagnostics, and
+// clears stale iOS keychain items on a first launch with no prefs. Every test
+// uses the in-memory fake and a temp directory: never the real keychain or
+// app-support folder.
 import 'dart:convert';
 import 'dart:io';
 
@@ -97,8 +97,8 @@ void main() {
       expect(await store.read(), isNull);
     });
 
-    // Review r1 finding 2: a secure read that fails (a locked iOS device) is
-    // unknown, not "signed out".
+    // A secure read that fails (a locked iOS device) is unknown, not "signed
+    // out".
     test('a failing secure read with no file is unavailable, not absent',
         () async {
       secure.readError = StateError('errSecInteractionNotAllowed');
@@ -178,9 +178,9 @@ void main() {
       expect(again.status.value.kind, CredentialStorageKind.fallbackFile);
     });
 
-    // Review r1 finding 1 (DEV-M3b-01): a successful secure write always
-    // deletes the file, so a file that exists is newer than any secure value
-    // and wins; secure storage is read when there is no file.
+    // A successful secure write always deletes the file, so a file that
+    // exists is newer than any secure value and wins; secure storage is read
+    // when there is no file.
     test('precedence: a file that exists is newer than the secure value and '
         'wins', () async {
       await store.save(_alice); // secure
@@ -230,9 +230,9 @@ void main() {
       expect(store.status.value.kind, CredentialStorageKind.secure);
     });
 
-    // Review r1 (DEV-M3b-01): with an unusable keychain the secure delete
-    // fails too, so the fallback record is replaced by the signed-out
-    // marker: the token is gone and the store reads as signed out.
+    // With an unusable keychain the secure delete fails too, so the
+    // fallback record is replaced by the signed-out marker: the token
+    // is gone and the store reads as signed out.
     test('delete replaces the fallback record with the signed-out marker',
         () async {
       secure.makeUnusable();
@@ -256,10 +256,10 @@ void main() {
       expect(await store.read(), isNull);
     });
 
-    // Review r1 finding 1: a secure delete that fails (a locked or busy
-    // keychain) must not leave the old sign-in to come back once the keychain
-    // works again. The store writes an owner-only "signed out" marker file
-    // instead, which wins over the secure value.
+    // A secure delete that fails (a locked or busy keychain) must not leave
+    // the old sign-in to come back once the keychain works again. The store
+    // writes an owner-only "signed out" marker file instead, which wins over
+    // the secure value.
     test('a secure delete that fails still signs out, also after the '
         'keychain recovers', () async {
       await store.save(_alice);
@@ -310,12 +310,12 @@ void main() {
     });
   });
 
-  // Review r1 m-R1-05 (amends DEV-M-08): a secure-storage error that means
-  // "this build or machine has no usable secure store" is not unknown: the
-  // fallback file is then the store, and no file means signed out. Every
-  // other read error stays unknown (a retry state, never Log in).
-  // Review r1 m-R1-32: a fallback file that can't be restricted to its owner
-  // is never written (a world-readable token file is refused).
+  // A secure-storage error that means "this build or machine has no usable
+  // secure store" is not unknown: the fallback file is then the store, and
+  // no file means signed out. Every other read error stays unknown (a
+  // retry state, never Log in). A fallback file that can't be restricted
+  // to its owner is never written (a world-readable token file is
+  // refused).
   test('a chmod that fails refuses the fallback file and leaves none',
       () async {
     final calls = <List<String>>[];
@@ -357,7 +357,7 @@ void main() {
         message: 'secret_service_get_sync: The name org.freedesktop.secrets '
             'was not provided by any .service files',
       ),
-      // Review r2 m-R2-11: the GDBus form of "no Secret Service installed".
+      // The GDBus form of "no Secret Service installed".
       'Linux: D-Bus has no Secret Service to start (ServiceUnknown)':
           PlatformException(
         code: 'Libsecret error',
@@ -386,9 +386,9 @@ void main() {
         code: 'Libsecret error',
         message: 'secret_password_lookupv_sync: Timeout was reached',
       ),
-      // Review r2 m-R2-11: these name the Secret Service too, but mean a
-      // keyring that is still starting (an autostart at login) or crashed
-      // once: never a silent switch to the fallback file.
+      // These name the Secret Service too, but mean a keyring that is
+      // still starting (an autostart at login) or crashed once: never a
+      // silent switch to the fallback file.
       'Linux: the Secret Service is slow to start (activation timeout)':
           PlatformException(
         code: 'Libsecret error',
@@ -470,10 +470,10 @@ void main() {
     });
   });
 
-  // Review r1 m-R1-07 / m-R1-05: once this run signed out (logout, a wipe, or
-  // the retry screen's "Log in again"), it stays signed out until the next
-  // successful save, even if nothing could be cleared on disk. The next
-  // launch (a new store) reads what is really stored.
+  // Once this run signed out (logout, a wipe, or the retry screen's "Log
+  // in again"), it stays signed out until the next successful save, even
+  // if nothing could be cleared on disk. The next launch (a new store)
+  // reads what is really stored.
   group('after delete, this run is signed out', () {
     CredentialStore blockedStore() {
       final blocker = File('${dir.path}/not-a-directory');
@@ -526,9 +526,9 @@ void main() {
     });
   });
 
-  // U21-FE-SESSION-A-04: the secure delete works, but the fallback file
-  // (read first at every launch) cannot be deleted. The log-out must not be
-  // undone at the next launch.
+  // The secure delete works, but the fallback file (read first at every
+  // launch) cannot be deleted. The log-out must not be undone at the next
+  // launch.
   group('logout when the fallback file cannot be deleted', () {
     Future<void> throwingDelete(File file) async =>
         throw FileSystemException('cannot delete', file.path);

@@ -15,7 +15,7 @@ import 'package:frontend/ui/widgets/playback_notice.dart';
 
 export 'package:frontend/ui/home/home_sections.dart' show HomeSectionIds;
 
-/// One Home entry point (SC-07).
+/// One Home entry point.
 @immutable
 class HomeEntryPoint {
   const HomeEntryPoint({
@@ -31,7 +31,7 @@ class HomeEntryPoint {
   final BrowseDestination destination;
 }
 
-/// Phase 4's entry points, then Phase 9's Listening stats.
+/// The entry points, then Listening stats.
 final homeEntryPointsProvider = Provider<List<HomeEntryPoint>>(
   (ref) => const [
     HomeEntryPoint(
@@ -67,7 +67,7 @@ final homeEntryPointsProvider = Provider<List<HomeEntryPoint>>(
   ],
 );
 
-/// One Home section (SC-07). A section with a [hidePreferenceKey] can be
+/// One Home section. A section with a [hidePreferenceKey] can be
 /// hidden in Settings (`HomeLayoutPreferences`); one without is always shown.
 @immutable
 class HomeSectionSpec {
@@ -190,7 +190,7 @@ FeedSection _suggestionsSection(
   },
 );
 
-/// The Downloaded chip, in its own section above the rails (SC-07, O6):
+/// The Downloaded chip, in its own section above the rails:
 /// shown whenever recents is registered, even with no history.
 final homeFiltersSectionSpec = HomeSectionSpec(
   id: HomeSectionIds.filters,
@@ -289,7 +289,7 @@ class _ListenableSection<C extends Listenable> extends FeedSection {
   );
 }
 
-/// The library sync's bounded loading/error/Retry feedback (phase-4 §4).
+/// The library sync's bounded loading/error/Retry feedback.
 final homeSyncStatusSectionSpec = HomeSectionSpec(
   id: HomeSectionIds.syncStatus,
   build: (context, ref) => const FeedStatusSection(

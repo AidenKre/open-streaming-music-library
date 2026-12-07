@@ -1,7 +1,6 @@
-// Phase 6 §6 / 6-U06, 6-R01, 6-R02 (unit halves): the eligible, deduped
-// recents query. Expected refs and orders are written out by hand from
-// each test's own seed, never derived from the production CTE.
-import 'package:drift/native.dart';
+// The eligible, deduped recents query. Expected refs and orders are
+// written out by hand from each test's own seed, never derived from
+// the production CTE.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// `type:ref` of each SQL-stage row.
@@ -21,14 +21,12 @@ void main() {
   late RecentlyPlayedRepository repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     repo = RecentlyPlayedRepository(db, BrowseRepository(db));
     await seed.artist(1, 'Aria');
     await seed.album(1, artistId: 1, name: 'One');
   });
-
-  tearDown(() => db.close());
 
   Future<List<String>> eligible({
     int limit = 20,
@@ -102,8 +100,8 @@ void main() {
       await seed.click('track', 'gone', at: 400); // never synced / deleted
       // A tracks row without metadata never hydrates, so it is not eligible.
       await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated) "
-        "VALUES ('bare', 1, 1)",
+        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
+        "VALUES ('bare', 1, 1, 1)",
       );
       await seed.click('track', 'bare', at: 500);
       expect(await eligible(), ['track:t1']);

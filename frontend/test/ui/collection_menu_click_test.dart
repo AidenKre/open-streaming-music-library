@@ -1,17 +1,16 @@
-// Phase 6A.2 (spec §3 "Collection Play next / Add to queue: one collection
-// click, no per-track clicks; include existing menus in Search/browse",
-// 6-U05, 6-P02 unit half): every existing collection menu (Search's artist
-// and album cards, the browse grids' cards, an artist's album grid; all
-// LibraryCard menus) reaches the real LibraryActions and PlaybackRequests,
-// and an accepted Play Next / Add to Queue records exactly one album or
-// artist click and never a member track click, with or without a queue
-// (the no-session fallback starts one).
+// Every existing collection menu (Search's artist and album cards, the
+// browse grids' cards, an artist's album grid; all LibraryCard menus)
+// reaches the real LibraryActions and PlaybackRequests, and an accepted
+// Play Next / Add to Queue records exactly one album or artist click and
+// never a member track click, with or without a queue (the no-session
+// fallback starts one).
+import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
@@ -20,17 +19,57 @@ import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 
 import '../helpers/no_server_api.dart';
-import '../helpers/run_async_until.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'collection_playback_harness.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+
+/// How long a menu action may take to reach and finish its playback
+/// request; it bounds a failure only, a passing case never waits for it.
+const _submissionBound = Duration(seconds: 10);
+
+/// The menu action's real playback request, observed: [entered] when it is
+/// submitted, [done] with its outcome (or its error). [arm] makes both in
+/// the zone that awaits them: a completer delivers in the zone it was made
+/// in, and the test's fake zone does not run while real async waits.
+class _Submission {
+  Completer<void>? entered;
+  Completer<PlaybackOutcome>? done;
+
+  void arm() {
+    entered = Completer<void>();
+    done = Completer<PlaybackOutcome>();
+  }
+}
+
+/// The real playback requests, signalling the armed submission.
+class _SignalledRequests extends PlaybackRequests {
+  _SignalledRequests(super.ref, this.submission);
+  final _Submission submission;
+
+  @override
+  Future<PlaybackOutcome> submit(PlaybackRequest request) async {
+    final entered = submission.entered;
+    final done = submission.done;
+    if (entered != null && !entered.isCompleted) entered.complete();
+    try {
+      final outcome = await super.submit(request);
+      if (done != null && !done.isCompleted) done.complete(outcome);
+      return outcome;
+    } catch (error, stack) {
+      if (done != null && !done.isCompleted) done.completeError(error, stack);
+      rethrow;
+    }
+  }
+}
 
 void main() {
   late AppDatabase db;
   late Directory dir;
   late LocalCoverArtStore covers;
   late CollectionPlayer player;
+  late _Submission submission;
 
   const seed = [
     SeedTrack(uuid: 'k1', title: 'Kite One', artistId: 1, artist: 'Ann',
@@ -40,7 +79,7 @@ void main() {
   ];
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, seed);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     dir = await Directory.systemTemp.createTemp('collection-menu-click');
@@ -57,13 +96,22 @@ void main() {
 
   Future<void> pump(WidgetTester tester, Widget page, {int? sessionId}) async {
     player = CollectionPlayer(sessionId);
+    final signal = submission = _Submission();
     await tester.pumpWidget(collectionPlaybackScope(
-        db: db, covers: covers, dir: dir, player: player, child: page));
+        db: db,
+        covers: covers,
+        dir: dir,
+        player: player,
+        child: page,
+        overrides: [
+          playbackRequestsProvider
+              .overrideWith((ref) => _SignalledRequests(ref, signal)),
+        ]));
     await tester.pumpAndSettle();
   }
 
   Future<List<(String, String)>> clicks(WidgetTester tester) =>
-      recordedClicks(tester, db);
+      recordedClicks(tester, db, settle: false);
 
   Future<void> search(WidgetTester tester, String query) async {
     await tester.enterText(find.byType(TextField), query);
@@ -76,9 +124,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.longPress(card);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(entry));
-    await runAsyncUntil(tester, () => clickRecorded(db),
-        reason: 'the menu entry records its click');
+    final spy = clickSpy(tester);
+    final signal = submission;
+    // The tap runs in real async, so the action's continuation (the
+    // membership read, the submission, the click write) does too.
+    await tester.runAsync(() async {
+      signal.arm();
+      await tester.tap(find.text(entry));
+      await signal.entered!.future.timeout(_submissionBound,
+          onTimeout: () => fail('the menu entry submitted no request'));
+      final outcome = await signal.done!.future.timeout(_submissionBound,
+          onTimeout: () => fail('the submitted request has no outcome'));
+      expect(outcome, isA<Accepted>());
+      await Future.wait(spy.writes);
+    });
     await tester.pumpAndSettle();
   }
 

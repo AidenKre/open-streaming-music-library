@@ -1,6 +1,6 @@
-// Phase 6B.3a (SC-10): NewActivityNotice is a view. Its copy and its
-// onRefresh come from the surface (See all "History changed — Refresh",
-// the Home rail's "New activity", Phase 7's "More items ready").
+// NewActivityNotice is a view. Its copy and its onRefresh come from the
+// surface (See all "History changed — Refresh", the Home rail's "New
+// activity", the Uploads page's "More items ready").
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';

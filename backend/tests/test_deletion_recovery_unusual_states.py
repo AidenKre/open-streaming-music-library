@@ -1,18 +1,18 @@
 """Deletion recovery in states a crash can leave behind: a row it cannot
 resolve, an id that is not a plain UUID, a folder replaced by a symlink, kept
-journals (Phase 8A.3d review r1 regressions).
+journals.
 
-- #1 (major): when the journal step cannot resolve a row (an exception such
-  as a library without hard links, or a skipped row), its item is never left
-  ``running`` under a dead lease: it is ``failed:recovery_required``, the job
-  completes, the journal and every file stay (no stuck job, track hidden).
-- #2: a journal row whose operation or track id is not a plain UUID never
-  makes recovery follow a path through folders it did not check.
-- #3: a committed clean-up whose original path is no longer usable (a folder
-  on the way replaced by a symlink) still unlinks the proven quarantine file;
-  pruning never leaves the owner's root.
-- nit #6: committed journals the janitor has to keep are counted in the
-  operator log (count only).
+- When the journal step cannot resolve a row (an exception such as a library
+  without hard links, or a skipped row), its item is never left ``running``
+  under a dead lease: it is ``failed:recovery_required``, the job completes, the
+  journal and every file stay (no stuck job, track hidden).
+- A journal row whose operation or track id is not a plain UUID never makes
+  recovery follow a path through folders it did not check.
+- A committed clean-up whose original path is no longer usable (a folder on the
+  way replaced by a symlink) still unlinks the proven quarantine file; pruning
+  never leaves the owner's root.
+- Committed journals the janitor has to keep are counted in the operator log
+  (count only).
 """
 
 import logging
@@ -28,18 +28,12 @@ from tests.deletion_recovery_helpers import (
     janitor,
     recover,
 )
-from tests.deletion_world import build_world, item, journal, live, path_of, sql
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
+from tests.deletion_world import item, journal, live, path_of, sql, world  # noqa: F401  (fixture)
 
 
 def test_a_put_back_that_raises_never_strands_the_item(world, monkeypatch):
-    """Link fallback (sign-off DEV-7-25 Part B): a library without hard links now
-    gets the file renamed back; a link refused for another reason (EIO) still
-    raises, and that is what this case pins."""
+    """A library without hard links gets the file renamed back; a link refused
+    for another reason (EIO) raises, and that is what this case pins."""
     uuid_id, rev, op = crashed_at(world, "after_rename")
     q = journal(world, uuid_id)["quarantine_path"]
 

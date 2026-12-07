@@ -1,4 +1,4 @@
-"""Phase M.0c (spec §4.5, review M-U09 folder half): ``choose_library_folder``.
+"""``choose_library_folder``.
 
 1. Base: the username key through the portable sanitizer.
 2. Suffixes ``-2``, ``-3``, … while the candidate is reserved, is already a

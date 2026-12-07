@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -13,6 +14,7 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
+import 'package:frontend/services/uploads/upload_import_sync.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 
 /// Drives best-effort "catch up after a gap" work across the app.
@@ -22,9 +24,9 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 /// descending [RecoverableService.recoveryPriority], and invokes each inside
 /// its own try/catch so a failure in one subsystem cannot strand the rest.
 ///
-/// SC-01 rule 1: members that need no network ([RecoverableService.
-/// requiresBinding] false) run right away; the network-backed ones run only
-/// once the binding gate has verified the current connection.
+/// Members that need no network ([RecoverableService.requiresBinding]
+/// false) run right away; the network-backed ones run only once the binding
+/// gate has verified the current connection.
 /// `networkRecovered` and `appResume` are connection edges, so each starts a
 /// new verification first. A different server keeps the network-backed
 /// members waiting (blocked); the gate closing with the scope ends the run.
@@ -45,7 +47,7 @@ class RecoveryService {
   /// back-to-back cold-start/resume) without dropping a different trigger's
   /// work, since distinct triggers keep independent entries. A run that is
   /// only WAITING on the binding gate releases its entry, so a later edge
-  /// still re-verifies and runs its local members (D12, D14).
+  /// still re-verifies and runs its local members.
   final Map<RecoveryTrigger, Future<void>> _inFlight = {};
 
   /// The network-backed phase per trigger, waiting on the binding gate or
@@ -148,9 +150,7 @@ class RecoveryService {
   }
 }
 
-/// One subsystem's failure during a [RecoveryService.runFor] pass. Kept as a
-/// distinct type (mirroring `LocalResetFailure`) so the aggregate log can
-/// name which steps failed without string-parsing.
+/// One subsystem's failure during a [RecoveryService.runFor] pass.
 class RecoveryFailure {
   RecoveryFailure(this.subsystem, this.error, this.stackTrace);
 
@@ -163,8 +163,7 @@ class RecoveryFailure {
 }
 
 /// Aggregates the failures from a single recovery pass. Built and logged
-/// internally — never thrown to callers — but kept as a type so the log line
-/// is structured and a future surface (e.g. a debug panel) can reuse it.
+/// internally, never thrown to callers.
 class RecoveryException implements Exception {
   RecoveryException(this.trigger, this.failures);
 
@@ -183,9 +182,7 @@ final recoveryServiceProvider = Provider<RecoveryService>((ref) {
 
 /// Subsystems registered for the recovery flow. Each entry is a small adapter
 /// over a `Ref`-driven notifier or service. Order does not matter —
-/// [RecoveryService] sorts by priority. Keeping the list flat (vs. scattering
-/// registration across providers) makes the full set of catch-up steps
-/// greppable from one place, exactly like `localResettablesProvider`.
+/// [RecoveryService] sorts by priority.
 final recoverablesProvider = Provider<List<RecoverableService>>((ref) {
   return <RecoverableService>[
     _SyncRecoverable(ref),
@@ -235,7 +232,11 @@ class _SyncRecoverable implements RecoverableService {
 /// fetched from the server while online; after an offline cold start it holds
 /// the cached/default capabilities, which (by design) never advertise the
 /// `convert` action -- without this the Convert entry would stay hidden for
-/// the rest of the session.
+/// the rest of the session. A failed read while online leaves the same
+/// cached blob, so a resume and the bound server's return re-read it too;
+/// on those two a live blob is not read again. A recovered network always
+/// reads it again: the server may have restarted with other settings while
+/// the app was offline.
 class _AppInfoRecoverable implements RecoverableService {
   _AppInfoRecoverable(this._ref);
   final Ref _ref;
@@ -247,10 +248,19 @@ class _AppInfoRecoverable implements RecoverableService {
   int get recoveryPriority => RecoveryPriority.appInfo;
 
   @override
-  Set<RecoveryTrigger> get triggers => const {RecoveryTrigger.networkRecovered};
+  Set<RecoveryTrigger> get triggers => const {
+    RecoveryTrigger.networkRecovered,
+    RecoveryTrigger.appResume,
+    RecoveryTrigger.boundServerBack,
+  };
 
   @override
   Future<void> recover(RecoveryTrigger trigger) async {
+    if (_ref.read(offlineModeProvider)) return;
+    if (trigger != RecoveryTrigger.networkRecovered &&
+        !(await _ref.read(appInfoProvider.future)).fromCache) {
+      return;
+    }
     _ref.invalidate(appInfoProvider);
     await _ref.read(appInfoProvider.future);
   }
@@ -413,6 +423,8 @@ class _UploadsRecoverable implements RecoverableService {
     final uploads = _ref.read(uploadManagerProvider);
     if (resumesParkedWork(trigger, _ref.read(serverBindingGateProvider))) {
       uploads.resumeAfterBoundServerBack();
+      // A library sync that did not run is asked for at a verified connection.
+      _ref.read(uploadImportSyncProvider).askIfOwed();
     }
     uploads.request(
       trigger.name,

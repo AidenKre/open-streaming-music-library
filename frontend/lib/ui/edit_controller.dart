@@ -10,7 +10,7 @@ import 'package:frontend/services/edit_outbox.dart';
 /// Whether a submitted edit is syncing now or will when back online.
 enum EditSubmitted { online, offline }
 
-/// Metadata-edit input (SC-26 `EditController`): Get info's save flow and
+/// Metadata-edit input (`EditController`): Get info's save flow and
 /// the pending-edits banner's conflict/rejection actions. The rules (no-op
 /// saves, master-write escalation, outbox/flush) live in the model
 /// [EditOutbox].

@@ -1,9 +1,8 @@
-// Phase 7B.1c: UploadsApi, the client of /tracks/uploads (spec §4, server as
-// built in 7A.1d/7A.2b).
-//  * OPEN-M-11 / plan §6: every request waits for the binding gate's
+// UploadsApi, the client of /tracks/uploads.
+//  * Every request waits for the binding gate's
 //    verification; while the gate is unverified no upload request is built
 //    or sent.
-//  * SC-01 rule 6 (DEV-7-09): every request goes through the bound client;
+//  * Every request goes through the bound client;
 //    an answer stamped by another instance is never returned, the gate's
 //    different-server flow runs for the connection the request used, and
 //    nothing further is sent.
@@ -12,15 +11,14 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/providers/providers.dart';
+import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
@@ -30,6 +28,8 @@ import '../helpers/fake_uploads_api.dart' show itemJson;
 import '../helpers/memory_upload_source.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _abcdefSha256 =
     'bef57ec7f53a6d40beb640a780a639c83bc29ac8a9816f1fc6c5c6dcd93c4721';
@@ -92,6 +92,15 @@ class _UploadServer extends http.BaseClient {
   }
 }
 
+Map<String, dynamic> _usageJson() => {
+  'library_bytes': 100,
+  'library_sizes_unknown': 0,
+  'waiting_bytes': 0,
+  'limit_bytes': null,
+  'waiting_to_check': 0,
+  'background_paused': false,
+};
+
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
@@ -99,15 +108,12 @@ void main() {
   late UploadsApi api;
 
   Future<void> verify() async {
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond(boundInstance);
-    await pumpEventQueue();
+    await verifyGate(controlled, url: 'http://s', instanceId: boundInstance);
     expect(controlled.gate.state, isA<BindingVerified>());
   }
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     controlled = ControlledGate(db);
     server = _UploadServer();
@@ -143,6 +149,7 @@ void main() {
     'listBatches': () => api.listBatches(),
     'listItems': () => api.listItems(_batch),
     'cancelItem': () => api.cancelItem(_item),
+    'usage': () => api.usage(),
     'putContent': () => api.putContent(
       _item,
       MemoryUploadSource(['abcdef'.codeUnits]),
@@ -159,6 +166,7 @@ void main() {
       'listBatches',
       'listItems',
       'cancelItem',
+      'usage',
       'putContent',
     ]) {
       test('$name sends nothing while the gate is unverified, then goes',
@@ -172,6 +180,7 @@ void main() {
           'getBatch' => (200, _batchJson()),
           'listBatches' => (200, {'batches': [], 'next_after': null}),
           'listItems' => (200, {'items': [], 'next_after': null}),
+          'usage' => (200, _usageJson()),
           _ => (200, _itemJson()),
         };
         var done = false;
@@ -186,6 +195,21 @@ void main() {
         expect(server.requests, hasLength(1));
       });
     }
+
+    test('knownFiles never waits at the gate: it throws and sends nothing '
+        'until the server is verified', () async {
+      server.answer = (_, _) => (200, {'known': <Object?>[]});
+
+      await expectLater(
+        api.knownFiles([KnownFileQuery('a' * 64, 3)]),
+        throwsA(isA<BindingNotVerified>()),
+      );
+      expect(server.requests, isEmpty);
+
+      await verify();
+      expect(await api.knownFiles([KnownFileQuery('a' * 64, 3)]), isEmpty);
+      expect(server.requests, hasLength(1));
+    });
 
     test('a probe that fails keeps every request unsent', () async {
       final pending = calls()['getItem']!();
@@ -339,6 +363,61 @@ void main() {
       expect(item.rawState, 'cancelled');
     });
 
+    test('usage GETs the usage route and reads the answer', () async {
+      server.answer = (_, _) => (200, _usageJson());
+
+      final usage = await api.usage();
+
+      expect(server.requests.single.method, 'GET');
+      expect(server.requests.single.url.path, '/tracks/uploads/usage');
+      expect(usage.libraryBytes, 100);
+      expect(usage.limit, isA<SizeLimitNone>());
+    });
+
+    test('knownFiles posts the digests and lengths and reads the answer',
+        () async {
+      server.answer = (_, _) => (200, {
+        'known': [
+          {
+            'sha256': 'a' * 64,
+            'byte_length': 3,
+            'status': 'in_library',
+            'track_uuid': 'track-1',
+            'item_uuid': null,
+            'state': null,
+            'error_code': null,
+          },
+        ],
+      });
+
+      final known = await api.knownFiles([
+        KnownFileQuery('a' * 64, 3),
+        KnownFileQuery('b' * 64, 5),
+      ]);
+
+      expect(server.requests.single.method, 'POST');
+      expect(server.requests.single.url.path, '/tracks/uploads/known-files');
+      expect(jsonDecode(utf8.decode(server.requests.single.body)), {
+        'files': [
+          {'sha256': 'a' * 64, 'byte_length': 3},
+          {'sha256': 'b' * 64, 'byte_length': 5},
+        ],
+      });
+      expect(known.single.status, KnownFileStatus.inLibrary);
+      expect(known.single.trackUuid, 'track-1');
+    });
+
+    test('knownFiles throws the server\'s 404 as an ApiException', () async {
+      server.answer = (_, _) => (404, {'detail': 'Not Found'});
+
+      await expectLater(
+        api.knownFiles([KnownFileQuery('a' * 64, 3)]),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'status', 404),
+        ),
+      );
+    });
+
     test('putContent streams the source to the content route', () async {
       server.answer = (_, _) => (200, _itemJson(state: 'validating'));
       final progress = <int>[];
@@ -441,6 +520,7 @@ void main() {
       'listBatches': (a, abort) => a.listBatches(abortTrigger: abort),
       'listItems': (a, abort) => a.listItems(_batch, abortTrigger: abort),
       'cancelItem': (a, abort) => a.cancelItem(_item, abortTrigger: abort),
+      'usage': (a, abort) => a.usage(abortTrigger: abort),
       'putContent': (a, abort) => a.putContent(
         _item,
         MemoryUploadSource(['abcdef'.codeUnits]),
@@ -528,14 +608,11 @@ void main() {
   group('provider', () {
     test('uploadsApiProvider uses the bound client and the scope gate',
         () async {
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          apiClientProvider.overrideWithValue(testApiClient('http://s', server)),
-          serverBindingGateProvider.overrideWithValue(controlled.gate),
-        ],
+      final c = testContainer(
+        db: db,
+        api: testApiClient('http://s', server),
+        gate: controlled.gate,
       );
-      addTearDown(c.dispose);
       await verify();
       server.stamp = otherInstance;
 

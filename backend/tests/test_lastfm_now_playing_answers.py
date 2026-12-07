@@ -1,8 +1,8 @@
-"""9D.2c (spec §7.10, §7.9, §7.8 gate; review 9-U10): a Now Playing notice is
-never retried, and of Last.fm's answers only error 9 (that user's
-``needs_reconnect``), errors 10/26 (``stopped``) and a try-later answer (the
-gate's wait) have an effect. It shares the gate with scrobbles: the gap holds
-between the two kinds, and neither starves the other. Injected clocks only."""
+"""A Now Playing notice is never retried, and of Last.fm's answers only error
+9 (that user's ``needs_reconnect``), errors 10/26 (``stopped``) and a
+try-later answer (the gate's wait) have an effect. It shares the gate with
+scrobbles: the gap holds between the two kinds, and neither starves the other.
+Injected clocks only."""
 
 import httpx
 import pytest
@@ -16,18 +16,13 @@ from tests.lastfm_sender_rig import (
     bind,
     connect_user,
     connection,
-    make_rig,
     method,
     queue_row,
+    rig,  # noqa: F401
     row,
     session_key_for,
     sk,
 )
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
 
 
 def ok_one(timestamp):

@@ -15,10 +15,10 @@ enum SessionPhase {
   starting,
   serverAddress,
 
-  /// Log in to the saved server (spec 7.1).
+  /// Log in to the saved server.
   logIn,
 
-  /// Create an account on the saved server (spec 7.1).
+  /// Create an account on the saved server.
   createAccount,
 
   /// The stored sign-in could not be read: retry, not Log in.
@@ -31,7 +31,7 @@ enum SessionPhase {
   resetComplete,
 }
 
-/// Session input (SC-26 `SessionControls`; absorbs the old
+/// Session input (`SessionControls`; absorbs the old
 /// DisconnectController): launch, connect, and disconnect/reset. Holds only
 /// presentation state (phase, the login error, a reset failure to show);
 /// every rule lives in the model `SessionService`.
@@ -70,14 +70,14 @@ abstract interface class SessionControls implements Listenable {
   String? get serverUrl;
 
   /// The Log in / Create account screens' error: a client-side check or
-  /// the server's SC-22 message.
+  /// the server's message.
   String? get authError;
 
   Future<void> login(String username, String password);
 
   Future<void> register(String username, String password, String confirmation);
 
-  /// Log out (spec 7.6): local data is kept; the app opens at Log in.
+  /// Log out: local data is kept; the app opens at Log in.
   Future<void> logout();
 
   /// The signed-out banner's Log in: logs out and keeps the unsent uploads
@@ -111,8 +111,8 @@ abstract interface class SessionControls implements Listenable {
   Future<void> connect(String url);
 
   /// Set when a login found a different server than the one this library
-  /// is bound to: the URL awaiting the user's confirmed reset (SC-01 rule
-  /// 1). The view asks; nothing was saved yet.
+  /// is bound to: the URL awaiting the user's confirmed reset. The view
+  /// asks; nothing was saved yet.
   String? get pendingServerSwitch;
 
   /// The user confirmed: reset local data, keep the new URL, and rebind.
@@ -121,13 +121,13 @@ abstract interface class SessionControls implements Listenable {
   /// The user cancelled: back to the login screen, the URL not saved.
   void cancelServerSwitch();
 
-  /// What a reset would lose, for the confirmation copy (SC-15).
+  /// What a reset would lose, for the confirmation copy.
   Future<List<String>> pendingLossSummaries();
 
-  /// What logging out would drop for this sign-in (DEV-7-22, DEV-8-14).
+  /// What logging out would drop for this sign-in.
   Future<LogoutLosses> pendingLogoutLosses();
 
-  /// Why the session is blocked (different server, SC-01 rule 1, or signed
+  /// Why the session is blocked (different server, or signed
   /// out by a 401), or none. Network work waits; local playback and browsing
   /// keep working.
   ServerBlockedReason get serverBlocked;
@@ -155,7 +155,7 @@ final sessionControlsProvider = Provider<SessionControls>((ref) {
   return controller;
 });
 
-/// Presentation state only (SC-26): phase, the error to show, the held user
+/// Presentation state only: phase, the error to show, the held user
 /// or server switch. Input rules and every decision live in the model
 /// (`account_rules.dart`, `SessionService`); this calls them and maps the
 /// outcome.
@@ -237,7 +237,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
         outcome = await run();
       } catch (e) {
         // A fault the model did not turn into an outcome ends the attempt
-        // with the sign-in's own failure sentence (pre-merge review A5-03).
+        // with the sign-in's own failure sentence.
         developer.log(
           'Signing in failed: ${e.runtimeType}',
           name: 'SessionController',
@@ -431,7 +431,7 @@ class SessionController extends ChangeNotifier implements SessionControls {
   }
 
   /// The database of another version, met by connect or sign-in: the same
-  /// screen as at launch (pre-merge review D3-01).
+  /// screen as at launch.
   void _showDatabaseRefused() {
     if (_disposed) return;
     _databaseRefused = true;

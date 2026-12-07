@@ -1,24 +1,26 @@
-"""7A.3a S4 (spec §4 commit row: "exact operation retry returns receipt via the
-shared operation-receipt helper (SC-16c ...) ... Conflicting version or reuse
-with different body 409; accepted durable job 202, terminal repeated result
-200"; §6 step 1: "Lock item, verify review version/state, reserve stable track
-UUID and operation, freeze edits/write mode, persist committing journal";
-§4: "Unsupported tag-writing codec fails review with a retryable
-change-of-choice path" (plan D16/O10: 422 `tag_write_unsupported` before
-acceptance); §4 DELETE: "Commit already accepted returns 409/current receipt";
-SC-16b bounded body; SC-22 envelope; SC-28 foreign == unknown; 7A.1c review
-#4: an operation uuid reused on another item conflicts)."""
+"""The commit endpoint: an exact retry of an operation returns its receipt
+through the shared operation-receipt helper; a conflicting version, or reuse
+with a different body, answers 409; an accepted durable job answers 202 and a
+terminal repeated result 200. A commit locks the item, verifies the review
+version and state, reserves the stable track UUID and the operation, freezes
+edits and write mode, and persists the committing journal. An unsupported
+tag-writing codec answers 422 `tag_write_unsupported` before acceptance, with
+a retryable change-of-choice path. Cancelling an item whose commit was already
+accepted returns 409 / the current receipt. The body is bounded, errors use
+the typed envelope, a foreign item answers like an unknown one, and an
+operation uuid reused on another item conflicts."""
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.upload_test_fixtures import NOW, UploadApi, Wakes, client  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
 
-NOW = 1_700_000_000
 UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 T1 = "aaaaaaaa-0000-4000-8000-000000000001"
 T2 = "aaaaaaaa-0000-4000-8000-000000000002"
@@ -26,30 +28,11 @@ S1 = "bbbbbbbb-0000-4000-8000-000000000001"
 WAV = detected(codec="pcm_s16le", container="wav", mime="audio/wav")
 
 
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
-
-
-class Wakes:
-    def __init__(self):
-        self.count = 0
-
-    def wake(self):
-        self.count += 1
-
-
-class Env:
+class Env(UploadApi):
     def __init__(self, client):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.wakes = client.app.state.upload_commit_worker = Wakes()
+        super().__init__(client)
+        self.wakes = Wakes()
+        client.app.state.upload_sources["upload_import"] = SimpleNamespace(refresh=self.wakes.wake)
 
     def ready(self, meta=None, **kwargs):
         """A review_ready item of the admin (or ``owner_id``)."""
@@ -87,7 +70,7 @@ class Env:
 @pytest.fixture
 def env(client):
     yield Env(client)
-    client.app.state.upload_commit_worker = None
+    client.app.state.upload_sources.pop("upload_import", None)
 
 
 def _error(response):
@@ -131,7 +114,6 @@ def test_acceptance_freezes_the_choice_in_a_committing_journal(env):
     assert journal["created_at"] == journal["updated_at"] == NOW
     for column in ("final_path", "final_metadata", "cover_art_id", "exact_state", "error_code"):
         assert journal[column] is None, column
-    assert item_row(env.db, staged)["reserved_track_uuid"] == journal["reserved_track_uuid"]
     [receipt] = env.receipts()
     assert (receipt["owner_id"], receipt["operation_uuid"], receipt["result_ref"]) == (
         env.admin, data["operation_uuid"], staged["item_uuid"])
@@ -158,7 +140,7 @@ def test_each_commit_reserves_its_own_track_uuid(env):
     assert len(reserved) == 2
 
 
-# ── replay and conflicts (SC-16c) ───────────────────────────────────────────
+# ── replay and conflicts ────────────────────────────────────────────────────
 
 def test_an_exact_replay_answers_the_same_receipt_and_freezes_nothing_new(env):
     staged = env.ready()
@@ -202,7 +184,7 @@ def test_a_replay_after_the_operation_ended_answers_200(env):
     ("committing", 202), ("prepared", 202), ("moved", 202),
 ])
 def test_a_replay_answers_200_for_every_ended_operation_and_202_while_it_runs(env, journal_state, status):
-    """Other-issues row 43: every state of the commit journal, not only failed."""
+    """Every state of the commit journal, not only failed."""
     staged = env.ready()
     first, data = env.commit(staged)
     sql(env.db, "UPDATE upload_commit_journal SET state = ?", (journal_state,))
@@ -300,7 +282,7 @@ def test_a_second_operation_on_a_committing_item_is_refused(env):
     assert len(env.journals()) == 1
 
 
-# ── tag-write support (D16/O10) ─────────────────────────────────────────────
+# ── tag-write support ───────────────────────────────────────────────────────
 
 def test_writing_tags_to_a_wav_is_refused_before_acceptance(env):
     staged = env.ready(WAV)
@@ -325,7 +307,7 @@ def test_a_wav_commit_without_tags_is_accepted(env):
     assert r.status_code == 202, r.text
 
 
-# ── unknown, foreign and malformed (SC-28, SC-16b, SC-22) ───────────────────
+# ── unknown, foreign and malformed ──────────────────────────────────────────
 
 def test_a_foreign_item_answers_exactly_like_an_unknown_one(env):
     sam = add_test_user(env.db, "sam")

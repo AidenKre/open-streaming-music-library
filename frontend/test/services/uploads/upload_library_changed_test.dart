@@ -19,6 +19,8 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
 import '../../helpers/upload_intent_record.dart';
+import '../../helpers/zip_children_load_all.dart';
+import '../../helpers/upload_manager_harness.dart' show UploadsOverviewWithRows, overviewOfIntents;
 
 const _code = 'upload_library_changed';
 // A single file: Cancel removes the refused copy (added again without it,
@@ -58,7 +60,6 @@ UploadIntentRecord _intent(String state, {String? code}) => intentRecord(
   displayName: 'song.flac',
   state: state,
   lastErrorCode: code,
-  lastErrorMessage: 'raw server text',
   localBindingId: 'bind-1',
   expectedLength: 3,
 );
@@ -85,9 +86,9 @@ void main() {
   });
 
   group('Uploads page row', () {
-    UploadsOverview overview({
+    UploadsOverviewWithRows overview({
       UploadsAvailability availability = UploadsAvailability.available,
-    }) => UploadsOverview.of(
+    }) => overviewOfIntents(
       intents: [_intent('review_ready', code: _code)],
       progress: const {},
       availability: availability,
@@ -111,16 +112,16 @@ void main() {
       expect(counts.readyForReview, 0);
     });
 
-    test('offline, Cancel is offered but off', () {
+    test('offline, Cancel is offered and on', () {
       final row = overview(
         availability: UploadsAvailability.offline,
       ).rows.single;
       expect(row.offersCancel, isTrue);
-      expect(row.canCancel, isFalse);
+      expect(row.canCancel, isTrue);
     });
 
     test('another ready item is untouched', () {
-      final row = UploadsOverview.of(
+      final row = overviewOfIntents(
         intents: [_intent('review_ready')],
         progress: const {},
         availability: UploadsAvailability.available,
@@ -188,7 +189,7 @@ void main() {
     expect(
       moreItemsReady(
         snapshot: const {},
-        batchUuid: 'b-1',
+        batchUuids: {'b-1'},
         intents: [_intent('review_ready', code: _code)],
       ),
       isFalse,
@@ -215,7 +216,7 @@ void main() {
       ],
       'next_after': null,
     });
-    final result = await UploadZipChildren(api).load('b-1', 'zip');
+    final result = await UploadZipChildren(api).loadAll('b-1', 'zip');
     final [refused, ready] = result.children;
     expect(refused.offersReviewTags, isFalse);
     expect(refused.needsAttention, isTrue);

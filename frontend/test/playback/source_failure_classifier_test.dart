@@ -44,8 +44,8 @@ void main() {
     expect(await classify(path: '/gone'), SourceFailureKind.missingLocalFile);
   });
 
-  // Decision 6 (user, 2026-11-07): a file that is on disk but fails to play
-  // is a damaged download, not unknown (it was never skipped as gone).
+  // A file that is on disk but fails to play is a damaged download, not
+  // unknown (it was never skipped as gone).
   test('a present file that fails is a damaged download, never gone',
       () async {
     files.add('/here');
@@ -92,8 +92,7 @@ void main() {
         reason: 'identity was not settled: nothing is confirmed');
   });
 
-  // Phase M §7.7 / SC-27 Phase M (M-U24): a 401 keeps the failure
-  // non-skipping; the session is already signed out.
+  // A 401 keeps the failure non-skipping; the session is already signed out.
   test('a 401 from the bounded track check is unknown: never gone or '
       'skipped', () async {
     statuses['t'] = 401;

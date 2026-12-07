@@ -1,10 +1,10 @@
-"""Phase 6.5B.2b: the whole ``DuplicateReport`` once both layers exist (spec §5; review 6.5-U09).
+"""The whole ``DuplicateReport`` once both layers exist.
 
 - Matches are deduped per subject: a track or staged item matching on both
   layers appears once, as its strongest kind (exact wins).
 - Matches are ranked: exact, then strong, then possible; within a band by
   score (highest first); library tracks before staged items on a tie; then id.
-- ``extra_subjects`` (Phase 7 staged items) go through the same fingerprint
+- ``extra_subjects`` (staged uploads) go through the same fingerprint
   code as library tracks: same duration window, same algorithm, same bands.
 - The fingerprint ``LayerCoverage.subject_state`` is the subject's own print
   state: ``unavailable`` without a fingerprinter, the classification of a
@@ -13,8 +13,6 @@
 Prints: see ``test_duplicate_finder_fingerprint`` (k flipped low bits per
 item gives a score of exactly 1 - k/32).
 """
-
-import sqlite3
 
 import pytest
 
@@ -34,17 +32,10 @@ from app.services.duplicate_detection import (
 )
 from tests.identity_worker_fixtures import add_track
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, random_print
+from tests.schema_fixtures import db_conn as conn  # noqa: F401
 
 T = 1_800_000_000
 SUBJECT_DIGEST = "ee" * 32
-
-
-@pytest.fixture
-def conn(db):
-    connection = sqlite3.connect(db.context.database_path)
-    connection.execute("PRAGMA foreign_keys=ON")
-    yield connection
-    connection.close()
 
 
 def print_of(items=BASE, *, state="current", duration=200.0, algorithm=ALGO):
@@ -66,7 +57,7 @@ def staged(item_uuid, fingerprint=..., digest=None) -> StagedIdentity:
 
 
 def find(db, conn, identity=None, **kwargs):
-    # Explicit matcher settings, not the defaults (U09-B-06; see fingerprint_fixtures.EXPLICIT).
+    # Explicit matcher settings, not the defaults (see fingerprint_fixtures.EXPLICIT).
     kwargs.setdefault("params", EXPLICIT)
     return find_duplicates(conn, identity or ident(), owner_id=db.owner_id, **kwargs)
 
@@ -113,7 +104,7 @@ def test_matches_are_ranked_by_band_then_score_then_library_first_then_id(db, co
 
 
 def test_a_staged_item_with_a_longer_lead_in_is_found_like_a_library_track(db, conn):
-    # s7-fingerprint-search: 30 extra items of lead-in (30 * 1365 / 11025 s longer).
+    # 30 extra items of lead-in (30 * 1365 / 11025 s longer).
     print_ = print_of(random_print(78, 30) + BASE, duration=200.0 + 30 * 1365 / 11025)
 
     report = find(db, conn, extra_subjects=(staged("item-1", print_),))
@@ -196,7 +187,7 @@ def test_a_failed_library_print_blocks_the_fingerprint_claim(db, conn):
     assert report.no_duplicates_found(layers=("fingerprint",)) is False
 
 
-# 6.5B.2b review F2: an fp-current library row the finder could not compare (a
+# An fp-current library row the finder could not compare (a
 # print of another algorithm) is unknown, so it counts as pending and blocks the
 # fingerprint claim. (fp 'current' always comes with a stored print: the worker
 # writes both in one transaction.)

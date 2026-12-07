@@ -9,7 +9,7 @@ class ShellRouteObserver extends NavigatorObserver {
   final VoidCallback _changed;
   final _routes = <Route<dynamic>>[];
 
-  /// Page routes still sliding out after a pop (audit 4B(a) m1): they count
+  /// Page routes still sliding out after a pop: they count
   /// as "above the root" until their exit animation ends, so the floating
   /// bar never overlaps an outgoing AppBar.
   final _leaving = <Route<dynamic>>{};

@@ -1,19 +1,17 @@
-"""Deletion fault paths after the journal row exists (Phase 8A.3c review r1,
-scratch review-r1.md).
+"""Deletion fault paths after the journal row exists.
 
-- #1 (major): an exception that is not a crash (a database error, an
-  unexpected OSError) after the journal row is written never leaves the item
-  ``running``: a failed ``moved`` stage update is advisory and the deletion goes
-  on; anything else goes through the same restore-or-``recovery_required``
-  decision as a failed commit.
-- #2: the file moved into quarantine must be the journaled one before the
-  catalog commit; otherwise nothing is committed and the file we moved is put
-  back (review r2 #2).
-- #3: the restore never replaces anything at the original path, not even a
-  dangling symbolic link.
-- #4: an unreadable quarantine path after a failed rename is unknown, never
-  "not ours": the journal is kept.
-- #5: a commit that landed but reported an error is never rolled back.
+- An exception that is not a crash (a database error, an unexpected OSError)
+  after the journal row is written never leaves the item ``running``: a failed
+  ``moved`` stage update is advisory and the deletion goes on; anything else
+  goes through the same restore-or-``recovery_required`` decision as a failed
+  commit.
+- The file moved into quarantine must be the journaled one before the catalog
+  commit; otherwise nothing is committed and the file we moved is put back.
+- The restore never replaces anything at the original path, not even a dangling
+  symbolic link.
+- An unreadable quarantine path after a failed rename is unknown, never "not
+  ours": the journal is kept.
+- A commit that landed but reported an error is never rolled back.
 """
 
 import os
@@ -26,7 +24,7 @@ from app.services import file_ops
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
+    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,
@@ -37,11 +35,6 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _outcome(world, op, uuid_id):
@@ -131,8 +124,8 @@ def test_an_unexpected_error_before_the_commit_restores_the_master(world, monkey
 
     make_executor(world).run_one()
 
-    # Sign-off DEV-8-17 item 4: busy only for a busy database; anything else
-    # is failed (the file is put back exactly as before).
+    # Busy only for a busy database; anything else is failed (the file is put
+    # back exactly as before).
     assert _outcome(world, op, uuid_id) == ("failed", "internal_error")
     assert master.read_bytes() == b"master A/Album/a.flac"
     assert journal(world, uuid_id) is None
@@ -151,9 +144,9 @@ def test_an_unexpected_error_before_the_commit_restores_the_master(world, monkey
 def test_a_database_error_in_the_last_step_is_busy_only_when_the_database_was_busy(
     world, monkeypatch, error, expected
 ):
-    """Sign-off DEV-8-17 item 4: a database error in the catalog commit, after
-    the file was moved, puts the file back as before; the target ends ``busy``
-    only for SQLite's busy/locked answer, otherwise ``failed:internal_error``."""
+    """A database error in the catalog commit, after the file was moved, puts the
+    file back as before; the target ends ``busy`` only for SQLite's busy/locked
+    answer, otherwise ``failed:internal_error``."""
     uuid_id, op, master = _job(world)
     rev = revision(world, uuid_id)
 
@@ -176,9 +169,9 @@ def test_a_database_error_in_the_last_step_is_busy_only_when_the_database_was_bu
 
 
 def test_a_master_replaced_before_the_rename_is_put_back_and_never_committed(world):
-    # Review r2 #2: the file we just moved is not the journaled one (an outside
-    # save replaced it after our lstat). It is put straight back (never
-    # replacing anything), the journal is cleared and the target is a conflict.
+    # The file we just moved is not the journaled one (an outside save replaced
+    # it after our lstat). It is put straight back (never replacing anything),
+    # the journal is cleared and the target is a conflict.
     uuid_id, op, master = _job(world)
     rev = revision(world, uuid_id)
     saved = {}

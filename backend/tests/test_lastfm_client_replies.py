@@ -1,9 +1,9 @@
-"""9D.1c: reading Last.fm's XML replies (spec §7.8, 9-U09 client).
+"""Reading Last.fm's XML replies.
 
-"Replies are parsed with `defusedxml` (DTDs forbidden), matching names
+Replies are parsed with `defusedxml` (DTDs forbidden), matching names
 case-insensitively. If a body fails to parse, characters that are illegal in
-XML are removed and it is parsed once more." A body that still cannot be read
-is a try-later answer (§7.9 kind 2).
+XML are removed and it is parsed once more. A body that still cannot be read
+is a try-later answer.
 """
 
 import pytest
@@ -168,7 +168,7 @@ def test_the_answer_reprs_never_show_a_token_or_session_key():
         planted.assert_no_secret(shown, "a repr")
 
 
-# --- review r1 (C1/S1, C6): replies that must never escape the client ----------
+# --- replies that must never escape the client ---------------------------------
 
 
 @pytest.mark.parametrize(

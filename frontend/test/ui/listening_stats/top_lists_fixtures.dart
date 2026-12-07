@@ -1,10 +1,9 @@
-// Shared set-up of the 9A.2b top-list widget tests: the statistics page over
-// a fake controller inside the browse harness (real Drift, real Phase 4
-// cards, the shared SC-06 menu and availability), with a seeded catalog
-// whose ids match the hand-written cards.
+// Shared set-up of the top-list widget tests: the statistics page over a
+// fake controller inside the browse harness (real Drift, real cards, the
+// shared menu and availability), with a seeded catalog whose ids match the
+// hand-written cards.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +21,7 @@ import '../browse_harness.dart';
 import '../fake_listening_stats_controls.dart';
 import 'stats_page_harness.dart' show sevenDays;
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 /// Catalog: artist 1 "Ann" (album 10 "One": t-a "Same", remote), artist 2
 /// "Bea" (album 20 "Two": t-b "Same", downloaded). Same titles, other uuids.
@@ -86,7 +86,7 @@ class TopListsHarness {
   final fake = FakeListeningStatsControls();
 
   Future<void> setUp() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     browse = await BrowseHarness.create(db);
     await seedLibrary(db, catalog);
   }

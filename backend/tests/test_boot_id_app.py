@@ -1,7 +1,7 @@
-"""SC-16d: every server start gets its own boot id (Phase 7A.1b, review case
-7-U02). Leases written by an earlier process carry another boot id and so
-read as dead. The id is not a secret, but it identifies this process's leases
-only and is never written to a log line."""
+"""Every server start gets its own boot id. Leases written by an earlier
+process carry another boot id and so read as dead. The id is not a secret,
+but it identifies this process's leases only and is never written to a log
+line."""
 
 import logging
 import uuid

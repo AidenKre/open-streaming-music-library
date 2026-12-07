@@ -11,7 +11,7 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-/// Library navigation, defined once (SC-06/SC-08): every surface opens
+/// Library navigation, defined once: every surface opens
 /// details and Get info through these, never by building its own route.
 /// Navigation is a view concern, so these are plain view helpers.
 

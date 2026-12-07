@@ -1,4 +1,4 @@
-"""Review r1 m-R1-09 and m-R1-10: a delete that fails part-way.
+"""A delete that fails part-way.
 
 - Art a user's track gained after step 1's capture (for example from the
   startup backfill while the user was left ``deleting``) is still released by
@@ -18,15 +18,9 @@ import pytest
 
 from app.services import user_delete
 from app.services.user_delete import DeletePaths, run_user_delete
-from tests.cli_fixtures import cli_settings, run_cli, sql
+from tests.cli_fixtures import run_cli, sql
 from tests.crash import Crash
-from tests.user_delete_world import build_world
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
+from tests.user_delete_world import world  # noqa: F401  (the fixture)
 
 
 def _paths(world):

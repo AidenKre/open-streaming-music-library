@@ -2,7 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 
-/// A toy SC-10 consumer (6-U10: the primitives are generic, proven by a
+/// A toy history consumer (the primitives are generic, proven by a
 /// second consumer with no See-all or recents types): plain history events
 /// of the kind named by the token's filterKey, newest first by
 /// `(occurred_at DESC, event_uuid DESC)`, keyset-paged.

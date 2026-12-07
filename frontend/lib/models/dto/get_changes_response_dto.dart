@@ -12,8 +12,8 @@ class GetChangesResponseDto {
   /// persists the last applied entry's revision, not this.
   final int latestRevision;
 
-  /// The server instance that served this page (SC-01 rule 6, from the
-  /// response's `X-Server-Instance-Id`, not the body); null without a stamp.
+  /// The server instance that served this page (from the response's
+  /// `X-Server-Instance-Id`, not the body); null without a stamp.
   final String? servedBy;
 
   const GetChangesResponseDto({

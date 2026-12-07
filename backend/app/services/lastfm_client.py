@@ -1,4 +1,4 @@
-"""The Last.fm client: four signed POST calls and the reading of their answers (spec §7.8, §7.9)."""
+"""The Last.fm client: four signed POST calls and the reading of their answers."""
 
 import hashlib
 import re
@@ -188,7 +188,7 @@ def _int_attr(element: Element, name: str) -> int | None:
 
 
 def _row_outcomes(root: Element, rows: Sequence[Mapping[str, str | int]]) -> tuple[RowOutcome, ...] | None:
-    """Per-row outcomes of an ok scrobble reply (spec §7.9); None when the totals cannot be read."""
+    """Per-row outcomes of an ok scrobble reply; None when the totals cannot be read."""
     scrobbles = _child(root, "scrobbles")
     if scrobbles is None:
         return None
@@ -215,7 +215,7 @@ def _row_outcomes(root: Element, rows: Sequence[Mapping[str, str | int]]) -> tup
 
 
 def sign(params: Mapping[str, str], secret: str) -> str:
-    """MD5 over name+value pairs sorted by UTF-8 byte order, then the secret (spec §7.8)."""
+    """MD5 over name+value pairs sorted by UTF-8 byte order, then the secret."""
     pairs = sorted(
         ((name.encode("utf-8"), str(value).encode("utf-8")) for name, value in params.items() if name != "api_sig"),
         key=lambda pair: pair[0],
@@ -245,7 +245,7 @@ class LastfmClient:
         )
 
     def _call[T](self, params: dict[str, str], read: Callable[[Element], T | None]) -> tuple[Answer, T | None]:
-        """Send one request and classify the answer (spec §7.9).
+        """Send one request and classify the answer.
 
         ``read`` extracts the call's content from an ok reply; the value is None for any non-ok answer.
         Every non-ok answer is logged once, through the redaction helper.

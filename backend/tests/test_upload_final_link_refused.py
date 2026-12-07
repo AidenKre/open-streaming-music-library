@@ -18,14 +18,8 @@ from tests.upload_commit_fixtures import (
     FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _journal(db, commit, *, state, final):
@@ -302,10 +296,12 @@ def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music,
 
 
 @pytest.mark.requires_chmod_denial
-def test_an_entry_that_cannot_be_examined_is_refused_but_stays_retryable(db, music, caplog):
-    """Unknown is not "changed": a folder the server cannot search (a
-    permission problem the admin may fix) refuses this attempt as before, with
-    the retryable error and no operator line claiming a change."""
+def test_a_folder_the_system_refuses_gives_the_permission_answer_not_a_changed_library(
+        db, music, caplog):
+    """Unknown is not "changed": a folder the system refuses the server is a
+    permission problem the admin may fix. The upload reads the one permission
+    sentence (final, importable in review once fixed), the operator reads the
+    named permission line, and no line claims the library changed."""
     commit, root = _moved_commit(db, music)
     final = root / "Artist" / f"{commit['track']}.flac"
     final.parent.mkdir(parents=True)
@@ -317,6 +313,13 @@ def test_an_entry_that_cannot_be_examined_is_refused_but_stays_retryable(db, mus
     finally:
         final.parent.chmod(0o755)
 
-    assert error == ("upload_commit_failed", 1)
+    assert error == ("permission_refused", 0)
     assert lines == []
+    permission_lines = [r.getMessage() for r in caplog.records
+                        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    assert permission_lines == [
+        f'Permission refused for user {commit["owner_id"]} on "{root.name}/Artist/{commit["track"]}.flac"'
+        ' in the music folder: the server tried to read the file\'s details, and the system'
+        ' answered "Permission denied".']
+    assert str(music) not in permission_lines[0]
     assert track_row(db, commit["track"]) is None

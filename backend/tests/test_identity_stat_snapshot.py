@@ -1,4 +1,4 @@
-"""Writers store the master's stat snapshot with the identity they write (spec §6.1, §6.4).
+"""Writers store the master's stat snapshot with the identity they write.
 
 The ``stat_*`` columns let a later "Re-scan identities" spot changed files
 without decoding. An ingest stores the stat of the master after the move, and
@@ -10,14 +10,14 @@ or no file means no snapshot. Expected values come from ``os.stat``.
 import os
 from pathlib import Path
 
-import pytest
-
 import tests.conversion_fixtures as conv
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.import_outcome import ImportOutcome
-from tests.test_identity_conversion import _conversion_world
-from tests.test_identity_ingest import _flac, _pipeline, _row, env  # noqa: F401  (env is a fixture)
+from tests.test_identity_conversion import _writer_world, tools  # noqa: F401  (tools is a fixture)
+from tests.test_identity_ingest import (  # noqa: F401  (env is a fixture)
+    _flac, _identity_tools, _metadata_tool, _pipeline, _row, env,
+)
 from tests.identity_rows import _identity
 from tests.test_identity_writers import _current
 
@@ -33,10 +33,11 @@ def _expected(path):
     return (st.st_size, st.st_mtime_ns, st.st_ino)
 
 
-@pytest.mark.requires_ffmpeg
-def test_an_ingest_stores_the_moved_masters_stat(env):
+def test_an_ingest_stores_the_moved_masters_stat(env, monkeypatch):
     db, _, tmp = env
     source = _flac(tmp / "import" / "lucky.flac")
+    _metadata_tool(monkeypatch, source)
+    _identity_tools(monkeypatch)
 
     assert _pipeline(env).organize(source) is ImportOutcome.IMPORTED
 
@@ -77,10 +78,9 @@ def test_a_missing_file_leaves_the_snapshot_unknown_not_zero(db, tmp_path):
     assert _snapshot(_identity(db, track.uuid_id)) == (None, None, None)
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _conversion_world(
-        tmp_path, "flac", "aac", 256)
+def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path, tools):
+    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+        tmp_path, tools, "flac", "aac", 256)
 
     conv._run_submitted(coordinator)
 
@@ -90,10 +90,9 @@ def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path):
     assert _snapshot(_identity(db, track.uuid_id)) == _expected(master)
 
 
-@pytest.mark.requires_ffmpeg
-def test_an_in_place_conversion_stores_the_replaced_masters_stat(tmp_path):
-    db, orch, coordinator, track, source, before, wakeup, job_id = _conversion_world(
-        tmp_path, "mp3", "mp3", 128)
+def test_an_in_place_conversion_stores_the_replaced_masters_stat(tmp_path, tools):
+    db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
+        tmp_path, tools, "mp3", "mp3", 128)
 
     conv._run_submitted(coordinator)
 

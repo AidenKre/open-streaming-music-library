@@ -37,6 +37,10 @@ class Albums extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+// Cleanup of a dropped download asks whether any track still holds the path;
+// both columns are looked up by equality.
+@TableIndex(name: 'idx_tracks_file_path', columns: {#filePath})
+@TableIndex(name: 'idx_tracks_damaged_file_path', columns: {#damagedFilePath})
 class Tracks extends Table {
   TextColumn get uuidId => text()();
   TextColumn get filePath => text().nullable()();
@@ -44,9 +48,8 @@ class Tracks extends Table {
   IntColumn get lastUpdated => integer()();
   // Monotonic per-track revision from the server, written on every `/changes`
   // upsert. The conflict-detection base for edits (Option A). The server
-  // never sends null and every write sets it; the column is nullable in the
-  // schema, and a NULL would read as "unknown base" until the next upsert.
-  IntColumn get revision => integer().nullable()();
+  // never sends null and every write sets it, so the column is required.
+  IntColumn get revision => integer()();
   // Bitrate of the file actually stored on disk. Null until a download
   // completes. May differ from trackmetadata.bitrate_kbps when downloaded at
   // a lower quality than the server source (e.g. 128 kbps download from a
@@ -83,14 +86,14 @@ class Tracks extends Table {
   // first one was dismissed.
   IntColumn get staleDismissedAtRevision => integer().nullable()();
   // The download at this path failed to play although the device can play
-  // audio (damaged; Phase 5 decision 6, marked only with evidence). It is the
+  // audio (damaged; marked only with evidence). It is the
   // path in `file_path`, which is kept with the other download columns, so a
   // re-download knows the original quality and Delete knows the file. Every
   // "usable download" rule ([usableDownloadPredicate]) excludes it: online
   // the track streams, offline it is skipped. The file is never deleted
   // automatically; a re-download or the user's Delete removes it. Null = not
-  // damaged. (A store from before the 2026-11-09 change may hold a damaged
-  // path with `file_path` cleared; cleanup reads both columns.)
+  // damaged. (An older store may hold a damaged path with `file_path`
+  // cleared; cleanup reads both columns.)
   TextColumn get damagedFilePath => text().nullable()();
 
   @override
@@ -146,7 +149,7 @@ class Trackmetadata extends Table {
   IntColumn get discNumber => integer().nullable()();
   TextColumn get codec => text().nullable()();
   // Audio properties: null = unknown (the server couldn't determine it); 0
-  // is a real value, never a stand-in for unknown (SC-16l).
+  // is a real value, never a stand-in for unknown.
   RealColumn get duration => real().nullable()();
   RealColumn get bitrateKbps => real().nullable()();
   IntColumn get sampleRateHz => integer().nullable()();
@@ -167,7 +170,6 @@ class QueueSessions extends Table {
   IntColumn get sourceArtistId => integer().nullable()();
   IntColumn get sourceAlbumId => integer().nullable()();
   IntColumn get currentItemId => integer().nullable()();
-  IntColumn get resumeMainItemId => integer().nullable()();
   IntColumn get currentPositionMs => integer().withDefault(const Constant(0))();
   TextColumn get repeatMode => text().withDefault(const Constant('off'))();
   BoolColumn get shuffleEnabled =>
@@ -262,9 +264,9 @@ class PendingEdits extends Table {
   Set<Column> get primaryKey => {uuidId};
 }
 
-/// The server this database's catalog belongs to (SC-01). Holds exactly one
-/// row whenever a session URL exists; [id] is pinned to 1 so a second row
-/// can never be inserted.
+/// The server this database's catalog belongs to. Holds exactly one row
+/// whenever a session URL exists; [id] is pinned to 1 so a second row can
+/// never be inserted.
 class ServerBinding extends Table {
   // drift_dev reads the CHECK statically; the getter is never invoked.
   IntColumn get id =>
@@ -285,14 +287,14 @@ class ServerBinding extends Table {
       boolean().withDefault(const Constant(false))();
 
   /// The bound user's server id. NULL = unknown user, so the next login
-  /// resets (SC-01 Phase M; unknown is never 0).
+  /// resets (unknown is never 0).
   IntColumn get userId => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
 }
 
-/// Per-stream sync cursors (SC-02), e.g. the catalog `/changes` cursor.
+/// Per-stream sync cursors, e.g. the catalog `/changes` cursor.
 class SyncCursors extends Table {
   TextColumn get stream => text()();
   IntColumn get value => integer()();
@@ -370,7 +372,7 @@ class ActiveListens extends Table {
   Set<Column> get primaryKey => {listenUuid};
 }
 
-/// Client durable-submission rows (SC-14): persisted before sending so a
+/// Client durable-submission rows: persisted before sending so a
 /// crash or ambiguous response can be resolved by operation id. A raw-stream
 /// request has no frozen body (NULL `frozen_body_json`).
 @TableIndex(
@@ -386,7 +388,7 @@ class DurableSubmissions extends Table {
   /// NULL for raw-stream requests (nothing to freeze).
   TextColumn get frozenBodyJson => text().nullable()();
 
-  /// One of the SC-14 states. Raw constraint (not `.check`) so the fresh DDL
+  /// One of the states below. Raw constraint (not `.check`) so the fresh DDL
   /// is byte-identical to the version-1 schema snapshot's.
   TextColumn get state => text().customConstraint(
     "NOT NULL CHECK (state IN ('prepared', 'sent', 'accepted', 'rejected', "
@@ -409,7 +411,7 @@ class DurableSubmissions extends Table {
   List<String> get customConstraints => const ['PRIMARY KEY(operation_uuid)'];
 }
 
-/// Phase 8 owned-file cleanup queue: app-owned local files (downloads) whose
+/// Owned-file cleanup queue: app-owned local files (downloads) whose
 /// DB reference was dropped, enqueued in the same transaction that dropped it
 /// and deleted later by a worker.
 @DataClassName('OwnedFileCleanupRow')
@@ -427,19 +429,13 @@ class OwnedFileCleanupEntries extends Table {
     "NOT NULL CHECK (root_kind IN ('downloads'))",
   )();
 
-  /// Device id of the file; NULL = unknown.
-  IntColumn get dev => integer().nullable()();
-
-  /// Inode of the file; NULL = unknown.
-  IntColumn get ino => integer().nullable()();
-
   /// Bytes; NULL = unknown (never 0).
   IntColumn get size => integer().nullable()();
 
   /// File modification time, UTC microseconds since epoch; NULL = unknown.
   IntColumn get mtime => integer().nullable()();
 
-  /// The SC-01 binding token captured by the enqueuing task; NULL = no
+  /// The binding token captured by the enqueuing task; NULL = no
   /// binding row existed.
   TextColumn get localBindingId => text().nullable()();
   IntColumn get attempts => integer().withDefault(const Constant(0))();
@@ -451,11 +447,56 @@ class OwnedFileCleanupEntries extends Table {
   IntColumn get createdAt => integer()();
 }
 
-/// Local upload transfer intents (Phase 7 spec section 7), one row per
-/// selected file, keyed by the SC-01 `local_binding_id`.
+/// Local upload transfer intents, one row per selected file, keyed by the
+/// binding's `local_binding_id`.
 @TableIndex(
   name: 'idx_upload_intents_batch',
   columns: {#localBindingId, #batchUuid, #selectionIndex},
+)
+@TableIndex(
+  name: 'idx_upload_intents_state',
+  columns: {
+    #localBindingId,
+    #lastState,
+    #createdAt,
+    #batchUuid,
+    #selectionIndex,
+    #itemUuid,
+  },
+)
+@TableIndex(
+  name: 'idx_upload_intents_digest',
+  columns: {#localBindingId, #expectedSha256},
+)
+@TableIndex(
+  name: 'idx_upload_intents_path',
+  columns: {#localBindingId, #sourcePath},
+)
+@TableIndex(
+  name: 'idx_upload_intents_run',
+  columns: {#localBindingId, #runId, #lastState},
+)
+@TableIndex(
+  name: 'idx_upload_intents_order',
+  columns: {
+    #localBindingId,
+    #parentItemUuid,
+    #createdAt,
+    #batchUuid,
+    #selectionIndex,
+    #itemUuid,
+  },
+)
+@TableIndex(
+  name: 'idx_upload_intents_top_counts',
+  columns: {
+    #localBindingId,
+    #parentItemUuid,
+    #lastState,
+    #lastErrorCode,
+    #batchUuid,
+    #expectedSha256,
+  },
 )
 class UploadIntents extends Table {
   TextColumn get itemUuid => text()();
@@ -467,9 +508,6 @@ class UploadIntents extends Table {
   IntColumn get selectionIndex => integer()();
   TextColumn get displayName => text()();
 
-  /// NULL = the source must be reselected.
-  TextColumn get sourceDescriptorJson => text().nullable()();
-
   /// NULL = unknown (never 0).
   TextColumn get expectedSha256 => text().nullable()();
 
@@ -479,13 +517,12 @@ class UploadIntents extends Table {
   /// State vocabulary is owned by the upload pipeline, so no CHECK here.
   TextColumn get lastState => text()();
   TextColumn get lastErrorCode => text().nullable()();
-  TextColumn get lastErrorMessage => text().nullable()();
 
   /// The current review action's operation id. The allocation's operation
   /// id is the `batch_uuid` itself (not stored here).
   TextColumn get operationUuid => text().nullable()();
 
-  /// The local operation id of the current content transfer attempt (SC-14
+  /// The local operation id of the current content transfer attempt (the
   /// PUT identity is item + digest/length); a fresh one per deliberate
   /// re-send, e.g. after the server returns the item to `allocated`.
   TextColumn get transferOperationUuid => text().nullable()();
@@ -501,6 +538,80 @@ class UploadIntents extends Table {
   /// UTC milliseconds.
   IntColumn get updatedAt => integer()();
 
+  /// The upload run this file belongs to; NULL for an item adopted from the
+  /// server's list.
+  TextColumn get runId => text().nullable()();
+
+  /// The picked file's path on this device, local only (never sent, never
+  /// logged); NULL for an adopted item or when the file must be selected
+  /// again.
+  TextColumn get sourcePath => text().nullable()();
+
+  /// The picked file's modification time, UTC milliseconds; NULL = unknown
+  /// (a descriptor without it never matches the preparation's shortcut).
+  IntColumn get sourceMtimeMs => integer().nullable()();
+
+  /// The server's "may be retried" flag for a failed item; NULL = unknown.
+  BoolColumn get lastErrorRetryable => boolean().nullable()();
+
   @override
   List<String> get customConstraints => const ['PRIMARY KEY(item_uuid)'];
+}
+
+/// One upload run: a folder or a file selection the person started. Counts
+/// are NULL until known (never 0). Times are UTC milliseconds.
+class UploadRuns extends Table {
+  TextColumn get runId => text()();
+  TextColumn get localBindingId => text()();
+
+  /// Raw constraint (not `.check`) so the DDL is stable.
+  TextColumn get kind => text().customConstraint(
+    "NOT NULL CHECK (kind IN ('folder','files'))",
+  )();
+  TextColumn get label => text()();
+
+  /// The picked folder; NULL for a file selection. Never sent or logged.
+  TextColumn get rootPath => text().nullable()();
+  BoolColumn get autoImport => boolean().customConstraint(
+    'NOT NULL CHECK ("auto_import" IN (0, 1))',
+  )();
+  TextColumn get state => text().customConstraint(
+    "NOT NULL CHECK (state IN ('preparing','needs_folder','sending',"
+    "'stopped_at_limit','done','cancelled'))",
+  )();
+  IntColumn get filesFound => integer().nullable()();
+  IntColumn get bytesFound => integer().nullable()();
+  IntColumn get filesPrepared => integer().nullable()();
+  IntColumn get alreadyOnServer => integer().nullable()();
+  IntColumn get leftOut => integer().nullable()();
+  IntColumn get notSentLimit => integer().nullable()();
+  IntColumn get createdAt => integer()();
+  IntColumn get updatedAt => integer()();
+
+  @override
+  List<String> get customConstraints => const ['PRIMARY KEY(run_id)'];
+}
+
+/// The digest of each file this device read for an upload, one row per
+/// binding and path, local only (never sent, never logged): a file whose
+/// length and modification time are unchanged is not read again, also when
+/// no upload record of it is left. "Unknown" is no row.
+@DataClassName('UploadDigestCacheRow')
+class UploadDigestCache extends Table {
+  @override
+  String get tableName => 'upload_digest_cache';
+
+  TextColumn get localBindingId => text()();
+  TextColumn get sourcePath => text()();
+  IntColumn get byteLength => integer()();
+
+  /// The file's modification time, UTC milliseconds.
+  IntColumn get mtimeMs => integer()();
+  TextColumn get sha256 => text()();
+
+  /// When the file was hashed, UTC milliseconds.
+  IntColumn get hashedAt => integer()();
+
+  @override
+  Set<Column> get primaryKey => {localBindingId, sourcePath};
 }

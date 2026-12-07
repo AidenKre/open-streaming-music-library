@@ -1,6 +1,6 @@
-// Phase 6A.2 (spec §5 placement, 6-U09 detail half, SC-26): the in-body
-// Play / Shuffle header renders what its controller and the shared
-// availability predicate say, and forwards taps only to the controller.
+// The in-body Play / Shuffle header renders what its controller and the
+// shared availability predicate say, and forwards taps only to the
+// controller.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -180,7 +180,6 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     await teardownTree(tester);
   });
-  // Review R1-2/R1-3 (round 1).
   testWidgets('offline, an empty narrowed grid with nothing playable says '
       'why it can not play, not "no tracks"', (tester) async {
     await pump(tester,

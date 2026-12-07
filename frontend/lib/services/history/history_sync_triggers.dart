@@ -1,6 +1,6 @@
 import 'dart:async';
 
-/// When the history runner is asked to run (Phase 5 §5): a 1 s debounced
+/// When the history runner is asked to run: a 1 s debounced
 /// flush after a local insert, and a 30 s poll while the app is in the
 /// foreground and online (other devices' events). Recovery edges request
 /// directly. Offline suspends the poll without touching any data.

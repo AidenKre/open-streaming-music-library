@@ -3,54 +3,32 @@ input that ends (a closed standard input, as under cron or a pipe) each give
 one line on standard error and exit code 1, with no traceback and nothing
 changed.
 
-The lock and closed-input cases run the real tool (``python -m app.cli``) in a
-child process, so what reaches its standard error is what an operator sees.
-Everything lives under the test's ``tmp_path`` (see ``cli_fixtures``)."""
+The lock and closed-input cases call the real ``app.cli.main`` in-process, with the
+real instance lock and the default prompt reading the standard input, so what
+reaches its standard error is what an operator sees. Everything lives under the
+test's ``tmp_path`` (see ``cli_fixtures``)."""
 
-import subprocess
+import io
 import sys
+from pathlib import Path
 
 import pytest
 
 from app.core.instance_lock import acquire_instance_lock
-from tests.cli_fixtures import (  # noqa: F401  (interpreter_noise is a fixture)
+from tests.cli_fixtures import (
     ADMIN,
     add_user,
-    child_env,
     cli_settings,
-    interpreter_noise,
     open_server_database,
     run_cli,
     sql,
 )
-from tests.user_delete_world import build_world, dump, exists
+from tests.user_delete_world import dump, exists
+from tests.user_delete_world import world  # noqa: F401  (the fixture)
 
 GOOD_PASSWORD = "a-good-new-password"
 # The commands that ask for a confirmation, with the answer that confirms.
 CONFIRMING = [(("users", "delete", "Sam"), "Sam"), (("lastfm", "purge"), "purge")]
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
-
-
-def _tool(settings, tmp_path, noise, *argv) -> subprocess.CompletedProcess:
-    """The tool as an operator runs it, its standard input closed. Every
-    folder is passed explicitly; the working directory holds no ``.env``.
-    Its standard error is given without ``noise``, what the interpreter
-    itself writes while the tool's modules load (``interpreter_noise``), so
-    only the tool's own lines are counted."""
-    assert not (tmp_path / ".env").exists()
-    result = subprocess.run(
-        [sys.executable, "-m", "app.cli", *argv],
-        cwd=tmp_path, env=child_env(settings), stdin=subprocess.DEVNULL,
-        capture_output=True, text=True, timeout=60,
-    )
-    assert result.stderr.startswith(noise), result.stderr
-    result.stderr = result.stderr[len(noise):]
-    return result
 
 
 def _one_line(text: str) -> str:
@@ -87,36 +65,54 @@ def _raising(exc_type, after=()):
 # --- a taken lock ---------------------------------------------------------------------
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize("argv", [argv for argv, _ in CONFIRMING], ids=["users-delete", "lastfm-purge"])
-def test_a_taken_lock_prints_one_line_and_exits_1(world, tmp_path, interpreter_noise, argv):
+@pytest.mark.parametrize(
+    "argv,done", [(CONFIRMING[0][0], "deleted"), (CONFIRMING[1][0], "purged")],
+    ids=["users-delete", "lastfm-purge"])
+def test_a_taken_lock_prints_one_line_and_exits_1(world, tmp_path, argv, done):
     before = dump(world.db)
     lock = acquire_instance_lock(world.settings.app_data_dir)
     try:
-        result = _tool(world.settings, tmp_path, interpreter_noise, *argv)
+        result = _in_process(world.settings, tmp_path, *argv)
     finally:
         lock.release()
 
-    assert result.returncode == 1
-    assert "The server is running" in _one_line(result.stderr)
-    assert result.stdout == ""
+    assert result.code == 1
+    lock_path = Path(world.settings.app_data_dir).resolve() / "osml.lock"
+    assert _one_line(result.err) == (
+        f"Another OSML process is using this data folder (it holds {lock_path}): a running "
+        "server, or an admin command that is still working. Stop it or wait for it to finish, "
+        f"then run the command again; nothing was {done}."
+    )
+    assert result.out == ""
     _unchanged(world, before)
 
 
 # --- input that ends at a confirmation ------------------------------------------------
 
 
-@pytest.mark.integration
+class _ClosedInput(io.StringIO):
+    """A standard input that has ended, recording each read."""
+
+    def __init__(self):
+        super().__init__("")
+        self.reads = 0
+
+    def readline(self, *args):
+        self.reads += 1
+        return super().readline(*args)
+
+
 @pytest.mark.parametrize("argv", [argv for argv, _ in CONFIRMING], ids=["users-delete", "lastfm-purge"])
-def test_a_closed_standard_input_at_the_confirmation_deletes_nothing(
-    world, tmp_path, interpreter_noise, argv
-):
+def test_a_closed_standard_input_at_the_confirmation_deletes_nothing(world, tmp_path, monkeypatch, argv):
     before = dump(world.db)
+    closed = _ClosedInput()
+    monkeypatch.setattr(sys, "stdin", closed)
 
-    result = _tool(world.settings, tmp_path, interpreter_noise, *argv)
+    result = _in_process(world.settings, tmp_path, *argv)
 
-    assert result.returncode == 1
-    assert "nothing was deleted" in _one_line(result.stderr)
+    assert closed.reads == 1  # the default prompt did read the standard input
+    assert result.code == 1
+    assert "nothing was deleted" in _one_line(result.err)
     _unchanged(world, before)
     acquire_instance_lock(world.settings.app_data_dir).release()  # the lock was let go
 

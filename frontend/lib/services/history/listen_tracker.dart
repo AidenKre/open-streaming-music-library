@@ -1,7 +1,7 @@
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/services/history/listen_accumulator.dart';
 
-/// One listen occurrence (Phase 5 §7): a queue item played from a start,
+/// One listen occurrence: a queue item played from a start,
 /// across pauses, seeks and same-item rebuilds, until a genuine boundary.
 class ListenOccurrence {
   ListenOccurrence({
@@ -33,10 +33,10 @@ class ListenUpdate {
   final bool checkpoint;
 }
 
-/// Consumes provenance-carrying engine observations (5B.2, Phase 5 §7) and
-/// turns them into listen occurrences. It never reads playback state
-/// (SC-27 invariant 10: an observer) and keeps a listen across same-item
-/// rebuilds, seeks and edits (invariant 16: listen continuity).
+/// Consumes provenance-carrying engine observations and turns them into
+/// listen occurrences. It never reads playback state (an observer) and
+/// keeps a listen across same-item rebuilds, seeks and edits (listen
+/// continuity).
 ///
 /// * Uncertain observations (identity not settled), observations of a
 ///   replaced engine runtime and older-sequence observations of the

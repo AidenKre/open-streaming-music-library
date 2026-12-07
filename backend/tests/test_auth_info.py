@@ -1,5 +1,4 @@
-"""Phase M.1a (M-U11, spec §5.2, SC-03): the signup settings and the public
-``auth`` block of ``/app/info``.
+"""The signup settings and the public ``auth`` block of ``/app/info``.
 
 Signup is open by default with removable switches ``OSML_SIGNUP_ENABLED`` and
 ``OSML_MAX_USERS`` (default 25). ``/app/info`` advertises

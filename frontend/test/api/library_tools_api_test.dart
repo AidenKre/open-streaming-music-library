@@ -1,8 +1,7 @@
-// Phase 8B.1b: LibraryToolsApi, the client of /tracks/deletions and
-// /tracks/duplicates (spec §4, server as built in 8A.2b and 8A.4).
-//  * D33 / OPEN-M-11: every request waits for the binding gate's
+// LibraryToolsApi, the client of /tracks/deletions and /tracks/duplicates.
+//  * Every request waits for the binding gate's
 //    verification; while the gate is unverified nothing is built or sent.
-//  * SC-01 rule 6: every request goes through the bound client; an answer
+//  * Every request goes through the bound client; an answer
 //    stamped by another instance is never returned (not even an error
 //    body), the gate's different-server flow runs for the connection the
 //    request used, and nothing further is sent.
@@ -11,21 +10,19 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _a = '11111111-1111-4111-8111-111111111111';
 const _b = '22222222-2222-4222-8222-222222222222';
@@ -102,6 +99,15 @@ class _Server extends http.BaseClient {
   (int, Object?) Function(String method, Uri url) answer =
       (_, _) => (200, _jobJson());
   final requests = <({String method, Uri url, String body})>[];
+  final _waiters = <(int, Completer<void>)>[];
+
+  /// Completes once more than [count] requests have been recorded.
+  Future<void> recordedMoreThan(int count) {
+    if (requests.length > count) return Future.value();
+    final done = Completer<void>();
+    _waiters.add((count, done));
+    return done.future;
+  }
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
@@ -111,6 +117,12 @@ class _Server extends http.BaseClient {
       url: request.url,
       body: utf8.decode(bytes),
     ));
+    for (final w in [..._waiters]) {
+      if (requests.length > w.$1) {
+        _waiters.remove(w);
+        w.$2.complete();
+      }
+    }
     final (status, json) = answer(request.method, request.url);
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(json))),
@@ -123,35 +135,63 @@ class _Server extends http.BaseClient {
   }
 }
 
+/// The scope gate as a call of [LibraryToolsApi] sees it: says when the
+/// call reaches its wait at the gate ([awaitVerified]), then forwards it.
+class _EntrySignalGate extends Fake implements ServerBindingGate {
+  _EntrySignalGate(this._inner);
+  final ServerBindingGate _inner;
+  final _entered = Completer<void>();
+
+  /// Completes when the first call reaches [awaitVerified].
+  Future<void> get entered => _entered.future;
+
+  @override
+  Future<String> awaitVerified() {
+    if (!_entered.isCompleted) _entered.complete();
+    return _inner.awaitVerified();
+  }
+
+  @override
+  BindingGateState get state => _inner.state;
+
+  @override
+  bool get isVerifiedNow => _inner.isVerifiedNow;
+
+  @override
+  int? get verifiedConnection => _inner.verifiedConnection;
+
+  @override
+  void reportDifferentInstance(
+    int connection,
+    ServerInstanceChangedException changed,
+  ) => _inner.reportDifferentInstance(connection, changed);
+}
+
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
   late _Server server;
+  late ApiClient bound;
   late LibraryToolsApi api;
 
   Future<void> verify() async {
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond(boundInstance);
-    await pumpEventQueue();
+    await verifyGate(controlled, url: 'http://s', instanceId: boundInstance);
     expect(controlled.gate.state, isA<BindingVerified>());
   }
 
+  /// The same client as [api], seen through [gate].
+  LibraryToolsApi through(_EntrySignalGate gate) =>
+      LibraryToolsApi(api: bound, gate: gate);
+
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     controlled = ControlledGate(db);
+    addTearDown(controlled.dispose);
     server = _Server();
     final plain = testApiClient('http://s', server);
-    api = LibraryToolsApi(
-      api: plain.withInstanceCheck(ServerBindingRepository(db).checkServedBy),
-      gate: controlled.gate,
-    );
-  });
-
-  tearDown(() async {
-    controlled.dispose();
-    await db.close();
+    bound = plain.withInstanceCheck(ServerBindingRepository(db).checkServedBy);
+    api = LibraryToolsApi(api: bound, gate: controlled.gate);
   });
 
   (int, Object?) answerFor(String name) => switch (name) {
@@ -168,28 +208,37 @@ void main() {
     _ => (200, _jobJson()),
   };
 
-  Map<String, Future<Object?> Function({Future<void>? abort})> calls() => {
-    'preview': ({abort}) => api.preview(
-      const [DeletionTargetDto(uuidId: _a, baseRevision: 4)],
-      abortTrigger: abort,
-    ),
-    'createJob': ({abort}) => api.createJob(_frozen(), abortTrigger: abort),
-    'getJob': ({abort}) => api.getJob(_op, abortTrigger: abort),
-    'listJobs': ({abort}) => api.listJobs(abortTrigger: abort),
-    'listDuplicates': ({abort}) => api.listDuplicates(abortTrigger: abort),
-    'duplicateSummary': ({abort}) => api.duplicateSummary(abortTrigger: abort),
-    'dismissPair': ({abort}) => api.dismissPair(_a, _b, abortTrigger: abort),
-    'restorePair': ({abort}) => api.restorePair(_a, _b, abortTrigger: abort),
-  };
+  Map<String, Future<Object?> Function({Future<void>? abort})> calls([
+    LibraryToolsApi? on,
+  ]) {
+    // Read at the call: the names are listed before setUp builds [api].
+    LibraryToolsApi target() => on ?? api;
+    return {
+      'preview': ({abort}) => target().preview(
+        const [DeletionTargetDto(uuidId: _a, baseRevision: 4)],
+        abortTrigger: abort,
+      ),
+      'createJob': ({abort}) => target().createJob(_frozen(), abortTrigger: abort),
+      'getJob': ({abort}) => target().getJob(_op, abortTrigger: abort),
+      'listJobs': ({abort}) => target().listJobs(abortTrigger: abort),
+      'listDuplicates': ({abort}) => target().listDuplicates(abortTrigger: abort),
+      'duplicateSummary': ({abort}) =>
+          target().duplicateSummary(abortTrigger: abort),
+      'dismissPair': ({abort}) => target().dismissPair(_a, _b, abortTrigger: abort),
+      'restorePair': ({abort}) => target().restorePair(_a, _b, abortTrigger: abort),
+    };
+  }
 
   group('the gate (D33, OPEN-M-11)', () {
     for (final name in calls().keys) {
       test('$name sends nothing while the gate is unverified, then goes once',
           () async {
         server.answer = (_, _) => answerFor(name);
+        final gate = _EntrySignalGate(controlled.gate);
         var done = false;
-        final call = calls()[name]!().whenComplete(() => done = true);
-        await pumpEventQueue();
+        final call =
+            calls(through(gate))[name]!().whenComplete(() => done = true);
+        await Future.any([gate.entered, server.recordedMoreThan(0)]);
 
         expect(server.requests, isEmpty);
         expect(done, isFalse);
@@ -202,18 +251,25 @@ void main() {
       test('$name: an abort while waiting at the gate sends nothing',
           () async {
         final abort = Completer<void>();
-        final result = calls()[name]!(abort: abort.future);
-        await pumpEventQueue();
+        final gate = _EntrySignalGate(controlled.gate);
+        var done = false;
+        final result = expectLater(
+          calls(through(gate))[name]!(abort: abort.future)
+              .whenComplete(() => done = true),
+          throwsA(isA<LibraryToolsRequestAborted>()),
+        );
+        await Future.any([gate.entered, server.recordedMoreThan(0)]);
+        expect(server.requests, isEmpty);
+        expect(done, isFalse);
         abort.complete();
 
-        await expectLater(result, throwsA(isA<LibraryToolsRequestAborted>()));
+        await result;
         await verify();
-        await pumpEventQueue();
         expect(server.requests, isEmpty);
       });
     }
 
-    // U33-B-02: a page's reads fail fast while the binding is unverified
+    // A page's reads fail fast while the binding is unverified
     // (as the preview does) instead of waiting at the gate with a spinner.
     final pageReads = <String, Future<Object?> Function()>{
       'listJobs': () => api.listJobs(waitForBinding: false),
@@ -230,17 +286,18 @@ void main() {
         expect(server.requests, isEmpty);
       });
 
-      // Review r1 R2: a connection edge clears the verification at once,
+      // A connection edge clears the verification at once,
       // before the gate publishes a new state.
       test('$name without waiting for the binding: right after a new '
           'connection starts, not connected, nothing sent', () async {
         server.answer = (_, _) => answerFor(name);
         await verify();
-        unawaited(controlled.gate.startConnection('http://s'));
+        final after = controlled.probeSequence;
+        final attempt = controlled.gate.startConnection('http://s');
         await expectLater(call(), throwsA(isA<LibraryToolsNotConnected>()));
-        await pumpEventQueue();
-        controlled.respond(boundInstance);
-        await pumpEventQueue();
+        final probe = await controlled.nextProbe(after: after, url: 'http://s');
+        probe.respond(boundInstance);
+        await attempt;
         expect(server.requests, isEmpty);
       });
 
@@ -291,7 +348,7 @@ void main() {
       expect(job.items.single.status, 'pending');
     });
 
-    // 8-fix-r1 8-R1-23: an accepted job whose receipt can't be read is
+    // An accepted job whose receipt can't be read is
     // still known to be accepted; a refusal stays an ApiException.
     for (final (what, body) in <(String, Object?)>[
       ('a wrong-shaped job', {'unexpected': true}),
@@ -357,6 +414,21 @@ void main() {
       expect(jobs.nextAfter, 'c2');
     });
 
+    test('listJobs sends unfinished=true only when asked for it', () async {
+      server.answer = (_, _) => (200, {'jobs': [], 'next_after': null});
+
+      await api.listJobs(unfinished: true);
+      await api.listJobs(after: 'c1', limit: 100, unfinished: true);
+      await api.listJobs(unfinished: false);
+      await api.listJobs();
+
+      final q = [for (final r in server.requests) r.url.queryParameters];
+      expect(q[0], {'unfinished': 'true'});
+      expect(q[1], {'after': 'c1', 'limit': '100', 'unfinished': 'true'});
+      expect(q[2], isEmpty);
+      expect(q[3], isEmpty);
+    });
+
     test('summary, dismiss and restore use their routes', () async {
       server.answer = (method, url) => url.path.endsWith('/summary')
           ? (200, _summaryJson())
@@ -420,12 +492,17 @@ void main() {
         );
 
         final sent = server.requests.length;
-        unawaited(calls()['getJob']!().then<Object?>(
-          (_) => null,
-          onError: (_) => null,
-        ));
-        await pumpEventQueue();
+        final gate = _EntrySignalGate(controlled.gate);
+        final abort = Completer<void>();
+        final followUp = expectLater(
+          calls(through(gate))['getJob']!(abort: abort.future),
+          throwsA(isA<LibraryToolsRequestAborted>()),
+        );
+        await Future.any([gate.entered, server.recordedMoreThan(sent)]);
         expect(server.requests.length, sent);
+        abort.complete();
+        await followUp;
+        expect(controlled.gate.state, isA<BindingDifferentServer>());
       });
     }
 
@@ -446,14 +523,11 @@ void main() {
   group('provider', () {
     test('libraryToolsApiProvider uses the bound client and the scope gate',
         () async {
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          apiClientProvider.overrideWithValue(testApiClient('http://s', server)),
-          serverBindingGateProvider.overrideWithValue(controlled.gate),
-        ],
+      final c = testContainer(
+        db: db,
+        api: testApiClient('http://s', server),
+        gate: controlled.gate,
       );
-      addTearDown(c.dispose);
       await verify();
       server.stamp = otherInstance;
 

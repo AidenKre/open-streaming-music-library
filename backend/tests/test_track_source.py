@@ -1,6 +1,4 @@
-"""Piece 8A.3a: ``open_track_source`` is the stream route's only way to a file
-(spec §5 "Reader and mutation coordination", SC-16i with its Phase M note,
-SC-16j; review cases 8-U05 and 8-D08).
+"""``open_track_source`` is the stream route's only way to a file.
 
 Races are instrumented, never timed: ``track_source._after_row_read`` runs on
 the request thread right after the row the headers will come from is read and
@@ -14,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.api_errors import database_busy_error
 from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoder_coordinator import EncoderCoordinator
@@ -98,7 +97,7 @@ def _install_coordinator(client, transcode_fn) -> EncoderCoordinator:
 
 
 def _fake_transcode(calls):
-    def transcode(src: Path, dst: Path, bitrate: int) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
         calls.append(Path(src))
         if not Path(src).exists():
             return False
@@ -115,7 +114,7 @@ def _evict(client, uuid_id):
         client.app.state.default_cache.remove_all_for_uuid(uuid_id)
 
 
-# ── Pending deletion and tombstones before any open (O3) ─────────────────────
+# ── Pending deletion and tombstones before any open ──────────────────────────
 
 
 def test_a_pending_track_answers_410_and_opens_nothing(client, tmp_path, opened):
@@ -142,7 +141,7 @@ def test_a_tombstoned_track_answers_exactly_like_an_unknown_one(client, tmp_path
     assert opened == []
 
 
-# ── Races at the pause between row read and open (8-D08, deletion half) ─────
+# ── Races at the pause between row read and open (deletion half) ────────────
 
 
 def test_a_deletion_committed_after_the_row_read_answers_404(client, tmp_path, monkeypatch, opened):
@@ -230,7 +229,7 @@ def test_a_late_encode_for_a_deleted_track_answers_404_not_500(client, tmp_path,
 
 
 def test_an_encode_failure_for_a_pending_track_answers_410_not_500(client, tmp_path, monkeypatch):
-    _install_coordinator(client, lambda src, dst, bitrate: False)
+    _install_coordinator(client, lambda src, dst, bitrate, options=None: False)
     uuid_id, _ = _add(client, tmp_path)
     _on_row_read(monkeypatch, lambda t: mark_pending_deletion(_db_path(client), uuid_id))
 
@@ -240,7 +239,7 @@ def test_an_encode_failure_for_a_pending_track_answers_410_not_500(client, tmp_p
 
 
 def test_an_encode_failure_for_a_live_unchanged_track_keeps_the_existing_500(client, tmp_path):
-    _install_coordinator(client, lambda src, dst, bitrate: False)
+    _install_coordinator(client, lambda src, dst, bitrate, options=None: False)
     uuid_id, _ = _add(client, tmp_path)
 
     r = client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"})
@@ -276,7 +275,7 @@ def test_an_ordinary_stream_reads_one_row_and_serves_the_master(client, tmp_path
     assert [p for p, _ in opened] == [master]
 
 
-# ── One retry on a path change or a replaced master (SC-16i, 8-D08) ─────────
+# ── One retry on a path change or a replaced master ──────────────────────────
 
 
 def _revision(client, uuid_id) -> int:
@@ -395,7 +394,7 @@ def test_an_in_place_conversion_racing_a_transcode_drops_the_late_encode_and_ret
 def test_an_in_place_edit_keeps_the_earlier_revision_in_the_headers(
     client, tmp_path, monkeypatch, opened
 ):
-    # Phase 1 `_inplace` tag writes commit the DB, then os.replace, and evict
+    # `_inplace` tag writes commit the DB, then os.replace, and evict
     # nothing: the bytes may be newer than the header, never older.
     uuid_id, master = _add(client, tmp_path)
     before = _revision(client, uuid_id)
@@ -416,7 +415,7 @@ def test_an_in_place_edit_keeps_the_earlier_revision_in_the_headers(
 
 
 def test_db_only_edits_after_the_row_read_do_not_retry(client, tmp_path, monkeypatch, opened):
-    # SC-16i: never compare `revision`; two quick PATCHes must not 404 a live track.
+    # Never compare `revision`; two quick PATCHes must not 404 a live track.
     uuid_id, master = _add(client, tmp_path)
     before = _revision(client, uuid_id)
 
@@ -452,13 +451,14 @@ def test_a_second_relocation_during_the_retry_gives_up_without_a_third_attempt(
 
     r = client.get(f"/tracks/{uuid_id}/stream")
 
-    assert r.status_code == 404
+    assert r.status_code == 503
+    assert r.json()["detail"] == "The track's file changed while it was being opened. Try again."
     assert len(calls) == 2
     assert all(f.closed for _, f in opened)
     assert str(tmp_path) not in r.text
 
 
-# ── Review r1 #2: the opened file is closed on every error path ──────────────
+# ── the opened file is closed on every error path ────────────────────────────
 
 
 def test_a_database_error_in_the_post_open_re_read_closes_the_file(
@@ -477,14 +477,15 @@ def test_a_database_error_in_the_post_open_re_read_closes_the_file(
     monkeypatch.setattr(type(database), "is_pending_deletion", flaky)
     _on_row_read(monkeypatch, lambda t: broken.update(on=True))
 
-    with pytest.raises(sqlite3.OperationalError):
-        client.get(f"/tracks/{uuid_id}/stream")
+    response = client.get(f"/tracks/{uuid_id}/stream")
 
+    assert response.status_code == 503
+    assert response.json() == {"detail": database_busy_error().detail}
     assert len(opened) == 1
     assert opened[0][1].closed
 
 
-# ── review r1 8-R1-06: any open error is mapped, never a bare 500 ──────────
+# ── any open error is mapped, never a bare 500 ─────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -511,7 +512,7 @@ def test_an_open_error_on_a_track_marked_meanwhile_answers_410(
     assert str(tmp_path) not in r.text
 
 
-# ── review r2 OPEN-r1be-01 / 8-R2-01: only proof of absence is "gone" ──────
+# ── only proof of absence is "gone" ────────────────────────────────────────
 #
 # A passthrough open that finds no file (FNF / ENOTDIR) proves the master is
 # missing: 404. Any other open error says nothing about the track: 503, the
@@ -520,19 +521,18 @@ def test_an_open_error_on_a_track_marked_meanwhile_answers_410(
 # *cache* file, whose absence proves only a prune: 503, never 404.
 
 _TRANSIENT = [
-    PermissionError(13, "Permission denied"),
     IsADirectoryError(21, "Is a directory"),
     OSError(24, "Too many open files"),
     OSError(5, "Input/output error"),
 ]
-_TRANSIENT_IDS = ["EACCES", "EISDIR", "EMFILE", "EIO"]
+_TRANSIENT_IDS = ["EISDIR", "EMFILE", "EIO"]
 
 
 @pytest.mark.parametrize("error", _TRANSIENT, ids=_TRANSIENT_IDS)
 def test_an_open_error_on_a_live_track_answers_503_without_a_path(
     client, tmp_path, monkeypatch, caplog, error
 ):
-    # Review r2: was 404 (8-R1-06); a transient error is not proof of absence.
+    # A transient error is not proof of absence.
     uuid_id, _ = _add(client, tmp_path)
 
     def failing(path):
@@ -550,6 +550,91 @@ def test_an_open_error_on_a_live_track_answers_503_without_a_path(
     assert type(error).__name__ in caplog.text
     # The client classifies through the track check: the track is still there.
     assert client.get(f"/tracks/{uuid_id}").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "error",
+    [PermissionError(13, "Permission denied"), PermissionError(1, "Operation not permitted")],
+    ids=["EACCES", "EPERM"],
+)
+def test_a_refused_open_on_a_live_track_says_the_permission_sentence(
+    client, tmp_path, monkeypatch, caplog, error
+):
+    """A refusal of access is final, with the one sentence in the error shape and
+    no path; the operator reads one line, and the generic warning is not written."""
+    from app.core import permission_refusal
+
+    monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
+    uuid_id, _ = _add(client, tmp_path)
+
+    def failing(path):
+        raise type(error)(error.errno, error.strerror, str(path))
+
+    monkeypatch.setattr(track_source, "_open_source", failing)
+
+    with caplog.at_level("DEBUG"):
+        r = client.get(f"/tracks/{uuid_id}/stream")
+        again = client.get(f"/tracks/{uuid_id}/stream")
+
+    for answer in (r, again):
+        assert answer.status_code == 503
+        assert answer.json()["detail"] == {
+            "error": "track_file_unreadable",
+            "message": "The server doesn't have permission to read this music."
+                       " The server's admin needs to fix it.",
+            "retryable": False,
+        }
+        assert str(tmp_path) not in answer.text
+    lines = [rec.getMessage() for rec in caplog.records
+             if rec.name == "uvicorn.error" and "Permission refused for user" in rec.getMessage()]
+    assert len(lines) == 1  # one line per path per start, however often it is met
+    assert "the server tried to open the file for reading" in lines[0]
+    assert f'the system answered "{error.strerror}"' in lines[0]
+    assert "on \"(a path outside the music folder)\"" in lines[0]  # never an absolute path
+    assert str(tmp_path) not in caplog.text
+    assert "track file could not be opened" not in caplog.text  # the generic warning
+    # The client classifies through the track check: the track is still there.
+    assert client.get(f"/tracks/{uuid_id}").status_code == 200
+
+
+@pytest.mark.parametrize("look", ["is_symlink", "exists"])
+def test_a_refusal_met_under_the_encoders_lock_says_the_permission_sentence(
+    client, tmp_path, monkeypatch, caplog, look
+):
+    """A transcode that waited for the same key's lock finds access to the master
+    revoked at the encoder's own look: the answer is the one sentence, no 500, and
+    no tool started."""
+    from app.core import permission_refusal
+
+    monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
+    calls: list[Path] = []
+    coordinator = _install_coordinator(client, _fake_transcode(calls))
+    uuid_id, master = _add(client, tmp_path)
+    lock = coordinator._key_lock(uuid_id, "128")
+    real = getattr(Path, look)
+
+    def refused_while_the_lock_is_held(self, *args, **kwargs):
+        if self == master and lock.locked():
+            raise PermissionError(13, "Permission denied", str(self))
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, look, refused_while_the_lock_is_held)
+
+    with caplog.at_level("DEBUG"):
+        r = client.get(f"/tracks/{uuid_id}/stream", params={"quality": "128"})
+
+    assert r.status_code == 503
+    assert r.json()["detail"] == {
+        "error": "track_file_unreadable",
+        "message": "The server doesn't have permission to read this music."
+                   " The server's admin needs to fix it.",
+        "retryable": False,
+    }
+    assert str(tmp_path) not in r.text
+    assert calls == []
+    lines = [rec.getMessage() for rec in caplog.records
+             if rec.name == "uvicorn.error" and "Permission refused for user" in rec.getMessage()]
+    assert len(lines) == 1
 
 
 @pytest.mark.parametrize(
@@ -753,11 +838,11 @@ def test_a_master_under_a_linked_library_folder_is_still_served_from_the_cache(
     assert calls == [master]  # the second answer came from the cache
 
 
-# ── review r1 8-R1-15: one name per meaning ────────────────────────────────
+# ── one name per meaning ───────────────────────────────────────────────────
 
 
 def test_the_stream_refusal_does_not_share_the_mutator_exceptions_name():
-    from app.database.database import TrackPendingDeletion as MutatorRefusal
+    from app.database.deletion import TrackPendingDeletion as MutatorRefusal
 
     assert not hasattr(track_source, "TrackPendingDeletion")
     assert track_source.StreamTrackPendingDeletion is not MutatorRefusal

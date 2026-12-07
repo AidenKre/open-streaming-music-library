@@ -1,6 +1,4 @@
-// Phase 9A.2a (spec §2 time ranges and rounding, §3 para 4 chart, §4 para
-// 1; review 9-U02 presentation, 9-V01 chart alternative table): what a
-// loaded snapshot shows besides the summaries. The UTC label and the
+// What a loaded snapshot shows besides the summaries. The UTC label and the
 // snapshot instant, the chart with the table of the same values, the
 // unavailable subtotal on its own line, the future-timestamp diagnostic,
 // the chart-limit labels and "About these numbers".
@@ -134,7 +132,7 @@ void main() {
     expect(texts, contains('30 min'));
     expect(texts, contains('2 qualified plays'));
     expect(texts, contains('included in the totals'));
-    // Decision 6, row 2 (owner, 2026-11-17): "unknown", not "unresolved".
+    // The wording is "unknown", not "unresolved".
     expect(
       texts,
       contains('(deleted or unknown tracks; included in the totals above).'),

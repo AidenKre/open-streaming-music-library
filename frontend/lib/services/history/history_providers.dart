@@ -14,9 +14,8 @@ import 'package:frontend/services/history/history_sync_service.dart';
 import 'package:frontend/services/history/history_sync_triggers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
-/// The last listen recording failure of this scope (Phase 5 §7 "visible
-/// error"), written by the ListenRecorder's error sink, shown by the
-/// history diagnostics.
+/// The last listen recording failure of this scope, written by the
+/// ListenRecorder's error sink, shown by the history diagnostics.
 final listenRecordingErrorProvider = Provider<ValueNotifier<String?>>((ref) {
   final error = ValueNotifier<String?>(null);
   ref.onDispose(error.dispose);
@@ -35,7 +34,7 @@ final Provider<HistoryRepository> historyRepositoryProvider = Provider<HistoryRe
 );
 
 /// History uploads and pulls go through the bound client: a response from
-/// another server instance is never applied (SC-01 rule 6).
+/// another server instance is never applied.
 final historyApiProvider = Provider<HistoryApi>(
   (ref) => HistoryApi(api: ref.read(boundApiClientProvider)),
 );
@@ -63,9 +62,9 @@ final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
       try {
         // Not requiring !fromCache: the pass already needs a verified token
         // (read live from /app/info on this connection) and being online.
-        return (await ref.read(historyFeatureProvider.future)
-            .timeout(const Duration(seconds: 10))) != null;
-      } catch (_) {
+        return await readFeature(ref, historyFeatureProvider) != null;
+      } on FeatureUnread {
+        // Unknown, apart from "not offered" (false).
         return null;
       }
     },
@@ -76,7 +75,7 @@ final historySyncServiceProvider = Provider<HistorySyncService>((ref) {
   );
 });
 
-/// The history SingleFlightRunner (SC-13), quiesced with the scope.
+/// The history SingleFlightRunner, quiesced with the scope.
 final historyRunnerProvider = Provider<SingleFlightRunner>((ref) {
   final runner = SingleFlightRunner(
     name: 'history',

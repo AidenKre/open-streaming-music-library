@@ -1,8 +1,6 @@
-// Phase 9 §5 paras 3–4 (refresh policy, user decision 2026-10-31) / SC-10 /
-// SC-26 / SC-27 / 9-U05 (stable snapshot, current-track exclusion, hide),
-// 9-R02 and 9-R03 (unit halves): the Home suggestions controller holds one
-// frozen snapshot per rail and decides, from what the rail reports, when a
-// new snapshot may replace what is on screen.
+// The Home suggestions controller holds one frozen snapshot per rail and
+// decides, from what the rail reports, when a new snapshot may replace what
+// is on screen.
 //
 // - A rail the user is not looking into (at its start, no pointer down)
 //   re-snapshots silently on new history; a rail scrolled into or touched
@@ -624,7 +622,7 @@ void main() {
     test('a download change refreshes a rail at rest and only flags a '
         'scrolled one', () async {
       await start();
-      // The watch's first value is the baseline, not a change (review r1 F4).
+      // The watch's first value is the baseline, not a change.
       downloads.add((count: 0, totalBytes: 0));
       await land();
       expect(service.captures, hasLength(1));
@@ -680,7 +678,6 @@ void main() {
     });
   });
 
-  // Correctness review r1 (phase-9/9B.2-review.md).
   group('review r1', () {
     test('F1: a Home-visible refresh is held when the user scrolled in after '
         'the trigger', () async {

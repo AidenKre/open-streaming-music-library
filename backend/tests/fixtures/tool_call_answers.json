@@ -1,0 +1,238 @@
+{
+ "flac_probe": {
+  "streams": [
+   {
+    "index": 0,
+    "codec_name": "flac",
+    "codec_long_name": "FLAC (Free Lossless Audio Codec)",
+    "codec_type": "audio",
+    "codec_tag_string": "[0][0][0][0]",
+    "codec_tag": "0x0000",
+    "mime_codec_string": "flac",
+    "sample_fmt": "s32",
+    "sample_rate": "22050",
+    "channels": 1,
+    "channel_layout": "mono",
+    "bits_per_sample": 0,
+    "initial_padding": 0,
+    "seek_preroll": 0,
+    "r_frame_rate": "0/0",
+    "avg_frame_rate": "0/0",
+    "time_base": "1/22050",
+    "start_pts": 0,
+    "start_time": "0.000000",
+    "duration_ts": 220500,
+    "duration": "10.000000",
+    "bits_per_raw_sample": "24",
+    "extradata_size": 34,
+    "disposition": {
+     "default": 0,
+     "dub": 0,
+     "original": 0,
+     "comment": 0,
+     "lyrics": 0,
+     "karaoke": 0,
+     "forced": 0,
+     "hearing_impaired": 0,
+     "visual_impaired": 0,
+     "clean_effects": 0,
+     "attached_pic": 0,
+     "timed_thumbnails": 0,
+     "non_diegetic": 0,
+     "captions": 0,
+     "descriptions": 0,
+     "metadata": 0,
+     "dependent": 0,
+     "still_image": 0,
+     "multilayer": 0
+    }
+   }
+  ],
+  "format": {
+   "nb_streams": 1,
+   "nb_programs": 0,
+   "nb_stream_groups": 0,
+   "format_name": "flac",
+   "format_long_name": "raw FLAC",
+   "start_time": "0.000000",
+   "duration": "10.000000",
+   "size": "619249",
+   "bit_rate": "495399",
+   "probe_score": 100,
+   "tags": {
+    "title": "Orig",
+    "encoder": "Lavf63.16.100"
+   }
+  }
+ },
+ "alac_probe": {
+  "streams": [
+   {
+    "index": 0,
+    "codec_name": "alac",
+    "codec_long_name": "ALAC (Apple Lossless Audio Codec)",
+    "codec_type": "audio",
+    "codec_tag_string": "alac",
+    "codec_tag": "0x63616c61",
+    "sample_fmt": "s32p",
+    "sample_rate": "22050",
+    "channels": 1,
+    "channel_layout": "mono",
+    "bits_per_sample": 0,
+    "initial_padding": 0,
+    "seek_preroll": 0,
+    "id": "0x1",
+    "r_frame_rate": "0/0",
+    "avg_frame_rate": "0/0",
+    "time_base": "1/22050",
+    "start_pts": 0,
+    "start_time": "0.000000",
+    "duration_ts": 220500,
+    "duration": "10.000000",
+    "bit_rate": "486234",
+    "bits_per_raw_sample": "24",
+    "nb_frames": "54",
+    "extradata_size": 36,
+    "disposition": {
+     "default": 1,
+     "dub": 0,
+     "original": 0,
+     "comment": 0,
+     "lyrics": 0,
+     "karaoke": 0,
+     "forced": 0,
+     "hearing_impaired": 0,
+     "visual_impaired": 0,
+     "clean_effects": 0,
+     "attached_pic": 0,
+     "timed_thumbnails": 0,
+     "non_diegetic": 0,
+     "captions": 0,
+     "descriptions": 0,
+     "metadata": 0,
+     "dependent": 0,
+     "still_image": 0,
+     "multilayer": 0
+    },
+    "tags": {
+     "language": "und",
+     "handler_name": "SoundHandler"
+    }
+   }
+  ],
+  "format": {
+   "nb_streams": 1,
+   "nb_programs": 0,
+   "nb_stream_groups": 0,
+   "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+   "format_long_name": "QuickTime / MOV",
+   "start_time": "0.000000",
+   "duration": "10.000000",
+   "size": "608796",
+   "bit_rate": "487036",
+   "probe_score": 100,
+   "tags": {
+    "major_brand": "M4A ",
+    "minor_version": "512",
+    "compatible_brands": "M4A isomiso2",
+    "title": "T",
+    "artist": "Art",
+    "encoder": "Lavf63.16.100"
+   }
+  }
+ },
+ "flac_stream_fields": {
+  "streams": [
+   {
+    "sample_rate": "22050",
+    "channels": 1,
+    "bits_per_sample": 0,
+    "bits_per_raw_sample": "24"
+   }
+  ]
+ },
+ "alac_stream_fields": {
+  "streams": [
+   {
+    "sample_rate": "22050",
+    "channels": 1,
+    "bits_per_sample": 0,
+    "bits_per_raw_sample": "24"
+   }
+  ]
+ },
+ "quick_check": {
+  "streams": [
+   {
+    "codec_type": "audio"
+   }
+  ]
+ },
+ "sha256": "SHA256=af9ebda3a0ebe90bc8defb046d670fcf97f1cb00213469d74372d9d014979b1a\n",
+ "ffmpeg_version": "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\n",
+ "progress": "bitrate=N/A\ntotal_size=N/A\nout_time_us=10000000\nout_time_ms=10000000\nout_time=00:00:10.000000\ndup_frames=0\ndrop_frames=0\nspeed=3.25e+03x\nprogress=end\n",
+ "fpcalc_raw": {
+  "duration": 10.0,
+  "fingerprint": [
+   3052754655,
+   3044308959,
+   3044308479,
+   3077854719,
+   3077928447,
+   3086841215,
+   3086873951,
+   2550134109,
+   3623318877,
+   3614930269,
+   3581244893,
+   3581277693,
+   3564631541,
+   3564565975,
+   3564558295,
+   3564623831,
+   3581269463,
+   3589600759,
+   3623220727,
+   4160091479,
+   4151702615,
+   3615348087,
+   3615348023,
+   3581932847,
+   3581932863,
+   4118771487,
+   4117190431,
+   4117186335,
+   4159526719,
+   4159569263,
+   4160615807,
+   4160091615,
+   4126660061,
+   4118270429,
+   4118139357,
+   4118139389,
+   4118083565,
+   4151633903,
+   4151699439,
+   4151834615,
+   4151760599,
+   4151793623,
+   4118108119,
+   4118107639,
+   4101461493,
+   4109849077,
+   4109857237,
+   3035985269,
+   2515891573,
+   3581246757,
+   3581238581,
+   3581246741,
+   3614795031,
+   3623314775,
+   3623342423,
+   3623207263,
+   3623207295,
+   3614822767,
+   3614831983
+  ]
+ }
+}

@@ -1,0 +1,422 @@
+"""The matching helper's child and the pipe private to it.
+
+No process is started: a fake context stands for
+``multiprocessing.get_context("spawn")``. Its pipe is an in-memory pair of
+linked ends that pickle what they send, as between two processes; its process
+records what it was given and never runs its target. The test plays the child
+on the child's own copy of its end."""
+
+import multiprocessing
+import pickle
+import signal
+import sqlite3
+import threading
+import types
+from collections import deque
+
+import pytest
+
+from app.services import matching_helper
+from app.services.matching_helper import (
+    _REAP_WAIT_S,
+    _ChildFailure,
+    _ChildLost,
+    _child_main,
+    _HelperChild,
+)
+from tests.fake_matching_pool import GATE_WAIT_S
+
+
+def _double(x):
+    return 2 * x
+
+
+def _echo(*args, **kwds):
+    return args, kwds
+
+
+def _raise_operational():
+    raise sqlite3.OperationalError("disk I/O error at /x")
+
+
+def _return_unpicklable():
+    return lambda: 0
+
+
+class _Pipe:
+    """The shared state of one in-memory duplex pipe: one queue per direction."""
+
+    def __init__(self):
+        self.cond = threading.Condition()
+        self.queues = (deque(), deque())  # queues[side]: bytes waiting for that side
+        self.broken = False
+
+    def break_(self):
+        with self.cond:
+            self.broken = True
+            self.cond.notify_all()
+
+
+class _End:
+    """One end of an in-memory duplex pipe, linked to its peer."""
+
+    def __init__(self, pipe: _Pipe, side: int):
+        self._pipe = pipe
+        self._side = side
+        self.closed = False
+
+    def copy(self) -> "_End":
+        """The same end as another process holds it: closing one copy leaves
+        the other open."""
+        return _End(self._pipe, self._side)
+
+    def pending(self) -> int:
+        with self._pipe.cond:
+            return len(self._pipe.queues[self._side])
+
+    def send(self, obj) -> None:
+        if self.closed:
+            raise OSError("handle is closed")
+        data = pickle.dumps(obj)  # a pickling failure raises before anything is queued
+        with self._pipe.cond:
+            if self._pipe.broken:
+                raise BrokenPipeError("the peer is gone")
+            self._pipe.queues[1 - self._side].append(data)
+            self._pipe.cond.notify_all()
+
+    def recv(self):
+        if self.closed:
+            raise OSError("handle is closed")
+        queue = self._pipe.queues[self._side]
+        with self._pipe.cond:
+            if not self._pipe.cond.wait_for(
+                lambda: queue or self._pipe.broken, timeout=GATE_WAIT_S
+            ):
+                raise AssertionError("nothing came through the pipe")
+            if not queue:
+                raise EOFError
+            data = queue.popleft()
+        return pickle.loads(data)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class _FakeProcess:
+    def __init__(self, ctx, target, args, name, daemon):
+        self._ctx = ctx
+        self.target = target
+        self.args = args
+        self.name = name
+        self.daemon = daemon
+        self.started = False
+        self.killed = False
+        self.exitcode = None
+        self.join_timeouts = []
+        self.child_end = None
+
+    def start(self):
+        if self._ctx.refuse_start:
+            raise RuntimeError("the child could not be started")
+        self.started = True
+        # The child holds its own copy of its end of the pipe.
+        self.child_end = self.args[0].copy()
+
+    @property
+    def pid(self):
+        return 4242
+
+    def kill(self):
+        self.killed = True
+        if self._ctx.reaped_after_kill:
+            self.exitcode = -9
+        self.args[0]._pipe.break_()
+
+    def join(self, timeout=None):
+        self.join_timeouts.append(timeout)
+
+
+class _FakeContext:
+    def __init__(self, *, refuse_start=False, reaped_after_kill=True):
+        self.refuse_start = refuse_start
+        self.reaped_after_kill = reaped_after_kill
+        self.pipes = []
+        self.processes = []
+
+    def Pipe(self, duplex=True):
+        assert duplex is True
+        pipe = _Pipe()
+        pair = (_End(pipe, 0), _End(pipe, 1))
+        self.pipes.append(pair)
+        return pair
+
+    def Process(self, target, args, name, daemon):
+        process = _FakeProcess(self, target, args, name, daemon)
+        self.processes.append(process)
+        return process
+
+
+class _ScriptedConnection:
+    """The child's end, as ``_child_main`` sees it: ``recv`` returns the listed
+    requests, then raises ``EOFError``; ``send`` pickles and records."""
+
+    def __init__(self, requests, events, *, send_raises=None):
+        self._requests = list(requests)
+        self._events = events
+        self._send_raises = send_raises
+        self.sent = []
+        self.recv_calls = 0
+
+    def recv(self):
+        self.recv_calls += 1
+        self._events.append("recv")
+        if not self._requests:
+            raise EOFError
+        return self._requests.pop(0)
+
+    def send(self, obj):
+        if self._send_raises is not None:
+            raise self._send_raises
+        self.sent.append(pickle.loads(pickle.dumps(obj)))
+
+
+def _initializer_recording(events):
+    return lambda: events.append("init")
+
+
+# --- the child's loop ---------------------------------------------------------
+
+
+def test_the_child_answers_each_request_in_turn_and_ends_when_the_servers_end_is_gone():
+    events = []
+    conn = _ScriptedConnection([(_double, (2,), {}), (_double, (5,), {})], events)
+
+    _child_main(conn, _initializer_recording(events))
+
+    assert conn.sent == [(True, 4), (True, 10)]
+    assert events == ["init", "recv", "recv", "recv"]
+
+
+def test_an_exception_raised_by_the_call_crosses_as_itself_and_the_child_goes_on():
+    events = []
+    conn = _ScriptedConnection([(_raise_operational, (), {}), (_double, (3,), {})], events)
+
+    _child_main(conn, _initializer_recording(events))
+
+    assert len(conn.sent) == 2
+    ok, error = conn.sent[0]
+    assert ok is False
+    assert type(error) is sqlite3.OperationalError
+    assert error.args == ("disk I/O error at /x",)
+    assert conn.sent[1] == (True, 6)
+
+
+def test_an_answer_that_does_not_pickle_crosses_as_its_type_name():
+    events = []
+    conn = _ScriptedConnection([(_return_unpicklable, (), {})], events)
+
+    _child_main(conn, _initializer_recording(events))
+
+    assert len(conn.sent) == 1
+    ok, failure = conn.sent[0]
+    assert ok is False
+    assert isinstance(failure, _ChildFailure)
+    assert failure.name == "function"
+
+
+def test_a_child_whose_server_end_is_broken_ends_without_raising():
+    events = []
+    conn = _ScriptedConnection(
+        [(_double, (1,), {}), (_double, (2,), {})], events, send_raises=BrokenPipeError()
+    )
+
+    _child_main(conn, _initializer_recording(events))
+
+    assert conn.recv_calls == 1
+
+
+# --- the server's side of one child -------------------------------------------
+
+
+def _start_child(**ctx_options):
+    ctx = _FakeContext(**ctx_options)
+    initializer = _initializer_recording([])
+    child = _HelperChild(ctx, initializer)
+    here, there = ctx.pipes[0]
+    return ctx, child, initializer, here, there, ctx.processes[0]
+
+
+def test_a_request_is_answered_through_the_childs_own_pipe():
+    ctx, child, initializer, here, there, process = _start_child()
+
+    assert process.target is _child_main
+    assert process.args[0] is there
+    assert process.args[1] is initializer
+    assert process.daemon is True
+    assert process.started
+    assert there.closed
+    assert not here.closed
+    assert child.pid == 4242
+
+    reply = child.apply_async(_echo, (1,), {"k": 2})
+    assert process.child_end.recv() == (_echo, (1,), {"k": 2})
+    process.child_end.send((True, [1]))
+
+    assert reply.get(GATE_WAIT_S) == [1]
+
+
+def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost():
+    ctx, child, initializer, here, there, process = _start_child()
+
+    reply = child.apply_async(_double, (1,))
+    assert process.child_end.recv() == (_double, (1,), {})
+    child.kill()
+
+    with pytest.raises(_ChildLost):
+        reply.get(GATE_WAIT_S)
+    child._exchange.join(GATE_WAIT_S)
+    assert not child._exchange.is_alive()
+
+
+def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound():
+    ctx, child, initializer, here, there, process = _start_child()
+
+    reply = child.apply_async(_double, (1,))
+    with pytest.raises(multiprocessing.TimeoutError):
+        reply.get(0)
+    child.kill()
+
+    assert child.join(_REAP_WAIT_S) is True
+    assert process.join_timeouts == [_REAP_WAIT_S]
+    assert not child._exchange.is_alive()
+    assert here.closed
+
+
+def test_a_request_that_does_not_pickle_is_the_calls_failure_and_the_child_goes_on():
+    ctx, child, initializer, here, there, process = _start_child()
+    unpicklable = lambda: 0  # noqa: E731
+    try:
+        pickle.dumps((_double, (unpicklable,), {}))
+    except Exception as e:
+        pickling_error = type(e)
+    else:  # pragma: no cover - the test's own premise
+        pytest.fail("a lambda pickled")
+
+    reply = child.apply_async(_double, (unpicklable,))
+    with pytest.raises(Exception) as info:
+        reply.get(GATE_WAIT_S)
+    assert not isinstance(info.value, _ChildLost)
+    assert type(info.value) is pickling_error
+    assert process.child_end.pending() == 0
+
+    reply = child.apply_async(_double, (4,))
+    assert process.child_end.recv() == (_double, (4,), {})
+    process.child_end.send((True, 8))
+    assert reply.get(GATE_WAIT_S) == 8
+
+
+def test_the_child_raising_is_the_calls_failure():
+    ctx, child, initializer, here, there, process = _start_child()
+
+    reply = child.apply_async(_double, (1,))
+    process.child_end.recv()
+    process.child_end.send((False, ValueError("x")))
+
+    with pytest.raises(ValueError) as info:
+        reply.get(GATE_WAIT_S)
+    assert info.value.args == ("x",)
+
+
+def test_a_join_that_does_not_reap_within_its_bound_returns_false_and_keeps_the_end_open():
+    ctx, child, initializer, here, there, process = _start_child(reaped_after_kill=False)
+
+    child.kill()
+
+    assert child.join(0.0) is False
+    assert not here.closed
+
+
+def test_a_request_after_the_kill_is_lost_at_once_and_starts_no_thread():
+    ctx, child, initializer, here, there, process = _start_child()
+
+    child.kill()
+    reply = child.apply_async(_double, (1,))
+
+    with pytest.raises(_ChildLost):
+        reply.get(0)
+    assert child._exchange is None
+    assert process.child_end.pending() == 0
+
+
+class _Unstartable(threading.Thread):
+    def start(self):
+        raise RuntimeError("can't start new thread")
+
+
+def test_a_thread_that_cannot_start_leaves_no_exchange_to_join(monkeypatch):
+    ctx, child, initializer, here, there, process = _start_child()
+    monkeypatch.setattr(
+        matching_helper,
+        "threading",
+        types.SimpleNamespace(Thread=_Unstartable, Event=threading.Event, Lock=threading.Lock),
+    )
+
+    with pytest.raises(RuntimeError, match="can't start new thread"):
+        child.apply_async(_double, (1,))
+    monkeypatch.undo()
+
+    assert child._exchange is None
+    child.kill()
+    assert child.join(_REAP_WAIT_S) is True
+    assert here.closed
+
+
+def test_the_servers_end_is_closed_only_after_the_kill():
+    ctx, child, initializer, here, there, process = _start_child()
+    reply = child.apply_async(_double, (1,))
+    process.child_end.recv()
+    process.child_end.send((True, 2))
+    assert reply.get(GATE_WAIT_S) == 2
+    child._exchange.join(GATE_WAIT_S)
+    assert not child._exchange.is_alive()
+    process.exitcode = 0
+
+    assert child.join(0.0) is True
+    assert not here.closed
+
+    child.kill()
+    assert child.join(0.0) is True
+    assert here.closed
+
+
+def test_the_child_ignores_the_interrupt_signal(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        matching_helper,
+        "signal",
+        types.SimpleNamespace(
+            signal=lambda signum, handler: events.append(("signal", signum, handler)),
+            SIGINT=signal.SIGINT,
+            SIGTERM=signal.SIGTERM,
+            SIG_IGN=signal.SIG_IGN,
+            SIG_DFL=signal.SIG_DFL,
+        ),
+        raising=False,
+    )
+    conn = _ScriptedConnection([], events)
+
+    _child_main(conn, _initializer_recording(events))
+
+    assert events == [("signal", signal.SIGINT, signal.SIG_IGN), "init", "recv"]
+    assert not [event for event in events if event[:2] == ("signal", signal.SIGTERM)]
+
+
+def test_a_failed_start_closes_both_ends():
+    ctx = _FakeContext(refuse_start=True)
+
+    with pytest.raises(RuntimeError):
+        _HelperChild(ctx, _initializer_recording([]))
+
+    here, there = ctx.pipes[0]
+    assert here.closed
+    assert there.closed

@@ -1,24 +1,26 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/main.dart';
+import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import 'browse_harness.dart';
+import 'fake_home_suggestions_controls.dart';
+import '../helpers/test_database.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// Shell-level integration: the real AppShell (IndexedStack of per-tab
-/// navigators) over a real in-memory DB, checking how the Phase 3 pieces fit
-/// together across tabs and routes (4A.4: Home and Search tabs, browse
-/// routes on Home's navigator).
+/// navigators) over a real in-memory DB, checking how the filter pieces fit
+/// together across tabs and routes (Home and Search tabs, browse routes on
+/// Home's navigator).
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'd1',
@@ -47,13 +49,23 @@ void main() {
   });
 
   Future<void> pumpShell(WidgetTester tester) async {
-    await tester.pumpWidget(h.wrap(const AppShell()));
+    await tester.pumpWidget(
+      h.wrap(
+        const AppShell(),
+        overrides: [
+          homeSuggestionsControlsProvider.overrideWith((ref) {
+            final fake = FakeHomeSuggestionsControls();
+            ref.onDispose(fake.dispose);
+            return fake;
+          }),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
-  // 4A.4: the shell has Home and Search tabs; Artists/Tracks browse are
-  // routes on Home's navigator (were tabs). Each Phase 3 shell regression
-  // below keeps its intent on the new structure.
+  // The shell has Home and Search tabs; Artists/Tracks browse are routes on
+  // Home's navigator. Each shell regression below runs on that structure.
   Future<void> openTab(WidgetTester tester, String label) async {
     await tester.tap(
       find.descendant(

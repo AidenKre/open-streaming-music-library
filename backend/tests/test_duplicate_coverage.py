@@ -1,5 +1,4 @@
-"""Phase 6.5A.3: ``LayerCoverage`` and the "no duplicates" rule (spec §5
-"Unknown versus none"; review 6.5-U09; plan decision O3 / DEV-6.5-02).
+"""``LayerCoverage`` and the "no duplicates" rule.
 
 Coverage counts only the subject owner's live tracks, minus ``exclude``. A
 track with no identity row is unknown (pending), never "checked". "No
@@ -8,7 +7,6 @@ is ``current`` on each claimed layer, and that layer has nothing pending or
 failed; not-comparable rows are disclosed but do not block the claim.
 """
 
-import sqlite3
 
 import pytest
 
@@ -20,18 +18,11 @@ from app.services.audio_identity import (
 )
 from app.services.duplicate_detection import DuplicateReport, LayerCoverage, find_duplicates
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track
+from tests.identity_read_fixtures import conn  # noqa: F401  (fixture)
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 
 T = 1_800_000_000
-
-
-@pytest.fixture
-def conn(db):
-    connection = sqlite3.connect(db.context.database_path)
-    connection.execute("PRAGMA foreign_keys=ON")
-    yield connection
-    connection.close()
 
 
 def ident(exact=None) -> AudioIdentity:
@@ -113,7 +104,7 @@ def test_a_track_the_live_tracks_view_leaves_out_is_not_counted(db, conn):
     assert report(db, conn).exact.library_failed == 0
 
 
-# --- fingerprint coverage (no fingerprint layer before 6.5B.2b) ------------------------------
+# --- fingerprint coverage ---------------------------------------------------------------------
 
 
 def test_fingerprint_coverage_is_unavailable_for_the_subject_and_counts_the_library(db, conn):
@@ -201,3 +192,45 @@ def test_an_empty_library_converged_on_the_exact_layer_has_no_duplicates(db, con
     r = report(db, conn, exclude=frozenset({me}))
 
     assert r.no_duplicates_found(layers=("exact",)) is True
+
+
+# --- unknown counts ---------------------------------------------------------------------------
+
+
+def test_a_report_with_unknown_counts_cannot_claim_no_duplicates():
+    unknown = LayerCoverage("current", None, None, None)
+    unknown_fp = LayerCoverage("not_run", None, None, None)
+    complete = LayerCoverage("current", 0, 0, 0)
+
+    assert DuplicateReport(unknown, unknown_fp, ()).no_duplicates_found(layers=("exact", "fingerprint")) is False
+    assert DuplicateReport(unknown, complete, ()).no_duplicates_found(layers=("exact",)) is False
+    assert DuplicateReport(complete, unknown, ()).no_duplicates_found(layers=("fingerprint",)) is False
+    assert DuplicateReport(complete, complete, ()).no_duplicates_found(layers=("exact", "fingerprint")) is True
+
+
+@pytest.mark.parametrize("which", ["library_pending", "library_failed"])
+def test_one_unknown_count_alone_blocks_the_claim(which):
+    counts = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
+    counts[which] = None
+    layer = LayerCoverage("current", **counts)
+
+    assert DuplicateReport(layer, layer, ()).no_duplicates_found(layers=("exact",)) is False
+
+
+def test_a_stored_layer_with_null_counts_is_read_as_unknown():
+    from app.services.upload_validation import _layer_from_json
+
+    layer = _layer_from_json(
+        {"subject_state": "not_run", "library_pending": None, "library_failed": None, "library_not_comparable": None}
+    )
+
+    assert layer == LayerCoverage("not_run", None, None, None)
+
+
+def test_a_stored_layer_with_a_non_integer_count_is_still_malformed():
+    from app.services.upload_validation import _layer_from_json
+
+    with pytest.raises(ValueError):
+        _layer_from_json(
+            {"subject_state": "current", "library_pending": "0", "library_failed": 0, "library_not_comparable": 0}
+        )

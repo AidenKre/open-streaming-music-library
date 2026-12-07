@@ -1,4 +1,4 @@
-// Phase 8 spec §6 "Possible duplicates": the rules of "Delete this copy".
+// The "Possible duplicates" rules of "Delete this copy".
 // When it is blocked (the other copy may be the last), what a pair's
 // deletion status says, and whether a listed pair is still the pair a review
 // was started on. Model code: nothing from ui/.
@@ -69,7 +69,10 @@ String? duplicateDeleteStatus(DuplicatePairDto pair, Iterable<DeleteJob> jobs) {
     }
   }
   if (job.phase == DeleteJobPhase.rejected) {
-    return deletionErrorText(job.rejectionCode);
+    return deletionErrorText(
+      job.rejectionCode,
+      sentence: job.rejectionMessage,
+    );
   }
   return jobPhaseText(job.phase);
 }

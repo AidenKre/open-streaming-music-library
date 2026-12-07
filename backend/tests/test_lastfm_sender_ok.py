@@ -1,6 +1,6 @@
-"""9D.2b (spec §7.9 kind 1, review 9-U09b): an "ok" reply settles every row of
-the request, matched by timestamp; nothing is resent after an "ok"; a late
-answer only touches rows that still exist and are still pending."""
+"""An "ok" reply settles every row of the request, matched by timestamp;
+nothing is resent after an "ok"; a late answer only touches rows that
+still exist and are still pending."""
 
 import json
 
@@ -10,26 +10,16 @@ from tests.lastfm_fake import ok_scrobbles, scrobble_result, xml_reply
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
+    ana,  # noqa: F401  (the fixture)
     bind,
-    connect_user,
-    make_rig,
     queue_row,
+    rig,  # noqa: F401  (the fixture)
     row,
     rows,
     sent,
 )
 
 T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
-
-
-@pytest.fixture
-def ana(rig):
-    return connect_user(rig, "ana")
 
 
 def _three(rig, owner):

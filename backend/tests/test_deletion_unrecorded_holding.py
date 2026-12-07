@@ -1,6 +1,6 @@
-"""OPEN-8-01 part A (user decision 2026-11-14): at startup a file in the
-deletion holding folder that no journal row names is put back at its track's
-place when everything about it proves it is that track's own master:
+"""At startup a file in the deletion holding folder that no journal row names is
+put back at its track's place when everything about it proves it is that
+track's own master:
 
 - its path is exactly ``.deleting/<owner id>/<operation uuid>/<track uuid><ext>``
   (canonical spellings, real folders, a regular file with one link);
@@ -10,9 +10,9 @@ place when everything about it proves it is that track's own master:
 - the track's stored path passes the master path checks and nothing is there,
   and no other track of the owner uses it; the track is not locked.
 
-Anything else stays exactly where it is and is reported, as before. A file
-that was put back is not counted by the orphan report. The power-cut cases
-that create such files are in ``test_deletion_crash_matrix.py``.
+Anything else stays exactly where it is and is reported. A file that was put
+back is not counted by the orphan report. The power-cut cases that create such
+files are in ``test_deletion_crash_matrix.py``.
 """
 
 import os
@@ -25,7 +25,6 @@ from tests.deletion_recovery_helpers import crashed_at
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
     drain,
     files_under,
     item,
@@ -35,13 +34,9 @@ from tests.deletion_world import (
     path_of,
     revision,
     tombstone,
+    world,  # noqa: F401  (fixture)
 )
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def hold(world, uuid_id, *, folder_owner=None, op=None, name=None):
@@ -184,7 +179,7 @@ def test_a_file_of_an_unknown_track_is_kept(world):
 
 
 def test_a_track_in_another_users_holding_folder_is_kept(world):
-    """The owner's track under sam's folder: sam has no such track (SC-28)."""
+    """The owner's track under sam's folder: sam has no such track."""
     uuid_id = add_master(world, "A/x.flac")
     held, data, _ = hold(world, uuid_id, folder_owner=world.sam)
 
@@ -271,7 +266,7 @@ def test_a_place_another_track_uses_is_kept(world):
     uuid_id = add_master(world, "A/x.flac")
     other = add_master(world, "A/other.flac")
     held, data, _ = hold(world, uuid_id)
-    # Two rows naming one file: the state the unique index now refuses.
+    # Two rows naming one file: the state the unique index refuses.
     allow_two_tracks_on_one_path(world.db)
     set_track_path(world.db, other, path_of(world, uuid_id))
 
@@ -302,7 +297,7 @@ def test_a_symbolic_link_in_the_holding_folder_is_neither_followed_nor_counted(w
     link.parent.mkdir(parents=True)
     link.symlink_to(target)
 
-    assert startup_pass(world) == 0  # not a regular file: not counted, as before
+    assert startup_pass(world) == 0  # not a regular file: not counted
     assert link.is_symlink() and target.exists() and not master.exists()
 
 
@@ -318,7 +313,7 @@ def test_the_periodic_pass_puts_nothing_back(world):
 
 
 def test_the_put_back_link_is_synced_before_the_holding_name_goes(world, monkeypatch):
-    """Review finding (durable point r1 #3): the new name's folder is synced
+    """The new name's folder is synced
     before the holding name is removed, so a power cut never keeps the
     removal without the link."""
     from pathlib import Path
@@ -349,7 +344,7 @@ def test_the_put_back_link_is_synced_before_the_holding_name_goes(world, monkeyp
 
 
 def test_two_unrecorded_files_of_one_track_are_both_kept(world):
-    """Review finding (protection r1 #3): which of two candidates is the
+    """Which of two candidates is the
     track's current master cannot be proven, so neither is put back."""
     uuid_id = add_master(world, "A/x.flac")
     held, data, _ = hold(world, uuid_id)

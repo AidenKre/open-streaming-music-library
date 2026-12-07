@@ -1,18 +1,18 @@
-"""7A.3b S10: the app wires the publisher into the commit worker (spec §6 steps
-3-6 run after ``prepared``; "After commit, notify normal cache/prefetch
-machinery": the app's ``IdentityWakeup``), and a commit accepted through the
-API ends ``imported`` with a track the owner can read. The worker is driven
-with ``process_one`` (no thread), built from the kwargs the app passed."""
+"""The app wires the publisher into the commit worker (its steps run after
+``prepared``; after the commit the app's ``IdentityWakeup`` notifies the
+normal cache/prefetch machinery), and a commit accepted through the API ends
+``imported`` with a track the owner can read. The worker is driven with
+``process_one`` (no thread), built from the kwargs the app passed."""
 
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services import upload_commit as upload_commit_mod
+from app.services import audio_identity
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_publish import UploadPublisher
-from tests.test_upload_commit_app import FakeCommit
+from tests.test_upload_commit_app import fake_commit  # noqa: F401
 from tests.upload_commit_fixtures import FakeArt, FakeExact, FakeTagWriter
 from tests.upload_commit_fixtures import ready_item
 from tests.upload_validation_fixtures import FakeProbe, FakeRegistry
@@ -20,16 +20,14 @@ from tests.upload_validation_fixtures import FakeProbe, FakeRegistry
 ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
 
 
-@pytest.fixture
-def fake_commit(monkeypatch):
-    FakeCommit.instances, FakeCommit.events = [], []
-    monkeypatch.setattr(upload_commit_mod, "UploadCommitWorker", FakeCommit)
-    return FakeCommit
+@pytest.fixture(autouse=True)
+def tool_version_cache(monkeypatch):
+    monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
 
 
 def test_the_worker_publishes_through_the_apps_publisher(configure_app, fake_commit):
-    with TestClient(configure_app(env=ON).app) as c:
-        [worker] = fake_commit.instances
+    with TestClient(configure_app(env=ON, encoders=()).app) as c:
+        worker = fake_commit.instances[0]
         publisher = worker.kwargs["after_prepared"]
         state = c.app.state
         assert isinstance(publisher, UploadPublisher)
@@ -42,9 +40,9 @@ def test_the_worker_publishes_through_the_apps_publisher(configure_app, fake_com
 
 
 def test_a_commit_accepted_through_the_api_ends_imported(open_app_client, fake_commit):
-    with open_app_client(env=ON) as c:
+    with open_app_client(env=ON, encoders=()) as c:
         state = c.app.state
-        [fake] = fake_commit.instances
+        fake = fake_commit.instances[0]
         staged = ready_item(state.database, state.upload_receipt.uploads_root,
                             owner_id=state.admin_user_id)
         op = str(uuid.uuid4())

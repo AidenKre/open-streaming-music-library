@@ -10,14 +10,13 @@ class _ManualConnect {
   final _SignInFlow _signInFlow;
 
   /// The server-address screen's sentences when the address cannot be used
-  /// (other-issues row 66: fixed sentences; the detail goes to the session
-  /// log).
+  /// (fixed sentences; the detail goes to the session log).
   static const _unreachable = 'Could not reach the server.';
   static const _identityUnreadable = "Could not read the server's identity.";
 
   void _log(String line) => _ref.read(sessionEventLogProvider)(line);
 
-  /// Manual connect (spec 7.4, decision O1): an entered host is not trusted
+  /// Manual connect: an entered host is not trusted
   /// yet, so it is saved only after a passing health check and an identity
   /// probe through the unauthenticated client. The server must report
   /// `server.instance_id` and `auth.version == 1` (a pre-accounts server is
@@ -30,7 +29,7 @@ class _ManualConnect {
     // A held sign-in belongs to the old server choice: revoke and drop it.
     await _signInFlow.cancelPendingSignIn();
     // A reset the launch could not finish blocks every login until its
-    // wipe succeeds: no server may adopt the old store (major 2).
+    // wipe succeeds: no server may adopt the old store.
     switch (await _resetCheck.completePendingReset()) {
       case _PendingResetFailed(:final message):
         return ConnectFailed(message);
@@ -76,7 +75,7 @@ class _ManualConnect {
     }
     final bound = (await _ref.read(serverBindingRepositoryProvider).current())
         ?.instanceId;
-    // Exact on purpose (SC-01): this decides a reset, and both ids come from
+    // Exact on purpose: this decides a reset, and both ids come from
     // the server's own answers. Only the header stamp is compared leniently.
     if (bound != null && bound != identity.instanceId) {
       return ConnectDifferentServer(url);

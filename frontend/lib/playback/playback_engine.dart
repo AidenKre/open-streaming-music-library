@@ -3,7 +3,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 /// Where an item plays from: its local download or the server's stream.
 enum PlaybackSourceKind { local, remote }
 
-/// What the engine is doing (SC-27 processing axis), independent of the
+/// What the engine is doing (processing axis), independent of the
 /// desired transport ([EngineTransportState.playing]) and of the playback
 /// lifecycle.
 enum EngineProcessingState { idle, loading, buffering, ready, completed }
@@ -40,7 +40,7 @@ class UnavailableAdvance {
   const UnavailableAdvance({required this.itemId, required this.playPosition});
 }
 
-/// Why playback moved (Phase 5 §7). Commands carry it in-band; the engine
+/// Why playback moved. Commands carry it in-band; the engine
 /// infers [naturalAdvance] and [repeatOneRestart] from the plugin.
 enum PlaybackTransitionCause {
   userSeek,
@@ -73,7 +73,7 @@ class EngineSourceIdentity {
   /// The local file this source plays, or null for a stream. Fixed for the
   /// source's life (so not part of equality: [sourceId] already is). A
   /// failure is classified by what the failing source actually loaded, not
-  /// by the catalog's current path (review 2026-11-07).
+  /// by the catalog's current path.
   final String? localPath;
 
   /// The source kind the engine applied when it built this source: [localPath]
@@ -97,7 +97,7 @@ class EngineSourceIdentity {
       'EngineSourceIdentity(#$sourceId, session $sessionId, item $itemId)';
 }
 
-/// One ordered engine observation with provenance (SC-27 invariant 6).
+/// One ordered engine observation with provenance.
 /// Identity is captured when the observation is made, never reconstructed
 /// later. While a structural change or seek is being applied the plugin's
 /// index may refer to the old playlist: such observations are [uncertain]
@@ -143,7 +143,7 @@ class PlaybackObservation {
 enum EngineLoadOutcome { loaded, failed, superseded, interrupted }
 
 /// Completion of a load the engine issued for playlist [playlistRevision].
-/// Loads are never awaited by the playback lane (SC-27 invariant 3).
+/// Loads are never awaited by the playback lane.
 class EngineLoadEvent {
   const EngineLoadEvent({
     required this.playlistRevision,
@@ -156,7 +156,7 @@ class EngineLoadEvent {
   final int playlistRevision;
   final EngineLoadOutcome outcome;
 
-  /// The seed's current source: what the load was about (7P.2, m6).
+  /// The seed's current source: what the load was about.
   final EngineSourceIdentity? source;
 
   /// Engine-measured duration of the current source; null = unknown.
@@ -187,7 +187,7 @@ class EngineSourceFailure {
   final String? errorMessage;
 }
 
-/// A native command the engine issues to the plugin (SC-27 §6, 7P.1).
+/// A native command the engine issues to the plugin.
 /// There is no move: reorders are a remove plus an insert.
 enum EngineCommand { play, pause, seek, insert, remove, setLoopMode, setVolume, stop }
 
@@ -231,7 +231,7 @@ class EngineCommandTarget {
   String toString() => 'EngineCommandTarget(item $itemId, $sourceKind)';
 }
 
-/// A typed native command failure on the engine's stream (SC-27 §6, 7P.1).
+/// A typed native command failure on the engine's stream.
 /// When [diverged] the native playlist or output can no longer be trusted:
 /// the engine reports nothing as settled until the next seed, and the
 /// playback core rebuilds from queue data. Carries no plugin message (it
@@ -274,7 +274,7 @@ class EngineCommandFailure {
       'seed $seedRevision${diverged ? ', diverged' : ''})';
 }
 
-/// The playback engine seen by the playback core (SC-27). No plugin types
+/// The playback engine seen by the playback core. No plugin types
 /// cross this boundary; `JustAudioEngine` is the only adapter.
 ///
 /// Commands return once issued: the engine orders native work itself and
@@ -357,12 +357,12 @@ abstract interface class PlaybackEngine {
   Stream<EngineLoadEvent> get loadEvents;
   Stream<EngineSourceFailure> get sourceFailures;
 
-  /// Typed native command failures (SC-27 §6, 7P.1).
+  /// Typed native command failures.
   Stream<EngineCommandFailure> get commandFailures;
 
   /// Completes once every native command issued so far has been applied:
   /// true if all applied, false if one failed or a newer seed replaced
-  /// them (5B.0d m5: coverage is acknowledged at native application).
+  /// them (coverage is acknowledged at native application).
   /// Never awaited inside the playback lane (a stalled load would hold it).
   Future<bool> whenApplied();
 

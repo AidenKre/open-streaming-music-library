@@ -9,15 +9,15 @@ import 'package:http/http.dart' as http;
 
 /// The signed-in session's credentials, null when signed out. FrontendApp
 /// overrides it when it builds the keyed scope; immutable for the scope's
-/// life (spec 7.2).
+/// life.
 final credentialsProvider = Provider<Credentials?>((ref) => null);
 
-/// True when the stored credentials could not be read (M.3b
-/// `CredentialsUnavailableException`): unknown, not absent. FrontendApp
+/// True when the stored credentials could not be read
+/// (`CredentialsUnavailableException`): unknown, not absent. FrontendApp
 /// overrides it; [credentialsProvider] is then null.
 final credentialsUnavailableProvider = Provider<bool>((ref) => false);
 
-/// The seam the 401 hook calls (spec 7.2), with the 401's server stamp
+/// The seam the 401 hook calls, with the 401's server stamp
 /// (null without one). The session implements it: the stamp of the bound
 /// server means signed out, another server's the different-server block, no
 /// stamp an identity read. It must only set in-memory state and never
@@ -26,7 +26,7 @@ final onUnauthorizedProvider = Provider<void Function(String? servedBy)>(
   (ref) => (_) {},
 );
 
-/// The scope's API client (SC-27 invariant 14, spec 7.2).
+/// The scope's API client.
 ///
 /// Created inside the keyed provider scope from the session URL
 /// ([sessionUrlProvider]) over the shared transport ([httpClientProvider]);
@@ -34,8 +34,7 @@ final onUnauthorizedProvider = Provider<void Function(String? servedBy)>(
 /// token on every request and reports a 401 through [onUnauthorizedProvider]
 /// (a no-op once the scope is disposed); without, it is unauthenticated. The
 /// token goes only while the binding gate says this connection is verified
-/// and the app is online; otherwise the request is withheld (sign-off
-/// OPEN-M-11, 2026-11-17).
+/// and the app is online; otherwise the request is withheld.
 /// Disposing it drops its network-failure listeners but never closes the
 /// shared transport.
 final Provider<ApiClient> apiClientProvider = Provider<ApiClient>((ref) {
@@ -95,7 +94,7 @@ final Provider<ApiClient> publicApiClientProvider = Provider<ApiClient>(
   (ref) => ref.watch(apiClientProvider).withoutToken(),
 );
 
-/// Has stored credentials and a session URL (spec `hasCredentials`).
+/// Has stored credentials and a session URL.
 /// Credentials without a URL are no session: runners would send requests to
 /// '' and flip the app offline.
 final hasSessionProvider = Provider<bool>(

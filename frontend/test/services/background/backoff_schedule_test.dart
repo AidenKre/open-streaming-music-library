@@ -1,5 +1,4 @@
-// SC-13 BackoffSchedule: one injectable pacing schedule for background passes
-// (binding gate in 5A.0; history runner in 5A; uploads/delete polling later).
+// BackoffSchedule: one injectable pacing schedule for background passes.
 // Exponential steps with jitter, reset on success, Retry-After honored, and
 // distinct non-growing waits for offline / capability missing / permanent so
 // none of them busy-loops.

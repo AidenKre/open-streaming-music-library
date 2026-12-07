@@ -1,19 +1,17 @@
-// The review model (spec §7 para 4; §4 commit): the batch's ready-item
-// snapshot over every page, per-item drafts kept in the local intent, and
-// the Confirm / Skip / Cancel sends. Model code: nothing from ui/.
-import 'dart:convert';
-
+// The review model: the batch's ready-item snapshot over every page,
+// per-item drafts kept in the local intent, and the Confirm / Skip / Cancel
+// sends. Model code: nothing from ui/.
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/uploads/upload_draft_codec.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -23,30 +21,8 @@ import 'package:frontend/services/uploads/upload_review_transport.dart';
 import 'package:frontend/services/uploads/upload_types.dart'
     show RetryOutcome, UploadsUnavailable;
 
-/// `{"v":1,"edits":{key: value}}`; a null value is an explicit clear.
-String encodeDraft(MetadataEdit edit) =>
-    jsonEncode({'v': 1, 'edits': edit.toPayload()});
-
-/// The draft in [json], or no edits when it is absent, malformed or of the
-/// wrong shape. Keys that are not editable fields are dropped.
-MetadataEdit decodeDraft(String? json) {
-  if (json == null) return const MetadataEdit.empty();
-  try {
-    final m = jsonDecode(json);
-    if (m is! Map || m['v'] != 1 || m['edits'] is! Map) {
-      return const MetadataEdit.empty();
-    }
-    var edit = const MetadataEdit.empty();
-    for (final MapEntry(:key, :value) in (m['edits'] as Map).entries) {
-      if (key is String && editableMetadataColumns.contains(key)) {
-        edit = edit.set(key, value);
-      }
-    }
-    return edit;
-  } catch (_) {
-    return const MetadataEdit.empty();
-  }
-}
+export 'package:frontend/services/uploads/upload_draft_codec.dart'
+    show encodeDraft, decodeDraft;
 
 class UploadReview {
   UploadReview({
@@ -94,13 +70,16 @@ class UploadReview {
       // The review page's read: like the person's own action, it waits for
       // a server check only within the gate's bound, and fails at once on a
       // different server, signed out, or offline with the server still
-      // verified (row 72); never without a limit.
+      // verified; never without a limit.
       final page = await _api.listItems(
         batchUuid,
         after: cursor,
+        // The server's maximum page: fewer requests for a large batch.
+        limit: 100,
         wait: BindingWait.forPendingVerdict,
       );
       await _intents.adoptListedChildren(token, page.items);
+      await _intents.storeRetryable(token, page.items);
       await _intents.mirrorReviewStates(token, page.items);
       for (final item in page.items) {
         if (reviewableStates.contains(item.rawState) ||
@@ -119,7 +98,10 @@ class UploadReview {
   Future<UploadItem> item(String itemUuid) async {
     final item = await _api.getItem(itemUuid);
     final token = (await _binding.current())?.localBindingId;
-    if (token != null) await _intents.mirrorReviewStates(token, [item]);
+    if (token != null) {
+      await _intents.storeRetryable(token, [item]);
+      await _intents.mirrorReviewStates(token, [item]);
+    }
     return item;
   }
 
@@ -209,3 +191,22 @@ final uploadReviewProvider = Provider<UploadReview>(
     suggest: ref.read(editOutboxProvider).fieldSuggestions,
   ),
 );
+
+/// The intents of a review's batches of the current binding, live, from one
+/// watched statement ([UploadIntentStore.watchBatches]); empty without a
+/// binding. A function, so nothing is kept in the scope once the review stops
+/// listening.
+final uploadReviewIntentsProvider = Provider<
+    Stream<List<UploadIntentRecord>> Function(List<String> batchUuids)>((ref) {
+  // Read while building: the stream body runs later and must not use ref.
+  final store = ref.read(uploadIntentStoreProvider);
+  final binding = ref.read(serverBindingRepositoryProvider);
+  return (batchUuids) async* {
+    final token = (await binding.current())?.localBindingId;
+    if (token == null) {
+      yield const <UploadIntentRecord>[];
+      return;
+    }
+    yield* store.watchBatches(token, batchUuids);
+  };
+});

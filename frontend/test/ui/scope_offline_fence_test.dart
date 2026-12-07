@@ -1,12 +1,10 @@
-// M.3a exit proof (Phase M §7.2, SC-27 invariant 14, M-U19): the API client
-// is built inside each keyed provider scope from that scope's session URL,
-// over one process-lifetime transport. A request that outlives its scope
-// can't flip the new scope offline, and replacing a scope never closes the
-// shared transport.
+// The API client is built inside each keyed provider scope from that
+// scope's session URL, over one process-lifetime transport. A request that
+// outlives its scope can't flip the new scope offline, and replacing a
+// scope never closes the shared transport.
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -24,6 +22,7 @@ import 'package:frontend/ui/player_controller.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_database.dart';
 import 'fake_player_controls.dart';
 import 'browse_harness.dart' show teardownTree;
 
@@ -56,11 +55,11 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    // One database for both keyed scopes of the case; the helper closes it
+    // after the case, once the test body has unmounted the tree.
+    db = testDatabase();
     transport = _SharedTransport();
   });
-
-  tearDown(() => db.close());
 
   Widget scope(int generation, String url) => ProviderScope(
         key: ValueKey(generation),

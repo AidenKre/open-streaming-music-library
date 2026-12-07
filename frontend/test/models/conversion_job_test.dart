@@ -7,6 +7,7 @@ void main() {
       String status = 'queued',
       String? errorText,
       int? targetBitrate = 192,
+      Map<String, dynamic> extra = const {},
     }) => {
       'job_id': 42,
       'uuid_id': 'abc-123',
@@ -17,6 +18,7 @@ void main() {
       'error_text': errorText,
       'created_at': 1000,
       'updated_at': 1000,
+      ...extra,
     };
 
     test('parses basic fields', () {
@@ -75,9 +77,29 @@ void main() {
       expect(job.isTerminal, isTrue);
     });
 
-    test('status "failed" with null error_text falls back to a default message', () {
+    test('status "failed" with null error_text carries no message', () {
       final job = ConversionJob.fromJson(baseJson(status: 'failed', errorText: null));
-      expect((job.status as ConversionFailed).message, isNotEmpty);
+      expect((job.status as ConversionFailed).message, isEmpty);
+    });
+
+    test('a failed job carries the server\'s retryable flag; a missing flag '
+        'is unknown', () {
+      bool? flagOf(Map<String, dynamic> extra) =>
+          (ConversionJob.fromJson(baseJson(status: 'failed', extra: extra))
+                  .status as ConversionFailed)
+              .retryable;
+
+      expect(flagOf({'retryable': false}), false);
+      expect(flagOf({'retryable': true}), true);
+      expect(flagOf({}), isNull);
+      expect(
+        const ConversionFailed(message: 'x', retryable: false),
+        isNot(const ConversionFailed(message: 'x', retryable: true)),
+      );
+      expect(
+        const ConversionFailed(message: 'x', retryable: false),
+        isNot(const ConversionFailed(message: 'x')),
+      );
     });
 
     test('unknown status throws FormatException', () {

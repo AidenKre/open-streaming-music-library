@@ -1,4 +1,4 @@
-// Phase 7B.1c (plan D25): ApiClient.putStream sends a streamed request body
+// ApiClient.putStream sends a streamed request body
 // (the upload content PUT) with its exact Content-Length, reports progress
 // as the transport pulls the body, runs once (a transfer retry restarts the
 // file under the caller's control), has no per-attempt timeout (a large file

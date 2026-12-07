@@ -1,22 +1,20 @@
-// Phase 9D.2e S2: what the Integrations page offers in each combination of
-// block, account state, server state, repair flag and connectivity, and
-// OSML's words for each scrobble that did not go through.
-//  * Spec §7.12: "When the block says available: false, the row shows only
-//    for a user who still has a connection ..., and the page offers the
-//    status and Disconnect." "... a reconnect prompt when needed, and
-//    'Scrobbling is stopped on this server. Ask whoever runs it.' when
-//    service is stopped."
-//  * Spec §7.4: connect and complete work while `running`; enable while
-//    `running` or `stopped`; disconnect always. §7.3: opt-in and
-//    needs_reconnect are separate facts; enable is refused while
-//    needs_reconnect is set.
-//  * 9D.2d hand-over: offer Connect only when not connected or a reconnect
-//    is needed (a healthy connection is never offered Connect), and connect
-//    or finish only while online.
-//  * Spec §7.4 status body: "The client maps each code to OSML's own
-//    wording. Last.fm's free text is never stored or shown." §7.9 codes:
-//    ignored 1/2 artist or title, 3/4 timestamp, 5 daily limit; dropped
-//    too_many_tries / too_old / no_answer; failed = rejected alone.
+// What the Integrations page offers in each combination of block, account
+// state, server state, repair flag and connectivity, and OSML's words for each
+// scrobble that did not go through.
+//  * When the block says available: false, the row shows only for a user who
+//    still has a connection, and the page offers the status and Disconnect.
+//    It shows a reconnect prompt when needed, and 'Scrobbling is stopped on
+//    this server. Ask whoever runs it.' when service is stopped.
+//  * Connect and complete work while `running`; enable while `running` or
+//    `stopped`; disconnect always. Opt-in and needs_reconnect are separate
+//    facts; enable is refused while needs_reconnect is set.
+//  * Offer Connect only when not connected or a reconnect is needed (a healthy
+//    connection is never offered Connect), and connect or finish only while
+//    online.
+//  * The client maps each code to OSML's own wording; Last.fm's free text is
+//    never stored or shown. Codes: ignored 1/2 artist or title, 3/4
+//    timestamp, 5 daily limit; dropped too_many_tries / too_old / no_answer;
+//    failed = rejected alone.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/services/lastfm/lastfm_page_policy.dart';
@@ -107,8 +105,8 @@ void main() {
       );
     });
 
-    // §7.5: the confirmation "shows the account name" before anything is
-    // sent; with no plausible name known there is nothing to confirm.
+    // The confirmation shows the account name before anything is sent; with no
+    // plausible name known there is nothing to confirm.
     test('connected without an account name: no opt-in', () {
       expect(
         LastfmPageOffer.of(
@@ -130,11 +128,11 @@ void main() {
     });
   });
 
-  // Review r1 #1 (blocker): while a session key exists the server keeps
-  // answering `enabled`/`connected_disabled` during a reconnect; a pending
-  // approval shows only as `approval_expires_at`. Finish must be offered
-  // then, or a reconnect can never complete (§7.11: "approving the same
-  // account repairs the connection and keeps the opt-in").
+  // While a session key exists the server keeps answering
+  // `enabled`/`connected_disabled` during a reconnect; a pending approval
+  // shows only as `approval_expires_at`. Finish must be offered then, or a
+  // reconnect can never complete (approving the same account repairs the
+  // connection and keeps the opt-in).
   group('a reconnect waiting for its approval', () {
     LastfmPageOffer pending({
       String service = 'running',
@@ -205,7 +203,7 @@ void main() {
     });
   });
 
-  // Review r1 #4: an invalid configuration gives `available: false` with
+  // An invalid configuration gives `available: false` with
   // `service: stopped`; the page then says "stopped" (the operator must act),
   // not also "turned off".
   group('block says available: false: status and Disconnect only', () {
@@ -315,7 +313,7 @@ void main() {
       ('failed', '13'): 'Last.fm refused it.',
       ('failed', '6'): 'Last.fm refused it.',
       ('failed', null): 'Last.fm refused it.',
-      // 9-fix-r1-be review #4: refused by the server itself, never sent.
+      // Refused by the server itself, never sent.
       ('failed', 'invalid_row'):
           "Not sent: OSML couldn't send this listen to Last.fm.",
       ('dropped', 'too_old'):

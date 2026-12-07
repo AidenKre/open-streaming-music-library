@@ -1,11 +1,11 @@
-// Live gate m-L-04: the macOS project signs ad-hoc (no development team), and
+// The macOS project signs ad-hoc (no development team), and
 // Xcode refuses to build an app whose entitlements need a development
 // certificate. Keychain sharing (`keychain-access-groups`) and every
 // `com.apple.developer.*` key are such entitlements. Without them the app
 // still builds; secure storage then reports -34018 and the credential store
 // uses its owner-only fallback file (README, "Building the app").
 //
-// Review r2 m-R2-14: a team can also be set in an xcconfig, and once a team
+// A team can also be set in an xcconfig, and once a team
 // is set the guard still checks something: every keychain group must be one
 // of the team's own (`$(AppIdentifierPrefix)…` or `$(TeamIdentifierPrefix)…`),
 // the form the README gives; any other group fails signing.
@@ -135,5 +135,22 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  test('the macOS project states one deployment target, 12.0 or later', () {
+    final project =
+        File('macos/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+    final targets = [
+      for (final m in RegExp(r'MACOSX_DEPLOYMENT_TARGET\s*=\s*([0-9.]+)\s*;')
+          .allMatches(project))
+        m.group(1)!,
+    ];
+    expect(targets.length, greaterThanOrEqualTo(3));
+    expect(targets.toSet().length, 1, reason: 'the targets differ: $targets');
+    final parts = targets.first.split('.').map(int.parse).toList();
+    final major = parts[0];
+    final minor = parts.length > 1 ? parts[1] : 0;
+    expect(major > 12 || (major == 12 && minor >= 0), isTrue,
+        reason: 'deployment target ${targets.first} is below 12.0');
   });
 }

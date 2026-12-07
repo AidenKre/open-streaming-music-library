@@ -1,5 +1,4 @@
-// Phase 9A.2a (spec §3 para 3; SC-10): once a snapshot is shown the
-// controller watches it with `SnapshotFreshness.watch(token, kinds:
+// Once a snapshot is shown the controller watches it with `SnapshotFreshness.watch(token, kinds:
 // {'play'})`. New play events raise "new listening activity", a changed
 // counter raises "history changed"; neither replaces, reloads or reorders
 // what is shown: only Refresh does. A replaced snapshot's watch is
@@ -53,9 +52,9 @@ void main() {
     return token;
   }
 
-  // 9A.1b review F1 (spec §3 para 1: the token has every field filled):
-  // the stats token carries the catalog_attribution counter, so a catalog
-  // change (rename, tombstone) reaches the history-changed notice.
+  // The token has every field filled: the stats token carries the
+  // catalog_attribution counter, so a catalog change (rename, tombstone)
+  // reaches the history-changed notice.
   test('every snapshot is captured with the catalog attribution counter',
       () async {
     expect(snapshots.captures.single.attribution, isTrue);

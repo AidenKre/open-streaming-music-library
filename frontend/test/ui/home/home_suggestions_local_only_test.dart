@@ -1,15 +1,11 @@
-// Phase 9 §5 ("deterministic and entirely local") / 9-R02 ("no external
-// recommendation traffic"), unit half by construction: the real Home
-// suggestions controller over the real model (snapshot service, pools,
-// SC-12 hydration, freshness, hide preference, download watch) on an
-// in-memory database never instantiates an HTTP or API client provider.
-// The two inputs owned elsewhere are pinned: the current track (a select over
-// QueuePlayer state, SC-27) and the Phase 6 Home chip controller.
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+// Suggestions are deterministic and entirely local, with no external
+// recommendation traffic: the real Home suggestions controller over the real
+// model (snapshot service, pools, hydration, freshness, hide preference,
+// download watch) on an in-memory database never instantiates an HTTP or API
+// client provider. The two inputs owned elsewhere are pinned: the current
+// track (a select over QueuePlayer state) and the Home chip controller.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/home_suggestions_service.dart';
@@ -21,13 +17,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../repositories/catalog_seed.dart';
 import '../../helpers/fake_home_controls.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 void main() {
   test('every suggestion path runs with no HTTP or API client in the graph',
       () async {
     SharedPreferences.setMockInitialValues({});
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final seed = CatalogSeed(db);
     await seed.artist(1, 'One');
     await seed.track('t1', artistId: 1, title: 'a', downloaded: true);
@@ -35,14 +32,13 @@ void main() {
     await seed.click('track', 't1', at: 1, kind: 'play', eventUuid: 'e1');
 
     final chip = FakeHomeControls(const HomeRecentsEmpty(filtered: false));
-    final container = ProviderContainer(
+    final container = testContainer(
+      db: db,
       overrides: [
-        databaseProvider.overrideWithValue(db),
         homeControlsProvider.overrideWithValue(chip),
         currentTrackProvider.overrideWithValue(null),
       ],
     );
-    addTearDown(container.dispose);
     final prefs = container.listen(homeLayoutPreferencesProvider, (_, _) {});
     addTearDown(prefs.close);
     await container.read(homeLayoutPreferencesProvider.future);

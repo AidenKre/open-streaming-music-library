@@ -4,7 +4,7 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/clock.dart';
 
-/// SC-10: an immutable marker of "what history looked like" when a view
+/// An immutable marker of "what history looked like" when a view
 /// captured it. Compared by value; a token is never mutated, a new one is
 /// captured on entry, refresh or filter change.
 class HistorySnapshotToken {
@@ -20,14 +20,14 @@ class HistorySnapshotToken {
   /// (the table was empty).
   final int boundaryLocalId;
 
-  /// SC-11 `history_content` counter at capture; 0 means never bumped.
+  /// The `history_content` counter at capture; 0 means never bumped.
   final int historyContentVersion;
 
-  /// SC-11 `catalog_attribution` counter, or null when the capturing phase
+  /// The `catalog_attribution` counter, or null when the capturing phase
   /// does not track it. Null (unknown) is not the same as 0.
   final int? catalogAttributionVersion;
 
-  /// SC-20 clock reading (UTC ms) at capture.
+  /// Clock reading (UTC ms) at capture.
   final int capturedNowUtcMs;
 
   /// Opaque view selector (chip / range / policy) the token was captured for.
@@ -161,7 +161,7 @@ class HistorySnapshotService {
   )).$1;
 
   /// [capture] and the reads made under the token in ONE read transaction:
-  /// no writer can commit between the counters and [read]'s rows (9-R1-09).
+  /// no writer can commit between the counters and [read]'s rows.
   /// Returns the token and [read]'s result.
   ///
   /// [read] runs inside that transaction: it must issue all of its reads

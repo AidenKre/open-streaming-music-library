@@ -1,7 +1,5 @@
-// Phase 9 §6 (9C.2): the recap's PNG comes from a fixed export layout,
-// rendered apart from the viewport, so a short window or large text never
-// crops it. Exit proof "the layout is not cropped at a short viewport or
-// with large text (golden dimensions)"; 9-Y02/9-Y03 unit halves; the image
+// The recap's PNG comes from a fixed export layout, rendered apart from
+// the viewport, so a short window or large text never crops it. The image
 // carries only the recap's own content (privacy line). Dimensions and
 // layout positions are checked, never pixels (host fonts differ).
 import 'dart:typed_data';
@@ -172,7 +170,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 9-R1-28: the export does not inherit the ambient DefaultTextStyle (the
+  // The export does not inherit the ambient DefaultTextStyle (the
   // preview dialog's is taller): its text has the same style and size
   // wherever it is built.
   testWidgets('the ambient text style does not reach the export',
@@ -223,7 +221,6 @@ void main() {
       expect(inImage(find.text('9')), findsOneWidget);
       expect(inImage(find.text('7')), findsOneWidget);
       expect(inImage(find.text('11')), findsOneWidget);
-      // Decision 6, row 1 (owner, 2026-11-17).
       expect(inImage(find.text('Deleted or unknown tracks')), findsOneWidget);
       expect(inImage(find.textContaining('Unavailable')), findsNothing);
       expect(inImage(find.text('1 min')), findsOneWidget);

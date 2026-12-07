@@ -19,7 +19,7 @@ class _PendingResetCheck {
   static const settingsUnreadable =
       "This device's saved settings could not be read.";
 
-  /// Finishes an interrupted reset (major 2), if there is one: null when
+  /// Finishes an interrupted reset, if there is one: null when
   /// none was pending; [_PendingResetUnknown] when the marker could not be
   /// read (nothing was finished or skipped: the next attempt asks again).
   Future<_PendingReset?> completePendingReset() async {
@@ -133,7 +133,7 @@ class _SessionResets {
 
   /// The user confirmed connecting to the different server at [url]: reset
   /// local data, then save [url] (after the prefs wipe) so the rebuilt
-  /// session binds to it and syncs (SC-15). The URL is kept after a partial
+  /// session binds to it and syncs. The URL is kept after a partial
   /// wipe too (the fence held), unless the database wipe failed; an aborted
   /// reset saves nothing.
   Future<LocalResetException?> resetForNewServer(String url) async {
@@ -158,7 +158,7 @@ class _SessionResets {
     return url == null ? resetLocalData() : resetForNewServer(url);
   }
 
-  /// The user confirmed the held sign-in's reset sheet: run the SC-15 reset,
+  /// The user confirmed the held sign-in's reset sheet: run the local reset,
   /// then persist the held credentials only if no wipe step failed (quiesce
   /// failures do not count). The rebuild is the finished-reset path's, not
   /// this method's. When nothing is persisted the held session is revoked.
@@ -193,7 +193,7 @@ class _SessionResets {
     }
   }
 
-  /// The Disconnect / reset confirmation's "will be lost" lines (SC-15).
+  /// The Disconnect / reset confirmation's "will be lost" lines.
   Future<List<String>> pendingLossSummaries() =>
       _ref.read(localResetServiceProvider).pendingLossSummaries();
 
@@ -207,9 +207,8 @@ class _SessionResets {
   }
 }
 
-/// The "Reset incomplete" dialog's sentence (other-issues row 66; APP-DATA
-/// review 2, F4): never a failure's own text. The steps that failed are in
-/// the session log ([_SessionResets._reset]).
+/// The "Reset incomplete" dialog's sentence: never a failure's own text. The
+/// steps that failed are in the session log ([_SessionResets._reset]).
 abstract final class ResetIncompleteNotice {
   static const generic = 'Some local data could not be cleared.';
 

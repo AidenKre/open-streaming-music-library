@@ -1,6 +1,6 @@
-// B.8 (U23-FE-SYNC-A-03): every editable field resolves in Get info's
-// pre-filled values and in the server values the edit outbox compares a 409
-// against; the fields that offer suggestions are one exported set.
+// Every editable field resolves in Get info's pre-filled values and in the
+// server values the edit outbox compares a 409 against; the fields that
+// offer suggestions are one exported set.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/track_metadata_dto.dart';
 import 'package:frontend/models/editable_fields.dart';

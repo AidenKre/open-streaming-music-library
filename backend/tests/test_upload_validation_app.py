@@ -1,12 +1,12 @@
-"""7A.2c S8 (spec §3 "one validation/commit worker"; §4 "Worker startup
-resumes/reconciles queued work through the shared startup recovery registry
-(SC-16e)"; SC-16d boot ids and the instance lock; plan row: own stop event,
-started after the registry, stopped before the identity worker at shutdown,
-the instance lock kept while it is alive): the validation worker's thread, its
-place in the app's lifespan, and its startup reclaim step.
+"""The validation worker's thread, its place in the app's lifespan, and its
+startup reclaim step. The one validation/commit worker resumes queued work
+through the shared startup recovery registry; it has its own stop event, is
+started after the registry, is stopped before the identity worker at shutdown,
+and the instance lock is kept while it is alive.
 
 No sleeps: a thread test waits on an event the fake probe sets (bounded)."""
 
+import logging
 import threading
 from concurrent.futures import Future
 
@@ -21,22 +21,24 @@ from tests.worker_app_fixtures import _lock_is_held
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
+    CheckPool,
     FakeProbe,
     FakeRegistry,
     item_row,
     make_worker,
     stage_item,
 )
+from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 ON = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true"}
 
 
 @pytest.fixture
-def root(tmp_path):
-    path = tmp_path / "music" / ".uploads"
-    path.mkdir(parents=True)
-    return path
+def check_pool(db):
+    setup = CheckPool(db)
+    yield setup
+    setup.close()
 
 
 class SignalProbe(FakeProbe):
@@ -53,7 +55,7 @@ class SignalProbe(FakeProbe):
 
 # ── the thread ────────────────────────────────────────────────────────────
 
-def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root):
+def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root, check_pool):
     staged = stage_item(db, root)
     finished = threading.Event()
     real_finish = db.finish_upload_validation
@@ -65,7 +67,8 @@ def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root):
             finished.set()
 
     db.finish_upload_validation = finish  # signals once the step has written its result
-    worker = make_worker(db, root, idle_poll_s=60)
+    worker = check_pool.worker(db, root, idle_poll_s=60)
+    check_pool.level.refresh()
 
     worker.start()
     try:
@@ -78,13 +81,13 @@ def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root):
     assert item_row(db, staged)["state"] == "review_ready"
 
 
-def test_an_idle_thread_wakes_for_new_work_without_waiting_out_its_poll(db, root):
+def test_an_idle_thread_wakes_for_new_work_without_waiting_out_its_poll(db, root, check_pool):
     probe = SignalProbe()
-    worker = make_worker(db, root, probe=probe, idle_poll_s=3600)
+    worker = check_pool.worker(db, root, probe=probe, idle_poll_s=3600)
     worker.start()
     try:
         stage_item(db, root)
-        worker.wake()
+        check_pool.level.refresh()
         assert probe.called.wait(WAIT_S)
     finally:
         assert worker.stop(timeout=WAIT_S)
@@ -113,8 +116,8 @@ def test_a_worker_never_started_joins_at_once(db, root):
     assert worker.done.done()
 
 
-def test_a_second_start_is_an_error(db, root):
-    worker = make_worker(db, root, idle_poll_s=3600)
+def test_a_second_start_is_an_error(db, root, check_pool):
+    worker = check_pool.worker(db, root, idle_poll_s=3600)
     worker.start()
     try:
         with pytest.raises(RuntimeError):
@@ -149,11 +152,12 @@ def test_the_worker_is_off_unless_enabled(configure_app):
 
 def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(configure_app, tmp_path):
     with TestClient(configure_app(env=ON).app) as c:
-        worker = c.app.state.upload_validation_worker
-        assert isinstance(worker, UploadValidationWorker)
-        assert worker.is_alive()
+        workers = c.app.state.upload_validation_worker
+        assert len(workers) == max(2, c.app.state.work_pool.hard_maximum)
+        assert all(isinstance(worker, UploadValidationWorker) for worker in workers)
+        assert all(worker.is_alive() for worker in workers)
 
-    assert not worker.is_alive()
+    assert not any(worker.is_alive() for worker in workers)
     assert not _lock_is_held(tmp_path / "data")
 
 
@@ -167,7 +171,7 @@ def test_the_reclaim_step_runs_after_the_receipts_and_before_the_reservations(co
     names = named(steps)
     at = names.index(("upload validation", False))
     assert names[at - 1] == ("upload receipts", False)
-    # 8A.3d: deletion job reclaim follows it, then the reservations.
+    # Deletion job reclaim follows it, then the reservations.
     assert names[at + 1 : at + 3] == [("deletion jobs", False), ("storage reservations", False)]
 
 
@@ -241,8 +245,8 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, name, spy(name))
 
     with TestClient(main.app) as c:
-        [worker] = fake_validation.instances
-        assert c.app.state.upload_validation_worker is worker
+        worker = fake_validation.instances[0]
+        assert c.app.state.upload_validation_worker == fake_validation.instances
         assert worker.kwargs["boot_id"] == c.app.state.boot_id
         assert worker.kwargs["tokens"] is c.app.state.upload_cancel_tokens
         assert worker.kwargs["fingerprinter"] is c.app.state.fingerprinter
@@ -256,7 +260,7 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
 
 def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(configure_app, fake_validation, tmp_path):
     with TestClient(configure_app(env=ON).app):
-        [worker] = fake_validation.instances
+        worker = fake_validation.instances[0]
         worker.join_ends_thread = False
 
     assert worker.is_alive()
@@ -276,8 +280,8 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
         with TestClient(configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"}).app):
             pass
 
-    [worker] = fake_validation.instances
-    assert "validation join" in fake_validation.events and not worker.is_alive()
+    assert "validation join" in fake_validation.events
+    assert not any(worker.is_alive() for worker in fake_validation.instances)
     assert not _lock_is_held(tmp_path / "data")
 
 
@@ -295,10 +299,44 @@ def test_a_completed_transfer_wakes_the_worker(configure_app, fake_validation):
     with TestClient(configure_app(env=ON).app) as c:
         c.headers.update(bearer(log_in(c)["token"]))
         assert c.post("/tracks/uploads", json=body).status_code == 201
-        [worker] = fake_validation.instances
+        worker = fake_validation.instances[0]
         assert worker.wakes == 0
 
         sent = put(c, body["items"][0]["item_uuid"], [data])
 
         assert (sent.status, sent.json()["state"]) == (200, "validating")
         assert worker.wakes == 1
+
+
+# ── the identity worker switched off ──────────────────────────────────────
+
+IDENTITY_OFF_WARNING = (
+    "The identity worker is off: copies of tracks that have no audio hash yet cannot be found.")
+
+
+def _identity_off_lines(caplog):
+    return [r for r in caplog.records if r.getMessage() == IDENTITY_OFF_WARNING]
+
+
+def test_with_the_identity_worker_off_start_up_warns_once_and_the_checker_knows(
+        configure_app, fake_validation, caplog):
+    main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "false"})
+
+    with caplog.at_level(logging.DEBUG):
+        with TestClient(main.app):
+            kwargs = [worker.kwargs for worker in fake_validation.instances]
+
+    assert [(r.name, r.levelno) for r in _identity_off_lines(caplog)] == [("uvicorn.error", logging.WARNING)]
+    assert kwargs and all(k["identity_worker_enabled"] is False for k in kwargs)
+
+
+def test_with_the_identity_worker_on_start_up_does_not_warn_and_the_checker_knows(
+        configure_app, fake_validation, caplog):
+    main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
+
+    with caplog.at_level(logging.DEBUG):
+        with TestClient(main.app):
+            kwargs = [worker.kwargs for worker in fake_validation.instances]
+
+    assert _identity_off_lines(caplog) == []
+    assert kwargs and all(k["identity_worker_enabled"] is True for k in kwargs)

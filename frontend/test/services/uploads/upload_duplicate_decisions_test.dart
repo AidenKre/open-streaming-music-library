@@ -1,10 +1,9 @@
-// Phase 7B.2d S1: the duplicate decisions (model; the one place a per-item
-// duplicate choice lives). Spec §4 commit: `acknowledged_duplicates` "lists
-// **every** exact match in the item's stored report (not only the ones
-// displayed) once the user chose 'Import as separate track' or 'Import
-// both', and is empty otherwise." Spec §7 Duplicate UX: "Acknowledgements
-// always cover the full list." Spec §4 retry: "invalidate old commit
-// choices": a choice holds for the review version it was made at only.
+// The duplicate decisions (model; the one place a per-item duplicate choice
+// lives). `acknowledged_duplicates` lists **every** exact match in the
+// item's stored report (not only the ones displayed) once the user chose
+// 'Import as separate track' or 'Import both', and is empty otherwise;
+// acknowledgements always cover the full list. A retry invalidates old
+// commit choices: a choice holds for the review version it was made at only.
 // Fingerprint matches are advisory and never acknowledged. A match whose
 // track is gone (`available: false`) is still an exact match of the report
 // (never counted as absent), so it is acknowledged too.

@@ -1,16 +1,16 @@
-"""7A.3c review r1 (7A.3c-review.md): regressions for the confirmed findings.
+"""Edge cases of restart recovery and the janitor.
 
-- R1 (major): a restart that resumes a ``prepared`` journal whose final name is
-  already this operation's own link (crash after the link) and then meets an
-  exact duplicate must remove that placed file, never leave it untracked in the
+- A restart that resumes a ``prepared`` journal whose final name is already
+  this operation's own link (crash after the link) and then meets an exact
+  duplicate must remove that placed file, never leave it untracked in the
   library.
-- R2: the expiry compare-and-swap also requires the progress the janitor read,
-  so a user action between the janitor's list and its write wins.
-- R3: an item reaching ``review_ready`` from validation has made progress.
-- R4: a janitor thread whose start failed stops cleanly.
-- R5: a received file that still exists stays counted at restart whatever the
+- The expiry compare-and-swap also requires the progress the janitor read, so
+  a user action between the janitor's list and its write wins.
+- An item reaching ``review_ready`` from validation has made progress.
+- A janitor thread whose start failed stops cleanly.
+- A received file that still exists stays counted at restart whatever the
   item's ended state, until the janitor removes it.
-- R6: an unremovable part path does not block the source removal."""
+- An unremovable part path does not block the source removal."""
 
 import os
 import threading
@@ -23,26 +23,14 @@ from app.services.upload_receipt import reconcile_upload_receipts
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import library_track, track_row
-from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 DAY = 86_400
 NOW = 2_000_000_000
 
 
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
-
-
-# ── R1 ─────────────────────────────────────────────────────────────────────
+# ── a restart after the link meets a duplicate ─────────────────────────────
 
 def test_a_conflict_met_after_a_crash_after_the_link_removes_the_placed_file(world):
     commit = world.crash_at("after_link")
@@ -76,7 +64,7 @@ def test_an_unrelated_file_at_the_final_path_of_a_prepared_journal_is_never_take
         assert f.read() == b"someone else's file"
 
 
-# ── R2 ─────────────────────────────────────────────────────────────────────
+# ── the expiry compare-and-swap ────────────────────────────────────────────
 
 def test_progress_made_after_the_janitor_listed_an_item_wins(db, music, monkeypatch):
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
@@ -96,7 +84,7 @@ def test_progress_made_after_the_janitor_listed_an_item_wins(db, music, monkeypa
     assert staged["source"].exists()
 
 
-# ── R3 ─────────────────────────────────────────────────────────────────────
+# ── review_ready is progress ───────────────────────────────────────────────
 
 def test_validation_reaching_review_ready_renews_progress(db, music):
     staged = stage_item(db, music / ".uploads", progress_at=0)
@@ -107,7 +95,7 @@ def test_validation_reaching_review_ready_renews_progress(db, music):
     assert item_row(db, staged)["progress_at"] == NOW
 
 
-# ── R4 ─────────────────────────────────────────────────────────────────────
+# ── a janitor whose start failed ───────────────────────────────────────────
 
 def test_a_thread_whose_start_failed_stops_cleanly(monkeypatch):
     class Janitor:
@@ -129,7 +117,7 @@ def test_a_thread_whose_start_failed_stops_cleanly(monkeypatch):
     assert not thread.is_alive()
 
 
-# ── R5 ─────────────────────────────────────────────────────────────────────
+# ── a received file stays counted ──────────────────────────────────────────
 
 @pytest.mark.parametrize("state", ["imported", "duplicate", "expired"])
 def test_a_received_file_that_still_exists_stays_counted_at_restart(db, music, state):
@@ -148,7 +136,7 @@ def test_a_received_file_that_still_exists_stays_counted_at_restart(db, music, s
     assert reservations(db, staged["owner_id"]) == []
 
 
-# ── R6 ─────────────────────────────────────────────────────────────────────
+# ── an unremovable part path ───────────────────────────────────────────────
 
 def test_a_part_path_outside_the_stage_does_not_block_the_source_removal(db, music):
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=NOW)
@@ -165,7 +153,7 @@ def test_a_part_path_outside_the_stage_does_not_block_the_source_removal(db, mus
     assert outside.read_bytes() == b"keep"
 
 
-# ── round 2 #1: validation's failed exit is progress too ──────────────────
+# ── validation's failed exit is progress too ───────────────────────────────
 
 class _ProbeBroke(OSError):
     pass

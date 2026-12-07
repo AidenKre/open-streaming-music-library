@@ -1,5 +1,4 @@
-// Phase 7B.1a exit proof (SC-01 rule 6, history stream): each
-// `/history/changes` page is compared with the bound instance before it
+// Each `/history/changes` page is compared with the bound instance before it
 // commits.
 //  * a different instance on page 2 leaves exactly page 1's events and
 //    cursor; the pass reports the change once (the different-server flow)
@@ -7,10 +6,7 @@
 //  * another instance's low latestRevision is an instance change, not a
 //    restored server;
 //  * a legacy server (no stamp) pulls as before.
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/history_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/history_repository.dart';
@@ -19,9 +15,10 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/history/history_sync_service.dart';
-import 'package:http/testing.dart';
 
+import '../../helpers/fake_history_api.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 
 const _bound = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const _other = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -39,45 +36,26 @@ HistoryServerEvent _server(String uuid, int revision) => HistoryServerEvent(
   receivedAt: 9,
 );
 
-class _FakeApi extends HistoryApi {
-  _FakeApi(ApiClient client) : super(api: client);
-  final pulledAfter = <int>[];
-  late HistoryPage Function(int after) onChanges;
-
-  @override
-  Future<Object?> post(HistoryUploadBatch batch) async => batch.eventUuids;
-
-  @override
-  Future<HistoryPage> changes({required int after, int limit = 200}) async {
-    pulledAfter.add(after);
-    return onChanges(after);
-  }
-}
-
 void main() {
   late AppDatabase db;
   late String token;
   late HistoryRepository repo;
-  late _FakeApi api;
+  late FakeHistoryApi api;
   late SyncCursorStore cursors;
   late List<ServerInstanceChangedException> reported;
   late List<int?> reportedConnections;
   late int connectionNow;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db, instanceId: _bound);
     repo = HistoryRepository(db);
-    api = _FakeApi(testApiClient(
-      'http://srv',
-      MockClient((_) async => throw StateError('no real requests')),
-    ));
+    api = FakeHistoryApi(onPost: (batch) async => batch.eventUuids);
     cursors = SyncCursorStore(db);
     reported = [];
     reportedConnections = [];
     connectionNow = 7;
   });
-  tearDown(() => db.close());
 
   HistorySyncService service() => HistorySyncService(
     repository: repo,
@@ -102,7 +80,7 @@ void main() {
   ];
 
   test('a different instance on page 2 leaves page 1 only', () async {
-    api.onChanges = (after) => switch (after) {
+    api.onChanges = (after, limit) async => switch (after) {
       0 => HistoryPage(
         events: [_server('x1', 3)],
         nextCursor: 3,
@@ -117,12 +95,12 @@ void main() {
       ),
       _ => throw StateError('unexpected after=$after'),
     };
-    final pages = api.onChanges;
-    api.onChanges = (after) {
+    final pages = api.onChanges!;
+    api.onChanges = (after, limit) async {
       // A newer connection verified while this pass was running: the report
       // must name the connection the pass started on.
       if (after == 3) connectionNow = 8;
-      return pages(after);
+      return pages(after, limit);
     };
     final s = service();
 
@@ -146,7 +124,7 @@ void main() {
         requestedAfter: 0,
         page: HistoryPage(
             events: [_server('x1', 50)], nextCursor: null, latestRevision: 50));
-    api.onChanges = (after) => HistoryPage(
+    api.onChanges = (after, limit) async => HistoryPage(
       events: const [],
       nextCursor: null,
       latestRevision: 2,
@@ -164,7 +142,7 @@ void main() {
   });
 
   test('a legacy server (no stamp) pulls as before', () async {
-    api.onChanges = (after) => switch (after) {
+    api.onChanges = (after, limit) async => switch (after) {
       0 => HistoryPage(events: [_server('x1', 3)], nextCursor: 3, latestRevision: 7),
       3 => HistoryPage(events: [_server('x2', 7)], nextCursor: null, latestRevision: 7),
       _ => throw StateError('unexpected after=$after'),

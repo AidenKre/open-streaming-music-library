@@ -1,8 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:drift/drift.dart'
-    show BooleanExpressionOperators, Constant, OrderingTerm, Value;
+    show
+        BooleanExpressionOperators,
+        ComparableExpr,
+        Constant,
+        OrderingTerm,
+        Value;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
@@ -11,9 +18,13 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/local_resettable.dart';
 
-/// SC-14 submission states: `prepared → sent → accepted | rejected |
+/// Submission states: `prepared → sent → accepted | rejected |
 /// ambiguous`.
 enum SubmissionState { prepared, sent, accepted, rejected, ambiguous }
+
+/// The submission kind of a track deletion's request record; the delete jobs
+/// manager sends it and the upload record pruner reaches it.
+const trackDeletionSubmissionKind = 'track_deletion';
 
 /// One persisted submission (a `durable_submissions` row).
 class SubmissionRecord {
@@ -249,11 +260,31 @@ class DurableSubmission implements Quiescable {
   final Completer<void> _abort = Completer<void>();
   bool _closed = false;
 
+  /// One signal per running send and status read, completed by [quiesce]
+  /// and dropped when its call ends: a finished call leaves no listener on
+  /// a future that lives until sign-out.
+  final Set<Completer<void>> _openAborts = {};
+
+  /// How many sends and status reads hold an abort signal now.
+  @visibleForTesting
+  int get openAbortSignals => _openAborts.length;
+
+  /// A new abort signal for one call; already completed after a quiesce.
+  Completer<void> _openAbort() {
+    final abort = Completer<void>();
+    if (_closed) {
+      abort.complete();
+    } else {
+      _openAborts.add(abort);
+    }
+    return abort;
+  }
+
   /// Sends the stored frozen request, recovering status-first when an earlier
   /// attempt may have reached the server (`sent` or `ambiguous`).
   ///
   /// A submit of an operation already in flight returns that same future (no
-  /// second send or status query). A binding change (SC-01 fence) before or
+  /// second send or status query). A binding change (the fence) before or
   /// during the call yields [SubmissionFenced], and nothing more is written
   /// to the row: a request already out (the send, or an earlier attempt's
   /// status query) may have reached the server, and the row stays as last
@@ -336,17 +367,20 @@ class DurableSubmission implements Quiescable {
     Map<String, dynamic>? receipt;
     Object? failure;
     StackTrace? failureTrace;
+    final abort = _openAbort();
     try {
       receipt = await send(
         SubmissionRequest(
           operationUuid: operationUuid,
           frozenBodyJson: row.frozenBodyJson,
-          abortSignal: _abort.future,
+          abortSignal: abort.future,
         ),
       );
     } catch (e, st) {
       failure = e;
       failureTrace = st;
+    } finally {
+      _openAborts.remove(abort);
     }
     if (failure != null) {
       return _settleFailure(
@@ -376,18 +410,21 @@ class DurableSubmission implements Quiescable {
     SubmissionStatus? answer;
     Object? failure;
     StackTrace? failureTrace;
+    final abort = _openAbort();
     try {
       // A quiesce (sign-out, reset) stops the wait: a status read that hangs
       // must not hold it. The row stays as it is, and nothing is sent.
       answer = await Future.any([
         status(row.operationUuid),
-        _abort.future.then<SubmissionStatus>((_) => throw SubmissionClosed()),
+        abort.future.then<SubmissionStatus>((_) => throw SubmissionClosed()),
       ]);
     } on SubmissionClosed {
       rethrow;
     } catch (e, st) {
       failure = e;
       failureTrace = st;
+    } finally {
+      _openAborts.remove(abort);
     }
     if (failure != null) {
       // A failed status query never proves a rejection.
@@ -509,6 +546,21 @@ class DurableSubmission implements Quiescable {
     );
   });
 
+  /// Settles a record not yet accepted or rejected as rejected with [code],
+  /// without sending it: its caller replaced the operation with another.
+  /// A finished or missing record is left as it is.
+  Future<void> abandon(String operationUuid, {required String code}) async {
+    if (_closed) throw SubmissionClosed();
+    final row = await _row(operationUuid);
+    if (row == null) return;
+    final state = SubmissionState.values.byName(row.state);
+    if (state == SubmissionState.accepted ||
+        state == SubmissionState.rejected) {
+      return;
+    }
+    await _write(row, state: SubmissionState.rejected, errorCode: code);
+  }
+
   /// Rows of [bindingToken] that are not yet accepted or rejected, oldest
   /// first. Read-only.
   Future<List<SubmissionRecord>> unresolved({
@@ -533,6 +585,54 @@ class DurableSubmission implements Quiescable {
     return [for (final r in await query.get()) _toRecord(r)];
   }
 
+  /// Deletes the finished (accepted or rejected) records of [bindingToken]
+  /// of the given [kinds] whose `updated_at` is before [updatedBeforeMs] and
+  /// for which [keep] is false, in one fenced transaction. A record not yet
+  /// sent or not yet answered is never deleted, at any age. Never every kind
+  /// at once: deletion jobs keep their records here too. Returns how many
+  /// were deleted.
+  Future<int> pruneOlderThan({
+    required String bindingToken,
+    required Set<String> kinds,
+    required int updatedBeforeMs,
+    required bool Function(String operationUuid) keep,
+  }) {
+    if (kinds.isEmpty) return Future.value(0);
+    return _binding.runFenced(bindingToken, () async {
+      final old =
+          await (_db.selectOnly(_db.durableSubmissions)
+                ..addColumns([_db.durableSubmissions.operationUuid])
+                ..where(
+                  _db.durableSubmissions.localBindingId.equals(bindingToken) &
+                      _db.durableSubmissions.kind.isIn(kinds) &
+                      _db.durableSubmissions.state.isIn([
+                        SubmissionState.accepted.name,
+                        SubmissionState.rejected.name,
+                      ]) &
+                      _db.durableSubmissions.updatedAt.isSmallerThanValue(
+                        updatedBeforeMs,
+                      ),
+                ))
+              .map((r) => r.read(_db.durableSubmissions.operationUuid)!)
+              .get();
+      final going = [
+        for (final uuid in old)
+          if (!keep(uuid)) uuid,
+      ];
+      var deleted = 0;
+      for (var i = 0; i < going.length; i += 500) {
+        final chunk = going.sublist(i, min(i + 500, going.length));
+        deleted += await (_db.delete(_db.durableSubmissions)..where(
+              (t) =>
+                  t.localBindingId.equals(bindingToken) &
+                  t.operationUuid.isIn(chunk),
+            ))
+            .go();
+      }
+      return deleted;
+    });
+  }
+
   /// Unanswered rows of every binding, for counting what a log-out kept.
   /// Read-only.
   Future<List<SubmissionRecord>> unresolvedAll({String? kind}) async {
@@ -552,13 +652,16 @@ class DurableSubmission implements Quiescable {
   @override
   String get quiesceName => 'submissions';
 
-  /// SC-15: closes admission, aborts every send in flight, stops waiting for
-  /// every status query in flight (that submit throws [SubmissionClosed]) and
-  /// waits for the submits to settle. Idempotent.
+  /// Reset quiesce: closes admission, aborts every send in flight, stops
+  /// waiting for every status query in flight (that submit throws
+  /// [SubmissionClosed]) and waits for the submits to settle. Idempotent.
   @override
   Future<void> quiesce() async {
     _closed = true;
     if (!_abort.isCompleted) _abort.complete();
+    for (final abort in _openAborts.toList()) {
+      if (!abort.isCompleted) abort.complete();
+    }
     for (final running in _inFlight.values.toList()) {
       try {
         await running;
@@ -568,7 +671,7 @@ class DurableSubmission implements Quiescable {
 }
 
 /// The submission helper for this scope. Quiesced when the scope is
-/// disposed and by a reset (SC-15).
+/// disposed and by a reset.
 final durableSubmissionProvider = Provider<DurableSubmission>((ref) {
   final submission = DurableSubmission(
     db: ref.read(databaseProvider),

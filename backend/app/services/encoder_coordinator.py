@@ -36,6 +36,15 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 
+class EncodeCause(enum.Enum):
+    """Why an encode runs. Only a stream's and a prefetch's transcode count as
+    playback for the work pool; a warm-up's does not."""
+
+    STREAM = "stream"
+    PREFETCH = "prefetch"
+    WARMUP = "warmup"
+
+
 class PrefetchOutcome(enum.Enum):
     """Result of a single [EncoderCoordinator.enqueue_prefetch] call.
 
@@ -49,7 +58,10 @@ class PrefetchOutcome(enum.Enum):
     SKIPPED_ORIGINAL = "skipped_original"
     INVALID = "invalid"
 
+from app.core.operator_log import operator_logger
+from app.core.permission_refusal import read_refusal
 from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
+from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolLane, ToolOptions
 from app.services.import_outcome import file_signature
 from app.services.keyed_locks import KeyedLocks
 from app.services.metadata import get_audio_bitrate_kbps
@@ -58,13 +70,19 @@ from app.services.transcoder import (
     QUALITY_BITRATES_KBPS,
     transcode_to_aac_m4a,
 )
+from app.services.work_pool import Slot, WorkLevel, WorkPool, WorkSource, submit_for
 
 logger = logging.getLogger(__name__)
 
 
 SourceLookup = Callable[[str], Optional[Path]]
-TranscodeFn = Callable[[Path, Path, int], bool]
+TranscodeFn = Callable[..., bool]
 AllUuidsFn = Callable[[], list[str]]
+
+# The folder under the stream cache's folder where an encode writes before it
+# is cached; start-up's orphan sweep names it too.
+SCRATCH_DIR_NAME = "_scratch"
+NO_POOL_ERROR = "the encoder has no work pool"
 
 
 class SourceUnavailable(Exception):
@@ -75,10 +93,35 @@ class SourceUnavailable(Exception):
     """
 
 
+class SourceRefused(Exception):
+    """The source may be examined but the system refuses to open it: refused
+    before any tool."""
+
+    @property
+    def error(self) -> PermissionError:
+        """The system's refusal, raised from it."""
+        return self.__cause__
+
+
 def _refuse_a_linked_master(uuid_id: str, source: Path) -> None:
     """A master that is itself a symbolic link is never served (imports refuse
     links); only the last component: a linked library folder works. One lstat."""
-    if source.is_symlink():
+    try:
+        linked = source.is_symlink()
+    except PermissionError as refused:
+        raise SourceRefused(uuid_id) from refused
+    if linked:
+        raise SourceUnavailable(uuid_id)
+
+
+def _refuse_a_missing_master(uuid_id: str, source: Path) -> None:
+    """The master must still exist; a refused look is :class:`SourceRefused`,
+    like the open probe after it."""
+    try:
+        present = source.exists()
+    except PermissionError as refused:
+        raise SourceRefused(uuid_id) from refused
+    if not present:
         raise SourceUnavailable(uuid_id)
 
 
@@ -110,6 +153,14 @@ class GenerationToken:
         return self.cache.generation(self.uuid_id) != self.generation
 
 
+def _require_pool(pool: Optional[WorkPool]) -> WorkPool:
+    """The work pool conversions and warm-up run on; only a stream's and a
+    prefetch's transcode may run without one."""
+    if pool is None:
+        raise RuntimeError(NO_POOL_ERROR)
+    return pool
+
+
 # ── Priority pool ─────────────────────────────────────────────────────────────
 
 @dataclass(order=True)
@@ -122,23 +173,19 @@ class _Task:
 
 
 class _PriorityPool:
-    """Thread pool with three priority levels.
+    """Thread pool with two priority levels.
 
     Priority 0 (PRIORITY_HIGH)       — prefetch / queue-warm: encode tasks for
                                         tracks the user is about to play
                                         (enqueue_prefetch).
-    Priority 1 (PRIORITY_LOW)        — background quality work: removing the
-                                        default cache's files of other
-                                        qualities and library-wide warming
-                                        from set_default_quality.
-    Priority 2 (PRIORITY_CONVERSION) — master-type conversion jobs (Phase 2).
-                                        Lowest priority: a long-running convert
-                                        must never starve streaming encodes.
+    Priority 1 (PRIORITY_LOW)        — removing the default cache's files of
+                                        other qualities (runs no tool).
+    Conversions and library warm-up run on the work pool (submit_conversion,
+    _submit_warm), not here.
     Within each level the newest submitted task runs first (LIFO).
     """
     PRIORITY_HIGH = 0
     PRIORITY_LOW = 1
-    PRIORITY_CONVERSION = 2
 
     def __init__(self, max_workers: int) -> None:
         self._q: _queue.PriorityQueue[_Task] = _queue.PriorityQueue()
@@ -176,7 +223,7 @@ class _PriorityPool:
         now, and nothing only queued (or submitted later) starts."""
         priority = self.PRIORITY_HIGH - 1 if cancel_pending else 10**9
         for _ in self._threads:
-            self._q.put(_Task(priority=priority, neg_seq=0))  # fn=None → sentinel
+            self._q.put(_Task(priority=priority, neg_seq=0))
         if wait:
             for t in self._threads:
                 t.join()
@@ -194,15 +241,22 @@ class EncoderCoordinator:
     # quality; cache is the LRU stream cache for on-demand requests.
     default_cache: Optional[EncodedCache] = None
     default_quality: str = ORIGINAL_QUALITY
-    # Optional callable that returns all track UUID strings; used by
-    # _submit_warm_tasks to pre-encode every track at the new default quality.
+    # Every track's uuid; warm-up reads it.
     all_uuids_fn: Optional[AllUuidsFn] = None
     # The master admin's user id; only their encodes at the default quality
     # land in default_cache. Fixed at construction.
     admin_owner_id: Optional[int] = None
     # uuid -> owning user id (or None); used by background prefetch workers.
     owner_lookup: Optional[Callable[[str], Optional[int]]] = None
+    # Conversions and warm-up run on it; a stream's or prefetch's transcode counts on it as playback.
+    pool: Optional[WorkPool] = None
+    # uuid -> stored bitrate in kbps, or None; spares a warm-up the probe.
+    stored_bitrate_lookup: Optional[Callable[[str], Optional[int]]] = None
+    # Closed by whoever passed it; without one the coordinator makes and closes its own.
+    registry: Optional[FfmpegProcessRegistry] = None
     _executor: _PriorityPool = field(init=False)
+    _registry: FfmpegProcessRegistry = field(init=False)
+    _owns_registry: bool = field(init=False)
     # Per-(uuid, quality) encode locks (shared keyed-lock utility). The guard
     # below is NOT the lock registry's internal guard — it protects the
     # default-quality/warm-generation state snapshots.
@@ -214,11 +268,20 @@ class EncoderCoordinator:
 
     def __post_init__(self) -> None:
         self._executor = _PriorityPool(max_workers=max(1, self.workers))
-        self._scratch_dir = self.cache.ctx.cache_dir / "_scratch"
+        self._scratch_dir = self.cache.ctx.cache_dir / SCRATCH_DIR_NAME
         self._scratch_dir.mkdir(parents=True, exist_ok=True)
+        self._owns_registry = self.registry is None
+        self._registry = (
+            FfmpegProcessRegistry() if self.registry is None else self.registry
+        )
 
     def shutdown(self) -> None:
+        """Drop the queued work; with its own registry, also kill every encode's
+        running tool and kill on arrival any started after this call (a registry
+        the caller passed is the caller's to close); does not wait."""
         self._executor.shutdown(wait=False, cancel_pending=True)
+        if self._owns_registry:
+            self._registry.close()
 
     def drain(self) -> None:
         """Run every queued task, then stop the worker threads and wait for
@@ -233,23 +296,11 @@ class EncoderCoordinator:
         with self._key_locks_guard:
             return self._warm_generation
 
-    def submit_conversion(self, fn: Callable, *args: Any, **kwargs: Any) -> None:
-        """Schedule work at PRIORITY_CONVERSION on the shared pool. The one
-        entry point the Phase 2 conversion orchestrator uses instead of
-        reaching into the private ``_executor`` -- reuses this same pool
-        rather than adding a second one.
-
-        A running conversion holds its worker thread for its whole duration
-        (priority only orders the queue). With one active job per track and
-        single-track enqueue, concurrent conversions are bounded by how many
-        tracks the user converts at once; each occupies 1 of the
-        ``encoded_cache_prefetch_workers`` threads (default 4). Queued
-        conversions also wait behind any pending warm/prefetch work.
-        TODO(bulk-throughput): cap concurrent conversions (or give them a
-        dedicated slot) before bulk enqueue can flood the pool."""
-        self._executor.submit(
-            fn, *args, priority=_PriorityPool.PRIORITY_CONVERSION, **kwargs
-        )
+    def submit_conversion(self, fn: Callable[[Slot], None]) -> None:
+        """Submit one conversion call to the work pool at interactive level:
+        ``fn(slot)`` runs on a pool thread under one slot, ahead of warm-up and
+        of all bulk work. The call names no job; it claims one when granted."""
+        submit_for(_require_pool(self.pool), WorkSource.CONVERSION, fn)
 
     def startup(self) -> None:
         """Called once at app startup before any requests are served.
@@ -260,7 +311,6 @@ class EncoderCoordinator:
         3. Resumes warming: submits tasks only for tracks missing from the
            default cache (diff-based, avoids spamming the pool with no-ops).
         """
-        # 1. Clean orphaned scratch files from interrupted transcodes.
         if self._scratch_dir.exists():
             for f in self._scratch_dir.iterdir():
                 try:
@@ -270,18 +320,19 @@ class EncoderCoordinator:
 
         default_quality, default_cache, gen = self._snapshot_default_state()
 
-        # 2. Prune other qualities from the default cache.
         if default_cache is not None:
             self._executor.submit(
                 self._delete_default_cache_files, default_cache,
                 priority=_PriorityPool.PRIORITY_LOW,
             )
 
-        # 3. Resume warming only for tracks not already in the default cache.
         if default_quality == ORIGINAL_QUALITY or self.all_uuids_fn is None:
             return
 
-        all_uuids = set(self.all_uuids_fn())
+        uuids = self._library_uuids()
+        if uuids is None:
+            return
+        all_uuids = set(uuids)
         if default_cache is not None:
             cached = {uid for uid in all_uuids if default_cache.has(uid, default_quality)}
         else:
@@ -291,8 +342,8 @@ class EncoderCoordinator:
             self._submit_warm(uuid_id, default_quality, gen)
 
     def warm_imported(self, uuid_id: str, owner_id: int) -> None:
-        """Warm a freshly imported track at the default quality (admin only,
-        spec §6.1). A no-op for other owners, at original quality, or when the
+        """Warm a freshly imported track at the default quality (admin only).
+        A no-op for other owners, at original quality, or when the
         track is already cached."""
         if owner_id != self.admin_owner_id:
             return
@@ -304,9 +355,8 @@ class EncoderCoordinator:
         self._submit_warm(uuid_id, default_quality, gen)
 
     def _submit_warm(self, uuid_id: str, quality: str, generation: int) -> None:
-        self._executor.submit(
-            self._warm_one, uuid_id, quality, generation,
-            priority=_PriorityPool.PRIORITY_LOW,
+        submit_for(
+            _require_pool(self.pool), WorkSource.WARMUP, self._warm_one, uuid_id, quality, generation,
         )
 
     # ── Cache tier helpers ────────────────────────────────────────────────
@@ -370,11 +420,15 @@ class EncoderCoordinator:
         *,
         owner_id: int,
         generation: Optional[GenerationToken] = None,
+        cause: EncodeCause,
+        held: Slot | ToolLane,
     ) -> Optional[EncodeResult]:
         """Return an EncodeResult for streaming, transcoding if needed.
 
         Raises :class:`SourceUnavailable` when the source file can't be found,
-        is a symbolic link or no longer exists; returns ``None`` only when transcoding fails.
+        is a symbolic link or no longer exists, and :class:`SourceRefused` when
+        the system refuses to open it before a tool would start on it; returns
+        ``None`` only when transcoding fails.
 
         ``source_bitrate_kbps`` is an optional hint used to skip transcoding
         when the source is already at or below the requested bitrate. Callers
@@ -390,6 +444,10 @@ class EncoderCoordinator:
         write tier: default_cache iff the owner is the master admin and the
         quality is the admin's default, else the LRU stream cache.
 
+        ``held`` is what the encoder's tools run under: the ``playback`` lane for
+        a stream and a prefetch, a pool slot for a warm-up. A slot at bulk or
+        maintenance level runs its tools at low priority; the lane never does.
+
         ORIGINAL_QUALITY always returns the source file directly.
         """
         if quality == ORIGINAL_QUALITY:
@@ -397,8 +455,7 @@ class EncoderCoordinator:
             if source is None:
                 raise SourceUnavailable(uuid_id)
             _refuse_a_linked_master(uuid_id, source)
-            if not source.exists():
-                raise SourceUnavailable(uuid_id)
+            _refuse_a_missing_master(uuid_id, source)
             return EncodeResult(
                 path=source,
                 bitrate_kbps=source_bitrate_kbps,
@@ -419,13 +476,6 @@ class EncoderCoordinator:
             return EncodeResult(path=cached, bitrate_kbps=bitrate, transcoded=True)
 
         lock = self._key_lock(uuid_id, quality)
-        # Per-key locks live for the process lifetime. Removing a lock from
-        # the map after release races: a waiter wakes holding the old lock,
-        # but a new caller arriving in that gap creates a *fresh* lock, and
-        # both can run the encode/cache-write block in parallel. Keeping the
-        # entry forever is the simpler correct fix. The key space is bounded
-        # by (track count × quality count), so the map can't grow without
-        # bound; each entry is a small `threading.Lock`.
         with lock:
             if source_path is not None:
                 _refuse_a_linked_master(uuid_id, source_path)
@@ -446,15 +496,20 @@ class EncoderCoordinator:
             if source is None:
                 raise SourceUnavailable(uuid_id)
             _refuse_a_linked_master(uuid_id, source)
-            if not source.exists():
-                raise SourceUnavailable(uuid_id)
+            _refuse_a_missing_master(uuid_id, source)
+            # A passthrough known from the hint starts no tool and makes no look.
+            if not (source_bitrate_kbps and source_bitrate_kbps <= bitrate):
+                refused = read_refusal(source)
+                if refused is not None:
+                    raise SourceRefused(uuid_id) from refused
 
             # Resolve source bitrate: use caller-supplied hint if available,
             # otherwise ffprobe. Runs inside the lock so we probe at most once
             # per (uuid, quality) even under concurrent requests.
+            options = self._tool_options(held)
             effective_source_bitrate = source_bitrate_kbps
             if effective_source_bitrate is None:
-                effective_source_bitrate = get_audio_bitrate_kbps(source)
+                effective_source_bitrate = get_audio_bitrate_kbps(source, options=options)
 
             # Passthrough: source is already at or below the requested bitrate.
             # Transcoding would not improve quality and would waste CPU + space.
@@ -467,8 +522,7 @@ class EncoderCoordinator:
 
             scratch = self._scratch_dir / f"{uuid_lib.uuid4().hex}.m4a"
             signature_before = file_signature(source)
-            ok = self.transcode_fn(source, scratch, bitrate)
-            if not ok:
+            if not self._transcode_counted(source, scratch, bitrate, options, cause):
                 if scratch.exists():
                     scratch.unlink(missing_ok=True)
                 return None
@@ -484,6 +538,31 @@ class EncoderCoordinator:
             if cached_path is None:
                 return None  # encoded from a since-replaced master; the client retries
             return EncodeResult(path=cached_path, bitrate_kbps=bitrate, transcoded=True)
+
+    def _tool_options(self, held: Slot | ToolLane) -> ToolOptions:
+        """One encode's tool options: registered for the stop, at low priority
+        under a slot at bulk or maintenance level."""
+        return ToolOptions(
+            registry=self._registry,
+            job_id=uuid_lib.uuid4().hex,
+            held=held,
+            low_priority=isinstance(held, Slot)
+            and held.level in (WorkLevel.BULK, WorkLevel.MAINTENANCE),
+        )
+
+    def _transcode_counted(
+        self, source: Path, scratch: Path, bitrate: int, options: ToolOptions, cause: EncodeCause,
+    ) -> bool:
+        """Run the transcode; a stream's or a prefetch's counts as playback on
+        the work pool while it runs."""
+        counted = self.pool is not None and cause in (EncodeCause.STREAM, EncodeCause.PREFETCH)
+        if counted:
+            self.pool.playback_started()
+        try:
+            return self.transcode_fn(source, scratch, bitrate, options=options)
+        finally:
+            if counted:
+                self.pool.playback_ended()
 
     def enqueue_prefetch(
         self,
@@ -516,7 +595,7 @@ class EncoderCoordinator:
         No-ops when ``new_quality`` equals the current default. Otherwise:
         1. Bumps the warm generation counter to invalidate pending warm tasks.
         2. Removes the default cache's files of every other quality (background).
-        3. Submits one warm task per UUID (parallel, PRIORITY_LOW).
+        3. Submits one warm request per UUID to the work pool at maintenance level.
         """
         # Mutate default_quality and _warm_generation atomically under the
         # guard lock so concurrent encoders/readers cannot observe a partially
@@ -535,11 +614,7 @@ class EncoderCoordinator:
                 priority=_PriorityPool.PRIORITY_LOW,
             )
 
-        if new_quality != ORIGINAL_QUALITY and self.all_uuids_fn is not None:
-            self._submit_warm_tasks(new_quality, gen)
-            return True
-
-        return False
+        return new_quality != ORIGINAL_QUALITY and self._submit_warm_tasks(new_quality, gen)
 
     def persist_and_set_default_quality(
         self,
@@ -588,7 +663,8 @@ class EncoderCoordinator:
             if owner is None:
                 return
             self.encode_for_stream(
-                uuid_id, quality, source_bitrate_kbps, owner_id=owner
+                uuid_id, quality, source_bitrate_kbps, owner_id=owner,
+                cause=EncodeCause.PREFETCH, held=ToolLane.PLAYBACK,
             )
         except Exception as e:
             # Background prefetches must never propagate.
@@ -621,21 +697,37 @@ class EncoderCoordinator:
         except Exception as e:
             logger.warning("default cache clean-up failed: %s", type(e).__name__)
 
-    def _submit_warm_tasks(self, quality: str, generation: int) -> None:
-        """Submit one warm task per UUID to the pool (all workers run in parallel)."""
+    def _submit_warm_tasks(self, quality: str, generation: int) -> bool:
+        """Submit one warm request per UUID to the work pool. Returns whether
+        anything was queued."""
         if self.all_uuids_fn is None:
-            return
-        try:
-            for uuid_id in self.all_uuids_fn():
-                self._executor.submit(
-                    self._warm_one, uuid_id, quality, generation,
-                    priority=_PriorityPool.PRIORITY_LOW,
-                )
-        except Exception:
-            pass
+            return False
+        if self.pool is None:
+            logger.error(NO_POOL_ERROR)
+            return False
+        uuids = self._library_uuids()
+        if uuids is None:
+            return False
+        for uuid_id in uuids:
+            self._submit_warm(uuid_id, quality, generation)
+        return bool(uuids)
 
-    def _warm_one(self, uuid_id: str, quality: str, generation: int) -> None:
-        """Encode one track at ``quality`` into the default cache.
+    def _library_uuids(self) -> Optional[list[str]]:
+        """Every track's uuid; None, with a line for the operator, when the
+        library cannot be read."""
+        try:
+            return list(self.all_uuids_fn())
+        except Exception as e:
+            operator_logger.warning(
+                "default-quality warming skipped: the library could not be read (%s)",
+                type(e).__name__,
+            )
+            return None
+
+    def _warm_one(self, slot: Slot, uuid_id: str, quality: str, generation: int) -> None:
+        """Encode one track at ``quality`` into the default cache, under the
+        pool slot it was granted (at maintenance level: its tools run at low
+        priority).
 
         Bails out immediately if the generation counter has moved on (i.e. the
         default quality changed again while this task was pending).
@@ -644,8 +736,13 @@ class EncoderCoordinator:
         if generation != current_generation:
             return
         try:
-            self.encode_for_stream(
-                uuid_id, quality, owner_id=self.admin_owner_id
+            stored_bitrate = (
+                self.stored_bitrate_lookup(uuid_id)
+                if self.stored_bitrate_lookup is not None else None
             )
-        except Exception:
-            pass
+            self.encode_for_stream(
+                uuid_id, quality, stored_bitrate, owner_id=self.admin_owner_id,
+                cause=EncodeCause.WARMUP, held=slot,
+            )
+        except Exception as e:
+            logger.debug("warm-up encode failed: %s", type(e).__name__)

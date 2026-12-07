@@ -46,7 +46,7 @@ Future<FakePlayerControls> _pump(
             playback: PlaybackSlice(
               currentTrack: _track,
               status: status,
-              // A playing status means play is desired (SC-27).
+              // A playing status means play is desired.
               playWhenReady: playWhenReady ?? status == PlayerStatus.playing,
               position: const Duration(seconds: 30),
               catalogDuration: duration,

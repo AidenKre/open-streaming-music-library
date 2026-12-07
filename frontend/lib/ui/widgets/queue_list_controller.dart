@@ -19,7 +19,7 @@ enum QueueReloadKind { none, initial, visible }
 /// A read of more rows at one end of the loaded window.
 enum QueuePage { before, after }
 
-/// The full player's queue list (SC-27 `QueueListControls`): pages the
+/// The full player's queue list (`QueueListControls`): pages the
 /// active session's play order in a window around the current item, exposes
 /// rows whose availability comes from the model (`PlaybackAvailability`),
 /// and forwards row taps/removals to `PlayerControls`. Scroll geometry stays
@@ -135,7 +135,7 @@ class QueueListController extends ChangeNotifier implements QueueListControls {
 
   /// Bumped by every load that replaces the window ([loadInitial],
   /// [reloadVisible]): a read started under an older value finishes
-  /// without touching the window (section 6 #7), so a slow read never
+  /// without touching the window, so a slow read never
   /// overwrites a newer one.
   int _loadGeneration = 0;
 

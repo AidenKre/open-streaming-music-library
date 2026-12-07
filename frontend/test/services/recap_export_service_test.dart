@@ -1,12 +1,10 @@
-// Phase 9C.1 S4 (spec §6 paragraph 2; review 9-U06 JSON half): the recap's
-// JSON export. The golden files are written by the independent fixture
-// generator (test/fixtures/annual_recap/make_recap_fixture.py) from spec §2
-// and §6, never by running this code.
+// The recap's JSON export. The golden files are written by the independent
+// fixture generator (test/fixtures/annual_recap/make_recap_fixture.py), never
+// by running this code.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' hide isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/annual_recap.dart';
@@ -21,6 +19,7 @@ import 'package:frontend/services/annual_recap_service.dart';
 import 'package:frontend/services/recap_export_service.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/test_database.dart';
 import '../repositories/listening_stats_workbook.dart';
 import '../helpers/listening_stats_builder.dart';
 
@@ -43,15 +42,13 @@ void main() {
       service.load(c.json['year']! as int, tokenFor(c));
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await fixture.seed(db);
     service = AnnualRecapService(
       ListeningStatsRepository(db, BrowseRepository(db)),
       HistorySnapshotService(db, clock: FakeClock()),
     );
   });
-
-  tearDown(() => db.close());
 
   group('golden', () {
     for (final c in fixture.cases) {

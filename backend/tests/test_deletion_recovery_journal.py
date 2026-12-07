@@ -1,6 +1,4 @@
-"""Phase 8A.3d S2 (spec §5 "Startup recovery before serving consumers", cases
-1, 4 and the master_missing note; review 8-U06, 8-D09): the "deletion journal"
-startup step, the cases that touch no file.
+"""The "deletion journal" startup step, the cases that touch no file.
 
 - Journal + own live track at the journaled revision and path + the original
   intact + nothing in quarantine: an ordinary pre-rename crash. The journal is
@@ -38,7 +36,6 @@ from tests.deletion_recovery_helpers import (
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
     drain,
     item,
     journal,
@@ -48,13 +45,9 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-)
+    world,
+)  # noqa: F401  (``world`` is the fixture)
 from tests.track_paths import set_track_path
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def crashed_after_journal(world, rel="Portishead/Dummy/01 Mysterons.flac", **kwargs):
@@ -63,7 +56,7 @@ def crashed_after_journal(world, rel="Portishead/Dummy/01 Mysterons.flac", **kwa
     return uuid_id, rev, op
 
 
-# ── case 1: pre-rename crash ────────────────────────────────────────────────
+# ── pre-rename crash ────────────────────────────────────────────────────────
 
 
 def test_a_crash_before_the_rename_clears_the_journal_and_keeps_the_revision(world):
@@ -115,7 +108,7 @@ def test_a_planned_catalog_only_deletion_is_cleared_for_revalidation(world):
     assert item(world, op, uuid_id)["status"] == "running"
 
 
-# ── case 4: ambiguous, never guessed ────────────────────────────────────────
+# ── ambiguous, never guessed ────────────────────────────────────────────────
 
 
 def _assert_kept(world, uuid_id, op, before_disk, journal_before):
@@ -196,7 +189,7 @@ def test_a_journal_of_a_user_being_deleted_is_left_for_users_delete(world):
     recover(world)
 
     assert journal(world, uuid_id) == kept and disk(world) == before
-    # Review r1 #1: never left running (no stuck job); the journal stays.
+    # Never left running (no stuck job); the journal stays.
     assert item_before["status"] == "running"
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
         "failed", "recovery_required")
@@ -250,9 +243,8 @@ def test_a_row_whose_check_raises_is_kept_and_the_others_are_still_resolved(worl
 
     recover(world, database=database)
 
-    # An exception is no verdict: the journal and the file stay. Review r1 #1:
-    # the item is not left running for ever (the journal is re-evaluated at
-    # every later start).
+    # An exception is no verdict: the journal and the file stay. The item is not
+    # left running for ever (the journal is re-evaluated at every later start).
     assert bad_item["status"] == "running"
     assert journal(world, bad) == before_bad
     assert (item(world, bad_op, bad)["status"], item(world, bad_op, bad)["error"]) == (
@@ -273,7 +265,7 @@ def test_a_track_lock_held_elsewhere_skips_the_row(world):
         lock.release()
 
     assert journal(world, uuid_id) == kept
-    # Review r1 #1: a skipped row's item is not left running either.
+    # A skipped row's item is not left running either.
     assert item_before["status"] == "running"
     assert item(world, op, uuid_id)["error"] == "recovery_required"
 

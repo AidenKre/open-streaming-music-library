@@ -1,27 +1,16 @@
-"""7A.3c S10 (SC-28 hard delete; plan row "users delete removes the deleted
-user's .uploads stages (DeletePaths) before the rows are purged"): the staged
-upload tree of a user is ``MUSIC_LIBRARY_DIR/.uploads/<user id>/``. ``users
-delete`` removes all of it in its file step, before the rows go, follows no
-symlink and never touches another user's stage or ``.uploads`` itself."""
+"""``users delete`` removes the deleted user's .uploads stages (DeletePaths)
+before the rows are purged: the staged upload tree of a user is
+``MUSIC_LIBRARY_DIR/.uploads/<user id>/``. ``users delete`` removes all of it
+in its file step, before the rows go, follows no symlink and never touches
+another user's stage or ``.uploads`` itself."""
 
 import pytest
 
 from app.services import user_delete
-from app.services.user_delete import DeletePaths, DeleteRefused, run_user_delete
-from tests.cli_fixtures import cli_settings, sql
+from app.services.user_delete import DeleteRefused, run_user_delete
+from tests.cli_fixtures import sql
 from tests.crash import Crash
-from tests.user_delete_world import build_world
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
-
-
-@pytest.fixture
-def paths(world):
-    return DeletePaths.from_settings(world.settings)
+from tests.user_delete_world import paths, world  # noqa: F401  (the fixtures)
 
 
 def stage(world, uid, name) -> dict:

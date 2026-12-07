@@ -6,7 +6,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_focus.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -17,7 +16,6 @@ import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
 import 'package:frontend/services/local_reset_service.dart';
@@ -27,20 +25,16 @@ import '../helpers/test_credentials.dart';
 import '../helpers/fake_audio_focus.dart'
     show FakeAudioSessionPort, FakeTimers, RelinquishingOwner;
 import '../helpers/fake_preview_engine.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/server_binding.dart' show FixedGate;
+import '../helpers/test_container.dart';
 
-/// The scope's binding gate: answers the token permit with [allowed].
-class _Gate extends Fake implements ServerBindingGate {
-  _Gate({required this.allowed});
-  final bool allowed;
-  final asked = <String>[];
-
-  @override
-  Future<bool> whenMaySendTokenTo(String baseUrl) async {
-    asked.add(baseUrl);
-    return allowed;
-  }
-}
+FixedGate _gate({required bool allowed}) => allowed
+    ? FixedGate(
+        const BindingVerified(
+            token: 'preview-bind', instanceId: 'preview-instance'),
+        allowsToken: true,
+      )
+    : FixedGate(const BindingIdle());
 
 void main() {
   group('preview sources (O11, OPEN-M-11)', () {
@@ -103,14 +97,13 @@ void main() {
 
     test('the scope provider asks the gate about the scope base URL',
         () async {
-      final gate = _Gate(allowed: true);
-      final c = ProviderContainer(overrides: [
-        apiClientProvider.overrideWithValue(testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500)))),
-        credentialsProvider.overrideWithValue(testCredentials),
-        serverBindingGateProvider.overrideWithValue(gate),
-      ]);
-      addTearDown(c.dispose);
+      final gate = _gate(allowed: true);
+      final c = testContainer(
+        api: testApiClient('http://srv:1',
+            MockClient((_) async => http.Response('', 500))),
+        credentials: testCredentials,
+        gate: gate,
+      );
       final r = await c
           .read(previewSourceUrisProvider)
           .resolve(const StagedUploadPreview('i1'));
@@ -120,15 +113,14 @@ void main() {
     });
 
     test('the scope provider reads the offline flag', () async {
-      final gate = _Gate(allowed: true);
-      final c = ProviderContainer(overrides: [
-        apiClientProvider.overrideWithValue(testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500)))),
-        credentialsProvider.overrideWithValue(testCredentials),
-        serverBindingGateProvider.overrideWithValue(gate),
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-      ]);
-      addTearDown(c.dispose);
+      final gate = _gate(allowed: true);
+      final c = testContainer(
+        api: testApiClient('http://srv:1',
+            MockClient((_) async => http.Response('', 500))),
+        credentials: testCredentials,
+        gate: gate,
+        offline: true,
+      );
       final r = await c
           .read(previewSourceUrisProvider)
           .resolve(const LibraryTrackPreview('t1'));
@@ -136,20 +128,18 @@ void main() {
       expect(gate.asked, isEmpty);
     });
 
-    // Sign-off OPEN-M-11 (E8 review): a failed server check is handled like
-    // offline (as playback does since step D): the preview needs a
-    // connection, not "unavailable".
+    // A failed server check is handled like offline (as playback does): the
+    // preview needs a connection, not "unavailable".
     test('the scope provider: the server check failed reads as needs a '
         'connection', () async {
-      final gate = _Gate(allowed: false);
-      final c = ProviderContainer(overrides: [
-        apiClientProvider.overrideWithValue(testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500)))),
-        credentialsProvider.overrideWithValue(testCredentials),
-        serverBindingGateProvider.overrideWithValue(gate),
-        streamsUnavailableProvider.overrideWithValue(() => true),
-      ]);
-      addTearDown(c.dispose);
+      final gate = _gate(allowed: false);
+      final c = testContainer(
+        api: testApiClient('http://srv:1',
+            MockClient((_) async => http.Response('', 500))),
+        credentials: testCredentials,
+        gate: gate,
+        overrides: [streamsUnavailableProvider.overrideWithValue(() => true)],
+      );
       final r = await c
           .read(previewSourceUrisProvider)
           .resolve(const LibraryTrackPreview('t1'));
@@ -158,10 +148,10 @@ void main() {
     });
   });
 
-  // 7-R1-25: a library-track preview streams at the quality the device's
-  // codec rule gives (LocalSourcePolicy.streamQualityFor; the user's decision
-  // of 2026-11-09 on device codec support): "original" of a codec this device
-  // cannot decode streams at the transcoded fallback, as the queue plays it.
+  // A library-track preview streams at the quality the device's codec rule
+  // gives (LocalSourcePolicy.streamQualityFor): "original" of a codec this
+  // device cannot decode streams at the transcoded fallback, as the queue
+  // plays it.
   group('7-R1-25: a library preview follows the device codec rule', () {
     const noFlac =
         CodecSupport({AudioCodecFamily.mp3, AudioCodecFamily.aac});
@@ -249,16 +239,17 @@ void main() {
 
     test('the scope provider uses the shared rule and the local catalog codec',
         () async {
-      final c = ProviderContainer(overrides: [
-        apiClientProvider.overrideWithValue(testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500)))),
-        credentialsProvider.overrideWithValue(testCredentials),
-        serverBindingGateProvider.overrideWithValue(_Gate(allowed: true)),
-        codecSupportProvider.overrideWithValue(noFlac),
-        browseRepositoryProvider
-            .overrideWithValue(_CatalogCodecs({'t1': 'flac', 't2': 'mp3'})),
-      ]);
-      addTearDown(c.dispose);
+      final c = testContainer(
+        api: testApiClient('http://srv:1',
+            MockClient((_) async => http.Response('', 500))),
+        credentials: testCredentials,
+        gate: _gate(allowed: true),
+        overrides: [
+          codecSupportProvider.overrideWithValue(noFlac),
+          browseRepositoryProvider
+              .overrideWithValue(_CatalogCodecs({'t1': 'flac', 't2': 'mp3'})),
+        ],
+      );
       final flac = await c
           .read(previewSourceUrisProvider)
           .resolve(const LibraryTrackPreview('t1'));
@@ -299,7 +290,7 @@ void main() {
     tearDown(() => focus.dispose());
 
     ProviderContainer container() {
-      final c = ProviderContainer(overrides: [
+      final c = testContainer(overrides: [
         audioFocusProvider.overrideWithValue(focus),
         previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
           baseUrl: 'http://srv:1',
@@ -316,7 +307,6 @@ void main() {
           return engine;
         }),
       ]);
-      addTearDown(c.dispose);
       c.listen(previewPlayerProvider, (_, _) {});
       return c;
     }
@@ -460,7 +450,6 @@ void main() {
       expect(engines.fold<int>(0, (n, e) => n + e.plays), 0);
     });
 
-    // Pre-merge A6-04.
     test('a pause while preview is still resolving its source: the library '
         'is never asked to stop, and Resume starts the preview', () async {
       gate = Completer<void>();
@@ -492,10 +481,10 @@ void main() {
       expect(focus.holder, AudioOutput.preview);
     });
 
-    // Pre-merge R2-L-02 (live case R5): a preview the person paused or
-    // closed before it produced any sound never leaves the music paused.
-    // The orders of the three events (hand-over asked, hand-over granted,
-    // preview paused or closed) not covered by the test above.
+    // A preview the person paused or closed before it produced any sound never
+    // leaves the music paused. The orders of the three events (hand-over asked,
+    // hand-over granted, preview paused or closed) not covered by the test
+    // above.
     group('a preview that never sounded gives the output back', () {
       const source = StagedUploadPreview('i1');
 
@@ -876,8 +865,8 @@ void main() {
       expect(state(c).status, PreviewStatus.playing);
     });
 
-    // U19-FE-PB-ENGINE-A-06: the stop before a new load reports the old
-    // source's `completed`; that must not strand the new preview.
+    // The stop before a new load reports the old source's `completed`; that
+    // must not strand the new preview.
     test('U19-A-06 a preview of another item after a finished one plays',
         () async {
       final c = container();
@@ -958,7 +947,7 @@ void main() {
 
     Future<(ProviderContainer, PreviewPlayer, FakePreviewEngine)>
         playing() async {
-      final c = ProviderContainer(overrides: [
+      final c = testContainer(overrides: [
         audioFocusProvider.overrideWithValue(focus),
         previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
           baseUrl: 'http://srv:1',
@@ -972,7 +961,6 @@ void main() {
           return engine;
         }),
       ]);
-      addTearDown(c.dispose);
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
       unawaited(player.play(const StagedUploadPreview('i1')));
@@ -1052,8 +1040,7 @@ void main() {
   group('SC-15: the preview player is a reset quiesce participant', () {
     test('it runs after the listen recorder and before history (SC-15 '
         'order)', () {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
+      final c = testContainer();
       // Only this participant's place; the full list is pinned once, in
       // local_reset_service_test.dart.
       expect([for (final q in c.read(localQuiescablesProvider)) q.quiesceName],
@@ -1061,8 +1048,7 @@ void main() {
     });
 
     test('quiescing never builds a preview player', () async {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
+      final c = testContainer();
       final preview = c
           .read(localQuiescablesProvider)
           .singleWhere((q) => q.quiesceName == 'preview');
@@ -1074,7 +1060,7 @@ void main() {
       final focus = AudioFocus(_NoSession(), timer: FakeTimers().create);
       addTearDown(focus.dispose);
       final engines = <FakePreviewEngine>[];
-      final c = ProviderContainer(overrides: [
+      final c = testContainer(overrides: [
         audioFocusProvider.overrideWithValue(focus),
         previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
           baseUrl: 'http://srv:1',
@@ -1088,7 +1074,6 @@ void main() {
           return engine;
         }),
       ]);
-      addTearDown(c.dispose);
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
       unawaited(player.play(const StagedUploadPreview('i1')));

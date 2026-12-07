@@ -1,5 +1,5 @@
 """The folded form of a track's path is stored with the path, and no two
-tracks can name one file (pre-merge PM-BE-PATHKEY).
+tracks can name one file.
 
 ``tracks.file_path_fold`` holds the path in canonical caseless form (NFD,
 casefold, NFD: the comparison ``track_path_in_use`` always made, one Python call
@@ -20,8 +20,9 @@ from pathlib import Path
 import pytest
 
 from app.database import ANY_OWNER
-from app.database.database import TrackPathTaken
+from app.database.core import TrackPathTaken
 from tests.owned_database import add_test_user
+from tests.rows import running_conversion_job
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.track_editor_fixtures import _add_track
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values, stale_path_rows
@@ -46,28 +47,22 @@ def _stored(db, uuid_id) -> dict:
     return row
 
 
-def _running_job(db, uuid_id) -> int:
-    job_id = db.insert_conversion_job(uuid_id, "aac", "m4a", 256, base_revision=None)
-    assert db.mark_conversion_job_running(job_id)
-    return job_id
-
-
 # How each statement that changes a track's path is reached (see
 # ``test_every_statement_that_writes_a_tracks_path_writes_its_fold``).
 def _edit_moves_it(db, uuid_id, path):
     db.apply_track_metadata_edit(
-        uuid_id, {"artist": "Moved"}, _stored(db, uuid_id)["revision"], new_file_path=path)
+        uuid_id, {"artist": "Moved"}, _stored(db, uuid_id)["revision"], new_file_path=path, file_size=None)
 
 
 def _conversion_moves_it(db, uuid_id, path):
     db.complete_conversion_job(
-        _running_job(db, uuid_id), uuid_id, "aac", 256.0, 44100, 2, file_path=path)
+        running_conversion_job(db, uuid_id), uuid_id, "aac", 256.0, 44100, 2, file_path=path, file_size=None)
 
 
 def _recovery_adopts_it(db, uuid_id, path):
     db.refresh_track_audio_properties(
         uuid_id, codec="aac", bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-        duration=1.0, file_path=path, owner_id=db.owner_id)
+        duration=1.0, file_path=path, owner_id=db.owner_id, file_size=None)
 
 
 MOVES = {
@@ -211,8 +206,53 @@ def _respelled(rng, text: str) -> str:
                        unicodedata.normalize("NFC", text), unicodedata.normalize("NFD", text)])
 
 
+def _covering(rng, items, wanted, covers, limit):
+    """Up to ``limit`` of ``items`` (sorted first, so the choice is the same on
+    every run): the first item for every name of ``wanted`` that some item
+    ``covers``, then a random fill."""
+    items = sorted(items)
+    chosen, left = [], set(wanted)
+    for item in items:
+        gained = left & covers(item)
+        if gained and len(chosen) < limit:
+            chosen.append(item)
+            left -= gained
+    rest = [item for item in items if item not in chosen]
+    return chosen + rng.sample(rest, min(len(rest), limit - len(chosen)))
+
+
+def _names_in(path: str) -> set[str]:
+    """The hostile names a path or folder is made of."""
+    return {part.removesuffix(suffix) for part in path.split("/") for suffix in ("", ".flac", ".MP3")
+            if part.removesuffix(suffix) in HOSTILE}
+
+
+def _sampled_questions(rng, paths, owner_of, owner, sam):
+    """Up to 60 folders and 30 paths to ask about, from a sorted input: every
+    hostile name is in a folder asked, both owners' folders and paths are, the
+    two explicitly absent folders and paths 0 and 7 (spelled as stored, so a
+    question that leaves one track out shows its own hit leaving) are."""
+    direct = sorted({str(Path(p).parent) for p in paths})
+    parents = sorted({str(Path(p).parent.parent) for p in paths})
+    of_owner = [f for f in direct if any(str(Path(p).parent) == f and owner_of[p] == owner for p in paths)]
+    of_sam = [f for f in direct if any(str(Path(p).parent) == f and owner_of[p] == sam for p in paths)]
+    folders = _covering(rng, direct, HOSTILE, _names_in, 36)
+    folders += [f for f in (of_owner[:2] + of_sam[:2]) if f not in folders]
+    folders += rng.sample([f for f in parents if f not in folders], 16)
+    asked_folders = [_respelled(rng, f) for f in folders[:56]] + ["/music", "/music/owner/Nobody"]
+    only = [p for p in paths if p not in (paths[0], paths[7])]
+    chosen = _covering(rng, only, HOSTILE, _names_in, 14)
+    asked_paths = [paths[0], paths[7], _respelled(rng, paths[0]), _respelled(rng, paths[7]),
+                   unicodedata.normalize("NFD", paths[0]).upper(), paths[0] + "x"]
+    asked_paths += [_respelled(rng, p) for p in chosen]
+    asked_paths += [p for p in only if owner_of[p] == sam][:3] + [p for p in only if owner_of[p] == owner][:3]
+    asked_paths += [str(Path(p).parent) for p in chosen[:4]]
+    return asked_folders, asked_paths[:30]
+
+
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_both_questions_answer_as_the_per_row_comparison_did(db, seed):
+    db.hold_open()
     sam = add_test_user(db, "sam")
     paths = _hostile_library(seed, 150)
     owner_of = {p: (sam if p.startswith("/music/sam/") else db.owner_id) for p in paths}
@@ -223,10 +263,7 @@ def test_both_questions_answer_as_the_per_row_comparison_did(db, seed):
             [(f"u{n}", *path_values(p), owner_of[p]) for n, p in enumerate(paths)])
     conn.close()
     rng = random.Random(seed)
-    folders = sorted({str(Path(p).parent) for p in paths} | {str(Path(p).parent.parent) for p in paths})
-    asked_folders = [_respelled(rng, f) for f in folders] + ["/music", "/music/owner/Nobody"]
-    asked_paths = [_respelled(rng, p) for p in paths[:60]] + [p + "x" for p in paths[:10]] + [
-        str(Path(p).parent) for p in paths[:10]]
+    asked_folders, asked_paths = _sampled_questions(rng, paths, owner_of, db.owner_id, sam)
 
     for owner in (ANY_OWNER, db.owner_id, sam):
         mine = [p for p in paths if owner is ANY_OWNER or owner_of[p] == owner]
@@ -263,10 +300,11 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db):
 
     assert rows == [
         {"file_path": "/music/owner/ART/album/two.flac", "exact_state": None, "exact_kind": None,
-         "exact_digest": None, "sample_rate_hz": None, "channels": None, "bits_per_sample": None},
+         "exact_digest": None, "sample_rate_hz": None, "channels": None, "bits_per_sample": None,
+         "live": 1},
         {"file_path": "/music/owner/Art/Album/one.flac", "exact_state": "current",
          "exact_kind": "pcm_sha256", "exact_digest": "ab", "sample_rate_hz": 44100, "channels": 2,
-         "bits_per_sample": 16},
+         "bits_per_sample": 16, "live": 1},
     ]
 
 
@@ -285,11 +323,28 @@ PATH_WRITERS = {
     ("scripts/identity_benchmark.py", "_build"),
 }
 FOLDED_COLUMNS = ("file_path_fold", "file_folder_fold")
+# A statement that writes the path also writes the size of the file it names.
+SIZE_COLUMN = "file_size"
+
+# Every place a statement writes ``tracks.file_size``: (file, function).
+SIZE_WRITERS = {
+    ("app/database/core.py", "_insert_track_in"),
+    ("app/database/core.py", "_write_conversion_identity_in"),
+    ("app/database/tracks.py", "_set_track_path_in"),
+    ("app/database/tracks.py", "_update_track_metadata"),
+    ("app/database/tracks.py", "_apply_conversion_result"),
+    ("app/database/size_pass_queries.py", "fill_track_sizes"),
+    ("app/database/identity.py", "update_identity_if_unchanged"),
+    ("scripts/identity_benchmark.py", "_build"),
+}
 
 
 def _writes_column(statement: str, column: str) -> bool:
-    if UPDATES.search(statement):
-        return re.search(SETS.format(column), statement) is not None
+    update = UPDATES.search(statement)
+    if update:
+        # Only the SET clause writes: a column compared in the WHERE clause is not written.
+        set_clause = re.split(r"\bwhere\b", statement[update.end():], maxsplit=1, flags=re.I)[0]
+        return re.search(SETS.format(column), set_clause) is not None
     columns = INSERT_COLUMNS.search(statement)
     # An INSERT with no column list writes every column.
     return columns is None or column in re.findall(r"\w+", columns[1])
@@ -347,14 +402,19 @@ def _track_writes() -> list[tuple[str, str, str]]:
 def test_every_statement_that_writes_a_tracks_path_writes_its_fold():
     """A statement that sets ``file_path`` and not the folded column would
     leave a row the index does not protect and the lookup does not find."""
-    writers = [(rel, function, text) for rel, function, text in _track_writes()
-               if _writes_path(text)]
+    every = _track_writes()
+    writers = [(rel, function, text) for rel, function, text in every if _writes_path(text)]
 
     for rel, function, text in writers:
         for column in FOLDED_COLUMNS:
             assert _writes_column(text, column), (
                 f"{rel}: {function} writes tracks.file_path without {column}: {text}")
+        assert _writes_column(text, SIZE_COLUMN), (
+            f"{rel}: {function} writes tracks.file_path without {SIZE_COLUMN}: {text}")
     assert {(rel, function) for rel, function, _ in writers} == PATH_WRITERS
+
+    sized = {(rel, function) for rel, function, text in every if _writes_column(text, SIZE_COLUMN)}
+    assert sized == SIZE_WRITERS
 
 
 def test_no_trigger_or_view_in_the_schema_writes_a_tracks_path():
@@ -375,6 +435,15 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold():
     assert not _writes_path('"UPDATE tracks SET revision = ?, last_updated = unixepoch() WHERE uuid_id = ?"')
     assert _writes_column(
         '"UPDATE tracks SET file_path = ?, file_path_fold = ? WHERE uuid_id = ?"', "file_path_fold")
+    # A statement that writes the path and the folds but not the size is reported.
+    forgetful = ('"UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? '
+                 'WHERE uuid_id = ?"')
+    assert _writes_path(forgetful) and not _writes_column(forgetful, SIZE_COLUMN)
+    assert not _writes_column(
+        '"INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold) VALUES (?, ?, ?, ?)"',
+        SIZE_COLUMN)
+    assert _writes_column(
+        '"UPDATE tracks SET file_path = ?, file_size = ? WHERE uuid_id = ?"', SIZE_COLUMN)
     # The shapes a statement can take: every one is seen as a write of tracks.
     for statement in (
         "UPDATE OR IGNORE tracks SET file_path = :path WHERE uuid_id = :uuid",
@@ -389,3 +458,45 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold():
     for other in ("INSERT INTO track_tombstones (uuid_id) VALUES (?)", "UPDATE tracks_old SET x = 1",
                   "DELETE FROM tracks WHERE uuid_id = ?", "its ``tracks`` row is updated"):
         assert not _writes_tracks(other), other
+
+
+def test_a_column_named_only_in_the_where_clause_is_not_written():
+    compared = ('"UPDATE tracks SET file_size = ? WHERE uuid_id = ? AND file_path = ? '
+                'AND file_size IS NULL"')
+    assert not _writes_path(compared)
+    assert _writes_column(compared, SIZE_COLUMN)
+
+
+def test_a_column_in_the_set_clause_is_written():
+    assert _writes_path('"UPDATE tracks SET revision = ?, file_path = ? WHERE uuid_id = ?"')
+    assert _writes_path('"UPDATE tracks SET file_path = ?"')
+
+
+@pytest.mark.parametrize("column", ["old_path", "new_path", "temp_path"])
+def test_a_path_an_edit_journal_names_is_claimed_under_any_spelling(db, column):
+    db.insert_journal_entry("relocate", "some-uuid", **{column: NFC}, owner_id=db.owner_id)
+
+    for spelling in SPELLINGS:
+        assert db.library_path_claimed(spelling, owner_id=db.owner_id) is True
+    assert db.library_path_claimed("/music/owner/Élan/Other.M4A", owner_id=db.owner_id) is False
+
+
+def test_a_claimed_path_is_scoped_to_its_owner(db):
+    sam = add_test_user(db, "sam")
+    db.insert_journal_entry("relocate", "some-uuid", new_path=NFD, owner_id=sam)
+
+    assert db.library_path_claimed(UPPER, owner_id=db.owner_id) is False
+    assert db.library_path_claimed(UPPER, owner_id=sam) is True
+    assert db.library_path_claimed(UPPER, owner_id=ANY_OWNER) is True
+
+
+def test_an_upload_commits_final_path_is_claimed(db, tmp_path):
+    from tests.upload_commit_fixtures import accept, ready_item, sql
+
+    commit = accept(db, ready_item(db, tmp_path / "uploads"))
+    assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is False
+    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (NFC, commit["owner_id"], commit["op"]))
+
+    assert db.library_path_claimed(LOWER, owner_id=ANY_OWNER) is True
+    assert db.library_path_claimed(LOWER, owner_id=commit["owner_id"]) is True

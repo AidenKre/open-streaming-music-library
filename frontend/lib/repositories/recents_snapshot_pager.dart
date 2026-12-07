@@ -6,7 +6,7 @@ import 'package:frontend/repositories/recently_played_repository.dart';
 /// The See all snapshot's filter key (value-equal record).
 typedef RecentsFilterKey = ({bool downloadedOnly});
 
-/// SC-10's first concrete pager: See all's deduped recents.
+/// The first concrete snapshot pager: See all's deduped recents.
 class RecentsSnapshotPager
     implements SnapshotPager<ResolvedRecent, RecentRef> {
   RecentsSnapshotPager(this._snapshots, this._recents, this._freshness);

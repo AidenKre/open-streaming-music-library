@@ -17,7 +17,7 @@ import 'package:frontend/ui/library_actions.dart';
 /// The queue source of a track tapped in a Home suggestion rail.
 const suggestionsQueueSource = 'suggestions';
 
-/// What one Home suggestion rail shows (Phase 9 §5).
+/// What one Home suggestion rail shows.
 sealed class SuggestionRailState {
   const SuggestionRailState();
 }
@@ -50,7 +50,7 @@ final class SuggestionRailReady extends SuggestionRailState {
   final bool showNotice;
 }
 
-/// Home's suggestion rails: input and presentation state (SC-26).
+/// Home's suggestion rails: input and presentation state.
 abstract interface class HomeSuggestionsControls implements Listenable {
   SuggestionRailState stateOf(SuggestionRail rail);
 
@@ -110,8 +110,8 @@ class _Rail {
 }
 
 /// Holds one frozen snapshot per rail and decides, from what each rail
-/// reports, when a newer snapshot may replace the picks on screen (Phase 9
-/// §5). No I/O and no selection rules: those are the service's. Every async
+/// reports, when a newer snapshot may replace the picks on screen. No I/O and
+/// no selection rules: those are the service's. Every async
 /// step is generation-guarded; a late result is dropped.
 class HomeSuggestionsController extends ChangeNotifier
     implements HomeSuggestionsControls {

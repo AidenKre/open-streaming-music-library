@@ -1,7 +1,6 @@
-"""Phase 8A.3c (spec §5 "Never await a worker that needs the held lock. Lock
-order is track → directory → short DB transaction"; 8A.3b hand-over (e);
-review 8-U05 lock side, 8-D07 "no deadlock"): the deletion worker and the
-other track writers share the app's one ``TrackLocks`` instance.
+"""The deletion worker and the other track writers share the app's one
+``TrackLocks`` instance. Lock order is track → directory → short DB transaction,
+and nothing awaits a worker that needs the held lock.
 
 Independent threads with gates and bounded joins (never a sleep):
 - an edit (PATCH) that arrives while a deletion holds the lock waits, then

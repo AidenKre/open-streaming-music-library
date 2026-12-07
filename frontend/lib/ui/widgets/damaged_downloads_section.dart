@@ -9,7 +9,7 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/ui/downloads_controller.dart';
 import 'package:frontend/ui/library_actions.dart' show redownloadResultMessage;
 
-/// The Downloaded page's damaged downloads (Phase 5 decision 6): files that
+/// The Downloaded page's damaged downloads: files that
 /// exist but failed to play. Until the user acts, those tracks stream online
 /// and are skipped offline; the files are kept. Hidden when there are none.
 class DamagedDownloadsSection extends ConsumerWidget {

@@ -1,7 +1,7 @@
 """The fresh schema's ownership shape, its audio-identity and duplicate
 tables, and ``live_tracks``.
 
-Expected values are written out from the spec table, not read from init.sql:
+Expected values are written out by hand, not read from init.sql:
 owner columns with no default, per-owner artist uniqueness, AUTOINCREMENT ids
 that are never reused, the owner-leading indexes, and the removed
 ``queue_sync_state`` table and ``tracks.file_hash`` column.
@@ -24,7 +24,7 @@ AUTOINCREMENT_TABLES = (
     "users", "artists", "albums", "tracks", "cover_arts", "conversion_jobs", "edit_journal",
 )
 
-# (table, indexed columns in order) that the spec requires.
+# (table, indexed columns in order) that are required.
 REQUIRED_INDEXES = {
     ("tracks", ("owner_id", "revision")),
     ("track_tombstones", ("owner_id", "revision")),
@@ -114,18 +114,20 @@ def test_required_indexes_exist(conn):
 
 
 def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(conn):
-    # Every read of these tables is owner-scoped or by uuid (pre-merge A2-02):
+    # Every read of these tables is owner-scoped or by uuid:
     # an index on revision, deleted_at or name_lower alone is only write cost.
     # The one on the folded path is unique (no two tracks name one file) and is
     # the read behind ``track_path_in_use``; the one on the folded folder is the
-    # read behind ``track_identities_in_folder`` (pre-merge PM-BE-PATHKEY).
+    # read behind ``track_identities_in_folder``.
     found = {(t, cols) for t, cols in _indexes(conn)
              if t in ("artists", "tracks", "track_tombstones")}
     assert found == {
         ("artists", ("owner_id", "name_lower")),
         ("tracks", ("uuid_id",)),
         ("tracks", ("uuid_id", "owner_id")),
+        ("tracks", ("id", "uuid_id")),
         ("tracks", ("owner_id", "revision")),
+        ("tracks", ("owner_id", "file_size")),
         ("tracks", ("file_path_fold",)),
         ("tracks", ("file_folder_fold",)),
         ("track_tombstones", ("uuid_id",)),
@@ -176,7 +178,7 @@ def test_a_deleted_tracks_id_is_never_reused(tmp_path):
 
 
 def test_user_delete_art_capture_keys_art_per_user_without_an_art_fk(conn):
-    """Plan O5 / DEV-M-05: the CLI delete's art capture. No FK to cover_arts,
+    """The CLI delete's art capture. No FK to cover_arts,
     so a captured id survives the art row's removal during a resumed delete."""
     cols = _columns(conn, "user_delete_art_capture")
     assert {name: (row[2].upper(), row[3], row[5]) for name, row in cols.items()} == {
@@ -188,7 +190,7 @@ def test_user_delete_art_capture_keys_art_per_user_without_an_art_fk(conn):
 
 
 
-# --- Phase 6.5A.1: audio identity tables (6.5 spec §6.1) ----------------------------
+# --- audio identity tables ----------------------------------------------------------
 
 
 def _identity_world(conn):
@@ -250,7 +252,7 @@ def test_the_fingerprint_duration_is_indexed(conn):
     assert ("track_audio_fingerprint", ("duration_s",)) in _indexes(conn)
 
 
-# --- the candidate store (plan O2, DEV-6.5-02) ---------------------------------------
+# --- the candidate store -------------------------------------------------------------
 
 
 def _two_owner_tracks(conn):
@@ -351,7 +353,7 @@ def test_candidate_indexes_lead_with_the_owner_for_the_list(conn):
     assert ("track_duplicate_candidates", ("uuid_b",)) in indexes
 
 
-# 6.5 spec §6.1 "Phase 8 keyset", with the owner predicate SC-28 adds.
+# The keyset page of the duplicates list, with the owner predicate.
 KEYSET_PAGE = (
     "SELECT uuid_a, uuid_b FROM track_duplicate_candidates "
     "WHERE owner_id = ? AND status = ? AND (band_rank > ? OR (band_rank = ? AND "
@@ -396,8 +398,8 @@ def test_the_keyset_walks_every_pair_once_in_order(store):
 
 
 def test_live_tracks_is_every_track_with_its_owner(store):
-    """6.5 spec §5 "Liveness" (6.5-U11). Phase 8 adds its pending-deletion
-    marker to this view; consumers never write their own predicate."""
+    """The view carries the pending-deletion marker; consumers never write their
+    own predicate."""
     columns = [row[1] for row in store.execute("PRAGMA table_info(live_tracks)")]
     assert columns == ["id", "uuid_id", "owner_id", "file_path"]
     assert sorted(store.execute("SELECT uuid_id, owner_id FROM live_tracks")) == [

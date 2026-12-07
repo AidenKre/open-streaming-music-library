@@ -1,12 +1,12 @@
-"""9D.1c: classifying Last.fm's answers into the five kinds of spec §7.9.
+"""Classifying Last.fm's answers into five kinds.
 
-"HTTP 200 is not success; the body is always parsed."
-2. Try later: "Error 8, 11, 16 or 29; HTTP 429, 5xx or 3xx; a 4xx with no
-   Last.fm reply in it; a network error; a timeout; a body that cannot be read."
-   "A failure to connect at all, where the request never left the server, does
-   not count as an attempt."
+HTTP 200 is not success; the body is always parsed.
+2. Try later: error 8, 11, 16 or 29; HTTP 429, 5xx or 3xx; a 4xx with no
+   Last.fm reply in it; a network error; a timeout; a body that cannot be read.
+   A failure to connect at all, where the request never left the server, does
+   not count as an attempt.
 3. Reconnect: error 9.  4. Stop: error 10 or 26.  5. Rejected: any other code.
-Redirects are not followed (§7.8).
+Redirects are not followed.
 """
 
 import httpx

@@ -1,25 +1,22 @@
-// SC-05/SC-26 (Phase 6 §5, 6-U10): the playback model never resolves
+// The playback model never resolves
 // membership. PlayCollection carries resolved, ordered UUIDs; nothing under
 // lib/playback/ reaches the library through BrowseRepository or the database.
 // And there is one click emit site: PlaybackRequests.submit.
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
 
-Iterable<File> _playbackFiles() => Directory('lib/playback')
-    .listSync(recursive: true)
-    .whereType<File>()
-    .where((f) => f.path.endsWith('.dart'));
+import '../helpers/lib_sources.dart';
 
-/// [source] without line comments, so docs that name a symbol don't count.
-String _code(File file) => file
-    .readAsLinesSync()
-    .map((line) => line.replaceFirst(RegExp(r'//.*$'), ''))
-    .join('\n');
+/// Every file under lib/playback/ (generated ones too), keyed `lib/playback/...`,
+/// with line comments removed so docs that name a symbol don't count.
+Map<String, String> _playbackCode() => {
+      for (final MapEntry(key: key, value: source) in libSources().entries)
+        if (key.startsWith('playback/'))
+          'lib/$key': sourceWithoutLineComments(source),
+    };
 
 void main() {
   test('lib/playback is not empty', () {
-    expect(_playbackFiles().length, greaterThan(10));
+    expect(_playbackCode().length, greaterThan(10));
   });
 
   test('no library or membership query in lib/playback', () {
@@ -35,25 +32,26 @@ void main() {
       RegExp(r'repositories/browse_repository\.dart'),
     ];
     final hits = [
-      for (final file in _playbackFiles())
+      for (final MapEntry(key: path, value: code) in _playbackCode().entries)
         for (final pattern in forbidden)
-          if (pattern.hasMatch(_code(file))) '${file.path}: ${pattern.pattern}',
+          if (pattern.hasMatch(code)) '$path: ${pattern.pattern}',
     ];
     expect(hits, isEmpty);
   });
 
   test('the database is read in lib/playback only by the failure '
       'classifier\'s single-track check', () {
-    // 5B.0d: SourceFailureClassifier asks whether one track is still known
+    // SourceFailureClassifier asks whether one track is still known
     // locally before calling a failure "gone". It is not a membership query.
     const allowed = 'lib/playback/source_failure_classifier.dart';
+    final playback = _playbackCode();
     final readers = [
-      for (final file in _playbackFiles())
-        if (RegExp(r'\bdatabaseProvider\b').hasMatch(_code(file))) file.path,
+      for (final MapEntry(key: path, value: code) in playback.entries)
+        if (RegExp(r'\bdatabaseProvider\b').hasMatch(code)) path,
     ];
     expect(readers, [allowed]);
     final uses = RegExp(r'databaseProvider\)\.(\w+)\(')
-        .allMatches(_code(File(allowed)))
+        .allMatches(playback[allowed]!)
         .map((m) => m.group(1))
         .toSet();
     expect(uses, {'getTrackByUuid'});
@@ -61,16 +59,14 @@ void main() {
 
   test('the click recorder is used only in PlaybackRequests.submit', () {
     final users = [
-      for (final file in Directory('lib')
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.dart')))
-        if (!file.path.startsWith('lib/services/history/') &&
-            RegExp(r'\bclickRecorderProvider\b').hasMatch(_code(file)))
-          file.path,
+      for (final MapEntry(key: key, value: source) in libSources().entries)
+        if (!'lib/$key'.startsWith('lib/services/history/') &&
+            RegExp(r'\bclickRecorderProvider\b')
+                .hasMatch(sourceWithoutLineComments(source)))
+          'lib/$key',
     ];
     expect(users, ['lib/playback/playback_requests.dart']);
-    final source = _code(File('lib/playback/playback_requests.dart'));
+    final source = _playbackCode()['lib/playback/playback_requests.dart']!;
     expect(RegExp(r'\bclickRecorderProvider\b').allMatches(source),
         hasLength(1));
     final submit = source.indexOf('Future<PlaybackOutcome> submit(');

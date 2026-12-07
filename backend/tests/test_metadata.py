@@ -1,25 +1,30 @@
 from __future__ import annotations
 
 import json
-import subprocess
+import signal
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
 import app.services.metadata as metadata
+from app.services import audio_identity
 from app.services.ffmpeg_runner import (
     CaptureOverflow,
     CaptureResult,
     CaptureTimeout,
     FfmpegError,
     FfmpegProcessRegistry,
+    ToolOptions,
+    run_capture,
 )
+from tests.tool_call_capture import tool_call
+from tests.tool_stand_ins import CaptureRunner
 
 
 def _completed(args, returncode, stdout, stderr):
-    """What ``run_capture`` returns for a finished probe (U05-A-06: the probes
-    run through it, bounded)."""
+    """What ``run_capture`` returns for a finished probe (the probes run
+    through it, bounded)."""
     return CaptureResult(returncode=returncode, stdout=stdout.encode("utf-8"), stderr=stderr)
 
 
@@ -91,7 +96,6 @@ class TestGetTrackMetadata:
             track_metadata = metadata.get_track_metadata(Path("test.mp3"))
             assert track_metadata is not None
 
-            # Check expected fields from the test data above
             assert track_metadata.title == "Test Title"
             assert track_metadata.artist == "Test Artist"
             assert track_metadata.album == "Test Album"
@@ -178,9 +182,9 @@ class TestFfprobeForMetadata:
 
 
 class TestTheMetadataProbesReadExitsLikeTheSharedRule:
-    """Review of U05-A-06 (finding 4): an OSError while starting is "cannot
-    run now". On Phase 8 any signal is "unreadable for now" (recovery's D1);
-    the import quick check keeps the SIGKILL-only rule (test_ingestion)."""
+    """An OSError while starting is "cannot run now". Any signal is
+    "unreadable for now" (startup recovery); the import quick check keeps the
+    SIGKILL-only rule (test_ingestion)."""
 
     def test_a_sigkill_is_unavailable_for_now_when_asked(self):
         import signal
@@ -193,7 +197,7 @@ class TestTheMetadataProbesReadExitsLikeTheSharedRule:
 
     @pytest.mark.parametrize("sig", ["SIGSEGV", "SIGABRT", "SIGTERM"])
     def test_another_signal_is_unavailable_for_now_too(self, sig):
-        """Phase 8: startup recovery's content rule (D1) deletes a leftover
+        """Startup recovery's content rule deletes a leftover
         only when ffprobe refuses it, so a probe killed by any signal reads as
         unknown here (test_recovery_audio "crashed"); outside the block None."""
         import signal
@@ -442,6 +446,43 @@ class TestBuildTrackMetadata:
         assert track_metadata.year == expected_year
 
     @pytest.mark.parametrize(
+        ("date_val", "expected_year"),
+        [
+            ("2021", 2021),
+            ("2021-06-01", 2021),
+            ("20210601", 2021),
+            ("2021/06/01", 2021),
+            (20210601, 2021),
+            (2021, 2021),
+            ("June 2021", None),
+            ("0000", None),
+            ("", None),
+            (None, None),
+        ],
+    )
+    def test_import_and_edit_give_the_same_year_for_a_date_tag(
+        self, date_val: object, expected_year: int | None
+    ):
+        from app.database.tracks import normalize_edit_fields
+
+        json_data = {
+            "streams": [
+                {
+                    "codec_type": "audio",
+                    "duration": "1",
+                    "bit_rate": "1000",
+                    "sample_rate": "1",
+                    "channels": 1,
+                }
+            ],
+            "format": {"tags": {"title": "T", "artist": "A", "date": date_val}},
+        }
+        track_metadata = metadata.build_track_metadata(json_data)
+        assert track_metadata is not None
+        assert track_metadata.year == expected_year
+        assert normalize_edit_fields({"date": date_val})["year"] == expected_year
+
+    @pytest.mark.parametrize(
         ("track_val", "expected_track_number"),
         [
             ("1", 1),
@@ -472,9 +513,8 @@ class TestBuildTrackMetadata:
 
 
 class TestExtractCoverArtBytes:
-    # Pre-merge A3-04: the extraction runs through the bounded runner
-    # (run_capture), so these fakes stand in for it, not for subprocess.run.
-    # The answers are the ones the subprocess.run fakes pinned before.
+    # The extraction runs through the bounded runner (run_capture), so these
+    # fakes stand in for it, not for subprocess.run.
 
     @staticmethod
     def _runner(monkeypatch, result=None, raises=None):
@@ -500,16 +540,18 @@ class TestExtractCoverArtBytes:
         self._runner(monkeypatch, result=CaptureResult(0, b"\x89PNG fake image data", ""))
         assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) == b"\x89PNG fake image data"
 
-    def test_a_cover_over_the_output_bound_is_no_cover(self, monkeypatch):
+    def test_a_cover_over_the_output_bound_is_too_large(self, monkeypatch):
         self._runner(monkeypatch, raises=CaptureOverflow("ffmpeg stdout exceeded 16777216 bytes"))
-        assert metadata.extract_cover_art_bytes(Path("/fake/file.mp3")) is None
+        with pytest.raises(metadata.CoverArtTooLarge):
+            metadata.extract_cover_art_bytes(Path("/fake/file.mp3"))
 
     def test_a_cover_over_the_output_bound_is_logged_once_without_its_path(self, monkeypatch, caplog):
         # A dropped cover must not be silent; the log line names no folder or file.
         self._runner(monkeypatch, raises=CaptureOverflow("ffmpeg stdout exceeded 16777216 bytes"))
         caplog.set_level("INFO", logger=metadata.__name__)
 
-        metadata.extract_cover_art_bytes(Path("/music/Private Artist/Secret Song.m4a"))
+        with pytest.raises(metadata.CoverArtTooLarge):
+            metadata.extract_cover_art_bytes(Path("/music/Private Artist/Secret Song.m4a"))
 
         [record] = [r for r in caplog.records if r.name == metadata.__name__]
         message = record.getMessage()
@@ -527,94 +569,112 @@ class TestExtractCoverArtBytes:
         assert [r for r in caplog.records if r.name == metadata.__name__] == []
 
 
-# --- pre-merge A3-04: the cover extraction on staged upload bytes is bounded ---------
+# --- the cover extraction on staged upload bytes is bounded ---------------------------
 
 
-def _ffmpeg_make(*args):
-    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], check=True)
+ATTACHED_PICTURE = (Path(__file__).parent / "fixtures" / "attached-picture.jpg").read_bytes()
 
 
-def _jpeg_count(data: bytes) -> int:
-    return data.count(b"\xff\xd8\xff")
+def _killed_when_registered(registry, calls):
+    """Stands in for ``run_capture`` while ``registry`` is shut down: a run that
+    comes registered in it (with a job id of its own) is killed, as the closed
+    registry kills it; any other run answers a picture. Each call is recorded as
+    the real runner binds it."""
+    def run(cmd, **kwargs):
+        call = tool_call(run_capture, cmd, **kwargs)
+        calls.append(call)
+        if call["registry"] is registry and call["job_id"] is not None:
+            return CaptureResult(-signal.SIGKILL, b"", "")
+        return CaptureResult(0, ATTACHED_PICTURE, "")
+    return run
 
 
-@pytest.mark.requires_ffmpeg
 class TestCoverArtExtractionIsBounded:
-    @pytest.fixture(scope="class")
-    def files(self, tmp_path_factory):
-        root = tmp_path_factory.mktemp("cover-bound")
-        video = root / "video.m4a"  # an .m4a carrying a real video stream: 50 frames
-        _ffmpeg_make("-f", "lavfi", "-i", "sine=frequency=440:duration=2",
-                     "-f", "lavfi", "-i", "testsrc=size=128x128:rate=25:duration=2",
-                     "-map", "0:a", "-map", "1:v", "-c:a", "aac", "-c:v", "mjpeg", "-f", "mp4", str(video))
-        cover = root / "cover.m4a"  # an ordinary attached picture
-        _ffmpeg_make("-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-                     "-f", "lavfi", "-i", "testsrc=size=128x128:rate=1:duration=1",
-                     "-map", "0:a", "-map", "1:v", "-c:a", "aac", "-c:v", "mjpeg",
-                     "-frames:v", "1", "-disposition:v", "attached_pic", "-f", "mp4", str(cover))
-        return {"video": video, "cover": cover}
+    @pytest.fixture
+    def picture(self, monkeypatch):
+        runner = CaptureRunner({"ffmpeg": CaptureResult(0, ATTACHED_PICTURE, "")})
+        monkeypatch.setattr(metadata, "run_capture", runner)
+        return runner
 
-    def test_a_video_stream_gives_one_picture_not_the_whole_stream(self, files):
-        data = metadata.extract_cover_art_bytes(files["video"], input_format="mov")
-        assert data is not None and _jpeg_count(data) == 1
+    @staticmethod
+    def _one_frame_of(runner, source):
+        [(cmd, call)] = runner.calls
+        assert cmd[cmd.index("-i") - 2:cmd.index("-i")] == ["-f", "mov"]
+        assert cmd[cmd.index("-i") + 1] == str(source)
+        after_input = cmd[cmd.index("-i") + 2:]
+        assert after_input[:5] == ["-an", "-vcodec", "copy", "-frames:v", "1"]
+        assert cmd[-3:] == ["-f", "image2pipe", "-"]
+        return call
 
-    def test_an_ordinary_cover_is_still_read(self, files):
-        data = metadata.extract_cover_art_bytes(files["cover"], input_format="mov")
-        assert data is not None and _jpeg_count(data) == 1
+    def test_a_video_stream_gives_one_picture_not_the_whole_stream(self, picture, tmp_path):
+        video = tmp_path / "video.m4a"  # an .m4a carrying a video stream: one frame of it is read
+        data = metadata.extract_cover_art_bytes(video, input_format="mov")
+        assert data == ATTACHED_PICTURE
+        self._one_frame_of(picture, video)
 
-    def test_a_picture_larger_than_the_bound_is_no_cover(self, files, monkeypatch):
+    def test_an_ordinary_cover_is_still_read(self, picture, tmp_path):
+        cover = tmp_path / "cover.m4a"  # an ordinary attached picture
+        data = metadata.extract_cover_art_bytes(cover, input_format="mov")
+        assert data == ATTACHED_PICTURE
+        self._one_frame_of(picture, cover)
+
+    def test_a_picture_larger_than_the_bound_is_too_large(self, tmp_path, monkeypatch):
         monkeypatch.setattr(metadata, "COVER_ART_MAX_BYTES", 1024, raising=False)
-        assert metadata.extract_cover_art_bytes(files["cover"], input_format="mov") is None
+        runner = CaptureRunner({"ffmpeg": CaptureOverflow("ffmpeg stdout exceeded 1024 bytes")})
+        monkeypatch.setattr(metadata, "run_capture", runner)
+        with pytest.raises(metadata.CoverArtTooLarge):
+            metadata.extract_cover_art_bytes(tmp_path / "cover.m4a", input_format="mov")
+        [(_, call)] = runner.calls
+        assert call["max_stdout_bytes"] == 1024
 
-    def test_a_shutdown_kills_the_extraction(self, files):
+    def test_a_shutdown_kills_the_extraction(self, tmp_path, monkeypatch):
         registry = FfmpegProcessRegistry()
         registry.close()  # shutting down: every run registered from now on is killed
-        with metadata.probes_killed_by(registry):
-            assert metadata.extract_cover_art_bytes(files["cover"], input_format="mov") is None
+        calls = []
+        monkeypatch.setattr(metadata, "run_capture", _killed_when_registered(registry, calls))
+        with metadata.tool_options(ToolOptions(registry=registry)):
+            assert metadata.extract_cover_art_bytes(tmp_path / "cover.m4a", input_format="mov") is None
+        [call] = calls
+        assert call["registry"] is registry and call["job_id"] is not None
 
 
-# --- U05-A-06: every probe here is bounded ---------------------------------------
-# A fake ffprobe that never answers stands in for a hung tool (a stalled disk, a
-# crafted file). Each probe must come back within the bound
-# (audio_identity.PROBE_TIMEOUT_S, shortened for the test): "unreadable for now",
-# never a hang, and never reported as a missing tool.
+# --- every probe here is bounded -------------------------------------------------
+# A probe that the runner reports as timed out stands in for a hung tool (a
+# stalled disk, a crafted file). Each probe must pass the one bound
+# (audio_identity.PROBE_TIMEOUT_S, read at call time; a marker value here) to the
+# runner and answer "unreadable for now", never a hang, and never reported as a
+# missing tool.
 
 
-@pytest.mark.integration
 class TestProbesAreBounded:
     @pytest.fixture(autouse=True)
-    def _hanging(self, monkeypatch, tmp_path):
-        from tests import hanging_ffprobe
-
-        hanging_ffprobe.install(monkeypatch, tmp_path)
-        hanging_ffprobe.shorten_bound(monkeypatch)
+    def _hung(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(audio_identity, "PROBE_TIMEOUT_S", 0.123)
+        self.runner = CaptureRunner({"ffprobe": CaptureTimeout("ffprobe timed out")})
+        monkeypatch.setattr(metadata, "run_capture", self.runner)
         self.audio = tmp_path / "song.flac"
         self.audio.write_bytes(b"not read: the fake never looks at it")
 
+    def _assert_bounded(self):
+        [(cmd, bound)] = self.runner.calls
+        assert cmd[0] == "ffprobe" and cmd[-1] == str(self.audio)
+        assert bound["timeout_s"] == audio_identity.PROBE_TIMEOUT_S == 0.123
+
     def test_a_hung_metadata_probe_answers_none_within_the_bound(self):
-        from tests.hanging_ffprobe import WITHIN_S, timed
+        result = metadata.ffprobe_for_metadata(self.audio)
 
-        with timed() as elapsed:
-            result = metadata.ffprobe_for_metadata(self.audio)
-
-        assert elapsed() < WITHIN_S
         assert result is None
+        self._assert_bounded()
 
     def test_a_hung_metadata_probe_is_unavailable_for_now_when_asked(self):
-        from tests.hanging_ffprobe import WITHIN_S, timed
+        with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable) as raised:
+            metadata.get_track_metadata(self.audio)
 
-        with timed() as elapsed:
-            with metadata.probe_unavailable_raises(), pytest.raises(metadata.ProbeUnavailable) as raised:
-                metadata.get_track_metadata(self.audio)
-
-        assert elapsed() < WITHIN_S
         assert "not found" not in str(raised.value)
+        self._assert_bounded()
 
     def test_a_hung_bitrate_probe_answers_unknown_within_the_bound(self):
-        from tests.hanging_ffprobe import WITHIN_S, timed
+        result = metadata.get_audio_bitrate_kbps(self.audio)
 
-        with timed() as elapsed:
-            result = metadata.get_audio_bitrate_kbps(self.audio)
-
-        assert elapsed() < WITHIN_S
         assert result is None
+        self._assert_bounded()

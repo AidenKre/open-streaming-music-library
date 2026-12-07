@@ -1,9 +1,8 @@
-"""Phase 7A.1a (7-U02, SC-24 routing rule, spec §4 "Routing under /tracks"):
-every parameterized track route uses the UUID path converter, so a literal
-child of ``/tracks`` (``warm``, ``uploads`` (7A.1d), Phase 8's
-``deletions``/``duplicates``) is never read as a track ID, whatever the
-declaration order. A UUID still reaches the track route; a non-UUID segment
-answers 404; a well-formed but unknown UUID answers exactly as before."""
+"""Every parameterized track route uses the UUID path converter, so a literal
+child of ``/tracks`` (``warm``, ``uploads``, ``deletions``, ``duplicates``)
+is never read as a track ID, whatever the declaration order. A UUID still
+reaches the track route; a non-UUID segment answers 404; a well-formed but
+unknown UUID answers exactly as before."""
 
 import uuid
 
@@ -11,28 +10,55 @@ import pytest
 from fastapi.routing import APIRoute
 
 from app.models import Track, TrackMetaData
+from tests.rows import MARKER, library_track
 
 UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
 
 def _add_track(client, title="Lucky"):
     library = client.app.state.admin_library
-    source = library.root / "Radiohead" / f"{title}.flac"
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_bytes(b"not really flac")
-    track = Track(
-        file_path=source,
-        metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-        ),
-    )
-    assert library.add_track(track)
-    return library.get_track_by_uuid(track.uuid_id)
+    return library_track(library, library.root / "Radiohead" / f"{title}.flac", title=title, write=MARKER)
+
+
+@pytest.fixture(scope="module")
+def seeded():
+    return {}
+
+
+@pytest.fixture(scope="module")
+def module_app_seed(seeded):
+    def seed(client):
+        from app.library import Library
+        from tests.owned_database import add_test_user
+
+        seeded["lucky"] = _add_track(client)
+        db = client.app.state.database
+        sam = Library(db, add_test_user(db, "sam"))
+        source = client.app.state.admin_library.root.parent / "sam" / "Theirs.flac"
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_bytes(b"sam's bytes")
+        theirs = Track(
+            file_path=source,
+            metadata=TrackMetaData(title="Theirs", artist="Sam", codec="flac", duration=1.0),
+        )
+        assert sam.add_track(theirs)
+        seeded["sam"] = sam
+        seeded["theirs"] = theirs
+
+    return seed
+
+
+@pytest.fixture
+def routes_restored(module_app_client):
+    """The shared app with its route order put back after the test."""
+    routes = module_app_client.app.router.routes
+    saved = list(routes)
+    yield module_app_client
+    routes[:] = saved
 
 
 def _place_uploads_list(app, *, first: bool):
-    """Move 7A.1d's real ``GET /tracks/uploads`` to the front or the end of
+    """Move the real ``GET /tracks/uploads`` to the front or the end of
     the app's routes, so the test holds whatever the declaration order."""
     routes = app.router.routes
     [route] = [
@@ -49,7 +75,8 @@ def _place_uploads_list(app, *, first: bool):
 # ── literal children reach their own routes ────────────────────────────────
 
 @pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
-def test_a_literal_child_reaches_its_route_in_either_order(app_client, first):
+def test_a_literal_child_reaches_its_route_in_either_order(routes_restored, first):
+    app_client = routes_restored
     _place_uploads_list(app_client.app, first=first)
 
     response = app_client.get("/tracks/uploads")
@@ -58,8 +85,8 @@ def test_a_literal_child_reaches_its_route_in_either_order(app_client, first):
 
 
 def _place_routes_under(app, prefix, *, first: bool):
-    """Move every route under ``prefix`` (a Phase 8 router's) to the front or
-    the end of the app's routes, keeping their relative order."""
+    """Move every route under ``prefix`` to the front or the end of
+    the app's routes, keeping their relative order."""
     routes = app.router.routes
     moved = [r for r in routes if isinstance(r, APIRoute) and r.path.startswith(prefix)]
     assert moved, f"no routes under {prefix}"
@@ -71,12 +98,13 @@ def _place_routes_under(app, prefix, *, first: bool):
         routes.extend(moved)
 
 
-# 8A.1 (plan D19, 8-U02): ``deletions`` left the non-UUID 404 list below; it
-# is a literal child now. With the switch off (the default) both deletion
-# routes answer the switch's 403, which only the deletions router gives.
+# ``deletions`` is a literal child, not in the non-UUID 404 list below. With
+# the switch off (the default) both deletion routes answer the switch's 403,
+# which only the deletions router gives.
 @pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
 @pytest.mark.parametrize("path", ["/tracks/deletions", "/tracks/deletions/preview"])
-def test_the_deletions_literal_reaches_its_router_in_either_order(app_client, first, path):
+def test_the_deletions_literal_reaches_its_router_in_either_order(routes_restored, first, path):
+    app_client = routes_restored
     _place_routes_under(app_client.app, "/tracks/deletions", first=first)
 
     response = app_client.post(path, json={})
@@ -84,15 +112,16 @@ def test_the_deletions_literal_reaches_its_router_in_either_order(app_client, fi
     assert response.status_code == 403, response.text
     assert response.json()["detail"]["error"] == "library_delete_disabled"
     # A GET or PATCH on the literal is not read as a track ID either: GET
-    # /tracks/deletions is the receipt list (8A.2b), readable with the switch off.
+    # /tracks/deletions is the receipt list, readable with the switch off.
     assert app_client.get(path).status_code == (200 if path == "/tracks/deletions" else 405)
     assert app_client.patch(path, json={}).status_code == 405
 
 
-# 8A.1 (plan D19, 8-U02): ``duplicates`` is a literal child too. 8A.4: its
-# router lists the caller's pairs (no switch: duplicate review needs none).
+# ``duplicates`` is a literal child too. Its router lists the caller's pairs
+# (no switch: duplicate review needs none).
 @pytest.mark.parametrize("first", [True, False], ids=["declared-first", "declared-last"])
-def test_the_duplicates_literal_reaches_its_router_in_either_order(app_client, first):
+def test_the_duplicates_literal_reaches_its_router_in_either_order(routes_restored, first):
+    app_client = routes_restored
     _place_routes_under(app_client.app, "/tracks/duplicates", first=first)
 
     response = app_client.get("/tracks/duplicates")
@@ -102,9 +131,10 @@ def test_the_duplicates_literal_reaches_its_router_in_either_order(app_client, f
     assert app_client.patch("/tracks/duplicates", json={}).status_code == 405
 
 
-def test_the_warm_literal_is_never_read_as_a_track_id(app_client):
+def test_the_warm_literal_is_never_read_as_a_track_id(module_app_client):
+    app_client = module_app_client
     # warm is a POST route; a GET or PATCH on its path must not be captured by
-    # the track routes (which answered "Track not found" before the converter).
+    # the track routes.
     assert app_client.get("/tracks/warm").status_code == 405
     assert app_client.patch("/tracks/warm", json={}).status_code == 405
     response = app_client.post(
@@ -127,15 +157,16 @@ def test_a_uuid_reaches_the_track_routes(app_client):
         json={"base_revision": track.revision, "title": "Renamed", "write_mode": "db_only"},
     )
     assert patched.status_code == 200, patched.text
-    assert patched.json()["uuid_id"] == track.uuid_id  # a plain string, as before
+    assert patched.json()["uuid_id"] == track.uuid_id  # a plain string
 
     streamed = app_client.get(f"/tracks/{track.uuid_id}/stream", params={"quality": "original"})
     assert streamed.status_code == 200, streamed.text
     assert streamed.content == b"not really flac"
 
 
-def test_the_handlers_receive_the_canonical_string(app_client):
-    track = _add_track(app_client)
+def test_the_handlers_receive_the_canonical_string(module_app_client, seeded):
+    app_client = module_app_client
+    track = seeded["lucky"]
     spelled = str(uuid.UUID(track.uuid_id)).upper()
 
     response = app_client.get(f"/tracks/{spelled}")
@@ -146,20 +177,21 @@ def test_the_handlers_receive_the_canonical_string(app_client):
 
 # ── non-UUID segments answer 404 ───────────────────────────────────────────
 
-# ``uploads`` left this list in 7A.1d: it is now a real literal child
-# (tests/test_uploads_api.py), covered by the literal-child tests above.
-# ``deletions`` left it in 8A.1 (plan D19) for the same reason.
+# ``uploads`` and ``deletions`` are not in this list: they are real literal
+# children (tests/test_uploads_api.py), covered by the literal-child tests above.
 @pytest.mark.parametrize("segment", ["nope", "123", UNKNOWN + "x"])
-def test_a_non_uuid_segment_answers_404_on_every_track_route(app_client, segment):
+def test_a_non_uuid_segment_answers_404_on_every_track_route(module_app_client, segment):
+    app_client = module_app_client
     assert app_client.get(f"/tracks/{segment}").status_code == 404
     assert app_client.get(f"/tracks/{segment}/stream").status_code == 404
     valid_body = {"base_revision": 1, "title": "x", "write_mode": "db_only"}
     assert app_client.patch(f"/tracks/{segment}", json=valid_body).status_code == 404
-    # The route never matches, so the body is never validated (was 422).
+    # The route never matches, so the body is never validated.
     assert app_client.patch(f"/tracks/{segment}", json={"bogus": 1}).status_code == 404
 
 
-def test_a_bad_quality_on_a_non_uuid_stream_answers_404(app_client):
+def test_a_bad_quality_on_a_non_uuid_stream_answers_404(module_app_client):
+    app_client = module_app_client
     response = app_client.get("/tracks/nope/stream", params={"quality": "bogus"})
 
     assert response.status_code == 404
@@ -167,7 +199,8 @@ def test_a_bad_quality_on_a_non_uuid_stream_answers_404(app_client):
 
 # ── a well-formed unknown UUID: behavior unchanged ─────────────────────────
 
-def test_an_unknown_uuid_answers_as_before(app_client):
+def test_an_unknown_uuid_answers_as_before(module_app_client):
+    app_client = module_app_client
     assert app_client.get(f"/tracks/{UNKNOWN}").json() == {"detail": "Track not found"}
     assert app_client.get(f"/tracks/{UNKNOWN}").status_code == 404
 
@@ -186,7 +219,8 @@ def test_an_unknown_uuid_answers_as_before(app_client):
     assert app_client.patch(f"/tracks/{UNKNOWN}", json={"bogus": 1}).status_code == 422
 
 
-def test_the_track_routes_declare_the_uuid_converter(app_client):
+def test_the_track_routes_declare_the_uuid_converter(module_app_client):
+    app_client = module_app_client
     paths = {
         (method, route.path)
         for route in app_client.app.routes
@@ -256,20 +290,9 @@ def test_every_spelling_reaches_downstream_as_the_canonical_id(app_client, monke
     assert set(seen["lock"]) == {track.uuid_id}
 
 
-def test_a_foreign_track_in_any_spelling_looks_absent(app_client):
-    from app.library import Library
-    from tests.owned_database import add_test_user
-
-    db = app_client.app.state.database
-    sam = Library(db, add_test_user(db, "sam"))
-    source = app_client.app.state.admin_library.root.parent / "sam" / "Theirs.flac"
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_bytes(b"sam's bytes")
-    theirs = Track(
-        file_path=source,
-        metadata=TrackMetaData(title="Theirs", artist="Sam", codec="flac", duration=1.0),
-    )
-    assert sam.add_track(theirs)
+def test_a_foreign_track_in_any_spelling_looks_absent(module_app_client, seeded):
+    app_client = module_app_client
+    sam, theirs = seeded["sam"], seeded["theirs"]
 
     for spelling in _spellings(theirs.uuid_id):
         assert app_client.get(f"/tracks/{spelling}").status_code == 404

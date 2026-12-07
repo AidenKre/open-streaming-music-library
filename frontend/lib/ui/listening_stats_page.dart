@@ -7,11 +7,10 @@
 /// count and the recap year. The pages, the recap image and its JSON export
 /// say so ("All times are UTC.", "All times UTC.", `time_zone: 'UTC'`).
 /// Not built: boundaries in
-/// the device's time zone. The owner postponed it on 2026-11-17 ("Not now,
-/// but save this feature somewhere that is easily findable").
+/// the device's time zone.
 ///
-/// What it would take (estimate 2026-11-17: roughly 300-500 lines with
-/// tests, plus an owner decision on whether Listening stats and Year in
+/// What it would take (roughly 300-500 lines with
+/// tests, plus a decision on whether Listening stats and Year in
 /// music switch together):
 /// - a zone seam (a provider converting local dates to instants and back):
 ///   a test process cannot set the local zone, and SQLite's `'localtime'`
@@ -33,7 +32,6 @@
 ///   `formatUtcInstant`, `recapMonthName`); in Year in music "YYYY · UTC",
 ///   "Generated <time> UTC", the image footer, and the JSON export's
 ///   `time_zone` field and note (schema 1).
-/// Decision: the owner's answer of 2026-11-17 to sign-off OPEN-9-08.
 library;
 
 import 'package:flutter/material.dart';
@@ -54,7 +52,7 @@ import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/playback_notice.dart';
 
-/// A page reached from Listening stats (9C.1 registers "Year in music").
+/// A page reached from Listening stats.
 @immutable
 class ListeningStatsLink {
   const ListeningStatsLink({
@@ -70,9 +68,8 @@ class ListeningStatsLink {
   final void Function(BuildContext context) open;
 }
 
-/// Pages reached from Listening stats, in order: the recap ('Year in music',
-/// 9C.1). Navigation is a view concern: `open`
-/// pushes on the caller's navigator.
+/// Pages reached from Listening stats, in order: the recap ('Year in music').
+/// Navigation is a view concern: `open` pushes on the caller's navigator.
 final listeningStatsLinksProvider = Provider<List<ListeningStatsLink>>(
   (ref) => [
     ListeningStatsLink(
@@ -89,7 +86,7 @@ final listeningStatsLinksProvider = Provider<List<ListeningStatsLink>>(
   ],
 );
 
-/// Listening stats (Phase 9 spec §4): a snapshot page over
+/// Listening stats: a snapshot page over
 /// `ListeningStatsControls`.
 class ListeningStatsPage extends ConsumerStatefulWidget {
   const ListeningStatsPage({super.key});
@@ -402,8 +399,9 @@ class _SyncIndicator extends ConsumerWidget {
         'This server doesn’t sync listening history yet, so only this '
             'device’s listens are shown.'
       else if (note.syncProblem)
-        'History sync has a problem; listens from your other devices may be '
-            'missing.',
+        note.refusal ??
+            'History sync has a problem; listens from your other devices may be '
+                'missing.',
       if (note.pendingListens > 0)
         'Includes ${note.pendingListens} '
             '${note.pendingListens == 1 ? 'listen' : 'listens'} from this '

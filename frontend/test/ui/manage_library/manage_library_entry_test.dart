@@ -1,15 +1,12 @@
-// 8B.1c S10: how Manage library is reached, and where server deletion can
-// NOT be reached.
-//  * Spec §6 para 1: "Settings -> Library tools -> Manage library: a row
-//    contributed to the Library tools section through the SC-21 registry
-//    (no SettingsPage edit) that opens SessionDestination.manageLibrary
-//    (SC-08)". Available when the `library_tools` block is present (SC-21).
-//  * SC-18: "separated UI (Manage library, never player menus)"; exit proof
-//    "a grep over the session destinations shows no server delete in any
-//    ordinary menu"; review 8-U07 "no ordinary-menu server delete".
-import 'dart:io';
-
-import 'package:drift/native.dart';
+// How Manage library is reached, and where server deletion can NOT be
+// reached.
+//  * Settings -> Library tools -> Manage library: a row contributed to the
+//    Library tools section through the registry (no SettingsPage edit) that
+//    opens SessionDestination.manageLibrary. Available when the
+//    `library_tools` block is present.
+//  * Server deletion lives in a separated UI (Manage library, never player
+//    menus): a grep over the session destinations shows no server delete in
+//    any ordinary menu.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +18,8 @@ import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 
+import '../../helpers/lib_sources.dart';
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import 'fake_manage_library_controls.dart';
@@ -51,7 +50,7 @@ void main() {
     late AppDatabase db;
     late BrowseHarness h;
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase(closeAtEnd: false);
       h = await BrowseHarness.create(db);
     });
     tearDown(() async {
@@ -100,18 +99,17 @@ void main() {
 
   group('no server delete anywhere else (grep)', () {
     // The only homes of server deletion: its model, its API, the Manage
-    // library page, and Possible duplicates' "Delete this copy" (8B.3, which
-    // opens the same single-track review).
+    // library page, and Possible duplicates' "Delete this copy" (which opens
+    // the same single-track review).
     bool allowed(String path) =>
         path.startsWith('lib/services/deletion/') ||
         path == 'lib/api/library_tools_api.dart' ||
         path.startsWith('lib/ui/manage_library/') ||
-        path.startsWith('lib/ui/duplicates/');
+        path.startsWith('lib/ui/duplicates/') ||
+        // It asks which deletion jobs are unfinished and sends no delete.
+        path == 'lib/services/uploads/upload_manager.dart';
 
-    final dartFiles = [
-      for (final f in Directory('lib').listSync(recursive: true))
-        if (f is File && f.path.endsWith('.dart')) f,
-    ];
+    final dartFiles = libSources();
 
     test('only the allowed files reach the delete-jobs model, its API or '
         'the review flow', () {
@@ -121,9 +119,9 @@ void main() {
         r'deletion_review_sheet\.dart|delete_jobs_manager\.dart',
       );
       final offenders = [
-        for (final f in dartFiles)
-          if (!allowed(f.path) && symbols.hasMatch(f.readAsStringSync()))
-            f.path,
+        for (final f in dartFiles.entries)
+          if (!allowed('lib/${f.key}') && symbols.hasMatch(f.value))
+            'lib/${f.key}',
       ];
       expect(offenders, isEmpty);
     });
@@ -134,15 +132,17 @@ void main() {
         caseSensitive: false,
       );
       final offenders = [
-        for (final f in dartFiles)
-          if (!allowed(f.path) && words.hasMatch(f.readAsStringSync())) f.path,
+        for (final f in dartFiles.entries)
+          if (!allowed('lib/${f.key}') && words.hasMatch(f.value))
+            'lib/${f.key}',
       ];
       expect(offenders, isEmpty);
     });
 
     test('the session destinations reach deletion only through Manage '
         'library', () {
-      final host = File('lib/ui/session/session_host.dart').readAsStringSync();
+      final host = dartFiles['ui/session/session_host.dart'];
+      if (host == null) fail('ui/session/session_host.dart is not under lib/');
       expect(host, isNot(contains('deletion_review')));
       expect(host, isNot(contains('DeleteJobs')));
       expect(

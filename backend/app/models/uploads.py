@@ -1,14 +1,22 @@
-"""Upload API DTOs (Phase 7 spec §4). The one home for upload request/response models."""
+"""Upload API DTOs. The one home for upload request/response models."""
 
 import re
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator, model_validator
 
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 from app.models.api_return_models import UploadLimitsInfo
 from app.services.track_edit import EditableFields
 
 _SHA256 = re.compile(r"[0-9a-fA-F]{64}")
+
+
+def _lower_digest(value: str) -> str:
+    if _SHA256.fullmatch(value) is None:
+        raise ValueError("sha256 must be 64 hex characters")
+    return value.lower()
 
 
 class AllocationItem(BaseModel):
@@ -16,15 +24,13 @@ class AllocationItem(BaseModel):
 
     item_uuid: UUID
     filename: str = Field(min_length=1, max_length=255)
-    byte_length: int = Field(ge=1)
+    byte_length: int = Field(ge=1, le=SQLITE_INTEGER_MAX)
     sha256: str
 
     @field_validator("sha256")
     @classmethod
     def _digest(cls, value: str) -> str:
-        if _SHA256.fullmatch(value) is None:
-            raise ValueError("sha256 must be 64 hex characters")
-        return value.lower()
+        return _lower_digest(value)
 
 
 class AllocationRequest(BaseModel):
@@ -33,6 +39,15 @@ class AllocationRequest(BaseModel):
     batch_uuid: UUID
     label: str | None = Field(default=None, max_length=200)
     items: list[AllocationItem] = Field(min_length=1)
+    auto_import: bool = False
+
+    @model_validator(mode="after")
+    def _absent_flag_is_false_flag(self):
+        # An explicit false is the same request as leaving the flag out, so the
+        # receipt hash (exclude_unset) must not see it.
+        if not self.auto_import:
+            self.__pydantic_fields_set__.discard("auto_import")
+        return self
 
     @model_validator(mode="after")
     def _absent_label_is_null_label(self):
@@ -65,9 +80,9 @@ class UploadItemError(BaseModel):
 
 class DuplicateCoverageOut(BaseModel):
     subject_state: str
-    library_pending: int
-    library_failed: int
-    library_not_comparable: int
+    library_pending: int | None
+    library_failed: int | None
+    library_not_comparable: int | None
 
 
 class DuplicateTrackSummary(BaseModel):
@@ -131,6 +146,20 @@ class UploadItemOut(BaseModel):
     result_revision: int | None
     duplicate_kind: str | None
     conflict_matches: list[DuplicateMatchOut] | None
+    hold_reason: str | None
+
+
+class UploadTallyOut(BaseModel):
+    imported: int = Field(ge=0)
+    skipped: int = Field(ge=0)
+    need_review: int = Field(ge=0)
+    failed: int = Field(ge=0)
+    waiting_to_check: int = Field(ge=0)
+    queued: int = Field(ge=0)
+    uploading: int = Field(ge=0)
+    importing: int = Field(ge=0)
+    cancelled: int = Field(ge=0)
+    expired: int = Field(ge=0)
 
 
 class UploadBatchOut(BaseModel):
@@ -140,6 +169,9 @@ class UploadBatchOut(BaseModel):
     updated_at: int
     item_count: int
     state_counts: dict[str, int]
+    auto_import: bool
+    tally: UploadTallyOut
+    failed_imports: int = Field(ge=0)
     items_path: str
 
 
@@ -200,3 +232,51 @@ class ResolveDuplicateOperation(BaseModel):
 
     item_uuid: UUID
     request: ResolveDuplicateRequest
+
+
+class UploadUsageOut(BaseModel):
+    """What ``GET /tracks/uploads/usage`` answers: the caller's own numbers.
+    ``limit_bytes`` is always present; ``None`` means no limit. ``queued_bytes`` is the
+    summed expected bytes of the caller's files announced and not yet sent."""
+
+    library_bytes: int
+    library_sizes_unknown: int
+    waiting_bytes: int
+    queued_bytes: int
+    limit_bytes: int | None
+    waiting_to_check: int
+    background_paused: bool
+
+
+class KnownFileIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    sha256: str
+    byte_length: int = Field(gt=0, le=SQLITE_INTEGER_MAX)
+
+    @field_validator("sha256")
+    @classmethod
+    def _digest(cls, value: str) -> str:
+        return _lower_digest(value)
+
+
+class KnownFilesRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: list[KnownFileIn] = Field(max_length=500)
+
+
+class KnownFileOut(BaseModel):
+    """One file the server knows. ``status`` decides which of the other fields is set."""
+
+    sha256: str
+    byte_length: int
+    status: Literal["in_library", "waiting", "failed_before"]
+    track_uuid: str | None = None
+    item_uuid: str | None = None
+    state: str | None = None
+    error_code: str | None = None
+
+
+class KnownFilesOut(BaseModel):
+    known: list[KnownFileOut]

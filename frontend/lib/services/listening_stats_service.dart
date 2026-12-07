@@ -3,8 +3,7 @@ import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
-/// One statistics snapshot (spec §4; SC-10): the token and every read made
-/// under it.
+/// One statistics snapshot: the token and every read made under it.
 class StatsSnapshot {
   const StatsSnapshot({
     required this.token,
@@ -22,7 +21,7 @@ class StatsSnapshot {
   final int pendingListens;
 }
 
-/// The statistics page's model-side snapshot read (9-R1-14).
+/// The statistics page's model-side snapshot read.
 class ListeningStatsService {
   ListeningStatsService(this._stats, this._snapshots);
 

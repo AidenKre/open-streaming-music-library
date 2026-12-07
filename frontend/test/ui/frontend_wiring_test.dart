@@ -1,11 +1,9 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:http/testing.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -15,6 +13,7 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_database.dart';
 import 'fake_player_controls.dart';
 
 class _NoRecovery extends RecoveryService {
@@ -24,13 +23,12 @@ class _NoRecovery extends RecoveryService {
 }
 
 /// The app root keeps playbackWiringProvider alive for the whole provider
-/// scope, from before StartupGate has connected (SC-27).
+/// scope, from before StartupGate has connected.
 void main() {
   testWidgets('the app root binds OS media input for the scope lifetime',
       (tester) async {
     SharedPreferences.setMockInitialValues({}); // login screen, no session
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final bridge = AudioServiceBridge();
     final controls = FakePlayerControls();
     await tester.pumpWidget(ProviderScope(

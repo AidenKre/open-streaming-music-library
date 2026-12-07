@@ -1,4 +1,4 @@
-"""Phase M.1b (M-U12, spec §5.3 "Placement"): the real app's boundary wiring.
+"""The real app's boundary wiring.
 
 The auth middleware is registered outermost: it is the first user middleware
 and sits directly inside Starlette's ``ServerErrorMiddleware``, so it runs

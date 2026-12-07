@@ -1,15 +1,15 @@
-// Phase 7B.2d S5: the batch duplicate summary (model, pure). Spec §7
-// Duplicate UX: "When review starts, show a summary line computed over the
-// snapshot, for example '3 of 20 files may already be in your library · 2
-// are duplicates within this upload'. When any item's report has partial
-// coverage, add a footnote derived from SC-25 LayerCoverage: 'Only exact
-// copies are detected on this server' (no fingerprint tool), 'N library
-// tracks not yet scanned' (library_pending), or 'N library tracks could not
-// be checked' (library_failed). … Tracks the library cannot fingerprint by
-// design are disclosed in the details, not as an unfinished scan. Never
-// show 'No duplicates' unless coverage is complete." Computed from
-// `duplicate_check` only; a null report (not checked yet) is not an empty
-// one. D34: the summary never claims "no duplicates within this upload".
+// The batch duplicate summary (model, pure). When review starts, a summary
+// line is computed over the snapshot, for example '3 of 20 files may already
+// be in your library · 2 are duplicates within this upload'. When any
+// item's report has partial coverage, a footnote derived from the layer
+// coverage is added: 'Only exact copies are detected on this server' (no
+// fingerprint tool), 'N library tracks not yet scanned' (library_pending),
+// or 'N library tracks could not be checked' (library_failed). Tracks the
+// library cannot fingerprint by design are disclosed in the details, not as
+// an unfinished scan. Never 'No duplicates' unless coverage is complete.
+// Computed from `duplicate_check` only; a null report (not checked yet) is
+// not an empty one. The summary never claims "no duplicates within this
+// upload".
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
@@ -57,6 +57,25 @@ void main() {
     ];
     expect(DuplicateSummary.of(items).line,
         '1 is a duplicate within this upload · '
+        '1 matches a file in another upload');
+  });
+
+  test('a match in another batch of the same review reads as this upload',
+      () {
+    UploadItem withMatchIn(String batch) => reviewItem('a',
+        batchUuid: 'b-1',
+        check: duplicateCheckJson(matches: [
+          stagedMatchJson('z', batchUuid: batch),
+        ]));
+    expect(
+        DuplicateSummary.of([withMatchIn('b-2')],
+            sameUpload: {'b-1', 'b-2'}).line,
+        '1 is a duplicate within this upload');
+    expect(DuplicateSummary.of([withMatchIn('b-2')]).line,
+        '1 matches a file in another upload');
+    expect(
+        DuplicateSummary.of([withMatchIn('b-9')],
+            sameUpload: {'b-1', 'b-2'}).line,
         '1 matches a file in another upload');
   });
 

@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import '../helpers/no_server_api.dart';
+import '../helpers/test_database.dart';
 
 TrackUI _t(String uuid, String? quality) => TrackUI(
   uuidId: uuid,
@@ -42,14 +42,14 @@ class _Recording extends DownloadManager {
   }
 }
 
-/// The stale re-download rule (formerly in StaleDownloadsBanner; SC-26).
+/// The stale re-download rule.
 void main() {
   late AppDatabase db;
   late Directory dir;
   late LocalCoverArtStore store;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     dir = await Directory.systemTemp.createTemp('redownload');
     store = await LocalCoverArtStore.create(
       directoryProvider: () async => dir,

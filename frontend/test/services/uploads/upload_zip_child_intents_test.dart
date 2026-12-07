@@ -1,7 +1,7 @@
-// Phase 7B.2c S4: the files of an unpacked ZIP become local upload intents
-// (7A.2d: children are ordinary items with `parent_item_uuid`, listed after
-// their parent, `validating` as soon as the manifest exists; "a review_ready
-// child is reviewed and committed like any item"). A child is adopted when
+// The files of an unpacked ZIP become local upload intents (children are
+// ordinary items with `parent_item_uuid`, listed after their parent,
+// `validating` as soon as the manifest exists; a review_ready child is
+// reviewed and committed like any item). A child is adopted when
 // the status poll lists it under a parent this sign-in uploaded (and by the
 // review flow, through the same store method), so its review draft, its
 // commit (DurableSubmission) and its status live where every other item's
@@ -13,12 +13,17 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_manager.dart';
+import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
+import 'package:frontend/services/uploads/upload_polling.dart';
 
+import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart';
 
@@ -45,42 +50,78 @@ UploadIntentRecord _record(String uuid, {String? parent, String state =
   localBindingId: 'bind-1',
 );
 
+/// A harness whose binding is verified and whose database already holds the
+/// local archive `u-2` of batch `u-1`, `validating` (as it is once its bytes
+/// are on the server): no file is made, hashed or sent.
+Future<UploadHarness> _archiveHarness(ValueListenable<bool> visible) async {
+  final h = await UploadHarness.create(visible: visible);
+  h.feature = const AdvertisedFeature(
+    UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
+    fromCache: false,
+  );
+  await h.store.insertAll(h.token, [
+    const NewUploadIntent(
+      itemUuid: 'u-2',
+      batchUuid: 'u-1',
+      selectionIndex: 0,
+      displayName: 'album.zip',
+      descriptor: UploadSourceDescriptor(
+        path: '/seeded/album.zip',
+        length: 9,
+        sha256:
+            '0000000000000000000000000000000000000000000000000000000000000000',
+        mtimeMs: 1,
+      ),
+    ),
+  ], state: 'validating');
+  await h.verify();
+  return h;
+}
+
 void main() {
   late UploadHarness h;
   late ValueNotifier<bool> visible;
 
-  setUp(() async {
+  /// Starts a poll harness: the page becomes visible while the server lists
+  /// no batch and no item, and the page-entry pass that follows adopts
+  /// nothing, so what a test scripts afterwards is only met by a tick.
+  Future<void> startPolling() async {
     visible = ValueNotifier(false);
-    h = await UploadHarness.create(visible: visible);
-    h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
-      fromCache: false,
-    );
-    await h.verify();
-    await h.manager.addFiles([await h.file('album.zip', 'zip-bytes')]);
+    h = await _archiveHarness(visible);
+    visible.value = true;
     await h.pump();
-    h.api.openPuts.single.complete(state: 'validating', batchUuid: 'u-1');
-    await h.pump();
-  });
-  tearDown(() => h.dispose());
+    expect(await h.states(), {'u-2': 'validating'});
+  }
+
+  // The harness ends before the notifier it listens to is disposed.
+  Future<void> endPolling() async {
+    await h.dispose();
+    visible.dispose();
+  }
 
   void serverLists(List<Map<String, dynamic>> items) {
     h.api.onListItems = (batch, after) async =>
         UploadItemPage.fromJson({'items': items, 'next_after': null});
   }
 
-  Future<void> poll() async {
-    visible.value = true;
-    await h.pump();
-    h.timers.fire(UploadManager.pollInterval);
-    await h.pump();
+  /// One visible tick: the armed timer asks for a pass, which reads the item
+  /// page of `u-1`.
+  Future<void> tick() async {
+    final reads = h.api.calls.where((c) => c == 'listItems u-1').length;
+    h.timers.fire(UploadPolling.visibleInterval);
+    await h.manager.idle();
+    expect(
+      h.api.calls.where((c) => c == 'listItems u-1').length,
+      greaterThan(reads),
+      reason: 'the tick read the item page of u-1',
+    );
   }
 
   Future<List<Map<String, Object?>>> rows() async => [
     for (final r in await h.db
         .customSelect(
           'SELECT item_uuid, parent_item_uuid, batch_uuid, display_name, '
-          'last_state, source_descriptor_json, local_binding_id '
+          'last_state, source_path, local_binding_id '
           'FROM upload_intents ORDER BY item_uuid',
         )
         .get())
@@ -89,13 +130,15 @@ void main() {
 
   test('the poll adopts the children listed under a local archive, with '
       'their parent, name and state, and no source', () async {
+    await startPolling();
+    addTearDown(endPolling);
     serverLists([
       itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
       _child('c-1', name: 'disc1/01.flac'),
       _child('c-2', name: 'disc1/02.flac', state: 'review_ready'),
     ]);
 
-    await poll();
+    await tick();
 
     final all = {for (final r in await rows()) r['item_uuid']: r};
     expect(all.keys, containsAll(['u-2', 'c-1', 'c-2']));
@@ -104,50 +147,60 @@ void main() {
     expect(all['c-1']!['batch_uuid'], 'u-1');
     expect(all['c-1']!['display_name'], 'disc1/01.flac');
     expect(all['c-1']!['last_state'], 'validating');
-    expect(all['c-1']!['source_descriptor_json'], isNull);
+    expect(all['c-1']!['source_path'], isNull);
     expect(all['c-1']!['local_binding_id'], h.token);
     expect(all['c-2']!['last_state'], 'review_ready');
   });
 
   test('an adopted child is polled like any item: its new state is stored',
       () async {
+    await startPolling();
+    addTearDown(endPolling);
     serverLists([
       itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
       _child('c-1'),
     ]);
-    await poll();
+    await tick();
 
     serverLists([
       itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
       _child('c-1', state: 'review_ready'),
     ]);
-    h.timers.fire(UploadManager.pollInterval);
-    await h.pump();
+    await tick();
 
     expect((await h.states())['c-1'], 'review_ready');
   });
 
   test('adopting again never overwrites a child that is already tracked',
       () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db, reconciled: true);
+    final store = UploadIntentStore(
+      db: db,
+      binding: ServerBindingRepository(db),
+      clock: FakeClock(startUtcMs: 9000),
+    );
     final child = UploadItem.fromJson(_child('c-1', state: 'review_ready'));
-    await h.store.adoptChildren(h.token, [child]);
-    await h.store.update(h.token, ['c-1'],
+    await store.adoptChildren(token, [child]);
+    await store.update(token, ['c-1'],
         lastState: const Value('review_submitted'));
 
-    await h.store.adoptChildren(h.token, [child]);
+    await store.adoptChildren(token, [child]);
 
-    expect((await h.states())['c-1'], 'review_submitted');
+    expect((await store.find(token, 'c-1'))!.lastState, 'review_submitted');
   });
 
   test('items whose parent is not a local upload, and top-level items '
       'without an intent, are not adopted', () async {
+    await startPolling();
+    addTearDown(endPolling);
     serverLists([
       itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
       _child('c-9', parent: 'someone-elses-archive'),
       itemJson('x-1', batchUuid: 'u-1', state: 'review_ready'),
     ]);
 
-    await poll();
+    await tick();
 
     final ids = {for (final r in await rows()) r['item_uuid']};
     expect(ids, isNot(contains('c-9')));
@@ -156,13 +209,17 @@ void main() {
 
   test('a child is never transferred, even in a state a transfer starts '
       'from', () async {
+    visible = ValueNotifier(false);
+    h = await UploadHarness.create(visible: visible);
+    addTearDown(endPolling);
+    await h.verify();
     await h.store.adoptChildren(
         h.token, [UploadItem.fromJson(_child('c-1', state: 'allocated'))]);
     final putsBefore = h.api.openPuts.length;
     final openedBefore = h.opened.length;
 
     h.manager.request('test', bypassBackoff: true);
-    await h.pump();
+    await h.manager.idle();
 
     expect(h.api.openPuts.length, putsBefore);
     expect(h.opened.length, openedBefore);
@@ -173,7 +230,7 @@ void main() {
   });
 
   test('the Uploads page lists an archive once, not its children', () {
-    final overview = UploadsOverview.of(
+    final overview = overviewOfIntents(
       intents: [
         _record('zip', state: 'expanded'),
         _record('c-1', parent: 'zip'),

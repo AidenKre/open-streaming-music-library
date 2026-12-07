@@ -1,9 +1,7 @@
-// Phase 6A.2 (spec §5 "Place Play/Shuffle in artist/album detail body
-// before list/grid ... Do not add them to browse-all Artists/Albums/Tracks",
-// 6-U09 detail half): the collection action header appears only on an
-// artist's album grid and an album's track list, above the content, and its
-// states come from the real availability predicate.
-import 'package:drift/native.dart';
+// The collection action header appears only on an artist's album grid and
+// an album's track list, above the content, never on browse-all
+// Artists/Albums/Tracks, and its states come from the real availability
+// predicate.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -18,6 +16,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'browse_harness.dart';
 import 'fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -35,15 +34,11 @@ void main() {
   ];
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, seed);
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     actions = FakeLibraryActions();
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Future<void> pump(WidgetTester tester, Widget page,

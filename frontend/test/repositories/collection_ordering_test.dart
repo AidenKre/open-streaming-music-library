@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/repositories/queue_repository.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/test_database.dart';
 
 /// Ordering primitives shared by the browse watch queries and the queue
 /// insert (real in-memory SQLite). Expected orders are written out by hand,
@@ -17,10 +17,9 @@ void main() {
   late AppDatabase db;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue writes are fenced
+    db = testDatabase();
+    await seedTestBinding(db); // queue writes are fenced
   });
-  tearDown(() => db.close());
 
   group('track ORDER BY: nullsAs and caseInsensitive', () {
     // Album 1. Keys under (disc ?? 0, track ?? 0, title nocase, uuid):
@@ -73,7 +72,7 @@ void main() {
   group('CollectionOrdering.albumTracks via BrowseRepository', () {
     test('album detail orders by disc, track (missing = 0), title, uuid',
         () async {
-      // Same keys as above; the order is a model rule now, not a view list.
+      // Same keys as above.
       await seedLibrary(db, const [
         SeedTrack(uuid: 't1', title: 'beta', artistId: 1, artist: 'A',
             albumId: 1, album: 'X', discNumber: null, trackNumber: 1),
@@ -93,10 +92,9 @@ void main() {
     });
 
     test('a compilation follows track numbers, not track artists', () async {
-      // Album 5 by "Various" (artist 9); the track artists differ. The old
-      // view order (artist, album, disc, track) put Amy's track 2 first.
-      // Inserted out of order, and uuids sort against the track numbers, so
-      // neither insertion order nor a uuid fallback can pass this.
+      // Album 5 by "Various" (artist 9); the track artists differ. Inserted
+      // out of order, and uuids sort against the track numbers, so neither
+      // insertion order nor a uuid fallback can pass this.
       await seedLibrary(db, const [
         SeedTrack(uuid: 'a-second', title: 'Second', artistId: 9,
             artist: 'Amy', albumId: 5, album: 'Hits', trackNumber: 2),
@@ -178,7 +176,6 @@ void main() {
       expect(albums.map((a) => a.id), [9, 5, 2, 1, 3, 4]);
     });
 
-    // Characterization: the artist list order is unchanged by Phase 4.
     test('artists order by name, case-insensitively', () async {
       await seedLibrary(db, const [
         SeedTrack(uuid: 'x', title: 'x', artistId: 3, artist: 'adele'),
@@ -238,8 +235,8 @@ void main() {
       );
     });
 
-    // Changed on purpose in 6A.1a: Phase 4 kept the whole membership
-    // offline; Phase 6 narrows an offline collection to its downloads.
+    // An offline collection is narrowed to its downloads, not the whole
+    // membership.
     test('Phase 6: offline narrows a collection to its downloaded members',
         () async {
       await markDownloaded(db, 'n1');
@@ -392,8 +389,8 @@ void main() {
       expect(await uuids(TrackScope(remote), offline: true), ['a1']);
     });
 
-    // Review R1-3: offline a multi-track list plays when any member is
-    // downloaded (PlaybackAvailability), so its membership is narrowed too.
+    // Offline a multi-track list plays when any member is downloaded
+    // (PlaybackAvailability), so its membership is narrowed too.
     test('an explicit track list keeps its downloaded members, in list order',
         () async {
       final byUuid = {

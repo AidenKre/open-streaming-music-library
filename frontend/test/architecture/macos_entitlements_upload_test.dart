@@ -1,9 +1,8 @@
-// Phase 7 (DEV-7-03, plan O6): a sandboxed macOS app can read a file the
-// user picked only with a `com.apple.security.files.user-selected.*`
-// entitlement. Phase 9 (decision O5, DEV-9-02) moved it from read-only to
-// read-write: the recap's Save panel writes the file the user chose, and
-// read-write includes read, so the upload picker keeps working. The
-// read-only key is gone so the two never disagree. Both entitlement files
+// A sandboxed macOS app can read a file the user picked only with a
+// `com.apple.security.files.user-selected.*` entitlement. It is read-write
+// rather than read-only: the recap's Save panel writes the file the user
+// chose, and read-write includes read, so the upload picker keeps working.
+// The read-only key is gone so the two never disagree. Both entitlement files
 // carry the same rule.
 import 'dart:io';
 
@@ -22,7 +21,7 @@ String? _valueOf(String plist, String key) {
   return match?.group(1);
 }
 
-/// Sign-off OPEN-A-10: every entitlement each file may hold, so no
+/// Every entitlement each file may hold, so no
 /// permission is added without changing this list. The microphone
 /// (`com.apple.security.audio-input`) was removed: no feature records audio.
 /// JIT and the incoming-network server are debug/profile only (Flutter's

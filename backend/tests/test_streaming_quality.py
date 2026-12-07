@@ -5,24 +5,24 @@ from pathlib import Path
 import pytest
 
 from app.models import Track, TrackMetaData
-from app.services import track_source
+from app.services import audio_identity, metadata, track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncoderCoordinator, EncodeResult
+from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, EncodeResult
+from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.tool_stand_ins import CaptureRunner
+from app.database.tracks import SIZE_UNCHANGED
 
-# The master admin's id: only its tracks are routed to default_cache (M.2a).
+# The master admin's id: only its tracks are routed to default_cache.
 ADMIN_OWNER = 1
 
 
 
 def _fake_transcode_factory(payload_for_quality):
-    """Returns a transcode_fn that writes a deterministic byte payload.
+    """Returns a transcode_fn that writes a deterministic byte payload."""
 
-    Avoids invoking real ffmpeg in tests so they stay quick + deterministic.
-    """
-
-    def fake_transcode(source: Path, dest: Path, bitrate: int) -> bool:
+    def fake_transcode(source: Path, dest: Path, bitrate: int, options=None) -> bool:
         if not source.exists():
             return False
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +79,17 @@ def _add_track_with_file(
     return track
 
 
+# ffprobe's answer for a file it cannot read: a non-zero exit and no output.
+_PROBE_FAILED = CaptureResult(returncode=1, stdout=b"", stderr="")
+
+
+def _record_probes(monkeypatch, answer):
+    """Stand in for the bitrate probe's runner; returns the recorder."""
+    runner = CaptureRunner({"ffprobe": answer})
+    monkeypatch.setattr(metadata, "run_capture", runner)
+    return runner
+
+
 class TestStreamQuality:
     def test_stream__no_quality__returns_original(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path)
@@ -111,33 +122,26 @@ class TestStreamQuality:
 
         assert body == original_bytes
 
-    @pytest.mark.parametrize("quality,expected_bitrate", [
-        ("320", 320),
-        ("256", 256),
-        ("192", 192),
-        ("128", 128),
-    ])
-    def test_stream__quality_preset__transcodes(
-        self, client, tmp_path, quality, expected_bitrate
-    ):
-        track = _add_track_with_file(client, tmp_path)
-        seen_bitrates: list[int] = []
+    def test_stream__quality_preset__transcodes(self, client, tmp_path):
+        for quality, expected_bitrate in [("320", 320), ("256", 256), ("192", 192), ("128", 128)]:
+            track = _add_track_with_file(client, tmp_path, name=f"q{quality}.flac")
+            seen_bitrates: list[int] = []
 
-        def payload(bitrate: int) -> bytes:
-            seen_bitrates.append(bitrate)
-            return f"BR={bitrate}-".encode("utf-8") * 50
+            def payload(bitrate: int) -> bytes:
+                seen_bitrates.append(bitrate)
+                return f"BR={bitrate}-".encode("utf-8") * 50
 
-        _install_fake_coordinator(client, payload_for_quality=payload)
+            _install_fake_coordinator(client, payload_for_quality=payload)
 
-        with client.stream(
-            "GET", f"/tracks/{track.uuid_id}/stream?quality={quality}"
-        ) as resp:
-            assert resp.status_code == 200, resp.text
-            assert resp.headers["content-type"].startswith("audio/mp4")
-            body = b"".join(resp.iter_bytes())
+            with client.stream(
+                "GET", f"/tracks/{track.uuid_id}/stream?quality={quality}"
+            ) as resp:
+                assert resp.status_code == 200, (resp.text, quality)
+                assert resp.headers["content-type"].startswith("audio/mp4"), quality
+                body = b"".join(resp.iter_bytes())
 
-        assert seen_bitrates == [expected_bitrate]
-        assert f"BR={expected_bitrate}-".encode("utf-8") in body
+            assert seen_bitrates == [expected_bitrate], quality
+            assert f"BR={expected_bitrate}-".encode("utf-8") in body, quality
 
     def test_stream__transcoded__returns_bitrate_and_extension_headers(
         self, client, tmp_path
@@ -173,11 +177,8 @@ class TestStreamQuality:
     def test_stream__passthrough_unknown_codec__uses_source_suffix(
         self, client, tmp_path
     ):
-        """Codec strings outside [MIME_EXTENSION] (opus, vorbis, ...) used
-        to surface as ``X-Audio-Extension: audio`` because the lookup fell
-        through to a literal string fallback. The fix is to use the source
-        file's own suffix when the codec isn't mapped — that's what the
-        client would have got from a direct file download anyway."""
+        """A codec outside [MIME_EXTENSION] (opus, vorbis, ...) gets the source
+        file's own suffix, as a direct file download would, never ``audio``."""
         track = _add_track_with_file(
             client, tmp_path, name="track.opus", codec="opus"
         )
@@ -195,7 +196,6 @@ class TestStreamQuality:
     def test_stream__passthrough__serves_source_when_bitrate_below_requested(
         self, client, tmp_path
     ):
-        """When source bitrate <= requested quality, source is served as-is."""
         track = _add_track_with_file(
             client, tmp_path, name="low.mp3", bitrate_kbps=96.0
         )
@@ -222,7 +222,6 @@ class TestStreamQuality:
         assert transcoded["calls"] == 0
 
     def test_stream__passthrough__range_request_works(self, client, tmp_path):
-        """Passthrough still handles Range requests correctly."""
         track = _add_track_with_file(
             client, tmp_path, name="low.mp3", bitrate_kbps=64.0
         )
@@ -271,7 +270,7 @@ class TestStreamQuality:
         # A genuine encode failure (source present) is still a 500, not a 404.
         track = _add_track_with_file(client, tmp_path)
 
-        def _failing_transcode(src, dst, bitrate):
+        def _failing_transcode(src, dst, bitrate, options=None):
             return False
 
         coordinator = _install_fake_coordinator(
@@ -319,19 +318,18 @@ class TestStreamQuality:
         assert body == encoded_payload[10:30]
 
     def test_stream__passthrough__ffprobe_fallback_when_db_bitrate_zero(
-        self, client, tmp_path
+        self, client, tmp_path, monkeypatch
     ):
         """When DB bitrate_kbps is 0/unknown, coordinator ffprobes the source.
 
-        The source file here is not a real audio file so ffprobe returns None,
-        meaning the coordinator cannot confirm passthrough and will attempt to
-        transcode. We verify that (a) the request succeeds, (b) the fake
-        transcoder runs (since ffprobe returns None on a fake file, passthrough
-        won't trigger), and (c) the response headers are still present.
+        The probe answers as ffprobe does for a file it cannot read, so the
+        bitrate is None: the coordinator cannot confirm passthrough and
+        transcodes, and the response headers are still present.
         """
         track = _add_track_with_file(
             client, tmp_path, name="unknown_bitrate.mp3", bitrate_kbps=None
         )
+        probes = _record_probes(monkeypatch, _PROBE_FAILED)
         transcode_calls = {"n": 0}
 
         def payload(bitrate: int) -> bytes:
@@ -348,34 +346,34 @@ class TestStreamQuality:
             assert "x-audio-extension" in resp.headers
             _ = b"".join(resp.iter_bytes())
 
-        # ffprobe returns None on a fake file → coordinator falls through to
-        # transcoding (since it can't confirm source_bitrate <= requested).
         assert transcode_calls["n"] == 1
+        assert [cmd[0] for cmd, _ in probes.calls] == ["ffprobe"]
 
-    @pytest.mark.integration
     def test_stream__unknown_bitrate__a_hung_probe_still_answers(
         self, client, tmp_path, monkeypatch
     ):
-        """U05-A-06: with no stored bitrate the coordinator probes the source
+        """With no stored bitrate the coordinator probes the source
         inside the (uuid, quality) lock. A probe that never answers ends at the
-        bound: the bitrate is unknown, the request transcodes and answers."""
-        from tests import hanging_ffprobe
-
-        hanging_ffprobe.install(monkeypatch, tmp_path)
-        hanging_ffprobe.shorten_bound(monkeypatch)
+        bound: the bitrate is unknown, the request transcodes and answers.
+        The runner's own deadline tests (``test_ffmpeg_runner.py``) end the
+        process; here the runner answers that it timed out."""
         track = _add_track_with_file(
             client, tmp_path, name="hung_probe.mp3", bitrate_kbps=None
         )
+        probes = _record_probes(monkeypatch, CaptureTimeout("ffprobe timed out"))
         _install_fake_coordinator(client, payload_for_quality=lambda br: b"TRANSCODED" * 20)
 
-        with hanging_ffprobe.timed() as elapsed:
-            with client.stream(
-                "GET", f"/tracks/{track.uuid_id}/stream?quality=320"
-            ) as resp:
-                assert resp.status_code == 200
-                body = b"".join(resp.iter_bytes())
+        with client.stream(
+            "GET", f"/tracks/{track.uuid_id}/stream?quality=320"
+        ) as resp:
+            assert resp.status_code == 200
+            body = b"".join(resp.iter_bytes())
 
-        assert elapsed() < hanging_ffprobe.WITHIN_S
+        [(cmd, bound)] = probes.calls
+        assert cmd[0] == "ffprobe" and cmd[-1] == str(track.file_path)
+        assert "stream=bit_rate" in cmd
+        assert bound["timeout_s"] == audio_identity.PROBE_TIMEOUT_S > 0
+        assert bound["held"] is ToolLane.PLAYBACK
         assert body == b"TRANSCODED" * 20
 
     def test_original_quality_unknown_bitrate__header_omitted(self, client, tmp_path):
@@ -410,17 +408,20 @@ class TestStreamCodecRevisionHeaders:
             _ = b"".join(resp.iter_bytes())
             return resp.headers
 
-    @pytest.mark.parametrize("codec,name", [("flac", "t.flac"), ("mp3", "t.mp3")])
-    @pytest.mark.parametrize("quality", [None, "original"])
-    def test_passthrough__master_codec_and_revision(self, client, tmp_path, codec, name, quality):
-        track = _add_track_with_file(client, tmp_path, name=name, codec=codec)
-        _install_fake_coordinator(client, payload_for_quality=lambda br: b"FAKE" * 20)
-        revision = client.app.state.admin_library.get_track_by_uuid(track.uuid_id).revision
+    def test_passthrough__master_codec_and_revision(self, client, tmp_path):
+        for quality in [None, "original"]:
+            for codec, name in [("flac", "t.flac"), ("mp3", "t.mp3")]:
+                case = (quality, codec)
+                track = _add_track_with_file(
+                    client, tmp_path, name=f"{quality}-{name}", codec=codec
+                )
+                _install_fake_coordinator(client, payload_for_quality=lambda br: b"FAKE" * 20)
+                revision = client.app.state.admin_library.get_track_by_uuid(track.uuid_id).revision
 
-        headers = self._get_headers(client, track.uuid_id, quality)
+                headers = self._get_headers(client, track.uuid_id, quality)
 
-        assert headers["x-audio-codec"] == codec
-        assert headers["x-track-revision"] == str(revision)
+                assert headers["x-audio-codec"] == codec, case
+                assert headers["x-track-revision"] == str(revision), case
 
     def test_transcoded__aac_and_revision(self, client, tmp_path):
         track = _add_track_with_file(client, tmp_path, name="t.flac", codec="flac")
@@ -437,7 +438,7 @@ class TestStreamCodecRevisionHeaders:
         _install_fake_coordinator(client, payload_for_quality=lambda br: b"FAKE" * 20)
         db = client.app.state.database
         before = client.app.state.admin_library.get_track_by_uuid(track.uuid_id).revision
-        new_revision = client.app.state.admin_library.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, before)
+        new_revision = client.app.state.admin_library.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, before, file_size=SIZE_UNCHANGED).revision
         assert new_revision > before
 
         headers = self._get_headers(client, track.uuid_id)
@@ -459,11 +460,10 @@ class TestStreamCodecRevisionHeaders:
 
 
 class TestStreamCacheRace:
-    """Regressions for the cache-prune-during-stream race.
-
-    Issue #6: stream_track must open the cache file before returning the
-    StreamingResponse so EncodedCache pruning / default-quality cleanups
-    cannot unlink the path between the existence check and the first read.
+    """The cache-prune-during-stream race: stream_track must open the cache
+    file before returning the StreamingResponse so EncodedCache pruning /
+    default-quality cleanups cannot unlink the path between the existence
+    check and the first read.
     """
 
     def _payload_for(self, byte: bytes, size: int):
@@ -523,8 +523,8 @@ class TestStreamCacheRace:
         self, client, tmp_path, monkeypatch
     ):
         """Unlink the cache file after the endpoint returns but before any
-        bytes are read off the response. Demonstrates the fix: with eager
-        open the inode is pinned by the FD, so reads still succeed."""
+        bytes are read off the response: the eagerly opened FD pins the
+        inode, so reads still succeed."""
         track = _add_track_with_file(client, tmp_path)
         expected = b"Z" * 2048
         _install_fake_coordinator(
@@ -603,8 +603,8 @@ class TestStreamCacheRace:
 class TestRangeParsing:
     """Direct tests for the HTTP Range parser used by /tracks/{uuid}/stream.
 
-    These pin down RFC 7233 semantics — especially suffix ranges (``bytes=-N``)
-    that the previous parser misread as ``bytes=0-N``.
+    These pin down RFC 7233 semantics — especially suffix ranges (``bytes=-N``),
+    which are not ``bytes=0-N``.
     """
 
     def _parser(self):
@@ -620,8 +620,8 @@ class TestRangeParsing:
         assert self._parser()("bytes=100-", file_size=1000) == (100, 999)
 
     def test_suffix_range_returns_last_n_bytes(self):
-        # The previous implementation returned (0, 99). Suffix ranges mean
-        # "the last N bytes", so for a 1000-byte file that is [900, 999].
+        # Suffix ranges mean "the last N bytes", so for a 1000-byte file that
+        # is [900, 999].
         assert self._parser()("bytes=-100", file_size=1000) == (900, 999)
 
     def test_suffix_range_larger_than_file_clamps_to_zero(self):
@@ -716,8 +716,8 @@ class TestEncodedCache:
         assert cache.total_size_bytes() == 0
 
     def test_cache_insert_protects_oversize_entry(self, tmp_path):
-        # Regression: insert() previously pruned the file it had just placed,
-        # leaving the caller holding a path to a non-existent file.
+        # insert() never prunes the file it has just placed: the caller holds
+        # its path.
         cache = self._make_cache(tmp_path, 100)
         src = self._stage_source(tmp_path, "big.m4a", b"x" * 500)
         path = cache.insert("uuid-big", "192", src)
@@ -1000,7 +1000,7 @@ class TestBitratePassthrough:
         )
         transcode_calls: list[int] = []
 
-        def fake_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def fake_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             transcode_calls.append(bitrate)
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded" * 10)
@@ -1020,7 +1020,7 @@ class TestBitratePassthrough:
         source.write_bytes(b"original" * 100)
         coordinator, calls = self._make_coordinator(tmp_path, source)
 
-        result = coordinator.encode_for_stream("uuid-a", "320", source_bitrate_kbps=96, owner_id=ADMIN_OWNER)
+        result = coordinator.encode_for_stream("uuid-a", "320", source_bitrate_kbps=96, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         assert result is not None
         assert result.transcoded is False
@@ -1033,7 +1033,7 @@ class TestBitratePassthrough:
         source.write_bytes(b"original" * 100)
         coordinator, calls = self._make_coordinator(tmp_path, source)
 
-        result = coordinator.encode_for_stream("uuid-a", "192", source_bitrate_kbps=192, owner_id=ADMIN_OWNER)
+        result = coordinator.encode_for_stream("uuid-a", "192", source_bitrate_kbps=192, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         assert result is not None
         assert result.transcoded is False
@@ -1044,32 +1044,33 @@ class TestBitratePassthrough:
         source.write_bytes(b"original" * 100)
         coordinator, calls = self._make_coordinator(tmp_path, source)
 
-        result = coordinator.encode_for_stream("uuid-a", "128", source_bitrate_kbps=320, owner_id=ADMIN_OWNER)
+        result = coordinator.encode_for_stream("uuid-a", "128", source_bitrate_kbps=320, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         assert result is not None
         assert result.transcoded is True
         assert result.bitrate_kbps == 128
         assert calls == [128]
 
-    def test_transcodes_when_source_bitrate_unknown(self, tmp_path):
+    def test_transcodes_when_source_bitrate_unknown(self, tmp_path, monkeypatch):
         """None source_bitrate_kbps + ffprobe fails → transcode proceeds."""
         source = tmp_path / "track.mp3"
         source.write_bytes(b"not-real-audio")  # ffprobe will fail on this
+        probes = _record_probes(monkeypatch, _PROBE_FAILED)
         coordinator, calls = self._make_coordinator(tmp_path, source)
 
-        result = coordinator.encode_for_stream("uuid-a", "192", source_bitrate_kbps=None, owner_id=ADMIN_OWNER)
+        result = coordinator.encode_for_stream("uuid-a", "192", source_bitrate_kbps=None, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
-        # ffprobe returns None → no passthrough → transcode runs
         assert result is not None
         assert result.transcoded is True
         assert calls == [192]
+        assert [cmd[0] for cmd, _ in probes.calls] == ["ffprobe"]
 
     def test_original_quality_returns_source_not_transcoded(self, tmp_path):
         source = tmp_path / "track.mp3"
         source.write_bytes(b"original" * 100)
         coordinator, calls = self._make_coordinator(tmp_path, source)
 
-        result = coordinator.encode_for_stream("uuid-a", "original", source_bitrate_kbps=256, owner_id=ADMIN_OWNER)
+        result = coordinator.encode_for_stream("uuid-a", "original", source_bitrate_kbps=256, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         assert result is not None
         assert result.transcoded is False
@@ -1089,7 +1090,8 @@ class TestBitratePassthrough:
         coordinator, _ = self._make_coordinator(tmp_path, source)
 
         first = coordinator.encode_for_stream(
-            "uuid-a", "320", source_bitrate_kbps=64, owner_id=ADMIN_OWNER
+            "uuid-a", "320", source_bitrate_kbps=64, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
         )
         assert first is not None and first.transcoded is False
 
@@ -1099,7 +1101,8 @@ class TestBitratePassthrough:
         assert key_lock.acquire(timeout=2)
         key_lock.release()
         second = coordinator.encode_for_stream(
-            "uuid-a", "320", source_bitrate_kbps=64, owner_id=ADMIN_OWNER
+            "uuid-a", "320", source_bitrate_kbps=64, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
         )
         assert second is not None and second.transcoded is False
 
@@ -1107,11 +1110,10 @@ class TestBitratePassthrough:
 class TestEncoderCoordinatorLocks:
     """Per-key lock contract: one transcode per (uuid, quality), no races.
 
-    The previous implementation tried to delete the lock from the map after
-    release, which raced — a new caller could create a fresh lock between a
-    waiter waking and the pop, letting two threads run the encode/cache-write
-    block in parallel. Locks now live for the process lifetime; the map is
-    bounded by (track count × quality count).
+    Locks live for the process lifetime: removing one after release would let
+    a new caller create a fresh lock between a waiter waking and the removal,
+    so two threads would run the encode/cache-write block in parallel. The map
+    is bounded by (track count × quality count).
     """
 
     def _make_coordinator(self, tmp_path: Path, source: Path) -> EncoderCoordinator:
@@ -1122,7 +1124,7 @@ class TestEncoderCoordinatorLocks:
             )
         )
 
-        def fake_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def fake_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded" * 10)
             return True
@@ -1136,15 +1138,11 @@ class TestEncoderCoordinatorLocks:
         )
 
     def test_lock_entry_persists_after_encode(self, tmp_path):
-        """Lock entries are retained for the process lifetime — the previous
-        "pop after release" approach raced (see class docstring). The map is
-        bounded by (track count × quality count), so this is fine.
-        """
         source = tmp_path / "track.mp3"
         source.write_bytes(b"audio")
         coordinator = self._make_coordinator(tmp_path, source)
 
-        coordinator.encode_for_stream("uuid-a", "192", owner_id=ADMIN_OWNER)
+        coordinator.encode_for_stream("uuid-a", "192", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         assert ("uuid-a", "192") in coordinator._key_locks
 
@@ -1158,14 +1156,12 @@ class TestEncoderCoordinatorLocks:
 
         for i in range(10):
             for q in ("128", "192", "256", "320"):
-                coordinator.encode_for_stream(f"uuid-{i}", q, owner_id=ADMIN_OWNER)
+                coordinator.encode_for_stream(f"uuid-{i}", q, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         assert len(coordinator._key_locks) == 10 * 4
 
     def test_concurrent_requests_encode_once(self, tmp_path):
-        """Concurrent requests for the same (uuid, quality) only encode once.
-
-        Only 1 thread executes the transcode (holding the per-key lock); the
+        """Only 1 thread executes the transcode (holding the per-key lock); the
         remaining threads block on that lock, then find the cached result.
         """
         source = tmp_path / "track.mp3"
@@ -1183,7 +1179,7 @@ class TestEncoderCoordinatorLocks:
         all_at_lock = threading.Event()
         at_lock = []
 
-        def slow_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def slow_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             encode_count["n"] += 1
             # Hold the lock until every caller has reached it (a condition,
             # not a sleep): without the lock they would all be in here too.
@@ -1214,7 +1210,7 @@ class TestEncoderCoordinatorLocks:
         coordinator._key_lock = counting_key_lock
 
         def call():
-            r = coordinator.encode_for_stream("uuid-x", "192", owner_id=ADMIN_OWNER)
+            r = coordinator.encode_for_stream("uuid-x", "192", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
             with lock:
                 results.append(r)
 
@@ -1248,7 +1244,7 @@ class TestEncoderCoordinatorLocks:
             )
         )
 
-        def gating_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def gating_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             encode_count["n"] += 1
             ready.set()    # Signal that encoding has started.
             # Wait until the second thread missed the cache and reached the lock.
@@ -1277,11 +1273,11 @@ class TestEncoderCoordinatorLocks:
         result2 = [None]
 
         def first():
-            result1[0] = coordinator.encode_for_stream("uuid-y", "192", owner_id=ADMIN_OWNER)
+            result1[0] = coordinator.encode_for_stream("uuid-y", "192", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         def second():
             assert ready.wait(5)  # Wait until first thread is inside transcode.
-            result2[0] = coordinator.encode_for_stream("uuid-y", "192", owner_id=ADMIN_OWNER)
+            result2[0] = coordinator.encode_for_stream("uuid-y", "192", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         t1 = threading.Thread(target=first)
         t2 = threading.Thread(target=second)
@@ -1297,25 +1293,44 @@ class TestEncoderCoordinatorLocks:
         assert result1[0] == result2[0]
 
 
+@pytest.fixture(scope="module")
+def range_track():
+    """The track the module app is seeded with: its UUID, path, size and bytes."""
+    return {}
+
+
+@pytest.fixture(scope="module")
+def module_app_seed(tmp_path_factory, range_track):
+    def seed(client):
+        track = _add_track_with_file(client, tmp_path_factory.mktemp("range-refusals"))
+        original = track.file_path.read_bytes()
+        range_track.update(
+            uuid=track.uuid_id, path=track.file_path, size=len(original), bytes=original
+        )
+
+    return seed
+
+
 class TestStream416ContentRange:
-    """RFC 9110 §15.5.17: a 416 carries ``Content-Range: bytes */<size>`` (7-fix-r0 F0-5)."""
+    """RFC 9110 §15.5.17: a 416 carries ``Content-Range: bytes */<size>``."""
 
     @pytest.mark.parametrize("header", ["bytes=5000-", "bytes=9-3", "bytes=0-1,3-4", "bytes=abc"])
-    def test_a_416_names_the_served_files_size(self, client, tmp_path, header):
-        track = _add_track_with_file(client, tmp_path)
-        size = track.file_path.stat().st_size
+    def test_a_416_names_the_served_files_size(self, module_app_client, range_track, header):
+        client = module_app_client
+        size = range_track["size"]
 
         r = client.get(
-            f"/tracks/{track.uuid_id}/stream?quality=original", headers={"Range": header}
+            f"/tracks/{range_track['uuid']}/stream?quality=original", headers={"Range": header}
         )
 
         assert r.status_code == 416, r.text
         assert r.headers.get("content-range") == f"bytes */{size}"
+        assert range_track["path"].read_bytes() == range_track["bytes"]
 
 
 class TestStreamRangeEdges:
-    """Review r1 7-R1-15: RFC 9110 §14.1.2 clamps a last position at or past the
-    end; §14.2 ignores a Range in a unit the server does not understand."""
+    """RFC 9110 §14.1.2 clamps a last position at or past the end; §14.2 ignores
+    a Range in a unit the server does not understand."""
 
     @pytest.mark.parametrize("extra", [0, 1, 10_000_000])
     def test_a_last_position_at_or_past_the_end_is_clamped(self, client, tmp_path, extra):
@@ -1353,11 +1368,10 @@ class TestStreamRangeEdges:
 
 
 class TestStreamErrorsCarryNoPaths:
-    """SC-22: an error answer never names a server path (7-fix-r0 F0-1a)."""
+    """An error answer never names a server path."""
 
-    # Phase 8 review r2 (OPEN-r1be-01 / 8-R2-01): deliberately changed from
-    # 404. A vanished encoded *cache* file proves only a prune, not that the
-    # track is gone: 503. The subject, no path in the answer, is unchanged.
+    # A vanished encoded *cache* file proves only a prune, not that the track
+    # is gone: 503, and the answer carries no path.
     def test_a_vanished_encoded_file_answers_503_without_its_path(
         self, client, tmp_path, monkeypatch, caplog
     ):

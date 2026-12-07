@@ -1,5 +1,5 @@
-"""Phase 6.5B.1b: "exact unchanged keeps the fingerprint" can never keep a print
-for audio that did change (spec §6.4 "Computation"; review 6.5-U06).
+"""The rule "exact unchanged keeps the fingerprint" can never keep a print for
+audio that did change.
 
 A stored print (current, too_short, low_information) is kept only when the
 kept digest and the new digest are both known and equal. Without that proof
@@ -18,13 +18,7 @@ import pytest
 from app.services.audio_identity import ExactUnavailable
 from tests.identity_worker_fakes import FakeClock, FakeCompute, FakeFingerprinter, bytes_digest, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):
@@ -139,7 +133,7 @@ def test_an_unavailable_print_stays_unavailable(db, music, case):
 
 
 def test_without_a_fingerprinter_a_final_exact_failure_leaves_a_failed_print_failed(db, music):
-    # F5: re-pending it would only strand it (nothing computes it).
+    # Re-pending it would only strand it (nothing computes it).
     uuid_id = add_track(db, _file(music), identity={
         "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A, "fp_state": "failed",
         "fp_algorithm": "chromaprint-2", "attempts": 3})

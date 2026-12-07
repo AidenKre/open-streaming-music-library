@@ -7,7 +7,8 @@ every conversion of the track is refused and the identity worker skips it, so
 waiting for a restart turns a transient fault into a lockout. The identity
 worker, when idle, finishes such rows through the same per-intent recovery
 startup uses. A row is finished only when its staged temp is gone (the file
-operation is over) and no writer holds the track's lock (none is in flight).
+operation is over) or it is an in-place edit's (its staged copy is replayed),
+and no writer holds the track's lock (none is in flight).
 """
 
 import sqlite3
@@ -68,21 +69,20 @@ def test_a_row_whose_track_lock_is_held_is_left_for_later(tmp_path, monkeypatch)
 
 
 @pytest.mark.requires_ffmpeg
-def test_a_row_whose_temp_still_exists_is_left_for_startup_recovery(tmp_path):
+def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(tmp_path):
     library, audio, db, track, before = _world(tmp_path)
     staging = library / ".staging"
     staging.mkdir(parents=True, exist_ok=True)
     temp = staging / f"{track.uuid_id}.m4a"
     temp.write_bytes(b"staged bytes not yet in place")
-    original = audio.read_bytes()
     _lib(db).insert_journal_entry("inplace", track.uuid_id, old_path=str(audio), temp_path=str(temp))
 
-    assert finish_kept_journal_rows(db, library, TrackLocks()) == 0
+    assert finish_kept_journal_rows(db, library, TrackLocks()) == 1
 
-    assert [e["intent"] for e in db.list_journal_entries()] == ["inplace"]
-    assert temp.read_bytes() == b"staged bytes not yet in place"
-    assert audio.read_bytes() == original
-    assert _identity(db, track.uuid_id) == before
+    assert db.list_journal_entries() == []
+    assert not temp.exists()
+    assert audio.read_bytes() == b"staged bytes not yet in place"
+    assert _tag_write_marked(_identity(db, track.uuid_id))
 
 
 # --- the worker runs it when idle -------------------------------------------------------------------

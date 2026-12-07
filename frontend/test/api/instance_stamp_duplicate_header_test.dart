@@ -1,4 +1,4 @@
-// Phase 7B.1a review #4: `package:http` joins a repeated header with commas.
+// `package:http` joins a repeated header with commas.
 // A proxy that adds the same `X-Server-Instance-Id` again must not turn the
 // bound server's stamp into a mismatch; two DIFFERENT stamps on one response
 // stay a value that matches no instance (never silently "no stamp").

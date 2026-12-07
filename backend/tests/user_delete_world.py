@@ -1,4 +1,4 @@
-"""A two-user data dir for the ``users delete`` tests (M.2b, M-U17).
+"""A two-user data dir for the ``users delete`` tests.
 
 Sam is deleted; Alex must be untouched. They overlap on purpose: both own
 "Lucky" by Radiohead on "OK Computer" (same FTS tokens) and share one cover
@@ -12,11 +12,15 @@ import uuid as uuidlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import pytest
+
 from app.library import Library
 from app.models.history import HistoryEvent
 from tests.auth_helpers import create_session
-from tests.cli_fixtures import ADMIN, add_track, add_user, open_server_database, sql
+from app.services.user_delete import DeletePaths
+from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, open_server_database, sql
 from tests.track_removal import delete_track
+from app.database.tracks import SIZE_UNCHANGED
 
 # Per-user rows, written independently of the production delete code.
 USER_ROWS = {
@@ -35,11 +39,11 @@ USER_ROWS = {
     "history_hook_failures": (
         "event_uuid IN (SELECT event_uuid FROM history_events WHERE owner_id = :uid)"
     ),
-    # Phase 6.5 (plan D15): uuid-keyed children of tracks.
+    # Uuid-keyed children of tracks.
     "track_audio_identity": "uuid_id IN (SELECT uuid_id FROM tracks WHERE owner_id = :uid)",
     "track_audio_fingerprint": "uuid_id IN (SELECT uuid_id FROM tracks WHERE owner_id = :uid)",
     "track_duplicate_candidates": "owner_id = :uid",
-    # Phase 7A.1c (decision O2): both users hold rows under the same client uuids.
+    # Both users hold rows under the same client uuids.
     "upload_batches": "owner_id = :uid",
     "upload_items": "owner_id = :uid",
     "upload_item_audio_identity": "owner_id = :uid",
@@ -47,11 +51,13 @@ USER_ROWS = {
     "storage_reservations": "owner_id = :uid",
     "upload_item_acknowledgements": "owner_id = :uid",
     "upload_commit_journal": "owner_id = :uid",
-    # Phase 8A.2a: keyed (owner_id, operation_uuid) like their receipt (DEV-7-01).
+    # Keyed by owner like the other upload tables.
+    "uploaded_files": "owner_id = :uid",
+    # Keyed (owner_id, operation_uuid) like their receipt.
     "deletion_jobs": "owner_id = :uid",
     "deletion_job_items": "owner_id = :uid",
     "deletion_journal": "owner_id = :uid",
-    # Phase 9D.1b: one Last.fm connection per user.
+    # One Last.fm connection per user.
     "lastfm_connections": "owner_id = :uid",
     "scrobble_outbox": "owner_id = :uid",
 }
@@ -105,7 +111,7 @@ def _per_user_rows(world, uid, track_uuid, name):
             "VALUES ('test', ?, 'boom', 0)", (event,))
     lib.insert_conversion_job(track_uuid, "aac", "m4a", 256)
     lib.insert_journal_entry("relocate", track_uuid, old_path=f"/nowhere/{name}-old")
-    # add_track (6.5A.2b) already wrote the identity row; OR IGNORE keeps it.
+    # add_track already wrote the identity row; OR IGNORE keeps it.
     sql(db, "INSERT OR IGNORE INTO track_audio_identity (uuid_id, exact_state, fp_state) "
             "VALUES (?, 'current', 'unavailable')", (track_uuid,))
     sql(db, "INSERT OR IGNORE INTO track_audio_fingerprint "
@@ -120,7 +126,7 @@ def _candidate_pair(world, uid, uuids):
                   "VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)", (uid, uuid_a, uuid_b))
 
 
-# Client-generated uuids both users send (decision O2: unique per owner only).
+# Client-generated uuids both users send (unique per owner only).
 SHARED_BATCH = "00000000-0000-4000-8000-0000000000b1"
 SHARED_ZIP = "00000000-0000-4000-8000-0000000000a1"
 SHARED_ITEM = "00000000-0000-4000-8000-0000000000a2"
@@ -160,7 +166,7 @@ def _lastfm_rows(world, uid, name):
             (event, uid, '{"artist": "Radiohead", "track": "Lucky", "timestamp": 100}', status, code, done))
 
 
-def _upload_rows(world, uid):
+def _upload_rows(world, uid, track_uuid):
     sql(world.db, "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, "
                   "updated_at) VALUES (?, ?, 'upload', 0, 0)", (uid, SHARED_BATCH))
     sql(world.db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, "
@@ -187,6 +193,9 @@ def _upload_rows(world, uid):
                   "acknowledged_duplicates, source_path, created_at, updated_at) "
                   "VALUES (?, ?, ?, 'committing', 0, ?, '{}', 0, '{}', '/s', 0, 0)",
         (uid, SHARED_OPERATION, SHARED_ITEM, f"track-of-{uid}"))
+    # Both users hold the same file (same sha256); each row names the user's own track.
+    sql(world.db, "INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, "
+                  "recorded_at) VALUES (?, ?, 5, ?, 0)", (uid, "cd" * 32, track_uuid))
 
 
 def build_world(settings) -> World:
@@ -202,19 +211,19 @@ def build_world(settings) -> World:
     lucky = add_track(db, settings, world.sam, cover_art_id=shared)
     zebra = add_track(db, settings, world.sam, title="Zebrafish", artist="Uniquesam Band",
                       album="Samonly Album", track_number=2, cover_art_id=sam_only,
-                      # Review r1 m-R1-04: the FTS delete must use the album
-                      # artist (stripped), as the insert did.
+                      # The FTS delete must use the album artist
+                      # (stripped), as the insert did.
                       album_artist=" Samvarious ")
     gone = add_track(db, settings, world.sam, title="Gonetrack", track_number=3)
     lib = Library(db, world.sam)
     revision = lib.get_track_by_uuid(zebra.uuid_id).revision
-    lib.apply_track_metadata_edit(zebra.uuid_id, {"title": "Renamedtitle"}, revision)
+    lib.apply_track_metadata_edit(zebra.uuid_id, {"title": "Renamedtitle"}, revision, file_size=SIZE_UNCHANGED)
     _deletion_rows(world, world.sam, gone.uuid_id)
     assert delete_track(lib, gone.uuid_id)  # leaves a tombstone
     world.sam_uuids = [lucky.uuid_id, zebra.uuid_id]
     _candidate_pair(world, world.sam, world.sam_uuids)
     _per_user_rows(world, world.sam, lucky.uuid_id, "sam")
-    _upload_rows(world, world.sam)
+    _upload_rows(world, world.sam, lucky.uuid_id)
     _lastfm_rows(world, world.sam, "sam")
 
     # Alex: the same "Lucky", plus one of their own.
@@ -229,7 +238,7 @@ def build_world(settings) -> World:
     world.alex_uuids = [a_lucky.uuid_id, a_kid.uuid_id]
     _candidate_pair(world, world.alex, world.alex_uuids)
     _per_user_rows(world, world.alex, a_lucky.uuid_id, "alex")
-    _upload_rows(world, world.alex)
+    _upload_rows(world, world.alex, a_lucky.uuid_id)
     _lastfm_rows(world, world.alex, "alex")
 
     # Files beside the rows.
@@ -239,8 +248,8 @@ def build_world(settings) -> World:
     f = world.files
     f["sam_import"] = settings.user_import_dir / "Sam" / "dropped.flac"
     f["alex_import"] = settings.user_import_dir / "Alex" / "dropped.flac"
-    f["sam_workspace"] = data / "workspace" / f"u{world.sam}" / "partial.zip"
-    f["alex_workspace"] = data / "workspace" / f"u{world.alex}" / "partial.zip"
+    f["sam_workspace"] = music / ".import-unpack" / f"u{world.sam}" / "partial.zip"
+    f["alex_workspace"] = music / ".import-unpack" / f"u{world.alex}" / "partial.zip"
     f["sam_edit_temp"] = staging / f"{lucky.uuid_id}.flac"
     f["sam_convert_temp"] = staging / f"{zebra.uuid_id}.7.convert.m4a"
     f["sam_tagged_temp"] = staging / f"{zebra.uuid_id}.7.tagged.m4a"
@@ -264,6 +273,38 @@ def build_world(settings) -> World:
     (music / "Sam" / "link-to-alex").symlink_to(music / "Alex", target_is_directory=True)
     (music / "Sam" / "link-to-alex-file").symlink_to(a_lucky.file_path)
     return world
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    """The populated two-user data dir under ``tmp_path``, with the working
+    directory moved there."""
+    monkeypatch.chdir(tmp_path)
+    return build_world(cli_settings(tmp_path))
+
+
+@pytest.fixture
+def paths(world):
+    return DeletePaths.from_settings(world.settings)
+
+
+@dataclass
+class BareUser:
+    settings: object
+    db: object
+    sam: int
+    paths: DeletePaths
+
+
+@pytest.fixture
+def bare_user(tmp_path, monkeypatch):
+    """An unseeded CLI database holding one user row, Sam, for the guard
+    tests that change that row and plant only the folders they need."""
+    monkeypatch.chdir(tmp_path)
+    settings = cli_settings(tmp_path)
+    db = open_server_database(settings)
+    sam = add_user(db, "Sam")
+    return BareUser(settings, db, sam, DeletePaths.from_settings(settings))
 
 
 def table_names(db) -> set[str]:

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,6 +13,7 @@ import 'package:frontend/services/history/listen_recorder.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 
 class _FlakyHistory extends HistoryRepository {
   _FlakyHistory(super.db);
@@ -76,7 +76,7 @@ void main() {
   var elapsedSoFar = Duration.zero;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     token = await seedTestBinding(db);
     history = _FlakyHistory(db);
     engine = StreamController<PlaybackObservation>.broadcast();

@@ -1,9 +1,8 @@
-// Phase M §7.4 connect, and decision O1 / DEV-M-01:
+// Connect:
 //  * without a binding row, connect does not run the gate: it requires
-//    /app/info with server.instance_id and auth.version == 1 (a pre-M server
+//    /app/info with server.instance_id and auth.version == 1 (an older server
 //    is rejected with a clear message), saves the URL, creates no row, and
-//    goes to Log in (no scope rebuild, so no second health probe; M.3a
-//    DEV-b's connect -> rebuild path is gone);
+//    goes to Log in (no scope rebuild, so no second health probe);
 //  * with a kept row and no credentials (after a logout), connect compares
 //    only the server instance through the unauthenticated /app/info probe
 //    and does not start the runner gate: a different instance is today's
@@ -12,13 +11,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
@@ -27,6 +24,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -50,7 +49,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     controlled = ControlledGate(db);
     requests = [];
     appInfo = info();
@@ -62,10 +61,7 @@ void main() {
     logLines = [];
   });
 
-  tearDown(() async {
-    controlled.dispose();
-    await db.close();
-  });
+  tearDown(() => controlled.dispose());
 
   ProviderContainer scope() {
     final transport = MockClient((req) async {
@@ -78,20 +74,18 @@ void main() {
       }
       return http.Response(healthBody, healthStatus);
     });
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
+    return testContainer(
+      db: db,
       // The server-address screen's scope: no session URL, no credentials.
-      apiClientProvider.overrideWithValue(
-        testApiClient('', MockClient((_) async => fail('scope client used'))),
-      ),
-      unauthenticatedApiClientProvider
-          .overrideWithValue((url) => testApiClient(url, transport)),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
-      sessionEventLogProvider.overrideWithValue(logLines.add),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+      api: testApiClient('', MockClient((_) async => fail('scope client used'))),
+      gate: controlled.gate,
+      overrides: [
+        unauthenticatedApiClientProvider
+            .overrideWithValue((url) => testApiClient(url, transport)),
+        onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
+        sessionEventLogProvider.overrideWithValue(logLines.add),
+      ],
+    );
   }
 
   Future<String?> savedUrl() async =>
@@ -151,8 +145,8 @@ void main() {
       expect(rebuilds, 0);
     });
 
-    // Other-issues row 66: a fixed sentence on the server-address screen,
-    // the error's type in the session log; never the exception's own text.
+    // A fixed sentence on the server-address screen, the error's type in the
+    // session log; never the exception's own text.
     test("an identity that cannot be read: a fixed sentence; the error's "
         'type in the session log', () async {
       appInfoStatus = 500;
@@ -182,10 +176,10 @@ void main() {
       expect(requests.where((r) => r.endsWith('/app/info')), isEmpty);
     });
 
-    // Pre-merge review A5-02: only the launch with a saved sign-in counts a
-    // web page at the address as unreachable. An address typed for the
-    // first time that answers with a web page is not an OSML server: the
-    // connect fails as before (its text unchanged), nothing is saved.
+    // Only the launch with a saved sign-in counts a web page at the address as
+    // unreachable. An address typed for the first time that answers with a web
+    // page is not an OSML server: the connect fails as before (its text
+    // unchanged), nothing is saved.
     test('a web page at a typed address: not saved, the same message as '
         'before', () async {
       healthBody = '<html>Wi-Fi: log in</html>';

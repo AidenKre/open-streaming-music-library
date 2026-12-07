@@ -1,4 +1,4 @@
-"""The caller's Last.fm link: status, connect, complete, disconnect (spec §7.4)."""
+"""The caller's Last.fm link: status, connect, complete, disconnect."""
 
 import threading
 import unicodedata
@@ -37,7 +37,7 @@ AUTHORIZATION_URL = "https://www.last.fm/api/auth/"
 
 
 def lastfm_available(state) -> bool:
-    """The capability block's ``available`` (spec §7.2): Last.fm is configured, i.e.
+    """The capability block's ``available``: Last.fm is configured, i.e.
     ``LASTFM_ENABLED`` is true and the configuration is valid. Stays true through a
     run-time stop (opt-in still works, listens still queue); whether requests go out
     right now is ``state.service``, shown by the status route."""

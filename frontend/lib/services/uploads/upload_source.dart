@@ -1,11 +1,10 @@
-/// Phase 7 §7: the source of one upload (a file the user selected).
+/// The source of one upload (a file the user selected).
 ///
 /// Model code: imports nothing from `ui/`. Nothing here buffers a whole
 /// file; every read is a stream of bounded chunks.
 library;
 
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -51,6 +50,7 @@ class FileUploadSource implements UploadSource {
     required this.path,
     required this.displayName,
     required this.length,
+    this.mtimeMs,
   });
 
   /// Stats [path]. [displayName] defaults to the path's last segment.
@@ -68,6 +68,7 @@ class FileUploadSource implements UploadSource {
         path: path,
         displayName: displayName ?? p.basename(path),
         length: stat.size,
+        mtimeMs: stat.modified.millisecondsSinceEpoch,
       );
     } on FileSystemException {
       throw const UploadSourceUnavailable();
@@ -83,6 +84,10 @@ class FileUploadSource implements UploadSource {
   @override
   final int length;
 
+  /// The file's modification time (UTC milliseconds) when it was statted;
+  /// null = unknown.
+  final int? mtimeMs;
+
   @override
   Stream<List<int>> openRead() => File(path).openRead().transform(
     StreamTransformer<List<int>, List<int>>.fromHandlers(
@@ -95,6 +100,23 @@ class FileUploadSource implements UploadSource {
       },
     ),
   );
+
+  /// Whether the file's length and modification time (ms) are still those it
+  /// was selected with. False when it can no longer be statted or is no
+  /// longer a file. A source whose [mtimeMs] is unknown compares the length
+  /// only. A test's source that holds its bytes elsewhere overrides it.
+  Future<bool> unchangedSinceSelected() async {
+    final FileStat stat;
+    try {
+      stat = await File(path).stat();
+    } on FileSystemException {
+      return false;
+    }
+    if (stat.type != FileSystemEntityType.file) return false;
+    if (stat.size != length) return false;
+    final mtime = mtimeMs;
+    return mtime == null || stat.modified.millisecondsSinceEpoch == mtime;
+  }
 
   @override
   String toString() => 'FileUploadSource($displayName, $length bytes)';
@@ -142,19 +164,20 @@ class _DigestSink implements Sink<Digest> {
   void close() {}
 }
 
-/// What is persisted about a selected source (plan O7, DEV-7-04): its path,
+/// What is persisted about a selected source: its path,
 /// length and digest. No security-scoped bookmark: after a relaunch the
 /// macOS sandbox usually refuses the path, and the user reselects the file.
 ///
-/// [locationJson] goes into `upload_intents.source_descriptor_json`; the
-/// length and digest go into `expected_length` / `expected_sha256`. The
-/// display name is stored separately (`display_name`). The path is local
+/// The path and the modification time go into `upload_intents.source_path`
+/// and `source_mtime_ms`; the length and digest go into `expected_length` /
+/// `expected_sha256`. The display name is stored separately (`display_name`). The path is local
 /// only: never sent to the server, never logged.
 class UploadSourceDescriptor {
   const UploadSourceDescriptor({
     required this.path,
     required this.length,
     required this.sha256,
+    required this.mtimeMs,
   });
 
   /// Hashes [source] (streamed) and describes it.
@@ -164,36 +187,29 @@ class UploadSourceDescriptor {
       path: source.path,
       length: digest.length,
       sha256: digest.sha256,
+      mtimeMs: source.mtimeMs,
     );
   }
 
-  /// The descriptor stored in the three columns, or null when any of them is
-  /// missing or unreadable (the source must be selected again).
+  /// The descriptor stored in the four columns, or null when the path, the
+  /// length or the digest is missing (the source must be selected again).
   static UploadSourceDescriptor? fromColumns({
-    required String? locationJson,
+    required String? sourcePath,
+    required int? sourceMtimeMs,
     required int? expectedLength,
     required String? expectedSha256,
   }) {
-    if (locationJson == null ||
+    if (sourcePath == null ||
+        sourcePath.isEmpty ||
         expectedLength == null ||
         expectedSha256 == null) {
       return null;
     }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(locationJson);
-    } on FormatException {
-      return null;
-    }
-    if (decoded is! Map || decoded['v'] != 1 || decoded['v'] is! int) {
-      return null;
-    }
-    final path = decoded['path'];
-    if (path is! String || path.isEmpty) return null;
     return UploadSourceDescriptor(
-      path: path,
+      path: sourcePath,
       length: expectedLength,
       sha256: expectedSha256,
+      mtimeMs: sourceMtimeMs,
     );
   }
 
@@ -201,8 +217,9 @@ class UploadSourceDescriptor {
   final int length;
   final String sha256;
 
-  /// `{"v": 1, "path": ...}`.
-  String locationJson() => jsonEncode({'v': 1, 'path': path});
+  /// The file's modification time in UTC milliseconds; null = unknown (a
+  /// source that did not report one). A descriptor without it never matches the preparation's shortcut.
+  final int? mtimeMs;
 
   @override
   String toString() => 'UploadSourceDescriptor($length bytes)';

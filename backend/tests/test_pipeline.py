@@ -1,9 +1,6 @@
-"""Phase M.0c (spec §6.3 "make_pipeline(owner)", M.0 part).
-
-``make_pipeline(owner)`` builds today's Organizer and Ingestor for one owner:
+"""``make_pipeline(owner)`` builds today's Organizer and Ingestor for one owner:
 the owner's library root, ``Library(db, owner).add_track`` and a workspace
-``workspace/u<user_id>/``. In M.0 the server builds only the admin's pipeline,
-for ``IMPORT_DIR``.
+``workspace/u<user_id>/``.
 """
 
 from unittest.mock import patch
@@ -16,6 +13,7 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import track_of
 from tests.schema_fixtures import INIT_SQL
 
 
@@ -29,7 +27,7 @@ def env(tmp_path):
     return db, manager, tmp_path
 
 
-def _pipeline(env, user_id):
+def _pipeline(env, user_id, **more):
     db, manager, tmp = env
     return make_pipeline(
         db.get_user(user_id),
@@ -37,6 +35,7 @@ def _pipeline(env, user_id):
         cover_art_manager=manager,
         music_library_dir=tmp / "music",
         workspace_root=tmp / "data" / "workspace",
+        **more,
     )
 
 
@@ -48,6 +47,26 @@ def test_the_pipeline_uses_the_owners_root_and_numeric_workspace(env):
 
     assert organizer.ctx.music_library_dir == tmp / "music" / "sam"
     assert ingestor.ctx.workspace_dir == tmp / "data" / "workspace" / f"u{sam}"
+
+
+def test_a_pipeline_made_with_a_pool_gives_it_to_the_ingestor_only(env):
+    sam = add_test_user(env[0], "Sam")
+    pool = object()
+
+    organizer, ingestor = _pipeline(env, sam, pool=pool, name_attempts=24)
+
+    assert ingestor.ctx.pool is pool
+    assert not hasattr(organizer.ctx, "pool")
+    assert organizer.ctx.name_attempts == 24
+
+
+def test_a_pipeline_made_without_a_pool_gives_its_ingestor_none(env):
+    sam = add_test_user(env[0], "Sam")
+
+    organizer, ingestor = _pipeline(env, sam)
+
+    assert ingestor.ctx.pool is None
+    assert organizer.ctx.name_attempts == 16
 
 
 def _organize(organizer, tmp, name):
@@ -101,6 +120,10 @@ def test_the_server_builds_the_admins_pipeline_for_the_import_dir(configure_app,
 
         assert state.organizer.ctx.music_library_dir == tmp_path / "music" / admin["library_folder"]
         assert state.ingestor.ctx.workspace_dir == (
-            tmp_path / "data" / "workspace" / f"u{state.admin_user_id}"
+            tmp_path / "music" / ".import-unpack" / f"u{state.admin_user_id}"
         )
         assert state.file_watcher.import_dir == tmp_path / "import"
+        assert state.admin_user_id is not None
+        track = track_of(tmp_path / "music" / admin["library_folder"] / "Airbag.flac")
+        assert state.organizer.ctx.add_to_database(track)
+        assert state.admin_library.get_track_by_uuid(track.uuid_id).owner_id == state.admin_user_id

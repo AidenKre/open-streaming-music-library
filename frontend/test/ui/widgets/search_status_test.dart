@@ -19,9 +19,9 @@ void main() {
     });
   });
 
-  // 4A.3: the hint names the capped type (SC-19, reused by Phase 8's
-  // Manage library). Was the type-less "Showing the first 100 matches —
-  // refine your search to narrow them down."; changed deliberately.
+  // The hint names the capped type (also used by Manage library), not the
+  // type-less "Showing the first 100 matches — refine your search to narrow
+  // them down."
   group('SearchCappedHint', () {
     for (final noun in ['artists', 'albums', 'songs', 'tracks']) {
       testWidgets('names the cap and the type: $noun', (tester) async {

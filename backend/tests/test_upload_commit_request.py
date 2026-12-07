@@ -1,13 +1,12 @@
-"""7A.3a S2 (spec §4 commit row: "`{operation_uuid, base_review_version, edits,
+"""The commit request: `{operation_uuid, base_review_version, edits,
 write_tags, acknowledged_duplicates}`, where `acknowledged_duplicates` is
-`{library_tracks: [uuid…], staged_items: [item_uuid…]}` ... canonicalized as
-sorted sets in the SC-16c request hash ... edits validated against shared
-editable fields"; §4: "Missing edit means unchanged; explicit null clears";
-plan D16: "`edits` validated by a staged model sharing
-`EDIT_FIELD_SPECS`/`TrackPatchRequest` field rules (no `base_revision`/
-`write_mode`)" and "Item DTO gets `tag_write_supported: bool` (from the probed
-codec through the same `is_wav` rule)"; 7A.1c review #4: the hashed model
-carries the path's item uuid; review 7-U05 "metadata pure validation")."""
+`{library_tracks: [uuid…], staged_items: [item_uuid…]}`, canonicalized as
+sorted sets in the receipt request hash. Edits are validated against the shared
+editable fields by a staged model sharing `EDIT_FIELD_SPECS`/`TrackPatchRequest`
+field rules (no `base_revision`/`write_mode`). A missing edit means unchanged;
+an explicit null clears. The item DTO has `tag_write_supported: bool` (from the
+probed codec through the same `is_wav` rule). The hashed model carries the
+path's item uuid; the metadata validation is pure."""
 
 import json
 import uuid
@@ -18,7 +17,8 @@ from pydantic import ValidationError
 from app.database.operation_receipts import request_hash
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.uploads import CommitOperation, CommitRequest, StagedEdits
-from app.services.upload_commit import tag_write_supported, validated_extension
+from app.services.upload_journal import tag_write_supported, validated_extension
+from tests.upload_test_fixtures import client  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, detected, make_worker, stage_item
 
 OP = "11111111-1111-4111-8111-111111111111"
@@ -118,7 +118,7 @@ def test_acknowledgements_are_sets():
     assert request.acknowledged_duplicates.staged_items == frozenset({uuid.UUID(S1)})
 
 
-# ── the receipt hash (SC-16c) ───────────────────────────────────────────────
+# ── the receipt hash ────────────────────────────────────────────────────────
 
 def test_the_hash_ignores_acknowledgement_order_and_repeats():
     a = body(acknowledged_duplicates={"library_tracks": [T1, T2], "staged_items": [S1]})
@@ -149,7 +149,7 @@ def test_an_explicit_null_edit_hashes_unlike_an_absent_one():
     assert hashed(body(edits={"genre": None})) != hashed(body(edits={}))
 
 
-# ── the validated extension and tag-write support (D16, O10) ────────────────
+# ── the validated extension and tag-write support ─────────────────────────
 
 @pytest.mark.parametrize(
     "container, codec, ext, supported",
@@ -180,17 +180,6 @@ def test_an_unknown_container_has_no_extension_and_unknown_support():
 
 
 # ── the item DTO ────────────────────────────────────────────────────────────
-
-NOW = 1_700_000_000
-
-
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
-
 
 def _validated(client, meta):
     db = client.app.state.database

@@ -11,7 +11,7 @@ import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/widgets/playback_notice.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 
-/// See all recently played: a snapshot grid (Phase 6 §3, §7).
+/// See all recently played: a snapshot grid.
 class SeeAllRecentsPage extends ConsumerStatefulWidget {
   const SeeAllRecentsPage({super.key, required this.initialDownloaded});
 

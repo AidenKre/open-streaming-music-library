@@ -1,12 +1,11 @@
-"""Phase 6.5B.2b: ``backend/scripts/identity_tuning.py`` (spec §8 "Threshold tuning";
-review 6.5-U12, tuning half PARTIAL: only synthetic data here, DEV-6.5-04).
+"""``backend/scripts/identity_tuning.py``, tested on synthetic data only.
 
 ``identity_tuning.py <corpus_dir> <labels.csv> [--synthetic]`` fingerprints every
 file the labels name, scores each labelled pair with the production comparator,
 and prints: the corpus composition (counts per label, never a file name), each
 label's score distribution, precision/recall per candidate threshold, and the
-suggested ``FP_STRONG`` (spec §8: no scored negative at or above) and ``FP_POSSIBLE``
-(s7-fingerprint-search: by recall, at most FP_STRONG). With
+suggested ``FP_STRONG`` (no scored negative at or above) and ``FP_POSSIBLE``
+(by recall, at most FP_STRONG). With
 ``--synthetic`` it says plainly that the result is not a threshold validation.
 
 Unit tests inject a scripted fingerprinter (no fpcalc); one ``requires_fpcalc``
@@ -31,7 +30,7 @@ SYNTHETIC_BANNER = "synthetic; not a threshold validation"
 
 @pytest.fixture(autouse=True)
 def _explicit_matcher_settings(monkeypatch):
-    # U09-B-06: these tests prove matching at stated settings, not at the defaults.
+    # These tests prove matching at stated settings, not at the defaults.
     pin_matcher_settings(monkeypatch)
 
 
@@ -117,9 +116,9 @@ def test_it_suggests_thresholds_by_the_selection_rule(capsys, corpus):
 
     # FP_STRONG: lowest 0.01 step with no negative at or above it (max negative 0.875 -> 0.88).
     assert "suggested FP_STRONG: 0.88" in out
-    # FP_POSSIBLE (s7-fingerprint-search: by recall, no longer precision-first): the
-    # highest step that keeps at least 99% of the positives; all three here, so the
-    # remaster's 0.844 sets it -> 0.84. The old rule gave 0.79.
+    # FP_POSSIBLE (by recall): the highest step that keeps at least 99% of the
+    # positives; all three here, so the remaster's 0.844 sets it -> 0.84. The old
+    # rule gave 0.79.
     assert "suggested FP_POSSIBLE: 0.84" in out
     # The negatives that would still be suggested at it, by label only.
     assert "negatives at or above FP_POSSIBLE 0.84: edit 1" in out

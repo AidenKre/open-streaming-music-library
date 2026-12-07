@@ -1,5 +1,4 @@
-"""A change to FP_MIN_ITEMS or FP_MIN_DIVERSITY applies to stored prints (spec §6.4
-"a tuning change ... is applied to existing candidates").
+"""A change to FP_MIN_ITEMS or FP_MIN_DIVERSITY applies to stored prints.
 
 The two settings decide a print's class (``current`` / ``too_short`` /
 ``low_information``). After either changes and the server restarts, the
@@ -276,7 +275,8 @@ def _classify(params, *, fail_on_call=None):
 def test_reclassification_works_in_batches_and_resumes_after_a_failure_part_way(db, monkeypatch):
     """Each batch commits on its own; the version is stored only when every row is
     done. A failure part-way keeps the finished batches and leaves the rest due."""
-    from app.database.database import ANY_OWNER, Database
+    from app.core.owner import ANY_OWNER
+    from app.database.database import Database
 
     monkeypatch.setattr(Database, "RECLASSIFY_BATCH_SIZE", 2, raising=False)
     rows = [printed(db, MID, "current") for _ in range(5)]
@@ -364,7 +364,7 @@ def test_a_restart_with_a_new_diversity_minimum_reclassifies_stored_prints(confi
 def test_a_classifier_error_aborts_the_run_and_keeps_every_print(db):
     """Only an undecodable blob re-pends a print. A ``ValueError`` raised by the
     classifier itself is a bug, not bad data: the run stops and nothing is dropped."""
-    from app.database.database import ANY_OWNER
+    from app.core.owner import ANY_OWNER
 
     rows = [printed(db, MID, "current") for _ in range(2)]
     settled_at(db, BASE)

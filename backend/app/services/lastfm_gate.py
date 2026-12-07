@@ -1,4 +1,4 @@
-"""The gate: the one place that decides whether a request may go to Last.fm (spec §7.8)."""
+"""The gate: the one place that decides whether a request may go to Last.fm."""
 
 import threading
 import time

@@ -1,4 +1,4 @@
-"""9D.1c: the Last.fm simulator for the deferred live gate (spec §7.14 "End to end").
+"""The Last.fm simulator for end-to-end runs.
 
 `tests/lastfm_simulator.py` is a loopback HTTP server with a control interface
 to approve tokens. These tests exercise its request handling and control as
@@ -286,7 +286,7 @@ def test_main_refuses_to_start_without_its_made_up_credentials(monkeypatch):
     assert caught.value.code != 0
 
 
-# --- review r1 (S5): the server answers only requests addressed to loopback ----
+# --- the server answers only requests addressed to loopback --------------------
 
 
 @pytest.mark.parametrize("header", ["127.0.0.1:8765", "127.0.0.1", "[::1]:8765", "[::1]"])

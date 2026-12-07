@@ -1,11 +1,10 @@
-"""7A.2c S5 (spec §4 `GET item`: "detected metadata ... and `duplicate_check`
-(SC-25 `DuplicateReport`: per-layer `LayerCoverage` ..., ranked matches with
-track summaries — title, artist, album, codec, bitrate, sample rate, duration
-— or staged item UUID/filename). `duplicate_check` is null until validation
-finishes ... an empty list means "none found" only under the SC-25 coverage
-rule. ... The paged items endpoint returns the same field."; plan D13, O8:
-refs are stored, summaries are looked up when read; a track deleted meanwhile
-shows as unavailable)."""
+"""The upload item's ``duplicate_check``: a ``DuplicateReport`` with per-layer
+``LayerCoverage`` and ranked matches with track summaries (title, artist,
+album, codec, bitrate, sample rate, duration) or the staged item UUID/filename.
+It is null until validation finishes, and an empty list means "none found"
+only under the coverage rule. The paged items endpoint returns the same field.
+Refs are stored and summaries are looked up when read; a track deleted
+meanwhile shows as unavailable."""
 
 import json
 
@@ -27,42 +26,23 @@ from tests.upload_validation_fixtures import (
     stage_item,
 )
 from tests.track_removal import delete_track
+from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_publish_fixtures import make_publisher
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 
-NOW = 1_700_000_000
 EMPTY = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
 
 
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
-
-
-class Env:
+class Env(UploadApi):
     def __init__(self, client, tmp_path):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
+        super().__init__(client)
         self.tmp_path = tmp_path
         self.compute = FakeCompute()
-
-    def stage(self, **kwargs):
-        kwargs.setdefault("owner_id", self.admin)
-        return stage_item(self.db, self.root, **kwargs)
 
     def validate(self, *, fingerprinter=None, runs=1):
         worker = make_worker(self.db, self.root, compute=self.compute, fingerprinter=fingerprinter)
         for _ in range(runs):
             worker.process_one()
-
-    def get(self, staged):
-        response = self.client.get(f"/tracks/uploads/items/{staged['item_uuid']}")
-        assert response.status_code == 200, response.text
-        return response.json()
 
     def track(self, content: bytes, *, owner_id=None, title="Airbag"):
         """A library track whose exact identity equals the staged ``content``'s."""
@@ -194,7 +174,7 @@ def test_a_track_deleted_after_validation_reads_as_unavailable(env):
 
 
 def test_a_track_pending_deletion_reads_as_unavailable(env):
-    """Review r1 8-R1-07: one liveness definition (live_tracks): a track whose
+    """One liveness definition (live_tracks): a track whose
     deletion is pending is not offered as the library copy to keep."""
     track = env.track(b"audio-A")
     staged = env.stage(content=b"audio-A")
@@ -218,7 +198,7 @@ def test_a_staged_item_gone_after_validation_reads_as_unavailable(env):
 
 
 def test_a_staged_match_that_was_cancelled_reads_as_unavailable(env):
-    # Pre-merge A4-04: nothing can be published from a cancelled upload, so it
+    # Nothing can be published from a cancelled upload, so it
     # reads like a gone one, as a deleted library track does.
     first = env.stage(content=b"same", progress_at=1)
     later = env.stage(content=b"same", progress_at=2)
@@ -340,3 +320,54 @@ def test_the_items_page_carries_the_same_fields(env):
     [item] = page["items"]
     assert item["duplicate_check"] == env.get(staged)["duplicate_check"]
     assert item["detected_metadata"] == detected()
+
+
+def _make_fast(env, staged):
+    sql(env.db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]))
+    sql(env.db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]))
+
+
+UNKNOWN = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
+
+
+def test_a_held_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(env):
+    staged = env.stage(content=b"a")
+    _make_fast(env, staged)
+    env.track(b"a", title="Another title")
+    env.validate(fingerprinter=FINGERPRINTER)
+
+    item = env.get(staged)
+
+    assert item["state"] == "review_ready"
+    check = item["duplicate_check"]
+    assert check["exact"] == {"subject_state": "current", **UNKNOWN}
+    assert check["fingerprint"] == {"subject_state": "not_run", **UNKNOWN}
+    assert check["no_duplicates_found"] is False
+
+
+def test_an_imported_fast_items_answer_has_unknown_counts_and_a_fingerprint_layer_that_did_not_run(env):
+    staged = env.stage(content=b"a")
+    _make_fast(env, staged)
+    env.validate(fingerprinter=FINGERPRINTER)
+    # The identity row goes when the item is imported: read before the import.
+    stored_identity = sql(env.db, "SELECT * FROM upload_item_audio_identity WHERE item_uuid = ?",
+                          (staged["item_uuid"],))
+    music = env.tmp_path / "music"
+    (music / ".uploads").mkdir(parents=True, exist_ok=True)
+    importer = make_commit_worker(env.db, music, after_prepared=make_publisher(env.db, music))
+    for _ in range(10):
+        if importer.process_one() == "idle":
+            break
+
+    item = env.get(staged)
+
+    assert item["state"] == "imported"
+    [row] = sql(env.db, "SELECT result_track_uuid FROM upload_items WHERE item_uuid = ?", (staged["item_uuid"],))
+    assert sql(env.db, "SELECT uuid_id FROM tracks WHERE uuid_id = ?", (row["result_track_uuid"],)) != []
+    assert stored_identity[0]["fp_state"] == "unavailable"
+    check = item["duplicate_check"]
+    assert check["exact"] == {"subject_state": "current", **UNKNOWN}
+    assert check["fingerprint"] == {"subject_state": "not_run", **UNKNOWN}
+    assert check["no_duplicates_found"] is False

@@ -1,6 +1,6 @@
-"""Phase M.2b (spec §6.4, M-U17): ``users delete <name>`` from the CLI.
+"""``users delete <name>`` from the CLI.
 
-Stopped server only: it takes the SC-16d flock and refuses while it is held.
+Stopped server only: it takes the startup flock and refuses while it is held.
 It prints the track count and folder size and requires the typed username.
 """
 
@@ -12,13 +12,7 @@ from app.core.instance_lock import acquire_instance_lock
 from app.services import user_delete
 from tests.cli_fixtures import cli_settings, run_cli
 from tests.crash import Crash
-from tests.user_delete_world import build_world, dump, exists
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
+from tests.user_delete_world import dump, exists, world  # noqa: F401  (the fixture)
 
 
 def _confirm(answer):
@@ -69,6 +63,62 @@ def test_delete_shows_the_size_asks_for_the_name_and_deletes(world, tmp_path):
     assert not exists(world.files["sam_music"])
     assert world.files["alex_master"].exists()
     assert _lock_is_free(world)
+
+
+def test_a_file_gone_during_the_size_walk_is_skipped(world, tmp_path, monkeypatch):
+    folder = world.files["sam_music"]
+    gone = next(
+        os.path.join(directory, name)
+        for directory, _dirs, files in os.walk(folder, followlinks=False)
+        for name in files
+        if not os.path.islink(os.path.join(directory, name))
+    )
+    rest = _folder_bytes(folder) - os.path.getsize(gone)
+    real_getsize = os.path.getsize
+
+    def getsize(path):
+        if os.fspath(path) == gone:
+            raise FileNotFoundError(2, "No such file or directory", path)
+        return real_getsize(path)
+
+    monkeypatch.setattr(os.path, "getsize", getsize)
+
+    result = _delete(world, tmp_path)
+
+    assert "Could not finish deleting" not in result.err
+    assert result.code == 0, result.err
+    assert f"{rest} bytes" in result.out
+    assert len(result.prompts) == 1 and "Sam" in result.prompts[0]
+    assert world.db.get_user(world.sam) is None
+
+
+def test_a_file_that_cannot_be_measured_during_the_size_walk_is_not_skipped(
+    world, tmp_path, monkeypatch
+):
+    # Only a file that vanished is skipped: another error would make the shown
+    # size wrong, so the command ends as it does for any file error.
+    folder = world.files["sam_music"]
+    unreadable = next(
+        os.path.join(directory, name)
+        for directory, _dirs, files in os.walk(folder, followlinks=False)
+        for name in files
+        if not os.path.islink(os.path.join(directory, name))
+    )
+    real_getsize = os.path.getsize
+
+    def getsize(path):
+        if os.fspath(path) == unreadable:
+            raise PermissionError(13, "Permission denied", path)
+        return real_getsize(path)
+
+    monkeypatch.setattr(os.path, "getsize", getsize)
+
+    result = _delete(world, tmp_path)
+
+    assert result.code == 1
+    assert "Could not finish deleting Sam" in result.err
+    assert result.prompts == []
+    assert world.db.get_user(world.sam) is not None
 
 
 @pytest.mark.parametrize("answer", ["sam", "", "Sam ", "Alex"])
@@ -167,3 +217,36 @@ def test_delete_against_a_missing_data_dir_creates_nothing(tmp_path, monkeypatch
     assert result.code == 1
     assert "No database" in result.err
     assert not settings.app_data_dir.exists()
+
+
+def test_remove_matching_uses_a_set_and_keeps_names_that_only_start_like_a_uuid(
+    world, tmp_path, monkeypatch
+):
+    sam_cache = world.files["sam_cache"]
+    uuid = sam_cache.name.split("__q")[0]
+    near_misses = [
+        sam_cache.parent / f"{uuid}x__q128.m4a",  # starts with the uuid, no marker after it
+        sam_cache.parent / f"{uuid[:-1]}__q128.m4a",  # a shorter name: another track's prefix
+        world.files["sam_edit_temp"].parent / f"{uuid}x.flac",
+        world.files["sam_edit_temp"].parent / "unrelated.flac",
+    ]
+    for path in near_misses:
+        path.write_bytes(b"x")
+    given = []
+    real = user_delete._remove_matching
+
+    def recording(directory, keys, *args, **kwargs):
+        given.append(keys)
+        return real(directory, keys, *args, **kwargs)
+
+    monkeypatch.setattr(user_delete, "_remove_matching", recording)
+
+    result = _delete(world, tmp_path)
+
+    assert result.code == 0, result.err
+    assert given and all(isinstance(keys, (set, frozenset)) for keys in given)
+    for gone in ("sam_cache", "sam_default_cache", "sam_edit_temp", "sam_convert_temp", "sam_bare_temp"):
+        assert not world.files[gone].exists(), gone
+    for kept in ("alex_cache", "alex_default_cache", "alex_edit_temp"):
+        assert world.files[kept].exists(), kept
+    assert all(path.exists() for path in near_misses)

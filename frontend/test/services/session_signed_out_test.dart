@@ -1,5 +1,5 @@
-// Phase M §7.7 (M-U24): `serverBlocked` carries a reason,
-// `none | differentServer | signedOut`, on the one blocked mechanism.
+// `serverBlocked` carries a reason, `none | differentServer | signedOut`,
+// on the one blocked mechanism.
 //  * a 401 (the authenticated client's synchronous hook ->
 //    `SessionService.onUnauthorized`) makes the gate read the server's
 //    identity again; the bound server answering sets `signedOut`: the gate
@@ -12,7 +12,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -20,7 +19,6 @@ import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/credential_store.dart';
@@ -35,6 +33,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 http.Client _healthy() => MockClient(
   (_) async => http.Response('{"message":"Healthy"}', 200),
@@ -92,7 +92,7 @@ void main() {
 
   setUp(() async {
     recoveries = [];
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     secure = FakeSecureBackend();
     store = CredentialStore(
       secure: secure,
@@ -106,31 +106,23 @@ void main() {
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
   });
 
-  tearDown(() async {
-    await db.close();
-  });
-
-  ProviderContainer container(ServerBindingGate gate) {
-    final c = ProviderContainer(
-      overrides: [
-        apiClientProvider.overrideWithValue(
-          testApiClient('http://s', _healthy()),
-        ),
-        unauthenticatedApiClientProvider.overrideWithValue(
-          (url) => testApiClient(url, _healthy()),
-        ),
-        credentialsProvider.overrideWithValue(testCredentials),
-        credentialStoreProvider.overrideWithValue(store),
-        databaseProvider.overrideWithValue(db),
-        serverBindingGateProvider.overrideWithValue(gate),
-        recoveryServiceProvider.overrideWith(
-          (ref) => _RecordingRecovery(ref, recoveries),
-        ),
-      ],
-    );
-    addTearDown(c.dispose);
-    return c;
-  }
+  /// Made after the gate, so the scope is disposed before the gate and the
+  /// database.
+  ProviderContainer container(ServerBindingGate gate) => testContainer(
+    db: db,
+    api: testApiClient('http://s', _healthy()),
+    gate: gate,
+    credentials: testCredentials,
+    overrides: [
+      unauthenticatedApiClientProvider.overrideWithValue(
+        (url) => testApiClient(url, _healthy()),
+      ),
+      credentialStoreProvider.overrideWithValue(store),
+      recoveryServiceProvider.overrideWith(
+        (ref) => _RecordingRecovery(ref, recoveries),
+      ),
+    ],
+  );
 
   group('with the real gate', () {
     late ControlledGate controlled;
@@ -179,7 +171,7 @@ void main() {
           reason: 'a healthy server must not flip a signed-out app online');
     });
 
-    // U22-FE-LIFECYCLE-A-03: the app is already offline with a health poll
+    // The app is already offline with a health poll
     // scheduled when the 401 comes; the 401 stops that poll too.
     test('already offline with a health poll scheduled: the 401 stops it',
         () async {

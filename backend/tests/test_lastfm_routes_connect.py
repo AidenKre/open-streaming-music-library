@@ -1,7 +1,6 @@
-"""9D.1d (spec §7.4 Connect, §7.8 gate, 9-U10 connect, 9-U08b): ``POST
-/settings/integrations/lastfm/connect`` works while ``running``: it calls
-``auth.getToken`` through the gate (waiting at most 10 s), stores the token
-encrypted with a 10-minute expiry (replacing any earlier one) and returns
+"""``POST /settings/integrations/lastfm/connect`` works while ``running``: it
+calls ``auth.getToken`` through the gate (waiting at most 10 s), stores the
+token encrypted with a 10-minute expiry (replacing any earlier one) and returns
 Last.fm's fixed authorization URL carrying only ``api_key`` and ``token``.
 Error 10 or 26 stops the server; any other failure is 503
 ``lastfm_unavailable`` and stores no token. ``off`` answers 403."""
@@ -19,23 +18,19 @@ from tests.lastfm_routes import (
     BASE,
     TOKEN_LIFETIME_MS,
     admin_id,
-    clean_env,
     connection_row,
     install,
     open_rig,
     rows,
     seed_connection,
     second_user,
+    shared_rig,
     seed_token,
 )
+from tests.lastfm_routes import clean_lastfm_env, lastfm_apps  # noqa: F401
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
 
 CONNECT = f"{BASE}/connect"
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
 
 
 def _error(response):
@@ -52,8 +47,8 @@ def _stored_token(rig, owner):
 # ── per server state ─────────────────────────────────────────────────────────
 
 
-def test_connect_while_off_is_403_and_sends_nothing(open_app_client):
-    with open_rig(open_app_client, "off") as rig:
+def test_connect_while_off_is_403_and_sends_nothing(lastfm_apps):
+    with shared_rig(lastfm_apps, "off") as rig:
         response = rig.client.post(CONNECT, json={})
 
         assert _error(response) == (403, "lastfm_disabled")
@@ -62,8 +57,8 @@ def test_connect_while_off_is_403_and_sends_nothing(open_app_client):
         assert connection_row(rig, admin_id(rig)) is None
 
 
-def test_connect_while_stopped_at_startup_is_503_stopped(open_app_client):
-    with open_rig(open_app_client, "stopped") as rig:
+def test_connect_while_stopped_at_startup_is_503_stopped(lastfm_apps):
+    with shared_rig(lastfm_apps, "stopped") as rig:
         response = rig.client.post(CONNECT, json={})
 
         assert _error(response) == (503, "lastfm_stopped")
@@ -83,8 +78,8 @@ def test_connect_after_a_run_time_stop_is_503_stopped_and_sends_nothing(open_app
 # ── success ──────────────────────────────────────────────────────────────────
 
 
-def test_connect_returns_lastfms_authorization_url_with_only_key_and_token(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_connect_returns_lastfms_authorization_url_with_only_key_and_token(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         response = rig.client.post(CONNECT, json={})
 
         assert response.status_code == 200
@@ -100,16 +95,16 @@ def test_connect_returns_lastfms_authorization_url_with_only_key_and_token(open_
         assert_secret_equal(query[1][1], planted.TOKEN, "the URL's token")
 
 
-def test_connect_asks_lastfm_for_a_token(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_connect_asks_lastfm_for_a_token(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         rig.client.post(CONNECT, json={})
 
         assert len(rig.fake.requests) == 1
         assert ("method", "auth.getToken") in rig.fake.form(0)
 
 
-def test_connect_stores_the_token_encrypted_with_a_ten_minute_expiry(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_connect_stores_the_token_encrypted_with_a_ten_minute_expiry(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         owner = admin_id(rig)
 
         body = rig.client.post(CONNECT, json={}).json()
@@ -123,8 +118,8 @@ def test_connect_stores_the_token_encrypted_with_a_ten_minute_expiry(open_app_cl
         assert (status["state"], status["approval_expires_at"]) == ("awaiting_authorization", body["expires_at"])
 
 
-def test_the_database_file_holds_no_plaintext_token(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_the_database_file_holds_no_plaintext_token(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         assert rig.client.post(CONNECT, json={}).status_code == 200
         assert connection_row(rig, admin_id(rig))["pending_token_enc"] is not None
         rows(rig, "PRAGMA wal_checkpoint(TRUNCATE)")
@@ -138,8 +133,8 @@ def test_the_database_file_holds_no_plaintext_token(open_app_client):
                     raise AssertionError("plaintext token in the db file")
 
 
-def test_a_new_connect_replaces_the_earlier_token(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token("plantedSecondToken-abcdef0123456"))) as rig:
+def test_a_new_connect_replaces_the_earlier_token(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token("plantedSecondToken-abcdef0123456"))) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner, token=planted.TOKEN)
 
@@ -148,8 +143,8 @@ def test_a_new_connect_replaces_the_earlier_token(open_app_client):
         assert_secret_equal(_stored_token(rig, owner), "plantedSecondToken-abcdef0123456", "the stored token")
 
 
-def test_connect_while_connected_keeps_the_binding_and_the_opt_in(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_connect_while_connected_keeps_the_binding_and_the_opt_in(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         owner = admin_id(rig)
         connection_id = seed_connection(rig, owner, account="alpha", opted_in=True, needs_reconnect=True)
 
@@ -159,11 +154,11 @@ def test_connect_while_connected_keeps_the_binding_and_the_opt_in(open_app_clien
         assert (status["state"], status["connection_id"], status["needs_reconnect"]) == ("enabled", connection_id, True)
 
 
-def test_a_token_with_url_characters_cannot_add_parameters_or_a_fragment(open_app_client):
+def test_a_token_with_url_characters_cannot_add_parameters_or_a_fragment(lastfm_apps):
     hostile = "tok&api_key=x&evil=1#frag?/../@h"
     escaped = hostile.replace("&", "&amp;")
     reply = xml_reply(f'<lfm status="ok"><token>{escaped}</token></lfm>')
-    with open_rig(open_app_client, fake=FakeLastfm(reply)) as rig:
+    with shared_rig(lastfm_apps, fake=FakeLastfm(reply)) as rig:
         url = rig.client.post(CONNECT, json={}).json()["authorization_url"]
 
         parts = urlsplit(url)
@@ -202,8 +197,8 @@ FAILURES = {
 
 
 @pytest.mark.parametrize("name", sorted(FAILURES))
-def test_any_other_failure_is_503_unavailable_and_stores_no_token(open_app_client, name):
-    with open_rig(open_app_client, fake=FakeLastfm(FAILURES[name])) as rig:
+def test_any_other_failure_is_503_unavailable_and_stores_no_token(lastfm_apps, name):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(FAILURES[name])) as rig:
         response = rig.client.post(CONNECT, json={})
 
         assert _error(response) == (503, "lastfm_unavailable")
@@ -212,8 +207,8 @@ def test_any_other_failure_is_503_unavailable_and_stores_no_token(open_app_clien
         assert rig.state.service.value == "running"
 
 
-def test_a_failure_leaves_an_earlier_token_as_it_was(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(failed(11))) as rig:
+def test_a_failure_leaves_an_earlier_token_as_it_was(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(failed(11))) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner)
         before = connection_row(rig, owner)
@@ -246,16 +241,16 @@ def test_a_gate_that_stays_busy_past_ten_seconds_is_503_unavailable_and_sends_no
 
 
 @pytest.mark.parametrize("raw", [b"not json", b"[]", b'"x"'])
-def test_a_body_that_is_not_a_json_object_is_422(open_app_client, raw):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_a_body_that_is_not_a_json_object_is_422(lastfm_apps, raw):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         response = rig.client.post(CONNECT, content=raw, headers={"Content-Type": "application/json"})
 
         assert response.status_code == 422
         assert rig.fake.requests == []
 
 
-def test_an_oversized_body_is_413(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_an_oversized_body_is_413(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         raw = b'{"x": "' + b"a" * 65_536 + b'"}'
 
         response = rig.client.post(CONNECT, content=raw, headers={"Content-Type": "application/json"})
@@ -291,12 +286,9 @@ def test_a_failed_connect_leaks_nothing(open_app_client, caplog, reply):
         assert_no_secret(caplog.text, "the captured logs")
 
 
-# ── review r1 ────────────────────────────────────────────────────────────────
-
-
-def test_r1_a_disconnect_while_connect_waits_on_lastfm_leaves_no_row(open_app_client):
-    """Spec §7.4: a request in flight during a disconnect "finds no rows and changes nothing"."""
-    with open_rig(open_app_client) as rig:
+def test_r1_a_disconnect_while_connect_waits_on_lastfm_leaves_no_row(lastfm_apps):
+    """A request in flight during a disconnect finds no rows and changes nothing."""
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
 
         def reply(_request):
@@ -312,8 +304,8 @@ def test_r1_a_disconnect_while_connect_waits_on_lastfm_leaves_no_row(open_app_cl
         assert rig.client.get(BASE).json()["state"] == "not_connected"
 
 
-def test_r1_another_users_disconnect_meanwhile_does_not_stop_my_connect(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_r1_another_users_disconnect_meanwhile_does_not_stop_my_connect(lastfm_apps):
+    with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         _, b_headers = second_user(rig)
 
@@ -327,8 +319,8 @@ def test_r1_another_users_disconnect_meanwhile_does_not_stop_my_connect(open_app
         assert connection_row(rig, owner)["pending_token_enc"] is not None
 
 
-def test_r1_a_disconnect_before_a_connect_does_not_stop_it(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
+def test_r1_a_disconnect_before_a_connect_does_not_stop_it(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         assert rig.client.delete(BASE).status_code == 204
 
         assert rig.client.post(CONNECT, json={}).status_code == 200
@@ -339,15 +331,15 @@ def test_r1_a_disconnect_before_a_connect_does_not_stop_it(open_app_client):
     ["t" * 257, "has space-0123456789abcdef012345", "nl\n0123456789abcdef0123456789ab", "é0123456789abcdef0123456789abcd"],
     ids=["257 chars", "space", "newline", "non-ascii"],
 )
-def test_r1_an_implausible_token_is_unavailable_and_not_stored(open_app_client, token):
+def test_r1_an_implausible_token_is_unavailable_and_not_stored(lastfm_apps, token):
     reply = xml_reply(f'<lfm status="ok"><token>{token}</token></lfm>')
-    with open_rig(open_app_client, fake=FakeLastfm(reply)) as rig:
+    with shared_rig(lastfm_apps, fake=FakeLastfm(reply)) as rig:
         response = rig.client.post(CONNECT, json={})
 
         assert _error(response) == (503, "lastfm_unavailable")
         assert connection_row(rig, admin_id(rig)) is None
 
 
-def test_r1_a_256_character_token_is_accepted(open_app_client):
-    with open_rig(open_app_client, fake=FakeLastfm(ok_token("k" * 256))) as rig:
+def test_r1_a_256_character_token_is_accepted(lastfm_apps):
+    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token("k" * 256))) as rig:
         assert rig.client.post(CONNECT, json={}).status_code == 200

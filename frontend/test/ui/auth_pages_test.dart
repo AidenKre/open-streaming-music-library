@@ -1,8 +1,7 @@
-// Phase M §7.1 / M-U18: Log in and Create account are views over
-// SessionControls (fake controller here): every input goes to the
-// controller, the server's SC-22 message and the client-side check results
-// are rendered from its state. StartupGate routes the phases and asks before
-// a user switch.
+// Log in and Create account are views over SessionControls (fake
+// controller here): every input goes to the controller, the server's typed
+// error message and the client-side check results are rendered from its
+// state. StartupGate routes the phases and asks before a user switch.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,7 +77,7 @@ void main() {
     });
   });
 
-  // Pre-merge review A5-03: the real controller over a sign-in that throws
+  // The real controller over a sign-in that throws
   // after the server answered: the button comes back and a sentence shows.
   for (final register in [false, true]) {
     testWidgets(
@@ -211,7 +210,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 m-R1-16: logging out shows progress, not the app.
+  // Logging out shows progress, not the app.
   testWidgets('signing out shows the splash', (tester) async {
     await pump(tester, SessionPhase.signingOut);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -219,7 +218,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 m-R1-05: the retry screen is never a dead end. "Log in again"
+  // The retry screen is never a dead end. "Log in again"
   // is a second, explicit choice; "Try again" stays the primary action.
   testWidgets('unreadable credentials: "Log in again" is the second choice',
       (tester) async {

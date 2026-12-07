@@ -1,9 +1,7 @@
-// Phase 6 §3 "Recent album/artist tap" (6-R03 unit half): tapping a
-// collection recent opens its detail page and records nothing: no playback
-// request, no clicked event, no recency bump. Real `HomeController` and
-// `RecentlyPlayedRepository` over in-memory Drift.
+// Tapping a collection recent opens its detail page and records nothing: no
+// playback request, no clicked event, no recency bump. Real `HomeController`
+// and `RecentlyPlayedRepository` over in-memory Drift.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import '../../repositories/catalog_seed.dart';
 import '../browse_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -21,7 +20,7 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
     await seedLibrary(db, const [
       SeedTrack(uuid: 'a', title: 'Song a', artistId: 1, artist: 'Ann',

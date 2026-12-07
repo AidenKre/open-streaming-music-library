@@ -4,19 +4,19 @@ import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
-/// The server binding is not verified now, so nothing was sent
-/// (9-R1-38, U33-B-02). Thrown instead of waiting at the gate.
+/// The server binding is not verified now, so nothing was sent. Thrown
+/// instead of waiting at the gate.
 class BindingNotVerified implements Exception {
   const BindingNotVerified([this.reason = BindingRefusal.notYet]);
 
-  /// Why, from the gate's state at the refusal (9-R2-04).
+  /// Why, from the gate's state at the refusal.
   final BindingRefusal reason;
 
   @override
   String toString() => 'BindingNotVerified';
 }
 
-/// Why a call was refused without being sent (9-R2-04).
+/// Why a call was refused without being sent.
 enum BindingRefusal {
   /// No verdict yet, or a failed probe that is retried: it may still verify.
   notYet,
@@ -33,7 +33,7 @@ enum BindingRefusal {
 /// The one fast-fail rule: throws [BindingNotVerified] unless [gate] is
 /// verified right now and, when a [url] is given, the token client's own rule
 /// allows the token to go there (a verified gate while offline is not
-/// allowed: `notYet`; sign-off OPEN-M-11, E9).
+/// allowed: `notYet`).
 void requireVerifiedNow(ServerBindingGate gate, {Uri? url}) {
   if (gate.isVerifiedNow && (url == null || gate.allowsTokenTo(url))) return;
   final s = gate.state;
@@ -50,7 +50,7 @@ enum BindingWait {
   failFast,
 
   /// A user's own action: wait up to [ServerBindingGate.tokenWaitBound] (the
-  /// one bound, about 10 s, DEV-9-13) for a pending verdict (9-R2-03). A
+  /// one bound, about 10 s) for a pending verdict. A
   /// settled negative verdict or a closed gate still fails at once.
   forPendingVerdict,
 
@@ -99,7 +99,7 @@ Future<void> _awaitPendingVerdict(ServerBindingGate gate, Uri? url) =>
 /// (not verified any more, or offline: [TokenWithheldException], nothing
 /// sent) is thrown as [BindingNotVerified], for a page read whose page
 /// shows "not connected" and reloads by itself. Every other call keeps the
-/// raw exception (sign-off OPEN-M-11, E8).
+/// raw exception.
 Future<T> sendWhenVerified<T>(
   ServerBindingGate gate,
   Future<T> Function() send, {

@@ -218,8 +218,8 @@ void main() {
     });
   });
 
-  // B.13 (U16-FE-API-B-04): a malformed answer is a FormatException, the one
-  // failure type for bad server data (it was a TypeError from a cast).
+  // A malformed answer is a FormatException, the one failure type for bad
+  // server data.
   group('JobsApi: a malformed answer is a FormatException', () {
     JobsApi api(Object body) => JobsApi(
       api: testApiClient(

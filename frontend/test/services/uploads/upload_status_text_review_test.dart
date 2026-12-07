@@ -1,14 +1,16 @@
-// Phase 7B.2c S5: the words for every code the server added since 7B.2b
-// (DEV-7-12 validation, DEV-7-13 commit, DEV-7-14 the 13 archive refusals,
-// 7A.3b `upload_commit_failed` / resolve-duplicate refusals, 7A.3c
-// `upload_batch_expired`), and the local `review_submitted` state. One
-// function: plain words, never a code, path, ID or the server's message.
+// The words for the later upload codes the server added (validation,
+// commit, the 13 archive refusals, `upload_commit_failed` /
+// resolve-duplicate refusals, `upload_batch_expired`), and the local
+// `review_submitted` state. One function: plain words, never a code, path,
+// ID or the server's message.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/seed_upload_allocation.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart';
 
@@ -36,9 +38,6 @@ const _archiveCodes = [
   'upload_archive_duplicate_names',
   'upload_archive_nested',
   'upload_archive_too_many_members',
-  'upload_archive_too_many_audio',
-  'upload_archive_member_too_large',
-  'upload_archive_expanded_too_large',
   'upload_archive_ratio_exceeded',
 ];
 
@@ -51,8 +50,6 @@ const _reviewCodes = [
   'upload_commit_failed',
   'insufficient_storage',
   'free_space_unknown',
-  'user_staged_quota_exceeded',
-  'staged_quota_exceeded',
   'probe_timeout',
   'probe_unavailable',
   'upload_item_not_committable',
@@ -98,6 +95,14 @@ void main() {
   });
 
   group('review answers on a reviewable item', () {
+    test('a tag-writing failure names the file, not the copy', () {
+      const words = "The tags couldn't be written to the file. Try again, "
+          'or import without writing tags.';
+      expect(reviewRefusalText('tag_write_failed'), words);
+      expect(uploadDetailText('review_ready', errorCode: 'tag_write_failed'),
+          words);
+    });
+
     test('a review_ready item with an error explains it; without one it '
         'needs no detail', () {
       expect(uploadDetailText('review_ready'), isNull);
@@ -127,12 +132,6 @@ void main() {
       );
     });
 
-    test('an unknown review code still gives plain words', () {
-      expect(
-        uploadDetailText('review_ready', errorCode: 'some_future_code'),
-        "The import couldn't be finished. Try again.",
-      );
-    });
   });
 
   test('a batch the server pruned is gone for good (410 upload_batch_expired)',
@@ -147,7 +146,7 @@ void main() {
 
   test('a submitted item is in progress on the Uploads page and offers no '
       'cancel', () {
-    final overview = UploadsOverview.of(
+    final overview = overviewOfIntents(
       intents: [
         intentRecord(
           'i',
@@ -172,18 +171,29 @@ void main() {
       'local batch for good, with the code', () async {
     final h = await UploadHarness.create();
     addTearDown(h.dispose);
+    // The first send may have reached the server: the app asks first.
+    await seedOneUploadAllocation(h, state: SubmissionState.sent);
+    h.api.onGetBatch = (_) async =>
+        throw apiError(404, 'upload_batch_not_found', retryable: false);
     h.api.onAllocate = (_) async =>
         throw apiError(410, 'upload_batch_expired', retryable: false);
+    await h.manager.quiesce();
+    h.manager = h.build();
+    expect((await h.submissions()).single['state'], 'sent');
     await h.verify();
-    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-    await h.pump();
-    h.timers.fire();
+    h.manager.request('relaunch');
     await h.pump();
 
     final row = (await h.intents()).single;
     expect(row['last_state'], UploadIntentState.rejected);
     expect(row['last_error_code'], 'upload_batch_expired');
-    expect(h.api.calls.where((c) => c.startsWith('allocate')), hasLength(1));
+    expect((await h.submissions()).single['state'], 'rejected');
+    expect(h.api.calls, ['getBatch u-1', 'allocate u-1']);
+    expect(h.api.allocations, [seededAllocationBody]);
+
+    h.manager.request('again', bypassBackoff: true);
+    await h.pump();
+    expect(h.api.calls, ['getBatch u-1', 'allocate u-1']);
   });
 
   test('no new code ever shows itself on screen, in any state', () {

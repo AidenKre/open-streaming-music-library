@@ -1,12 +1,9 @@
-// Refactor APP-DUP (A.9 leftover, the owner: "follow the recommendation"):
-// characterization of the Possible duplicates page's "reload when the
-// connection is verified again", before the block it shares with Manage
-// library becomes one helper. A read that fails fast as not connected waits
-// once (no polling) for the binding to verify; then only what needs it is
-// read again. The rest of this behaviour is in duplicates_controller_test
-// ("binding unverified") and duplicates_quiet_reread_test.
-import 'dart:async';
-
+// Characterization of the Possible duplicates page's "reload when the
+// connection is verified again". A read that fails fast as not connected
+// waits once (no polling) for the binding to verify; then only what needs
+// it is read again. The rest of this behaviour is in
+// duplicates_controller_test ("binding unverified") and
+// duplicates_quiet_reread_test.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/duplicates/duplicates_controller.dart';
 
@@ -14,32 +11,12 @@ import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/fake_library_tools_api.dart';
 import 'duplicates_test_support.dart';
 
-/// Counts the page's waits for verification; the test ends each one.
-class _CountedWaits extends FakeLibraryToolsApi {
-  final waits = <Completer<void>>[];
-
-  @override
-  Future<void> whenVerified() {
-    final w = Completer<void>();
-    waits.add(w);
-    return w.future;
-  }
-
-  /// The binding verifies: fail-fast reads pass, and every wait ends.
-  void verify() {
-    bindingVerified = true;
-    for (final w in waits) {
-      if (!w.isCompleted) w.complete();
-    }
-  }
-}
-
 void main() {
   late DupHarness h;
-  late _CountedWaits api;
+  late CountedWaitsApi api;
 
   setUp(() {
-    api = _CountedWaits();
+    api = CountedWaitsApi();
     h = DupHarness(api: api);
     h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
   });

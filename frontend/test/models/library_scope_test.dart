@@ -59,9 +59,9 @@ void main() {
     });
   });
 
-  // U21-FE-SESSION-B-09: damage flips isDownloaded off, so a list key needs
-  // no damage term; only the one-track key keeps it (the track menu offers
-  // the damaged copy's actions from a TrackScope).
+  // Damage flips isDownloaded off, so a list key needs no damage term; only the
+  // one-track key keeps it (the track menu offers the damaged copy's actions
+  // from a TrackScope).
   test('a damaged download: TrackScope tells it from no download, TracksScope '
       'does not', () {
     final downloaded = _track('u1', filePath: '/f');

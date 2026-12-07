@@ -18,6 +18,7 @@ the data folder (only users' library folders are walked).
 Everything lives under the test's ``tmp_path`` (see ``cli_fixtures``).
 """
 
+import contextlib
 import errno
 import io
 import os
@@ -40,6 +41,19 @@ LOWER_BOUNDS = (
     "folders or files that could not be read: 1; "
     "not everything could be read, so these counts are lower bounds"
 )
+
+
+@pytest.fixture(autouse=True)
+def the_files_are_two_minutes_old(monkeypatch):
+    """The test files are made a moment before the check; a file changed in the last
+    minute is not listed, so the check's clock reads two minutes later."""
+    import time
+    from types import SimpleNamespace
+
+    from app.services import library_check
+
+    real_time = time.time
+    monkeypatch.setattr(library_check, "time", SimpleNamespace(time=lambda: real_time() + 120))
 
 
 @pytest.fixture
@@ -124,7 +138,8 @@ def test_it_lists_the_files_no_track_names_relative_to_the_folder(lib, tmp_path)
     ]
     assert _findings(result, "missing") == []
     assert _summary(result, "Sam") == (
-        "Sam: files no track uses: 3; tracks whose file is missing: 0; "
+        "Sam: files no track uses: 3; files changed in the last minute, not checked: 0; "
+        "tracks whose file is missing: 0; "
         "symbolic links, not followed: 0; "
         "tracks stored behind a symbolic link, not checked: 0; "
         "tracks stored outside the library folder, not checked: 0; "
@@ -412,7 +427,8 @@ def test_a_user_with_no_music_yet_has_no_folder_and_no_findings(lib, tmp_path):
 
     assert result.code == 0, result.err
     assert _body(result) == (
-        "Alex: files no track uses: 0; tracks whose file is missing: 0; "
+        "Alex: files no track uses: 0; files changed in the last minute, not checked: 0; "
+        "tracks whose file is missing: 0; "
         "symbolic links, not followed: 0; "
         "tracks stored behind a symbolic link, not checked: 0; "
         "tracks stored outside the library folder, not checked: 0; "
@@ -736,6 +752,23 @@ def test_tracks_stored_through_a_moved_music_folder_do_not_make_their_files_unus
     assert "tracks stored outside the library folder, not checked: 1;" in summary
 
 
+def test_a_user_whose_unused_list_is_not_made_has_no_recent_files_count(lib, tmp_path, monkeypatch):
+    # The walk reads no change time when the unused list is not made, so the
+    # summary must not show a count of recent files as 0.
+    settings, db, sam, alex = lib
+    moved = tmp_path / "bigger-disk" / "music"
+    moved.parent.mkdir()
+    settings.music_library_dir.rename(moved)
+    settings.music_library_dir.symlink_to(moved, target_is_directory=True)
+    now = cli_settings(tmp_path, music_library_dir=moved)
+    _put(moved / "Sam" / "stray.txt")
+
+    summary = _summary(_check(now, tmp_path, "Sam"), "Sam")
+
+    assert summary.startswith("Sam: files no track uses: not checked; ")
+    assert "files changed in the last minute" not in summary
+
+
 def test_a_folder_name_that_is_not_text_cannot_be_a_tracks_folder(lib, tmp_path, monkeypatch):
     # On Linux a folder's name may be bytes that are not UTF-8: the database
     # cannot be asked about it (no track can be stored there), and that is no error.
@@ -788,8 +821,12 @@ def test_a_track_behind_a_folder_that_cannot_be_searched_keeps_the_unused_list_o
 # --- the same rules without a real permission (they hold when the suite runs as root) ---
 
 
+@contextlib.contextmanager
 def _refusing_scandir(monkeypatch, refused: Path):
-    """``os.scandir`` that refuses ``refused`` as a folder without permission does."""
+    """``os.scandir`` that refuses ``refused`` as a folder without permission does,
+    in place only inside the ``with`` block: pytest removes ``tmp_path`` after the
+    test's own monkeypatch may still be active, and its removal lists folders by
+    file descriptor."""
     import errno
 
     real = os.scandir
@@ -799,14 +836,15 @@ def _refusing_scandir(monkeypatch, refused: Path):
             raise PermissionError(errno.EACCES, "Permission denied", str(path))
         return real(path)
 
-    monkeypatch.setattr(os, "scandir", scandir)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(os, "scandir", scandir)
+        yield
 
 
 def test_a_library_folder_that_refuses_listing_is_not_checked_without_chmod(lib, tmp_path, monkeypatch):
     settings, db, sam, alex = lib
-    _refusing_scandir(monkeypatch, _folder(settings, "Sam"))
-
-    result = _check(settings, tmp_path, "Sam")
+    with _refusing_scandir(monkeypatch, _folder(settings, "Sam")):
+        result = _check(settings, tmp_path, "Sam")
 
     assert result.code == 1
     assert _body(result) == "Sam: not checked: the library folder could not be read (Permission denied)\n"
@@ -816,9 +854,8 @@ def test_a_library_folder_that_refuses_listing_is_not_checked_without_chmod(lib,
 def test_a_folder_that_refuses_listing_makes_the_counts_lower_bounds_without_chmod(lib, tmp_path, monkeypatch):
     settings, db, sam, alex = lib
     locked = _put(_folder(settings, "Sam") / "Locked" / "inside.txt").parent
-    _refusing_scandir(monkeypatch, locked)
-
-    result = _check(settings, tmp_path, "Sam")
+    with _refusing_scandir(monkeypatch, locked):
+        result = _check(settings, tmp_path, "Sam")
 
     assert result.code == 1
     assert _findings(result, "unreadable") == [("Sam", "Locked")]
@@ -1049,3 +1086,149 @@ def test_one_users_link_loop_turns_every_users_unused_list_off_and_says_why(lib,
     assert _findings(result, "unused") == []
     assert not _unused_list_made(result, "Sam") and not _unused_list_made(result, ADMIN)
     assert result.out.splitlines().count(NOT_FOLLOWED) == 1
+
+
+def test_a_hard_link_to_another_users_track_file_is_not_unused(lib, tmp_path):
+    # The same file under a second name (a hard link, as a bind mount or a
+    # second mount point shows it): deleting it as unused would not free it,
+    # and deleting the original through it would break Alex's track.
+    settings, db, sam, alex = lib
+    radiohead = _alex_lucky(db, settings, alex)
+    lucky = radiohead / "OK Computer" / "01 Lucky.flac"
+    second = _folder(settings, "Sam") / "Lucky again.flac"
+    os.link(lucky, second)
+    assert os.stat(second).st_ino == os.stat(lucky).st_ino
+    _put(_folder(settings, "Sam") / "stray.txt")
+
+    result = _check(settings, tmp_path, "Sam")
+
+    assert result.code == 0, result.err
+    assert _findings(result, "unused") == [("Sam", "stray.txt")]
+    assert _unused_list_made(result, "Sam")
+
+
+def test_a_hard_link_to_the_file_of_a_track_stored_behind_a_link_is_not_unused(lib, tmp_path):
+    # Alex's artist folder was moved to another disk and linked back: his track
+    # reaches its file through the link. A second name for that same file in
+    # Sam's folder is not unused either (the file's identity, not its path).
+    settings, db, sam, alex = lib
+    radiohead = _alex_lucky(db, settings, alex)
+    outside = tmp_path / "external" / "Radiohead"
+    outside.parent.mkdir(parents=True)
+    radiohead.rename(outside)
+    radiohead.symlink_to(outside, target_is_directory=True)
+    second = _folder(settings, "Sam") / "Lucky again.flac"
+    os.link(outside / "OK Computer" / "01 Lucky.flac", second)
+    _put(_folder(settings, "Sam") / "stray.txt")
+
+    result = _check(settings, tmp_path, "Sam")
+
+    assert result.code == 0, result.err
+    assert _findings(result, "unused") == [("Sam", "stray.txt")]
+    assert _unused_list_made(result, "Sam")
+
+
+class _EntryWithStatError:
+    """A directory entry that answers like the real one, except that its
+    ``stat`` raises ``error`` when it is the entry named ``name``."""
+
+    def __init__(self, entry, name, error):
+        self._entry, self._name, self._error = entry, name, error
+        self.name = entry.name
+
+    def is_symlink(self):
+        return self._entry.is_symlink()
+
+    def is_dir(self, follow_symlinks=True):
+        return self._entry.is_dir(follow_symlinks=follow_symlinks)
+
+    def stat(self, follow_symlinks=True):
+        if self.name == self._name:
+            raise self._error
+        return self._entry.stat(follow_symlinks=follow_symlinks)
+
+
+class _ListingWithStatError:
+    def __init__(self, listing, name, error):
+        self._listing, self._name, self._error = listing, name, error
+
+    def __enter__(self):
+        self._listing.__enter__()
+        return self
+
+    def __exit__(self, *exc):
+        return self._listing.__exit__(*exc)
+
+    def __iter__(self):
+        for entry in self._listing:
+            yield _EntryWithStatError(entry, self._name, self._error)
+
+
+@contextlib.contextmanager
+def _entry_stat_fails(monkeypatch, name, error):
+    """In place only inside the ``with`` block, so pytest's removal of ``tmp_path``
+    lists real folders."""
+    real = os.scandir
+
+    def scandir(path="."):
+        return _ListingWithStatError(real(path), name, error)
+
+    with monkeypatch.context() as scoped:
+        scoped.setattr(os, "scandir", scandir)
+        yield
+
+
+def test_a_file_gone_before_its_stat_is_not_reported(lib, tmp_path, monkeypatch):
+    # Listed by the folder walk, deleted before the check looked at it: it is
+    # simply gone, so it is neither an unused file nor an unreadable one.
+    settings, db, sam, alex = lib
+    _put(_folder(settings, "Sam") / "stray.txt")
+    with _entry_stat_fails(monkeypatch, "stray.txt", FileNotFoundError(errno.ENOENT, "No such file")):
+        result = _check(settings, tmp_path, "Sam")
+
+    assert result.code == 0, result.out
+    assert _findings(result, "unused") == []
+    assert _findings(result, "unreadable") == []
+    assert _unused_list_made(result, "Sam")
+
+
+def test_a_file_whose_stat_is_refused_is_reported_unreadable(lib, tmp_path, monkeypatch):
+    settings, db, sam, alex = lib
+    _put(_folder(settings, "Sam") / "stray.txt")
+    with _entry_stat_fails(monkeypatch, "stray.txt", PermissionError(errno.EACCES, "Permission denied")):
+        result = _check(settings, tmp_path, "Sam")
+
+    assert result.code == 1
+    assert _findings(result, "unreadable") == [("Sam", "stray.txt")]
+    assert _findings(result, "unused") == []
+    assert _summary(result, "Sam").endswith(LOWER_BOUNDS)
+
+
+# --- a file changed in the last minute is not listed -----------------------------------
+
+
+def _check_library_at(lib, now):
+    from app.services.library_check import TrackReach, check_library
+
+    settings, db, sam, alex = lib
+    out = io.StringIO()
+    user = db.get_user_by_username_key("sam")
+    in_full = check_library(db, settings, user, out, TrackReach(set(), frozenset({user["id"]})), now=now)
+    return in_full, out.getvalue()
+
+
+def test_a_file_changed_in_the_last_minute_is_counted_not_listed_as_unused(lib):
+    settings, db, sam, alex = lib
+    stray = _put(_folder(settings, "Sam") / "stray.flac")
+    changed = os.lstat(stray).st_ctime  # a moved-in file keeps its old mtime: ctime is read
+
+    in_full, text = _check_library_at(lib, changed + 10)
+
+    assert not in_full
+    assert "\tunused\t" not in text
+    assert "files changed in the last minute, not checked: 1" in text
+
+    in_full, text = _check_library_at(lib, changed + 120)
+
+    assert "Sam\tunused\tstray.flac" in text
+    assert "files changed in the last minute, not checked: 0" in text

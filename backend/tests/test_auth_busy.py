@@ -1,5 +1,5 @@
-"""Phase M.1a (M-U10, spec §5.1, SC-22): with both hashing slots taken,
-register and login answer 503 ``auth_busy`` with ``retryable: true``.
+"""With both hashing slots taken, register and login answer 503
+``auth_busy`` with ``retryable: true``.
 
 The test holds the two slots with a gate inside argon2 (no sleeps).
 """

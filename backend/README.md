@@ -1,83 +1,44 @@
-# OSML backend
+# OSML server
 
-## Hosting constraints
+How to install, run and look after the OSML server.
 
-- **Run exactly one server process per data directory, with a single worker**
-  (`uvicorn app.main:app --workers 1`). At startup the server takes an
-  exclusive `flock` on `APP_DATA_DIR/osml.lock` before opening the database; a
-  second process (or a second uvicorn worker) on the same data directory
-  refuses to start: it logs one line naming the lock file (`osml.lock` in the
-  data folder), then uvicorn reports the failed start.
-- **POSIX hosts only** (Linux, macOS): the instance lock uses `fcntl.flock`.
-- **Fresh schema (schema 1).** A database at an older (or newer) schema
-  number is refused at startup and its files are left untouched (the data
-  directory and an empty `osml.lock` may be created before the check): back it
-  up, start with a fresh `APP_DATA_DIR`, and re-import your music. Such a
-  database stops the server (and the admin CLI) with: "This database has
-  schema N; this server reads schema 1. Back it up and start with a fresh
-  APP_DATA_DIR." Start-up reads only the schema number stored in the file
-  and whether it holds any schema at all; it does not compare the tables.
-  Until the first release `app/database/init.sql` is still changed in place
-  at schema 1, so a data folder made by an earlier build is accepted as it
-  is, without the later changes, and nothing is logged: after updating the
-  server, start with a fresh `APP_DATA_DIR`.
-- **A saved change is flushed to the disk before the server confirms it.**
-  Every database write is flushed when it is committed (SQLite
-  `synchronous=FULL`; on macOS with `F_FULLFSYNC`, which also empties the
-  drive's own cache; on Linux with the system's ordinary flush, `fsync` or
-  `fdatasync`). A power cut or a crash of the operating system therefore loses
-  no committed change, as long as the disk really flushes when it is asked to
-  (some drives and some virtual or network disks report a flush they have not
-  done; no software can make up for that). On a macOS volume that does not
-  support `F_FULLFSYNC`, SQLite uses an ordinary `fsync` instead and gives no
-  message. While the server runs it keeps
-  `database.db-wal` and `database.db-shm` beside `database.db`, and the newest
-  changes are in the `-wal` file. Never delete those two files, also not
-  after a crash. Copy or back up the database only while the server is
-  stopped and no admin command is running. After a clean stop everything is
-  in `database.db`, and the `-wal` file is gone or empty. If a `-wal` file
-  that is not empty is still there (the server was killed, the machine lost
-  power, or a background task was still running when the server stopped), it
-  holds changes that `database.db` does not: copy all three files together,
-  or start the server and stop it again first.
+- [Requirements](#requirements)
+- [Install and start](#install-and-start)
+- [Stopping the server](#stopping-the-server)
+- [Where things live on disk](#where-things-live-on-disk)
+- [Import folders](#import-folders)
+- [Admin tool](#admin-tool)
+- [Settings](#settings)
+- [Last.fm scrobbling](#lastfm-scrobbling-operator-guide)
+- [What the server keeps, and for how long](#what-the-server-keeps-and-for-how-long)
+- [Tests](#tests)
 
-## Prerequisites
+## Requirements
 
-- **[uv](https://docs.astral.sh/uv/).** uv runs the server on Python 3.12
-  (named in `.python-version`); when no Python 3.12 is installed, uv can
-  download one.
-- **`ffmpeg` and `ffprobe`** on `PATH`. Without `ffprobe` no file is imported:
-  each one stays in its import folder and is logged as
-  `import failed: <file> of user <id> (tool_unavailable)` (an archive as
-  `archive kept:`), `<file>` being its path relative to the user's import
-  folder and `<id>` the user's id.
-  `ffmpeg` writes metadata edits into the files, reads embedded cover art,
-  encodes streams at a quality other than `original`, converts a track's file
-  format, and computes the audio hash that finds exact duplicates.
-- **The libarchive library.** The server loads it at startup and does not
-  start without it. macOS ships it as `/usr/lib/libarchive.dylib`, which is
-  found without any setup. On Debian or Ubuntu, `sudo apt install
-  libarchive-dev` installs it. To use another copy, set the environment
-  variable `LIBARCHIVE` to the library file's path.
-- **`fpcalc`** (Chromaprint 1.5 or later), optional. With it on `PATH` (or
-  `FPCALC_PATH` set to the executable), the server fingerprints the tracks,
-  so Possible duplicates in the app also finds copies that were encoded
-  differently. Without it only copies with identical audio are found.
-  `AUDIO_FINGERPRINT_BACKEND=off` switches fingerprinting off even when
-  `fpcalc` is present.
+```sh
+brew install uv ffmpeg chromaprint                            # macOS
+sudo apt install ffmpeg libarchive-dev libchromaprint-tools   # Debian, Ubuntu; uv from its install page
+```
 
-On macOS with Homebrew: `brew install uv ffmpeg chromaprint`. On Debian or
-Ubuntu: `sudo apt install ffmpeg libarchive-dev libchromaprint-tools`, and uv
-from its install page.
+| Needs | Why |
+| --- | --- |
+| Linux or macOS | The server locks its data folder with `flock`. |
+| [uv](https://docs.astral.sh/uv/) | Runs the server on Python 3.12, and downloads that Python when it is missing. |
+| `ffmpeg` and `ffprobe` on `PATH` | `ffprobe` checks every file before import; without it nothing is imported. `ffmpeg` writes tag edits, reads cover art, transcodes, converts formats and computes the audio hash that finds exact duplicates. |
+| libarchive | The server does not start without it. macOS ships it. To use another copy, set the environment variable `LIBARCHIVE` to the library file. |
+| `fpcalc` (Chromaprint 1.5 or later), optional | Fingerprints tracks, so Possible duplicates in the app also finds copies encoded differently. Without it only copies with identical audio are found. |
 
-## Setup
+## Install and start
 
-Run the server and the admin CLI **from this `backend/` directory**: both read
-`.env` from the working directory, and the default folders below resolve
-against it too.
+Run the server and the admin tool from this `backend/` folder: both read `.env` from the working directory, and the default folders resolve against it.
 
-1. Install the dependencies: `uv sync`.
-2. Create the master admin's password file outside the clone:
+1. Install the dependencies:
+
+   ```sh
+   uv sync
+   ```
+
+2. Create the master admin's password file, outside the repository:
 
    ```sh
    mkdir -p ~/.config/osml && chmod 700 ~/.config/osml
@@ -85,382 +46,445 @@ against it too.
    echo "$HOME/.config/osml/admin-password"
    ```
 
-   Open that file in a text editor and write the password (8 to 1024
-   characters) in it, on one line and nothing else. The `echo` prints the
-   file's full path.
-3. Create `backend/.env` with the master admin (details under "Master admin"
-   below) and `chmod 600 .env`. Use the full path the `echo` printed
-   (`/Users/you/...` on macOS, `/home/you/...` on Linux): `~` is not expanded.
+   Write the password (8 to 1024 characters) in that file on one line. The `echo` prints the file's full path.
 
-   ```
+3. Create `backend/.env` and run `chmod 600 .env`. Use the full path the `echo` printed; `~` is not expanded in `_FILE` settings.
+
+   ```dotenv
    OSML_ADMIN_USERNAME=admin
    OSML_ADMIN_PASSWORD_FILE=/home/you/.config/osml/admin-password
    ```
 
-4. Start the server with
-   `uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1`.
+4. Start the server:
 
-`--host 0.0.0.0` lets every device on your network reach the server (the app
-on a phone needs that); without it uvicorn listens on `127.0.0.1`, this
-computer only. `--port` chooses the port. Find this computer's network
-address with `ipconfig getifaddr en0` (macOS, Wi-Fi) or `hostname -I`
-(Linux). To check that another device reaches the server, open
-`http://<this computer's address>:8000/` in a browser there: it answers
-`{"message":"Healthy"}`. If it does not, a firewall on this computer may be
-blocking the port. In the app, enter the same address, for example
-`http://192.168.1.20:8000` (see [`../frontend/README.md`](../frontend/README.md)).
-`http://` is not encrypted on the network.
+   ```sh
+   uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --timeout-graceful-shutdown 30
+   ```
 
-Signup is open by default: anyone who can reach this port can create an
-account in the app. If only you should have one, add
-`OSML_SIGNUP_ENABLED=false` to `.env`.
+5. Check it from another device: open `http://<this computer's address>:8000/` in a browser. It answers `{"message":"Healthy"}`. If it does not, a firewall may be blocking the port. Find the address with `ipconfig getifaddr en0` (macOS, Wi-Fi) or `hostname -I` (Linux).
 
-### Folders
+6. In the app, enter the same address, for example `http://192.168.1.20:8000` (see [`../frontend/README.md`](../frontend/README.md)).
 
-| Variable | Default | Holds |
-| --- | --- | --- |
-| `APP_DATA_DIR` | `./data` | the database, caches, cover art, `osml.lock` |
-| `MUSIC_LIBRARY_DIR` | `./music` | the organized masters, one folder per user (`music/<folder>/`) |
-| `IMPORT_DIR` | `./import` | drops for the master admin |
-| `USER_IMPORT_DIR` | `./import-users` | drops for each user, in `import-users/<folder>/` |
+About the start command:
 
-Every path is made absolute when the settings load. The import, user-import
-and library folders must not be the same or nested in each other, and the data
-directory must not be inside any of them; otherwise the server refuses to start
-with `<name_a> (<path>) and <name_b> (<path>) must not overlap`.
+- `--host 0.0.0.0` lets other devices reach the server. Without it, only this computer can.
+- `--workers 1` is required. The server takes `osml.lock` in the data folder at start; a second process or worker on the same data folder refuses to start and logs `Startup refused: another OSML process is using this data folder (it holds osml.lock) ...`.
+- `http://` is not encrypted on the network.
 
-A user's `<folder>` is the lower-case username, made portable; a reserved name
-(`root`, `system`, `con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`) or
-one already taken in any letter case gets `-2`, `-3`, ... At startup the server
-creates `import-users/` and an import folder for every user, the admin
-included. A folder pre-created as `import-users/<name>/` is adopted (compared
-case-insensitively) when a user with that folder name signs up.
+**Signup is open by default:** anyone who can reach the port can create an account in the app. Add `OSML_SIGNUP_ENABLED=false` to `.env` if only you should have one.
 
 ### Master admin
 
-Set `OSML_ADMIN_USERNAME` and either `OSML_ADMIN_PASSWORD` or
-`OSML_ADMIN_PASSWORD_FILE` (a file holding the password; not both) in the
-environment or `.env`. The username is 3-32 ASCII letters, digits, `_` or `-`,
-not starting with `-`; the password needs 8 to 1024 characters. Both are
-required on every start, and the server refuses to start without them. Changing
-the username renames the admin (refused if another user holds the name);
-changing the password re-hashes it and ends the admin's sessions. The server
-warns when `.env` or the password file is group- or world-readable; run
-`chmod 600 .env`.
+- `OSML_ADMIN_USERNAME` and one of `OSML_ADMIN_PASSWORD` or `OSML_ADMIN_PASSWORD_FILE` are required on every start.
+- The username is 3 to 32 ASCII letters, digits, `_` or `-`, not starting with `-`.
+- A changed username renames the admin; it is refused if another user has that name.
+- A changed password is hashed again and ends the admin's sessions.
+- The server warns at start when `.env`, the password file or a Last.fm key file is readable by group or others.
 
-Keep the password file, and the Last.fm key files below, **outside this
-repository**, for example in `~/.config/osml/` (`chmod 700` the folder,
-`chmod 600` each file). Inside the clone git ignores `.env` and the default
-folders, but not other files you add, so a key file there shows up in
-`git status` and can be committed by mistake. Write each `_FILE` setting as a
-full path: `~` is not expanded, and a relative path is read from the working
-directory. One line break at the end of the file is ignored.
+**Key and password files.**
 
-### Other settings
+- Keep the password file and the Last.fm key files outside the repository, for example in `~/.config/osml/` (folder `chmod 700`, each file `chmod 600`). Git ignores `.env` and the default folders, but not other files you put in the clone.
+- In a `_FILE` setting, a relative path is read from the working directory, and one line break at the end of the file is ignored.
 
-- `OSML_SIGNUP_ENABLED` (default `true`): whether the app may create accounts.
-- `OSML_MAX_USERS` (default `25`): signup stops at this many users; the admin,
-  disabled users and users being deleted count.
-- `OSML_INSECURE_FAST_PASSWORD_HASHING` (default `false`): for the test suite
-  only. `true` hashes passwords with weak, fast settings, so a copied database
-  is far easier to crack, and the server logs a warning at every start. Leave
-  it off on a real server. After turning it off, each password is hashed again
-  with the normal settings at its user's next sign-in (the admin's at the next
-  start).
-- `DEFAULT_STREAMING_QUALITY` (default `original`; or `320`, `256`, `192`,
-  `128`, the AAC bitrate in kbps): seeds the admin's streaming
-  quality on the first start. The admin's tracks are pre-encoded at that
-  quality as they are imported; with `original` nothing is pre-encoded.
-  Other users' tracks are never pre-encoded.
-- `ENABLE_FILE_WATCHER` (default `true`): `false` turns off the import
-  watchers, the startup scans and the settle check, so nothing is imported.
-- `LIBRARY_DELETE_ENABLED` (default `false`): `true` lets users delete tracks
-  from the server through the app. While it is off, the server refuses those
-  requests and tells the app that deleting is off.
+### Storage limit
+
+Every user, the master admin included, may upload through the app until their library files and the uploads waiting on the server reach their storage limit: 100 GiB by default. Files put in an import folder count toward the limit but are never refused for it.
+
+- Server-wide: `STORAGE_LIMIT_DEFAULT_BYTES=500G` in `.env`, or `none`. Read at start.
+- One user: `uv run python -m app.cli users set-storage-limit NAME SIZE|none|default`. Takes effect at once.
+
+## Stopping the server
+
+Send it one SIGTERM (what `systemctl stop` and `docker stop` send).
+
+- It stops taking requests, gives the requests in flight up to 30 seconds, ends those still running, puts unfinished work back and exits.
+- The app sends an interrupted upload again when the server is back. An interrupted conversion runs again after the next start.
+- Whatever stops the server must wait at least 75 seconds before killing it: a stop takes about 30 seconds, more during a long import. Docker waits 10 seconds by default; use `stop_grace_period: 75s` in a compose file or `docker stop -t 75`.
+- Without `--timeout-graceful-shutdown 30`, a stop waits for the slowest upload or listener, with no limit.
+- Send no second signal: a SIGINT after the SIGTERM makes the web server exit at once, without the application's shutdown.
+- Started through `uv run`, the process exits with status 143 after a normal stop. Tell a supervisor that expects 0 to accept 143.
+
+## Where things live on disk
+
+With the default settings:
+
+```text
+backend/
+├── .env
+├── data/                    APP_DATA_DIR
+│   ├── database/
+│   │   ├── database.db
+│   │   ├── database.db-wal  newest changes, while the server runs
+│   │   └── database.db-shm
+│   ├── cover_art/
+│   ├── encoded_cache/       transcoded streams (ENCODED_CACHE_SIZE_GB)
+│   ├── default_cache/       the admin's pre-encoded tracks
+│   └── osml.lock
+├── music/                   MUSIC_LIBRARY_DIR: one folder per user, music/<folder>/
+├── import/                  IMPORT_DIR: the master admin's import folder
+└── import-users/            USER_IMPORT_DIR: one import folder per user, import-users/<folder>/
+```
+
+- The import, user-import and music folders must not be the same or inside each other, and the data folder must not be inside any of them. Otherwise the server refuses to start with `<name_a> (<path>) and <name_b> (<path>) must not overlap`.
+- A user's `<folder>` is shown by `users list`. It is the username in lower case, with `-2`, `-3`, ... added when that name is taken or reserved.
+- At start the server creates `import-users/` and an import folder for every user, the admin included. A folder made in advance as `import-users/<name>/` is used by the user with that folder name when they sign up (letter case ignored).
+- `.staging/`, `.uploads/`, `.deleting/` and `.import-unpack/` at the top of `music/` are the server's working folders. `.import-unpack/` holds archives from import folders while they are unpacked and is emptied at each start.
+
+### Backups and the database files
+
+Every database change is flushed to disk before the server confirms it (SQLite `synchronous=FULL`, with `F_FULLFSYNC` on macOS). A drive that reports a flush it has not done can still lose changes.
+
+- Never delete `database.db-wal` or `database.db-shm`, also not after a crash.
+- Copy the database only while the server is stopped and no admin command is running.
+- After a clean stop, `database.db` holds everything and the `-wal` file is gone or empty.
+- A `-wal` file that is not empty after a stop holds changes `database.db` does not. Copy all three files together, or start and stop the server first.
 
 ## Import folders
 
-Drop supported audio (`.mp3 .wav .flac .m4a`) or archives
-(`.zip .rar .tar .tar.gz`) into `IMPORT_DIR` (the admin) or
-`USER_IMPORT_DIR/<folder>/` (each user). Files directly in `import-users/`,
-folders no user owns, and anything under a folder whose name starts with `.`
-are ignored (an audio file or archive in one of the first two places is
-logged at INFO level, which the server's default logging does not show).
+Drop audio (`.mp3`, `.wav`, `.flac`, `.m4a`) or archives (`.zip`, `.rar`, `.tar`, `.tar.gz`) into `import/` (the master admin) or `import-users/<folder>/` (each user). Each file becomes a track in that user's library.
 
-- **When.** A file is imported once its size and modification time have stayed
-  unchanged for 2 s. If a copy pauses for longer, the file may be imported
-  early; the server then checks it again 30 s later and, if it has changed,
-  re-reads its duration, bitrate and codec (not after a restart in that
-  window).
-- **Archives.** An archive still being copied is kept until it is complete. A
-  finished archive is unpacked once; files in it that are not audio are
-  ignored. When every audio file in it was imported, the archive is deleted.
-  When a track in it was refused for its own content (a duplicate, a failed
-  audio check), or it holds no audio or audio the server does not import
-  (the last with a warning), it is moved to `.imported/` in its import
-  folder; moving it back out imports it again. An archive kept
-  because of a problem outside the file (a missing `ffprobe`, a busy database,
-  a failed move) is logged as `archive kept: <file> of user <id> (<reason>)`
-  (`<file>` relative to the import folder) and retried at
-  the next server start or when it changes. A RAR written without its end
-  block (RAR before 3.0, or `-en`) is never imported.
-- **Other files.** A file whose name is neither supported audio nor an
-  archive (a `cover.jpg`, a `.cue`, a `.txt`) is left where it is and not
-  logged, whether it was there at start or arrived later.
-- **Refused files.** A duplicate, or a file that fails the `ffprobe` audio
-  check, stays where it is, is logged as
-  `import failed: <file> of user <id> (<reason>)` (`<file>` relative to the
-  import folder), and is retried at the next start.
-  The audio check trusts the `.flac` extension: a text file named `.flac`
-  passes it and is imported as a track with empty metadata that can't play.
+**When.**
 
-## Admin CLI
+- A new file is picked up when the system reports it, or within about a minute otherwise.
+- It is imported once its size and modification time have not changed for 2 seconds.
+- A file imported during a pause in its copy is checked again 30 seconds later; if it changed, its duration, bitrate and codec are read again.
 
-Run from `backend/` so it reads the same `.env` as the server:
+**What is ignored.**
+
+- Files directly in `import-users/`, folders no user owns, folders of a user being deleted, and anything under a folder whose name starts with `.`. The log names each such place once per run at WARNING.
+- Files that are neither supported audio nor an archive (`cover.jpg`, `.cue`, `.txt`): left in place, not logged.
+- Files inside an archive that are not audio.
+
+**What happens to each file.** `<file>` is its path inside the import folder, `<id>` the user's id.
+
+| Outcome | Where the file goes | Log line |
+| --- | --- | --- |
+| Imported | Moved into the library. An archive is deleted once every audio file in it is imported. | |
+| Refused for its content (a duplicate, a failed audio check) | `.imported/` in its import folder | `<file> of user <id> was not imported (<reason>) and was moved to .imported/.` |
+| An archive with a refused track, with no audio, or with audio the server does not import | `.imported/` | a WARNING for audio the server does not import |
+| Could not be moved to `.imported/` | Stays; tried again at the next start | `import failed: <file> of user <id> (<reason>)` |
+| A problem outside the file (`ffprobe` missing or too slow, a busy database, a failed move) | Stays; tried again every 10 minutes while unchanged, at the next start, or when it changes | `import failed: <file> of user <id> (tool_unavailable)`, or `archive kept: <file> of user <id> (<reason>)` for an archive |
+
+- Moving a file back out of `.imported/` imports it again.
+- The "stays" lines are logged when the file first waits and when it changes, not at every try.
+- An archive still being copied waits until it is complete. A finished archive is unpacked once.
+- A RAR written without its end block (RAR before 3.0, or `-en`) is never imported.
+- The audio check trusts the `.flac` extension: a text file named `.flac` is imported as a track with empty tags that cannot play.
+
+## Admin tool
+
+Run from `backend/`, so it reads the same `.env` as the server. `--help` describes every group and command.
 
 ```sh
 uv run python -m app.cli users list
 uv run python -m app.cli users reset-password NAME
 uv run python -m app.cli users disable NAME
 uv run python -m app.cli users enable NAME
+uv run python -m app.cli users set-storage-limit NAME SIZE|none|default
 uv run python -m app.cli users delete NAME
 uv run python -m app.cli library check [NAME]
+uv run python -m app.cli work status
+uv run python -m app.cli lastfm purge
 ```
 
-- `list` prints `id`, `username`, `role`, `folder`, `created`, `disabled`,
-  `deleting` and `tracks`. It needs no admin settings.
-- `reset-password` asks `New password:` and `Repeat new password:`, applies the
-  registration rules and ends the user's sessions.
-- `disable` ends the user's sessions and blocks login; `enable` lifts it.
-- `reset-password`, `disable`, `enable` and `delete` refuse the master admin
-  (`NAME is the master admin; it is managed through .env`).
-- Every `users` command except `delete` works while the server runs
-  (`lastfm purge`, below, also needs it stopped). Every command
-  refuses a database of another schema version and never migrates it.
-- **`delete` only with the server stopped.** It refuses while the server holds
-  the lock (`The server is running (it holds <path>); stop it before deleting a
-  user.`). It also refuses when its music, import or user-import folder differs
-  from the one the server recorded at its last start (both sides are resolved
-  first, so two spellings of one folder match), or when that record cannot be
-  read or is not an absolute path (`could not read the server's recorded
-  folders ...; nothing was deleted`). If the server has never started, nothing
-  is recorded and it proceeds. It prints `NAME: N tracks, B bytes in <folder>`,
-  then asks `Type the username (NAME) to delete it and all its data:`, and
-  removes the user's music folder, import folder, rows, sessions and cached
-  encodings. An interrupted delete is finished by rerunning it or at the next
-  server start.
-- `uv run python -m app.cli library check [NAME]` checks one user's music
-  folder (every user's without `NAME`). It lists the files no track uses
-  (`NAME<TAB>unused<TAB>path`), the tracks whose file is missing (`missing`) and
-  the folders or files it could not read (`unreadable`), paths relative to the
-  user's folder, then one summary line per user. A track whose stored path
-  lies outside that folder (for example after the music folder was moved and a
-  link left at the old place) is counted, not checked. When a user has such a
-  track, a track stored through a link inside their folder, or a track whose
-  path runs through a folder that cannot be read, the list of files no track
-  uses is not made for them (`files no track uses: not
-  checked`): such a track may reach any file. A file any user's live track
-  reaches, directly or through symbolic links, is never listed as unused
-  (whose track it is is not shown). A folder that appears a second time
-  without a symbolic link (a bind mount, a second mount point, a macOS
-  firmlink spelling) is not recognised, and its files may be listed as
-  unused: do not act on such a list without checking. When a track's path
-  cannot be followed (a loop of links, a folder that cannot be searched), the
-  list of files no track uses is not made for anyone in that run, and one
-  line right after the first says so (`Files no track uses are not listed in
-  this run: a track's path could not be followed (a link loop, or a folder
-  that cannot be read).`). It writes no library file and no
-  database row, and runs beside the server. (Like every admin command, it
-  first checks the schema number by reading the database read-only; only when
-  a `-wal` file is there without its `-shm`, it reads a copy of the database
-  and that `-wal` made in the system's temporary folder (`TMPDIR`), and removes
-  the copy afterwards.) Like `delete`, it refuses a folder other than the one
-  the server recorded. It walks into no symbolic link inside a user's folder
-  (track paths that run through links are resolved with `realpath`, which
-  opens no file): each link is listed as a link (`link`) with its own count,
-  never as a file no track uses, and the tracks stored through a link are
-  counted but not checked. It does not check a user whose folder is itself a
-  link, lies outside the music folder or cannot be read (`NAME: not checked:
-  ...`), nor a user being deleted. When only part could not be read, the
-  summary says its counts are lower bounds. The library is read while the
-  server runs, so a file imported or removed during the check may be listed;
-  run the check again before acting on a finding. It never reports a copy
-  temporary (`.<hex>.osml-part`), even one left over, and it does not walk the
-  internal folders at the top of the music folder or the data folder. Names
-  are printed with backslash escapes for control characters, so each finding
-  is one line. Findings are not an error: it exits `0` when every user was
-  checked in full, and `1` when a user was not checked, something could not be
-  read, a link was found (what it points at was not checked) or a track is
-  stored outside the user's folder; the other users are still checked.
-- Exit codes: `0` done, `1` refused or failed, `2` bad usage. For
-  `library check`: `0` only when every user was checked in full, `1` when a
-  user was not checked, something could not be read, a link was found or a
-  track is stored outside the user's folder.
+| Command | What it does | While the server runs |
+| --- | --- | --- |
+| `users list` | One line per user: `id`, `username`, `role`, `folder`, `created`, `disabled`, `deleting`, `tracks`, `library_bytes`, `library_sizes_unknown`, `waiting_bytes`, `limit_bytes` (bytes or `none`), `limit_source` (`user` or `default`) | yes |
+| `users reset-password` | Asks `New password:` and `Repeat new password:` (8 to 1024 characters), ends the user's sessions | yes |
+| `users disable` / `enable` | Blocks login and ends the user's sessions / lifts the block | yes |
+| `users set-storage-limit` | Sets one user's own limit, or `default` to follow `STORAGE_LIMIT_DEFAULT_BYTES` | yes |
+| `users delete` | Deletes a user and all their data | **no** |
+| `library check` | Compares music folders with tracks; writes nothing | yes |
+| `work status` | Prints the background work waiting, the work pool's budget and the age of the figures; writes nothing | yes |
+| `lastfm purge` | Deletes all Last.fm data (see [Purging Last.fm data](#7-purging-lastfm-data)) | **no** |
+
+Exit codes: `0` done, `1` refused or failed, `2` bad usage or refused settings.
+
+- `reset-password`, `disable`, `enable` and `delete` refuse the master admin: `NAME is the master admin; it is managed through .env`.
+- `users list` and `set-storage-limit` show the default limit as the command reads it from the settings. The running server uses a changed default only after a restart.
+
+### `users set-storage-limit`
+
+- The value is a size such as `200G`, `1.5T` or `750M` (K, M, G and T are powers of 1024), `none` for no limit, or `default`. It works for the master admin too.
+- It prints `NAME: limit L, B in the library, W waiting`.
+- While some tracks have no recorded size, it prints `NAME: limit L, at least B in the library (N tracks of unknown size), W waiting`.
+
+### `users delete`
+
+1. Stop the server. While another OSML process holds the data folder, it refuses with `Another OSML process is using this data folder (it holds <path>): ... nothing was deleted.`
+2. Run it. It prints `NAME: N tracks, B bytes in <folder>` and asks `Type the username (NAME) to delete it and all its data:`.
+3. It removes the user's music folder, import folder, database rows, sessions and cached encodings.
+
+It refuses when its music, import or user-import folder differs from the one the server recorded at its last start, or when that record cannot be read (`could not read the server's recorded folders ...; nothing was deleted`). An interrupted delete finishes when you run it again or at the next server start.
+
+### `library check`
+
+Checks one user's music folder, or every user's without `NAME`. Like `delete`, it refuses folders other than the ones the server recorded. It prints one line per finding, paths relative to the user's folder, then one summary line per user:
+
+| Line | Meaning |
+| --- | --- |
+| `NAME<TAB>unused<TAB>path` | A file no track uses |
+| `NAME<TAB>missing<TAB>path` | A track whose file is missing |
+| `NAME<TAB>unreadable<TAB>path` | A folder or file it could not read |
+| `NAME<TAB>link<TAB>path` | A symbolic link; it is not followed, and what it points at is not checked |
+| `NAME: not checked: ...` | The user's folder is a link, outside the music folder, unreadable, or the user is being deleted |
+| `NAME: files no track uses: not checked` | The user has a track stored outside their folder, through a link, or under an unreadable folder, so no unused list is made for them |
+| `Files no track uses are not listed in this run: ...` | A track's path could not be followed (a link loop, an unreadable folder); no unused list for anyone |
+
+- It runs beside the server, so a file imported or removed during the check can be listed. Run it again before acting on a finding.
+- A file changed in the last minute is not listed yet; a later run lists it.
+- A file any track reaches, also through a link or a hard link, is never listed as unused.
+- A folder mounted a second time over the network can make its files show as unused.
+- Exit code `0` only when every user was checked in full and nothing was left out; otherwise `1`.
+
+## Settings
+
+- Every setting is read once, at start, from the environment or `backend/.env`.
+- An invalid value stops the server and every admin command with an error that names the setting. The `LASTFM_*` settings never stop the server (see [point 1](#1-register-a-lastfm-api-account-and-configure-the-server) of the Last.fm guide).
+- A line in `.env` naming a setting the server does not know stops the server and every admin command with an error that names it; the same name in the environment is ignored.
+- Units are in the name: `_S` seconds, `_BYTES` bytes, `_GB` gigabytes.
+
+### Folders
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `APP_DATA_DIR` | `./data` | a folder | Database, caches, cover art, `osml.lock` |
+| `MUSIC_LIBRARY_DIR` | `./music` | a folder | The library, one folder per user |
+| `IMPORT_DIR` | `./import` | a folder | The master admin's import folder |
+| `USER_IMPORT_DIR` | `./import-users` | a folder | One import folder per user |
+
+Each path is made absolute at start. See [Where things live on disk](#where-things-live-on-disk).
+
+### Master admin and signup
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `OSML_ADMIN_USERNAME` | unset | 3-32 ASCII letters, digits, `_`, `-`; not starting with `-` | The master admin's username. Required. |
+| `OSML_ADMIN_PASSWORD` | unset | 8 to 1024 characters | The master admin's password. This or the file, not both. |
+| `OSML_ADMIN_PASSWORD_FILE` | unset | full path to a file | A file holding the password |
+| `OSML_SIGNUP_ENABLED` | `true` | `true`, `false` | Whether the app may create accounts |
+| `OSML_MAX_USERS` | `25` | whole number, at least 0 | Signup stops at this many users; the admin, disabled users and users being deleted count |
+| `OSML_INSECURE_FAST_PASSWORD_HASHING` | `false` | `true`, `false` | Test suite only: weak, fast password hashing, with a warning at every start. Never on a real server. |
+
+### Storage and uploads
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `STORAGE_LIMIT_DEFAULT_BYTES` | `107374182400` (100 GiB) | a size of at least 1 byte (`200G`, `1.5T`) or `none` | The storage limit of each user without one of their own. See [Storage limit](#storage-limit). |
+| `STORAGE_FREE_SPACE_FLOOR_BYTES` | `268435456` (256 MiB) | at least 0 | Free disk space the server keeps back |
+| `UPLOAD_MAX_FILES_PER_BATCH` | `100` | at least 1 | Most files in one upload batch |
+| `UPLOAD_MAX_FILE_BYTES` | unset: no limit | at least 1 | Largest file accepted |
+| `UPLOAD_MAX_BATCH_BYTES` | `2147483648` (2 GiB) | at least 1 | Most bytes in one upload batch |
+| `UPLOAD_MAX_RECEIVES_PER_DEVICE` | `4` | at least 1 | Transfers at once from one sign-in |
+| `ARCHIVE_MAX_ENTRIES` | `100000` | at least 1 | Most entries in one archive, uploaded or in an import folder |
+| `ARCHIVE_MAX_COMPRESSION_RATIO` | `100` | at least 1 | An archive whose members, alone or together, unpack to more than this many times its size is refused |
+| `UPLOAD_STAGE_EXPIRY_S` | `604800` (7 days) | at least 1 | An unconfirmed upload waiting for review expires after this long without progress |
+| `UPLOAD_STAGE_EXPIRY_GRACE_S` | `86400` (1 day) | at least 0 | After the server was down this long, nothing expires until it has run this long again |
+| `UPLOAD_RETENTION_S` | `2592000` (30 days) | at least 1 | Records of ended batches and their items are deleted after this long |
+| `UPLOAD_JANITOR_INTERVAL_S` | `3600` | at least 1 | Time between the passes that expire and clean uploads |
+
+Archives have no limit on unpacked size or number of audio files.
+
+### Streaming and playback
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `DEFAULT_STREAMING_QUALITY` | `original` | `original`, `320`, `256`, `192`, `128` (AAC kbps) | The admin's streaming quality on the first start, and the fallback when the stored value is invalid. The admin's setting in the app wins afterwards. |
+| `ENCODED_CACHE_SIZE_GB` | `5.0` | above 0 | Size of the cache of transcoded streams |
+| `ENCODED_CACHE_PREFETCH_WORKERS` | unset: `min(4, the work pool's hard maximum)` | at least 1 | Playback prefetch threads |
+| `PREFETCH_LOOKAHEAD` | `20` | whole number | How many tracks ahead playback prefetches |
+
+The admin's tracks are pre-encoded at the admin's streaming quality as they are imported; with `original` nothing is pre-encoded. Other users' tracks are never pre-encoded.
+
+### Deleting tracks
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `LIBRARY_DELETE_ENABLED` | `false` | `true`, `false` | `true` lets users delete tracks from the server in the app. While `false`, the server refuses and tells the app deleting is off. |
+| `ENABLE_DELETION_WORKER` | `true` | `true`, `false` | Carries out accepted deletions; off leaves them pending until a start with it on |
+| `DELETION_JANITOR_INTERVAL_S` | `3600` | at least 1 | Time between retries of pending clean-ups after deletions |
+
+### Background workers
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `ENABLE_FILE_WATCHER` | `true` | `true`, `false` | Off: the import folders are not watched or scanned, so nothing is imported from them |
+| `ENABLE_UPLOAD_VALIDATION_WORKER` | `true` | `true`, `false` | Checks received uploads and finds duplicates; off leaves them validating |
+| `ENABLE_UPLOAD_COMMIT_WORKER` | `true` | `true`, `false` | Commits accepted uploads to the library; off leaves them committing |
+| `ENABLE_UPLOAD_JANITOR` | `true` | `true`, `false` | Off: nothing expires, and ended uploads are cleaned only at the next start |
+| `ENABLE_IDENTITY_WORKER` | `true` | `true`, `false` | The background scan that computes each track's audio hash and fingerprint and finds duplicates; off stops it |
+
+### Work pool
+
+The work pool runs the background jobs: checking and importing uploads, import folders, and audio identity. `uv run python -m app.cli work status` shows its figures.
+
+Its budget follows playback and the machine's load: down to zero while someone plays a track that needs transcoding or the machine is busy, back up when it is quiet.
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `WORK_POOL_MAX_SLOTS` | the usable cores | at least 1 | The hard maximum. Set it when the server may use fewer cores than it sees and the control group's quota cannot be read. |
+| `WORK_POOL_SLOTS` | the hard maximum minus one, at least 1 | at least 1 | The base budget. A value above the hard maximum is lowered to it at start, with a warning. |
+| `WORK_POOL_ADAPTIVE` | `true` | `true`, `false` | `false` keeps the budget at its base, for a host where the load probe misbehaves |
+| `WORK_BACKLOG_INTERACTIVE_AGE_S` | `900` | at least 60 | Age of the oldest waiting interactive job at which the server logs a `work backlog` WARNING |
+| `WORK_BACKLOG_BULK_AGE_S` | `86400` | at least 60 | The same, for bulk jobs |
+| `WORK_BACKLOG_MAINTENANCE_AGE_S` | `604800` | at least 60 | The same, for maintenance jobs |
+
+### Duplicate detection
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `AUDIO_FINGERPRINT_BACKEND` | `auto` | `auto`, `fpcalc`, `ffmpeg`, `off` | `auto` uses `fpcalc` when found, otherwise none. `ffmpeg` and `off` mean no fingerprinting. |
+| `FPCALC_PATH` | unset | path to `fpcalc` | Used as given; empty counts as unset |
+| `FPCALC_TIMEOUT_S` | `60.0` | above 0 | How long one `fpcalc` run may take |
+| `FP_MAX_OFFSET` | `24` | at least 0 | Largest shift searched between two fingerprints |
+| `FP_MIN_OVERLAP` | `120` | at least 1, at most `FP_MIN_ITEMS` | Fewest items two fingerprints must overlap to be compared |
+| `FP_MIN_ITEMS` | `120` | at least 1 | Fewest items a fingerprint needs to be compared |
+| `FP_MIN_DIVERSITY` | `0.15` | 0 to 1 | Share of distinct keys below which a fingerprint counts as low in information |
+| `FP_STRONG` | `0.90` | above 0, up to 1 | Score from which two tracks are a strong match |
+| `FP_POSSIBLE` | `0.70` | above 0, up to `FP_STRONG` | Score from which two tracks are a possible match |
+| `FP_DURATION_TOLERANCE_S` | `7.0` | at least 0 | How far apart two durations may be, in seconds |
+| `FP_DURATION_TOLERANCE_FRAC` | `0.02` | at least 0 | How far apart two durations may be, as a share of the longer |
+
+`FP_*` counts are fingerprint items: `fpcalc` gives about 8 per second.
+
+### Last.fm
+
+See [Last.fm scrobbling](#lastfm-scrobbling-operator-guide).
+
+| Setting | Default | Values | What it does |
+| --- | --- | --- | --- |
+| `LASTFM_ENABLED` | `false` | `true`, `false` | The switch. An unreadable value counts as `false` and is logged. |
+| `LASTFM_API_KEY` | unset | 32 characters | Your API key |
+| `LASTFM_API_SECRET` | unset | non-empty | Your shared secret |
+| `LASTFM_CREDENTIAL_KEY` | unset | a Fernet key | Encrypts users' session keys in the database |
+| `LASTFM_API_KEY_FILE` | unset | full path to a file | The file variant of `LASTFM_API_KEY` |
+| `LASTFM_API_SECRET_FILE` | unset | full path to a file | The file variant of `LASTFM_API_SECRET` |
+| `LASTFM_CREDENTIAL_KEY_FILE` | unset | full path to a file | The file variant of `LASTFM_CREDENTIAL_KEY` |
+| `LASTFM_SETTLE_DELAY_S` | `60` | 0-3600 | How long a user's oldest unsent scrobble waits before their batch is sent |
+| `LASTFM_MIN_REQUEST_GAP_S` | `5` | 1-30 | Shortest pause between two requests to Last.fm, server-wide |
+| `LASTFM_APP_NAME` | unset | up to 100 characters, no control, format or line-break characters | The application name you registered on Last.fm, shown on the app's consent screen |
+| `ENABLE_LASTFM_SENDER` | `true` | `true`, `false` | For tests: off queues listens without sending them. Leave it on. |
 
 ## Last.fm scrobbling (operator guide)
 
-Last.fm scrobbling is off unless you switch it on. When it is on, each OSML
-user can connect their own Last.fm account in the app (Settings → Library
-tools → Integrations) and their listens are sent to that account, through
-your API key. Read all of this before you switch it on.
+Scrobbling is off unless you switch it on. When it is on, each user can connect their own Last.fm account in the app (Settings → Library tools → Integrations), and their listens are sent to it through your API key. Read this whole section before you switch it on.
 
 ### 1. Register a Last.fm API account and configure the server
 
-1. Create an API account at <https://www.last.fm/api/account/create> (free).
-   The application name you enter there is what your users see when they
-   approve OSML on last.fm. Leave the callback URL blank. You receive an API
-   key and a shared secret.
-2. Generate the encryption key that protects users' session keys at rest:
+1. Create an API account at <https://www.last.fm/api/account/create> (free). The application name you enter is what your users see when they approve OSML on last.fm. Leave the callback URL blank. You receive an API key and a shared secret.
+2. Generate the key that encrypts users' session keys in the database:
 
    ```sh
    uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
    ```
 
-3. Set these in `.env`:
+3. Put the API key, the shared secret and that key each in a file of its own (`chmod 600`), and set in `.env`:
 
-   | Setting | Default | Valid values | Meaning |
-   | --- | --- | --- | --- |
-   | `LASTFM_ENABLED` | `false` | `true` or `false` | The switch. An unreadable value counts as `false` and is logged. |
-   | `LASTFM_API_KEY` | none | 32 characters | Your API key. |
-   | `LASTFM_API_SECRET` | none | non-empty | Your shared secret. |
-   | `LASTFM_CREDENTIAL_KEY` | none | a Fernet key (32 random bytes, URL-safe base64) | Encrypts session keys in the database. |
-   | `LASTFM_SETTLE_DELAY_S` | `60` | whole seconds, 0–3600 | How long a user's oldest unsent scrobble waits before their batch is sent. |
-   | `LASTFM_MIN_REQUEST_GAP_S` | `5` | whole seconds, 1–30 | Minimum pause between any two requests to Last.fm, server-wide. |
-   | `LASTFM_APP_NAME` | none | up to 100 characters, no control, format or line-break characters | The application name you registered on Last.fm, shown on the app's consent screen. |
+   | Setting | Default | Set it to |
+   | --- | --- | --- |
+   | `LASTFM_ENABLED` | `false` | `true` |
+   | `LASTFM_API_KEY_FILE` | none | the file holding the API key (or `LASTFM_API_KEY`) |
+   | `LASTFM_API_SECRET_FILE` | none | the file holding the shared secret (or `LASTFM_API_SECRET`) |
+   | `LASTFM_CREDENTIAL_KEY_FILE` | none | the file holding the Fernet key (or `LASTFM_CREDENTIAL_KEY`) |
+   | `LASTFM_APP_NAME` | none | the same name you registered on Last.fm |
 
-   Set `LASTFM_APP_NAME` to the same name you entered when registering the
-   application on Last.fm. If it is left unset, the app's consent screen
-   describes the application without naming it; if the two names differ, the
-   screen shows the wrong name. An invalid name (too long, or with a control,
-   format or line-break character) does not stop Last.fm: it is ignored with a
-   warning, and the screen describes the application without naming it. It is
-   not a secret, so it has no `_FILE` variant.
+   `LASTFM_SETTLE_DELAY_S` and `LASTFM_MIN_REQUEST_GAP_S` can stay at their defaults (see [Settings](#lastfm)).
 
-   `LASTFM_API_KEY`, `LASTFM_API_SECRET` and `LASTFM_CREDENTIAL_KEY` each also
-   have a `_FILE` variant (`LASTFM_API_KEY_FILE` and so on) naming a file that
-   holds the value; set one or the other, not both. **Put the secrets in the
-   `_FILE` variants:** a misspelt setting name in `.env` stops the server (and
-   every CLI command) with an error that prints the line's value, so a secret
-   typed straight into `.env` can end up on the screen or in a log. Make the
-   files readable only by the server's user (`chmod 600`); the server warns
-   when one is group- or world-readable. A wrong or missing Last.fm value never
-   stops the server: Last.fm scrobbling is then `stopped` (except for an invalid
-   `LASTFM_APP_NAME`, which is only ignored) and the log names the setting
-   (never its value).
+4. Restart the server.
 
-   The server ignores proxy settings in its environment (`HTTP_PROXY`,
-   `HTTPS_PROXY`, `ALL_PROXY`) for Last.fm requests and connects to Last.fm
-   directly, so a server that can reach the internet only through an HTTP proxy
-   cannot scrobble.
+- **Put the secrets in the `_FILE` variants:** a misspelt setting name in `.env` stops the server with an error that prints the line's value. Set a value or its file, not both.
+- With `LASTFM_APP_NAME` unset, the consent screen describes the application without naming it; a different name shows the wrong name. An invalid name is ignored with a warning.
+- No Last.fm value stops the server. An unreadable `LASTFM_ENABLED` counts as `false`; other wrong values, except the name, stop scrobbling (see point 5).
+- The server ignores proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`) for Last.fm, so a server that reaches the internet only through an HTTP proxy cannot scrobble.
 
 ### 2. You accept Last.fm's API terms
 
-You, the operator, are the party who accepts Last.fm's
-[API Terms of Service](https://www.last.fm/api/tos), which incorporate its
-site terms and privacy policy. In particular:
+You, the operator, are the party who accepts Last.fm's [API Terms of Service](https://www.last.fm/api/tos), which include its site terms and privacy policy. In particular:
 
 - Non-commercial use only (clause 3).
 - No publicity about using Last.fm without its written consent (clause 8.2).
-- Follow the data-protection law that applies to you, and do not move the data
-  across borders without the consents that requires (clauses 2.3 to 2.5).
+- Follow the data-protection law that applies to you, and do not move the data across borders without the consents that requires (clauses 2.3 to 2.5).
 - Keep privacy at least as strict as Last.fm's own policy (clause 2.8).
 - Never use the data to identify or contact a user (clause 5.1.6).
 - You indemnify Last.fm (clause 5.3).
 
-OSML shows no Last.fm logo; the app's text credit links to last.fm. Pages
-with Last.fm data are only shown to signed-in users.
+OSML shows no Last.fm logo; the app's text credit links to last.fm. Pages with Last.fm data are shown only to signed-in users.
 
 ### 3. Limits
 
-Clause 4.4 applies to you: do not lower the request gap (`LASTFM_MIN_REQUEST_GAP_S`) after a
-rate limit, do not share one API key across servers, and do not register a new
-key to get past a suspension. If you need more, write to `partners@last.fm`.
+Clause 4.4 applies to you:
+
+- Do not lower the request gap (`LASTFM_MIN_REQUEST_GAP_S`) after a rate limit.
+- Do not share one API key across servers.
+- Do not register a new key to get past a suspension.
+
+If you need more, write to `partners@last.fm`.
 
 ### 4. Open signup
 
-Any signed-in user can connect a Last.fm account and scrobble through your
-key, and OSML takes the app's word for what was played. With open signup on an
-internet-facing server, sign-in is also not a real limit on who sees the
-Integrations page. **Set `OSML_SIGNUP_ENABLED=false` when Last.fm is on.**
+Any signed-in user can connect a Last.fm account and scrobble through your key, and OSML takes the app's word for what was played. **Set `OSML_SIGNUP_ENABLED=false` when Last.fm is on.**
 
 ### 5. When scrobbling stops
 
-The server's Last.fm state is `off` (switched off), `running` or `stopped`.
-It becomes `stopped` when the configuration is invalid, when Last.fm rejects
-the API key (error 10) or reports it suspended (error 26), or after ten
-scrobble requests in a row are rejected. While stopped, nothing is sent and no
-request goes to Last.fm; opted-in users' listens keep queuing and are sent
-when it runs again, unless they are older than 14 days by then. Users see
-"Scrobbling is stopped on this server. Ask whoever runs it." The cause is
-logged once at ERROR, in the server log only. A restart tries again (after a
-configuration fix, the restart is what applies it). **After a suspension, set
-`LASTFM_ENABLED=false` until Last.fm reinstates the key:** a restart alone
-sends one more request with it.
+The server's Last.fm state is `off`, `running` or `stopped`.
 
-When a Last.fm setting is wrong, scrobbling is `stopped` from the start and
-the log names the setting (never its value). Opted-in users' listens keep
-queuing meanwhile, and the queue is not cleaned up: records of finished
-scrobbles stay past their 30 days, and listens older than 14 days stay queued.
-The clean-up runs only after you restart the server with correct settings.
-After that restart, listens older than 14 days are dropped and the rest are
-sent. Two settings are exceptions (see point 1): an unreadable
-`LASTFM_ENABLED` switches Last.fm off, so nothing is queued, and an invalid
-`LASTFM_APP_NAME` is only ignored.
+- It becomes `stopped` when the configuration is invalid, when Last.fm rejects the API key (error 10) or reports it suspended (error 26), or after ten scrobble requests in a row are rejected.
+- Users see "Scrobbling is stopped on this server. Ask whoever runs it." The cause is logged once at ERROR in the server log; for a wrong setting, the log names the setting.
+- A restart tries again and applies a fixed configuration.
+- Connected users' listens keep queuing while scrobbling is `stopped`. When it runs again, listens older than 14 days are dropped and the rest are sent. When a Last.fm setting is wrong, the queue is not cleaned up until you restart the server with correct settings.
+- **After a suspension, set `LASTFM_ENABLED=false` until Last.fm reinstates the key:** a restart alone sends one more request with it.
 
 ### 6. Replacing the encryption key
 
-Replacing `LASTFM_CREDENTIAL_KEY` makes every user reconnect (their stored
-session keys no longer decrypt, and listens in between are not sent). It does
-not disarm a session key that already leaked: with your API key and secret,
-a leaked session key works until its user removes the application under
-Last.fm settings → Applications.
+- Replacing `LASTFM_CREDENTIAL_KEY` makes every user reconnect. Their listens until they reconnect are not sent.
+- It does not disarm a session key that already leaked: with your API key and secret, that key works until its user removes the application under Last.fm settings → Applications.
 
 ### 7. Purging Last.fm data
 
-When the terms require it (for example when your agreement with Last.fm ends,
-clause 9.3), switch the integration off first (`LASTFM_ENABLED=false`), stop
-the server, then run:
+When the terms require it (for example when your agreement with Last.fm ends, clause 9.3), switch the integration off first (`LASTFM_ENABLED=false`), stop the server, then run the purge and type `purge` when asked:
 
 ```sh
 uv run python -m app.cli lastfm purge
 ```
 
-It asks you to type `purge`, deletes every user's Last.fm connection and
-queued or recorded scrobbles, and compacts the database file (`VACUUM`) so
-the deleted rows cannot be read back from it. It refuses while the server
-runs, works with or without the Last.fm settings present, and does not touch
-listening history. Switching `LASTFM_ENABLED` off only pauses; it deletes
-nothing. The purge cannot reach copies outside the database: your backups,
-your logs, and the settings themselves (the API key, secret and encryption
-key in `.env` or their files): delete those yourself.
+- It deletes every user's Last.fm connection and queued or recorded scrobbles, and compacts the database file so they cannot be read back. Listening history stays.
+- It works with or without the Last.fm settings, and refuses while another OSML process holds the data folder (`... nothing was purged.`).
+- It cannot reach copies outside the database: your backups, your logs, and the settings themselves (the API key, secret and encryption key). Delete those yourself.
+- `LASTFM_ENABLED=false` alone only pauses scrobbling; it deletes nothing.
 
 ### 8. Backups
 
-The database holds Last.fm usernames and encrypted session keys. Back it up
-with care, and keep `LASTFM_CREDENTIAL_KEY` out of the same backup: the
-database without the key reveals usernames and nothing usable; with the key,
-the session keys can be decrypted.
+The database holds Last.fm usernames and encrypted session keys. Keep `LASTFM_CREDENTIAL_KEY` out of the same backup: without the key, the database reveals usernames and nothing usable; with it, the session keys can be decrypted.
+
+## What the server keeps, and for how long
+
+| What | Kept | Setting |
+| --- | --- | --- |
+| Ended upload batches and their items | 30 days after the batch ends | `UPLOAD_RETENTION_S` |
+| Unconfirmed uploads waiting for review | 7 days without progress; after the server was down a day or more, nothing expires until it has run a day again | `UPLOAD_STAGE_EXPIRY_S`, `UPLOAD_STAGE_EXPIRY_GRACE_S` |
+| Records of uploaded files | As long as their track | |
+| Records of sent scrobbles | 30 days; not cleaned up while a Last.fm setting is wrong | |
+| Listens queued while scrobbling is `stopped` | Sent when it runs again; those older than 14 days by then are dropped | |
+| Deletion receipts and deletion jobs | Until `users delete` removes their user | |
+| The latest work figures, shown by `work status` | One record, overwritten each time the work is measured | |
 
 ## Tests
 
-Run the suite from this folder with `uv run pytest`. The configured default is `-n auto`: one pytest-xdist worker per CPU. Pin a worker count for like-for-like timing comparisons, for example `uv run pytest -n 2`; focused runs of a few files pass `-n 0` (serial).
-
-pytest and pytest-xdist are in the `dev` dependency group, which `uv sync` and `uv run` install by default; `uv sync --no-dev` installs the server without them.
-
-"integration" means a test needs a real external tool or a real child process, and the default command still runs everything. Select by marker:
-
-```
-uv run pytest -m "not integration"   # unit selection
-uv run pytest -m integration         # real-tool / real-process cases only
+```sh
+uv run pytest                       # everything, one worker per CPU (-n auto)
+uv run pytest -n 2                  # a fixed worker count, for timing comparisons
+uv run pytest -q -n 0 tests/test_x.py   # a few files, serially
+uv run pytest -m "not integration"  # unit tests only
+uv run pytest -m integration        # tests that need a real tool or a real child process
 ```
 
-Prerequisites: `ffmpeg`/`ffprobe` and `fpcalc` on PATH (see Prerequisites above). Without them the `requires_ffmpeg` and `requires_fpcalc` cases are skipped visibly (the skip reason names the missing tool); they are still selected by `-m integration`. Some tests also start real `sh` (`/bin/sh`) and `sleep` processes; the one test that needs `nice` is skipped without it.
+| Marker | Runs when |
+| --- | --- |
+| `requires_ffmpeg`, `requires_fpcalc` | the tool is on `PATH`; otherwise skipped, and the skip reason names it |
+| `integration` | always; `-m integration` selects only these (real tools, real child processes) |
+| `large_archive` | `OSML_LARGE_ARCHIVE=1` is set (archives of 100,000 entries; a 5,000-entry sibling always runs) |
+| `requires_chmod_denial` | `chmod` can take access away: not as root, not on a file system that ignores mode bits |
+| `real_sqlite_durability` | always, with the server's own SQLite durability; other tests run with `synchronous=OFF` |
 
-Tests that skip by machine:
-
-- Tests marked `requires_chmod_denial` are skipped where `chmod` does not take access away: when the suite runs as root (the usual case in a container) or on a file system that ignores mode bits.
-- The case-rename tests depend on the temporary folder: some need one that ignores letter case (the macOS default) and the others one that does not (the Linux default), and each kind is skipped on the other. To run the skipped kind, point `--basetemp` at a new folder on a volume of that kind (pytest empties that folder at the start of each run).
-
-Besides pytest's own temporary folders, the suite creates `osml-tests-import-*`, `osml-chmod-probe-*` and `osml-replace-matrix-*` folders in the system temporary folder and removes them again; a run that is killed can leave them behind.
-
-Test databases do not sync to disk: `tests/conftest.py` makes every SQLite connection opened in the test process issue `PRAGMA synchronous=OFF`; a child process a test starts is not covered: it syncs as SQLite or, when it runs the server's code, the server sets it. That only decides whether a committed transaction survives an operating-system crash or power loss. Atomicity, isolation, locking and WAL behaviour are unchanged. The server itself sets `synchronous=FULL` on every connection it opens; in a test that code runs unchanged and `tests/conftest.py` switches the connection back to OFF afterwards. No server code reads the setting: with it off, SQLite's commits and checkpoints issue no sync. A test about durability settings must carry `@pytest.mark.real_sqlite_durability`, which gives it the unwrapped `sqlite3.connect` and the server's own setting.
+- The case-rename tests need a temporary folder that ignores letter case (macOS default) or one that does not (Linux default); for the other kind, point `--basetemp` at a new folder on such a volume.
+- A killed run can leave `osml-tests-import-*`, `osml-chmod-probe-*` and `osml-replace-matrix-*` folders in the system temporary folder.

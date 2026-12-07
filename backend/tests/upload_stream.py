@@ -1,4 +1,4 @@
-"""Test driver for the upload content PUT (Phase 7A.2b).
+"""Test driver for the upload content PUT.
 
 It calls the started app's ASGI callable directly, so a test controls every
 message of the request body: its chunking, the Content-Length header (absent,

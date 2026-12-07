@@ -1,5 +1,4 @@
-"""Phase 6.5B.1b: the fingerprinter in the app's startup (spec §4.1 "Selection",
-§6.2 writers, §6.4 startup reconcile; review 6.5-U07).
+"""The fingerprinter in the app's startup.
 
 ``detect_fingerprinter(settings)`` runs once at startup and its result is
 stored on ``app.state.fingerprinter`` before the identity reconcile and before
@@ -138,5 +137,5 @@ def test_the_worker_gets_the_fingerprinter(configure_app, fake_detect, monkeypat
     monkeypatch.setattr(identity_worker_mod, "AudioIdentityWorker", capture)
     with TestClient(configure_app(env={"ENABLE_IDENTITY_WORKER": "true"}).app):
         pass
-    [kwargs] = built
+    kwargs = built[0]
     assert kwargs["fingerprinter"] is found

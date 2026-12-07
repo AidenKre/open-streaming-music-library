@@ -1,4 +1,4 @@
-"""Phase M.2b (spec §6.4, review M-U17): ``python -m app.cli users ...``.
+"""``python -m app.cli users ...``.
 
 Every test runs the CLI in-process against a temporary data dir (see
 ``tests/cli_fixtures.py``). The CLI loads ``Settings`` without the admin
@@ -9,7 +9,9 @@ import os
 
 import pytest
 
-from app.database.database import Database, SchemaVersionRefused
+from app.core.storage_limit import StorageLimitKind
+from app.database.database import Database
+from app.database.schema import SchemaVersionRefused
 from tests.cli_fixtures import (
     ADMIN,
     add_track,
@@ -20,30 +22,24 @@ from tests.cli_fixtures import (
     run_cli,
     sql,
 )
+from tests.cli_fixtures import cli_admin_db as db  # noqa: F401  (the fixtures)
+from tests.cli_fixtures import cli_test_settings, settings  # noqa: F401
+from tests.generated_rows import fill_user
 from tests.schema_fixtures import REFUSED_VERSIONS, make_database_at
 
 PAST_NS = 1_000_000_000_000_000_000
 
-
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)  # no .env can be picked up
-    return cli_settings(tmp_path)
-
-
-@pytest.fixture
-def db(settings):
-    database = open_server_database(settings)
-    add_user(database, ADMIN, master=True)
-    return database
+LIST_HEADER = (
+    "id\tusername\trole\tfolder\tcreated\tdisabled\tdeleting\ttracks\tlibrary_bytes"
+    "\tlibrary_sizes_unknown\twaiting_bytes\tlimit_bytes\tlimit_source"
+)
+DEFAULT_LIMIT = 100 * 1024**3
 
 
 def _rows(out: str) -> dict[str, dict[str, str]]:
     lines = [line for line in out.splitlines() if line.strip()]
     header = lines[0].split("\t")
-    assert header == [
-        "id", "username", "role", "folder", "created", "disabled", "deleting", "tracks",
-    ]
+    assert "\t".join(header) == LIST_HEADER
     rows = [dict(zip(header, line.split("\t"))) for line in lines[1:]]
     return {row["username"]: row for row in rows}
 
@@ -59,8 +55,9 @@ def _snapshot(path):
 def test_list_shows_every_user_with_flags_folder_dates_and_track_count(db, settings, tmp_path):
     sam = add_user(db, "Sam", created_at=1_700_000_000)
     alex = add_user(db, "Alex")
-    add_track(db, settings, sam, title="Lucky", track_number=1)
-    add_track(db, settings, sam, title="Airbag", track_number=2)
+    lucky = add_track(db, settings, sam, title="Lucky", track_number=1)
+    airbag = add_track(db, settings, sam, title="Airbag", track_number=2)
+    planted = lucky.file_path.stat().st_size + airbag.file_path.stat().st_size
     sql(db, "UPDATE users SET disabled_at = 1700000060 WHERE id = ?", (alex,))
 
     result = run_cli(settings, tmp_path, "users", "list")
@@ -72,9 +69,77 @@ def test_list_shows_every_user_with_flags_folder_dates_and_track_count(db, setti
     assert rows["Sam"] == {
         "id": str(sam), "username": "Sam", "role": "user", "folder": "Sam",
         "created": "2023-11-14T22:13:20Z", "disabled": "-", "deleting": "-", "tracks": "2",
+        "library_bytes": str(planted), "library_sizes_unknown": "0", "waiting_bytes": "0",
+        "limit_bytes": str(DEFAULT_LIMIT), "limit_source": "default",
     }
     assert rows["Alex"]["disabled"] == "2023-11-14T22:14:20Z"
     assert rows["Alex"]["tracks"] == "0"
+
+    # A track whose size is unknown is counted as unknown and adds no bytes.
+    sql(db, "UPDATE tracks SET file_size = NULL WHERE file_path = ?", (str(airbag.file_path),))
+    rows = _rows(run_cli(settings, tmp_path, "users", "list").out)
+    assert rows["Sam"]["tracks"] == "2"
+    assert rows["Sam"]["library_sizes_unknown"] == "1"
+    assert rows["Sam"]["library_bytes"] == str(lucky.file_path.stat().st_size)
+
+
+def test_list_shows_the_use_and_the_limit_of_each_user(db, settings, tmp_path):
+    own = add_user(db, "Own")
+    unlimited = add_user(db, "Unlimited")
+    back = add_user(db, "Back")
+    unknown = add_user(db, "Unknown")
+    db.set_storage_limit(StorageLimitKind.BYTES, 5000, owner_id=own)
+    db.set_storage_limit(StorageLimitKind.NONE, owner_id=unlimited)
+    db.set_storage_limit(StorageLimitKind.BYTES, 5000, owner_id=back)
+    db.set_storage_limit(StorageLimitKind.DEFAULT, owner_id=back)
+    fill_user(db, owner_id=own, tracks=2, size=300, reservations=1)
+    for index in range(2):
+        sql(
+            db,
+            "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, owner_id)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (f"u{index}", f"/g/{index}.flac", f"/g/{index}.flac", "/g", unknown),
+        )
+    fill_user(db, owner_id=unknown, tracks=1, size=40)
+
+    rows = _rows(run_cli(settings, tmp_path, "users", "list").out)
+
+    def use(name):
+        return {
+            key: rows[name][key]
+            for key in (
+                "library_bytes", "library_sizes_unknown", "waiting_bytes", "limit_bytes",
+                "limit_source",
+            )
+        }
+
+    assert use("Own") == {
+        "library_bytes": "600", "library_sizes_unknown": "0", "waiting_bytes": "300",
+        "limit_bytes": "5000", "limit_source": "user",
+    }
+    assert use("Unlimited") == {
+        "library_bytes": "0", "library_sizes_unknown": "0", "waiting_bytes": "0",
+        "limit_bytes": "none", "limit_source": "user",
+    }
+    assert use("Back") == {
+        "library_bytes": "0", "library_sizes_unknown": "0", "waiting_bytes": "0",
+        "limit_bytes": str(DEFAULT_LIMIT), "limit_source": "default",
+    }
+    assert use("Unknown") == {
+        "library_bytes": "40", "library_sizes_unknown": "2", "waiting_bytes": "0",
+        "limit_bytes": str(DEFAULT_LIMIT), "limit_source": "default",
+    }
+
+
+def test_list_shows_no_limit_for_a_user_on_a_server_with_no_default(db, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    settings = cli_settings(tmp_path, storage_limit_default_bytes=None)
+    add_user(db, "Sam")
+
+    rows = _rows(run_cli(settings, tmp_path, "users", "list").out)
+
+    assert rows["Sam"]["limit_bytes"] == "none"
+    assert rows["Sam"]["limit_source"] == "default"
 
 
 def test_list_shows_a_user_being_deleted(db, settings, tmp_path):
@@ -135,8 +200,10 @@ COMMANDS = [
     ("users", "enable", "Sam"),
     ("users", "reset-password", "Sam"),
     ("users", "delete", "Sam"),
-    # 9D.1b: the operator purge checks the schema first, like delete.
+    ("users", "set-storage-limit", "Sam", "200G"),
+    # The operator purge checks the schema first, like delete.
     ("lastfm", "purge"),
+    ("work", "status"),
 ]
 
 

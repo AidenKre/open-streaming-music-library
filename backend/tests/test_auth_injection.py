@@ -1,6 +1,5 @@
-"""Phase M.1a (spec §5.4 "Injection payloads"): hostile usernames and
-passwords on register and login are rejected or stored and looked up
-literally, never interpolated into SQL.
+"""Hostile usernames and passwords on register and login are rejected or
+stored and looked up literally, never interpolated into SQL.
 """
 
 import pytest
@@ -31,6 +30,15 @@ def _users(client):
     return [r[0] for r in sql_rows(client, "SELECT username FROM users ORDER BY id")]
 
 
+@pytest.fixture(scope="module")
+def module_app_seed():
+    def seed(client):
+        for name in ("Sam", "kate"):
+            assert client.post("/auth/register", json={"username": name, "password": PASSWORD}).status_code == 201
+
+    return seed
+
+
 @pytest.fixture
 def client(open_app_client):
     with open_app_client() as c:
@@ -40,7 +48,8 @@ def client(open_app_client):
 
 
 @pytest.mark.parametrize("username", HOSTILE_USERNAMES, ids=range(len(HOSTILE_USERNAMES)))
-def test_a_hostile_username_is_refused_on_register(client, username):
+def test_a_hostile_username_is_refused_on_register(module_app_client, username):
+    client = module_app_client
     response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
 
     assert response.status_code == 422
@@ -50,7 +59,8 @@ def test_a_hostile_username_is_refused_on_register(client, username):
 
 @pytest.mark.parametrize("username", HOSTILE_USERNAMES, ids=range(len(HOSTILE_USERNAMES)))
 @pytest.mark.parametrize("password", [PASSWORD, TEST_ADMIN_PASSWORD, "' OR '1'='1"])
-def test_a_hostile_username_never_logs_in(client, username, password):
+def test_a_hostile_username_never_logs_in(module_app_client, username, password):
+    client = module_app_client
     response = client.post("/auth/login", json={"username": username, "password": password})
 
     assert response.status_code == 401
@@ -80,7 +90,7 @@ def test_a_hostile_password_is_stored_and_checked_literally(client, password):
 
 @pytest.mark.parametrize("payload", ["' OR '1'='1", "admin' --", "x' OR username_key LIKE '%"])
 def test_the_username_lookup_binds_its_value(tmp_path, payload):
-    """Review r1 m-R1-29: the format gate blocks every payload before SQL,
+    """The format gate blocks every payload before SQL,
     so the API tests above cannot see the lookup itself. Call it directly:
     a hostile key matches nobody (and never every user)."""
     from tests.cli_fixtures import add_user, cli_settings, open_server_database

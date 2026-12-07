@@ -1,4 +1,4 @@
-"""Phase 6.5A.2b: the Phase 1 master writers as identity writers (spec §6.2, plan D8).
+"""The master writers as identity writers.
 
 A writer bumps ``generation`` only after the new bytes are at the master
 path. The relocating write marks ``tag_write`` in its commit
@@ -14,11 +14,35 @@ import sqlite3
 import pytest
 
 import app.services.track_editor as track_editor_mod
+from app.services.metadata import write_metadata_tags
 from app.services.track_edit import WriteMode
 from app.services.track_editor import reconcile_journal
 from tests.identity_editor_fixtures import DIGEST, SpyWakeup, _editor, _identity, _settle, _world
 from tests.owned_database import add_test_user
+from tests.tool_call_capture import bound_to
+from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
+from app.database.tracks import SIZE_UNCHANGED
+
+def _fake_master(path, **tags):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"fake m4a")
+
+
+@pytest.fixture
+def fake_masters(monkeypatch):
+    """A `_world` whose master is a few stand-in bytes, with the tag writer
+    copying them: no ffmpeg runs. The writer's call is still checked against
+    the real function's signature."""
+    monkeypatch.setattr(
+        track_editor_mod, "write_metadata_tags", bound_to(write_metadata_tags)(copying_tags)
+    )
+
+    def world(tmp_path, name="song.m4a"):
+        return _world(tmp_path, name, write_audio=_fake_master)
+
+    return world
+
 
 def _tag_write_marked(row):
     return (row["generation"], row["exact_state"], row["exact_digest"], row["fp_state"],
@@ -37,7 +61,7 @@ def _plain_track(tmp_path):
 def test_a_plain_metadata_edit_never_touches_identity(tmp_path):
     db, track, before = _plain_track(tmp_path)
 
-    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision)
+    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision, file_size=SIZE_UNCHANGED)
 
     assert _identity(db, track.uuid_id) == before
 
@@ -45,7 +69,7 @@ def test_a_plain_metadata_edit_never_touches_identity(tmp_path):
 def test_a_rewritten_master_marks_the_exact_layer_stale_in_the_edit_commit(tmp_path):
     db, track, _ = _plain_track(tmp_path)
 
-    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision, master_rewritten=True)
+    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision, master_rewritten=True, file_size=SIZE_UNCHANGED)
 
     assert _tag_write_marked(_identity(db, track.uuid_id))
 
@@ -55,7 +79,7 @@ def test_a_refused_edit_leaves_identity_untouched(tmp_path):
 
     with pytest.raises(Exception):
         db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision - 1,
-                                     master_rewritten=True)
+                                     master_rewritten=True, file_size=SIZE_UNCHANGED)
 
     assert _identity(db, track.uuid_id) == before
 
@@ -63,9 +87,8 @@ def test_a_refused_edit_leaves_identity_untouched(tmp_path):
 # --- relocation (the move happens before the commit) --------------------------------
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_relocating_edit_marks_after_the_move_and_signals_after_commit(tmp_path):
-    library, audio, db, track, _ = _world(tmp_path)
+def test_a_relocating_edit_marks_after_the_move_and_signals_after_commit(tmp_path, fake_masters):
+    library, audio, db, track, _ = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     _editor(library, wakeup).apply_edit(
@@ -77,9 +100,8 @@ def test_a_relocating_edit_marks_after_the_move_and_signals_after_commit(tmp_pat
     assert wakeup.seen == [4]
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_relocation_whose_commit_fails_leaves_identity_untouched(tmp_path, monkeypatch):
-    library, audio, db, track, before = _world(tmp_path)
+def test_a_relocation_whose_commit_fails_leaves_identity_untouched(tmp_path, fake_masters, monkeypatch):
+    library, audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def boom(*args, **kwargs):
@@ -98,9 +120,8 @@ def test_a_relocation_whose_commit_fails_leaves_identity_untouched(tmp_path, mon
 # --- edits that never rewrite the master ------------------------------------------
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_db_only_edit_leaves_identity_byte_identical(tmp_path):
-    library, audio, db, track, before = _world(tmp_path)
+def test_a_db_only_edit_leaves_identity_byte_identical(tmp_path, fake_masters):
+    library, audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     _editor(library, wakeup).apply_edit(
@@ -150,9 +171,8 @@ def test_a_missing_master_edit_leaves_identity_byte_identical(tmp_path):
 
 
 
-@pytest.mark.requires_ffmpeg
-def test_an_in_place_edit_marks_after_the_replace_and_before_the_journal_delete(tmp_path, monkeypatch):
-    library, audio, db, track, before = _world(tmp_path)
+def test_an_in_place_edit_marks_after_the_replace_and_before_the_journal_delete(tmp_path, fake_masters, monkeypatch):
+    library, audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
     at_replace, at_journal_delete = [], []
     real_replace, real_delete = os.replace, db.delete_journal_entry
@@ -178,10 +198,9 @@ def test_an_in_place_edit_marks_after_the_replace_and_before_the_journal_delete(
     assert wakeup.seen == [4]
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_failed_replace_leaves_identity_untouched_and_the_journal_for_recovery(tmp_path, monkeypatch):
+def test_a_failed_replace_leaves_identity_untouched_and_the_journal_for_recovery(tmp_path, fake_masters, monkeypatch):
     """Fault injection between the commit and os.replace: nothing is marked."""
-    library, audio, db, track, before = _world(tmp_path)
+    library, audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def replace(src, dst):
@@ -198,7 +217,7 @@ def test_a_failed_replace_leaves_identity_untouched_and_the_journal_for_recovery
     assert [e["intent"] for e in db.list_journal_entries()] == ["inplace"]
 
 
-# --- journal recovery marks by intent (plan D8) ------------------------------------
+# --- journal recovery marks by intent -----------------------------------------------
 
 
 
@@ -213,8 +232,8 @@ def _recovery_world(tmp_path):
 
 
 def _conversion_marked(row):
-    # Pre-merge A3-01: a 'conversion' mark means the audio changed, so the old
-    # digest is cleared (unknown until re-hashed); every layer is still pending.
+    # A 'conversion' mark means the audio changed, so the old digest is cleared
+    # (unknown until re-hashed); every layer is still pending.
     return (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"],
             row["fp_state"], row["match_state"], row["priority"]) \
         == (4, "pending", None, None, "pending", "pending", 0)
@@ -295,7 +314,7 @@ def test_recovering_a_committed_relocating_conversion_marks_every_layer(tmp_path
 
 
 def test_recovery_marks_only_through_the_journal_owners_track(tmp_path):
-    """SC-28: a journal row naming another owner's track marks nothing."""
+    """A journal row naming another owner's track marks nothing."""
     db, _, _, _ = _recovery_world(tmp_path)
     alex = add_test_user(db, "Alex")
     target = tmp_path / "alex" / "song.m4a"
@@ -310,7 +329,7 @@ def test_recovery_marks_only_through_the_journal_owners_track(tmp_path):
     assert _identity(db, track.uuid_id) == before
 
 
-# --- review r1 regressions ------------------------------------------------------------
+# --- the wake-up order and a failing mark ---------------------------------------------
 
 
 class JournalSpyWakeup:
@@ -324,11 +343,10 @@ class JournalSpyWakeup:
         self.journal_rows.append(len(self.db.list_journal_entries()))
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_relocating_edit_signals_only_after_its_journal_row_is_gone(tmp_path):
-    """Review F5: the wake-up comes after the journal delete, so the worker
+def test_a_relocating_edit_signals_only_after_its_journal_row_is_gone(tmp_path, fake_masters):
+    """The wake-up comes after the journal delete, so the worker
     never wakes to a uuid it must skip."""
-    library, audio, db, track, _ = _world(tmp_path)
+    library, audio, db, track, _ = fake_masters(tmp_path)
     wakeup = JournalSpyWakeup(db)
 
     _editor(library, wakeup).apply_edit(
@@ -338,28 +356,27 @@ def test_a_relocating_edit_signals_only_after_its_journal_row_is_gone(tmp_path):
     assert wakeup.journal_rows == [0]
 
 
-@pytest.mark.requires_ffmpeg
-def test_an_in_place_edit_whose_mark_fails_still_succeeds_and_recovery_marks(tmp_path, monkeypatch):
-    """Review F4: the edit and the new bytes are both committed when the mark
-    runs, so a locked database there must not fail the edit (a retry would
-    409). The journal row stays, nothing is signalled, and recovery marks."""
-    library, audio, db, track, before = _world(tmp_path)
+def test_an_in_place_edit_whose_mark_fails_still_succeeds_and_recovery_marks(tmp_path, fake_masters, monkeypatch):
+    """The edit and the new bytes are both committed when the mark runs, so a
+    locked database there must not fail the edit (a retry would 409). The
+    journal row stays, nothing is signalled, and recovery marks."""
+    library, audio, db, track, before = fake_masters(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     def locked(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr(db, "mark_audio_identity_stale", locked)
-    rev, written = _editor(library, wakeup).apply_edit(
-        _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
-    )
+    with monkeypatch.context() as locked_mark:
+        locked_mark.setattr(db, "mark_audio_identity_stale", locked)
+        rev, written = _editor(library, wakeup).apply_edit(
+            _lib(db), track.uuid_id, {"title": "New"}, track.revision, WriteMode.db_and_master
+        )
 
     assert written is True and rev > track.revision
     assert _identity(db, track.uuid_id) == before
     assert wakeup.seen == []
     assert [e["intent"] for e in db.list_journal_entries()] == ["inplace"]
 
-    monkeypatch.undo()
     reconcile_journal(db, library)
 
     assert _tag_write_marked(_identity(db, track.uuid_id))

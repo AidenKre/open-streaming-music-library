@@ -12,10 +12,10 @@ import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
 
-/// The only adapter onto just_audio (SC-27). Maps plugin types onto the
+/// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.
 ///
-/// Commands return once issued (SC-27 invariant 3). Every plugin call that
+/// Commands return once issued. Every plugin call that
 /// touches the playlist waits inside just_audio for a pending load (its
 /// platform future resolves only after `load()`), so the adapter keeps two
 /// views of the playlist:
@@ -63,11 +63,11 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   StreamSubscription<int?>? _currentIndexSubscription;
   int? _committedCurrentItemId;
 
-  /// The plugin's index and item, in order, since the last proven report
-  /// (7-R1-05 / 7P.1 R1-06): `_trail.first` is the last proven entry, then
-  /// one entry per native step that moves the plugin's index or item. just_audio
-  /// keeps its Dart-side `currentIndex` until the platform reports the new
-  /// one, after `removeAt`/`insert`/an indexed seek. An index report must be
+  /// The plugin's index and item, in order, since the last proven report:
+  /// `_trail.first` is the last proven entry, then one entry per native step
+  /// that moves the plugin's index or item. just_audio keeps its Dart-side
+  /// `currentIndex` until the platform reports the new one, after
+  /// `removeAt`/`insert`/an indexed seek. An index report must be
   /// explained by the queue as it was when the command that caused it was
   /// issued, never by the queue as it is now; a report no issued command or
   /// natural advance explains is a failure to rebuild from. Steps are
@@ -119,7 +119,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// item; the queue player decides what to do next.
   final bool Function() _isOfflineFn;
 
-  /// Audio focus gate at the single play() choke point (SC-27 invariant 5).
+  /// Audio focus gate at the single play() choke point.
   final Future<bool> Function()? _beforePlay;
 
   /// Whether an entry plays from its download (shared with the resolver
@@ -131,15 +131,14 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// effect at the next track boundary.
   String _streamQuality = originalQuality;
 
-  /// The scope's media token, sent as `access_token` on stream URIs only
-  /// (spec 7.3); local files never carry it.
+  /// The scope's media token, sent as `access_token` on stream URIs only;
+  /// local files never carry it.
   final String? _streamMediaToken;
 
-  /// Whether the media token may go into a stream URL (sign-off OPEN-M-11
-  /// step D). No permit: never. It is consulted when a source is BUILT, not
-  /// when the native player fetches it: a URL already handed to the native
-  /// player cannot be withdrawn except by replacing the source, as
-  /// [releaseRemoteSources] does.
+  /// Whether the media token may go into a stream URL. No permit: never. It
+  /// is consulted when a source is BUILT, not when the native player fetches
+  /// it: a URL already handed to the native player cannot be withdrawn
+  /// except by replacing the source, as [releaseRemoteSources] does.
   final TokenPermit? _mediaTokenPermit;
 
   final void Function(String message) _logSink;
@@ -148,7 +147,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       developer.log(message, name: 'JustAudioEngine');
 
   /// Logs [what] with the error's text, redacted: player errors can quote the
-  /// stream URL and its token (spec 7.2). Stack traces are left out.
+  /// stream URL and its token. Stack traces are left out.
   void _logError(String what, Object error) =>
       _logSink(_scrub('$what: $error'));
 
@@ -203,9 +202,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     );
   }
 
-  /// The next verification (sign-off OPEN-M-11 step D): every stream source
-  /// built without the media token, the committed current item included, is
-  /// replaced natively by one with it when the permit now allows it. The
+  /// The next verification: every stream source built without the media
+  /// token, the committed current item included, is replaced natively by one
+  /// with it when the permit now allows it. The
   /// current item is safe to replace: a source built without the token cannot
   /// be playing (the server refuses it), so replacing it interrupts nothing
   /// and, without it, Play would stay a dead end. It is seeked back to its
@@ -262,12 +261,12 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     });
   }
 
-  /// The server is not (or no longer) the verified one (sign-off OPEN-M-11
-  /// step D): every stream source that carries the media token is replaced by
-  /// one built without it. With [includeCurrent] false the committed current
-  /// item's source is left alone; with true it is replaced too and seeked back
-  /// to its position (the caller stops a remote current item first, in the
-  /// queue player's lane: this never stops). Local files are never touched.
+  /// The server is not (or no longer) the verified one: every stream source
+  /// that carries the media token is replaced by one built without it. With
+  /// [includeCurrent] false the committed current item's source is left
+  /// alone; with true it is replaced too and seeked back to its position
+  /// (the caller stops a remote current item first, in the queue player's
+  /// lane: this never stops). Local files are never touched.
   /// A URL already handed to the native player cannot be withdrawn any other
   /// way. The permit is consulted when a source is built, not when the
   /// native player fetches it.
@@ -368,13 +367,12 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
       _emitTransport();
     }
     if (_failedSinceLoad || _pauseFailedSinceSeed) {
-      // Live gate (2026-11-07, macOS): after a source error the plugin sits
-      // deactivated, or stuck loading the dead source, with `playing` still
-      // true, so a seek, a play or a plain new seed never starts the next
-      // item (a new load would also interrupt the stuck activation). A stop
-      // resets it; just_audio applies it synchronously, before the load
-      // below. It is not a reverted play: the desired transport (decided
-      // just above) stays.
+      // After a source error the plugin sits deactivated, or stuck loading
+      // the dead source, with `playing` still true, so a seek, a play or a
+      // plain new seed never starts the next item (a new load would also
+      // interrupt the stuck activation). A stop resets it; just_audio applies
+      // it synchronously, before the load below. It is not a reverted play:
+      // the desired transport (decided just above) stays.
       _failedSinceLoad = false;
       _pauseFailedSinceSeed = false;
       _playIssued = false;
@@ -754,7 +752,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   /// The rule's provisional plan for [entry] ([LocalSourcePolicy], no file
   /// check), used only for sources nobody landed on. A landing's kind comes
-  /// from the resolver (`PlaybackTargetResolver`, SC-27 §6) via
+  /// from the resolver (`PlaybackTargetResolver`) via
   /// `setSeed(currentSourceKind)`, and rebuilds keep the applied kind
   /// (`_rebuilt`).
   bool _hasLocalFile(QueuePlaybackEntry entry) =>
@@ -780,9 +778,9 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
     // The position moved: a later end is not the one a play taken back by
     // the plugin was running into.
     _playTakenBack = null;
-    // A failure held for the item being left is not the target's (review
-    // 2026-11-07): the core has moved on, and at the seek's settle it would
-    // be blamed on the wrong source.
+    // A failure held for the item being left is not the target's: the core
+    // has moved on, and at the seek's settle it would be blamed on the wrong
+    // source.
     if (itemId != _committedCurrentItemId) _heldFailure = null;
     // The issued model moves at once (callers see the new current item);
     // observations settle on it once the plugin has applied the seek.
@@ -1094,7 +1092,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   /// When the last pending transition is applied, observations settle on
   /// the source the plugin now reports, mapped through the applied mirror
-  /// (provisional rule A1: the plugin reports index shifts in order). If
+  /// (the plugin reports index shifts in order). If
   /// that is not the expected current item, the plugin advanced meanwhile.
   void _transitionDone(PlaybackTransitionCause cause) {
     _pendingTransitions--;
@@ -1266,8 +1264,8 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
   /// resets the plugin first (see [setSeed]).
   bool _failedSinceLoad = false;
 
-  /// A pause failed natively (7P.1 review R2-01): the next seed resets the
-  /// plugin, whatever it reports meanwhile.
+  /// A pause failed natively: the next seed resets the plugin, whatever it
+  /// reports meanwhile.
   bool _pauseFailedSinceSeed = false;
 
   /// At settle: if the plugin stopped on the failure, it was the settled
@@ -1367,7 +1365,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   /// Records the plugin's next index and item. A step that keeps the index
   /// replaces the last entry's item: reports carry only the index, so two
-  /// entries with one index could never be told apart (review r3).
+  /// entries with one index could never be told apart.
   void _addStep(int index, int? itemId) {
     final step = (index: index, itemId: itemId);
     if (_trail.isNotEmpty && _trail.last.index == index) {
@@ -1631,7 +1629,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
           : _newSource(entry);
 
   /// The media token for [streamUriWithoutToken], or null: no token, no
-  /// permit, the permit says no, or it throws (sign-off OPEN-M-11 step D).
+  /// permit, the permit says no, or it throws.
   String? _permittedMediaToken(Uri streamUriWithoutToken) {
     final token = _streamMediaToken;
     final permit = _mediaTokenPermit;
@@ -1661,7 +1659,7 @@ class JustAudioEngine implements PlaybackEngine, MediaTokenSources {
 
   ({ja.AudioSource audio, bool withheld}) _streamAudio(
       QueuePlaybackEntry entry, {bool allowToken = true}) {
-    // A codec this device can't decode streams transcoded (major 1).
+    // A codec this device can't decode streams transcoded.
     final quality = _localSources.streamQualityFor(entry, _streamQuality);
     final bare = buildTrackStreamUri(_streamBaseUrl, entry.uuidId,
         quality: quality);
@@ -1818,8 +1816,7 @@ class _Source {
   /// was applied. A rebuild keeps the applied kind unless the verdict changed.
   final String? plannedPath;
 
-  /// A stream source built while a media token exists but without it
-  /// (sign-off OPEN-M-11 step D).
+  /// A stream source built while a media token exists but without it.
   final bool tokenWithheld;
 
   /// Metadata changes keep the created source and its identity.
@@ -1871,7 +1868,7 @@ EngineProcessingState _processingFrom(ja.ProcessingState state) =>
       ja.ProcessingState.completed => EngineProcessingState.completed,
     };
 
-/// The [PreviewEngine] adapter: its own just_audio instance (7B.2a).
+/// The [PreviewEngine] adapter: its own just_audio instance.
 class JustAudioPreviewEngine implements PreviewEngine {
   JustAudioPreviewEngine(this._player, {void Function(String message)? log})
       : _log = log ??

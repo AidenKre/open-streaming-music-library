@@ -1,0 +1,55 @@
+"""The journal fields of an accepted upload commit and the master's extension."""
+
+import json
+from pathlib import Path
+
+from app.services.metadata import is_wav
+from app.services.upload_errors import upload_item_not_committable
+from app.services.upload_receipt import _item_dir
+
+_EXTENSIONS = {
+    "flac": ".flac",
+    "mp3": ".mp3",
+    "wav": ".wav",
+    "mov,mp4,m4a,3gp,3g2,mj2": ".m4a",
+}
+
+
+def validated_extension(detected: dict | None) -> str | None:
+    """The master's file extension from the probed container, or None."""
+    if not detected:
+        return None
+    return _EXTENSIONS.get(detected.get("container"))
+
+
+def tag_write_supported(detected: dict | None) -> bool | None:
+    extension = validated_extension(detected)
+    if extension is None:
+        return None
+    return not is_wav(Path("x" + extension))
+
+
+def commit_journal_fields(
+    row: dict, *, owner_id: int, uploads_root, operation_uuid: str, edits: dict, write_tags: bool,
+    acknowledged: dict, new_uuid: str,
+) -> dict:
+    """The journal fields an accepted commit freezes, whoever made the commit. ``row`` is the item
+    with its private ``source_path`` and ``detected_metadata``; ``acknowledged`` holds the
+    ``library_tracks`` and ``staged_items`` UUIDs the commit acknowledged (none when absent);
+    ``new_uuid`` is the track UUID reserved for the result."""
+    detected = None if row["detected_metadata"] is None else json.loads(row["detected_metadata"])
+    extension = validated_extension(detected)
+    if extension is None:
+        raise upload_item_not_committable(row["state"])
+    return {
+        "base_review_version": row["review_version"],
+        "reserved_track_uuid": new_uuid,
+        "edits": json.dumps(edits),
+        "write_tags": 1 if write_tags else 0,
+        "acknowledged_duplicates": json.dumps({
+            "library_tracks": sorted(str(u) for u in acknowledged.get("library_tracks", ())),
+            "staged_items": sorted(str(u) for u in acknowledged.get("staged_items", ())),
+        }),
+        "source_path": row["source_path"],
+        "work_path": str(_item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"),
+    }

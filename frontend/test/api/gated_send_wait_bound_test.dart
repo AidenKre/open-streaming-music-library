@@ -1,4 +1,4 @@
-// Refactor A.3 slice 1, characterization: how long a user's own action
+// How long a user's own action
 // waits for the server check (`BindingWait.forPendingVerdict`).
 //
 // It waits exactly `ServerBindingGate.tokenWaitBound` and no longer, as ONE
@@ -8,7 +8,6 @@
 // retry timers never fire here (only its wait bound passes through).
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/server_identity_api.dart';
@@ -19,6 +18,7 @@ import 'package:frontend/services/server_binding_gate.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
+import '../helpers/test_database.dart';
 
 const _bound = ServerBindingGate.tokenWaitBound;
 const _tick = Duration(milliseconds: 1);
@@ -34,7 +34,7 @@ void main() {
 
   /// Real async (the database): call inside `tester.runAsync`.
   Future<void> openRig() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     probes = [];
     gate = ServerBindingGate(

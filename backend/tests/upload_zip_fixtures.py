@@ -1,5 +1,6 @@
-"""Shared helpers for the ZIP expansion tests (7A.2d S1/S2 and later steps)."""
+"""Shared helpers for the ZIP expansion tests."""
 
+import contextlib
 import itertools
 import stat
 import struct
@@ -9,34 +10,34 @@ from types import SimpleNamespace
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
+import app.database.core as database_core
 from app.services.storage_ledger import StorageLedger
-from app.services.upload_limits import UploadLimits
 from app.services.upload_receipt import ReceiptFiles
-from app.services.upload_zip import ZipExpander
+from app.services.upload_zip import ArchiveLimits, ZipExpander
+from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
 from tests.upload_validation_fixtures import BOOT, make_worker, stage_item
 
 _zip_counter = itertools.count(1)
+BOOT2 = "boot-2"
 
 
-def tiny_limits(**overrides) -> UploadLimits:
-    """UploadLimits with tiny archive caps (members 8, audio 4, member 1000 B, expanded 4000 B, ratio 10) and generous unrelated fields."""
-    values = dict(
-        max_files_per_batch=100,
-        max_file_bytes=10**9,
-        max_batch_bytes=10**9,
-        max_expanded_bytes_per_batch=4000,
-        max_expanded_member_bytes=1000,
-        max_audio_items_per_batch=4,
-        max_archive_members=8,
-        max_compression_ratio=10,
-        receives=100,
-        staged_quota_bytes=10**10,
-        receives_per_user=100,
-        user_staged_quota_bytes=10**10,
-    )
+@pytest.fixture
+def small_chunks(monkeypatch) -> int:
+    """Four rows per transaction for the manifest, the publication and the clean-up
+    of one test (both the expander and the database read the value as they run),
+    so a chunk boundary needs a handful of entries, not thousands. Returns it."""
+    monkeypatch.setattr(database_core, "ROWS_PER_TRANSACTION", 4)
+    return 4
+
+
+def tiny_limits(**overrides) -> ArchiveLimits:
+    """ArchiveLimits with tiny caps (entries 8, ratio 10) for either kind of archive."""
+    values = dict(max_archive_entries=8, max_compression_ratio=10)
     values.update(overrides)
-    return UploadLimits(**values)
+    return ArchiveLimits(**values)
 
 
 @dataclass
@@ -129,9 +130,11 @@ def stage_zip(db, root, tmp_path, entries, **kw) -> dict:
 
 
 def make_ledger(db, tmp_path, *, free=10**12, boot_id=BOOT) -> StorageLedger:
-    """A real StorageLedger with no floor and a fake disk reporting ``free`` bytes."""
+    """A real StorageLedger with no floor and a fake disk reporting ``free`` bytes
+    (or ``free()`` when it is a function, read at each admission)."""
     return StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id=boot_id,
-                         disk_usage=lambda p: SimpleNamespace(free=free))
+                         default_limit_bytes=None,
+                         disk_usage=lambda p: SimpleNamespace(free=free() if callable(free) else free))
 
 
 class LedgerSpy:
@@ -149,12 +152,12 @@ class LedgerSpy:
         return getattr(self._ledger, name)
 
 
-def make_expander(db, root, tmp_path, *, limits=None, ledger=None, files=None, boot_id=BOOT, chunk_size=7) -> ZipExpander:
-    """A ZipExpander with tiny limits, a free-disk ledger and a small chunk size by default."""
-    lim = limits or tiny_limits()
+def make_expander(db, root, tmp_path, *, archive_limits=None, ledger=None, files=None, boot_id=BOOT, chunk_size=7) -> ZipExpander:
+    """A ZipExpander with tiny archive limits, a free-disk ledger and a small chunk size by default."""
+    lim = archive_limits or tiny_limits()
     return ZipExpander(db, uploads_root=root, boot_id=boot_id,
                        ledger=ledger or make_ledger(db, tmp_path, boot_id=boot_id),
-                       limits=lambda: lim, files=files, chunk_size=chunk_size)
+                       archive_limits=lambda: lim, files=files, chunk_size=chunk_size)
 
 
 def zip_worker(db, root, tmp_path, *, expander=None, **worker_kw):
@@ -255,3 +258,62 @@ def unrecorded_files(db, root) -> set[Path]:
     """Files under ``root`` that no upload_items row records as its source_path."""
     recorded = {Path(r["source_path"]) for r in sql(db, "SELECT source_path FROM upload_items") if r["source_path"]}
     return files_under(root) - recorded
+
+
+def many_entries(count: int) -> list[Entry]:
+    return [Entry(f"{n:04d}.mp3", bytes([n % 251])) for n in range(count)]
+
+
+def many_worker(db, root, tmp_path, count, *, boot_id=BOOT, ledger=None, files=None):
+    """A checker that may expand an archive of ``count`` entries."""
+    limits = ArchiveLimits(max_archive_entries=count, max_compression_ratio=100)
+    expander = make_expander(db, root, tmp_path, archive_limits=limits, boot_id=boot_id, files=files,
+                             ledger=ledger or make_ledger(db, tmp_path, boot_id=boot_id),
+                             chunk_size=1024 * 1024)
+    return zip_worker(db, root, tmp_path, expander=expander, boot_id=boot_id)
+
+
+@contextlib.contextmanager
+def wrap(db, name, *, before=None, after=None):
+    """Wraps one database method for the length of the ``with`` block (the
+    method is put back after it): ``before(n)`` and ``after(n, result)`` see the
+    number of calls that ended before this one."""
+    real, ended = getattr(db, name), []
+
+    def call(**kwargs):
+        if before is not None:
+            before(len(ended))
+        result = real(**kwargs)
+        ended.append(result)
+        if after is not None:
+            after(len(ended) - 1, result)
+        return result
+
+    setattr(db, name, call)
+    try:
+        yield ended
+    finally:
+        vars(db).pop(name, None)
+
+
+def stop_at(worker, n):
+    """A ``before`` that stops the server and breaks off the ``n``-th call (0-based)."""
+    def before(calls):
+        if calls == n:
+            worker.request_stop()
+            raise RuntimeError("the server stopped")
+    return before
+
+
+class DeadLedger(LedgerSpy):
+    """A ledger whose process dies: what it reserved is never released by it."""
+
+    def release(self, reservation):
+        pass
+
+
+def crash_at(n):
+    def before(calls):
+        if calls == n:
+            raise Crash()
+    return before

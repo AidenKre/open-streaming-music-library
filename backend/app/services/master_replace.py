@@ -31,20 +31,22 @@ stops it before every step):
   otherwise it stays with the row and is remembered for the running server.
 
 A same-path replace (an edit or a conversion that keeps the path) is not here:
-its two forms share three statements and differ in everything around them
-(who writes the row, the durable point, a refused replace, the identity step),
-so each stays where it is.
+each caller does its own.
 
-``flush_journal_row`` and ``settle_old_master`` used to live in
-``track_editor.py``, which still exports them.
+``track_editor.py`` also exports ``flush_journal_row`` and ``settle_old_master``.
 """
 
 import logging
-from pathlib import Path
+import os
+from pathlib import Path, PurePath
 from typing import Callable, TypeVar
 
 from app.core.operator_log import operator_logger
-from app.database.database import ANY_OWNER, Database, TrackPathTaken
+from app.core.owner import ANY_OWNER
+from app.core.permission_refusal import OPEN_FOR_WRITING, report_permission_refusal
+from app.database import DatabaseError
+from app.database.core import TrackPathTaken
+from app.database.database import Database
 from app.library import Library
 from app.services.journal_recovery import (
     PendingOldMasters,
@@ -53,7 +55,7 @@ from app.services.journal_recovery import (
 )
 from app.services.file_ops import flush_move, move_back, move_file, prune_empty_dirs
 
-# The lines these functions log keep the logger name they had in track_editor.py.
+# These functions log under track_editor.py's logger name.
 logger = logging.getLogger("app.services.track_editor")
 
 T = TypeVar("T")
@@ -62,7 +64,46 @@ T = TypeVar("T")
 class MoveRefused(Exception):
     """The staged copy could not be placed at the new path. Nothing changed: the
     journal row is gone again (or was never written) and the staged copy was
-    released."""
+    released. ``reason`` tells why: ``PATH_RECORDED`` when another track's row
+    names the new path (at the question or at the commit), ``NOT_PLACED`` when the
+    move itself was refused (an unrelated file there, an operating-system error).
+    ``refusal`` keeps the system's ``PermissionError`` when the move was refused
+    by permission, else None."""
+
+    PATH_RECORDED = "path_recorded"
+    NOT_PLACED = "not_placed"
+
+    def __init__(self, reason: str, *, refusal: PermissionError | None = None):
+        super().__init__(reason)
+        self.reason = reason
+        self.refusal = refusal
+
+
+def _refused_path(error: PermissionError, root: Path, fallback: Path) -> Path:
+    """The path a refusal of access names (its ``filename``, else its
+    ``filename2``) when it lies under ``root``, the user's library folder;
+    else ``fallback``. The server's own staging folder is never named."""
+    for name in (error.filename, error.filename2):
+        if name is None:
+            continue
+        try:
+            path = PurePath(os.fsdecode(name))
+        except TypeError:
+            continue
+        if path.is_relative_to(PurePath(root)):
+            return Path(path)
+    return fallback
+
+
+def report_move_refusal(
+    library: Library, root: Path, dest: Path, refusal: PermissionError
+) -> None:
+    """The operator's line for a ``MoveRefused.refusal``: the path it names
+    under ``root``, else ``dest``."""
+    report_permission_refusal(
+        user_id=library.owner_id, root=root, path=_refused_path(refusal, root, dest),
+        attempt=OPEN_FOR_WRITING, exc=refusal,
+    )
 
 
 def move_to_new_path(
@@ -89,7 +130,7 @@ def move_to_new_path(
         if library.unbound_database.track_path_in_use(
             str(dest), owner_id=ANY_OWNER, exclude_uuid=uuid_id
         ):
-            raise MoveRefused()
+            raise MoveRefused(MoveRefused.PATH_RECORDED)
         entry = library.insert_journal_entry(
             intent, uuid_id, old_path=str(source), new_path=str(dest), temp_path=str(staged),
         )
@@ -97,7 +138,8 @@ def move_to_new_path(
         release_staged()  # nothing journaled yet
         raise
     flushed = flush_journal_row(library.unbound_database, entry, uuid_id)
-    if not move_file(file_path=staged, destination_path=dest):
+    placed = move_file(file_path=staged, destination_path=dest)
+    if not placed.moved:
         # A folder the refused move made goes while the row still exists (after
         # it nothing would tell the next start about the folder). The staged
         # copy stays until the row is gone: while the row exists it shows
@@ -105,7 +147,7 @@ def move_to_new_path(
         prune_empty_dirs(dest.parent, root)
         library.delete_journal_entry(entry)
         release_staged()
-        raise MoveRefused()
+        raise MoveRefused(MoveRefused.NOT_PLACED, refusal=placed.refusal)
     flush_move(dest, staged, root)
     try:
         result = commit()
@@ -121,7 +163,7 @@ def move_to_new_path(
         if isinstance(error, TrackPathTaken):
             # The database's own refusal: another track's row came to name
             # ``dest`` after the question above. The same answer as there.
-            raise MoveRefused() from error
+            raise MoveRefused(MoveRefused.PATH_RECORDED) from error
         raise
     after_commit()
     # Committed: DB now points at `dest`; the old master is redundant.
@@ -133,7 +175,7 @@ def move_to_new_path(
 
 def flush_journal_row(database: Database, entry_id: int, uuid_id: str) -> bool:
     """Best-effort durable point between a journal row insert and the file move;
-    the move goes ahead either way (decision D10), with one path-free line.
+    the move goes ahead either way, with one path-free line.
     Returns whether the point was reached."""
     if reached_durable_point(database):
         return True
@@ -155,13 +197,17 @@ def settle_old_master(
     file is remembered, and a later edit, conversion or idle pass settles it.
     ``wait=False`` (the first point already failed) asks once without waiting."""
     if reached_durable_point(library.unbound_database, wait=wait):
-        # Never delete the new master through another spelling of its path.
-        if not is_current_master(str(source), str(dest)):
-            source.unlink(missing_ok=True)
-            prune_empty_dirs(source.parent, root)
-        library.delete_journal_entry(entry_id)
+        # A failing step keeps the row (and the old file); the identity worker or start-up settles both.
+        try:
+            # Never delete the new master through another spelling of its path.
+            if not is_current_master(str(source), str(dest)):
+                source.unlink(missing_ok=True)
+                prune_empty_dirs(source.parent, root)
+            library.delete_journal_entry(entry_id)
+        except (OSError, DatabaseError) as e:
+            logger.warning("journal row kept for %s: %s", uuid_id, type(e).__name__)
         return
-    try:  # best effort: the operation committed and answers success either way
+    try:
         row = next((e for e in library.list_journal_entries() if e["id"] == entry_id), None)
         if row is not None:
             pending_old_masters.remember(row, source)

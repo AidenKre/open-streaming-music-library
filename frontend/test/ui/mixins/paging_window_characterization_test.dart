@@ -6,12 +6,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 
-/// Characterization of the browse pages' paging window (A.16, written before
-/// the window moved out of the view mixin): what a page shows and which
-/// subscriptions are open as a person scrolls, as the window fails and is
-/// retried, and while it is suspended. Driven through a real scrolling page
-/// and scripted window streams, each of which reports whether it is being
-/// listened to.
+import '../../helpers/pump_app.dart' show teardownTree;
+
+/// Characterization of the browse pages' paging window: what a page shows
+/// and which subscriptions are open as a person scrolls, as the window fails
+/// and is retried, and while it is suspended. Driven through a real scrolling
+/// page and scripted window streams, each of which reports whether it is
+/// being listened to.
 class _Window {
   _Window(this.limit) {
     controller = StreamController<List<int>>(
@@ -112,11 +113,6 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> unmount(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await settle(tester);
-  }
-
   testWidgets('the first window is one page, subscribed once; until it '
       'answers the page shows only the loading slot', (tester) async {
     final page = await pumpPage(tester);
@@ -131,7 +127,7 @@ void main() {
     expect(find.text('row 0'), findsOneWidget);
     expect(page.paginatedItems, hasLength(20));
     expect(page.hasMore, isTrue, reason: 'a full window may have more');
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('scrolling to the end grows the window by one page, once per '
@@ -160,7 +156,7 @@ void main() {
     expect(source.listening, 1);
     source.last.answer(100);
     await settle(tester);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a short answer is the last page: no trailing slot, and '
@@ -179,7 +175,7 @@ void main() {
     expect(find.text('row 34'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(source.windows, hasLength(2));
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('an empty answer settles as loaded and empty', (tester) async {
@@ -188,7 +184,7 @@ void main() {
     await settle(tester);
     expect(page.paginationLoadedEmpty, isTrue);
     expect(find.text('empty'), findsOneWidget);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('the quiet period: the first answer shows at once, a burst is '
@@ -207,7 +203,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     expect(page.paginatedItems, [8, 9], reason: 'the latest, not [7]');
     expect(find.text('row 9'), findsOneWidget);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a failure keeps the rows, shows the short notice in the '
@@ -233,7 +229,7 @@ void main() {
     await scrollToEnd(tester);
     expect(source.windows, hasLength(2), reason: 'no retry on scroll');
     expect(page.paginationFailed, isTrue);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('Retry resubscribes at the window size it had, closes the '
@@ -260,7 +256,7 @@ void main() {
     source.last.answer(100);
     await settle(tester);
     expect(page.paginatedItems, hasLength(40));
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a failure with nothing loaded shows the full notice; Retry '
@@ -283,7 +279,7 @@ void main() {
     source.last.answer(0);
     await settle(tester);
     expect(find.text('empty'), findsOneWidget);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('an answer after a failure, on the same subscription, clears '
@@ -297,7 +293,7 @@ void main() {
     expect(page.paginationFailed, isFalse);
     expect(page.paginatedItems, hasLength(5));
     expect(source.windows, hasLength(1));
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('suspended: no subscription is open, scrolling and refresh '
@@ -328,7 +324,7 @@ void main() {
     source.last.answer(100);
     await settle(tester);
     expect(page.paginatedItems, hasLength(20));
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('refresh starts again from page 1 with one subscription; '

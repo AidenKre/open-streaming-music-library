@@ -1,11 +1,10 @@
-// Section 6 #8 (owner, 2026-11-17): when downloads are deleted, a stored
-// cover is deleted from the device if no remaining download uses it. The
-// check runs after the download rows are cleared; a cover a downloaded
-// track (or a kept damaged copy) still refers to is never removed.
+// When downloads are deleted, a stored cover is deleted from the device
+// if no remaining download uses it. The check runs after the download
+// rows are cleared; a cover a downloaded track (or a kept damaged copy)
+// still refers to is never removed.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,6 +14,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -23,7 +23,7 @@ void main() {
   late DownloadManager manager;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('download-cover-cleanup');
     final api = testApiClient(
       'http://test:8080',
@@ -67,6 +67,7 @@ void main() {
           uuidId: uuid,
           createdAt: 0,
           lastUpdated: 0,
+          revision: 1,
           filePath: Value(path),
           damagedFilePath: Value(damaged ? path : null),
           downloadedQuality: Value(path == null ? null : '320'),

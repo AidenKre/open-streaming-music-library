@@ -1,17 +1,31 @@
-"""7A.2c S3 (spec §5 "Duplicate check": validation of each audio item ends with
-the duplicate check, run in the same bounded validation worker after the
-probe; §3 `validating` → `review_ready` "only after its duplicate check has
-completed"; SC-16d claims by boot id; plan D35): one worker step takes the next
-item, probes it, computes its identity, and in one transaction stores the
-identity, the detected metadata and the report and moves it to review_ready."""
+"""Validation of each audio item ends with the duplicate check, run in the same
+bounded validation worker after the probe; `validating` becomes `review_ready`
+only after the duplicate check has completed; claims go by boot id. One worker
+step takes the next item, probes it, computes its identity, and in one
+transaction stores the identity, the detected metadata and the report and moves
+it to review_ready."""
 
 import json
+import threading
 
 import pytest
 
+from app.core.job_runtime import CancelTokens
+from app.services import import_archive, upload_errors, upload_validation, upload_zip
+from app.services.import_archive import ArchiveStopped
 from app.services.storage_ledger import UPLOAD_SOURCE
-from app.services.upload_validation import staged_identity_columns
+from app.services.upload_validation import (
+    CheckOutcome,
+    ValidationFailed,
+    ValidationInterrupted,
+    staged_identity_columns,
+    validation_token_key,
+)
+from app.services.work_pool import WorkLevel
+from tests.conftest import acquire_on_own_thread
 from tests.identity_worker_fixtures import sql
+from tests.owned_database import add_test_user
+from tests.pool_rig import SourcePoolRig
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -26,15 +40,9 @@ from tests.upload_validation_fixtures import (
     source_rows,
     stage_item,
 )
+from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 EMPTY_COVERAGE = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
-
-
-@pytest.fixture
-def root(tmp_path):
-    path = tmp_path / "music" / ".uploads"
-    path.mkdir(parents=True)
-    return path
 
 
 def test_an_item_waiting_for_validation_has_no_report_and_no_detected_metadata(db, root):
@@ -59,8 +67,8 @@ def test_one_step_validates_the_next_item_into_review_ready(db, root):
     assert row["review_version"] == 0
     assert (row["error_code"], row["error_message"], row["error_retryable"]) == (None, None, None)
     assert json.loads(row["detected_metadata"]) == detected()
-    # The stored identity is exactly the SC-25 columns of what was computed.
-    expected = staged_identity_columns(compute(staged["source"], "flac"), fingerprinter_present=False)
+    # The stored identity is exactly the identity columns of what was computed.
+    expected = staged_identity_columns(compute(staged["source"], "flac"))
     stored = identity_row(db, staged)
     assert {k: stored[k] for k in expected} == expected
     assert report_of(db, staged) == {
@@ -79,6 +87,23 @@ def test_validation_leaves_the_source_and_its_quota_row_in_place(db, root):
     assert staged["source"].read_bytes() == b"audio-A"
     assert item_row(db, staged)["source_path"] == str(staged["source"])
     assert source_rows(db, staged) == [{"purpose": UPLOAD_SOURCE, "bytes": 7}]
+
+
+def test_a_probe_stopped_by_a_signal_keeps_the_source_for_a_retry(db, root):
+    from app.services.ffmpeg_runner import CaptureResult
+    import signal
+
+    staged = stage_item(db, root, content=b"audio-A")
+
+    def probe(path, **kwargs):
+        return upload_validation.probe_upload(
+            path, run=lambda cmd, **kw: CaptureResult(-signal.SIGTERM, b"", ""), **kwargs)
+
+    make_worker(db, root, probe=probe).process_one()
+
+    row = item_row(db, staged)
+    assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", "upload_validation_failed", 1)
+    assert staged["source"].read_bytes() == b"audio-A"
 
 
 def test_the_identity_is_computed_from_the_staged_source_with_the_probed_codec_and_duration(db, root):
@@ -180,3 +205,616 @@ def test_an_item_of_another_owner_is_validated_as_that_owners(db, root):
 
     assert item_row(db, staged)["state"] == "review_ready"
     assert identity_row(db, staged)["owner_id"] == sam
+
+
+def test_a_checker_uses_the_matcher_parameters_of_the_settings_it_was_handed(db, root):
+    from app import config
+    from app.services.duplicate_detection import MatcherParams
+
+    handed = config.settings.model_copy(update={"fp_max_offset": 7, "fp_strong": 0.95, "fp_possible": 0.6})
+    assert MatcherParams.from_settings(handed) != MatcherParams.from_settings(config.settings)
+
+    worker = make_worker(db, root, settings=handed)
+
+    assert worker._params == MatcherParams.from_settings(handed)
+
+
+def test_a_step_reports_its_result_as_a_check_outcome(db, root):
+    stage_item(db, root, content=b"audio-A")
+
+    outcome = make_worker(db, root).process_one()
+
+    assert isinstance(outcome, CheckOutcome)
+    assert outcome is CheckOutcome.REVIEW_READY
+    assert [(m.name, m.value) for m in CheckOutcome] == [
+        ("IDLE", "idle"), ("BUSY", "busy"), ("STALE", "stale"), ("FAILED", "failed"), ("ERROR", "error"),
+        ("CANCELLED", "cancelled"), ("INTERRUPTED", "interrupted"),
+        ("REVIEW_READY", "review_ready"), ("EXPANDED", "expanded"),
+        ("DUPLICATE", "duplicate"), ("COMMITTING", "committing")]
+
+
+# ── an uploaded ZIP waits for an unpack slot holding no pool slot ────────
+
+WAIT_S = 10  # an upper bound only; every wait ends on an event
+ZIP_BYTES = b"PK\x03\x04 an uploaded archive"
+LOSSY = detected("mp3", mime="audio/mpeg", container="mp3")
+
+
+class CountedSlots:
+    """Stands in for the semaphore of ``upload_zip.unpack_slots``: counts what is held and the
+    most held at once; ``on_wait`` runs once, the first time a blocking
+    acquire finds no slot free."""
+
+    def __init__(self, count: int):
+        self._free = count
+        self._cond = threading.Condition()
+        self.held = 0
+        self.most = 0
+        self.on_wait = None
+
+    def _take(self) -> bool:
+        if self._free == 0:
+            return False
+        self._free -= 1
+        self.held += 1
+        self.most = max(self.most, self.held)
+        return True
+
+    def acquire(self, blocking=True, timeout=None) -> bool:
+        with self._cond:
+            if self._take():
+                return True
+        if not blocking:
+            return False
+        hook, self.on_wait = self.on_wait, None
+        if hook is not None:
+            hook()
+        with self._cond:
+            self._cond.wait_for(lambda: self._free > 0, timeout)
+            return self._take()
+
+    def release(self) -> None:
+        with self._cond:
+            self._free += 1
+            self.held -= 1
+            self._cond.notify_all()
+
+
+class ZipPool(SourcePoolRig):
+    """A real work pool on an injected clock (``now``), with the checkers'
+    shared source level and turns, as the app makes them; the level's wake
+    does nothing and workers are numbered from one."""
+
+    def __init__(self, db, *, hard_maximum: int, budget: int):
+        self.now = 1000.0
+        super().__init__(db, source="upload_check",
+                         queue_level=lambda **kw: upload_validation.upload_check_level(db, **kw),
+                         make_worker=make_worker, hard_maximum=hard_maximum, budget=budget,
+                         clock=lambda: self.now, wake=False, first_instance=1)
+
+
+class Expansion:
+    """The checker's ``zip_handler``: records what is held while it runs,
+    waits for ``hold`` when given, then returns or raises ``result``."""
+
+    def __init__(self, pool, slots, result=CheckOutcome.EXPANDED, hold=None, during=None):
+        self._pool, self._slots = pool, slots
+        self.result, self.hold, self.during = result, hold, during
+        self.seen: list = []
+        self.order: list | None = None
+
+    def __call__(self, claimed, *, token, stopping):
+        running = self._pool.snapshot().running
+        self.seen.append((claimed["item_uuid"], running[WorkLevel.INTERACTIVE], running[WorkLevel.BULK],
+                          self._slots.held))
+        if self.order is not None:
+            self.order.append("zip")
+        if self.during is not None:
+            self.during()
+        if self.hold is not None:
+            assert self.hold.wait(WAIT_S)
+        if isinstance(self.result, BaseException):
+            raise self.result
+        return self.result
+
+
+def watch_zip_reweigh(pool, *, after_between=None, on_queued=None) -> dict:
+    """Records every re-weigh (the level held, the slots and level asked);
+    ``after_between`` runs once ``between`` answered, ``on_queued`` once the
+    new request waits in the pool (its second stop check after ``between``)."""
+    real = pool._reweigh
+    seen = {"asked": []}
+
+    def reweigh(slot, slots, should_stop, between, level):
+        seen["asked"].append((slot.level, slots, level, between is not None))
+        checks = []
+
+        def watched_between(stop):
+            took = between(stop)
+            checks.append("between")
+            if after_between is not None:
+                after_between(took)
+            return took
+
+        def watched_stop():
+            if checks:
+                checks.append("stop")
+                if len(checks) == 3 and on_queued is not None:
+                    on_queued()
+            return should_stop()
+        return real(slot, slots, watched_stop, watched_between if between else None, level)
+
+    pool._reweigh = reweigh
+    return seen
+
+
+@pytest.fixture
+def slots(monkeypatch):
+    counted = CountedSlots(2)
+    monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(counted))
+    monkeypatch.setattr(import_archive, "_SLOT_POLL_S", 0.01)
+    return counted
+
+
+@pytest.fixture
+def zip_pools():
+    made = []
+
+    def build(db, *, hard_maximum=2, budget=2):
+        setup = ZipPool(db, hard_maximum=hard_maximum, budget=budget)
+        made.append(setup)
+        return setup
+
+    yield build
+    for setup in made:
+        setup.close()
+
+
+def run_in_thread(fn) -> threading.Thread:
+    thread = threading.Thread(target=fn, daemon=True)
+    thread.start()
+    return thread
+
+
+@pytest.mark.parametrize("hard_maximum", [2, 1], ids=["two cores", "one core"])
+def test_a_zip_waiting_for_an_unpack_slot_holds_no_pool_slot_and_another_checker_goes_on(
+        db, root, slots, zip_pools, hard_maximum):
+    setup = zip_pools(db, hard_maximum=hard_maximum, budget=hard_maximum)
+    archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    audio = stage_item(db, root, content=b"audio-B", filename="b.mp3")
+    setup.level.refresh()
+    for _ in range(2):  # two archives hold both unpack slots
+        assert slots.acquire(blocking=False)
+    expand = Expansion(setup.pool, slots)
+    first = setup.worker(db, root, zip_handler=expand)
+    slots.on_wait = first.request_stop  # a checker that waits for an unpack slot is stopped
+    second = setup.worker(db, root, probe=FakeProbe(LOSSY))
+
+    first.run_step()  # no unpack slot free: the claim is given back, nothing waits
+    assert setup.pool.running == 0
+    assert (item_row(db, archive)["state"], item_row(db, archive)["lease_boot_id"]) == ("validating", None)
+    other_check = run_in_thread(second.run_step)  # the other checker checks another item meanwhile
+    other_check.join(WAIT_S)
+
+    assert not other_check.is_alive()
+    assert item_row(db, audio)["state"] == "review_ready"
+    assert expand.seen == []
+    upload_zip.unpack_slots.release()
+    first.run_step()
+    assert expand.seen == [(archive["item_uuid"], 0, 1, 2)]
+    slots.release()
+    assert (slots.held, setup.pool.running) == (0, 0)
+
+
+def test_a_zip_claimed_at_interactive_level_is_unpacked_at_the_head_of_the_bulk_level(
+        db, root, slots, zip_pools):
+    setup = zip_pools(db, budget=1)
+    stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    setup.level.refresh()
+    earlier_queued, zip_queued = threading.Event(), threading.Event()
+    seen = watch_zip_reweigh(setup.pool, on_queued=zip_queued.set)
+    order: list = []
+    expand = Expansion(setup.pool, slots)
+    expand.order = order
+    worker = setup.worker(db, root, zip_handler=expand)
+
+    other = setup.pool.acquire(WorkLevel.BULK, source="identity", should_stop=lambda: False)
+
+    def earlier_bulk_request():
+        def stop():
+            earlier_queued.set()
+            return False
+        granted = setup.pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=stop)
+        order.append("earlier")
+        granted.release()
+
+    earlier_thread = run_in_thread(earlier_bulk_request)
+    assert earlier_queued.wait(WAIT_S)
+    zip_thread = run_in_thread(worker.run_step)  # an interactive slot runs at budget zero
+    assert zip_queued.wait(WAIT_S)
+    other.release()
+    zip_thread.join(WAIT_S)
+    earlier_thread.join(WAIT_S)
+
+    assert seen["asked"] == [(WorkLevel.INTERACTIVE, 1, WorkLevel.BULK, True)]
+    assert order == ["zip", "earlier"]
+    assert [(interactive, bulk) for _, interactive, bulk, _ in expand.seen] == [(0, 1)]
+    assert (slots.held, setup.pool.running) == (0, 0)
+
+
+def test_a_cancel_while_the_zip_waits_for_an_unpack_slot_gives_the_lease_back_and_writes_nothing(
+        db, root, slots, zip_pools):
+    setup = zip_pools(db)
+    archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    setup.level.refresh()
+    before = item_row(db, archive)
+    for _ in range(2):
+        assert slots.acquire(blocking=False)
+    tokens = CancelTokens()
+    slots.on_wait = lambda: tokens.cancel(validation_token_key(archive["owner_id"], archive["item_uuid"]))
+    expand = Expansion(setup.pool, slots)
+    worker = setup.worker(db, root, zip_handler=expand, tokens=tokens)
+
+    worker.run_step()
+
+    assert expand.seen == []
+    assert item_row(db, archive) == before
+    assert (slots.held, setup.pool.running) == (2, 0)  # the two archives' slots only
+    slots.release()
+    slots.release()
+
+
+def test_a_stop_while_waiting_for_the_pool_slot_releases_the_unpack_slot_taken(db, root, slots, zip_pools):
+    setup = zip_pools(db, budget=1)
+    archive = stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    setup.level.refresh()
+    before = item_row(db, archive)
+    expand = Expansion(setup.pool, slots)
+    worker = setup.worker(db, root, zip_handler=expand)
+    others, held_after_between = [], []
+
+    def take_the_pool_slot(took):
+        held_after_between.append((took, slots.held))
+        others.append(acquire_on_own_thread(setup.pool, WorkLevel.BULK, source="identity", should_stop=lambda: False))
+
+    watch_zip_reweigh(setup.pool, after_between=take_the_pool_slot, on_queued=worker.request_stop)
+
+    worker.run_step()
+
+    assert held_after_between == [(True, 1)]
+    assert expand.seen == []
+    assert item_row(db, archive) == before
+    assert (slots.held, setup.pool.running) == (0, 1)  # the other job's pool slot only
+    others[0].release()
+
+
+def test_at_most_two_archives_of_either_kind_are_listed_at_once(db, root, slots, zip_pools):
+    setup = zip_pools(db)
+    stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    setup.level.refresh()
+    third = []
+
+    def a_third_archive():
+        try:
+            with import_archive.unpack_slot(lambda: True):
+                third.append("listed")
+        except ArchiveStopped:
+            third.append("waited")
+
+    expand = Expansion(setup.pool, slots, during=a_third_archive)
+    worker = setup.worker(db, root, zip_handler=expand)
+
+    with import_archive.unpack_slot(lambda: False):  # an import-folder archive
+        worker.run_step()
+
+    assert [held for *_, held in expand.seen] == [2]
+    assert third == ["waited"]
+    assert (slots.most, slots.held) == (2, 0)
+
+
+@pytest.fixture
+def fake_time(slots, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(slots, clock=lambda: now[0]))
+    return now
+
+
+class FolderArchiveWaiting:
+    """An import-folder archive waiting for an unpack slot on its own thread,
+    while both slots are held and an uploaded ZIP found none free. ``waiting``
+    is set at its first stop check; ``moved`` once it has checked twice after
+    ``released`` was set, or once it entered. ``done`` stops its wait; the
+    ``folder_archive`` fixture sets it when the test ends, however it ends."""
+
+    def __init__(self, slots):
+        self.slots = slots
+        self.entered, self.leave, self.done = threading.Event(), threading.Event(), threading.Event()
+        self.waiting, self.released, self.moved = threading.Event(), threading.Event(), threading.Event()
+        self.after_release = 0
+        self.thread = None
+        assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
+        assert not upload_zip.unpack_slots.take(1, "zip")
+
+    def start(self):
+        self.thread = run_in_thread(self._run)
+        assert self.waiting.wait(WAIT_S)
+
+    def _should_stop(self):
+        self.waiting.set()
+        if self.released.is_set():
+            self.after_release += 1
+            if self.after_release >= 2:
+                self.moved.set()
+        return self.done.is_set()
+
+    def _run(self):
+        try:
+            with import_archive.unpack_slot(self._should_stop):
+                self.entered.set()
+                self.moved.set()
+                self.leave.wait(WAIT_S)
+        except ArchiveStopped:
+            pass
+
+    def end(self):
+        """Ends the thread with its test, so that it neither polls on nor
+        releases a slot during a later test."""
+        self.done.set()
+        self.leave.set()
+        if self.thread is not None:
+            self.thread.join(WAIT_S)
+
+    def release_one(self):
+        upload_zip.unpack_slots.release()
+        self.released.set()
+        assert self.moved.wait(WAIT_S)
+
+    def finish(self):
+        self.leave.set()
+        self.thread.join(WAIT_S)
+        assert not self.thread.is_alive()
+        upload_zip.unpack_slots.release()  # the last slot the test holds
+
+
+@pytest.fixture
+def folder_archive(slots, fake_time):
+    folder = FolderArchiveWaiting(slots)
+    try:
+        folder.start()
+        yield folder
+    finally:
+        folder.end()
+
+
+def test_a_freed_unpack_slot_goes_to_the_uploaded_zip_that_waited_before_an_import_folder_archive(
+        slots, fake_time, folder_archive):
+    folder = folder_archive
+
+    folder.release_one()
+
+    assert not folder.entered.is_set()
+    assert slots.held == 1
+    assert upload_zip.unpack_slots.take(1, "zip")
+    assert slots.held == 2
+    upload_zip.unpack_slots.release()  # the ZIP's unpack ends
+    assert folder.entered.wait(WAIT_S)
+    folder.finish()
+    assert (slots.held, slots.most) == (0, 2)
+
+
+def test_a_zip_that_never_comes_back_holds_the_import_folder_back_only_until_its_time_has_passed(
+        slots, fake_time, folder_archive):
+    folder = folder_archive
+
+    folder.release_one()
+
+    assert not folder.entered.is_set()
+    fake_time[0] += upload_zip.ZIP_FIRST_S
+    assert folder.entered.wait(WAIT_S)
+    folder.finish()
+    assert (slots.held, slots.most) == (0, 2)
+
+
+def test_a_stop_ends_an_import_folder_archives_wait_while_a_zip_goes_first(slots, fake_time):
+    assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
+    assert not upload_zip.unpack_slots.take(1, "zip")
+    upload_zip.unpack_slots.release()
+
+    with pytest.raises(ArchiveStopped):
+        with import_archive.unpack_slot(lambda: True):
+            pytest.fail("took the ZIP's slot")
+
+    assert slots.held == 1
+    upload_zip.unpack_slots.release()
+
+
+def test_a_zip_entry_whose_time_has_passed_leaves_at_a_release_with_no_import_folder_archive_asking(
+        slots, fake_time):
+    assert slots.acquire(blocking=False) and slots.acquire(blocking=False)
+    assert not upload_zip.unpack_slots.take(1, "zip")
+    upload_zip.unpack_slots.release()  # the ZIP's time starts; it never comes back
+    fake_time[0] += upload_zip.ZIP_FIRST_S
+    assert slots.acquire(blocking=False)
+    assert not upload_zip.unpack_slots.take(1, "later")  # a fresh wait, no time yet
+
+    upload_zip.unpack_slots.release()
+
+    unpack = upload_zip.unpack_slots
+    with unpack._lock:
+        left = dict(unpack._zips_first)
+    assert left == {(1, "later"): fake_time[0] + upload_zip.ZIP_FIRST_S}
+    upload_zip.unpack_slots.release()
+
+
+@pytest.mark.parametrize("result", [
+    CheckOutcome.EXPANDED,
+    ValidationFailed(upload_errors.upload_archive_encrypted()),
+    ValidationFailed(upload_errors.upload_disk_full()),
+    "stop",
+], ids=["success", "refusal", "staging failure", "stop"])
+def test_the_unpack_slot_is_released_on_every_path_of_the_step(db, root, slots, zip_pools, result):
+    setup = zip_pools(db)
+    stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    setup.level.refresh()
+    expand = Expansion(setup.pool, slots, result=ValidationInterrupted() if result == "stop" else result)
+    worker = setup.worker(db, root, zip_handler=expand)
+    if result == "stop":
+        expand.during = worker.request_stop
+
+    worker.run_step()
+
+    assert [held for *_, held in expand.seen] == [1]
+    assert (slots.held, setup.pool.running) == (0, 0)
+
+
+class NoFreeUnpackSlot:
+    """Stands in for the semaphore of ``upload_zip.unpack_slots`` with no free
+    place; ``release`` frees one."""
+
+    def __init__(self):
+        self.free = 0
+
+    def acquire(self, blocking=True, timeout=None) -> bool:
+        if self.free:
+            self.free -= 1
+            return True
+        return False
+
+    def release(self) -> None:
+        self.free += 1
+
+
+@pytest.fixture
+def no_free_unpack_slot(monkeypatch):
+    slots = NoFreeUnpackSlot()
+    monkeypatch.setattr(upload_zip, "unpack_slots", upload_zip.UnpackSlots(slots))
+    return slots
+
+
+def test_a_zip_waiting_for_an_unpack_slot_does_not_hold_back_another_users_bulk_audio(
+        db, root, no_free_unpack_slot, zip_pools):
+    setup = zip_pools(db)
+    owner_b = add_test_user(db, "owner-b")
+    stage_item(db, root, content=ZIP_BYTES, filename="album.zip", progress_at=1000)
+    audio = stage_item(db, root, owner_id=owner_b, content=b"audio-B", filename="b.mp3", progress_at=2000)
+    _make_fast(db, audio)
+    setup.level.refresh()
+    worker = setup.worker(db, root, zip_handler=Expansion(setup.pool, no_free_unpack_slot),
+                          probe=FakeProbe(LOSSY))
+
+    worker.run_step()  # the ZIP finds no unpack slot free and is given back
+    assert setup.level.current() == WorkLevel.BULK
+
+    worker.run_step()
+    assert item_row(db, audio)["state"] != "validating"
+
+
+def test_an_unpack_ending_while_the_zip_holds_its_lease_leaves_the_zip_claimable(
+        db, root, no_free_unpack_slot, zip_pools, monkeypatch):
+    setup = zip_pools(db)
+    stage_item(db, root, content=ZIP_BYTES, filename="album.zip")
+    setup.level.refresh()
+    real_release, ended = db.release_upload_validation_lease, []
+
+    def another_unpack_ends_first(**kwargs):
+        if not ended:
+            ended.append(True)
+            upload_zip.unpack_slots.release()
+        return real_release(**kwargs)
+
+    monkeypatch.setattr(db, "release_upload_validation_lease", another_unpack_ends_first)
+    worker = setup.worker(db, root, zip_handler=Expansion(setup.pool, no_free_unpack_slot))
+
+    worker.run_step()
+
+    assert ended == [True]
+    assert setup.level.current() == WorkLevel.INTERACTIVE
+
+
+class CountingHelper:
+    """A ``MatchingHelper`` stand-in that counts the requests it is sent."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def match(self, **kwargs):
+        self.calls += 1
+        return []
+
+
+def _make_fast(db, staged):
+    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]))
+    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]))
+
+
+def _counted_coverage(monkeypatch):
+    from app.services import upload_validation
+
+    real, calls = upload_validation.coverage, []
+
+    def counting(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(upload_validation, "coverage", counting)
+    return calls
+
+
+def test_a_reviewed_item_runs_the_print_the_helper_request_and_the_coverage(db, root, monkeypatch):
+    staged = stage_item(db, root)
+    compute, helper, coverage_calls = FakeCompute(), CountingHelper(), _counted_coverage(monkeypatch)
+    worker = make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper)
+
+    worker.process_one()
+
+    assert compute.calls[0]["fingerprinter"] is FINGERPRINTER
+    assert helper.calls == 1
+    assert len(coverage_calls) == 1
+    assert report_of(db, staged)["fingerprint"]["library_pending"] == 0
+
+
+def test_a_fast_item_is_checked_on_its_exact_layer_only(db, root, monkeypatch):
+    staged = stage_item(db, root)
+    _make_fast(db, staged)
+    compute, helper, coverage_calls = FakeCompute(), CountingHelper(), _counted_coverage(monkeypatch)
+    worker = make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper)
+
+    worker.process_one()
+
+    assert [call["fingerprinter"] for call in compute.calls] == [None]
+    assert helper.calls == 0
+    assert coverage_calls == []
+
+
+def test_with_the_identity_worker_off_a_fast_item_computes_the_print_and_the_coverage(db, root, monkeypatch):
+    staged = stage_item(db, root)
+    _make_fast(db, staged)
+    compute, helper, coverage_calls = FakeCompute(), CountingHelper(), _counted_coverage(monkeypatch)
+    worker = make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER, matching_helper=helper,
+                         identity_worker_enabled=False)
+
+    worker.process_one()
+
+    assert compute.calls[0]["fingerprinter"] is FINGERPRINTER
+    assert helper.calls == 1
+    assert len(coverage_calls) == 1
+    report = report_of(db, staged)
+    assert report["fingerprint"]["subject_state"] != "not_run"
+    assert report["exact"]["library_pending"] == 0
+    assert report["fingerprint"]["library_pending"] == 0
+
+
+def test_a_fast_items_stored_report_holds_unknown_counts_and_a_fingerprint_layer_that_did_not_run(db, root):
+    staged = stage_item(db, root)
+    _make_fast(db, staged)
+    worker = make_worker(db, root, fingerprinter=FINGERPRINTER)
+
+    worker.process_one()
+
+    unknown = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
+    report = report_of(db, staged)
+    assert report["exact"] == {"subject_state": "current", **unknown}
+    assert report["fingerprint"] == {"subject_state": "not_run", **unknown}
+    assert report["matches"] == []

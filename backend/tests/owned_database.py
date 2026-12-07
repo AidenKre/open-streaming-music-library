@@ -1,6 +1,6 @@
-"""``OwnedTestDatabase``: the direct-database tests' owner adapter (spec §4.6).
+"""``OwnedTestDatabase``: the direct-database tests' owner adapter.
 
-Phase M makes every owned ``Database`` method take a required keyword-only
+Every owned ``Database`` method takes a required keyword-only
 ``owner_id``. The hundreds of existing direct-database call sites predate
 owners, so the test helpers build an ``OwnedTestDatabase`` instead: it seeds
 one test user on ``initialize()`` and passes that user's id to every
@@ -65,17 +65,17 @@ OWNER_METHODS: tuple[str, ...] = (
     "get_audio_identity",
     "set_duplicate_candidate_status",
     "get_identity_coverage_summary",
-    # 8A.3a: the reader-side pending-deletion predicate.
+    # The reader-side pending-deletion predicate.
     "is_pending_deletion",
-    # 8A.2b: the deletion preview, jobs and receipts API.
+    # The deletion preview, jobs and receipts API.
     "get_deletion_preview_facts",
     "create_deletion_job",
     "get_deletion_job",
     "list_deletion_jobs",
-    # 8A.4: the duplicates API's reads.
+    # The duplicates API's reads.
     "list_duplicate_candidates",
     "count_duplicate_candidates",
-    # 9D.1b: the Last.fm connection and outbox rows behind the routes (spec §7.3, §7.4).
+    # The Last.fm connection and outbox rows behind the routes.
     "get_lastfm_connection",
     "store_lastfm_pending_token",
     "clear_lastfm_pending_token",

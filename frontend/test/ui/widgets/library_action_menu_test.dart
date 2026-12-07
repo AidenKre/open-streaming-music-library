@@ -29,7 +29,7 @@ PlaybackAvailability _a(bool offline, int downloaded, int total) =>
     );
 
 /// Records each call like [FakeLibraryActions], then fails the way a local
-/// database error does (U30-A-01).
+/// database error does.
 class _FailingActions extends FakeLibraryActions {
   @override
   Future<void> download(LibraryScope scope) async {
@@ -106,8 +106,7 @@ void main() {
       );
     });
 
-    // Phase 6 (O2 / DEV-6-02): a partial collection plays its downloads
-    // offline.
+    // A partial collection plays its downloads offline.
     test('offline partial: queue actions enabled, no Download', () {
       expect(
         _describe(buildLibraryActionMenu(album, _a(true, 2, 4),
@@ -170,8 +169,8 @@ void main() {
       );
     });
 
-    // Decision 6: a damaged download offers its re-download (online) and
-    // the Delete of the kept file in place of the plain Download row.
+    // A damaged download offers its re-download (online) and the Delete of
+    // the kept file in place of the plain Download row.
     test('a damaged download: re-download online, delete the kept file', () {
       final scope = TrackScope(_track('u1', damaged: true));
       final entries = buildLibraryActionMenu(scope, _a(false, 0, 1),
@@ -277,12 +276,12 @@ void main() {
       expect(find.text('Play Next'), findsOneWidget);
     });
 
-    // U30-A-01: a Download or Delete that fails says so (it used to fail
-    // silently, with an unhandled error); one that goes through says
-    // nothing (downloads show their progress elsewhere).
+    // A Download or Delete that fails says so (not silently, not with an
+    // unhandled error); one that goes through says nothing (downloads show
+    // their progress elsewhere).
     group('a failed Download or Delete is reported', () {
-      // Sign-off s7-app-texts item 3: each row names what it queued. The
-      // failure is a local fault of unknown cause, so no "Try again."
+      // Each row names what it queued. The failure is a local fault of
+      // unknown cause, so no "Try again."
       const downloadsFailed = "Couldn't queue the downloads.";
       const downloadFailed = "Couldn't queue the download.";
       const redownloadFailed = "Couldn't queue re-download.";

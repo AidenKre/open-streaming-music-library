@@ -1,4 +1,4 @@
-"""Deletion rules layer (Phase 8 spec §4). Routes stay thin; the database only stores."""
+"""Deletion rules layer. Routes stay thin; the database only stores."""
 
 import json
 
@@ -6,7 +6,8 @@ from app.core.keyset_cursor import decode_cursor, page_rows
 from app.database.operation_receipts import OperationConflict
 from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
 from app.services.deletion_errors import deletion_job_not_found, operation_conflict
-from app.services.master_paths import master_exists_in_root
+from app.core.permission_refusal import report_permission_refusal
+from app.services.master_paths import check_master_in_root
 from app.models.deletions import (
     DeletionJobItemOut,
     DeletionJobOut,
@@ -19,7 +20,8 @@ from app.models.deletions import (
 
 
 def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse:
-    """Per target, in request order: the caller's current facts and flags.
+    """Per target, in request order: the caller's current facts and flags, and the
+    cause when the system refused a look.
     Another user's track or tombstone reads as unknown. Writes nothing, and the
     response carries no path."""
     uuids = [str(t.uuid_id) for t in request.targets]
@@ -30,7 +32,7 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
             uuid_id=uuid_id, base_revision=target.base_revision, revision=None,
             title=None, artist=None, album=None, master_exists=None, master_size=None,
             unknown=False, already_deleted=False, missing_master=False,
-            conflict=False, busy=False,
+            conflict=False, busy=False, master_error=None,
         )
         fact = facts.get(uuid_id)
         if fact is None:
@@ -38,21 +40,27 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
         elif fact["state"] == "tombstone":
             row.update(revision=fact["revision"], already_deleted=True)
         else:
-            exists, st = master_exists_in_root(library.root, fact["file_path"])
+            master = check_master_in_root(library.root, fact["file_path"])
             row.update(
                 revision=fact["revision"], title=fact["title"], artist=fact["artist"],
                 album=fact["album"],
-                master_exists=exists,
-                master_size=st.st_size if exists else None,
-                missing_master=exists is False,
+                master_exists=master.exists,
+                master_size=master.st.st_size if master.exists else None,
+                missing_master=master.exists is False,
                 conflict=fact["revision"] != target.base_revision, busy=fact["busy"],
             )
+            if master.refusal is not None:
+                path, attempt, exc = master.refusal
+                row["master_error"] = "permission_refused"
+                report_permission_refusal(
+                    user_id=library.owner_id, root=library.root, path=path, attempt=attempt, exc=exc,
+                )
         rows.append(DeletionPreviewTarget(**row))
     return DeletionPreviewResponse(targets=rows)
 
 
 def aggregate_status(statuses) -> str:
-    """Job status derived from the target outcomes (spec §5)."""
+    """Job status derived from the target outcomes."""
     statuses = list(statuses)
     if all(s == "pending" for s in statuses):
         return "pending"
@@ -83,6 +91,9 @@ def job_out(job: dict) -> DeletionJobOut:
             error=row["error_code"] if row["error_code"] in ITEM_ERROR_CODES else None,
             tombstone_revision=row["tombstone_revision"],
             details=_details(row["detail_json"]),
+            title=row["title"],
+            artist=row["artist"],
+            album=row["album"],
         )
         for row in job["items"]
     ]
@@ -113,9 +124,11 @@ def get_job(library, operation_uuid: str) -> DeletionJobOut:
     return job_out(job)
 
 
-def list_jobs(library, after: str | None, limit: int) -> DeletionJobPage:
+def list_jobs(
+    library, after: str | None, limit: int, *, unfinished: bool = False
+) -> DeletionJobPage:
     cursor = None if after is None else decode_cursor(after, ("int", "uuid"))
-    rows = library.list_deletion_jobs(after=cursor, limit=limit + 1)
+    rows = library.list_deletion_jobs(after=cursor, limit=limit + 1, unfinished=unfinished)
     page, next_after = page_rows(rows, limit, lambda r: [r["created_at"], r["operation_uuid"]])
     return DeletionJobPage(
         jobs=[

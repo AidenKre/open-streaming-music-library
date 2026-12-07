@@ -1,10 +1,9 @@
 """The server's messages are log lines, never ``print`` output, and they do not
-carry a library file's full path (the owner asked for it after a live run
-showed a failed move printing both full paths). Only the admin command-line
-tool prints: what it prints is its answer.
+carry a library file's full path. Only the admin command-line tool prints:
+what it prints is its answer.
 
-The five samples below each provoke one former ``print`` and check that what
-is logged holds no absolute path of the test's folder."""
+The five samples below each provoke one message and check that what is
+logged holds no absolute path of the test's folder."""
 
 import ast
 import logging
@@ -18,8 +17,9 @@ from app.database import ANY_OWNER
 from app.models import Track, TrackMetaData
 from app.services import file_ops, organizer
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services.file_watcher import wait_until_stable
+from tests.app_source import source_and_tree
 from tests.cli_fixtures import add_user, cli_settings, open_server_database
+from tests.observer_stand_in import inert_observer  # noqa: F401
 
 APP_DIR = Path(__file__).resolve().parents[1] / "app"
 # The one module whose output is printed on purpose.
@@ -27,7 +27,7 @@ PRINTING_ALLOWED = {APP_DIR / "cli.py"}
 
 
 def _print_calls(path: Path) -> list[int]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    tree = source_and_tree(path)[1]
     return [
         node.lineno for node in ast.walk(tree)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print"
@@ -65,7 +65,7 @@ def test_a_tracks_representation_does_not_name_its_file(tmp_path):
     assert track.file_path == tmp_path / "private-folder" / "Hidden Song.flac"  # still there
 
 
-# --- five former prints ----------------------------------------------------------------
+# --- five samples -----------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -138,13 +138,12 @@ def test_a_cover_art_backfill_that_skips_a_missing_file(tmp_path, lines):
     lines()
 
 
-def test_a_stable_check_of_an_import_file(tmp_path, lines):
+def test_a_stable_check_of_an_import_file(tmp_path, lines, virtual_stability):
     path = tmp_path / "import" / "Hidden Song.flac"
     path.parent.mkdir()
     path.write_bytes(b"audio")
-    ticks = iter(range(100))
 
-    assert wait_until_stable(path, interval=0, quiet_window=1, clock=lambda: next(ticks)) is True
+    assert virtual_stability(path, quiet_window=1, wall_clock=None) is not None
 
     lines()
 
@@ -165,7 +164,9 @@ def test_an_import_file_without_tags(tmp_path, lines, monkeypatch):
     assert any("Hidden Song.flac" in line and "user 7" in line for line in lines())
 
 
-def test_a_server_start_and_stop_log_no_absolute_path_for_the_operator(tmp_path, configure_app, caplog):
+def test_a_server_start_and_stop_log_no_absolute_path_for_the_operator(
+    tmp_path, configure_app, caplog, inert_observer
+):
     # The operator's lines (the logger uvicorn shows) name no folder of the
     # server's, the data folder and the watched import folder included.
     main = configure_app(env={"ENABLE_FILE_WATCHER": "true"})
@@ -223,8 +224,8 @@ def test_an_import_that_raises_in_the_watcher(tmp_path, lines, monkeypatch, capl
     def refuse(p):
         raise PermissionError(errno.EACCES, "Permission denied", str(p))
 
-    monkeypatch.setattr(file_watcher, "wait_until_ready", lambda p, stop=None: True)
-    watcher = file_watcher.FileWatcher(import_dir=root, on_file=refuse)
+    monkeypatch.setattr(file_watcher, "wait_until_ready", lambda p, **kw: True)
+    watcher = file_watcher.FileWatcher(import_dir=root, on_file=refuse, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
     try:
         assert watcher.process_file_after_stable(path) is False
     finally:

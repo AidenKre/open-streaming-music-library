@@ -1,6 +1,5 @@
-// Fix 9-fix-r4-fe (live defect 9-L-03; spec §5 "must not block Home", §3
-// performance fixture; plan O3/O14): the Home suggestion pools must not walk
-// history_events once per candidate track.
+// The Home suggestion pools must not walk history_events once per
+// candidate track.
 //
 // Always run: the query plan of every pool statement reads history_events
 // only in uncorrelated passes (no history_events access under a CORRELATED
@@ -10,7 +9,7 @@
 //   OSML_PERF_EVIDENCE=1 [OSML_PERF_EVENTS=<n>] [OSML_PERF_LEGACY=1] \
 //     flutter test --concurrency=1 --timeout 200s \
 //     test/repositories/suggestion_pools_perf_test.dart
-// seeds the 9A.1c PerfFixture (seed 20261112; its first <n> events, default
+// seeds the PerfFixture (seed 20261112; its first <n> events, default
 // all 100,000, over the 10,000-track catalog), prints the plans and the
 // timings, and asserts the budget below on the pools load (median of 3).
 // OSML_PERF_LEGACY=1 also times the statement shipped before the rewrite,
@@ -32,10 +31,10 @@ import 'stats_perf_fixture.dart';
 import 'suggestion_pools_legacy.dart';
 
 /// Budget for one pools load at 100,000 events (debug-mode `flutter test`,
-/// in-memory database, shared machine): spec §3 asks statistics refreshes
+/// in-memory database, shared machine): statistics refreshes are expected
 /// under 500 ms at this size; the pools are one more Home read of the same
-/// history, so they get the same order of magnitude with headroom for
-/// debug mode and load (the shipped statement took minutes).
+/// history, so they get the same order of magnitude with headroom for debug
+/// mode and load (the shipped statement took minutes).
 const _budgetMs = 1500;
 
 final _env = Platform.environment;
@@ -131,7 +130,7 @@ void main() {
     expect(_correlatedHistoryReads(legacy), isNotEmpty);
   });
 
-  // SP-RS-13: the same guard over the other history readers on Home and
+  // The same guard over the other history readers on Home and
   // See all: Recently played (live and snapshot pages, first and late
   // keyset page, both chip states), the "has history" check and the See all
   // capture, page and freshness watch.
@@ -240,7 +239,7 @@ void main() {
           '${_render(await _plan(db, legacyArtistCandidatesSql,
               [for (final v in legacyVars(boundary, perfNowMs)) v.value]))}');
     }
-    // SP-RS-13: a late Recently played keyset page (print only, no budget).
+    // A late Recently played keyset page (print only, no budget).
     final recents = RecentlyPlayedRepository(db, BrowseRepository(db));
     final refs =
         await recents.eligibleRefs(boundaryLocalId: boundary, limit: 500);

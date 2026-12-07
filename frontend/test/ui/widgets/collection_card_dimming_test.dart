@@ -1,5 +1,5 @@
-// 6-R1-05 / DEV-6-05: album and artist cards use one availability rule on
-// every surface that shows them (browse grids, Search, Home, See all).
+// Album and artist cards use one availability rule on every surface that
+// shows them (browse grids, Search, Home, See all).
 // Offline with nothing playable they dim but stay navigable; at least one
 // playable member, online, or availability still unknown: not dimmed
 // (unknown is not zero).

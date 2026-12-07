@@ -1,4 +1,4 @@
-"""A fixture library with two users for the deletion worker tests (piece 8A.3c).
+"""A fixture library with two users for the deletion worker tests.
 
 Masters are real files under each user's library root
 (``music/<library_folder>/…``); tracks are inserted through the real
@@ -13,6 +13,8 @@ import sqlite3
 import uuid as uuidlib
 from dataclasses import dataclass, field
 from pathlib import Path
+
+import pytest
 
 from app.database.database import DatabaseContext
 from app.library import Library
@@ -78,6 +80,37 @@ def build_world(tmp_path: Path) -> World:
     world.root(world.owner).mkdir()
     world.root(sam).mkdir()
     return world
+
+
+@pytest.fixture
+def world(tmp_path):
+    """The two-user world of ``build_world`` for one test."""
+    yield build_world(tmp_path)
+
+
+@pytest.fixture
+def me(db):
+    """The owner of the ``db`` fixture, as a ``Library``."""
+    return Library(db, db.owner_id)
+
+
+@pytest.fixture
+def sam(db):
+    """A second user of the ``db`` fixture, as a ``Library``."""
+    return Library(db, add_test_user(db, "sam"))
+
+
+def dump(db) -> dict[str, list[tuple]]:
+    """Every row of every ordinary table, in table-name order (FTS tables
+    included), read through a fresh connection that is closed again."""
+    conn = sqlite3.connect(db.context.database_path)
+    try:
+        tables = [r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
+            " ORDER BY name")]
+        return {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
+    finally:
+        conn.close()
 
 
 def sql(world: World, statement: str, params=()) -> list[tuple]:

@@ -1,5 +1,5 @@
-// Phase 8 spec §4 para 3, §6: the deletion review sheet and its confirmation.
-// SC-26 view: it renders DeletionReviewControls and forwards input; every
+// The deletion review sheet and its confirmation.
+// A view: it renders DeletionReviewControls and forwards input; every
 // rule and every model word comes from the model layer.
 import 'package:flutter/material.dart';
 import 'package:frontend/models/track_names.dart';
@@ -16,7 +16,7 @@ const _missingFileEntry = 'Remove missing-file catalog entry';
 /// This does not request the preview itself: call `review.requestPreview()`
 /// first, as the Manage library page does.
 ///
-/// This is also the single-track entry Possible duplicates (8B.3) uses:
+/// This is also the single-track entry Possible duplicates uses:
 /// create a one-track selection, a review from
 /// `deletionReviewControllerFactoryProvider`, call `requestPreview()`, then
 /// this.

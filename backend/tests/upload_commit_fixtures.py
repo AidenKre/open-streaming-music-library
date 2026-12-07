@@ -1,4 +1,4 @@
-"""Shared setup for the 7A.3a commit-worker tests.
+"""Shared setup for the commit-worker tests.
 
 An accepted commit is written with plain SQL the way the commit route leaves
 it (receipt, item ``committing`` with its reserved track uuid, journal
@@ -15,18 +15,19 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app.services.cover_art_manager import CoverArtAddResult
-from app.services.storage_ledger import StagedQuota, StorageLedger
+from app.services.storage_ledger import StorageLedger
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_validation import staged_identity_columns
 from app.services.audio_identity import AudioIdentity, compute_exact
 from app.services.metadata import write_metadata_tags
 from tests.tool_call_capture import option_fields, tool_call
 from tests.identity_worker_fixtures import sql
+from tests.sqlite_helpers import sql_exec
+from tests.pool_rig import SourcePoolRig
 from tests.upload_validation_fixtures import BOOT, FakeProbe, FakeRegistry, detected, exact_for, stage_item  # noqa: F401  (re-exported)
 
 NOW = 1_700_000_000
 NO_ACKS = '{"library_tracks":[],"staged_items":[]}'
-QUOTA = StagedQuota(user_bytes=10**9, total_bytes=10**10)
 
 
 class FreeSpace:
@@ -45,7 +46,8 @@ class FreeSpace:
 
 
 def make_ledger(db, music: Path, *, free=10**12, boot_id=BOOT) -> StorageLedger:
-    return StorageLedger(db, path=music, floor_bytes=0, boot_id=boot_id, disk_usage=FreeSpace(free))
+    return StorageLedger(db, path=music, floor_bytes=0, boot_id=boot_id,
+                         default_limit_bytes=None, disk_usage=FreeSpace(free))
 
 
 class FakeExact:
@@ -89,11 +91,14 @@ class FakeArt:
     def __init__(self, data: Optional[bytes] = b"PNG-bytes"):
         self.data = data
         self.calls: list[Path] = []
-        self.kwargs: list[dict] = []  # review r2 7-R2-13: the forced demuxer is visible
+        self.kwargs: list[dict] = []  # the forced demuxer is visible
+        self.raises: Optional[BaseException] = None
 
     def __call__(self, path, **kwargs):
         self.calls.append(Path(path))
         self.kwargs.append(kwargs)
+        if self.raises is not None:
+            raise self.raises
         return self.data
 
 
@@ -111,7 +116,11 @@ class FakeCoverArt:
         self.released.append(cover_art_id)
         return True
 
-    def add_album_art_with_status(self, image: bytes) -> CoverArtAddResult:
+    def release_for_commit(self, cover_art_id: int, *, owner_id: int, operation_uuid: str) -> bool:
+        self.released.append(cover_art_id)
+        return True
+
+    def add_album_art_with_status(self, image: bytes, *, owner_id: int) -> CoverArtAddResult:
         self.calls.append(image)
         if self.raises is not None:
             raise self.raises
@@ -135,7 +144,7 @@ def ready_item(db, uploads_root: Path, *, meta=None, identity: Optional[AudioIde
     if identity_columns is None:
         identity = identity or AudioIdentity(exact=exact_for(content), tool_versions="ffmpeg 8.1",
                                              computed_at=1700)
-        identity_columns = staged_identity_columns(identity, fingerprinter_present=False)
+        identity_columns = staged_identity_columns(identity)
     names = list(identity_columns)
     sql(db, f"INSERT INTO upload_item_audio_identity (owner_id, item_uuid, {', '.join(names)})"
             f" VALUES (?, ?, {', '.join('?' * len(names))})",
@@ -154,8 +163,8 @@ def accept(db, staged: dict, *, edits: Optional[dict] = None, write_tags: bool =
     sql(db, "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
             " result_ref) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
         (owner, op, hashlib.sha256(op.encode()).hexdigest(), created_at, item))
-    sql(db, "UPDATE upload_items SET state = 'committing', reserved_track_uuid = ?, lease_boot_id = ?"
-            " WHERE owner_id = ? AND item_uuid = ?", (track, lease, owner, item))
+    sql(db, "UPDATE upload_items SET state = 'committing', lease_boot_id = ?"
+            " WHERE owner_id = ? AND item_uuid = ?", (lease, owner, item))
     sql(db, "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
             " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
             " source_path, work_path, lease_boot_id, created_at, updated_at)"
@@ -163,6 +172,15 @@ def accept(db, staged: dict, *, edits: Optional[dict] = None, write_tags: bool =
         (owner, op, item, track, json.dumps(edits or {}), int(write_tags), acks,
          str(staged["source"]), str(work), lease, created_at, created_at))
     return {**staged, "op": op, "track": track, "work": work}
+
+
+def import_without_review(db, staged: dict) -> dict:
+    """Mark the item's upload as Import without review (batch and item)."""
+    sql_exec(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+             (staged["owner_id"], staged["batch_uuid"]))
+    sql_exec(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+             (staged["owner_id"], staged["item_uuid"]))
+    return staged
 
 
 def journal(db, commit: dict) -> dict:
@@ -190,7 +208,6 @@ def make_commit_worker(db, music: Path, *, probe=None, exact=None, tag_writer=No
         music_library_dir=music,
         boot_id=boot_id,
         ledger=ledger or make_ledger(db, music, boot_id=boot_id),
-        quota=QUOTA,
         cover_art=cover_art or FakeCoverArt(),
         registry=registry or FakeRegistry(),
         clock=clock or (lambda: NOW + 5),
@@ -200,6 +217,17 @@ def make_commit_worker(db, music: Path, *, probe=None, exact=None, tag_writer=No
         extract_art=art or FakeArt(None),
         **kwargs,
     )
+
+
+class CommitPool(SourcePoolRig):
+    """The importers' pool: one ``upload_import`` level on ``import_queue_level``;
+    its wake wakes every worker built through ``worker``."""
+
+    def __init__(self, db, *, hard_maximum: int = 2, budget: Optional[int] = None, boot_id: str = BOOT,
+                 query=None):
+        super().__init__(db, source="upload_import", queue_level=lambda **kw: db.import_queue_level(**kw),
+                         make_worker=make_commit_worker, hard_maximum=hard_maximum, budget=budget,
+                         boot_id=boot_id, query=query)
 
 
 def sha(path: Path) -> str:

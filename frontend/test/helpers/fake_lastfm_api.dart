@@ -1,4 +1,4 @@
-// A scripted LastfmApi for model tests (9D.2d). No network. Every value is
+// A scripted LastfmApi for model tests. No network. Every value is
 // made up.
 import 'dart:async';
 import 'dart:convert';
@@ -16,9 +16,8 @@ const fakeLastfmUrl =
     'https://www.last.fm/api/auth/?api_key=$fakeLastfmKey&token=$fakeLastfmToken';
 const fakeConnectionId = 'c0ffee00-0000-4000-8000-000000000001';
 
-/// A status body as the 9D.1d server sends it. [counts] null sends no
-/// numbers (each count unknown); the other optional fields are sent as given
-/// (R-332-12).
+/// A status body as the server sends it. [counts] null sends no
+/// numbers (each count unknown); the other optional fields are sent as given.
 LastfmStatus lastfmStatus({
   String service = 'running',
   String state = 'enabled',
@@ -46,11 +45,11 @@ LastfmStatus lastfmStatus({
   'counts': counts,
   'recent_problems': recentProblems,
   'last_success_at': lastSuccessAt,
-  // Omitted when null: a server without LASTFM_APP_NAME support (DEV-9-06).
+  // Omitted when null: a server without LASTFM_APP_NAME support.
   'app_name': ?appName,
 });
 
-/// An SC-22 error answer.
+/// An error answer.
 ApiException lastfmApiError(
   int status,
   String code, {

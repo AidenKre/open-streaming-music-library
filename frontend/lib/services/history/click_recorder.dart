@@ -12,12 +12,12 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_providers.dart';
 
-/// Records accepted click intents as immutable `clicked` history events
-/// (Phase 5 §6). Called only from [PlaybackRequests]' accepted branch.
+/// Records accepted click intents as immutable `clicked` history events.
+/// Called only from [PlaybackRequests]' accepted branch.
 ///
 /// The event (UUID, acceptance time) is built once, synchronously, when the
 /// click is accepted; the binding token is read right after, when the
-/// click is recorded (SC-01 rule 4). No binding row then means a reset
+/// click is recorded. No binding row then means a reset
 /// is under way, and the click is dropped with its store. A
 /// failed write never affects playback: the same event waits in a bounded
 /// in-memory buffer and is retried with the next click, keeping its UUID.

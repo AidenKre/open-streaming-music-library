@@ -1,12 +1,11 @@
-// Phase 6A.1a (SC-06, 6-U05 queue actions, 6-I04 unit half): a collection
-// Play next / Add to queue, as every Search, browse and card menu submits it
-// through `LibraryActions`, records exactly one album/artist click under
-// SC-04 readiness and none before. Real `PlaybackRequests` and real
-// `ClickRecorder` over in-memory Drift; only the audio player is faked.
+// A collection Play next / Add to queue, as every Search, browse and card
+// menu submits it through `LibraryActions`, records exactly one album/artist
+// click once the queue is ready and none before. Real `PlaybackRequests`
+// and real `ClickRecorder` over in-memory Drift; only the audio player is
+// faked.
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -19,7 +18,6 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/playback/queue_player.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -30,8 +28,9 @@ import 'package:frontend/ui/library_actions.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../helpers/test_offline.dart';
 
 /// The audio player, faked: an optional current session that accepts
 /// enqueues, and an activation that always succeeds.
@@ -87,7 +86,7 @@ class _Player extends QueuePlayer {
   }
 }
 
-/// A membership read that fails (6-R2-07).
+/// A membership read that fails.
 class _FailingBrowse extends BrowseRepository {
   _FailingBrowse(super.db);
   @override
@@ -96,21 +95,12 @@ class _FailingBrowse extends BrowseRepository {
       Future.error(StateError('membership read failed'));
 }
 
-/// A server binding read that fails (6-R2-07).
+/// A server binding read that fails.
 class _FailingBinding extends ServerBindingRepository {
   _FailingBinding(super.db);
   @override
   Future<ServerBindingRecord?> current() =>
       Future.error(StateError('binding read failed'));
-}
-
-/// A binding gate whose server check failed (sign-off OPEN-M-11: playback
-/// then treats streams like offline).
-class _FailedCheckGate extends Fake implements ServerBindingGate {
-  @override
-  BindingGateState get state => BindingUnverified(StateError('unreachable'));
-  @override
-  bool get lastVerdictFailed => true;
 }
 
 void main() {
@@ -144,33 +134,38 @@ void main() {
     bool failingBinding = false,
     bool failedServerCheck = false,
   }) async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, seed);
     await seedTestBinding(db, instanceId: instanceId, reconciled: reconciled);
     player = _Player(sessionId);
     existingFiles = {};
     statGate = null;
-    container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      queuePlayerProvider.overrideWith(() => player),
-      offlineModeProvider.overrideWith(() => TestOffline(offline)),
-      clockProvider.overrideWithValue(FakeClock()),
-      codecSupportProvider.overrideWithValue(codecs),
-      playbackTargetResolverProvider.overrideWith((ref) =>
-          PlaybackTargetResolver(ref.read(queueRepositoryProvider),
-              fileExists: (path) async {
-                await statGate?.future;
-                return existingFiles.contains(path);
-              },
-              localSources: ref.read(localSourcePolicyProvider))),
-      if (failingMembership)
-        browseRepositoryProvider.overrideWith((ref) => _FailingBrowse(db)),
-      if (failingBinding)
-        serverBindingRepositoryProvider
-            .overrideWith((ref) => _FailingBinding(db)),
-      if (failedServerCheck)
-        serverBindingGateProvider.overrideWithValue(_FailedCheckGate()),
-    ]);
+    container = testContainer(
+      db: db,
+      offline: offline,
+      clock: FakeClock(),
+      // A binding gate whose server check failed (playback then treats
+      // streams like offline).
+      gate: failedServerCheck
+          ? FixedGate(BindingUnverified(StateError('unreachable')))
+          : null,
+      overrides: [
+        queuePlayerProvider.overrideWith(() => player),
+        codecSupportProvider.overrideWithValue(codecs),
+        playbackTargetResolverProvider.overrideWith((ref) =>
+            PlaybackTargetResolver(ref.read(queueRepositoryProvider),
+                fileExists: (path) async {
+                  await statGate?.future;
+                  return existingFiles.contains(path);
+                },
+                localSources: ref.read(localSourcePolicyProvider))),
+        if (failingMembership)
+          browseRepositoryProvider.overrideWith((ref) => _FailingBrowse(db)),
+        if (failingBinding)
+          serverBindingRepositoryProvider
+              .overrideWith((ref) => _FailingBinding(db)),
+      ],
+    );
   }
 
   /// Records a usable download of [uuid] in [codec], present on disk unless
@@ -187,11 +182,6 @@ void main() {
     );
     if (onDisk) existingFiles.add(path);
   }
-
-  tearDown(() async {
-    container.dispose();
-    await db.close();
-  });
 
   Future<List<(String, String)>> clicks() async {
     await pumpEventQueue();
@@ -276,8 +266,8 @@ void main() {
     expect(await clicks(), isEmpty);
     expect(player.enqueued, isEmpty);
   });
-  // 6-R2-07: a failure before the submit (membership or binding read) is
-  // the Failed outcome, for the menus and the detail page alike.
+  // A failure before the submit (membership or binding read) is the Failed
+  // outcome, for the menus and the detail page alike.
   group('6-R2-07: a failing read before the submit', () {
     for (final (label, membership, binding) in [
       ('membership', true, false),
@@ -365,8 +355,8 @@ void main() {
       expect(await clicks(), [('album', 'srv-1:2')]);
     });
 
-    // Pre-merge A6-05 (sign-off OPEN-M-11: a failed server check plays like
-    // offline): the membership follows the rule every other play path uses.
+    // A failed server check plays like offline: the membership follows the
+    // rule every other play path uses.
     for (final (name, run) in [
       ('Play', (LibraryActionControls a) => a.play(album)),
       ('Shuffle', (LibraryActionControls a) => a.shuffle(album)),
@@ -384,10 +374,10 @@ void main() {
       });
     }
   });
-  // R1-1 (amends DEV-6-02): offline, with a queue already active, Play next /
-  // Add to queue on a collection queue only the members this device can play
-  // (the resolver's local-playability rule); none playable ends
-  // RejectedUnplayableOffline with nothing queued and no click.
+  // Offline, with a queue already active, Play next / Add to queue on a
+  // collection queue only the members this device can play (the resolver's
+  // local-playability rule); none playable ends RejectedUnplayableOffline
+  // with nothing queued and no click.
   group('6A.2: offline enqueue into an active queue', () {
     const mp3Only = CodecSupport({AudioCodecFamily.mp3});
 
@@ -482,9 +472,8 @@ void main() {
       expect((await clicks()).where((c) => c.$1 == 'album'), isEmpty);
     });
   });
-  // 6-R1-03 (amends DEV-6-02): the offline filter covers the no-session
-  // fallback too, so every Play next / Add to queue offline queues only what
-  // this device can play.
+  // The offline filter covers the no-session fallback too, so every Play
+  // next / Add to queue offline queues only what this device can play.
   group('6-R1-03: offline enqueue with no queue', () {
     const mp3Only = CodecSupport({AudioCodecFamily.mp3});
 
@@ -534,7 +523,7 @@ void main() {
           unorderedEquals(['n1', 'n2']));
     });
 
-    // 6-R2-08: a single track follows the same offline rule with no queue.
+    // A single track follows the same offline rule with no queue.
     Future<TrackScope> trackScope(String uuid) async => TrackScope(
         (await container
                 .read(browseRepositoryProvider)
@@ -566,8 +555,8 @@ void main() {
       expect(recorded.single.$1, 'track');
     });
 
-    // 6-R2-05: the queue that existed at admission vanished (no newer
-    // request) while the files were checked.
+    // The queue that existed at admission vanished (no newer request) while
+    // the files were checked.
     test('a queue emptied during the offline file checks: Superseded, no new '
         'queue, no click', () async {
       await start(reconciled: true, offline: true);
@@ -593,8 +582,8 @@ void main() {
       expect(await queued(player.activated.single), ['n1', 'n2']);
     });
   });
-  // Review R1-1 (round 1): the missing-download reconcile is awaited after
-  // the file checks; a Stop or a replacement admitted then must still win.
+  // The missing-download reconcile is awaited after the file checks; a Stop
+  // or a replacement admitted then must still win.
   group('6A.2 review r1: supersession after the issues are reported', () {
     Future<Future<PlaybackOutcome>> enqueueHeldAtIssues() async {
       await start(reconciled: true, offline: true);

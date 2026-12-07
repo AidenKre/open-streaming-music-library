@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 
-/// The Sync & storage diagnostics page (SC-21), reached through
+/// The Sync & storage diagnostics page, reached through
 /// `SessionDestination.syncDiagnostics`: each contributed
 /// [DiagnosticsRow]'s detail.
 class SyncDiagnosticsPage extends ConsumerWidget {

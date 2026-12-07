@@ -1,13 +1,11 @@
-"""7A.3a S1 (SC-16a; spec §6 step 5 "a narrow extracted transaction-aware
-insertion helper `_insert_track_in(conn, ...)`"; plan D9: "`stat` is required
-and taken before the transaction by every caller ... otherwise uploads store
-NULL `stat_*` (6.5 review 6-5-R2-06). `add_track` becomes the wrapper with the
-same bool contract").
+"""``_insert_track_in(conn, ...)``, the transaction-aware insertion helper;
+``add_track`` is the wrapper with the same bool contract.
 
-The helper runs on the caller's connection: it never opens, commits or closes
-one, raises instead of swallowing, and stores exactly the ``stat`` it is given.
-``add_track`` keeps its contract and takes the stat before it opens its write
-transaction. Rows are read back with plain SQL."""
+``stat`` is required and taken before the transaction by every caller, so
+uploads never store NULL ``stat_*``. The helper runs on the caller's
+connection: it never opens, commits or closes one, raises instead of
+swallowing, and stores exactly the ``stat`` it is given. Rows are read back
+with plain SQL."""
 
 import inspect
 import os
@@ -63,7 +61,7 @@ def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(db, tmp_pa
     track = _track(master)
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT)
+        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
 
     assert _stat_of(db, track.uuid_id) == STAT
     real = os.stat(master)
@@ -75,7 +73,7 @@ def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(db, t
 
     with db._connection(commit=True) as conn:
         revision = db._insert_track_in(
-            conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT)
+            conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
 
     [row] = sql(db, "SELECT owner_id, file_path, revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
     assert row == {"owner_id": db.owner_id, "file_path": str(track.file_path), "revision": revision}
@@ -104,7 +102,7 @@ def test_adding_a_track_leaves_another_users_tombstone_alone(db, tmp_path):
             "VALUES (?, 0, 1, ?)", (track.uuid_id, other))
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT)
+        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
 
     assert sql(db, "SELECT owner_id FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,)) == [
         {"owner_id": other}
@@ -117,7 +115,7 @@ def test_adding_a_track_clears_its_owners_own_tombstone(db, tmp_path):
             "VALUES (?, 0, 1, ?)", (track.uuid_id, db.owner_id))
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT)
+        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
 
     assert sql(db, "SELECT owner_id FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,)) == []
 
@@ -126,14 +124,14 @@ def test_a_none_stat_is_stored_as_unknown_never_zero(db, tmp_path):
     track = _track(_master(tmp_path))
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=None)
+        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=None, file_size=None)
 
     assert _stat_of(db, track.uuid_id) == (None, None, None)
 
 
 def test_stat_is_a_required_keyword():
     params = inspect.signature(Database._insert_track_in).parameters
-    for name in ("owner_id", "fingerprinter_present", "stat"):
+    for name in ("owner_id", "fingerprinter_present", "stat", "file_size"):
         assert params[name].kind is inspect.Parameter.KEYWORD_ONLY, name
         assert params[name].default is inspect.Parameter.empty, name
 
@@ -147,7 +145,7 @@ def test_the_helper_leaves_the_transaction_to_its_caller(db, tmp_path):
         conn.row_factory = sqlite3.Row  # what Database._connection sets
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("BEGIN IMMEDIATE")
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT)
+        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
         assert conn.in_transaction
         conn.rollback()
     finally:
@@ -158,8 +156,8 @@ def test_the_helper_leaves_the_transaction_to_its_caller(db, tmp_path):
 
 
 def test_the_helper_raises_where_add_track_answers_false(db, tmp_path):
-    """A malformed carried print raises out of the helper (plan D10); through
-    add_track the same failure is the old ``False`` with nothing stored."""
+    """A malformed carried print raises out of the helper; through
+    add_track the same failure is ``False`` with nothing stored."""
     bad = AudioIdentity(
         exact=ExactAudioHash("pcm_sha256", DIGEST, 44100, 2, 16), tool_versions="ffmpeg 8.1",
         computed_at=1700,
@@ -168,7 +166,7 @@ def test_the_helper_raises_where_add_track_answers_false(db, tmp_path):
     first = _track(_master(tmp_path, "a.flac"), identity=bad)
     with pytest.raises(ValueError):
         with db._connection(commit=True) as conn:
-            db._insert_track_in(conn, first, owner_id=db.owner_id, fingerprinter_present=True, stat=STAT)
+            db._insert_track_in(conn, first, owner_id=db.owner_id, fingerprinter_present=True, stat=STAT, file_size=4321)
     assert sql(db, "SELECT uuid_id FROM tracks") == []
 
     second = _track(_master(tmp_path, "b.flac"), identity=bad)
@@ -187,7 +185,7 @@ def test_add_track_still_stores_the_masters_stat(db, tmp_path):
 
 
 def test_add_track_takes_the_stat_before_it_holds_the_write_lock(db, tmp_path, monkeypatch):
-    """D9: the stat is taken before the transaction. Proof: while it is taken,
+    """The stat is taken before the transaction. Proof: while it is taken,
     another connection can still start a write transaction."""
     master = _master(tmp_path)
     track = _track(master)

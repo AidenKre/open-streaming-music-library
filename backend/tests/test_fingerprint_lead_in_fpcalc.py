@@ -1,18 +1,16 @@
-"""s7-fingerprint-search on real ``fpcalc`` and ``ffmpeg``: a copy with 3.5, 4, 5 or 6 s
-more lead-in silence is a duplicate the finder must suggest; 7.5 s is outside the window.
+"""On real ``fpcalc`` and ``ffmpeg``: a copy with 3.5, 4, 5 or 6 s more lead-in
+silence is a duplicate the finder must suggest; 7.5 s is outside the window.
 
-Report temp/audits/fingerprint-threshold-research.md §1 and §5: two tracks are
-compared when their lengths differ by up to max(3 s, 2%), but the alignment
-search tried only +-24 items (about 3 s) around offset 0, so such a copy scored
-0.24-0.33 and was missed. The comparator now also searches around the offset
+Two tracks are compared when their lengths differ by up to max(7 s, 2%), but an
+alignment search of only +-24 items (about 3 s) around offset 0 would score such
+a copy 0.24-0.33 and miss it. The comparator also searches around the offset
 the two measured durations imply.
 
 The audio is a 200 s two-voice tone sequence (mono, 11025 Hz, the rate fpcalc
 resamples to anyway). The copies are the same file behind 3500, 4000, 5000, 6000
-and 7500 ms of digital silence (ffmpeg ``adelay``). Round 2 (owner, 2026-11-17,
-after temp/audits/fingerprint-validation-jamendo.md) widened the window to
-max(7 s, 2%) and lowered possible to 0.70; the test states those settings
-explicitly (U09-B-06) rather than reading the defaults. Each file goes through
+and 7500 ms of digital silence (ffmpeg ``adelay``). The shipped defaults are a
+window of max(7 s, 2%) and possible 0.70; the test states those settings
+explicitly rather than reading the defaults. Each file goes through
 ``compute_fingerprint`` with the real ``FpcalcFingerprinter``, exactly as the
 identity worker and the upload check do, and the prints are matched by
 ``find_duplicates``. Measured on fpcalc 1.6.2 (2026-11-17): best alignments 28,

@@ -1,13 +1,10 @@
-// What a listed search result shows after each download event (pre-Phase-10
-// download-state tidy): a download starts, finishes, fails, is marked
-// damaged, is removed. Real database, real repository, real search
-// controller; the rows change as the app writes them. Pinned before the
-// search results stopped patching download columns by hand, and unchanged by
-// that change.
+// What a listed search result shows after each download event: a download
+// starts, finishes, fails, is marked damaged, is removed. Real database,
+// real repository, real search controller; the rows change as the app
+// writes them.
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -17,6 +14,7 @@ import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 /// What a track row in the results shows: its download state and its title.
 typedef _Shown = ({
@@ -100,8 +98,9 @@ void main() {
 
   setUp(() async {
     downloadedOnly = false;
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     reader = DownloadStatusReader();
+    addTearDown(reader.dispose);
     await seedLibrary(db, const [
       SeedTrack(uuid: 'b1', title: 'Blue One', artistId: 1, artist: 'X'),
       SeedTrack(
@@ -113,11 +112,6 @@ void main() {
       ),
       SeedTrack(uuid: 'r1', title: 'Red', artistId: 1, artist: 'X'),
     ]);
-  });
-
-  tearDown(() async {
-    reader.dispose();
-    await db.close();
   });
 
   Future<LibrarySearchController> searchBlue() async {

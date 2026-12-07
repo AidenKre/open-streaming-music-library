@@ -1,21 +1,15 @@
-// Refactor APP-DUP (A.9 leftover, the owner: "follow the recommendation"):
-// characterization of Deletion history's "reload when the connection is
-// verified again", before the block it shares with Possible duplicates
-// becomes one helper. A receipts read that fails fast as not connected waits
-// once (no polling) for the binding to verify, then repeats the last
-// request, only while the page still needs a connection. The rest of this
-// behaviour is in manage_library_controller_test ("binding unverified").
-import 'dart:async';
-
-import 'package:flutter/foundation.dart';
+// Characterization of Deletion history's "reload when the connection is
+// verified again", for the block it shares with Possible duplicates. A
+// receipts read that fails fast as not connected waits once (no polling)
+// for the binding to verify, then repeats the last request, only while the
+// page still needs a connection. The rest of this behaviour is in
+// manage_library_controller_test ("binding unverified").
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/services/deletion/delete_job.dart';
-import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
@@ -26,35 +20,6 @@ import '../../helpers/fake_library_tools_api.dart';
 import 'fake_manage_library_controls.dart';
 import '../../helpers/test_offline.dart';
 
-/// Counts the page's waits for verification; the test ends each one.
-class _CountedWaits extends FakeLibraryToolsApi {
-  final waits = <Completer<void>>[];
-
-  @override
-  Future<void> whenVerified() {
-    final w = Completer<void>();
-    waits.add(w);
-    return w.future;
-  }
-
-  /// The binding verifies: fail-fast reads pass, and every wait ends.
-  void verify() {
-    bindingVerified = true;
-    for (final w in waits) {
-      if (!w.isCompleted) w.complete();
-    }
-  }
-}
-
-/// Only the manager's job map (no job here).
-class _NoJobs implements DeleteJobsManager {
-  @override
-  final ValueListenable<Map<String, DeleteJob>> jobs = ValueNotifier(const {});
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 DeletionJobSummaryDto _receipt(String op) => DeletionJobSummaryDto.fromJson({
   'operation_uuid': op,
   'created_at': 100,
@@ -64,29 +29,32 @@ DeletionJobSummaryDto _receipt(String op) => DeletionJobSummaryDto.fromJson({
 });
 
 void main() {
-  late _CountedWaits api;
+  late CountedWaitsApi api;
   late TestOffline offline;
   late ProviderContainer c;
   late ManageLibraryControls m;
 
   setUp(() {
-    api = _CountedWaits()
+    api = CountedWaitsApi()
       ..onListJobs = (after, limit) async =>
           DeletionJobPageDto(jobs: [_receipt('r1')], nextAfter: null);
   });
 
-  tearDown(() {
-    m.dispose();
-    c.dispose();
-  });
-
-  Future<void> open({bool verified = false}) async {
+  /// Teardowns run in reverse: the controller goes first, then the container,
+  /// then the jobs fake they read. A case that disposes the controller itself
+  /// passes [disposeController] false and is its only owner.
+  Future<void> open({
+    bool verified = false,
+    bool disposeController = true,
+  }) async {
     api.bindingVerified = verified;
     offline = TestOffline(false);
+    final jobs = NoDeleteJobs();
+    addTearDown(jobs.dispose);
     c = ProviderContainer(
       overrides: [
         libraryToolsApiProvider.overrideWithValue(api),
-        deleteJobsManagerProvider.overrideWithValue(_NoJobs()),
+        deleteJobsManagerProvider.overrideWithValue(jobs),
         offlineModeProvider.overrideWith(() => offline),
         deletionReviewControllerFactoryProvider.overrideWithValue(
           (TrackSelectionControls _) => FakeDeletionReviewControls(),
@@ -103,8 +71,10 @@ void main() {
         ),
       ],
     );
+    addTearDown(c.dispose);
     c.listen(offlineModeProvider, (_, _) {});
     m = c.read(manageLibraryControllerFactoryProvider)();
+    if (disposeController) addTearDown(m.dispose);
     await m.loadReceipts();
     await pumpEventQueue();
   }
@@ -149,12 +119,11 @@ void main() {
   });
 
   test('a page left before the binding verifies asks nothing', () async {
-    await open();
+    await open(disposeController: false);
     m.dispose();
     api.verify();
     await pumpEventQueue();
     expect(api.calls, isEmpty);
-    // tearDown disposes again: a second dispose is a no-op.
   });
 
   test('a wait that ends in an error (the gate closed) reloads nothing; the '

@@ -1,4 +1,4 @@
-// Phase 8 spec §6 "Possible duplicates": the page. SC-26 view: it renders
+// Possible duplicates: the page. A view: it renders
 // DuplicatesControls and forwards every input to it.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,7 +96,7 @@ class _DuplicatesPageState extends ConsumerState<DuplicatesPage> {
             Text(controls.unreachableText),
             if (controls.listLoad != DuplicatesLoad.needsConnection &&
                 controls.connectionRetryHelps)
-              _connectionRetry(),
+              _connectionRetry(controls.refresh),
           ],
         );
       case DuplicatesLoad.failed:
@@ -130,11 +130,13 @@ class _DuplicatesPageState extends ConsumerState<DuplicatesPage> {
     );
   }
 
-  Widget _connectionRetry() => TextButton(
+  Widget _connectionRetry(VoidCallback onPressed) => TextButton(
     key: const Key('retry-connection'),
-    onPressed: controls.refresh,
+    onPressed: onPressed,
     child: const Text('Retry'),
   );
+
+  void _retryList() => controls.refresh(resume: true);
 
   Widget _messageBar(String message) => Row(
     children: [
@@ -176,7 +178,8 @@ class _DuplicatesPageState extends ConsumerState<DuplicatesPage> {
         return [
           LoadFailureNotice(
             message: "Couldn't load the pairs",
-            onRetry: controls.refresh,
+            // Retry asks for the page that failed again.
+            onRetry: _retryList,
             retryKey: const Key('retry-list'),
             compact: !empty,
           ),
@@ -187,7 +190,7 @@ class _DuplicatesPageState extends ConsumerState<DuplicatesPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(controls.unreachableText),
-              if (controls.connectionRetryHelps) _connectionRetry(),
+              if (controls.connectionRetryHelps) _connectionRetry(_retryList),
             ],
           ),
         ];

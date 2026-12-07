@@ -5,8 +5,9 @@ core and never another part.
 """
 
 import sqlite3
+import uuid
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Literal, Optional
 
 from app.core.owner import _and_owner, ANY_OWNER, Owner, _require_owner
 from app.core.operator_log import operator_logger
@@ -32,8 +33,8 @@ class CoverArtPart(DatabaseCore):
             phash_prefix=row["phash_prefix"], file_path=Path(row["file_path"]),
         )
 
-    def _find_cover_art_by_id(self, cover_art_id: int) -> CoverArt | None:
-        """Like ``get_cover_art_by_id``, but a database error raises."""
+    def get_cover_art_by_id(self, cover_art_id: int) -> CoverArt | None:
+        """The row, or None."""
         with self._connection() as conn:
             row = conn.execute(
                 f"{self._COVER_ART_SELECT} WHERE id = ?",
@@ -43,38 +44,16 @@ class CoverArtPart(DatabaseCore):
                 return None
             return self._cover_art_from_row(row)
 
-    def get_cover_art_by_id(self, cover_art_id: int) -> CoverArt | None:
-        try:
-            return self._find_cover_art_by_id(cover_art_id)
-        except Exception as e:
-            operator_logger.error("Failed to get cover art by id %s: %s", cover_art_id, e)
-            return None
-
     def get_cover_art_by_sha256(self, sha256: str) -> CoverArt | None:
-        try:
-            with self._connection() as conn:
-                row = conn.execute(
-                    f"{self._COVER_ART_SELECT} WHERE sha256 = ?",
-                    (sha256,),
-                ).fetchone()
-                if row is None:
-                    return None
-                return self._cover_art_from_row(row)
-        except Exception as e:
-            operator_logger.error("Failed to get cover art by sha256: %s", e)
-            return None
-
-    def get_cover_arts_by_phash_prefix(self, prefix: str) -> list[CoverArt]:
-        try:
-            with self._connection() as conn:
-                rows = conn.execute(
-                    f"{self._COVER_ART_SELECT} WHERE phash_prefix = ?",
-                    (prefix,),
-                ).fetchall()
-                return [self._cover_art_from_row(row) for row in rows]
-        except Exception as e:
-            operator_logger.error("Failed to get cover arts by phash prefix: %s", e)
-            return []
+        """The row, or None."""
+        with self._connection() as conn:
+            row = conn.execute(
+                f"{self._COVER_ART_SELECT} WHERE sha256 = ?",
+                (sha256,),
+            ).fetchone()
+            if row is None:
+                return None
+            return self._cover_art_from_row(row)
 
     def insert_cover_art(self, sha256: str, phash: str, phash_prefix: str, file_path: str) -> int:
         try:
@@ -91,16 +70,37 @@ class CoverArtPart(DatabaseCore):
     def delete_cover_art(
         self, cover_art_id: int, *, owner_id: Owner,
         remove_file: Optional[Callable[[], None]] = None,
+        keep_if_journaled: Literal["any"] | tuple[int, str] | None = None,
     ) -> bool:
         """Delete the row only when no trackmetadata references it. The check
         spans every owner, so only ANY_OWNER is accepted. When the row matched,
         ``remove_file`` runs inside the same write transaction before the
         commit; if it raises, the deletion rolls back (the row stays) and the
-        exception propagates."""
+        exception propagates. ``keep_if_journaled`` also refuses, in the same
+        transaction, while an upload commit journal row names the art: ``"any"``
+        row at all, or, given a commit's ``(owner_id, operation_uuid)``, any row
+        but that commit's own (another owner's row with the same operation UUID
+        included)."""
         if owner_id is not ANY_OWNER:
             raise TypeError("delete_cover_art requires owner_id=ANY_OWNER")
+        if keep_if_journaled is None:
+            journaled, args = "", ()
+        elif keep_if_journaled == "any":
+            journaled = " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal WHERE cover_art_id = ?)"
+            args = (cover_art_id,)
+        else:
+            journal_owner, operation_uuid = keep_if_journaled
+            journaled = (
+                " AND NOT EXISTS (SELECT 1 FROM upload_commit_journal o WHERE o.cover_art_id = ?"
+                " AND NOT (o.owner_id = ? AND o.operation_uuid = ?))"
+            )
+            args = (cover_art_id, _require_owner(journal_owner), str(uuid.UUID(str(operation_uuid))))
         with self._connection(commit=True, immediate=True) as conn:
-            deleted = self._delete_cover_art_if_unreferenced_in(conn, cover_art_id)
+            deleted = conn.execute(
+                "DELETE FROM cover_arts WHERE id = ? AND NOT EXISTS "
+                "(SELECT 1 FROM trackmetadata WHERE cover_art_id = ?)" + journaled,
+                (cover_art_id, cover_art_id, *args),
+            ).rowcount > 0
             if deleted and remove_file is not None:
                 remove_file()
             return deleted
@@ -122,29 +122,47 @@ class CoverArtPart(DatabaseCore):
         (foreign and unknown ids alike). A database error raises."""
         if not self.owns_cover_art(cover_art_id, owner_id=owner_id):
             return None
-        return self._find_cover_art_by_id(cover_art_id)
+        return self.get_cover_art_by_id(cover_art_id)
 
     def get_tracks_missing_cover_art(self, *, owner_id: Owner) -> List[Track]:
-        """Return tracks where has_album_art=1 AND cover_art_id IS NULL."""
+        """The tracks with album art but no stored cover art, unusable ones left out."""
         suffix, params = _and_owner("t.owner_id", owner_id)
-        try:
-            with self._connection() as conn:
-                rows = conn.execute(
-                    f"SELECT {_track_select_columns()} "
-                    "FROM trackmetadata AS tm "
-                    "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
-                    "WHERE tm.has_album_art = 1 AND tm.cover_art_id IS NULL" + suffix,
-                    params,
-                ).fetchall()
-                return [_row_to_track(row) for row in rows]
-        except Exception as e:
-            operator_logger.error("Failed to get tracks missing cover art: %s", e)
-            return []
+        with self._connection() as conn:
+            rows = conn.execute(
+                f"SELECT {_track_select_columns()} "
+                "FROM trackmetadata AS tm "
+                "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
+                "WHERE tm.has_album_art = 1 AND tm.cover_art_id IS NULL "
+                "AND tm.cover_art_unusable = 0" + suffix,
+                params,
+            ).fetchall()
+            return [_row_to_track(row) for row in rows]
+
+    def mark_cover_art_unusable(self, uuid_id: str, *, owner_id: int) -> bool:
+        """Record that the track's embedded art was read and proved unusable, so
+        the start-up backfill does not read it again. Nothing a client reads
+        changes, so no revision is allocated. False: nothing to mark, the track
+        got art or is gone."""
+        _require_owner(owner_id)
+        suffix, params = _and_owner("owner_id", owner_id)
+        with self._connection(commit=True) as conn:
+            cursor = conn.execute(
+                "UPDATE trackmetadata SET cover_art_unusable = 1 WHERE uuid_id = ? "
+                "AND cover_art_id IS NULL "
+                "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"
+                + suffix
+                + ")",
+                (uuid_id, uuid_id, *params),
+            )
+            return cursor.rowcount > 0
 
     def update_track_cover_art_id(
         self, uuid_id: str, cover_art_id: int, *, owner_id: int
     ) -> bool:
-        """Set cover_art_id for a specific track identified by uuid_id.
+        """Set cover_art_id for a specific track identified by uuid_id, only while
+        it has none and the image row still exists, in the one statement: another
+        path may release a still unreferenced image between its store and this
+        assignment, and art the track got meanwhile is left alone.
 
         Allocates a fresh revision so the frontend's incremental sync sees the
         cover-art assignment — without it, a backfill-only change would never
@@ -155,15 +173,19 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ? "
+                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 WHERE uuid_id = ? "
+                    "AND cover_art_id IS NULL AND EXISTS (SELECT 1 FROM cover_arts WHERE id = ?) "
                     "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"
                     + suffix
                     + ")",
-                    (cover_art_id, uuid_id, uuid_id, *params),
+                    (cover_art_id, uuid_id, cover_art_id, uuid_id, *params),
                 )
                 if cursor.rowcount > 0:
                     self._bump_track_revision(conn, uuid_id)
                 return cursor.rowcount > 0
+        except sqlite3.OperationalError:
+            # Refused (full, busy): rolled back; the caller counts it.
+            raise
         except Exception as e:
             operator_logger.error("Failed to update cover_art_id for track %s: %s", uuid_id, e)
             return False

@@ -1,16 +1,15 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/models/history_intent.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/history/click_recorder.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/test_database.dart';
 
 class _Binding extends ServerBindingRepository {
   _Binding(super.db);
@@ -54,8 +53,7 @@ class _GatedHistory extends HistoryRepository {
 
 void main() {
   test('a click under a new binding during a flush is not lost', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final binding = _Binding(db);
     final history = _GatedHistory(db);
     final recorder =
@@ -75,8 +73,7 @@ void main() {
   });
 
   test('a fenced binding drops only its own clicks', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final binding = _Binding(db);
     final history = _GatedHistory(db);
     final recorder =
@@ -91,8 +88,7 @@ void main() {
 
   test('review: a click that can never be valid is dropped, not retried '
       'ahead of the rest', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final history = _GatedHistory(db);
     final recorder = ClickRecorder(
         history: history, binding: _Binding(db), clock: FakeClock());
@@ -103,8 +99,7 @@ void main() {
   });
 
   test('unsaved clicks are bounded; the oldest are dropped first', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final history = _GatedHistory(db);
     final recorder = ClickRecorder(
         history: history, binding: _Binding(db), clock: FakeClock());

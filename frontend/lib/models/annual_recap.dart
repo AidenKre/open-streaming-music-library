@@ -1,6 +1,6 @@
-/// Phase 9C annual recap (spec §6): one immutable snapshot of a UTC year,
-/// built from one statistics `load` under one history snapshot token. The
-/// page and every export (JSON now, PNG in 9C.2) read this one object.
+/// Annual recap: one immutable snapshot of a UTC year, built from one
+/// statistics `load` under one history snapshot token. The page and every
+/// export (JSON and PNG) read this one object.
 /// Pure model: no I/O, nothing from `ui/`.
 library;
 

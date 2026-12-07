@@ -1,8 +1,7 @@
-// Phase 6 §3 (See all), §7 (header, chip, refresh, retry, responsive grid,
-// shell insets, no last-page spinner) / SC-26 / 6-U09, 6-G01 (unit halves):
-// the See all page renders only what `SeeAllRecentsControls` says and
-// forwards every input to it. Widget tests over a fake controller.
-import 'package:drift/native.dart';
+// The See all page renders only what `SeeAllRecentsControls` says and
+// forwards every input to it (header, chip, refresh, retry, responsive
+// grid, shell insets, no last-page spinner). Widget tests over a fake
+// controller.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -24,6 +23,7 @@ import 'package:frontend/ui/widgets/filter_bar.dart';
 import '../../helpers/fake_recents_pager.dart';
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
+import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
@@ -59,13 +59,10 @@ void main() {
   late List<bool> created;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     created = [];
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   /// Pumps a root page with a button that opens See all (so it has a back
@@ -227,8 +224,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 #1: live updates can empty the loaded rows while more pages
-  // exist; later pages must still fill the space (§7).
+  // Live updates can empty the loaded rows while more pages exist; later
+  // pages must still fill the space.
   testWidgets('no loaded rows left but more pages: asks for more and shows '
       'no empty message', (tester) async {
     await pumpSeeAll(tester);
@@ -241,7 +238,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 #2: a first page that came back expired is not "empty
+  // A first page that came back expired is not "empty
   // history"; only the History changed notice is shown.
   testWidgets('an expired, empty snapshot shows History changed without an '
       'empty message', (tester) async {
@@ -329,7 +326,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // U28-B-10: the same rule through the real controller, whose Refresh first
+  // The same rule through the real controller, whose Refresh first
   // empties the rows (a spinner) and then loads the new snapshot.
   testWidgets('a new snapshot starts at the top, through the real '
       'controller', (tester) async {
@@ -410,8 +407,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a track tap whose
-    // playback does not start shows the playback message as a notice.
+    // A track tap whose playback does not start shows the playback message
+    // as a notice.
     testWidgets('a track tap that does not start playback says so', (
       tester,
     ) async {

@@ -1,7 +1,7 @@
-"""9D.2b (spec §7.6, §7.9 kinds 3 and 4, review 9-U09b): error 9 sets that
-user's ``needs_reconnect`` and nobody else's; a session key that will not
-decrypt does the same without a request; errors 10 and 26 stop the server and
-nothing more goes out. Rows stay pending in every case."""
+"""Error 9 sets that user's ``needs_reconnect`` and nobody else's; a session
+key that will not decrypt does the same without a request; errors 10 and 26
+stop the server and nothing more goes out. Rows stay pending in every
+case."""
 
 import pytest
 
@@ -12,17 +12,12 @@ from tests.lastfm_sender_rig import (
     bind,
     connect_user,
     connection,
-    make_rig,
     queue_row,
+    rig,  # noqa: F401  (a fixture)
     row,
     sent,
     session_key_for,
 )
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
 
 
 def _state(rig, owner):

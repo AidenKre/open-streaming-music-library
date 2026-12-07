@@ -5,7 +5,7 @@ import 'package:frontend/models/suggestions.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
-/// Phase 9B suggestion pools (spec §5 items 1–2): read from local history
+/// Suggestion pools: read from local history
 /// and the local catalog over one snapshot.
 class SuggestionPoolsRepository {
   SuggestionPoolsRepository(this._db);
@@ -48,7 +48,7 @@ class SuggestionPoolsRepository {
           'tm.title AS title, ($usableDownloadPredicate) AS downloaded '
           'FROM tracks t JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
           'WHERE tm.artist_id IN (SELECT k FROM ($_recentArtistsSql)) '
-          // 9-L-03: uncorrelated, so the played set is built once instead of
+          // Uncorrelated, so the played set is built once instead of
           // scanning history_events per candidate track.
           'AND t.uuid_id NOT IN (SELECT entity_ref FROM history_events '
           'WHERE $playRowFilterSql '

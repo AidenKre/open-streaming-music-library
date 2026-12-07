@@ -15,10 +15,9 @@ import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_tracker.dart';
 
-/// Durable listen accounting (5B.3, Phase 5 §7): turns [ListenTracker]
-/// occurrences into `active_listens` drafts and finalized play events. An
-/// observer of engine observations (SC-27 invariant 10); listen continuity
-/// (invariant 16) is the tracker's.
+/// Durable listen accounting: turns [ListenTracker] occurrences into
+/// `active_listens` drafts and finalized play events. An observer of engine
+/// observations; listen continuity is the tracker's.
 ///
 /// * Startup barrier: [start] first settles the drafts a previous run left
 ///   (a frozen draft lands its frozen payload; an accumulating one lands
@@ -57,7 +56,7 @@ class ListenRecorder {
 
   static const checkpointEvery = Duration(seconds: 5);
 
-  /// In-memory finalizations kept while storage refuses them (§7).
+  /// In-memory finalizations kept while storage refuses them.
   static const maxRecoveryIntents = 32;
 
   final HistoryRepository _history;
@@ -94,7 +93,7 @@ class ListenRecorder {
     await _tail;
   }
 
-  /// What the app lifecycle means for listen accounting (D35): leaving
+  /// What the app lifecycle means for listen accounting: leaving
   /// the foreground checkpoints the current listen (the OS may kill a
   /// backgrounded app; the next start lands the checkpointed total). It
   /// never finalizes: with a media session the engine, and playback, can
@@ -150,7 +149,7 @@ class ListenRecorder {
     if (closed != null) unawaited(_enqueue(() => _finish(closed)));
     // A listen that ended without being closed proved nothing (the tracker
     // drops a zero-credit listen at its close, e.g. a stop whose own sample
-    // withdrew the credit): its draft, if any, goes (review 2026-11-07).
+    // withdrew the credit): its draft, if any, goes.
     if (previous != null &&
         previous.generation != closed?.generation &&
         previous.generation != current?.generation) {
@@ -256,8 +255,8 @@ class ListenRecorder {
     } on BindingFencedException {
       // A replaced binding: this run's listens are not recorded.
     } catch (error) {
-      // Retried at the checkpoint cadence, not per observation (§7: no
-      // busy loop); reported once per listen.
+      // Retried at the checkpoint cadence, not per observation (no busy
+      // loop); reported once per listen.
       if (!listen.reported) {
         listen.reported = true;
         _onError(error);
@@ -288,7 +287,7 @@ class ListenRecorder {
     try {
       final result = await _history.finalizeDraft(token, play);
       if (result != DraftFinalization.conflict) return true;
-      // Never overwritten (§7): the draft is kept, frozen, as the visible
+      // Never overwritten: the draft is kept, frozen, as the visible
       // record of the conflict, and stops holding the accumulating slot.
       _onError(StateError(
           'Listen ${play.eventUuid} conflicts with a stored event'));
@@ -398,8 +397,8 @@ final listenObservationsProvider = Provider<Stream<PlaybackObservation>>(
 
 /// The scope's listen recorder. Built (and started, behind its startup
 /// barrier) by the playback wiring once the session is ready; a reset
-/// quiesces it after playback (SC-15). Failures surface in the history
-/// diagnostics (SC-21; the playback issue bus is for appliers, SC-27).
+/// quiesces it after playback. Failures surface in the history
+/// diagnostics (the playback issue bus is for appliers).
 final listenRecorderProvider = Provider<ListenRecorder>((ref) {
   final recorder = ListenRecorder(
     observations: ref.read(listenObservationsProvider),

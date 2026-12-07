@@ -5,7 +5,7 @@ import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 
-/// Browse-all routes (Home's entry points, phase-4 §4): each owns a single
+/// Browse-all routes (Home's entry points): each owns a single
 /// back AppBar with the top-bar actions and reuses its page body in
 /// browse-all mode (Downloaded chip + in-page search). Chrome ownership is
 /// here; the bodies own no Scaffold.
@@ -46,7 +46,7 @@ class AlbumsBrowsePage extends StatelessWidget {
 }
 
 /// The whole library's tracks, with the chip and track-only search. Its
-/// creation refreshes the library (the old Tracks-tab sync, phase-4 §4).
+/// creation refreshes the library (the old Tracks-tab sync).
 class TracksBrowsePage extends StatelessWidget {
   const TracksBrowsePage({super.key});
 

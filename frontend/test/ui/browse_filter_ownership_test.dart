@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -10,19 +9,20 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
+import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 
-/// D28 / SC-26: a browse surface's chip state lives in its own
-/// [BrowseFilterControls]. Each surface with chips creates exactly one,
-/// forwards chip taps to it, and disposes it (and its offline subscription)
-/// with the page; surfaces without chips create none.
+/// A browse surface's chip state lives in its own [BrowseFilterControls].
+/// Each surface with chips creates exactly one, forwards chip taps to it,
+/// and disposes it (and its offline subscription) with the page; surfaces
+/// without chips create none.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
   late List<_RecordingFilterControls> created;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
     created = [];
   });

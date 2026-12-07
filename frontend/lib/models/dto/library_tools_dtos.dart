@@ -1,4 +1,4 @@
-/// Library tools API DTOs (Phase 8 spec §4), mirroring the server as built
+/// Library tools API DTOs, mirroring the server
 /// (`backend/app/models/deletions.py`, `duplicates.py`). Parsing ignores
 /// unknown fields; a required field missing or of the wrong type is a
 /// [FormatException]; null is unknown (never 0/false); status and code
@@ -78,6 +78,7 @@ class DeletionPreviewTargetDto {
     required this.album,
     required this.masterExists,
     required this.masterSize,
+    this.masterError,
     required this.unknown,
     required this.alreadyDeleted,
     required this.missingMaster,
@@ -92,6 +93,7 @@ class DeletionPreviewTargetDto {
   final String? album;
   final bool? masterExists;
   final int? masterSize;
+  final String? masterError;
   final bool unknown;
   final bool alreadyDeleted;
   final bool missingMaster;
@@ -109,6 +111,9 @@ class DeletionPreviewTargetDto {
       album: jsonStringOrNull(m, 'album'),
       masterExists: jsonBoolOrNull(m, 'master_exists'),
       masterSize: jsonIntOrNull(m, 'master_size'),
+      masterError: m['master_error'] is String
+          ? m['master_error'] as String
+          : null,
       unknown: jsonBool(m, 'unknown'),
       alreadyDeleted: jsonBool(m, 'already_deleted'),
       missingMaster: jsonBool(m, 'missing_master'),
@@ -141,6 +146,9 @@ class DeletionJobItemDto {
     required this.error,
     required this.tombstoneRevision,
     required this.details,
+    this.title,
+    this.artist,
+    this.album,
   });
   final String uuidId;
   final int baseRevision;
@@ -148,6 +156,7 @@ class DeletionJobItemDto {
   final String? error;
   final int? tombstoneRevision;
   final List<String> details;
+  final String? title, artist, album;
 
   factory DeletionJobItemDto.fromJson(Object? json) {
     final m = jsonObject(json, 'deletion job item');
@@ -158,6 +167,9 @@ class DeletionJobItemDto {
       error: jsonStringOrNull(m, 'error'),
       tombstoneRevision: jsonIntOrNull(m, 'tombstone_revision'),
       details: jsonStringList(m, 'details'),
+      title: jsonStringOrNull(m, 'title'),
+      artist: jsonStringOrNull(m, 'artist'),
+      album: jsonStringOrNull(m, 'album'),
     );
   }
 
@@ -168,6 +180,9 @@ class DeletionJobItemDto {
     'error': error,
     'tombstone_revision': tombstoneRevision,
     'details': details,
+    'title': title,
+    'artist': artist,
+    'album': album,
   };
 }
 
@@ -249,16 +264,14 @@ class DeletionJobPageDto {
   }
 }
 
-// ── Duplicates (8A.4; consumed by 8B.3) ───────────────────────────────────
+// ── Duplicates ────────────────────────────────────────────────────────────
 // Pairs and the dismiss/restore answer are strict; the summary is lenient per
 // count (a missing or non-int count is null, never 0).
 
-/// A summary count: an `int`, else null (unknown). [obj] may be anything.
-int? _count(Object? obj, String key) {
-  if (obj is! Map) return null;
-  final v = obj[key];
-  return v is int ? v : null;
-}
+/// A summary count: an `int` of at least 0, else null (unknown). [obj] may
+/// be anything.
+int? _count(Object? obj, String key) =>
+    obj is Map ? jsonCountOrNull(obj, key) : null;
 
 Object? _sub(Object? obj, String key) => obj is Map ? obj[key] : null;
 

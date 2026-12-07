@@ -1,4 +1,4 @@
-// Phase M §7.7 end to end (M-U24, M.3c review F4): a real 401 through the
+// End to end: a real 401 through the
 // scope's authenticated client reaches `SessionService.onUnauthorized`
 // through the scope's hook. Offline turns on through the signed-out reason
 // only: no network-failure listener fires on a 401. A scope resumed with a
@@ -36,7 +36,7 @@ void main() {
     c.read(apiClientProvider).addNetworkFailureListener(() => networkFailures++);
     final offlineWatch = c.listen(offlineModeProvider, (_, _) {});
     addTearDown(offlineWatch.close);
-    // Sign-off OPEN-M-11: the token goes only to a verified server (fixture).
+    // The token goes only to a verified server (fixture).
     await s.verify();
 
     await expectLater(

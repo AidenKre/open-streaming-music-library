@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -6,32 +5,28 @@ import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/edit_sync_mutex.dart';
 import 'package:frontend/ui/edit_controller.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
-/// Save rules that lived in GetInfoPage (SC-26: model).
+/// Get Info's save rules.
 void main() {
   late AppDatabase db;
   late ProviderContainer c;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+    db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     await seedLibrary(db, const [
       SeedTrack(uuid: 'u1', title: 'Song', artistId: 1, artist: 'Abba',
           albumId: 1, album: 'Arrival'),
     ]);
-    c = ProviderContainer(overrides: [databaseProvider.overrideWithValue(db)]);
-  });
-  tearDown(() async {
-    c.dispose();
-    await db.close();
+    c = testContainer(db: db); // disposed before the database is closed
   });
 
   EditOutbox outbox() => c.read(editOutboxProvider);
@@ -89,7 +84,7 @@ void main() {
     expect(await outbox().fieldSuggestions('title', 'so'), isEmpty);
   });
 
-  // B.8: the outbox resolves every field the model says offers suggestions.
+  // The outbox resolves every field the model says offers suggestions.
   test('every field with suggestions gets them from the library', () async {
     await db.customStatement(
         "UPDATE trackmetadata SET album_artist = 'Abba', genre = 'Pop' "
@@ -123,14 +118,13 @@ void main() {
   for (final offline in [false, true]) {
     test('EditController reports where a submit stands (offline=$offline)',
         () async {
-      final c2 = ProviderContainer(
+      final c2 = testContainer(
+        db: db,
+        offline: offline,
         overrides: [
-          databaseProvider.overrideWithValue(db),
-          offlineModeProvider.overrideWith(() => TestOffline(offline)),
           editOutboxProvider.overrideWith((ref) => _FlushSpy.forRef(ref, db)),
         ],
       );
-      addTearDown(c2.dispose);
       final result = await c2.read(editControlsProvider).submit(
         _track,
         const MetadataEdit.empty().set('title', 'X'),

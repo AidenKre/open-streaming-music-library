@@ -1,4 +1,4 @@
-"""Duplicate review API (Phase 8 spec §4): /tracks/duplicates/..."""
+"""Duplicate review API: /tracks/duplicates/..."""
 
 from typing import Literal
 

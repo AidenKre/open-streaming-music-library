@@ -35,13 +35,12 @@ enum AudioCodecFamily {
   }
 }
 
-/// Which codecs this device's playback engine can decode (review major 1,
-/// user 2026-11-09). just_audio bundles no decoders: it plays through the
-/// OS (AVPlayer on Apple, ExoPlayer with the device's decoders on Android),
-/// and Windows/Linux have no engine in this app yet. Asked once at startup,
-/// so playback never loads a source it knows cannot play: an unsupported
-/// codec is a known state ("Unsupported codec"), never a failure, and never
-/// marks a download damaged.
+/// Which codecs this device's playback engine can decode. just_audio bundles
+/// no decoders: it plays through the OS (AVPlayer on Apple, ExoPlayer with
+/// the device's decoders on Android), and Windows/Linux have no engine in
+/// this app yet. Asked once at startup, so playback never loads a source it
+/// knows cannot play: an unsupported codec is a known state ("Unsupported
+/// codec"), never a failure, and never marks a download damaged.
 ///
 /// Unknown is not unsupported: a codec outside the five, an unknown codec
 /// (null), or a platform that could not be asked all count as decodable.

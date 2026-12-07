@@ -1,14 +1,14 @@
-// Sign-off s7-app-texts follow-up (owner 2026-11-17): instead of a hedge,
-// the app checks whether another device is sending an upload. The rule is
-// pure: from this device's own reads of a batch (item states) and its own
-// clock. A read that shows an item `receiving`, or an item that was waiting
-// for bytes (allocated or receiving) at the previous read and has its bytes
-// now, is an arrival this device saw; for [otherDeviceArrivalWindow] after
-// the last one seen, the upload counts as being sent.
+// Instead of a hedge, the app checks whether another device is sending an
+// upload. The rule is pure: from this device's own reads of a batch (item
+// states) and its own clock. A read that shows an item `receiving`, or an item
+// that was waiting for bytes (allocated or receiving) at the previous read and
+// has its bytes now, is an arrival this device saw; for
+// [otherDeviceArrivalWindow] after the last one seen, the upload counts as
+// being sent.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
-import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_other_device.dart';
+import 'package:frontend/services/uploads/upload_polling.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 
@@ -24,7 +24,7 @@ void main() {
   test('the window is a minute: longer than two polls of the open page and '
       'than the gap between two files of a sending device', () {
     expect(otherDeviceArrivalWindow, const Duration(minutes: 1));
-    expect(otherDeviceArrivalWindow, greaterThan(UploadManager.pollInterval * 2));
+    expect(otherDeviceArrivalWindow, greaterThan(UploadPolling.visibleInterval * 2));
   });
 
   test('nothing read yet: no upload is being sent', () {
@@ -100,8 +100,8 @@ void main() {
     });
   });
 
-  // Review #2: a change is dated only against a read at most the window
-  // old (the page was closed, offline or backing off meanwhile).
+  // A change is dated only against a read at most the window old (the page was
+  // closed, offline or backing off meanwhile).
   group('the previous read\'s age', () {
     final window = otherDeviceArrivalWindow.inMilliseconds;
     UploadArrivals after(int gapMs) => UploadArrivals.empty
@@ -115,6 +115,20 @@ void main() {
 
     test('against a read exactly the window old, it still is', () {
       expect(after(window).sendingBatches(_t0 + window), {'b-1'});
+    });
+
+    test('an item read more than the window ago is not kept', () {
+      final a = UploadArrivals.empty
+          .observe([_item('a', 'allocated')], _t0)
+          .observe([_item('b', 'allocated')], _t0 + 2 * window);
+      expect(a.trackedItems, 1);
+    });
+
+    test('an item read exactly the window ago is kept', () {
+      final a = UploadArrivals.empty
+          .observe([_item('a', 'allocated')], _t0)
+          .observe([_item('b', 'allocated')], _t0 + window);
+      expect(a.trackedItems, 2);
     });
   });
 
@@ -160,6 +174,38 @@ void main() {
       expect(a.sendingBatches(_t0 + 30 * _second), {'b-1'});
       expect(a.sendingBatches(_t0 + 25 * _second + window), {'b-1'});
       expect(a.sendingBatches(_t0 + 25 * _second + window + 1), isEmpty);
+    });
+  });
+
+  group('a batch the server counts a receiving file in, with no item read',
+      () {
+    test('is being sent from the time it was seen, for the window', () {
+      final window = otherDeviceArrivalWindow.inMilliseconds;
+      final a = UploadArrivals.empty.seenReceiving({'b-1'}, _t0);
+      expect(a.sendingBatches(_t0), {'b-1'});
+      expect(a.sendingBatches(_t0 + window), {'b-1'});
+      expect(a.sendingBatches(_t0 + window + 1), isEmpty);
+    });
+
+    test('renews an earlier arrival and leaves other batches and the item '
+        'states as they were', () {
+      final window = otherDeviceArrivalWindow.inMilliseconds;
+      final read = UploadArrivals.empty.observe([
+        _item('x', 'receiving'),
+        _item('z', 'receiving', batch: 'b-2'),
+      ], _t0);
+      final a = read.seenReceiving({'b-1'}, _t0 + 50 * _second);
+      expect(a.sendingBatches(_t0 + 50 * _second + window), {'b-1'});
+      expect(a.sendingBatches(_t0 + 50 * _second + window + 1), isEmpty,
+          reason: 'b-2 keeps its own arrival time');
+      // The item states of the earlier read are untouched: x moving on is
+      // still dated against the read at _t0.
+      final waiting = UploadArrivals.empty
+          .observe([_item('x', 'allocated')], _t0)
+          .seenReceiving({'b-2'}, _t0 + _second);
+      final moved =
+          waiting.observe([_item('x', 'validating')], _t0 + 5 * _second);
+      expect(moved.sendingBatches(_t0 + 5 * _second + window), {'b-1'});
     });
   });
 }

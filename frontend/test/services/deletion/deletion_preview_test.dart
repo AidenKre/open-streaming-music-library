@@ -1,4 +1,4 @@
-// Phase 8B.1b S5: the deletion preview (spec §4 para 3; DEV-8-06).
+// The deletion preview.
 //  * The preview distinguishes missing master (confirmable, "Remove
 //    missing-file catalog entry"), unknown UUID (not confirmable), existing
 //    tombstone (already deleted) and conflicts/busy (refresh or remove
@@ -80,6 +80,38 @@ void main() {
       expect(t.masterSize, isNull);
       expect(t.refreshed, isNull);
       expect(p.confirmable, isTrue);
+    });
+
+    test('a target whose file the server may not look at is its own verdict, '
+        'still confirmable', () {
+      final p = _fromServer(
+        [const DeletionCandidate('a', 3)],
+        [
+          {
+            ...previewTargetJson('a', 3, fileUnchecked: true),
+            'master_error': 'permission_refused',
+          },
+        ],
+      );
+      final t = p.targets.single;
+      expect(t.verdict, PreviewVerdict.filePermissionDenied);
+      expect(t.confirmable, isTrue, reason: 'the job fails the item with the '
+          'server\'s sentence, nothing is lost');
+      expect(t.masterExists, isNull);
+      expect(p.confirmable, isTrue);
+      // A missing key, null or a non-string reads as no error.
+      for (final bad in <Object?>[null, 5, true]) {
+        final u = _fromServer(
+          [const DeletionCandidate('a', 3)],
+          [
+            {
+              ...previewTargetJson('a', 3, fileUnchecked: true),
+              'master_error': bad,
+            },
+          ],
+        ).targets.single;
+        expect(u.verdict, PreviewVerdict.fileStatusUnknown);
+      }
     });
 
     test('a busy or changed track whose file could not be checked is busy or '
@@ -295,10 +327,9 @@ void main() {
       });
     }
 
-    // U22-FE-LIFECYCLE-B-08 (Phase 8 tail): every app resume (each window
-    // refocus on the desktop) re-checks the server. A preview the person
-    // asks for meanwhile waits for that check (bounded) instead of failing
-    // "not connected" at once.
+    // Every app resume (each window refocus on the desktop) re-checks the
+    // server. A preview the person asks for meanwhile waits for that check
+    // (bounded) instead of failing "not connected" at once.
     group('a server check in flight (app resume)', () {
       Future<void> recheck() async {
         await h.verify();

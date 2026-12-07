@@ -1,24 +1,19 @@
-// Phase M §7.2 / §7.3 (M-U19 art, M-U20, exit proof "no cache key or
-// cache-database row contains a token"): the process-wide cover-art disk
-// cache stays global, and the scope-bound wrapper passes the auth header per
-// call (`getSingleFile(url, headers:)`). Headers are not stored in the cache
-// database, so its keys and rows stay token-free. For the OS media session,
-// `resolveArtUri` never returns a network URL: uncached art is fetched with
-// the header into the cache and handed over as `file://`, or null.
+// The process-wide cover-art disk cache stays global, and the scope-bound
+// wrapper passes the auth header per call (`getSingleFile(url, headers:)`).
+// Headers are not stored in the cache database, so its keys and rows stay
+// token-free. For the OS media session, `resolveArtUri` never returns a
+// network URL: uncached art is fetched with the header into the cache and
+// handed over as `file://`, or null.
 import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:file/file.dart' hide FileSystem;
-import 'package:drift/native.dart';
 import 'package:file/local.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/server_identity_api.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -28,6 +23,11 @@ import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+
+import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
+import '../helpers/upload_manager_harness.dart' show ManualTimers;
 
 const _alice = Credentials(
   token: 'api-token-A',
@@ -99,18 +99,8 @@ class _SpyDiskCache extends Fake implements BaseCacheManager {
       null;
 }
 
-/// The scope's binding gate, answering the token permit with [allowed] and
-/// recording which URLs it was asked about.
-class _Gate extends Fake implements ServerBindingGate {
-  _Gate({required this.allowed});
-  final bool allowed;
-  final asked = <String>[];
-  @override
-  Future<bool> whenMaySendTokenTo(String baseUrl) async {
-    asked.add(baseUrl);
-    return allowed;
-  }
-}
+/// A verified connection to the session's server.
+const _verified = BindingVerified(token: 'bind-1', instanceId: 'inst-1');
 
 ApiClient _client() => testApiClient(
       'http://srv:1',
@@ -205,16 +195,15 @@ void main() {
 
     test("the scope's provider uses the scope's credentials", () async {
       final spy = _SpyDiskCache();
-      final container = ProviderContainer(
+      final container = testContainer(
+        api: _client(),
+        credentials: _alice,
+        gate: FixedGate(_verified, allowsToken: true),
         overrides: [
-          apiClientProvider.overrideWithValue(_client()),
-          credentialsProvider.overrideWithValue(_alice),
           coverArtDiskCacheProvider.overrideWithValue(spy),
           coverArtDirectoryProvider.overrideWithValue(dir),
-          serverBindingGateProvider.overrideWithValue(_Gate(allowed: true)),
         ],
       );
-      addTearDown(container.dispose);
       container.read(coverArtCacheProvider).prefetch([42]);
       await pumpEventQueue();
       expect(spy.calls.single.headers, {'Authorization': 'Bearer api-token-A'});
@@ -284,10 +273,10 @@ void main() {
     });
   });
 
-  // Review r3 m-R3-01: the header goes with a request only when the gate
-  // allows it for this request. Withheld: no request carries the token;
-  // art already in the disk cache still shows; anything else fails like a
-  // failed fetch (placeholder, prefetch dropped, resolveArtUri null).
+  // The header goes with a request only when the gate allows it for this
+  // request. Withheld: no request carries the token; art already in the disk
+  // cache still shows; anything else fails like a failed fetch (placeholder,
+  // prefetch dropped, resolveArtUri null).
   group('the token goes only where the gate allows it', () {
     bool hasToken(Map<String, String>? headers) => (headers ?? const {})
         .keys
@@ -370,17 +359,16 @@ void main() {
     test("the scope's provider asks the scope's gate about the session URL",
         () async {
       final spy = _SpyDiskCache();
-      final gate = _Gate(allowed: false);
-      final container = ProviderContainer(
+      final gate = FixedGate(const BindingIdle());
+      final container = testContainer(
+        api: _client(),
+        credentials: _alice,
+        gate: gate,
         overrides: [
-          apiClientProvider.overrideWithValue(_client()),
-          credentialsProvider.overrideWithValue(_alice),
           coverArtDiskCacheProvider.overrideWithValue(spy),
           coverArtDirectoryProvider.overrideWithValue(dir),
-          serverBindingGateProvider.overrideWithValue(gate),
         ],
       );
-      addTearDown(container.dispose);
       container.read(coverArtCacheProvider).prefetch([42]);
       await pumpEventQueue();
       expect(gate.asked, ['http://srv:1']);
@@ -388,12 +376,11 @@ void main() {
     });
   });
 
-  // Review m-R3c-01: while the server's check has not answered (a launch
-  // whose server does not respond), the permit waits for the verdict, up to
-  // its 10 s bound. Art that is already in the disk cache (and still valid)
-  // needs no network fetch, so it is served at once instead of waiting on
-  // the permit. (An Idle gate answers "no" at once and could not show this;
-  // pre-merge review D5-04.)
+  // While the server's check has not answered (a launch whose server does not
+  // respond), the permit waits for the verdict, up to its 10 s bound. Art that
+  // is already in the disk cache (and still valid) needs no network fetch, so
+  // it is served at once instead of waiting on the permit. (An Idle gate
+  // answers "no" at once and could not show this.)
   group('a disk-cache hit does not wait on the permit', () {
     test('pending verdict: cached art loads without waiting out the bound',
         () async {
@@ -402,29 +389,33 @@ void main() {
           .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
       expect(network.fetches, hasLength(1));
 
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       final repository = ServerBindingRepository(db);
       await repository.ensureProvisional('http://srv:1',
           userId: _alice.userId, instanceId: 'inst-1');
-      final bounds = <Duration>[];
+      // Records each timer and never fires it: the bound never expires.
+      final timers = ManualTimers();
+      Iterable<Duration> bounds() => timers.all.map((t) => t.duration);
+      final probed = Completer<void>();
+      final held = Completer<ServerIdentity>();
       final gate = ServerBindingGate(
         repository: repository,
         signedInUserId: _alice.userId,
-        probe: ({required String baseUrl, required bool reportOffline}) =>
-            Completer<ServerIdentity>().future,
-        backoff: BackoffSchedule(jitter: 0),
-        // Records each timer and never fires it: the bound never expires.
-        timer: (delay, fire) {
-          bounds.add(delay);
-          return Timer(const Duration(days: 1), () {});
+        probe: ({required String baseUrl, required bool reportOffline}) {
+          probed.complete();
+          return held.future;
         },
+        backoff: BackoffSchedule(jitter: 0),
+        timer: timers.call,
       );
-      addTearDown(gate.dispose);
-      // The check starts and its probe never answers: the verdict stays
+      addTearDown(() {
+        gate.dispose();
+        held.complete(const ServerIdentity('inst-1'));
+      });
+      // The check starts and its probe does not answer: the verdict stays
       // pending, so the permit would wait on the (never firing) bound.
       unawaited(gate.startConnection('http://srv:1'));
-      await pumpEventQueue();
+      await probed.future;
       expect(gate.state, isA<BindingVerifying>());
 
       final pending = CoverArtCacheManager(
@@ -442,7 +433,7 @@ void main() {
         onTimeout: () => fail('not served from the disk cache at once'),
       );
       expect(await loaded.readAsBytes(), [1, 2, 3, 4]);
-      expect(bounds, isNot(contains(ServerBindingGate.tokenWaitBound)),
+      expect(bounds(), isNot(contains(ServerBindingGate.tokenWaitBound)),
           reason: 'the permit was not waited on');
       expect(network.fetches, hasLength(1), reason: 'no second fetch');
 
@@ -453,7 +444,7 @@ void main() {
           .then((_) => answered = true));
       await pumpEventQueue();
       expect(answered, isFalse);
-      expect(bounds, contains(ServerBindingGate.tokenWaitBound));
+      expect(bounds(), contains(ServerBindingGate.tokenWaitBound));
     });
   });
 }

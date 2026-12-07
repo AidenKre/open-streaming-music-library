@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -13,6 +12,7 @@ import 'package:frontend/ui/tracks_page.dart';
 
 import '../browse_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -22,17 +22,13 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(uuid: 'u1', title: 'Song', artistId: 4, artist: 'Ann',
           albumId: 9, album: 'Ann - Singles', albumIsSingles: true),
     ]);
     harness = await BrowseHarness.create(db);
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {

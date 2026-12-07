@@ -1,10 +1,10 @@
-"""9D.1c: what the client logs, and that no secret reaches a log (spec §7.6, §7.9; 9-U08b).
+"""What the client logs, and that no secret reaches a log.
 
-"Failed requests are logged with the HTTP status, the Last.fm error code and
-at most 4 KiB of the reply, through the redaction helper." "Bodies of
+Failed requests are logged with the HTTP status, the Last.fm error code and
+at most 4 KiB of the reply, through the redaction helper. Bodies of
 `auth.getToken` and `auth.getSession` replies are never logged. The message of
 an HTTP-client exception is never logged, only its class, because it can
-contain a URL." Operator-visible lines go through `operator_logger` (O12).
+contain a URL. Operator-visible lines go through `operator_logger`.
 
 Replies here echo the request's own credentials back, the worst case for a leak.
 """

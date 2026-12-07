@@ -1,7 +1,7 @@
-"""9D.1a (spec §7.2, 9-U08): the Last.fm settings are loosely typed, so a typo
-never stops ``Settings()``; ``resolve_lastfm_config`` checks them and returns a
-usable configuration, ``off``, or the **name** of the offending setting, never
-its value."""
+"""The Last.fm settings are loosely typed, so a typo never stops
+``Settings()``; ``resolve_lastfm_config`` checks them and returns a usable
+configuration, ``off``, or the **name** of the offending setting, never its
+value."""
 
 import pytest
 
@@ -142,7 +142,7 @@ def test_a_settings_dump_shows_no_secret(settings_from_env):
     assert_no_secret(str(settings.model_dump()), "Settings.model_dump()")
 
 
-# ── invalid forms: stopped, naming the setting, never the value (step 4) ────
+# ── invalid forms: stopped, naming the setting, never the value ─────────────
 
 
 def _assert_invalid(result, setting: str, value: str) -> None:
@@ -309,7 +309,7 @@ def test_a_relative_secret_file_resolves_against_the_working_directory(settings_
     assert_secret_equal(result.api_secret.get_secret_value(), planted.API_SECRET, "api_secret")
 
 
-# ── the test seam: loopback only (step 5) ───────────────────────────────────
+# ── the test seam: loopback only ────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
@@ -377,9 +377,6 @@ def test_a_secret_file_path_with_a_nul_byte_is_invalid_not_a_crash(tmp_path, mon
     assert result.setting == "LASTFM_API_SECRET_FILE"
 
 
-# ── review r1 fixes ─────────────────────────────────────────────────────────
-
-
 @pytest.mark.parametrize("name", list(_SECRETS))
 def test_a_blank_plain_secret_counts_as_not_set(settings_from_env, name):
     result = resolve_lastfm_config(settings_from_env(valid_env(**{name: "   "})))
@@ -421,9 +418,9 @@ def test_a_simulator_url_with_control_characters_or_spaces_is_refused(settings_f
     assert result.setting == "OSML_INSECURE_LASTFM_API_URL"
 
 
-# 9D.2a S7 (9D.1d review S3): an environment value is decoded with surrogate
-# escapes, so a byte that is not UTF-8 arrives as a lone surrogate; it could
-# never be sent (the request raises naming the byte), so the setting is invalid.
+# An environment value is decoded with surrogate escapes, so a byte that is
+# not UTF-8 arrives as a lone surrogate; it could never be sent (the request
+# raises naming the byte), so the setting is invalid.
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -439,9 +436,9 @@ def test_a_key_or_secret_that_is_not_utf8_names_the_setting(settings_from_env, n
     assert "UTF-8" in result.problem
 
 
-# Pre-merge C1-04: a key or secret with white space at either end could never
-# sign a request (every call would fail with error 13), so it is refused at
-# start-up, naming the setting, never the value; never stripped silently.
+# A key or secret with white space at either end could never sign a request
+# (every call would fail with error 13), so it is refused at start-up, naming
+# the setting, never the value; never stripped silently.
 _PADDED = {
     "trailing-space": lambda v: v + " ",
     "leading-tab": lambda v: "\t" + v,
@@ -473,13 +470,12 @@ def test_a_secret_file_with_white_space_after_its_line_names_the_file_setting(se
     assert result.problem == "must not start or end with white space"
 
 
-# ── signoff-9-lastfm-app-name (DEV-9-06; spec §7.5): LASTFM_APP_NAME ────────
+# ── LASTFM_APP_NAME ─────────────────────────────────────────────────────────
 # The name the operator registered on last.fm, for the consent screen. Optional
 # and not a secret: trimmed; blank or unset means "not provided" (None); more
 # than 100 characters or a control, format, surrogate or line/paragraph
-# separator character is invalid. User decision 2026-11-14 (DEV-s9an-01): an
-# invalid name is ignored (None, flagged for a startup warning), it never
-# makes the configuration invalid.
+# separator character is invalid. An invalid name is ignored (None, flagged
+# for a startup warning), it never makes the configuration invalid.
 
 
 def test_an_unset_app_name_is_not_provided(settings_from_env):
@@ -558,7 +554,7 @@ def test_off_ignores_a_bad_app_name(settings_from_env):
 
 
 def test_the_app_name_is_not_hidden_like_a_secret(settings_from_env):
-    # Not a secret (DEV-9-06): a plain string, shown in the config's repr.
+    # Not a secret: a plain string, shown in the config's repr.
     result = resolve_lastfm_config(settings_from_env(valid_env(LASTFM_APP_NAME="OSML at Home")))
     assert isinstance(result, LastfmConfig)
     assert type(result.app_name) is str

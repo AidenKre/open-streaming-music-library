@@ -1,5 +1,5 @@
-"""``file_ops.rollback_move`` on its own (pre-merge D2-05): an import moved a
-file into the library, the catalog write failed, and the move is undone.
+"""``file_ops.rollback_move`` on its own: an import moved a file
+into the library, the catalog write failed, and the move is undone.
 
 These pin today's behaviour of each branch. The "original already exists"
 branch leaves the moved file in the library (see the test's note)."""
@@ -46,8 +46,7 @@ def test_without_a_file_at_the_destination_nothing_changes(tmp_path):
 
 def test_a_file_already_at_the_original_path_is_kept_and_so_is_the_moved_one(tmp_path):
     """Today: both files keep their bytes, and the moved one stays at the library
-    path. After a failed catalog write no track names it (reported as a finding,
-    not changed here)."""
+    path. After a failed catalog write no track names it."""
     original, destination = _moved(tmp_path)
     original.write_bytes(b"copied again")
 
@@ -74,3 +73,35 @@ def test_a_move_back_that_the_disk_refuses_leaves_the_file_at_the_destination(tm
     monkeypatch.undo()
     assert tried == [(destination, original)]
     assert _files(tmp_path) == {"music/Artist/Album/song.flac": b"moved bytes"}
+
+
+def test_a_move_through_an_opened_folder_goes_back_into_that_folder(tmp_path, monkeypatch):
+    """The file's folder was swapped for a link to another place after the move:
+    the entry that is not a regular file goes back into the opened folder, never
+    where the link now leads."""
+    import os
+
+    folder = tmp_path / "import"
+    song = folder / "a" / "x" / "song.flac"
+    song.parent.mkdir(parents=True)
+    song.write_bytes(b"mine!")
+    other = tmp_path / "other" / "x"
+    other.mkdir(parents=True)
+    destination = tmp_path / "music" / "Artist" / "song.flac"
+
+    def swapped(path):
+        (folder / "a" / "x").rename(folder / "a" / "y")
+        (folder / "a" / "x").symlink_to(other, target_is_directory=True)
+        return False
+
+    monkeypatch.setattr(file_ops, "_is_regular_file", swapped)
+    opened = os.open(song.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        source = file_ops.OpenedSource(song, opened, song.name, ())
+        assert file_ops.move_file(song, destination, source=source) == file_ops.MoveResult(moved=False)
+    finally:
+        os.close(opened)
+
+    assert list(other.iterdir()) == []
+    assert (folder / "a" / "y" / "song.flac").read_bytes() == b"mine!"
+    assert not destination.exists()

@@ -1,5 +1,5 @@
-"""Plan D16: ``requires_ffmpeg``/``requires_fpcalc`` are registered markers
-and a collection hook skips the tests carrying them when the tool is absent."""
+"""``requires_ffmpeg``/``requires_fpcalc`` are registered markers and a
+collection hook skips the tests carrying them when the tool is absent."""
 
 import pytest
 

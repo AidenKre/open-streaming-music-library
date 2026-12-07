@@ -1,4 +1,4 @@
-// PR 5A (5-U04): the local history repository.
+// The local history repository.
 //
 //  * insertLocal: atomic insert, pending true, fenced by the binding.
 //  * nextUploadBatch: pending, non-quarantined rows in local_id order; stop
@@ -9,7 +9,7 @@
 //    duplicate or unexpected ACKs are protocol errors that clear nothing; an
 //    event inserted after the batch snapshot stays pending.
 //  * applyPage: validates (ascending > after, unique UUIDs, nextCursor rules,
-//    field bounds) before any write; detects a regressed server (rule 5);
+//    field bounds) before any write; detects a regressed server;
 //    inserts other devices' events (pending false); fills echo metadata but
 //    NEVER clears pending; a different payload for a known UUID blocks the
 //    page (cursor stays); cursor + rows commit together.
@@ -17,7 +17,6 @@
 //    history_content bumps) + pending cleared, one transaction.
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
@@ -26,6 +25,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 HistoryEventPayload _event(
   String uuid, {
@@ -60,12 +60,10 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
     repo = HistoryRepository(db);
   });
-
-  tearDown(() => db.close());
 
   Future<List<Map<String, Object?>>> rows() async => [
     for (final r in await db
@@ -101,7 +99,7 @@ void main() {
       expect(r['track_length'], isNull);
     });
 
-    // Audit 5A(a) #4/#5: never store an event the server would reject.
+    // Never store an event the server would reject.
     for (final (label, bad) in <(String, HistoryEventPayload)>[
       ('a NUL in entity_ref', _event('00000000-0000-4000-8000-000000000001', ref: '\x00abc')),
       ('a control char in kind', _event('00000000-0000-4000-8000-000000000001', kind: 'pl\nay')),
@@ -175,8 +173,8 @@ void main() {
       expect((await rows()).first['pending_upload'], 1, reason: 'retained, not dropped');
     });
 
-    // Branch audit 5A M4: the batch query is bounded; a page made only of
-    // oversized rows (quarantined as they are read) must not end the batch.
+    // The batch query is bounded; a page made only of oversized rows
+    // (quarantined as they are read) must not end the batch.
     test('a run of oversized rows longer than a batch does not hide the rest',
         () async {
       for (var i = 0; i < 4; i++) {

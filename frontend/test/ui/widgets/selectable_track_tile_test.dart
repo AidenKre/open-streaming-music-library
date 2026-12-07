@@ -22,7 +22,7 @@ const _track = TrackUI(
   hasAlbumArt: false,
 );
 
-/// SC-17 selection row: a checkbox, a tap that toggles, nothing else.
+/// Selection row: a checkbox, a tap that toggles, nothing else.
 void main() {
   late int toggles;
 

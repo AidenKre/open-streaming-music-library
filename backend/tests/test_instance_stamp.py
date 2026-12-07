@@ -1,8 +1,7 @@
-"""Phase 7A.1a (SC-01 rule 6 + its Phase M note, plan drift D5): the backend
-stamps ``X-Server-Instance-Id`` on every HTTP response from the auth
-middleware — public routes, 401s, 404s, router errors, streamed bodies,
-redirects and unhandled 500s alike — so a client can compare it with its
-bound instance before committing a page. The id is read once at startup and
+"""The backend stamps ``X-Server-Instance-Id`` on every HTTP response from
+the auth middleware — public routes, 401s, 404s, router errors, streamed
+bodies, redirects and unhandled 500s alike — so a client can compare it with
+its bound instance before committing a page. The id is read once at startup and
 cached on ``app.state``; it is identity fencing, not a secret."""
 
 import uuid

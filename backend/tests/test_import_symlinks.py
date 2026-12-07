@@ -1,21 +1,17 @@
 """A symbolic link in an import folder is never imported and never read
-through (pre-merge review A4-01).
+through.
 
-Before: the import followed a link (``is_file()`` does), moved the link itself
-into the user's library and recorded it as the track's master, so the stream
-route served whatever the link pointed to: another user's master, or any audio
-file the server process can read. A linked archive was unpacked through the
-link. And a ``.imported`` folder that is a link sent every archive the server
-set aside to wherever it pointed (another user's import folder).
-
-Now a link stays where it is, like any file the import cannot use, and nothing
-it points to is opened.
+Imported, a link would become the track's master, and the stream route would
+serve whatever it points to: another user's master, or any audio file the
+server process can read. A linked archive would be unpacked through the link,
+and a linked ``.imported`` folder would receive every archive the server sets
+aside (into another user's import folder, say). A link stays where it is, like
+any file the import cannot use, and nothing it points to is opened.
 """
 
 import errno
 import os
 import pathlib
-import subprocess
 import zipfile
 from dataclasses import dataclass
 from functools import partial
@@ -24,33 +20,18 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from app.database import DatabaseContext
 from app.services import file_ops, ingestion
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+from app.services import file_watcher
 from app.services.file_watcher import FileWatcher
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_folders import ImportDispatcher
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.pipeline import make_pipeline
+from tests.import_stand_ins import mp3_import_exact, mp3_import_probes, write_import_mp3  # noqa: F401  (fixtures)
 from tests.owned_database import OwnedTestDatabase, add_test_user
-from tests.schema_fixtures import INIT_SQL
 from tests.upload_zip_fixtures import tiny_limits
-
-# Registered marker: tests/conftest.py skips without ffmpeg/ffprobe.
-requires_ffmpeg = pytest.mark.requires_ffmpeg
-
-
-def _tone(path: Path) -> Path:
-    """A tiny real MP3 (the import reads it with the real ffprobe)."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3",
-         "-metadata", f"title={path.stem}", "-metadata", "artist=Radiohead",
-         "-c:a", "libmp3lame", str(path)],
-        check=True,
-    )
-    return path
 
 
 def _entries(folder: Path) -> list[str]:
@@ -79,18 +60,16 @@ class Server:
 
     def alices_master(self) -> Path:
         """Alice imports a song of her own; the path of its master file."""
-        assert self.dispatcher.dispatch(_tone(self.root / "alice" / "Lucky.mp3")) is True
+        assert self.dispatcher.dispatch(write_import_mp3(self.root / "alice" / "Lucky.mp3")) is ImportOutcome.IMPORTED
         [track] = self.db.get_tracks(owner_id=self.alice)
         assert track.file_path.is_relative_to(self.music / "alice")
         return track.file_path
 
 
 @pytest.fixture
-def server(tmp_path) -> Server:
-    """Two users and the real import pipeline over real files."""
-    db = OwnedTestDatabase(
-        DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL))
-    assert db.initialize()
+def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
+    """Two users and the real import pipeline over real files (marker files, read
+    by the tool stand-ins)."""
     sam, alice = add_test_user(db, "sam"), add_test_user(db, "alice")
     root = tmp_path / "import-users"
     (root / "sam").mkdir(parents=True)
@@ -110,7 +89,6 @@ def server(tmp_path) -> Server:
 # --- end to end: the real pipeline ------------------------------------------------------------------
 
 
-@requires_ffmpeg
 @pytest.mark.parametrize("target", [
     "another user's master", "an audio file outside every library", "nothing (a dangling link)",
 ])
@@ -120,14 +98,14 @@ def test_a_link_in_an_import_folder_is_never_imported(server, target):
     if target == "another user's master":
         pointed = server.alices_master()
     elif target == "an audio file outside every library":
-        pointed = _tone(server.tmp / "elsewhere" / "private.mp3")
+        pointed = write_import_mp3(server.tmp / "elsewhere" / "private.mp3")
     else:
         pointed = server.tmp / "nowhere.mp3"
     before = (os.lstat(pointed), pointed.read_bytes()) if pointed.exists() else None
     link = server.root / "sam" / "x.mp3"
     link.symlink_to(pointed)
 
-    assert server.dispatcher.dispatch(link) is False
+    assert server.dispatcher.dispatch(link) is ImportOutcome.NOT_AUDIO
 
     assert server.db.get_tracks(owner_id=server.sam) == []
     assert _entries(server.music / "sam") == []
@@ -139,12 +117,11 @@ def test_a_link_in_an_import_folder_is_never_imported(server, target):
         assert track.file_path == pointed
 
 
-@requires_ffmpeg
 def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server):
     """The same for an archive: ``album.zip`` in Sam's folder is a link to an
     archive elsewhere. Nothing of it becomes Sam's track; the link stays where
     it is (it is not set aside either)."""
-    song = _tone(server.tmp / "sources" / "Airbag.mp3")
+    song = write_import_mp3(server.tmp / "sources" / "Airbag.mp3")
     pointed = server.tmp / "elsewhere" / "album.zip"
     pointed.parent.mkdir()
     with zipfile.ZipFile(pointed, "w") as z:
@@ -153,7 +130,7 @@ def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server):
     link = server.root / "sam" / "album.zip"
     link.symlink_to(pointed)
 
-    assert server.dispatcher.dispatch(link) is False
+    assert server.dispatcher.dispatch(link) is ImportOutcome.NOT_AUDIO
 
     assert server.db.get_tracks(owner_id=server.sam) == []
     assert _entries(server.music / "sam") == []
@@ -201,7 +178,6 @@ def test_a_link_is_refused_before_anything_reads_it(tmp_path, monkeypatch, name)
 # --- a folder on the way to the file is a link --------------------------------------------------------
 
 
-@requires_ffmpeg
 def test_a_file_reached_through_a_linked_folder_is_never_imported(server):
     """``sam/albums`` is a link to the folder that holds Alice's master. The
     file at ``sam/albums/<name>`` is a regular file, but it does not lie in
@@ -211,7 +187,7 @@ def test_a_file_reached_through_a_linked_folder_is_never_imported(server):
     before = (os.lstat(master), master.read_bytes())
     (server.root / "sam" / "albums").symlink_to(master.parent, target_is_directory=True)
 
-    assert server.dispatcher.dispatch(server.root / "sam" / "albums" / master.name) is False
+    assert server.dispatcher.dispatch(server.root / "sam" / "albums" / master.name) is ImportOutcome.NOT_AUDIO
 
     assert _same_file(master, *before), "another user's master was moved or changed"
     assert server.db.get_tracks(owner_id=server.sam) == []
@@ -359,7 +335,7 @@ def test_move_file_never_moves_a_link(tmp_path, monkeypatch, pointed_exists):
         pathlib.Path, "replace",
         lambda self, target: renames.append(self) or real_replace(self, target))
 
-    assert file_ops.move_file(link, dest) is False
+    assert file_ops.move_file(link, dest) == file_ops.MoveResult(moved=False)
 
     assert renames == []
     assert link.is_symlink() and not os.path.lexists(dest)
@@ -391,7 +367,7 @@ def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(
 
     monkeypatch.setattr(pathlib.Path, "replace", replace_after_the_swap)
 
-    assert file_ops.move_file(source, dest) is False
+    assert file_ops.move_file(source, dest) == file_ops.MoveResult(moved=False)
 
     assert swapped == [source]
     assert not os.path.lexists(dest)
@@ -612,9 +588,9 @@ def test_the_scan_does_not_walk_into_a_linked_folder(tmp_path, monkeypatch):
     (root / "sam").mkdir(parents=True)
     (root / "sam" / "own.flac").write_bytes(b"sam's file")
     (root / "sam" / "albums").symlink_to(elsewhere, target_is_directory=True)
-    watcher = FileWatcher(root, on_file=lambda path: True)
+    watcher = FileWatcher(root, on_file=lambda path: True, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
     submitted = []
-    monkeypatch.setattr(watcher, "_submit_new", submitted.append)
+    monkeypatch.setattr(watcher, "_submit_new", lambda path, **_: submitted.append(path))
 
     watcher.scan_existing()
     watcher.executor.shutdown()

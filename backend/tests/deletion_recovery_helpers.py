@@ -1,4 +1,4 @@
-"""Helpers for the 8A.3d recovery tests: crash the real executor at a seam,
+"""Helpers for the deletion recovery tests: crash the real executor at a seam,
 then run recovery on a fresh ``Database`` over the same file (an independent
 connection, like a restarted process)."""
 
@@ -83,7 +83,7 @@ def crashed_at(world, point, rel="Portishead/Dummy/01 Mysterons.flac", *, owner=
 
 
 class DatabaseSnapshot:
-    """OPEN-8-01: a power cut that loses the last commits. ``take()`` copies
+    """A power cut that loses the last commits. ``take()`` copies
     the database (SQLite's backup API: every committed row, WAL included) at a
     seam before a commit; ``restore()`` puts that copy back with no WAL, so the
     commits made after ``take()`` are lost while every file operation stays.

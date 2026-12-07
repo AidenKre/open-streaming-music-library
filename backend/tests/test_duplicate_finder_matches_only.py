@@ -9,8 +9,6 @@ reads does not grow with tracks that cannot match.
 Prints: ``noisy(BASE, k)`` scores exactly 1 - k/32 (see ``fingerprint_fixtures``).
 """
 
-import sqlite3
-
 import pytest
 
 from app.services import duplicate_detection
@@ -29,17 +27,10 @@ from app.services.duplicate_detection import (
     find_matches,
 )
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy
+from tests.schema_fixtures import db_conn as conn  # noqa: F401
 
 T = 1_800_000_000
 SUBJECT_DIGEST = "ee" * 32
-
-
-@pytest.fixture
-def conn(db):
-    connection = sqlite3.connect(db.context.database_path)
-    connection.execute("PRAGMA foreign_keys=ON")
-    yield connection
-    connection.close()
 
 
 def print_of(items=BASE, duration=200.0):
@@ -149,10 +140,10 @@ def test_one_match_step_reads_two_queries_and_nothing_that_grows_with_unrelated_
         fp_track(db, f"other-{i}", noisy(BASE, 3), duration=400.0 + i)
     large = {fn: _reads(conn, fn, subject, db.owner_id, exclude) for fn in paths}
 
-    # Before: three queries, the coverage count reading every live track of the owner.
+    # find_duplicates: three queries, the coverage count reading every live track.
     assert len(small[find_duplicates].statements) == 3
     assert large[find_duplicates].steps > small[find_duplicates].steps
-    # After: the exact lookup and the print lookup only, through their indexes.
+    # find_matches: the exact and the print lookup only, through their indexes.
     assert len(small[find_matches].statements) == 2
     assert not any("live_tracks lt LEFT JOIN" in s for s in small[find_matches].statements)
     assert large[find_matches].steps == small[find_matches].steps
@@ -161,8 +152,8 @@ def test_one_match_step_reads_two_queries_and_nothing_that_grows_with_unrelated_
 def test_the_report_still_counts_its_coverage(db, conn, monkeypatch):
     library(db)
     calls = []
-    real = duplicate_detection._coverage
-    monkeypatch.setattr(duplicate_detection, "_coverage", lambda *a: calls.append(1) or real(*a))
+    real = duplicate_detection.coverage
+    monkeypatch.setattr(duplicate_detection, "coverage", lambda *a: calls.append(1) or real(*a))
 
     report = find_duplicates(conn, ident(), owner_id=db.owner_id, params=EXPLICIT)
     find_matches(conn, ident(), owner_id=db.owner_id, params=EXPLICIT)

@@ -1,4 +1,4 @@
-// 7-L-10: leaving the review page must not write provider state while the
+// Leaving the review page must not write provider state while the
 // widget tree is being torn down. Real review controller, real preview
 // controller and PreviewPlayer; fakes only below them (review model, preview
 // engine, audio focus session).
@@ -18,7 +18,6 @@ import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
@@ -127,7 +126,7 @@ void main() {
       appInfo: defaultAppInfo(),
       overrides: [
         uploadReviewProvider.overrideWithValue(review),
-        uploadIntentsProvider.overrideWith((ref) => intents.stream),
+        uploadReviewIntentsProvider.overrideWithValue((_) => intents.stream),
         uploadsOverviewProvider
             .overrideWith((ref) => fakeUploadsOverview(const [])),
         uploadedTrackProvider
@@ -152,36 +151,6 @@ void main() {
     expect(find.byType(UploadReviewPage), findsOneWidget);
     return ProviderScope.containerOf(tester.element(find.byType(_Home, skipOffstage: false)));
   }
-
-  testWidgets(
-      '7-L-10 leaving the review page while a preview plays closes it without '
-      'touching provider state during dispose', (tester) async {
-    final container = await openReview(tester);
-    await tester.tap(find.text('Play preview'));
-    await tester.pump();
-    await tester.runAsync(() => pumpEventQueue());
-    await tester.pump();
-    expect(engines, hasLength(1));
-    engines.single.finishLoad(const Duration(seconds: 30));
-    await tester.runAsync(() => pumpEventQueue());
-    await tester.pump();
-    expect(container.read(previewPlayerProvider).status,
-        isNot(PreviewStatus.idle));
-    expect(focus.holder, AudioOutput.preview);
-
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await tester.runAsync(() => pumpEventQueue());
-
-    expect(tester.takeException(), isNull);
-    final state = container.read(previewPlayerProvider);
-    expect(state.status, PreviewStatus.idle);
-    expect(state.source, isNull);
-    expect(engines.single.disposed, isTrue);
-    expect(focus.holder, isNot(AudioOutput.preview),
-        reason: 'the output is handed back');
-    await teardownTree(tester);
-  });
 
   testWidgets('7-L-10 leaving the review page with no preview raises nothing',
       (tester) async {

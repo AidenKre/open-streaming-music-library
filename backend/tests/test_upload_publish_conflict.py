@@ -1,19 +1,16 @@
-"""7A.3b S4: duplicate_conflict recording and cleanup (spec §6 step 3 "Any match
-not acknowledged stops the commit as `duplicate_conflict` listing those tracks";
-step 5 "An unacknowledged match found here aborts the insert and enters
-`duplicate_conflict` exactly as in step 3. Cleanup only this operation's moved
-unreferenced file and unreferenced newly-created art; retain source and frozen
-review"; §3 "never silently discard edits"; "A commit never resolves to
-`duplicate` by itself"; SC-16h: created art is removed only through
-``release_if_unreferenced``). The new crash seams are
+"""duplicate_conflict recording and cleanup. An unacknowledged match stops the
+commit as `duplicate_conflict` listing those tracks, at the start or again at
+the insert, where it aborts the insert. Only this operation's moved
+unreferenced file and unreferenced newly-created art are cleaned up; the
+source and the frozen review are kept, edits are never silently discarded, and
+a commit never resolves to `duplicate` by itself. Created art is removed only
+through ``release_if_unreferenced``. The crash seams are
 ``after_conflict_journal`` and ``after_conflict_cleanup``."""
 
 import json
 import os
-from io import BytesIO
 
 import pytest
-from PIL import Image
 
 from app.database.database import DatabaseContext
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
@@ -32,31 +29,15 @@ from tests.upload_commit_fixtures import (
     library_root,
     make_commit_worker,
     ready_item,
-    reservations,
 )
-from tests.upload_publish_fixtures import RecordingSeam, frozen_acks, library_track, make_publisher, track_row
-from tests.upload_validation_fixtures import detected, item_row, new_uuid
+from tests.upload_publish_fixtures import (
+    RecordingSeam, art_meta, frozen_acks, library_track, make_publisher, track_row, upload_rows,
+)
+from tests.upload_recovery_fixtures import png
+from tests.upload_test_fixtures import music  # noqa: F401
+from tests.upload_validation_fixtures import item_row, new_uuid
 
 KEPT_COLUMNS = ("review_version", "source_path", "detected_metadata", "duplicate_report")
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-def png(color="red") -> bytes:
-    out = BytesIO()
-    Image.new("RGB", (16, 16), color).save(out, "PNG")
-    return out.getvalue()
-
-
-def art_meta():
-    meta = detected()
-    meta["has_album_art"] = True
-    return meta
 
 
 def second_db(db):
@@ -76,11 +57,6 @@ def worker(db, music, *, cover_art=None, art=None, publisher_cover_art=None, sea
 def kept(db, commit):
     row = item_row(db, commit)
     return {k: row[k] for k in KEPT_COLUMNS}
-
-
-def upload_rows(db, commit, purpose):
-    return [r for r in reservations(db, commit["owner_id"])
-            if r["purpose"] == purpose and r["subject_ref"] in (commit["op"], commit["item_uuid"])]
 
 
 def library_files(db, music, commit):
@@ -123,7 +99,7 @@ def test_art_the_operation_only_reused_is_not_released(db, music):
     commit = accept(db, ready_item(db, music / ".uploads"))
     library_track(db, music)
     covers = FakeCoverArt(first_id=500)
-    covers.add_album_art_with_status(b"img")  # another track's cover
+    covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
 
     assert worker(db, music, cover_art=covers, art=b"img").process_one() == "duplicate_conflict"
 
@@ -307,8 +283,8 @@ def test_a_crash_after_the_conflict_cleanup_leaves_the_art_unreleased(db, music)
 
 
 def test_a_final_file_that_a_track_now_names_is_never_removed(db, music):
-    """Mutation M5 (lead): the loser removes its placed file only when no track of
-    any owner names that path (D38); otherwise the file is left for 7A.3c."""
+    """The loser removes its placed file only when no track of any owner names
+    that path; otherwise the file is left for the startup recovery."""
     from tests.owned_database import add_test_user
 
     a, b = _a_and_b(db, music)

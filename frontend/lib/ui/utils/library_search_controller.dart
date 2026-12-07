@@ -7,20 +7,18 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
 /// The one search primitive shared by every search surface (the global
-/// Search page, the in-page search on the root browse tabs, and Phase 4's
+/// Search page, the in-page search on the root browse tabs, and
 /// Home): debounced capped FTS search over [types] with a generation
 /// stale-guard.
 ///
-/// Owned by a page `State` and disposed with it. The page listens to it and
-/// treats [isActive] as "in search mode" (a non-empty committed query).
+/// Obtained from [librarySearchControllerFactoryProvider] by a page `State`
+/// and disposed with it. The page listens to it and treats [isActive] as "in
+/// search mode" (a non-empty committed query).
 ///
 /// Every fetch captures a generation number; a completion from an older
 /// generation (a newer query, [clear], [rerun]) or one landing after
 /// [dispose] is dropped, so results can never go backwards or touch a dead
 /// page.
-/// The search input of a page (SC-19/SC-26): what every search surface
-/// depends on. Page-scoped: obtained from
-/// [librarySearchControllerFactoryProvider] and disposed by its page.
 abstract interface class LibrarySearchControls implements Listenable {
   Set<SearchType> get types;
   int get limitPerType;
@@ -39,10 +37,11 @@ abstract interface class LibrarySearchControls implements Listenable {
   bool get failed;
   bool get hasResults;
 
-  /// Some requested type came back full.
+  /// More matches exist than are shown for some requested type.
   bool get isCapped;
 
-  /// [type] was requested and came back full (one hint per capped type).
+  /// [type] was requested and more of it exist than are shown (one hint per
+  /// capped type).
   bool cappedFor(SearchType type);
 
   /// Raw text-field input (debounced).
@@ -75,8 +74,8 @@ typedef LibrarySearchFactory =
     });
 
 /// Creates a page's [LibrarySearchControls] over the model's search
-/// (SC-26: page-scoped controllers come from a provider, never from a view
-/// passing in a repository). Override in tests to substitute a fake.
+/// (page-scoped controllers come from a provider, never from a view passing
+/// in a repository). Override in tests to substitute a fake.
 final librarySearchControllerFactoryProvider = Provider<LibrarySearchFactory>(
   (ref) =>
       ({required types, required limitPerType, required downloadedOnly}) =>
@@ -128,11 +127,9 @@ class LibrarySearchController extends ChangeNotifier
   Timer? _debounceTimer;
   bool _disposed = false;
 
-  /// The committed (debounced, trimmed) query.
   @override
   String get query => _query;
 
-  /// Whether the owning page should be showing search results.
   @override
   bool get isActive => _query.isNotEmpty;
 
@@ -155,21 +152,20 @@ class LibrarySearchController extends ChangeNotifier
       _results.albums.isNotEmpty ||
       _results.tracks.isNotEmpty;
 
-  /// Some requested type came back full, so there may be more matches than
-  /// shown.
   @override
   bool get isCapped => types.any(cappedFor);
 
-  /// [type] was requested and came back full: there may be more of it.
+  /// [type] was requested and the search found more of it than it returned.
+  /// Answered from the flag the repository sent with the rows, never from
+  /// how many rows there are: exactly [limitPerType] matches are all shown.
   @override
   bool cappedFor(SearchType type) {
     if (!types.contains(type)) return false;
-    final count = switch (type) {
-      SearchType.artists => _results.artists.length,
-      SearchType.albums => _results.albums.length,
-      SearchType.tracks => _results.tracks.length,
+    return switch (type) {
+      SearchType.artists => _results.moreArtists,
+      SearchType.albums => _results.moreAlbums,
+      SearchType.tracks => _results.moreTracks,
     };
-    return count >= limitPerType;
   }
 
   /// Raw text-field input. Commits (and searches) once typing pauses for
@@ -262,6 +258,9 @@ class LibrarySearchController extends ChangeNotifier
       artists: _results.artists,
       albums: _results.albums,
       tracks: patched,
+      moreArtists: _results.moreArtists,
+      moreAlbums: _results.moreAlbums,
+      moreTracks: _results.moreTracks,
     );
     notifyListeners();
   }
@@ -304,7 +303,7 @@ class LibrarySearchController extends ChangeNotifier
       );
     } catch (e) {
       debugPrint('LibrarySearchController: search failed: $e');
-      // Keep the previous results on screen beside the error (4A.3): a
+      // Keep the previous results on screen beside the error: a
       // failure is never shown as an empty "no matches" result.
       results = _results;
       failed = true;

@@ -6,11 +6,11 @@ import 'package:uuid/uuid.dart';
 
 export 'package:frontend/models/binding_errors.dart';
 
-/// The local binding to one server (SC-01): the `server_binding` row.
+/// The local binding to one server: the `server_binding` row.
 ///
 /// [instanceId] is null for a provisional binding (not yet verified against
 /// `/app/info`) or a legacy server that reports none. [userId] is the bound
-/// user; null means unknown user, so the next login resets (SC-01 Phase M).
+/// user; null means unknown user, so the next login resets.
 class ServerBindingRecord {
   const ServerBindingRecord({
     required this.instanceId,
@@ -55,7 +55,7 @@ class ServerBindingRepository {
 
   /// Returns the binding row, creating one (fresh token) for [baseUrl] if
   /// none exists. Its one caller, the sign-in, passes both [userId] and
-  /// [instanceId] (M.3c); a NULL one would be unknown (tests seed such rows).
+  /// [instanceId]; a NULL one would be unknown (tests seed such rows).
   /// An existing row is returned unchanged: its user and instance are never
   /// overwritten.
   Future<ServerBindingRecord> ensureProvisional(String baseUrl,
@@ -90,7 +90,7 @@ class ServerBindingRepository {
   }) {
     return runFenced(token, () async {
       final row = await _select().getSingle();
-      // Exact on purpose (SC-01): this refuses a rebind, and both ids come
+      // Exact on purpose: this refuses a rebind, and both ids come
       // from the server's own answers. Only the header stamp is lenient.
       if (row.instanceId != null &&
           instanceId != null &&
@@ -132,7 +132,7 @@ class ServerBindingRepository {
             const ServerBindingCompanion(catalogReconciledAtBinding: Value(false)));
       });
 
-  /// Logout's fence (spec 7.6): mints a new `local_binding_id` and keeps
+  /// Logout's fence: mints a new `local_binding_id` and keeps
   /// every other column, so a late durable write from the old scope is a
   /// no-op while the local stores stay. Null (and nothing created) without
   /// a row.
@@ -155,7 +155,7 @@ class ServerBindingRepository {
   /// still carries [token]; otherwise throws [BindingFencedException] without
   /// running [body]. A throw from [body] rolls it back.
   ///
-  /// With [servedBy] (the response's instance stamp, SC-01 rule 6) the same
+  /// With [servedBy] (the response's instance stamp) the same
   /// transaction then compares it with the bound instance id and throws
   /// [ServerInstanceChangedException] without running [body] on a mismatch.
   /// No check when [servedBy] is null (no stamp) or the row is unbound (null

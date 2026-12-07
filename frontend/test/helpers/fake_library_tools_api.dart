@@ -9,7 +9,7 @@ import 'fake_uploads_api.dart' show apiError;
 
 export 'fake_uploads_api.dart' show apiError;
 
-/// One job item as the 8A.2b server answers it.
+/// One job item as the server answers it.
 Map<String, dynamic> deletionItemJson(
   String uuid, {
   int baseRevision = 1,
@@ -81,7 +81,7 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   final ServerBindingGate? gate;
 
   /// Without a [gate]: whether the binding counts as verified for calls
-  /// made with `waitForBinding: false` (U33-B-02). Setting it true
+  /// made with `waitForBinding: false`. Setting it true
   /// completes [whenVerified] waiters.
   bool get bindingVerified => _bindingVerified;
   set bindingVerified(bool value) {
@@ -160,7 +160,7 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
     return DeletionJobDto.fromJson(job);
   };
 
-  /// The receipt list (8B.1c). Default: no receipts.
+  /// The receipt list. Default: no receipts.
   Future<DeletionJobPageDto> Function(String? after, int? limit) onListJobs =
       (after, limit) async =>
           const DeletionJobPageDto(jobs: [], nextAfter: null);
@@ -233,6 +233,7 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   Future<DeletionJobPageDto> listJobs({
     String? after,
     int? limit,
+    bool unfinished = false,
     Future<void>? abortTrigger,
     bool waitForBinding = true,
   }) async {
@@ -241,7 +242,7 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
     return _abortable(onListJobs(after, limit), abortTrigger);
   }
 
-  /// Possible duplicates (8B.3). The defaults throw: the delete-jobs model
+  /// Possible duplicates. The defaults throw: the delete-jobs model
   /// never calls them. The Possible duplicates tests (test/ui/duplicates/)
   /// set the ones they need.
   Future<DuplicatePairPageDto> Function(String? status, String? after, int? limit)
@@ -300,5 +301,28 @@ class FakeLibraryToolsApi implements LibraryToolsApi {
   }) {
     _record('restorePair $uuidA,$uuidB');
     return _abortable(Future.sync(() => onRestorePair(uuidA, uuidB)), abortTrigger);
+  }
+}
+
+/// Counts a page's waits for verification: each [whenVerified] call holds
+/// its own future in [waits], which the test ends (or fails) one by one. The
+/// call log and the fail-fast reads are [FakeLibraryToolsApi]'s. The owner
+/// disposes the page's controller before it releases any leftover waiter.
+class CountedWaitsApi extends FakeLibraryToolsApi {
+  final waits = <Completer<void>>[];
+
+  @override
+  Future<void> whenVerified() {
+    final w = Completer<void>();
+    waits.add(w);
+    return w.future;
+  }
+
+  /// The binding verifies: fail-fast reads pass, and every wait ends.
+  void verify() {
+    bindingVerified = true;
+    for (final w in waits) {
+      if (!w.isCompleted) w.complete();
+    }
   }
 }

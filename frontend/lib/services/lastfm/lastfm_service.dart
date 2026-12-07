@@ -1,4 +1,4 @@
-// The Last.fm account model (spec §7.4). No ui/ import; logs nothing. The
+// The Last.fm account model. No ui/ import; logs nothing. The
 // authorization URL is never logged, kept in state or put into an error.
 import 'dart:async';
 
@@ -8,6 +8,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
+import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
 
@@ -72,7 +73,14 @@ class LastfmService extends AsyncNotifier<LastfmAccount> {
     ref.onDispose(_disarm);
     _disarm();
     final mine = ++_builds;
-    final advertised = await ref.watch(integrationsFeatureProvider.future);
+    final AdvertisedFeature<IntegrationsFeature>? advertised;
+    try {
+      advertised = await ref.watch(integrationsFeatureProvider.future);
+    } on FeatureInfoUnknown {
+      // Nothing is known about the server: nothing was asked, and "not
+      // offered" would be a guess.
+      return const LastfmUnreachable(available: false);
+    }
     final lastfm = advertised?.block.lastfm;
     if (advertised == null || lastfm == null) return const LastfmNotOffered();
     if (featureForNetwork(advertised) == null) {
@@ -92,7 +100,12 @@ class LastfmService extends AsyncNotifier<LastfmAccount> {
   /// Nothing is sent unless the server's live block offers Last.fm. Returns
   /// the block's `available` flag.
   Future<bool> _precondition() async {
-    final advertised = await ref.read(integrationsFeatureProvider.future);
+    final AdvertisedFeature<IntegrationsFeature>? advertised;
+    try {
+      advertised = await ref.read(integrationsFeatureProvider.future);
+    } on FeatureInfoUnknown {
+      throw const LastfmException(LastfmProblem.unreachable);
+    }
     final lastfm = advertised?.block.lastfm;
     if (advertised == null || lastfm == null) {
       throw const LastfmException(LastfmProblem.notOffered);
@@ -194,10 +207,10 @@ final lastfmServiceProvider =
       retry: (_, _) => null,
     );
 
-/// Whether Settings → Library tools shows the Integrations row (spec
-/// §7.12). No block: no row, and nothing is asked. `available`: the row.
-/// `available: false`: the row only for a user who still has a connection
-/// (read from the status route).
+/// Whether Settings → Library tools shows the Integrations row. No block:
+/// no row, and nothing is asked. `available`: the row. `available: false`:
+/// the row only for a user who still has a connection (read from the status
+/// route).
 final lastfmIntegrationsEntryProvider = Provider<bool>((ref) {
   final lastfm = ref.watch(integrationsFeatureProvider).value?.block.lastfm;
   if (lastfm == null) return false;

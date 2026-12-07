@@ -1,9 +1,9 @@
-"""7-fix-r0 F0-4 (7A.3c review r1 #6, O-7A3c-1): the art the journal recorded
-as this operation's own (adopted by startup recovery, or created by an earlier
-run) is given back through ``release_if_unreferenced`` (SC-16h) by the commit
-worker's re-run, before the re-run registers and journals its own art, so a
-crash at any point of that step leaves no image named by nothing. Art the
-journal recorded as shared (not created) is never released."""
+"""The art the journal recorded as this operation's own (adopted by startup
+recovery, or created by an earlier run) is given back through
+``release_if_unreferenced`` by the commit worker's re-run, before the re-run
+registers and journals its own art, so a crash at any point of that step leaves
+no image named by nothing. Art the journal recorded as shared (not created) is
+never released."""
 
 import sqlite3
 from io import BytesIO
@@ -14,6 +14,7 @@ from app.services.upload_publish import SimulatedCrash
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import NOW, FakeArt, journal, make_commit_worker
 from tests.upload_recovery_fixtures import WITH_ART, World, art_ids
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe
 from tests.upload_validation_fixtures import item_row
 
@@ -23,23 +24,14 @@ def _halves(direction: str) -> bytes:
     from PIL import Image
 
     img = Image.new("L", (64, 64), 0)
-    for x in range(64):
-        for y in range(64):
-            if (y if direction == "top" else x) < 32:
-                img.putpixel((x, y), 255)
+    box = (0, 0, 64, 32) if direction == "top" else (0, 0, 32, 64)
+    img.paste(255, box)
     out = BytesIO()
     img.save(out, "PNG")
     return out.getvalue()
 
 
 FIRST, SECOND = _halves("top"), _halves("left")
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _imported_art(db, commit):
@@ -50,8 +42,8 @@ def _imported_art(db, commit):
 
 def test_the_two_images_are_distinct_art(db, music):
     world = World(db, music, image=FIRST)
-    a = world.cover_art.add_album_art_with_status(FIRST)
-    b = world.cover_art.add_album_art_with_status(SECOND)
+    a = world.cover_art.add_album_art_with_status(FIRST, owner_id=db.owner_id)
+    b = world.cover_art.add_album_art_with_status(SECOND, owner_id=db.owner_id)
     assert a.was_created and b.was_created and a.cover_art_id != b.cover_art_id
 
 
@@ -96,19 +88,19 @@ def test_a_crash_while_the_rerun_gives_back_earlier_art_leaves_none_named_by_not
     [earlier] = art_ids(db)
 
     second = World(db, music, image=SECOND)
-    real = second.cover_art.release_if_unreferenced
+    real = second.cover_art.release_for_commit
 
-    def crashing_release(cover_art_id):
+    def crashing_release(cover_art_id, **kwargs):
         if cover_art_id == earlier:
             if crash == "after":
-                real(cover_art_id)
+                real(cover_art_id, **kwargs)
             raise SimulatedCrash(crash)
-        return real(cover_art_id)
+        return real(cover_art_id, **kwargs)
 
-    monkeypatch.setattr(second.cover_art, "release_if_unreferenced", crashing_release)
+    monkeypatch.setattr(second.cover_art, "release_for_commit", crashing_release)
     with pytest.raises(SimulatedCrash):
         second.restart()
-    monkeypatch.setattr(second.cover_art, "release_if_unreferenced", real)
+    monkeypatch.setattr(second.cover_art, "release_for_commit", real)
     second.restart()
     second.restart()
 
@@ -193,7 +185,7 @@ def test_art_registered_by_a_rerun_whose_journaling_fails_is_given_back(db, musi
                                 probe=FakeProbe(WITH_ART), art=FakeArt(SECOND),
                                 cover_art=second.cover_art)
 
-    assert worker.process_one() == "failed"
+    assert worker.process_one() == ("busy" if how == "raises" else "failed")
 
     assert art_ids(db) == []
 
@@ -221,7 +213,7 @@ def test_a_rerun_never_gives_back_art_another_commit_journal_names(db, music):
 
 def test_shared_art_the_journal_did_not_create_is_never_released(db, music):
     first = World(db, music, image=FIRST)
-    shared = first.cover_art.add_album_art_with_status(FIRST).cover_art_id  # no track uses it
+    shared = first.cover_art.add_album_art_with_status(FIRST, owner_id=db.owner_id).cover_art_id  # no track uses it
     commit = first.crash_at("before_prepared_journal")
     assert (journal(db, commit)["cover_art_id"], journal(db, commit)["cover_art_created"]) == (shared, 0)
 
@@ -234,7 +226,7 @@ def test_shared_art_the_journal_did_not_create_is_never_released(db, music):
 
 
 def test_adopted_art_the_rerun_no_longer_finds_is_released_after_the_import(db, music):
-    # 7-fix-r0 review R0-3: the re-run registers no art at all.
+    # The re-run registers no art at all.
     first = World(db, music, image=FIRST)
     commit = first.crash_at("after_art_registered")
     first.recover()

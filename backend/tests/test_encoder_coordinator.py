@@ -1,14 +1,11 @@
-"""Regression tests for the encoder coordinator's thread safety.
+"""The encoder coordinator's thread safety.
 
-Covers two bugs:
+- ``_warm_generation`` and ``default_quality`` are changed under one lock and
+  read by ``encode_for_stream`` / ``_warm_one`` from worker threads: concurrent
+  ``set_default_quality`` calls or a PUT racing with an in-flight encode must
+  not land entries in the wrong tier or skip valid warm tasks.
 
-- Bug #1: ``_warm_generation`` and ``default_quality`` were mutated without a
-  lock and read by ``encode_for_stream`` / ``_warm_one`` from worker threads.
-  Concurrent ``set_default_quality`` calls or a PUT racing with an in-flight
-  encode could land entries in the wrong tier or skip valid warm tasks.
-
-- Bug #2: ``_key_locks.pop`` was missing from the cached-after-lock return
-  path in ``encode_for_stream``. Every cache-warm race leaked one entry.
+- One transcode per (uuid, quality), however many callers race for it.
 """
 
 from __future__ import annotations
@@ -16,15 +13,18 @@ from __future__ import annotations
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncoderCoordinator, SourceUnavailable
+from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, SourceUnavailable
+from app.services.ffmpeg_runner import ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
+from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 
-# The master admin's id: only its tracks are routed to default_cache (M.2a).
+# The master admin's id: only its tracks are routed to default_cache.
 ADMIN_OWNER = 1
 
 
@@ -53,7 +53,7 @@ def _make_coordinator(
     )
 
     if transcode_fn is None:
-        def transcode_fn(src: Path, dst: Path, bitrate: int) -> bool:  # noqa: E306
+        def transcode_fn(src: Path, dst: Path, bitrate: int, options=None) -> bool:  # noqa: E306
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded" * 10)
             return True
@@ -67,10 +67,19 @@ def _make_coordinator(
         default_cache=default_cache,
         default_quality=default_quality,
         all_uuids_fn=all_uuids_fn,
+        pool=WorkPool(hard_maximum=max(1, workers), base_budget=max(1, workers)),
     )
 
 
-# ── Bug #1: default-state read/write races ────────────────────────────────────
+def _maintenance_slot(c: EncoderCoordinator):
+    """One slot of the coordinator's pool at maintenance level, as a warm-up's
+    request is granted; a context manager that releases it."""
+    slot = c.pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+    assert slot is not None
+    return slot
+
+
+# ── default-state read/write races ────────────────────────────────────
 
 class TestDefaultStateLocking:
     def test_concurrent_set_default_quality__warm_generation_monotonic(self, tmp_path):
@@ -104,6 +113,8 @@ class TestDefaultStateLocking:
             for t in threads:
                 t.join()
 
+        assert c.pool.wait_idle(10)
+
         c.drain()
 
         # Every distinct call must have incremented the generation. Under a
@@ -135,7 +146,8 @@ class TestDefaultStateLocking:
         def encoder(i: int) -> None:
             barrier.wait()
             c.encode_for_stream(uuids[i], qualities[i % len(qualities)],
-                                source_bitrate_kbps=500, owner_id=ADMIN_OWNER)
+                                source_bitrate_kbps=500, owner_id=ADMIN_OWNER,
+                                cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         def flipper(target: str) -> None:
             barrier.wait()
@@ -148,6 +160,7 @@ class TestDefaultStateLocking:
             t.start()
         for t in threads:
             t.join()
+        assert c.pool.wait_idle(10)
         c.drain()
 
         # No (uuid, quality) may be present in both caches.
@@ -164,9 +177,9 @@ class TestDefaultStateLocking:
         the pre-increment generation, or vice versa.
 
         We instrument the lock to release the GIL on every acquire and run
-        many flipper/reader pairs; with the fix, the snapshot is always
-        internally consistent because both fields are written and read under
-        the same guard.
+        many flipper/reader pairs; the snapshot is always internally
+        consistent because both fields are written and read under the same
+        guard.
         """
         c = _make_coordinator(tmp_path, default_quality="original")
         c.all_uuids_fn = lambda: []
@@ -194,7 +207,10 @@ class TestDefaultStateLocking:
         stop.set()
         for r in readers:
             r.join()
+        assert c.pool.wait_idle(10)
         c.drain()
+        quality, _, generation = c._snapshot_default_state()
+        assert (quality, generation) == ("q199", 199)
 
         for q, gen in observations:
             if q == "original":
@@ -206,76 +222,22 @@ class TestDefaultStateLocking:
                     f"(expected q{gen})"
                 )
 
-    def test_snapshot_default_state_returns_consistent_triple(self, tmp_path):
-        """``_snapshot_default_state`` must be atomic w.r.t. set_default_quality.
 
-        Spawn flippers and snapshot readers concurrently; every snapshot must
-        pair a quality with a generation that is at least as new as the
-        generation when that quality was set.
-        """
-        c = _make_coordinator(tmp_path, default_quality="192")
-        c.all_uuids_fn = lambda: []
-
-        # Initial state.
-        snapshots: list[tuple[str, int]] = []
-        snap_lock = threading.Lock()
-        stop = threading.Event()
-
-        def reader() -> None:
-            while not stop.is_set():
-                q, _, gen = c._snapshot_default_state()
-                with snap_lock:
-                    snapshots.append((q, gen))
-
-        def flipper(target: str) -> None:
-            c.set_default_quality(target)
-
-        readers = [threading.Thread(target=reader) for _ in range(4)]
-        for r in readers:
-            r.start()
-
-        flipper_threads = [
-            threading.Thread(target=flipper, args=(str(96 + 8 * i),))
-            for i in range(20)
-        ]
-        for t in flipper_threads:
-            t.start()
-        for t in flipper_threads:
-            t.join()
-
-        stop.set()
-        for r in readers:
-            r.join()
-        c.drain()
-
-        # Generation observed in snapshots must be monotonically non-decreasing
-        # *for the same observer thread*. Across all readers it should be
-        # non-decreasing too because the lock serializes mutations and reads.
-        # We just check the trivial invariant: every generation in any
-        # snapshot is in range [0, final_generation].
-        final = c.warm_generation
-        for _, gen in snapshots:
-            assert 0 <= gen <= final
-
-
-# ── Bug #2: per-key lock leak ─────────────────────────────────────────────────
+# ── per-key locks ─────────────────────────────────────────────────────
 
 class TestKeyLockDedup:
     """Per-key lock contract: one transcode per (uuid, quality), even under
-    high concurrency. The previous implementation tried to remove the lock
-    from the map after release, which raced — a new caller arriving in the
-    gap between release and pop could create a *fresh* lock, letting two
-    threads simultaneously run the encode/cache-write block. Locks are now
-    kept for the process lifetime.
+    high concurrency. Locks are kept for the process lifetime: removing one
+    after release would let a caller arriving in between create a *fresh*
+    lock, and two threads run the encode/cache-write block at once.
     """
 
     def test_lock_entry_persists_after_encode(self, tmp_path):
-        """The map keeps the lock alive after the encode finishes. The map
-        is bounded by (track count × quality count), so this is fine; the
-        previous "remove after use" strategy was the source of the bug.
+        """The map keeps the lock alive after the encode finishes; it is
+        bounded by (track count × quality count).
         """
         c = _make_coordinator(tmp_path, default_quality="192")
-        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER)
+        c.encode_for_stream("uuid-a", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
         assert ("uuid-a", "192") in c._key_locks
 
     def test_concurrent_first_encode__transcode_runs_exactly_once(self, tmp_path):
@@ -288,7 +250,7 @@ class TestKeyLockDedup:
 
         at_lock = []
 
-        def slow_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def slow_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             with transcode_lock:
                 transcode_calls.append(1)
             # Hold here until every other thread has reached the per-key lock
@@ -317,7 +279,8 @@ class TestKeyLockDedup:
 
         def worker(idx: int) -> None:
             results[idx] = c.encode_for_stream(
-                "uuid-a", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER
+                "uuid-a", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER,
+                cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
             )
 
         threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
@@ -326,6 +289,7 @@ class TestKeyLockDedup:
         for t in threads:
             t.join(timeout=10)
         assert not any(t.is_alive() for t in threads)
+        assert c.pool.wait_idle(10)
         c.drain()
 
         # Exactly one transcode, despite 8 concurrent callers.
@@ -336,34 +300,32 @@ class TestKeyLockDedup:
         assert len(paths) == 1
 
     def test_passthrough_path_returns_correctly(self, tmp_path):
-        """The passthrough early return (source bitrate ≤ requested) still
-        works; nothing else to assert about lock map state.
-        """
+        """The passthrough early return (source bitrate ≤ requested)."""
         c = _make_coordinator(tmp_path, default_quality="192")
-        r = c.encode_for_stream("uuid-pass", "128", source_bitrate_kbps=64, owner_id=ADMIN_OWNER)
+        r = c.encode_for_stream("uuid-pass", "128", source_bitrate_kbps=64, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
         assert r is not None
         assert r.transcoded is False
 
     def test_transcode_failure_returns_none(self, tmp_path):
-        def failing_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def failing_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             return False
 
         c = _make_coordinator(
             tmp_path, default_quality="192", transcode_fn=failing_transcode
         )
-        assert c.encode_for_stream("uuid-fail", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER) is None
+        assert c.encode_for_stream("uuid-fail", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK) is None
 
     def test_missing_source_raises_source_unavailable(self, tmp_path):
         c = _make_coordinator(tmp_path, default_quality="192")
         c.source_lookup = lambda _: None
         with pytest.raises(SourceUnavailable):
-            c.encode_for_stream("uuid-missing", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER)
+            c.encode_for_stream("uuid-missing", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
     def test_original_quality_missing_source_raises(self, tmp_path):
         c = _make_coordinator(tmp_path, default_quality="192")
         c.source_lookup = lambda _: None
         with pytest.raises(SourceUnavailable):
-            c.encode_for_stream("uuid-missing", ORIGINAL_QUALITY, owner_id=ADMIN_OWNER)
+            c.encode_for_stream("uuid-missing", ORIGINAL_QUALITY, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
     def test_source_path_skips_source_lookup(self, tmp_path):
         """When the caller supplies source_path, the redundant source_lookup DB
@@ -378,7 +340,8 @@ class TestKeyLockDedup:
         c.source_lookup = _lookup
         src = tmp_path / "source.mp3"
         r = c.encode_for_stream(
-            "uuid-direct", "128", source_bitrate_kbps=64, source_path=src, owner_id=ADMIN_OWNER
+            "uuid-direct", "128", source_bitrate_kbps=64, source_path=src, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
         )
         assert r is not None
         assert r.transcoded is False
@@ -390,7 +353,7 @@ class TestKeyLockDedup:
         """
         attempts = {"n": 0}
 
-        def maybe_raise(src: Path, dst: Path, bitrate: int) -> bool:
+        def maybe_raise(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             attempts["n"] += 1
             if attempts["n"] == 1:
                 raise RuntimeError("ffmpeg blew up")
@@ -402,14 +365,14 @@ class TestKeyLockDedup:
             tmp_path, default_quality="192", transcode_fn=maybe_raise
         )
         with pytest.raises(RuntimeError):
-            c.encode_for_stream("uuid-boom", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER)
+            c.encode_for_stream("uuid-boom", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
         # A lock stuck held would hang the second call, so try it with a
         # timeout first.
         key_lock = c._key_lock("uuid-boom", "192")
         assert key_lock.acquire(timeout=2)
         key_lock.release()
-        result = c.encode_for_stream("uuid-boom", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER)
+        result = c.encode_for_stream("uuid-boom", "192", source_bitrate_kbps=500, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
         assert result is not None
 
 
@@ -427,6 +390,7 @@ class TestPersistAndSetDefaultQuality:
             c.persist_and_set_default_quality("256", persist)
 
         assert c.default_quality == "192"
+        assert c.pool.wait_idle(10)
         c.drain()
 
     def test_no_op_when_quality_unchanged_skips_persist(self, tmp_path):
@@ -441,10 +405,11 @@ class TestPersistAndSetDefaultQuality:
         assert changed is False
         assert warming is False
         assert persisted == []
+        assert c.pool.wait_idle(10)
         c.drain()
 
     def test_live_matches_but_stored_differs__persists_without_warming(self, tmp_path):
-        """U06-B-09: an invalid stored value (the live default came from the
+        """An invalid stored value (the live default came from the
         env fallback) is repaired by sending the effective quality again."""
         c = _make_coordinator(tmp_path, default_quality="192")
         c.all_uuids_fn = lambda: ["uuid-a"]
@@ -459,6 +424,7 @@ class TestPersistAndSetDefaultQuality:
         assert (changed, warming) == (False, False)
         assert c.default_quality == "192"
         assert c.warm_generation == generation  # no warm, no cache delete
+        assert c.pool.wait_idle(10)
         c.drain()
 
     def test_live_and_stored_match__skips_persist(self, tmp_path):
@@ -472,6 +438,7 @@ class TestPersistAndSetDefaultQuality:
 
         assert (changed, warming) == (False, False)
         assert persisted == []
+        assert c.pool.wait_idle(10)
         c.drain()
 
     def test_concurrent_puts__persisted_matches_live(self, tmp_path):
@@ -484,6 +451,7 @@ class TestPersistAndSetDefaultQuality:
         # Set once the second caller is blocked on the update lock, or (when
         # nothing serializes the callers) once it has finished outright.
         second_waits_or_is_done = threading.Event()
+        first_in_persist = threading.Event()  # the first caller has written its value
 
         class _SpyLock:
             def __init__(self, real):
@@ -505,6 +473,7 @@ class TestPersistAndSetDefaultQuality:
             persisted_store["q"] = q
             persist_calls.append(q)
             if q == "256":  # the first caller holds here until the second has tried
+                first_in_persist.set()
                 assert second_waits_or_is_done.wait(5)
 
         def second() -> None:
@@ -515,15 +484,13 @@ class TestPersistAndSetDefaultQuality:
         first = threading.Thread(
             target=lambda: first_result.append(c.persist_and_set_default_quality("256", persist)))
         first.start()
-        deadline = time.monotonic() + 5
-        while persisted_store.get("q") != "256":  # the first caller is in its persist
-            assert time.monotonic() < deadline
-            time.sleep(0.001)
+        assert first_in_persist.wait(5)  # the first caller is in its persist
         later = threading.Thread(target=second)
         later.start()
         for t in (first, later):
             t.join(timeout=10)
         assert not first.is_alive() and not later.is_alive()
+        assert c.pool.wait_idle(10)
         c.drain()
 
         # The interleaving "persist A, persist B, live=B, live=A", where the
@@ -543,7 +510,7 @@ class TestEvictionDuringEncode:
     def test_evicted_mid_encode__result_dropped_then_reencoded(self, tmp_path, quality):
         holder = {}
 
-        def transcode_fn(src: Path, dst: Path, bitrate: int) -> bool:
+        def transcode_fn(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded-from-" + src.read_bytes()[:5])
             if not holder.get("evicted"):
@@ -557,15 +524,16 @@ class TestEvictionDuringEncode:
         c._default_cache_for_test = default_cache
         holder["c"] = c
 
-        assert c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER) is None
+        assert c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK) is None
         assert not c.cache.has("u1", quality)
         assert not default_cache.has("u1", quality)
         assert list((c._scratch_dir).glob("*.m4a")) == []
 
-        result = c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER)
+        result = c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
         assert result is not None and result.transcoded
         target = default_cache if quality == "192" else c.cache
         assert target.has("u1", quality)
+        assert c.pool.wait_idle(10)
         c.drain()
 
     def test_insert__stale_generation__dropped_and_source_deleted(self, tmp_path):
@@ -588,39 +556,38 @@ class TestEvictionDuringEncode:
 class TestSubmitConversion:
     def test_submit_conversion__runs_fn_on_shared_pool(self, tmp_path):
         c = _make_coordinator(tmp_path)
+        c.pool = WorkPool(hard_maximum=1, base_budget=1)
         done = threading.Event()
         received = {}
 
-        def fn(job_id: int) -> None:
-            received["job_id"] = job_id
+        def fn(slot: Slot) -> None:
+            received["slot"] = slot
             done.set()
 
-        c.submit_conversion(fn, 42)
+        c.submit_conversion(fn)
 
         assert done.wait(timeout=5)
-        assert received["job_id"] == 42
-        c.drain()
+        assert received["slot"].source == "conversion"
+        assert c.pool.wait_idle(5)
 
-    def test_submit_conversion__uses_priority_conversion(self, tmp_path):
+    def test_submit_conversion__submits_at_interactive_level_as_a_conversion(self, tmp_path):
         from unittest.mock import MagicMock
 
-        from app.services.encoder_coordinator import _PriorityPool
-
         c = _make_coordinator(tmp_path)
-        c._executor.submit = MagicMock()
+        c.pool = MagicMock()
 
-        def convert_fn(job_id: int) -> None:
+        def convert_fn(slot: Slot) -> None:
             pass
 
-        c.submit_conversion(convert_fn, 7, extra="x")
+        c.submit_conversion(convert_fn)
 
-        c._executor.submit.assert_called_once_with(
-            convert_fn, 7, priority=_PriorityPool.PRIORITY_CONVERSION, extra="x"
+        c.pool.submit.assert_called_once_with(
+            WorkLevel.INTERACTIVE, convert_fn, source="conversion"
         )
 
 
 class TestSourceChangedDuringEncode:
-    """Live gate m-L-08: a loose file imported while its copy was paused kept
+    """A loose file imported while its copy was paused kept
     growing after the import. A pre-warm (or any encode) that read the source
     while it was changing must not keep that encoding: the source's size and
     modification time are compared before and after the transcode."""
@@ -632,7 +599,7 @@ class TestSourceChangedDuringEncode:
 
         source = tmp_path / "source.mp3"
 
-        def transcode_fn(src: Path, dst: Path, bitrate: int) -> bool:
+        def transcode_fn(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded-from-partial")
             if not holder.get("changed"):
@@ -649,21 +616,22 @@ class TestSourceChangedDuringEncode:
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn)
         _, default_cache, _ = c._snapshot_default_state()
 
-        assert c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER) is None
+        assert c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK) is None
         assert not c.cache.has("u1", quality)
         assert not default_cache.has("u1", quality)
         assert list(c._scratch_dir.glob("*.m4a")) == []
 
         # The source is quiet now: the next encode is kept.
-        result = c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER)
+        result = c.encode_for_stream("u1", quality, source_bitrate_kbps=1000, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
         assert result is not None and result.transcoded
         target = default_cache if quality == "192" else c.cache
         assert target.has("u1", quality)
         assert source.read_bytes().endswith(b"the rest of the copy") == (change == "grows")
+        assert c.pool.wait_idle(10)
         c.drain()
 
     def test_a_warm_of_a_source_that_changed_meanwhile_leaves_no_cache_entry(self, tmp_path):
-        def transcode_fn(src: Path, dst: Path, bitrate: int) -> bool:
+        def transcode_fn(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             dst.parent.mkdir(parents=True, exist_ok=True)
             dst.write_bytes(b"encoded-from-partial")
             with open(src, "ab") as f:
@@ -673,15 +641,17 @@ class TestSourceChangedDuringEncode:
         c = _make_coordinator(tmp_path, transcode_fn=transcode_fn, workers=1)
         _, default_cache, gen = c._snapshot_default_state()
 
-        c._warm_one("u1", "192", gen)
+        with _maintenance_slot(c) as slot:
+            c._warm_one(slot, "u1", "192", gen)
 
         assert not default_cache.has("u1", "192")
         assert not c.cache.has("u1", "192")
+        assert c.pool.wait_idle(10)
         c.drain()
 
 
 class TestShutdown:
-    """U06-B-01: the stop request goes ahead of the waiting backlog. An encode
+    """The stop request goes ahead of the waiting backlog. An encode
     already running finishes; nothing that was only queued starts after it."""
 
     def test_shutdown__no_queued_encode_starts_after_the_stop_request(self, tmp_path):
@@ -689,7 +659,7 @@ class TestShutdown:
         first_started = threading.Event()
         encoded: list[Path] = []
 
-        def gated_transcode(src: Path, dst: Path, bitrate: int) -> bool:
+        def gated_transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             encoded.append(dst)
             first_started.set()
             assert release.wait(timeout=10)
@@ -702,6 +672,9 @@ class TestShutdown:
             all_uuids_fn=lambda: ["w1", "w2"],
         )
         c.owner_lookup = lambda _uuid: ADMIN_OWNER
+        c.pool = WorkPool(hard_maximum=1, base_budget=1)
+        # Another interactive job holds the work pool's one slot.
+        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
         conversions: list[int] = []
 
         c.enqueue_prefetch("running", "320", source_bitrate_kbps=1000)
@@ -710,73 +683,45 @@ class TestShutdown:
         c.enqueue_prefetch("queued-1", "320", source_bitrate_kbps=1000)
         c.enqueue_prefetch("queued-2", "256", source_bitrate_kbps=1000)
         c.set_default_quality("128")
-        c.submit_conversion(conversions.append, 7)
+        c.submit_conversion(lambda slot: conversions.append(7))
 
         c.shutdown()
-        c.submit_conversion(conversions.append, 8)  # arrives after the stop
+        c.pool.close()  # the server's stop closes the work pool too
+        c.submit_conversion(lambda slot: conversions.append(8))  # arrives after the stop
+        held.release(finished=True)
         release.set()
         for t in c._executor._threads:
             t.join(timeout=10)
 
         assert not any(t.is_alive() for t in c._executor._threads)
         assert len(encoded) == 1  # only the encode that was already running
+        assert c.pool.wait_idle(5)
         assert conversions == []
 
 
 class TestPoolOrder:
-    """Other-issues row 48 (a): the order the pool runs queued work in, through
-    the public drain(). Today: prefetches first (newest first), then the
-    default-quality work (newest first), then conversions."""
+    """A conversion runs on the work pool at interactive
+    level, so it is granted ahead of waiting warm-up and bulk requests."""
 
-    def test_queued_work_runs_prefetches_then_warm_up_then_conversions(self, tmp_path):
-        release = threading.Event()
-        first_started = threading.Event()
+    def test_a_conversion_is_granted_ahead_of_waiting_warm_up_and_bulk_requests(self, tmp_path):
+        c = _make_coordinator(tmp_path)
+        c.pool = WorkPool(hard_maximum=1, base_budget=1)
         ran: list[str] = []
+        # Another interactive job holds the one slot while the others queue.
+        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        c.pool.submit(WorkLevel.MAINTENANCE, lambda slot: ran.append("warmup"), source="warmup")
+        c.pool.submit(WorkLevel.BULK, lambda slot: ran.append("bulk"), source="upload_import")
+        c.submit_conversion(lambda slot: ran.append("conversion"))
 
-        def recording_transcode(src: Path, dst: Path, bitrate: int) -> bool:
-            ran.append(src.stem)
-            first_started.set()
-            assert release.wait(timeout=10)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            dst.write_bytes(b"encoded" * 10)
-            return True
+        held.release(finished=True)
 
-        c = _make_coordinator(
-            tmp_path, workers=1, transcode_fn=recording_transcode,
-            all_uuids_fn=lambda: ["warm-1", "warm-2"],
-        )
-        sources = tmp_path / "sources"
-        sources.mkdir()
-
-        def source_of(uuid_id: str) -> Path:
-            path = sources / f"{uuid_id}.mp3"
-            path.write_bytes(b"audio" * 100)
-            return path
-
-        c.source_lookup = source_of
-        c.owner_lookup = lambda _uuid: ADMIN_OWNER
-
-        c.enqueue_prefetch("running", "320", source_bitrate_kbps=1000)
-        assert first_started.wait(timeout=10)
-        # Queued while the one worker is busy, in this order:
-        c.submit_conversion(lambda: ran.append("conversion-1"))
-        c.enqueue_prefetch("prefetch-1", "320", source_bitrate_kbps=1000)
-        c.set_default_quality("128")  # queues the cache clean-up and two warm tasks
-        c.enqueue_prefetch("prefetch-2", "256", source_bitrate_kbps=1000)
-        c.submit_conversion(lambda: ran.append("conversion-2"))
-        release.set()
-        c.drain()
-
-        assert ran == [
-            "running",
-            "prefetch-2", "prefetch-1",
-            "warm-2", "warm-1",
-            "conversion-2", "conversion-1",
-        ]
+        assert c.pool.wait_idle(5)
+        assert ran[0] == "conversion"
+        assert sorted(ran) == ["bulk", "conversion", "warmup"]
 
 
 class TestPoolErrorLog:
-    """Other-issues row 61: an exception the encoder pool drops leaves one line
+    """An exception the encoder pool drops leaves one line
     with its type name (never its text, which may name a file)."""
 
     LOGGER = "app.services.encoder_coordinator"
@@ -791,7 +736,8 @@ class TestPoolErrorLog:
             raise RuntimeError("/srv/music/Artist/Song.flac")
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
-            c.submit_conversion(broken)
+            c._executor.submit(broken)
+            assert c.pool.wait_idle(10)
             c.drain()
 
         assert self._lines(caplog) == [("WARNING", "encoder pool task failed: RuntimeError")]
@@ -806,6 +752,7 @@ class TestPoolErrorLog:
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
             c.enqueue_prefetch("uuid-a", "320", source_bitrate_kbps=1000)
+            assert c.pool.wait_idle(10)
             c.drain()
 
         assert self._lines(caplog) == [("WARNING", "prefetch failed: LookupError")]
@@ -820,8 +767,538 @@ class TestPoolErrorLog:
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
             c.set_default_quality(ORIGINAL_QUALITY)
+            assert c.pool.wait_idle(10)
             c.drain()
 
         assert self._lines(caplog) == [
             ("WARNING", "default cache clean-up failed: NotADirectoryError")
         ]
+
+
+# ── The playback count ────────────────────────────────────────────────────────
+
+class _CountingPool:
+    """Stands in for the work pool: records each change of the playback count."""
+
+    def __init__(self) -> None:
+        self.events: list[str] = []
+        self.playback = 0
+
+    def playback_started(self) -> None:
+        self.playback += 1
+        self.events.append("started")
+
+    def playback_ended(self) -> None:
+        self.playback -= 1
+        self.events.append("ended")
+
+
+class TestPlaybackCount:
+    def _coordinator(self, tmp_path, pool, seen_during=None, *, fail=False):
+        def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+            if seen_during is not None:
+                seen_during.append(pool.playback)
+            if fail:
+                raise RuntimeError("ffmpeg blew up")
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(b"encoded" * 10)
+            return True
+
+        c = _make_coordinator(tmp_path, default_quality="192", transcode_fn=transcode)
+        c.pool = pool
+        return c
+
+    def _slot_for_a_warm_up(self, tmp_path):
+        """A slot of a pool of its own: the counting pool above only counts."""
+        return WorkPool(hard_maximum=1, base_budget=1).acquire(
+            WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False
+        )
+
+    @pytest.mark.parametrize("cause", [EncodeCause.STREAM, EncodeCause.PREFETCH])
+    def test_a_stream_or_prefetch_transcode_is_counted_around_the_transcode(
+        self, tmp_path, cause
+    ):
+        pool = _CountingPool()
+        seen: list[int] = []
+        c = self._coordinator(tmp_path, pool, seen)
+        c.encode_for_stream(
+            "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER, cause=cause,
+            held=ToolLane.PLAYBACK,
+        )
+        assert seen == [1]
+        assert pool.events == ["started", "ended"]
+        assert pool.playback == 0
+
+    def test_a_warm_up_transcode_is_not_counted(self, tmp_path):
+        pool = _CountingPool()
+        seen: list[int] = []
+        c = self._coordinator(tmp_path, pool, seen)
+        with self._slot_for_a_warm_up(tmp_path) as slot:
+            result = c.encode_for_stream(
+                "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+                cause=EncodeCause.WARMUP, held=slot,
+            )
+        assert result is not None and result.transcoded
+        assert seen == [0]
+        assert pool.events == []
+
+    def test_a_cache_hit_a_passthrough_and_original_quality_are_not_counted(self, tmp_path):
+        pool = _CountingPool()
+        c = self._coordinator(tmp_path, pool)
+        with self._slot_for_a_warm_up(tmp_path) as slot:
+            c.encode_for_stream(
+                "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+                cause=EncodeCause.WARMUP, held=slot,
+            )
+        c.encode_for_stream(  # the cache answers
+            "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+        )
+        c.encode_for_stream(  # the source is already at or below the bitrate
+            "uuid-b", "320", source_bitrate_kbps=64, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+        )
+        c.encode_for_stream(
+            "uuid-c", ORIGINAL_QUALITY, owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        )
+        assert pool.events == []
+
+    def test_a_refused_linked_master_is_not_counted(self, tmp_path):
+        pool = _CountingPool()
+        c = self._coordinator(tmp_path, pool)
+        target = tmp_path / "target.mp3"
+        target.write_bytes(b"audio")
+        link = tmp_path / "link.mp3"
+        link.symlink_to(target)
+        with pytest.raises(SourceUnavailable):
+            c.encode_for_stream(
+                "uuid-link", "320", source_bitrate_kbps=1000, source_path=link,
+                owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+            )
+        assert pool.events == []
+
+    def test_a_raising_transcode_still_ends_the_count(self, tmp_path):
+        pool = _CountingPool()
+        c = self._coordinator(tmp_path, pool, fail=True)
+        with pytest.raises(RuntimeError):
+            c.encode_for_stream(
+                "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+                cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+            )
+        assert pool.events == ["started", "ended"]
+        assert pool.playback == 0
+
+    def test_with_no_pool_nothing_is_counted(self, tmp_path):
+        c = _make_coordinator(tmp_path, default_quality="192")
+        c.pool = None
+        result = c.encode_for_stream(
+            "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+        )
+        assert result is not None and result.transcoded
+
+
+# ── The slot or lane the encoder's tools run under ────────────────────────────
+
+class _NoSlotPool:
+    """A pool that fails the test when a slot is asked for: prefetch and a
+    stream stay outside it and only tell it the playback count."""
+
+    playback = 0
+
+    def acquire(self, *args, **kwargs):
+        raise AssertionError("acquire was called")
+
+    def submit(self, *args, **kwargs):
+        raise AssertionError("submit was called")
+
+    def playback_started(self) -> None:
+        pass
+
+    def playback_ended(self) -> None:
+        pass
+
+
+def _recording_encoder(tmp_path, *, probed, transcoded, **kwargs):
+    """A coordinator whose bitrate probe and transcode record the options they
+    were given. The probe reports a source far above every bitrate."""
+    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+        transcoded.append((bitrate, options))
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(b"encoded" * 10)
+        return True
+
+    c = _make_coordinator(tmp_path, transcode_fn=transcode, **kwargs)
+
+    def probe(path, timeout=None, *, options=None):
+        probed.append(options)
+        return 1000
+
+    return c, probe
+
+
+class TestToolsRunUnderTheirSlotOrLane:
+    def test_a_stream_passes_the_playback_lane_to_the_probe_and_the_transcode(
+        self, tmp_path, monkeypatch
+    ):
+        probed, transcoded = [], []
+        c, probe = _recording_encoder(tmp_path, probed=probed, transcoded=transcoded)
+        monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
+        c.pool = _NoSlotPool()
+
+        result = c.encode_for_stream(
+            "uuid-a", "320", owner_id=ADMIN_OWNER, cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
+        )
+
+        assert result is not None and result.transcoded
+        assert [o.held for o in probed] == [ToolLane.PLAYBACK]
+        assert [o.held for _, o in transcoded] == [ToolLane.PLAYBACK]
+        assert not probed[0].low_priority and not transcoded[0][1].low_priority
+
+    def test_a_prefetch_passes_the_playback_lane_and_never_asks_the_pool_for_a_slot(
+        self, tmp_path, monkeypatch
+    ):
+        probed, transcoded = [], []
+        c, probe = _recording_encoder(tmp_path, probed=probed, transcoded=transcoded)
+        monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
+        c.pool = _NoSlotPool()
+        c.owner_lookup = lambda _uuid: ADMIN_OWNER
+
+        assert c.enqueue_prefetch("uuid-a", "320") is not None
+        c.drain()
+
+        assert [o.held for o in probed] == [ToolLane.PLAYBACK]
+        assert [o.held for _, o in transcoded] == [ToolLane.PLAYBACK]
+        assert not probed[0].low_priority and not transcoded[0][1].low_priority
+
+    def test_a_stream_at_budget_zero_still_gets_its_audio(self, tmp_path):
+        transcoded = []
+        c, _ = _recording_encoder(tmp_path, probed=[], transcoded=transcoded)
+        c.pool = WorkPool(hard_maximum=1, base_budget=1)
+        c.pool.set_budget(0)
+
+        result = c.encode_for_stream(
+            "uuid-a", "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+            cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+        )
+
+        assert result is not None and result.transcoded
+        assert len(transcoded) == 1
+
+
+def _wait_for(condition, timeout=10.0):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "the condition never held"
+        time.sleep(0.01)
+
+
+def _waiting(pool: WorkPool, source: str) -> int:
+    return pool.snapshot().waiting.get((WorkLevel.MAINTENANCE, source), 0)
+
+
+class TestWarmUpThroughThePool:
+    def _held_pool_coordinator(self, tmp_path, uuids, probed, transcoded, hard_maximum=1):
+        c, probe = _recording_encoder(
+            tmp_path, probed=probed, transcoded=transcoded,
+            default_quality="original", all_uuids_fn=lambda: list(uuids),
+        )
+        c.pool = WorkPool(hard_maximum=hard_maximum, base_budget=1)
+        return c, probe
+
+    def test_warm_up_waits_at_maintenance_and_runs_one_slot_each_at_low_priority(
+        self, tmp_path, monkeypatch
+    ):
+        probed, transcoded = [], []
+        uuids = ["a", "b", "c"]
+        c, probe = self._held_pool_coordinator(tmp_path, uuids, probed, transcoded)
+        monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
+        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+
+        assert c.set_default_quality("192") is True
+
+        assert _waiting(c.pool, "warmup") == 3
+        assert transcoded == []
+        held.release(finished=True)
+        assert c.pool.wait_idle(10)
+
+        assert len(transcoded) == 3
+        for _, options in transcoded:
+            assert isinstance(options.held, Slot)
+            assert options.held.level is WorkLevel.MAINTENANCE
+            assert options.held.source == "warmup" and options.held.count == 1
+            assert options.low_priority
+        assert [o.held for o in probed] == [o.held for _, o in transcoded]
+        assert all(o.low_priority for o in probed)
+
+    def test_a_stale_generation_does_nothing(self, tmp_path):
+        transcoded = []
+        c, _ = _recording_encoder(
+            tmp_path, probed=[], transcoded=transcoded, default_quality="original"
+        )
+        c.all_uuids_fn = lambda: []
+        old_generation = c.warm_generation
+        c.set_default_quality("192")  # moves the generation on
+
+        with _maintenance_slot(c) as slot:
+            c._warm_one(slot, "u1", "256", old_generation)
+
+        assert transcoded == []
+        assert not c.default_cache.has("u1", "256")
+
+    @pytest.mark.parametrize("hard_maximum", [1, 12])
+    def test_a_waiting_identity_request_is_granted_after_at_most_one_warm_up(
+        self, tmp_path, monkeypatch, hard_maximum
+    ):
+        probed, transcoded = [], []
+        uuids = ["a", "b", "c", "d"]
+        c, probe = self._held_pool_coordinator(
+            tmp_path, uuids, probed, transcoded, hard_maximum=hard_maximum
+        )
+        monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
+        events: list[str] = []
+        real_transcode = c.transcode_fn
+
+        def noting_transcode(src, dst, bitrate, options=None):
+            events.append("warmup")
+            return real_transcode(src, dst, bitrate, options=options)
+
+        c.transcode_fn = noting_transcode
+        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        c.set_default_quality("192")
+
+        def identity_request():
+            slot = c.pool.acquire(
+                WorkLevel.MAINTENANCE, source="identity", should_stop=lambda: False
+            )
+            if slot is None:  # the pool was closed by a failed run
+                return
+            events.append("identity")
+            slot.release(finished=True)
+
+        thread = threading.Thread(target=identity_request, daemon=True)
+        thread.start()
+        try:
+            _wait_for(
+                lambda: _waiting(c.pool, "identity") == 1 and _waiting(c.pool, "warmup") == 4
+            )
+            held.release(finished=True)
+            thread.join(timeout=10)
+            assert c.pool.wait_idle(10)
+        finally:
+            c.pool.close()  # ends a request still waiting if the run failed
+
+        assert events.count("warmup") == 4
+        assert events.index("identity") <= 1
+
+    def test_the_default_cache_clean_up_still_runs_on_the_encoders_own_threads(self, tmp_path):
+        c = _make_coordinator(tmp_path, workers=1)
+        threads: list[str] = []
+        real = c._delete_default_cache_files
+
+        def noting(cache):
+            threads.append(threading.current_thread().name)
+            real(cache)
+
+        c._delete_default_cache_files = noting
+
+        c.set_default_quality(ORIGINAL_QUALITY)
+        c.drain()
+
+        assert len(threads) == 1 and threads[0].startswith("encoder-")
+
+
+class TestWithoutAWorkPool:
+    """Conversions and library warm-up run only on the work pool; a coordinator
+    built without one says so instead of doing nothing."""
+
+    LOGGER = "app.services.encoder_coordinator"
+
+    def _lines(self, caplog):
+        return [(r.levelname, r.getMessage()) for r in caplog.records if r.name == self.LOGGER]
+
+    def test_a_conversion_without_a_pool_raises_a_clear_error(self, tmp_path):
+        c = _make_coordinator(tmp_path)
+        c.pool = None
+
+        with pytest.raises(RuntimeError, match="^the encoder has no work pool$"):
+            c.submit_conversion(lambda slot: None)
+
+    def test_a_warm_up_without_a_pool_raises_a_clear_error(self, tmp_path):
+        c = _make_coordinator(tmp_path)
+        c.pool = None
+
+        with pytest.raises(RuntimeError, match="^the encoder has no work pool$"):
+            c.warm_imported("u1", ADMIN_OWNER)
+
+    def test_a_library_warm_up_without_a_pool_is_logged_at_error_once(self, tmp_path, caplog):
+        c = _make_coordinator(tmp_path, all_uuids_fn=lambda: ["u1", "u2", "u3"])
+        c.pool = None
+
+        with caplog.at_level("DEBUG", logger=self.LOGGER):
+            assert c.set_default_quality("256") is False
+            c.drain()
+
+        assert self._lines(caplog) == [("ERROR", "the encoder has no work pool")]
+
+
+class TestStopKillsTheScratchTranscode:
+    """A stream's, prefetch's or warm-up's ffmpeg runs in its own session and
+    would outlive the server: the encoder's stop kills it, and one that starts
+    after the stop is killed on arrival."""
+
+    def test_shutdown_kills_a_running_scratch_transcode(self, tmp_path, monkeypatch):
+        killed: list[int] = []
+        monkeypatch.setattr(
+            "app.services.ffmpeg_runner.os.killpg", lambda pid, sig: killed.append(pid)
+        )
+        started = threading.Event()
+        release = threading.Event()
+        pids = iter([900101, 900102])
+
+        def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+            # Stands in for run_ffmpeg: registers its process for the run.
+            registry = options.registry
+            if registry is not None:
+                registry.register(options.job_id, SimpleNamespace(pid=next(pids)))
+            try:
+                started.set()
+                assert release.wait(timeout=10)
+            finally:
+                if registry is not None:
+                    registry.discard(options.job_id)
+            return False
+
+        c = _make_coordinator(tmp_path, workers=1, transcode_fn=transcode)
+        results: list = []
+
+        def stream(uuid_id: str) -> None:
+            results.append(c.encode_for_stream(
+                uuid_id, "320", source_bitrate_kbps=1000, owner_id=ADMIN_OWNER,
+                cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK,
+            ))
+
+        running = threading.Thread(target=stream, args=("running",))
+        running.start()
+        try:
+            assert started.wait(timeout=10)
+
+            c.shutdown()
+
+            assert killed == [900101]
+        finally:
+            release.set()
+            running.join(timeout=10)
+        assert not running.is_alive()
+
+        stream("late")  # starts after the stop
+
+        assert killed == [900101, 900102]
+        assert results == [None, None]
+
+
+class TestWarmUpSkipsALowBitrateTrack:
+    def test_startup_does_not_probe_a_track_below_the_target(self, tmp_path, monkeypatch):
+        probed, transcoded = [], []
+        c, probe = _recording_encoder(
+            tmp_path, probed=probed, transcoded=transcoded,
+            default_quality="256", all_uuids_fn=lambda: ["low", "unknown"],
+        )
+        monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
+        c.stored_bitrate_lookup = {"low": 128, "unknown": None}.get
+
+        c.startup()
+        assert c.pool.wait_idle(10)
+        c.drain()
+
+        assert len(probed) == 1  # only the track whose stored bitrate is unknown
+        assert [bitrate for bitrate, _ in transcoded] == [256]
+        assert c.default_cache.has("unknown", "256")
+        assert not c.default_cache.has("low", "256")
+
+
+class TestWarmingWhenTheLibraryCannotBeRead:
+    """A database error while listing the library is not an empty library: the
+    warm is skipped and the operator's log says so, once."""
+
+    SKIPPED = "default-quality warming skipped"
+
+    @staticmethod
+    def _locked():
+        import sqlite3
+
+        def all_uuids():
+            raise sqlite3.OperationalError("database is locked")
+
+        return all_uuids
+
+    def _skipped_lines(self, caplog):
+        return [
+            r for r in caplog.records
+            if self.SKIPPED in r.getMessage()
+        ]
+
+    def test_a_default_change_with_an_unreadable_library_queues_nothing(self, tmp_path, caplog):
+        c = _make_coordinator(
+            tmp_path, default_quality=ORIGINAL_QUALITY, all_uuids_fn=self._locked()
+        )
+        queued: list[str] = []
+        c._submit_warm = lambda uuid_id, quality, generation: queued.append(uuid_id)
+
+        with caplog.at_level("DEBUG"):
+            warming = c.set_default_quality("192")
+
+        assert warming is False
+        assert queued == []
+        lines = self._skipped_lines(caplog)
+        assert [r.levelname for r in lines] == ["WARNING"]
+        assert "OperationalError" in lines[0].getMessage()
+        assert "locked" not in lines[0].getMessage()
+
+    def test_start_up_with_an_unreadable_library_does_not_raise_and_logs_the_skip(
+        self, tmp_path, caplog
+    ):
+        c = _make_coordinator(tmp_path, default_quality="192", all_uuids_fn=self._locked())
+        queued: list[str] = []
+        c._submit_warm = lambda uuid_id, quality, generation: queued.append(uuid_id)
+
+        with caplog.at_level("DEBUG"):
+            c.startup()
+            assert c.pool.wait_idle(10)
+
+        assert queued == []
+        lines = self._skipped_lines(caplog)
+        assert [r.levelname for r in lines] == ["WARNING"]
+        assert "OperationalError" in lines[0].getMessage()
+
+    def test_a_default_change_that_queues_work_answers_true(self, tmp_path):
+        c = _make_coordinator(
+            tmp_path, default_quality=ORIGINAL_QUALITY, all_uuids_fn=lambda: ["a"]
+        )
+        c._submit_warm = lambda uuid_id, quality, generation: None
+
+        assert c.set_default_quality("192") is True
+
+    def test_a_default_change_for_an_empty_library_queues_nothing_and_answers_false(
+        self, tmp_path
+    ):
+        c = _make_coordinator(
+            tmp_path, default_quality=ORIGINAL_QUALITY, all_uuids_fn=lambda: []
+        )
+
+        assert c.set_default_quality("192") is False
+
+    def test_the_library_list_raises_on_a_database_error(self, db, monkeypatch):
+        import sqlite3
+        from contextlib import contextmanager
+
+        @contextmanager
+        def locked(self, **kwargs):
+            raise sqlite3.OperationalError("database is locked")
+            yield  # pragma: no cover
+
+        monkeypatch.setattr(type(db), "_connection", locked)
+
+        with pytest.raises(sqlite3.OperationalError):
+            db.get_all_track_uuids(owner_id=db.owner_id)

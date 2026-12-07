@@ -1,5 +1,4 @@
-"""7A.3c S4 (spec §6 step 6 and restart rules, D38, 7A.3b hand-over; 7-U07):
-the startup step finishes what a finished commit journal left behind.
+"""The startup step finishes what a finished commit journal left behind.
 
 - ``imported``: clean-up only. The staged source goes (its quota row is
   released in the transaction that clears the item's path), a leftover work
@@ -23,20 +22,9 @@ from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import RecordingSeam, library_track, track_row
-from tests.upload_recovery_fixtures import World, art_ids
+from tests.upload_recovery_fixtures import art_ids
 from tests.upload_validation_fixtures import item_row, stage_item
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 
 def journal_rows(db, commit) -> list:
@@ -105,7 +93,7 @@ def test_a_finished_import_loses_its_journal_row_once_clean(world):
     commit = world.commit()
     assert world.worker().process_one() == "imported"
     final = track_row(world.db, commit["track"])["file_path"]
-    assert journal_rows(world.db, commit) == [{"state": "imported"}]  # 7A.3b keeps it
+    assert journal_rows(world.db, commit) == [{"state": "imported"}]
 
     world.recover()
 
@@ -144,6 +132,36 @@ def test_an_import_whose_source_cannot_be_removed_keeps_its_row_until_a_later_pa
     world.recover()
 
     assert_imported_and_clean(world, commit, final)
+
+
+def test_a_refused_library_folder_does_not_hold_back_the_upload_side_clean_up(world, tmp_path, caplog):
+    """The staged source and the work reservation are the operation's own and sit
+    in the uploads folder: they are released whatever became of the library
+    folder. Only the library-side work waits, so the row is kept."""
+    from app.services import upload_recovery
+    from tests.upload_commit_fixtures import FakeCoverArt
+
+    commit = world.crash_at("after_insert_commit")  # imported, source still staged
+    add_work_row(world.db, commit)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (world.music / "away").symlink_to(outside, target_is_directory=True)
+    sql(world.db, "UPDATE users SET library_folder = 'away' WHERE id = ?", (commit["owner_id"],))
+    assert commit["source"].exists() and "upload_source" in purposes(world.db, commit)
+
+    with caplog.at_level("WARNING", logger="app.services.upload_recovery"):
+        cleaned = upload_recovery.clean_finished_journal(
+            world.db, journal(world.db, commit), uploads_root=world.music / ".uploads",
+            music_library_dir=world.music, cover_art=FakeCoverArt())
+
+    assert cleaned is False
+    [kept] = [r.getMessage() for r in caplog.records if r.name == "app.services.upload_recovery"
+              and "finished upload journal kept: LibraryChanged" in r.getMessage()]
+    assert "/" not in kept
+    assert not commit["source"].exists()
+    assert "upload_source" not in purposes(world.db, commit)
+    assert "upload_work" not in purposes(world.db, commit)
+    assert journal_rows(world.db, commit) == [{"state": "imported"}]  # kept for the next pass
 
 
 def test_an_import_never_removes_a_source_its_item_no_longer_records(world):
@@ -296,7 +314,7 @@ def test_a_crash_after_a_failure_journal_is_cleaned_and_the_unrelated_file_kept(
     assert open(final, "rb").read() == b"someone else's file"
     assert not commit["work"].exists()
     assert purposes(world.db, commit) == ["upload_source"]
-    assert art_ids(world.db) == []  # 7A.3a review #4b: created art released
+    assert art_ids(world.db) == []
     assert journal_rows(world.db, commit) == []
     item = item_row(world.db, commit)
     assert item["state"] == "review_ready" and item["source_path"] == str(commit["source"])
@@ -317,7 +335,7 @@ def test_a_failed_work_copy_that_cannot_be_removed_stays_counted(world, monkeypa
 
 
 def test_a_failure_before_prepared_with_a_kept_work_copy_is_cleaned(world):
-    """7A.3a review #4a: fail_upload_commit kept the work copy's durable row."""
+    """fail_upload_commit kept the work copy's durable row."""
     commit = world.crash_at("after_work_fsync")
     sql(world.db, "UPDATE upload_commit_journal SET state = 'failed', lease_boot_id = NULL"
                   " WHERE owner_id = ? AND operation_uuid = ?", (commit["owner_id"], commit["op"]))

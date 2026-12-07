@@ -1,8 +1,8 @@
-"""7A.3b S3: keep-both. In the insert transaction the commit seeds a
+"""Keep-both. In the insert transaction the commit seeds a
 ``dismissed`` exact duplicate pair for every acknowledged exact library match
-(fingerprint-only matches are never seeded, plan D33) and persists its frozen
+(fingerprint-only matches are never seeded) and persists its frozen
 acknowledgements as ``upload_item_acknowledgements`` rows (only those that
-resolve under the owner: SC-28). Import both is symmetric: whichever of two
+resolve under the owner). Import both is symmetric: whichever of two
 items commits first, the later one passes through the earlier one's persisted
 rows. Everything runs through the real commit worker and publisher."""
 
@@ -15,14 +15,8 @@ from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
 from tests.upload_commit_fixtures import NOW, accept, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import frozen_acks, library_track, make_publisher
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, item_row, new_uuid, print_of, stage_item
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def pairs(db) -> list[dict]:
@@ -97,7 +91,7 @@ def test_an_acknowledged_fingerprint_only_match_is_not_seeded(db, music):
     assert run(db, music) == "imported"
 
     assert pairs(db) == []
-    # The acknowledgement itself is still persisted (this part is what is missing before S3).
+    # The acknowledgement itself is still persisted.
     assert ack_rows(db, commit) == {("library_track", lib)}
 
 

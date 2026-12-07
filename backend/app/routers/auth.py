@@ -12,7 +12,7 @@ from app.auth.sessions import revoke_session_hash
 from app.auth.signup_policy import SignupDisabled, UserLimitReached
 from app.core.api_errors import api_error
 from app.core.bounded_body import json_body
-from app.database.database import UsernameTaken
+from app.database.users import UsernameTaken
 from app.services.import_folders import prepare_signup_import_folder
 from app.models.auth import AuthResponse, AuthUser, Credentials, MeResponse
 
@@ -83,6 +83,10 @@ def register(request: Request, credentials: Credentials = Depends(_credentials))
             state.settings.user_import_dir,
             result.folder_choice,
             state.user_file_watcher,
+            owner_id=result.user.id,
+            database=database,
+            waiting_work=state.waiting_work,
+            floor=state.settings.storage_free_space_floor_bytes,
         )
 
     return _run(

@@ -1,6 +1,5 @@
-/// Phase 9 §6: the platform side of saving and sharing a recap export. This
-/// interface is the one seam tests fake (plan 9C.2). Model code: nothing
-/// from `ui/`.
+/// The platform side of saving and sharing a recap export. This interface
+/// is the one seam tests fake. Model code: nothing from `ui/`.
 library;
 
 import 'dart:io';

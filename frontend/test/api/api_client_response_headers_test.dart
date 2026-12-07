@@ -1,4 +1,4 @@
-// Phase 7B.1a (D24, SC-01 rule 6): a GET that returns the response headers
+// A GET that returns the response headers
 // with the JSON body, so a page fetcher can read the server's
 // `X-Server-Instance-Id` stamp. Same request, retry and error semantics as
 // `getJson`.

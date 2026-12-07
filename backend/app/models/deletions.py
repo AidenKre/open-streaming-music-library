@@ -1,4 +1,4 @@
-"""Deletion API DTOs (Phase 8 spec §4). The one home for deletion request/response models."""
+"""Deletion API DTOs. The one home for deletion request/response models."""
 
 from typing import Literal
 from uuid import UUID
@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from app.core.deletion_states import ITEM_DETAIL_CODES, ITEM_ERROR_CODES
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX
 
 ItemErrorCode = Literal[ITEM_ERROR_CODES]
 ItemDetailCode = Literal[ITEM_DETAIL_CODES]
@@ -22,7 +23,7 @@ class DeletionTarget(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     uuid_id: UUID
-    base_revision: StrictInt = Field(ge=0, le=2**63 - 1)  # SQLite INTEGER range
+    base_revision: StrictInt = Field(ge=0, le=SQLITE_INTEGER_MAX)
 
 
 class DeletionPreviewRequest(BaseModel):
@@ -50,6 +51,9 @@ class DeletionPreviewTarget(BaseModel):
     missing_master: bool
     conflict: bool
     busy: bool
+    # why `master_exists` is null when the cause is known: the system refused a look at the
+    # file or a folder on its way (`permission_refused`); null otherwise
+    master_error: Literal["permission_refused"] | None = None
 
 
 class DeletionPreviewResponse(BaseModel):
@@ -78,7 +82,7 @@ class DeletionJobRequest(BaseModel):
         return self
 
     def receipt_model(self) -> DeletionReceiptRequest:
-        """Plan D6: the hashed request, order-normalised. The receipt key is
+        """The hashed request, order-normalised. The receipt key is
         owner + operation uuid, so the hashed body carries every target."""
         return DeletionReceiptRequest(
             targets=sorted(self.targets, key=lambda t: (str(t.uuid_id), t.base_revision)),
@@ -95,6 +99,9 @@ class DeletionJobItemOut(BaseModel):
     error: ItemErrorCode | None
     tombstone_revision: int | None
     details: list[ItemDetailCode]
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
 
 
 class DeletionJobOut(BaseModel):

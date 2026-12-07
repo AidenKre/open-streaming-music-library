@@ -6,9 +6,9 @@ import 'package:frontend/ui/collection_detail_controller.dart';
 import 'package:frontend/ui/library_actions.dart';
 
 /// The in-body Play / Shuffle header of an album or artist detail page (never
-/// the browse-all lists, spec §5). A view: it renders the controller's busy
+/// the browse-all lists). A view: it renders the controller's busy
 /// state and message and the shared availability predicate, and forwards taps
-/// to the controller only (SC-26).
+/// to the controller only.
 class CollectionActionHeader extends ConsumerWidget {
   const CollectionActionHeader(
       {super.key, required this.scope, this.empty = false});

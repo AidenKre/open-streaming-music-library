@@ -8,9 +8,12 @@ sealed class PassOutcome {
   const PassOutcome();
 }
 
-/// Caught up: the backoff resets; nothing is scheduled.
+/// Caught up: the backoff resets. With [rerunAfter], work waits for a
+/// time and one more pass runs after that delay; a request meanwhile runs a
+/// pass at once.
 final class PassDone extends PassOutcome {
-  const PassDone();
+  const PassDone({this.rerunAfter});
+  final Duration? rerunAfter;
 }
 
 /// The pass used its budget and work remains: run again after a yield.
@@ -34,7 +37,7 @@ final class PassFailed extends PassOutcome {
   final Duration? retryAfter;
 }
 
-/// SC-13: runs one subsystem's pass at a time. Requests (from any trigger)
+/// Runs one subsystem's pass at a time. Requests (from any trigger)
 /// start a pass, or coalesce into exactly one rerun while a pass runs or a
 /// failure backs off. A budgeted pass that reports [PassMoreWork] runs again
 /// after a yield; a [PassFailed] (or a pass that throws) schedules one
@@ -66,6 +69,10 @@ class SingleFlightRunner {
   /// Closed by a [PassParked], not by [quiesce]: [resumeParked] may reopen.
   bool _parked = false;
   Timer? _retry;
+
+  /// The pass a [PassDone.rerunAfter] asked for; any pass that starts
+  /// replaces it.
+  Timer? _rerun;
   Future<void>? _loop;
   final _idleWaiters = <Completer<void>>[];
 
@@ -105,18 +112,22 @@ class SingleFlightRunner {
     return waiter.future;
   }
 
-  /// SC-15 quiesce: no further passes; cancels a pending retry; completes
+  /// Quiesce: no further passes; cancels a pending retry; completes
   /// once the pass in flight (if any) has finished. Idempotent.
   Future<void> quiesce() async {
     _closed = true;
     _parked = false;
     _retry?.cancel();
     _retry = null;
+    _rerun?.cancel();
+    _rerun = null;
     _reasons.clear();
     await _loop;
   }
 
   void _start() {
+    _rerun?.cancel();
+    _rerun = null;
     _running = true;
     // Promptly, but never inside the caller's own stack.
     _loop = Future<void>.microtask(_drive);
@@ -142,9 +153,12 @@ class SingleFlightRunner {
         }
         if (_closed) return;
         switch (outcome) {
-          case PassDone():
+          case PassDone(:final rerunAfter):
             _backoff.reset();
-            if (_reasons.isEmpty) return;
+            if (_reasons.isEmpty) {
+              if (rerunAfter != null) _rerun = _timer(rerunAfter, _onRerun);
+              return;
+            }
           case PassParked():
             _closed = true;
             _parked = true;
@@ -174,6 +188,12 @@ class SingleFlightRunner {
 
   void _onRetry() {
     _retry = null;
+    if (_closed || _running) return;
+    _start();
+  }
+
+  void _onRerun() {
+    _rerun = null;
     if (_closed || _running) return;
     _start();
   }

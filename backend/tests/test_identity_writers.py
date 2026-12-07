@@ -1,4 +1,4 @@
-"""Phase 6.5A.2b: the audio identity writers (spec §6.2, SC-25 writers, SC-16a).
+"""The audio identity writers.
 
 The post-commit wake-up signal, the two transaction primitives
 ``_insert_audio_identity_in`` / ``_mark_audio_identity_stale_in`` and the
@@ -26,6 +26,7 @@ from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_rows import DIGEST, _identity
 from tests.sqlite_helpers import sql_dicts
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
+from app.database.tracks import SIZE_UNCHANGED
 
 
 def _bare_track(db, owner_id=None) -> str:
@@ -77,7 +78,7 @@ def test_a_notify_from_another_thread_ends_a_blocked_wait():
     assert woke == [True]
 
 
-# --- _insert_audio_identity_in (spec §6.2 ingest row) -------------------------------
+# --- _insert_audio_identity_in ------------------------------------------------------
 
 LIFECYCLE = {"match_state": "pending", "priority": 0, "attempts": 0, "next_attempt_at": None}
 
@@ -110,7 +111,7 @@ def test_the_fingerprint_layer_is_pending_only_when_a_fingerprinter_is_present(d
 
 
 def test_a_failed_hash_is_stored_pending_never_failed(db):
-    """Plan D12: a compute failure at ingest (ffmpeg missing, timeout, kill)
+    """A compute failure at ingest (ffmpeg missing, timeout, kill)
     leaves the exact layer pending for the worker; unknown, not failed."""
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, AudioIdentity(
@@ -157,7 +158,7 @@ def test_a_second_insert_bumps_the_generation_and_replaces_the_values(db):
 
 
 def test_the_insert_primitive_never_commits(db):
-    """SC-16a: ``_<verb>_in`` never opens, commits or closes a connection."""
+    """``_<verb>_in`` never opens, commits or closes a connection."""
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, _current(), commit=False)
 
@@ -203,7 +204,7 @@ def test_the_owners_library_passes_the_fingerprinter_flag(db):
 
 
 def test_a_failure_before_commit_leaves_neither_the_track_nor_its_identity(db, monkeypatch):
-    """Exit proof: identity and track commit together or not at all."""
+    """Identity and track commit together or not at all."""
     real = Database._insert_audio_identity_in
     crashed = []
 
@@ -243,7 +244,7 @@ def test_the_carried_identity_never_reaches_a_serialized_track():
     assert "audio_identity" not in track.model_dump_json()
 
 
-# --- _mark_audio_identity_stale_in (spec §6.2 Phase 1 rows, plan D8/D13) ----------
+# --- _mark_audio_identity_stale_in -----------------------------------------------
 
 
 def _settled_row(db, fp_state="current", owner_id=None):
@@ -285,8 +286,8 @@ def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before)
     assert _mark(db, uuid_id, reason) is True
 
     row = _identity(db, uuid_id)
-    # Pre-merge A3-01: the audio changed, so the old digest is dropped (unknown
-    # until recomputed), never left to match as an exact copy.
+    # The audio changed, so the old digest is dropped (unknown until
+    # recomputed), never left to match as an exact copy.
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
         **STALE, **KEPT, "exact_kind": None, "exact_digest": None, "fp_state": "pending"}
 
@@ -294,7 +295,7 @@ def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before)
 @pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
 def test_a_mark_never_claims_a_fingerprinter_exists(db, reason):
     """A row written without a fingerprinter stays ``unavailable``; only the
-    startup reconcile (6.5B.1b) turns it pending when a tool appears."""
+    startup reconcile turns it pending when a tool appears."""
     uuid_id = _settled_row(db, fp_state="unavailable")
 
     _mark(db, uuid_id, reason)
@@ -328,7 +329,7 @@ def test_the_mark_primitive_never_commits(db):
     assert _identity(db, uuid_id) == before
 
 
-# --- the owned public mark (SC-28: reached only through the owner's track) ---------
+# --- the owned public mark (reached only through the owner's track) -----------------
 
 
 def test_the_owner_marks_its_own_track_through_its_library(db):
@@ -349,7 +350,7 @@ def test_another_owner_can_never_mark_a_foreign_track(db):
     assert _identity(db, uuid_id) == before
 
 
-# --- SC-16a: no public wrapper (no second connection) inside a writer transaction ---
+# --- no public wrapper (no second connection) inside a writer transaction ---
 
 @pytest.fixture
 def connection_depth(monkeypatch):
@@ -374,11 +375,11 @@ def connection_depth(monkeypatch):
 def test_no_identity_writer_opens_a_connection_inside_its_transaction(db, connection_depth):
     track = _new_track(identity=_current())
     assert db.add_track(track, fingerprinter_present=True)
-    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision, master_rewritten=True)
+    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision, master_rewritten=True, file_size=SIZE_UNCHANGED)
     db.mark_audio_identity_stale(track.uuid_id, "tag_write")
     assert db.refresh_track_audio_properties(
         track.uuid_id, codec="flac", bitrate_kbps=None, sample_rate_hz=None, channels=None,
-        duration=None, owner_id=db.owner_id,
+        duration=None, owner_id=db.owner_id, file_size=None,
     ) is not None
 
     assert _identity(db, track.uuid_id)["generation"] == 4

@@ -5,7 +5,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 
 /// A small catalog for queue and playback tests: tracks inserted through the
 /// sync DTO path, with their artists and albums (moved here from five test
-/// files, APP-TEST stage 2).
+/// files).
 class LibraryFixture {
   final AppDatabase db;
   int _nextArtistId = 1;

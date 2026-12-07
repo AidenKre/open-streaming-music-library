@@ -1,12 +1,10 @@
-"""Piece 8A.2b S4 (spec §4 job row, §5 schema; SC-16c with DEV-7-01; plan D6,
-O5): ``Database.create_deletion_job`` durably accepts a deletion job through
-the shared operation receipt (kind ``track_deletion``, keyed by owner +
-operation UUID): one ``deletion_jobs`` row ``accepted`` and one ``pending``
-item per target in request order. An exact replay returns False and writes no
-second row; the same UUID with different targets or revisions raises
-``OperationConflict``. Targets are frozen as given: nothing is looked up, so a
-foreign or unknown UUID is stored like any other (8A.3c answers it
-``not_found``). ``get_deletion_job`` reads the caller's own job only.
+"""``Database.create_deletion_job`` durably accepts a deletion job through the
+shared operation receipt (kind ``track_deletion``, keyed by owner + operation
+UUID): one ``deletion_jobs`` row ``accepted`` and one ``pending`` item per
+target in request order. An exact replay returns False and writes no second row;
+the same UUID with different targets or revisions raises ``OperationConflict``.
+Targets are frozen as given: nothing is looked up, so a foreign or unknown UUID
+is stored like any other (the executor answers it ``not_found``). ``get_deletion_job`` reads the caller's own job only.
 """
 
 import sqlite3
@@ -15,25 +13,14 @@ import uuid
 import pytest
 
 from app.database.operation_receipts import OperationConflict
-from app.library import Library
 from app.models.deletions import DeletionJobRequest
-from tests.owned_database import add_test_user
+from tests.deletion_world import me, sam  # noqa: F401  (fixtures)
 from tests.sqlite_helpers import sql_rows
 
 OP = "11111111-1111-4111-8111-111111111111"
 A = "aaaaaaaa-0000-4000-8000-000000000001"
 B = "bbbbbbbb-0000-4000-8000-000000000002"
 C = "cccccccc-0000-4000-8000-000000000003"
-
-
-@pytest.fixture
-def me(db):
-    return Library(db, db.owner_id)
-
-
-@pytest.fixture
-def sam(db):
-    return Library(db, add_test_user(db, "sam"))
 
 
 def _request(*targets, op=OP):
@@ -81,7 +68,7 @@ def test_an_exact_replay_returns_false_and_writes_no_second_row(db, me):
 
 
 def test_a_replay_with_the_targets_reordered_is_the_same_request(db, me):
-    # Plan D6: the hashed request is order-normalised; the job keeps its first order.
+    # The hashed request is order-normalised; the job keeps its first order.
     assert me.create_deletion_job(_request((A, 1), (B, 2)), now=500)
     before = _job_rows(db)
 
@@ -121,7 +108,7 @@ def test_an_operation_uuid_used_for_another_kind_conflicts(db, me):
 
 
 def test_another_users_operation_uuid_is_no_handle_on_my_job(db, me, sam):
-    # Receipts are keyed per owner (DEV-7-01): sam reusing my UUID gets his own job.
+    # Receipts are keyed per owner: sam reusing my UUID gets his own job.
     assert me.create_deletion_job(_request((A, 1)), now=500)
 
     assert sam.create_deletion_job(_request((B, 7)), now=600) is True
@@ -165,9 +152,11 @@ def test_get_reads_the_job_and_its_items_in_position_order(db, me):
         "created_at": 500,
         "items": [
             {"uuid_id": C, "position": 0, "base_revision": 3, "status": "pending",
-             "error_code": None, "tombstone_revision": None, "detail_json": None},
+             "error_code": None, "tombstone_revision": None, "detail_json": None,
+             "title": None, "artist": None, "album": None},
             {"uuid_id": A, "position": 1, "base_revision": 1, "status": "pending",
-             "error_code": None, "tombstone_revision": None, "detail_json": None},
+             "error_code": None, "tombstone_revision": None, "detail_json": None,
+             "title": None, "artist": None, "album": None},
         ],
     }
 

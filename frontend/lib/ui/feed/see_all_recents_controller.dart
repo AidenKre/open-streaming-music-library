@@ -13,8 +13,7 @@ import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/snapshot_paging_controller.dart';
 
-/// See all's input and presentation state (Phase 6 §3 See all, §7; SC-09,
-/// SC-10, SC-26).
+/// See all's input and presentation state.
 abstract interface class SeeAllRecentsControls implements Listenable {
   /// See all's own Downloaded chip (`manual`), seeded from Home's value.
   BrowseFilters get filters;

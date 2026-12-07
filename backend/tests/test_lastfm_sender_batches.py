@@ -1,6 +1,6 @@
-"""9D.2b (spec §7.8, review 9-U09b and the §3 9D fixture): which users the sender
-serves, which rows go into a request, and that it reads them only after the gate
-let it through. Injected clocks only; the fake Last.fm never opens a socket."""
+"""Which users the sender serves, which rows go into a request, and that it
+reads them only after the gate let it through. Injected clocks only; the fake
+Last.fm never opens a socket."""
 
 import pytest
 
@@ -11,9 +11,10 @@ from tests.lastfm_sender_rig import (
     SETTLE_S,
     WALL_MS,
     connect_user,
+    during_the_gate_wait,
     execute,
-    make_rig,
     queue_row,
+    rig,  # noqa: F401  (the fixture)
     row,
     rows,
     sent,
@@ -24,11 +25,6 @@ from tests.lastfm_sender_rig import (
 def ok_all(timestamps):
     timestamps = list(timestamps)
     return ok_scrobbles(len(timestamps), 0, [scrobble_result(t) for t in timestamps])
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
 
 
 def test_a_settled_users_rows_go_out_in_one_signed_request_and_are_marked_sent(rig):
@@ -226,14 +222,10 @@ def test_a_user_with_only_future_listens_is_not_due(rig):
 # --- the gate first, then the read ----------------------------------------------------------
 
 
-def _during_the_gate_wait(rig, action):
-    rig.gate_clock.on_wait.append(lambda timeout: action())
-
-
 def test_a_disconnect_during_the_gate_wait_sends_nothing(rig):
     ana = connect_user(rig, "ana")
     queue_row(rig, ana)
-    _during_the_gate_wait(rig, lambda: rig.db.disconnect_lastfm(owner_id=ana))
+    during_the_gate_wait(rig, lambda: rig.db.disconnect_lastfm(owner_id=ana))
 
     rig.sender.run_pass()
 
@@ -245,7 +237,7 @@ def test_a_disconnect_during_the_gate_wait_sends_nothing(rig):
 def test_a_cli_disable_during_the_gate_wait_sends_nothing(rig):
     ana = connect_user(rig, "ana")
     pending = queue_row(rig, ana)
-    _during_the_gate_wait(
+    during_the_gate_wait(
         rig, lambda: execute(rig, "UPDATE users SET disabled_at = ? WHERE id = ?", (WALL_MS, ana))
     )
 
@@ -258,7 +250,7 @@ def test_a_cli_disable_during_the_gate_wait_sends_nothing(rig):
 def test_a_reconnect_flag_set_during_the_gate_wait_sends_nothing(rig):
     ana = connect_user(rig, "ana")
     pending = queue_row(rig, ana)
-    _during_the_gate_wait(
+    during_the_gate_wait(
         rig, lambda: execute(rig, "UPDATE lastfm_connections SET needs_reconnect = 1 WHERE owner_id = ?", (ana,))
     )
 
@@ -271,7 +263,7 @@ def test_a_reconnect_flag_set_during_the_gate_wait_sends_nothing(rig):
 def test_a_stop_during_the_gate_wait_sends_nothing(rig):
     ana = connect_user(rig, "ana")
     pending = queue_row(rig, ana)
-    _during_the_gate_wait(rig, lambda: rig.state.stop("test"))
+    during_the_gate_wait(rig, lambda: rig.state.stop("test"))
 
     rig.sender.run_pass()
 
@@ -282,7 +274,7 @@ def test_a_stop_during_the_gate_wait_sends_nothing(rig):
 def test_rows_queued_during_the_gate_wait_are_read_after_it(rig):
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 200)
-    _during_the_gate_wait(rig, lambda: queue_row(rig, ana, listened_at_s=NOW_S - 100))
+    during_the_gate_wait(rig, lambda: queue_row(rig, ana, listened_at_s=NOW_S - 100))
     rig.fake.queue(ok_all([NOW_S - 200, NOW_S - 100]))
 
     rig.sender.run_pass()
@@ -319,9 +311,6 @@ def test_a_crash_between_sending_and_recording_leaves_the_rows_pending_and_the_n
     assert {row(rig, u)["status"] for u in uuids} == {"sent"}
 
 
-# --- review r1 ----------------------------------------------------------------------------------
-
-
 def test_r1_one_users_failure_neither_ends_the_pass_nor_starves_the_others(rig, caplog, monkeypatch):
     import logging
 
@@ -331,8 +320,8 @@ def test_r1_one_users_failure_neither_ends_the_pass_nor_starves_the_others(rig, 
     queue_row(rig, ana, listened_at_s=NOW_S - 200)
     queue_row(rig, ben, listened_at_s=NOW_S - 100)
     rig.fake.queue(ok_all([NOW_S - 100]))
-    # An unexpected failure while serving ana. (A row the client refuses is no
-    # longer one: 9-R1-40 settles it failed/invalid_row, test_lastfm_sender_settle.py.)
+    # An unexpected failure while serving ana. (A row the client refuses is not
+    # one: it is settled failed/invalid_row, see test_lastfm_sender_settle.py.)
     real_read = rig.db.read_lastfm_batch
 
     def read(**kwargs):

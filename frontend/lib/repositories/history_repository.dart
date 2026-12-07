@@ -65,7 +65,7 @@ class ListenDraft {
 /// How a draft finalization ended.
 enum DraftFinalization { inserted, alreadyPresent, conflict }
 
-/// The local history store (Phase 5 §3/§4, SC-01 rule 4, SC-02, SC-11).
+/// The local history store.
 /// Every write runs in a transaction fenced by the session binding token.
 class HistoryRepository {
   HistoryRepository(this._db, {
@@ -81,7 +81,7 @@ class HistoryRepository {
   static const maxBatchEvents = 200;
   static const maxBatchBytes = 256 * 1024;
 
-  // ---- listen drafts (active_listens, Phase 5 §3/§7) ------------------
+  // ---- listen drafts (active_listens) -----------------------------------
 
   /// Creates or checkpoints an accumulating listen draft (fenced). A
   /// frozen (finalizing) draft is never changed: its payload is final.
@@ -298,7 +298,7 @@ class HistoryRepository {
   /// same transaction (to the last returned revision; an empty page leaves
   /// it). Validates the page first ([HistoryProtocolException], nothing
   /// changed); a server whose latestRevision is below [requestedAfter] has
-  /// regressed (SC-01 rule 5). Existing events keep their payload and
+  /// regressed. Existing events keep their payload and
   /// pending flag; missing server metadata is filled from the echo. A
   /// different payload for a known UUID throws [HistoryPayloadConflict].
   Future<void> applyPage(
@@ -394,7 +394,7 @@ class HistoryRepository {
   }) async {
     // Only a still-pending event is held back: a response handled after the
     // event was resolved meanwhile (Keep server version, an echo) would
-    // otherwise leave a failure nothing can clear (review 2026-11-07).
+    // otherwise leave a failure nothing can clear.
     final pending = await (_db.select(_db.historyEvents)
           ..where((t) =>
               t.eventUuid.equals(eventUuid) & t.pendingUpload.equals(true)))

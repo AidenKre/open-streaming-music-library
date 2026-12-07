@@ -1,5 +1,4 @@
-"""Phase M.1b (M-U11 logout/me, spec §5.2, §5.4 "Lifecycle"):
-``POST /auth/logout`` and ``GET /auth/me``.
+"""``POST /auth/logout`` and ``GET /auth/me``.
 
 - Logout revokes the calling session: its API token and its media token stop
   working on the next request. It answers 204. Revoking is idempotent in the

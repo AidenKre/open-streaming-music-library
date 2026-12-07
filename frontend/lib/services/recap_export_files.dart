@@ -1,4 +1,4 @@
-/// Phase 9 §6: saving and sharing a recap export through an owned temporary
+/// Saving and sharing a recap export through an owned temporary
 /// file. Model code: nothing from `ui/`.
 library;
 
@@ -263,9 +263,8 @@ class RecapExportFiles implements LocalResettable {
   }
 
   /// A local reset (Disconnect, a user switch) removes the owned folder, so
-  /// the previous person's shared recap does not stay until the next export
-  /// (pre-merge review C2-03). Only that folder: a link there is removed,
-  /// never what it points to.
+  /// the previous person's shared recap does not stay until the next export.
+  /// Only that folder: a link there is removed, never what it points to.
   @override
   int get resetPriority => ResetPriority.deleteFiles;
 

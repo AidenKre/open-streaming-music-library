@@ -1,5 +1,5 @@
-// Wire-shaped `duplicate_check` fixtures (7A.2c contract) for the duplicate
-// UX tests (7B.2d). Every builder returns server JSON; items go through
+// Wire-shaped `duplicate_check` fixtures for the duplicate
+// UX tests. Every builder returns server JSON; items go through
 // `UploadItem.fromJson`, so the tests read what the client really parses.
 import 'package:frontend/models/dto/upload_dtos.dart';
 

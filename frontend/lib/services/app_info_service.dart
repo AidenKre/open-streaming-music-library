@@ -27,7 +27,7 @@ const intrinsicAudioFields = {
 };
 
 /// Conservative built-in default used on a cold-offline start (no server, no
-/// cache): exactly the Phase-1 advertised track tag fields, from the single
+/// cache): exactly the baseline advertised track tag fields, from the single
 /// client field list (which also derives the optimistic-write gate). Keeps
 /// the Get Info form usable offline without ever advertising more than the
 /// server would.
@@ -67,11 +67,25 @@ class AppInfoService {
           policy: RetryPolicy.noRetry,
         );
         final info = AppInfo.fromJson(data);
+        // The parse leaves a malformed part out; such an answer is used for
+        // this session and never saved, so the good cached copy stays.
+        var wellFormed = true;
+        try {
+          _requireWellFormed(data);
+        } catch (e) {
+          wellFormed = false;
+          developer.log(
+            'app/info answer has a part this app cannot read; used for this session, not saved: $e',
+            name: 'AppInfoService',
+          );
+        }
         if (!_ref.mounted ||
             _ref.read(localResetServiceProvider).generation != generation) {
           return info;
         }
-        await _prefs.setString(_cacheKey, jsonEncode(data));
+        if (wellFormed) {
+          await _prefs.setString(_cacheKey, jsonEncode(data));
+        }
         return info;
       } catch (e) {
         developer.log('app/info refresh failed: $e', name: 'AppInfoService');
@@ -79,6 +93,24 @@ class AppInfoService {
       }
     }
     return _cachedOrDefault();
+  }
+
+  /// Throws when an entity or the conversion block of [data] does not match
+  /// the schema (the parts [AppInfo.fromJson] would leave out). An absent
+  /// part is not malformed.
+  static void _requireWellFormed(Map<String, dynamic> data) {
+    final entities = data['entities'];
+    if (entities != null) {
+      for (final entity in (entities as Map).values) {
+        EntityInfo.fromJson(Map<String, dynamic>.from(entity as Map));
+      }
+    }
+    final conversion = data['conversion'];
+    if (conversion != null) {
+      ConversionCapabilities.fromJson(
+        Map<String, dynamic>.from(conversion as Map),
+      );
+    }
   }
 
   AppInfo _cachedOrDefault() {
@@ -102,7 +134,7 @@ final appInfoProvider = FutureProvider<AppInfo>((ref) async {
   return AppInfoService(
     ref,
     prefs,
-    // A public, user-independent path: never send the token (m-R3-11).
+    // A public, user-independent path: never send the token.
     api: ref.read(publicApiClientProvider),
   ).load();
 });

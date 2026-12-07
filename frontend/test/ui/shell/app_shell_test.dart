@@ -1,14 +1,15 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/browse_controller.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_page.dart';
+import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
@@ -20,8 +21,10 @@ import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
 import '../browse_harness.dart';
+import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 class _CountingBrowse implements BrowseControls {
   int refreshes = 0;
@@ -29,7 +32,7 @@ class _CountingBrowse implements BrowseControls {
   Future<void> refreshLibrary() async => refreshes++;
 }
 
-/// 4B: the shell's bar is the floating top bar (AppShell.topBarKey), not an
+/// The shell's bar is the floating top bar (AppShell.topBarKey), not an
 /// AppBar; browse and detail routes still own real AppBars.
 Finder shellBar(String title) => find.descendant(
   of: find.byKey(AppShell.topBarKey),
@@ -42,7 +45,7 @@ bool textFocused() =>
         ?.findAncestorWidgetOfExactType<EditableText>() !=
     null;
 
-/// 4A.4: the two-tab shell (phase-4 §3.7–3.8, §4).
+/// The two-tab shell.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -52,7 +55,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, [
       const SeedTrack(
         uuid: 'd1',
@@ -81,7 +84,10 @@ void main() {
     await h.dispose();
   });
 
-  Future<void> pumpShell(WidgetTester tester) async {
+  Future<void> pumpShell(
+    WidgetTester tester, {
+    List<TrackUI> railTracks = const [],
+  }) async {
     // As in the app: the shell is the session host's root (back/Escape
     // dispatch starts there).
     await tester.pumpWidget(
@@ -90,6 +96,11 @@ void main() {
         overrides: [
           browseControlsProvider.overrideWithValue(browse),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+          homeSuggestionsControlsProvider.overrideWith((ref) {
+            final fake = FakeHomeSuggestionsControls(tracks: railTracks);
+            ref.onDispose(fake.dispose);
+            return fake;
+          }),
         ],
       ),
     );
@@ -139,7 +150,6 @@ void main() {
         .toList();
     expect(destinations, ['Home', 'Search']);
     expect(find.byType(HomePage), findsOneWidget);
-    // 4B: one floating shell bar (was one AppBar); no AppBar at a root.
     expect(find.byKey(AppShell.topBarKey), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byTooltip('Downloads'), findsOneWidget);
@@ -191,8 +201,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(a) M1: back must never exit the app from a tab detail (stale
-  // nested-navigator notifications) nor at the app root (existing policy).
+  // Back must never exit the app from a tab detail (stale nested-navigator
+  // notifications) nor at the app root (existing policy).
   testWidgets('system back never exits the app: tab detail after a tab '
       'switch, and at the root', (tester) async {
     final platformCalls = <String>[];
@@ -232,8 +242,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(a) M3: a menu sheet on a tab root is not a route "above the
-  // root"; the shell bar stays.
+  // A menu sheet on a tab root is not a route "above the root"; the shell
+  // bar stays.
   testWidgets('a card menu sheet on the Search root keeps the shell bar', (
     tester,
   ) async {
@@ -248,10 +258,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Re-audit 4A #1, updated for 4B (audit 4B(a) M1): a card menu now opens
-  // above the whole shell, so its barrier covers the tab bar — a sheet can
-  // no longer be left open on a hidden tab — and closing it does not put
-  // the focus back in the field underneath.
+  // A card menu opens above the whole shell, so its barrier covers the tab
+  // bar — a sheet cannot be left open on a hidden tab — and closing it does
+  // not put the focus back in the field underneath.
   testWidgets('a card menu sheet covers the tab bar; closing it does not '
       'focus the Search field', (tester) async {
     await pumpShell(tester);
@@ -270,8 +279,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Re-audit 4A #6: Home's search header also updates the bar in the
-  // very first frame (it pops Search's routes and switches tab).
+  // Home's search header also updates the bar in the very first frame (it
+  // pops Search's routes and switches tab).
   testWidgets('Home\'s search header shows the Search bar in the same frame', (
     tester,
   ) async {
@@ -293,7 +302,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Re-audit 4A #6: the observer mirrors route removal and replacement.
+  // The observer mirrors route removal and replacement.
   testWidgets('removing or replacing tab routes keeps the bar right', (
     tester,
   ) async {
@@ -331,8 +340,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(a) m2: the bar matches the newly visible tab in the very
-  // first frame of a switch (no frame without it, none with two).
+  // The bar matches the newly visible tab in the very first frame of a
+  // switch (no frame without it, none with two).
   testWidgets('switching tabs updates the shell bar in the same frame', (
     tester,
   ) async {
@@ -443,8 +452,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c) #1: two routes deep, so pop-once can't pass for
-  // pop-to-root (re-tap and Home's search header).
+  // Two routes deep, so pop-once can't pass for pop-to-root (re-tap and
+  // Home's search header).
   for (final viaHeader in [false, true]) {
     testWidgets('${viaHeader ? 'Home\'s search header' : 're-tap'} pops a '
         'two-route Search stack to its root, keeping query and chip', (
@@ -522,14 +531,17 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c): Home's re-tap on its visible root scrolls it to the top.
   testWidgets('re-tap on the visible Home root scrolls it to the top', (
     tester,
   ) async {
     tester.view.physicalSize = const Size(800, 330);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await pumpShell(tester);
+    // One rail track gives Home enough height to scroll.
+    final track = await tester.runAsync(
+      () => BrowseRepository(db).getTrack('d1'),
+    );
+    await pumpShell(tester, railTracks: [track!]);
     final feed = find
         .descendant(
           of: find.byType(HomePage),
@@ -545,8 +557,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c): a hidden Search with a live query catches up on an outage
-  // (Riverpod replays the last missed offline change on resume).
+  // A hidden Search with a live query catches up on an outage (Riverpod
+  // replays the last missed offline change on resume).
   testWidgets('hidden Search with a query re-runs downloaded-only after an '
       'outage while Home was visible', (tester) async {
     await pumpShell(tester);
@@ -627,7 +639,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(a) m1: Escape in a focused field first leaves the field.
   testWidgets('Escape in a focused browse search field unfocuses it, then '
       'pops', (tester) async {
     await pumpShell(tester);
@@ -646,8 +657,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(a) m4: tab back asks the route (maybePop), so a route's
-  // PopScope guard is honoured.
+  // Tab back asks the route (maybePop), so a route's PopScope guard is
+  // honoured.
   testWidgets('system back respects a tab route that refuses to pop', (
     tester,
   ) async {
@@ -677,8 +688,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c) #4 (phase-4 §4 back dispatch): an open modal closes first,
-  // by system back and by Escape, and the route under it stays.
+  // An open modal closes first, by system back and by Escape, and the route
+  // under it stays.
   for (final input in ['system back', 'Escape']) {
     Future<void> goBack(WidgetTester tester) async {
       if (input == 'Escape') {

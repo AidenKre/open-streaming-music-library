@@ -1,6 +1,5 @@
 import 'dart:ui' show ImageFilter;
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -11,18 +10,19 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/shell/glass.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 
-/// 4B.2 (phase-4 §8): clipped glass chrome, pass-through overlay space,
-/// reachable controls, and a reduced-effects fallback.
+/// Clipped glass chrome, pass-through overlay space, reachable controls, and
+/// a reduced-effects fallback.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
   });
 
@@ -171,8 +171,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Live C05 screenshot: the action capsule sat mid-right (a loose
-  // Flexible title shared the free space with the Spacer).
+  // A loose Flexible title would share the free space with the Spacer and
+  // leave the action capsule mid-right.
   testWidgets('top bar: title capsule at the left edge, actions at the right', (
     tester,
   ) async {

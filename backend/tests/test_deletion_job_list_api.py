@@ -1,5 +1,4 @@
-"""Piece 8A.2b S7 (spec §4 receipts row, plan O5, SC-28 rule 4; review 8-U01):
-``GET /tracks/deletions?after=&limit=`` lists the caller's own deletion jobs
+"""``GET /tracks/deletions?after=&limit=`` lists the caller's own deletion jobs
 as a keyset page in ``(created_at, operation_uuid)`` order, 25 by default and
 at most 100, with an opaque cursor that holds only that key. Jobs that share
 a ``created_at`` page through with no duplicate and no skip. Each row is a
@@ -17,6 +16,7 @@ import pytest
 from app.library import Library
 from app.models.deletions import DeletionJobRequest
 from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sql_exec
 
 PATH = "/tracks/deletions"
 
@@ -42,10 +42,10 @@ def _create(library, *, now, op=None, targets=1):
     return op
 
 
-def _all_pages(client, limit=None):
+def _all_pages(client, limit=None, **query):
     ops, after, pages = [], None, 0
     while True:
-        params = {}
+        params = dict(query)
         if after is not None:
             params["after"] = after
         if limit is not None:
@@ -61,7 +61,8 @@ def _all_pages(client, limit=None):
         assert pages < 50
 
 
-def test_an_empty_list(client):
+def test_an_empty_list(module_app_client):
+    client = module_app_client
     assert client.get(PATH).json() == {"jobs": [], "next_after": None}
 
 
@@ -82,6 +83,16 @@ def test_a_receipt_summarises_its_job(client):
     }
 
 
+def test_the_newest_receipt_is_listed_first(client):
+    me = _me(client)
+    for now in (100, 300, 200):
+        _create(me, now=now)
+
+    jobs = client.get(PATH).json()["jobs"]
+
+    assert [j["created_at"] for j in jobs] == [300, 200, 100]
+
+
 def test_more_than_25_jobs_with_tied_created_at_page_with_no_duplicate_or_skip(client):
     me = _me(client)
     made = [(1000, _create(me, now=1000)) for _ in range(60)]
@@ -90,14 +101,14 @@ def test_more_than_25_jobs_with_tied_created_at_page_with_no_duplicate_or_skip(c
 
     ops, pages = _all_pages(client)
 
-    assert ops == sorted(made)  # independent expectation: (created_at, uuid) ascending
+    assert ops == sorted(made, reverse=True)  # independent expectation: (created_at, uuid) descending
     assert len(set(ops)) == len(made) == 66
     assert pages == 3  # 25 + 25 + 16
 
 
 def test_limit_pages_and_100_is_the_maximum(client):
     me = _me(client)
-    made = sorted((7, _create(me, now=7)) for _ in range(105))
+    made = sorted(((7, _create(me, now=7)) for _ in range(105)), reverse=True)
 
     first = client.get(PATH, params={"limit": 100}).json()
     ops, _ = _all_pages(client, limit=4)
@@ -107,7 +118,8 @@ def test_limit_pages_and_100_is_the_maximum(client):
 
 
 @pytest.mark.parametrize("limit", [0, 101, -1, "x"])
-def test_a_limit_out_of_range_is_422(client, limit):
+def test_a_limit_out_of_range_is_422(module_app_client, limit):
+    client = module_app_client
     assert client.get(PATH, params={"limit": limit}).status_code == 422
 
 
@@ -124,7 +136,8 @@ def _cursor(key) -> str:
     _cursor({"created_at": 1}),
     "A" * 600,
 ], ids=["garbage", "short", "bad-uuid", "string-time", "long", "object", "oversized"])
-def test_an_invalid_cursor_is_422_invalid_cursor(client, after):
+def test_an_invalid_cursor_is_422_invalid_cursor(module_app_client, after):
+    client = module_app_client
     response = client.get(PATH, params={"after": after})
 
     assert response.status_code == 422, response.text
@@ -153,3 +166,60 @@ def test_another_users_jobs_are_never_listed(client):
     ops, _ = _all_pages(client)
 
     assert ops == [(2, mine)]
+
+
+# ── ?unfinished=true ────────────────────────────────────────────────────────
+
+def _finish(client, op):
+    sql_exec(client, "UPDATE deletion_job_items SET status = 'deleted', tombstone_revision = 1"
+             " WHERE operation_uuid = ?", (op,))
+    sql_exec(client, "UPDATE deletion_jobs SET status = 'completed' WHERE operation_uuid = ?",
+             (op,))
+
+
+def _mixed_jobs(client):
+    """Sixty jobs, every third one finished; returns (all, unfinished) keys."""
+    me = _me(client)
+    everything, unfinished = [], []
+    for n in range(60):
+        key = (1000 + n // 4, _create(me, now=1000 + n // 4))
+        everything.append(key)
+        if n % 3 == 0:
+            _finish(client, key[1])
+        else:
+            unfinished.append(key)
+    return sorted(everything, reverse=True), sorted(unfinished, reverse=True)
+
+
+def test_unfinished_lists_every_unfinished_job_and_no_finished_one_over_several_pages(client):
+    everything, unfinished = _mixed_jobs(client)
+
+    ops, pages = _all_pages(client, limit=7, unfinished="true")
+
+    assert ops == unfinished
+    assert len(unfinished) == 40 and pages == 6  # 7 + 7 + 7 + 7 + 7 + 5
+
+
+@pytest.mark.parametrize("query", [{}, {"unfinished": "false"}], ids=["absent", "false"])
+def test_without_the_filter_every_job_is_listed(client, query):
+    everything, _ = _mixed_jobs(client)
+
+    ops, _ = _all_pages(client, limit=25, **query)
+
+    assert ops == everything
+
+
+def test_the_filter_never_lists_another_users_unfinished_job(client):
+    db = client.app.state.database
+    sam = Library(db, add_test_user(db, "sam"))
+    mine = _create(_me(client), now=10)
+    _create(sam, now=5)
+
+    jobs = client.get(PATH, params={"unfinished": "true"}).json()["jobs"]
+
+    assert [j["operation_uuid"] for j in jobs] == [mine]
+
+
+def test_a_value_that_is_not_a_boolean_is_422(module_app_client):
+    client = module_app_client
+    assert client.get(PATH, params={"unfinished": "maybe"}).status_code == 422

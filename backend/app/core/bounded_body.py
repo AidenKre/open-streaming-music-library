@@ -1,4 +1,4 @@
-"""SC-16b: bounded request bodies, and SC-22-safe validation errors.
+"""Bounded request bodies, and validation errors that never echo input.
 
 Routes must NOT declare a Pydantic body parameter: FastAPI buffers the whole
 body (``await request.body()``) before it solves any dependency, which would
@@ -27,7 +27,7 @@ from app.core.operator_log import operator_logger
 Model = TypeVar("Model", bound=BaseModel)
 
 # The cap on the JSON body of the warm-up, quality setting, track edit and job
-# routes (SC-16b).
+# routes.
 JSON_BODY_LIMIT = 64 * 1024
 
 
@@ -52,7 +52,7 @@ async def capped_chunks(chunks: AsyncIterator[bytes], max_bytes: int) -> AsyncIt
 def bounded_body(max_bytes: int) -> Callable[[Request], Awaitable[bytes]]:
     """A dependency returning the raw request body, read while streaming with
     an enforced cap of ``max_bytes`` regardless of ``Content-Length``; a
-    larger body is refused with 413 (SC-22 envelope, input never echoed)."""
+    larger body is refused with 413 (input never echoed)."""
 
     async def dependency(request: Request) -> bytes:
         body = bytearray()
@@ -76,7 +76,7 @@ def bounded_body(max_bytes: int) -> Callable[[Request], Awaitable[bytes]]:
 
 def validation_error_422(error: ValidationError) -> HTTPException:
     """FastAPI's 422 list shape for ``error``, without the offending input
-    values (SC-22)."""
+    values."""
     # Context can contain input values or validator exceptions; omit it too.
     details = error.errors(include_input=False, include_url=False, include_context=False)
     for item in details:

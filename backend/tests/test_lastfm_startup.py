@@ -1,7 +1,7 @@
-"""9D.1a exit proof (spec §7.2, 9-U08): a wrong or missing Last.fm setting never
-stops the server or a CLI command from starting. Every invalid form leaves the
-feature ``off`` (a non-boolean switch) or ``stopped``, the ERROR names the
-setting, and no captured log or output holds a secret value.
+"""A wrong or missing Last.fm setting never stops the server or a CLI command
+from starting. Every invalid form leaves the feature ``off`` (a non-boolean
+switch) or ``stopped``, the ERROR names the setting, and no captured log or
+output holds a secret value.
 
 Everything is in-process: the server through the real lifespan (``TestClient``
 on a reloaded ``app.main``), the CLI through ``app.cli.main`` building its own

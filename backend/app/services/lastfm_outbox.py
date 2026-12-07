@@ -1,4 +1,4 @@
-"""The ``lastfm_scrobble_outbox`` history subscriber (spec §7.7, SC-23).
+"""The ``lastfm_scrobble_outbox`` history subscriber.
 
 Runs inside the history write transaction, so it uses only the connection it is given.
 """
@@ -20,7 +20,7 @@ class ScrobbleOutbox:
         self.now_ms = now_ms
 
     def __call__(self, conn, new_events) -> None:
-        # Never raises: a raise would roll back the whole batch's rows (spec §7.7).
+        # Never raises: a raise would roll back the whole batch's rows.
         for event in new_events:
             event_uuid = event.get("event_uuid")
             try:

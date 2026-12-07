@@ -11,7 +11,7 @@ import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
-/// Session-level destinations (SC-08): pushed above the whole shell by the
+/// Session-level destinations: pushed above the whole shell by the
 /// session host, inside the live-session provider scope, so every one of
 /// them has the session's dependencies. Later phases add their own values
 /// (no pre-built placeholders).
@@ -25,20 +25,20 @@ enum SessionDestination {
   /// Reached from Settings -> Library tools.
   conversions,
 
-  /// Reached from Settings -> Sync & storage (SC-21).
+  /// Reached from Settings -> Sync & storage.
   syncDiagnostics,
 
-  /// The Uploads page (Phase 7): a top-bar action, shown with the server's
+  /// The Uploads page: a top-bar action, shown with the server's
   /// `uploads` feature block.
   uploads,
 
-  /// Manage library (Phase 8): reached from Settings -> Library tools.
+  /// Manage library: reached from Settings -> Library tools.
   manageLibrary,
 
-  /// Possible duplicates (Phase 8): reached from Settings -> Library tools.
+  /// Possible duplicates: reached from Settings -> Library tools.
   duplicates,
 
-  /// Integrations (Phase 9D, Last.fm): reached from Settings -> Library
+  /// Integrations (Last.fm): reached from Settings -> Library
   /// tools.
   integrations,
 }
@@ -56,7 +56,7 @@ Widget sessionDestinationPage(SessionDestination destination) =>
       SessionDestination.integrations => const IntegrationsPage(),
     };
 
-/// The session route host (SC-08): a navigator above the shell (its root
+/// The session route host: a navigator above the shell (its root
 /// route) and below the live-session scope. Session destinations and
 /// session-level modals (the full player) live here; system back reaches
 /// them first, then the shell's own back handling.
@@ -85,7 +85,7 @@ class SessionHost extends ConsumerStatefulWidget {
 
   /// Where a sheet started from tab content opens: the session navigator,
   /// so it sits above the shell's floating chrome and closes with the
-  /// session (4B). Outside a session host, [context] itself.
+  /// session. Outside a session host, [context] itself.
   static BuildContext sheetContext(BuildContext context) {
     final scope = context
         .getInheritedWidgetOfExactType<_SessionNavigatorScope>();
@@ -107,7 +107,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
   @override
   void initState() {
     super.initState();
-    // One named step of the session host (spec §4): the initial sync. After
+    // One named step of the session host: the initial sync. After
     // this build (the sync publishes provider state immediately).
     Future.microtask(() {
       if (mounted) ref.read(sessionControlsProvider).onSessionActivated();
@@ -179,7 +179,7 @@ class _SessionHostState extends ConsumerState<SessionHost> {
         // decides: active tab detail, then the app-root policy). Never
         // `canPop: true`: a NavigatorPopHandler derives it from the last
         // nested-navigator notification, which goes stale across tab
-        // switches and would let back exit the app (audit 4A(a) M1).
+        // switches and would let back exit the app.
         child: PopScope<Object?>(
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {

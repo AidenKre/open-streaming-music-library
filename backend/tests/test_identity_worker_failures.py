@@ -1,4 +1,4 @@
-"""Phase 6.5A.2d: how the identity worker fails (spec §6.4 "Errors"; review 6.5-U06).
+"""How the identity worker fails.
 
 - A decode error, a timeout or an unchanged missing master counts as an
   attempt, with backoff 1 min, 1 h, then 1 day; the fourth attempt marks the
@@ -25,13 +25,7 @@ from app.services.identity_worker import (
 from tests.identity_worker_fakes import T0, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.track_paths import set_track_path
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _file(music, name, content=b"audio"):
@@ -213,9 +207,11 @@ def test_a_missing_tool_burns_no_attempts_pauses_and_logs_once(db, music, caplog
 def test_the_tool_coming_back_resumes_work(db, music):
     path = _file(music, "a.flac")
     uuid_id = add_track(db, path)
-    worker = make_worker(db, compute=_failing("tool_missing", times=1))
+    clock = FakeClock()
+    worker = make_worker(db, clock=clock, compute=_failing("tool_missing", times=1))
 
     worker.process_one()
+    clock.advance(TOOL_MISSING_RETRY_S)
     worker.process_one()
 
     assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)

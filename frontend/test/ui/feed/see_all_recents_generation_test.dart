@@ -1,19 +1,16 @@
-// Phase 6 §7 / 6-U08 (late completions, disposal, filter refresh), 6-G03
-// (final generation wins): the See all controller against a pager and a
-// freshness watcher whose every result the test releases by hand.
+// Late completions, disposal, filter refresh; the final generation wins:
+// the See all controller against a pager and a freshness watcher whose
+// every result the test releases by hand.
 //
 //  * Every new snapshot (chip change, Refresh) bumps a generation; a capture,
 //    page, live emission or freshness value from an older one is ignored.
 //  * Retry repeats the failed request and keeps the loaded rows.
 //  * Dispose cancels the live watch and the freshness watch; a request that
 //    completes afterwards changes nothing.
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart' show ValueKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
@@ -21,7 +18,8 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 
 import '../../helpers/fake_recents_pager.dart';
-import '../../helpers/test_offline.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 List<String>? keysOf(SeeAllRecentsControls c) =>
     c.entities?.map((e) => (e.key as ValueKey<String>).value).toList();
@@ -35,28 +33,29 @@ void main() {
   var disposed = false;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     pager = FakePager();
     freshness = FakeFreshness();
     pager.freshness = freshness;
-    container = ProviderContainer(
+    container = testContainer(
+      db: db,
+      offline: false,
       overrides: [
-        databaseProvider.overrideWithValue(db),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
         recentsSnapshotPagerProvider.overrideWithValue(pager),
         snapshotFreshnessProvider.overrideWithValue(freshness),
       ],
+      disposeAtEnd: false,
     );
     disposed = false;
     c = container.read(seeAllRecentsControllerFactoryProvider)(
       initialDownloaded: false,
     );
-  });
-
-  tearDown(() async {
-    if (!disposed) c.dispose();
-    container.dispose();
-    await db.close();
+    // The controller goes before its scope, and both before the database
+    // (registered above) closes.
+    addTearDown(() {
+      if (!disposed) c.dispose();
+      container.dispose();
+    });
   });
 
   /// Captures and answers the first page of the entry snapshot.
@@ -172,7 +171,7 @@ void main() {
       expect(c.notice, SnapshotStaleness.historyChanged);
     });
 
-    // Review r1 #3: a freshness stream error is not an uncaught error and
+    // A freshness stream error is not an uncaught error and
     // changes nothing on screen.
     test('a freshness error is handled and leaves the notice alone', () async {
       await enter(['a']);
@@ -276,8 +275,7 @@ void main() {
     expect(notified, 0);
   });
 
-  // B-332-08 (owner's answer to worklist question 4 (b)): Retry after the
-  // page was closed does nothing.
+  // Retry after the page was closed does nothing.
   test('Retry after dispose does nothing', () async {
     await pager.grant(0);
     pager.pages[0].done.completeError(StateError('db'));

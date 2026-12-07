@@ -1,5 +1,4 @@
-// Phase 6 §3 (See all), §7 / SC-09, SC-10, SC-26 / 6-U08, 6-U09, 6-G01 …
-// 6-G05 (unit halves): the See all page controller over real Drift.
+// The See all page controller over real Drift.
 //
 //  * Its own `manual` Downloaded chip, seeded from Home's value; changing
 //    either never changes the other.
@@ -16,7 +15,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value, Variable;
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -25,7 +23,6 @@ import 'package:frontend/database/database.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/ui/browse_filter_controller.dart';
@@ -39,6 +36,8 @@ import '../../repositories/catalog_seed.dart';
 import '../../repositories/history_snapshot_fixtures.dart'
     show pulledPage, serverEvent;
 import '../fake_library_actions.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 String keyOf(FeedEntity e) => (e.key as ValueKey<String>).value;
@@ -96,7 +95,7 @@ void main() {
     bool history = true,
     List<Override> overrides = const [],
   }) async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     binding = await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     await seed.artist(1, 'Aria');
@@ -110,24 +109,25 @@ void main() {
     }
     offline = TestOffline(isOffline);
     actions = FakeLibraryActions();
-    container = ProviderContainer(
+    container = testContainer(
+      db: db,
       overrides: [
-        databaseProvider.overrideWithValue(db),
         offlineModeProvider.overrideWith(() => offline),
         libraryActionsProvider.overrideWithValue(actions),
         ...overrides,
       ],
+      disposeAtEnd: false,
     );
+    // Every controller goes before the scope, and both before the database
+    // (registered above) closes.
+    addTearDown(() {
+      for (final c in made) {
+        c.dispose();
+      }
+      made.clear();
+      container.dispose();
+    });
   }
-
-  tearDown(() async {
-    for (final c in made) {
-      c.dispose();
-    }
-    made.clear();
-    container.dispose();
-    await db.close();
-  });
 
   SeeAllRecentsControls open({bool initialDownloaded = false}) {
     final c = container.read(seeAllRecentsControllerFactoryProvider)(
@@ -321,8 +321,8 @@ void main() {
   });
 
   group('snapshot stability and notices', () {
-    // 6-R1-02 / DEV-6-04: See all shows clicks, so only a new click is new
-    // activity; listens (local or pulled) never raise the notice.
+    // See all shows clicks, so only a new click is new activity; listens
+    // (local or pulled) never raise the notice.
     test('a finished listen and a pulled play event raise no notice; a new '
         'click does', () async {
       await start();

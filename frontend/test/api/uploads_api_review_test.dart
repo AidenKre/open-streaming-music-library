@@ -1,22 +1,17 @@
-// Phase 7B.2c S2: the review requests of /tracks/uploads (spec §4, server as
-// built in 7A.2c / 7A.3a / 7A.3b): commit, resolve-duplicate and retry, and
-// the HTTP review transport the upload manager sends commit and
+// The review requests of /tracks/uploads: commit, resolve-duplicate and retry,
+// and the HTTP review transport the upload manager sends commit and
 // resolve-duplicate through.
 //  * Every request waits for the binding gate and goes through the bound
 //    client: an answer stamped by another instance is never returned, the
-//    gate's different-server flow runs, nothing further is sent (SC-01).
+//    gate's different-server flow runs, nothing further is sent.
 //  * One attempt each: a mutation is never resent by the transport.
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
@@ -25,6 +20,8 @@ import 'package:http/http.dart' as http;
 import '../helpers/fake_uploads_api.dart' show itemJson;
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _item = '11111111-1111-4111-8111-111111111111';
 const _batch = '22222222-2222-4222-8222-222222222222';
@@ -87,15 +84,12 @@ void main() {
   late UploadsApi api;
 
   Future<void> verify() async {
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond(boundInstance);
-    await pumpEventQueue();
+    await verifyGate(controlled, url: 'http://s', instanceId: boundInstance);
     expect(controlled.gate.state, isA<BindingVerified>());
   }
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     controlled = ControlledGate(db);
     server = _Server();
@@ -291,14 +285,11 @@ void main() {
 
     test('the provider default is the HTTP transport on the scope API',
         () async {
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          apiClientProvider.overrideWithValue(testApiClient('http://s', server)),
-          serverBindingGateProvider.overrideWithValue(controlled.gate),
-        ],
+      final c = testContainer(
+        db: db,
+        api: testApiClient('http://s', server),
+        gate: controlled.gate,
       );
-      addTearDown(c.dispose);
 
       final json = await c
           .read(uploadReviewTransportProvider)

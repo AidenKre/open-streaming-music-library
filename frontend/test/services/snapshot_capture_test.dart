@@ -1,8 +1,7 @@
-// Phase 9 review r1, 9-R1-09 / 9-R1-14: a snapshot token and the reads
-// made under it come from ONE read transaction (SC-10). A writer that
-// commits right after the token's counters were read must not land between
-// the capture and the reads: otherwise the surface shows current numbers
-// under an older token, and the freshness notice ("History changed —
+// A snapshot token and the reads made under it come from ONE read transaction.
+// A writer that commits right after the token's counters were read must not
+// land between the capture and the reads: otherwise the surface shows current
+// numbers under an older token, and the freshness notice ("History changed —
 // Refresh") appears at once although nothing changed after the load.
 //
 // How: an interceptor starts the writer as soon as the capture SELECT has
@@ -251,8 +250,8 @@ void main() {
         reason: 'the writer changes this year');
   });
 
-  // Review R2-FE-01: See all's Refresh captures a token and reads the first
-  // page in one transaction, so that page is never expired at once.
+  // See all's Refresh captures a token and reads the first page in one
+  // transaction, so that page is never expired at once.
   test('See all: the first page after a capture is never expired', () async {
     final pager = TopTracksPager(snapshots, repo);
     writeAfterCapture();

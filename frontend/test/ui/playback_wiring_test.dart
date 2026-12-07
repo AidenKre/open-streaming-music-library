@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fake_player_controls.dart';
 
-/// OS media-session input (SC-27): the audio_service bridge's callbacks are
+/// OS media-session input: the audio_service bridge's callbacks are
 /// bound by playbackWiringProvider to PlayerControls, not by the playback
 /// model; before binding they are no-ops.
 void main() {
@@ -108,8 +108,8 @@ void main() {
     expect((publishers, warmers), (1, 1));
   });
 
-  // Phase 9D.2d (spec §7.10): the Last.fm Now Playing observer is kept
-  // alive from the session-ready signal on, like the other observers.
+  // The Last.fm Now Playing observer is kept alive from the session-ready
+  // signal on, like the other observers.
   test('Last.fm Now Playing is kept alive from the session-ready signal on',
       () async {
     var builds = 0;

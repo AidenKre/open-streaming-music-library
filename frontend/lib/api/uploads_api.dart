@@ -5,16 +5,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
+import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
-/// The /tracks/uploads transport (Phase 7 spec §4, server as built).
+/// The /tracks/uploads transport.
 ///
 /// Every call first waits for the binding gate ([ServerBindingGate.
 /// awaitVerified]): nothing is built or sent to a server this connection has
-/// not verified (OPEN-M-11, plan §6). One call can be asked to wait only
+/// not verified. One call can be asked to wait only
 /// within the gate's bound: [listItems] with
 /// [BindingWait.forPendingVerdict] fails, and sends nothing either, when the
 /// server is not verified by then. Every call goes through the
@@ -25,7 +26,7 @@ import 'package:frontend/services/uploads/upload_source.dart';
 /// flow runs and later calls wait at the gate. The caller leaves its local
 /// row as it was before the send.
 ///
-/// Errors otherwise: [ApiException] (SC-22 envelope: `errorCode`,
+/// Errors otherwise: [ApiException] (error envelope: `errorCode`,
 /// `retryable`, `retryAfter`, `details`), [NetworkException], and for
 /// [putContent] also [UploadSourceChanged], [UploadSourceUnavailable] and
 /// [UploadTransferAborted]. No call retries a mutation on its own.
@@ -130,7 +131,7 @@ class UploadsApi {
   /// this archive", the review page) passes
   /// [BindingWait.forPendingVerdict]: a check in flight is waited for within
   /// the gate's bound, and anything else that is not "verified and online"
-  /// throws [BindingNotVerified] instead of waiting (other-issues row 72).
+  /// throws [BindingNotVerified] instead of waiting.
   /// That mode does not watch [abortTrigger] during its bounded wait.
   Future<UploadItemPage> listItems(
     String batchUuid, {
@@ -146,10 +147,35 @@ class UploadsApi {
     return UploadItemPage.fromJson(json);
   }, abortTrigger, wait: wait);
 
+  /// `POST /tracks/uploads/known-files`: which of [files] (at most 200 per
+  /// call) the server already holds; the answer lists only those it knows.
+  ///
+  /// It never waits at the gate ([BindingWait.failFast]): the preparation
+  /// awaits it between two files, and a wait would stop the hashing. Not
+  /// verified now, offline, or the token withheld at the send throws
+  /// [BindingNotVerified] before anything is sent. A server without the
+  /// route throws [ApiException] with `statusCode` 404.
+  Future<List<KnownFile>> knownFiles(
+    List<KnownFileQuery> files, {
+    Future<void>? abortTrigger,
+  }) => _gated(() async {
+    final json = await _api.postJson(
+      ['tracks', 'uploads', 'known-files'],
+      body: {'files': [for (final f in files) f.toJson()]},
+    );
+    return KnownFiles.fromJson(json).known;
+  }, abortTrigger, wait: BindingWait.failFast);
+
   /// `DELETE /tracks/uploads/items/{item}`: cancel (a repeat answers 200).
   Future<UploadItem> cancelItem(String itemUuid, {Future<void>? abortTrigger}) => _gated(() async {
     final json = await _api.deleteJson(['tracks', 'uploads', 'items', itemUuid]);
     return UploadItem.fromJson(json);
+  }, abortTrigger);
+
+  /// `GET /tracks/uploads/usage`: the caller's storage use and limit.
+  Future<UploadUsage> usage({Future<void>? abortTrigger}) => _gated(() async {
+    final json = await _api.getJson(['tracks', 'uploads', 'usage']);
+    return UploadUsage.fromJson(json);
   }, abortTrigger);
 
   /// `POST /tracks/uploads/items/{item}/commit`: [frozenBodyJson] is the
@@ -202,7 +228,7 @@ class UploadsApi {
 
   /// `PUT /tracks/uploads/items/{item}/content`: streams [source] checked
   /// against the allocation ([verifiedUploadBody]); the PUT's identity is
-  /// the item plus [expectedSha256] / [expectedLength] (SC-14).
+  /// the item plus [expectedSha256] / [expectedLength].
   Future<UploadItem> putContent(
     String itemUuid,
     UploadSource source, {

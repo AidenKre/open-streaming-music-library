@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,10 +13,12 @@ import 'package:frontend/ui/widgets/queue_list_controller.dart';
 import '../fake_player_controls.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
-/// The full player's queue list paging, now in a controller (real in-memory
-/// queue tables; only the player input is faked).
+/// The full player's queue list paging (real in-memory queue tables; only
+/// the player input is faked).
 void main() {
   late AppDatabase db;
   late QueueRepository repo;
@@ -47,14 +48,14 @@ void main() {
   }
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+    db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     repo = QueueRepository(db);
     player = FakePlayerControls();
     offline = TestOffline(false);
-    c = ProviderContainer(
+    c = testContainer(
+      db: db,
       overrides: [
-        databaseProvider.overrideWithValue(db),
         queueRepositoryProvider.overrideWithValue(repo),
         playerControlsProvider.overrideWithValue(player),
         offlineModeProvider.overrideWith(() => offline),
@@ -62,12 +63,7 @@ void main() {
     );
     c.read(offlineModeProvider);
     list = c.read(queueListControllerFactoryProvider)();
-  });
-
-  tearDown(() async {
-    list.dispose();
-    c.dispose();
-    await db.close();
+    addTearDown(list.dispose);
   });
 
   test('a first look plans an initial load around the current item', () async {
@@ -227,8 +223,6 @@ void main() {
         reason: 'a changed queue can recover without a manual retry');
   });
 
-  // Pre-merge D4-01: the error of one failed page read went away only with
-  // the next initial or visible load.
   for (final before in [false, true]) {
     final which = before ? 'earlier' : 'later';
     test('a read of $which rows that fails and then succeeds clears the '
@@ -363,9 +357,9 @@ void main() {
     expect(l.failedVisibleReload, isFalse, reason: 'a first load failed last');
   });
 
-  // Section 6 #7 (U20-FE-QUEUE-B-11): a slow read cannot overwrite a newer
-  // one. A skip can move the current item out of the window at an
-  // unchanged queue version while a visible reload is still reading.
+  // A slow read cannot overwrite a newer one. A skip can move the current
+  // item out of the window at an unchanged queue version while a visible
+  // reload is still reading.
   test('a visible reload that finishes after a newer initial load does not '
       'overwrite it', () async {
     final gated = _GatedPageRepository(db);

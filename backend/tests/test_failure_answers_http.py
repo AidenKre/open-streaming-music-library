@@ -1,15 +1,13 @@
-"""Other-issues row 47 (U07-B-03): the HTTP answers of failures that are not
-"the database is busy", pinned as they are today.
+"""The HTTP answers of failures that are not "the database is busy".
 
 - ``PATCH /tracks/{uuid}`` that writes the file, when the file write fails:
   500 "Master file write failed: <reason>"; the catalog and the file stay.
 - The same route for a track that a kept journal row blocks: 500 "Master file
   write failed: an earlier file operation on this track could not be
-  finished" (since BE-REPLACE).
-- The history routes when the database fails: 503 ``history_unavailable``,
-  retryable.
-
-The "Database busy" answers are pinned with Phase 10's typed busy answer (E1).
+  finished".
+- The history routes when the database fails for a reason that is not "busy":
+  the error reaches the client (a plain 500); a busy database answers
+  ``database_busy`` (tests/test_database_busy.py).
 """
 
 import sqlite3
@@ -19,23 +17,12 @@ import pytest
 import app.services.track_editor as track_editor_mod
 from app.database.database import Database
 from app.services.metadata import TagWriteError
-from tests.auth_helpers import flac_track
-
-HISTORY_UNAVAILABLE = {
-    "detail": {
-        "error": "history_unavailable",
-        "message": "History is temporarily unavailable. Try again later.",
-        "retryable": True,
-    }
-}
-
+from tests.rows import MARKER, library_track
 
 @pytest.fixture
 def track(app_client):
     library = app_client.app.state.admin_library
-    added = flac_track(library.root / "Radiohead" / "Airbag.flac", "Airbag")
-    assert library.add_track(added)
-    return library.get_track_by_uuid(added.uuid_id)
+    return library_track(library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER)
 
 
 def _patch_title(client, track, title="New"):
@@ -85,18 +72,21 @@ def test_an_edit_of_a_track_a_kept_journal_row_blocks_answers_500(app_client, tr
     assert library.has_journal_entry_for_uuid(track.uuid_id)
 
 
-def test_history_changes_answer_history_unavailable_when_the_database_fails(app_client, monkeypatch):
+def test_a_history_read_lets_a_database_fault_that_is_not_busy_reach_the_client(
+    app_client, monkeypatch
+):
     def fail(self, *args, **kwargs):
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(Database, "get_history_changes", fail)
 
-    response = app_client.get("/history/changes")
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        app_client.get("/history/changes")
 
-    assert (response.status_code, response.json()) == (503, HISTORY_UNAVAILABLE)
 
-
-def test_a_history_post_answers_history_unavailable_when_the_database_fails(app_client, monkeypatch):
+def test_a_history_post_lets_a_database_fault_that_is_not_busy_reach_the_client(
+    app_client, monkeypatch
+):
     def fail(self, *args, **kwargs):
         raise sqlite3.OperationalError("disk I/O error")
 
@@ -106,6 +96,5 @@ def test_a_history_post_answers_history_unavailable_when_the_database_fails(app_
         "entity_ref": "t", "occurred_at": 1, "seconds_played": 1.0, "track_length": 2.0,
     }
 
-    response = app_client.post("/history", json={"events": [event]})
-
-    assert (response.status_code, response.json()) == (503, HISTORY_UNAVAILABLE)
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        app_client.post("/history", json={"events": [event]})

@@ -1,6 +1,5 @@
 // What the Integrations page may offer, and OSML's words for a scrobble that
-// did not go through (spec §7.4, §7.5, §7.9, §7.12). Pure functions of the
-// model's status; no ui/ import.
+// did not go through. Pure functions of the model's status; no ui/ import.
 import 'package:flutter/foundation.dart';
 
 import 'package:frontend/models/dto/lastfm_dtos.dart';

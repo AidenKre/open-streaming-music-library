@@ -1,4 +1,4 @@
-// Phase M §7.6 logout (M-U23) and Disconnect's revoke (§7.1).
+// Logout and Disconnect's revoke.
 //
 // LocalResetService.signOut() is not a reset: no resetPending marker, no
 // wipe. It bumps the generation, quiesces playback (admission first), then
@@ -7,10 +7,8 @@
 // a no-op; then it stops the gate, revokes the server session (best effort;
 // a 401 means already logged out), deletes the stored credentials and keeps
 // the saved URL. SessionService.logout then rebuilds the scope at Log in.
-import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
@@ -25,14 +23,20 @@ import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 final _events = <String>[];
 
@@ -59,14 +63,8 @@ class _SpyRepo extends ServerBindingRepository {
   }
 }
 
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError('disk I/O error');
-}
-
-class _SpyStore extends CredentialStore {
-  _SpyStore(Directory dir, {FakeSecureBackend? secure})
+class _SpyStore extends TestCredentialStore {
+  _SpyStore({Directory? dir, FakeSecureBackend? secure})
       : super(secure: secure ?? FakeSecureBackend(), directory: dir);
   @override
   Future<void> delete() async {
@@ -101,7 +99,6 @@ class _Wipe implements LocalResettable {
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
-  late Directory dir;
   late _SpyStore store;
   late Future<http.Response> Function(http.Request) server;
 
@@ -109,10 +106,9 @@ void main() {
     _events.clear();
     SharedPreferences.setMockInitialValues(
         {'serverUrl': 'http://s', 'settings.x': 'A'});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     controlled = ControlledGate(db);
-    dir = await Directory.systemTemp.createTemp('osml-signout-');
-    store = _SpyStore(dir);
+    store = _SpyStore();
     await store.save(testCredentials);
     server = (_) async => http.Response('', 204);
   });
@@ -120,8 +116,15 @@ void main() {
   tearDown(() async {
     controlled.dispose();
     await db.close();
-    await dir.delete(recursive: true);
   });
+
+  /// A real temporary directory, removed at the end of the case: only for
+  /// the session log and the blocked marker file.
+  Future<Directory> tempDir() async {
+    final dir = await Directory.systemTemp.createTemp('osml-signout-');
+    addTearDown(() => dir.delete(recursive: true));
+    return dir;
+  }
 
   /// A signed-in scope whose real apiClientProvider carries the token.
   ProviderContainer scope({
@@ -136,30 +139,31 @@ void main() {
           '${auth == null ? '' : ' [$auth]'}');
       return server(req);
     });
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      httpClientProvider.overrideWithValue(transport),
-      sessionUrlProvider.overrideWithValue('http://s'),
-      if (signedIn) credentialsProvider.overrideWithValue(testCredentials),
-      credentialStoreProvider.overrideWithValue(store),
-      serverBindingRepositoryProvider
-          .overrideWithValue(repository ?? _SpyRepo(db)),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      localQuiescablesProvider.overrideWithValue([
-        _Quiesce('playback'),
-        _Quiesce('listens'),
-        _Quiesce('history'),
-      ]),
-      localResettablesProvider.overrideWithValue([_Wipe(), store]),
-      onSessionChangedProvider
-          .overrideWithValue(() async => _events.add('onSessionChanged')),
-      if (deadRecords != null)
-        deadSignInRecordsProvider.overrideWithValue(deadRecords),
-      if (sessionLog != null)
-        sessionEventLogFileProvider.overrideWithValue(sessionLog),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: db,
+      gate: controlled.gate,
+      credentials: signedIn ? testCredentials : null,
+      sessionUrl: 'http://s',
+      overrides: [
+        httpClientProvider.overrideWithValue(transport),
+        credentialStoreProvider.overrideWithValue(store),
+        serverBindingRepositoryProvider
+            .overrideWithValue(repository ?? _SpyRepo(db)),
+        localQuiescablesProvider.overrideWithValue([
+          _Quiesce('playback'),
+          _Quiesce('listens'),
+          _Quiesce('history'),
+        ]),
+        localResettablesProvider.overrideWithValue(
+            [_Wipe(), store, if (sessionLog != null) sessionLog]),
+        onSessionChangedProvider
+            .overrideWithValue(() async => _events.add('onSessionChanged')),
+        if (deadRecords != null)
+          deadSignInRecordsProvider.overrideWithValue(deadRecords),
+        if (sessionLog != null)
+          sessionEventLogFileProvider.overrideWithValue(sessionLog),
+      ],
+    );
   }
 
   ServerBindingRepository repo() => ServerBindingRepository(db);
@@ -169,13 +173,9 @@ void main() {
       _events.where((e) => e.contains('[Bearer ${testCredentials.token}]'));
 
   /// The session's connection verified against the bound server: the only
-  /// state in which a revoke may carry the token (review F2).
-  Future<void> verify(String instanceId) async {
-    final done = controlled.gate.startConnection('http://s');
-    await pumpEventQueue();
-    controlled.respond(instanceId);
-    await done;
-  }
+  /// state in which a revoke may carry the token.
+  Future<void> verify(String instanceId) =>
+      verifyGate(controlled, url: 'http://s', instanceId: instanceId);
 
   Future<String> seedRow() async {
     final token = await seedTestBinding(db,
@@ -251,34 +251,38 @@ void main() {
     test('a 401 on the revoke means already logged out: still signed out',
         () async {
       await seedRow();
+      await verify('inst-1');
       server = (_) async => http.Response(
           '{"detail":{"error":"invalid_token","message":"x"}}', 401);
       final c = scope();
       await c.read(localResetServiceProvider).signOut();
+      expect(tokenRequests(),
+          ['POST /auth/logout [Bearer ${testCredentials.token}]']);
       expect(await store.read(), isNull);
     });
 
     test('an unreachable server still signs out locally', () async {
       await seedRow();
+      await verify('inst-1');
       server = (_) async => throw const SocketException('down');
       final c = scope();
       await c.read(localResetServiceProvider).signOut();
+      expect(tokenRequests(),
+          ['POST /auth/logout [Bearer ${testCredentials.token}]']);
       expect(await store.read(), isNull);
       expect(_events, contains('rotate'));
     });
   });
 
-  // signoff-8-logout-warning (DEV-7-22, DEV-8-14): the warning counts the
-  // current sign-in's unsent work before the token changes; counting
-  // changes nothing.
-  // Sign-off s7-app-texts item 2: log-out wipes no local store, so the
-  // session log file stays, whether the unsent changes are kept or not
-  // (only a reset removes it).
+  // The warning counts the current sign-in's unsent work before the token
+  // changes; counting changes nothing. Log-out wipes no local store, so the
+  // session log file stays, whether the unsent changes are kept or not (only a
+  // reset removes it).
   group('log-out keeps the session log file', () {
     for (final keep in [false, true]) {
       test(keep ? 'keeping the unsent changes' : 'discarding them', () async {
         await seedRow();
-        final log = SessionEventLogFile(dir);
+        final log = SessionEventLogFile(await tempDir());
         await log.append('Stored sign-in dropped at launch: reason=x');
         await scope(deadRecords: _SpyDeadRecords(db), sessionLog: log)
             .read(sessionServiceProvider)
@@ -327,10 +331,10 @@ void main() {
     });
   });
 
-  // signoff-8-logout-warning (DEV-7-22, DEV-8-14): after the token changes,
-  // the upload and deletion records of earlier sign-ins are never sent, so
-  // log-out removes them; nothing on the server is touched (no request), and
-  // plays, edits and pending file clean-ups keep their behaviour.
+  // After the token changes, the upload and deletion records of earlier
+  // sign-ins are never sent, so log-out removes them; nothing on the server is
+  // touched (no request), and plays, edits and pending file clean-ups keep
+  // their behaviour.
   group('log-out removes the dead upload and deletion records', () {
     Future<int> rows(String table) async => (await db
             .customSelect('SELECT COUNT(*) AS n FROM $table')
@@ -357,6 +361,13 @@ void main() {
           'local_binding_id, frozen_body_json, state, created_at, '
           "updated_at) VALUES (?, ?, ?, '{}', ?, 1, 1)",
           [op, kind, token, state],
+        );
+
+    Future<void> run(String id, String token) => db.customStatement(
+          'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+          "auto_import, state, created_at, updated_at) VALUES (?, ?, 'folder', "
+          "'Music', 0, 'sending', 1, 1)",
+          [id, token],
         );
 
     test('every upload intent and submission of an earlier sign-in is '
@@ -395,8 +406,38 @@ void main() {
       );
     });
 
-    // Round 3 (user 2026-11-14): the signed-out banner's Log in keeps them
-    // for the same user's next login.
+    test('a Settings log-out removes a run made through the run store with '
+        'its intents', () async {
+      final oldToken = await seedRow();
+      final clock = FakeClock();
+      final run = await UploadRunStore(db: db, binding: repo(), clock: clock)
+          .create(oldToken,
+              kind: 'files', label: 'Selected files', autoImport: false);
+      await UploadIntentStore(db: db, binding: repo(), clock: clock)
+          .insertAll(oldToken, [
+        NewUploadIntent(
+          itemUuid: 'i-run',
+          batchUuid: 'b-run',
+          selectionIndex: 0,
+          displayName: 'a.flac',
+          runId: run.runId,
+          descriptor: const UploadSourceDescriptor(
+            path: '/music/a.flac',
+            length: 3,
+            sha256: 'abc',
+            mtimeMs: null,
+          ),
+        ),
+      ], state: 'transferring');
+      expect(await rows('upload_runs'), 1);
+
+      await scope().read(sessionServiceProvider).logout();
+
+      expect(await rows('upload_runs'), 0);
+      expect(await rows('upload_intents'), 0);
+    });
+
+    // The signed-out banner's Log in keeps them for the same user's next login.
     test('a log-out that keeps the unsent changes removes nothing',
         () async {
       final oldToken = await seedRow();
@@ -443,6 +484,8 @@ void main() {
       await intent('u-0', 'an-older-sign-in');
       await submission('op-1', 'track_deletion', 'prepared', current);
       await submission('op-0', 'track_deletion', 'prepared', 'an-older-sign-in');
+      await run('r-1', current);
+      await run('r-0', 'an-older-sign-in');
       final records = DeadSignInRecords(db: db, binding: repo());
 
       await expectLater(
@@ -451,8 +494,14 @@ void main() {
       );
       expect(await rows('upload_intents'), 2);
       expect(await rows('durable_submissions'), 2);
+      expect(await rows('upload_runs'), 2);
 
       await records.removeAllBut(current);
+      final runs = await db
+          .customSelect('SELECT run_id AS r FROM upload_runs')
+          .get();
+      expect([for (final r in runs) r.read<String>('r')], ['r-1'],
+          reason: "another sign-in's runs are deleted, the current one's kept");
       final left = await db
           .customSelect('SELECT local_binding_id AS t FROM upload_intents '
               'UNION ALL SELECT local_binding_id FROM durable_submissions')
@@ -481,17 +530,20 @@ void main() {
     });
   });
 
-  // Review r1 m-R1-07: the secure delete AND the signed-out marker write
-  // both fail. Logout still ends at Log in for this run (in-memory signed
-  // out), says the stored sign-in could not be removed, and a second logout
-  // (the signed-out banner's Log in) does not loop.
+  // The secure delete AND the signed-out marker write both fail. Logout still
+  // ends at Log in for this run (in-memory signed out), says the stored sign-in
+  // could not be removed, and a second logout (the signed-out banner's Log in)
+  // does not loop.
   group('logout when the stored sign-in cannot be cleared', () {
     late FakeSecureBackend secure;
 
+    late Directory dir;
+
     setUp(() async {
+      dir = await tempDir();
       final blocker = File('${dir.path}/not-a-directory')..writeAsStringSync('x');
       secure = FakeSecureBackend();
-      store = _SpyStore(Directory(blocker.path), secure: secure);
+      store = _SpyStore(dir: Directory(blocker.path), secure: secure);
       await store.save(testCredentials);
       secure.deleteError = StateError('keychain delete failed');
     });
@@ -533,10 +585,10 @@ void main() {
           reason: 'the user is told the stored sign-in could not be removed');
     });
 
-    // Review r2 m-R2-10: the keychain still holds the sign-in, and the next
-    // launch (a new process, no in-memory "signed out") reads it. If the
-    // revoke never ran (offline, or never verified) that launch signs the
-    // user back in. The notice says so instead of promising a cleanup.
+    // The keychain still holds the sign-in, and the next launch (a new process,
+    // no in-memory "signed out") reads it. If the revoke never ran (offline, or
+    // never verified) that launch signs the user back in. The notice says so
+    // instead of promising a cleanup.
     test('the notice says the next start may sign you back in, which it can',
         () async {
       await seedRow();
@@ -575,21 +627,22 @@ void main() {
     });
   });
 
-  // Review F1: logout closes the gate for good, so no recovery edge can
-  // restart it and hand the rotated token to old-scope runners.
+  // Logout closes the gate for good, so no recovery edge can restart it and
+  // hand the rotated token to old-scope runners.
   test('after signOut the gate never verifies again in this scope', () async {
     await seedRow();
     await verify('inst-1');
     final c = scope();
     await c.read(localResetServiceProvider).signOut();
-    unawaited(controlled.gate.startConnection('http://s')); // appResume edge
-    await pumpEventQueue();
+    final probed = controlled.probeSequence;
+    await controlled.gate.startConnection('http://s'); // appResume edge
     expect(controlled.pendingProbes, 0);
+    expect(controlled.probeSequence, probed);
     expect(controlled.gate.state, isNot(isA<BindingVerified>()));
   });
 
-  // Review F2: the token only goes to the server the gate verified; never to
-  // a different instance found at the saved URL, nor unverified.
+  // The token only goes to the server the gate verified; never to a different
+  // instance found at the saved URL, nor unverified.
   group('the revoke goes only to the verified server', () {
     test('logout while blocked on a different server sends nothing', () async {
       await seedRow();
@@ -609,15 +662,19 @@ void main() {
       expect(_events.where((e) => e.contains('/auth/logout')), isEmpty);
     });
 
-    // Review r1 m-R1-19: a re-verify in flight (app resume, network
-    // recovered) or a failed re-probe does not forget that this scope
-    // already verified the same server: the session is still revoked, once,
-    // to the scope's own URL. Server sessions never expire.
+    // A re-verify in flight (app resume, network recovered) or a failed
+    // re-probe does not forget that this scope already verified the same
+    // server: the session is still revoked, once, to the scope's own URL.
+    // Server sessions never expire.
     group('after this scope verified the server', () {
-      Future<void> reverifyInFlight() async {
-        unawaited(controlled.gate.startConnection('http://s'));
-        await pumpEventQueue();
+      /// A re-probe of the scope's URL, left unanswered: its ticket and
+      /// the attempt it belongs to.
+      Future<(ProbeTicket, Future<void>)> reverifyInFlight() async {
+        final after = controlled.probeSequence;
+        final attempt = controlled.gate.startConnection('http://s');
+        final probe = await controlled.nextProbe(after: after, url: 'http://s');
         expect(controlled.gate.state, isA<BindingVerifying>());
+        return (probe, attempt);
       }
 
       test('logout during a re-verify still revokes', () async {
@@ -632,29 +689,27 @@ void main() {
             hasLength(1));
       });
 
-      // Review r2 m-R2-09 (coordinator decision): a failed check means the
-      // host at the URL is in doubt, so nothing is sent; the server session
-      // then stays (a logged open item). This test said "still revokes"
-      // until r2.
+      // A failed check means the host at the URL is in doubt, so nothing is
+      // sent; the server session then stays.
       test('logout after a failed re-probe sends nothing', () async {
         await seedRow();
         final c = scope();
         await verify('inst-1');
-        await reverifyInFlight();
-        controlled.fail(const SocketException('down'));
-        await pumpEventQueue();
+        final (probe, attempt) = await reverifyInFlight();
+        probe.fail(const SocketException('down'));
+        await attempt;
         expect(controlled.gate.state, isA<BindingUnverified>());
         await c.read(localResetServiceProvider).signOut();
         expect(tokenRequests(), isEmpty);
         expect(await store.read(), isNull, reason: 'still signed out locally');
       });
 
-      // Review r2 m-R2-09: a host that answers without an instance id is not
-      // our server; the token must never reach it.
+      // A host that answers without an instance id is not our server; the token
+      // must never reach it.
       Future<void> reprobeAnswersWithoutInstanceId() async {
-        await reverifyInFlight();
-        controlled.respond(null);
-        await pumpEventQueue();
+        final (probe, attempt) = await reverifyInFlight();
+        probe.respond(null);
+        await attempt;
         expect(controlled.gate.state, isA<BindingUnverified>());
       }
 
@@ -715,18 +770,18 @@ void main() {
         await seedRow();
         final c = scope();
         await verify('inst-1');
-        await reverifyInFlight();
-        controlled.respond('inst-2');
-        await pumpEventQueue();
+        final (probe, attempt) = await reverifyInFlight();
+        probe.respond('inst-2');
+        await attempt;
         expect(controlled.gate.state, isA<BindingDifferentServer>());
         await c.read(localResetServiceProvider).signOut();
         expect(_events.where((e) => e.contains('/auth/logout')), isEmpty);
       });
     });
 
-    // Review s7-session-network F1 (sign-off OPEN-M-11): after an outage the
-    // host at the saved address is in doubt too (a network switch can put
-    // another host there), so the revoke is not sent while offline.
+    // After an outage the host at the saved address is in doubt too (a network
+    // switch can put another host there), so the revoke is not sent while
+    // offline.
     for (final (name, act) in [
       ('logout', (ProviderContainer c) =>
           c.read(localResetServiceProvider).signOut()),
@@ -753,17 +808,15 @@ void main() {
       expect(_events.where((e) => e.contains('/auth/logout')), isEmpty);
     });
 
-    // Review r2 m-R2-09 (design D-04): what counts is the URL the gate
-    // verified, not just its state. A connection verified at another URL
-    // proves nothing about the scope's own server.
+    // What counts is the URL the gate verified, not just its state. A
+    // connection verified at another URL proves nothing about the scope's own
+    // server.
     test('a gate verified at another URL than the scope client sends nothing',
         () async {
       await seedRow();
       final c = scope();
-      final done = controlled.gate.startConnection('http://elsewhere');
-      await pumpEventQueue();
-      controlled.respond('inst-1');
-      await done;
+      await verifyGate(controlled,
+          url: 'http://elsewhere', instanceId: 'inst-1');
       expect(controlled.gate.state, isA<BindingVerified>());
       await c.read(localResetServiceProvider).signOut();
       expect(tokenRequests(), isEmpty);
@@ -771,8 +824,8 @@ void main() {
   });
 
   group('Disconnect also revokes (best effort)', () {
-    // Review F3: the revoke runs inside the reset, after the fence and the
-    // quiesce (old-scope runners are stopped) and before the wipe.
+    // The revoke runs inside the reset, after the fence and the quiesce
+    // (old-scope runners are stopped) and before the wipe.
     test('the session is revoked after the fence and quiesce, before the wipe',
         () async {
       await seedRow();
@@ -792,7 +845,7 @@ void main() {
     test('an aborted reset (the fence failed) revokes nothing', () async {
       await seedRow();
       await verify('inst-1');
-      final c = scope(repository: _FailingFence(db));
+      final c = scope(repository: FailingFenceRepository(db));
       await c.read(sessionServiceProvider).resetLocalData();
       expect(_events.where((e) => e.contains('/auth/logout')), isEmpty);
       expect(await store.read(), testCredentials,
@@ -801,14 +854,20 @@ void main() {
 
     test('a failed revoke does not stop the reset', () async {
       await seedRow();
+      await verify('inst-1');
       server = (_) async => throw const SocketException('down');
       final c = scope();
-      await c.read(sessionServiceProvider).resetLocalData();
+      final failure = await c.read(sessionServiceProvider).resetLocalData();
+      expect(failure, isNull);
+      expect(tokenRequests(),
+          ['POST /auth/logout [Bearer ${testCredentials.token}]']);
       expect(_events, contains('wipe'));
+      expect(await store.read(), isNull);
     });
 
     test('without credentials nothing is revoked', () async {
       await seedRow();
+      await verify('inst-1');
       final c = scope(signedIn: false);
       await c.read(sessionServiceProvider).resetLocalData();
       expect(_events.where((e) => e.contains('/auth/logout')), isEmpty);

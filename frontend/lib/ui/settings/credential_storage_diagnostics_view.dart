@@ -4,7 +4,7 @@ import 'package:frontend/models/credential_storage_status.dart';
 import 'package:frontend/providers/credential_storage_status_provider.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 
-/// Where the sign-in is stored (spec 7.1, decision O4): secure storage, or
+/// Where the sign-in is stored: secure storage, or
 /// the owner-only fallback file and why. A view only: it observes the store's
 /// status.
 const credentialStorageDiagnosticsRow = DiagnosticsRow(

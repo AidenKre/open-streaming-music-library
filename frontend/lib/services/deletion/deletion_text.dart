@@ -1,7 +1,9 @@
-// The words a user reads about server deletion (Phase 8 spec §4, §6): the
+// The words a user reads about server deletion: the
 // one place a preview verdict, a target's outcome, a job phase, a server
 // error code or an unavailable reason becomes text. Plain words: no codes,
-// ids, paths or raw server text. Model code: nothing from ui/.
+// ids, paths or raw server text, except the server's own sentence for a
+// refusal it called final. Model code: nothing from ui/.
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/deletion_preview.dart';
@@ -24,6 +26,7 @@ String previewVerdictText(PreviewVerdict verdict) => switch (verdict) {
         'server, so only the catalog entry will be deleted.',
   PreviewVerdict.fileStatusUnknown =>
     "The server can't check this file, so it may refuse to delete it.",
+  PreviewVerdict.filePermissionDenied => libraryPermissionText,
   PreviewVerdict.ready => 'Ready to delete.',
 };
 
@@ -43,6 +46,7 @@ String deleteItemOutcomeText(DeleteJobItem item) => switch (item.status) {
   DeleteItemStatus.busy => 'Not deleted: the server was working on it',
   DeleteItemStatus.failed => switch (item.errorCode) {
     'not_found' => 'Not deleted: the track was not found',
+    libraryPermissionDeniedCode => libraryPermissionText,
     'path_rejected' =>
       'Not deleted: the server refused to remove the file from where it is '
           'stored',
@@ -75,8 +79,10 @@ String jobPhaseText(DeleteJobPhase phase) => switch (phase) {
 };
 
 /// Why the server refused a request (or could not run it). Never echoes
-/// [code].
-String deletionErrorText(String? code) =>
+/// [code]. The server's own [sentence] for a refusal it called final is
+/// shown word for word.
+String deletionErrorText(String? code, {String? sentence}) =>
+    sentence ??
     _knownErrorText(code) ??
     'The server refused this request. Nothing was deleted.';
 
@@ -173,7 +179,7 @@ String confirmUnavailableText(DeleteJobsUnavailableReason reason) =>
 
 /// Handing the deletion over failed in a way that sent nothing: only a
 /// local fault (its database rows) of unknown cause, which a retry is not
-/// known to fix, so no "Try again." (sign-off s7-app-texts).
+/// known to fix, so no "Try again."
 String notSentText() =>
     "This device couldn't start the deletion. Nothing was sent.";
 

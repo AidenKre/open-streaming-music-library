@@ -1,15 +1,17 @@
 import 'package:drift/drift.dart' show QueryRow, Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/ui/track_ui.dart';
+
+import '../../helpers/test_database.dart';
 
 const _track = Track(
   uuidId: 'abc-123',
   filePath: '/local/path/song.flac',
   createdAt: 1700000000,
   lastUpdated: 1700001000,
+  revision: 1,
 );
 
 const _trackNoFile = Track(
@@ -17,6 +19,7 @@ const _trackNoFile = Track(
   filePath: null,
   createdAt: 1700000000,
   lastUpdated: 1700001000,
+  revision: 1,
 );
 
 const _fullMeta = TrackmetadataData(
@@ -51,7 +54,7 @@ const _minimalMeta = TrackmetadataData(
 /// [track] and [meta] stored, then read back as the app reads a track
 /// (`TrackUI.fromQueryRow` over a track query's row).
 Future<TrackUI> _stored(Track track, TrackmetadataData meta) async {
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = testDatabase(closeAtEnd: false);
   try {
     await db.into(db.tracks).insert(track.toCompanion(true));
     await db.into(db.trackmetadata).insert(meta.toCompanion(true));
@@ -191,11 +194,7 @@ void main() {
     late AppDatabase db;
 
     setUp(() {
-      db = AppDatabase(NativeDatabase.memory());
-    });
-
-    tearDown(() async {
-      await db.close();
+      db = testDatabase();
     });
 
     test('maps all fields correctly via DB round-trip', () async {
@@ -306,16 +305,16 @@ void main() {
       expect(ui.coverArtId, isNull);
     });
 
-    // U29-A-02 (unknown is not "not damaged"): every track query selects
-    // damaged_file_path. A row from a query that forgot it must fail, not
-    // read as an undamaged download.
+    // Unknown is not "not damaged": every track query selects
+    // damaged_file_path. A row from a query that forgot it must fail, not read
+    // as an undamaged download.
     test('a damaged copy is read from the row; a row without the '
         'damaged_file_path column fails instead of reading "not damaged"',
         () async {
       await db.customStatement(
         "INSERT INTO tracks (uuid_id, file_path, damaged_file_path, "
-        "created_at, last_updated) "
-        "VALUES ('qr-dmg', '/f/qr-dmg', '/f/qr-dmg', 1, 1)",
+        "created_at, last_updated, revision) "
+        "VALUES ('qr-dmg', '/f/qr-dmg', '/f/qr-dmg', 1, 1, 1)",
       );
       await db.customStatement(
         "INSERT INTO trackmetadata (uuid_id, has_album_art) "
@@ -419,15 +418,14 @@ void main() {
       'agrees with the SQL staleDownloadPredicate over every null/ordering '
       'combination',
       () async {
-        final db = AppDatabase(NativeDatabase.memory());
-        addTearDown(db.close);
+        final db = testDatabase();
         const values = <int?>[null, 4, 5, 6];
         var i = 0;
         final expected = <String, bool>{};
-        // Damaged (decision 6): the file is kept, but it is not a usable
-        // download, so never stale.
+        // Damaged: the file is kept, but it is not a usable download, so never
+        // stale.
         for (final (hasFile, damaged) in [(true, false), (false, false), (true, true)]) {
-          for (final rev in values) {
+          for (final rev in values.whereType<int>()) {
             for (final dl in values) {
               for (final dismissed in values) {
                 final uuid = 'u${i++}';

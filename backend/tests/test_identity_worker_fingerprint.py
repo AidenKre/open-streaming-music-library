@@ -1,6 +1,4 @@
-"""Phase 6.5B.1b: the worker computes the fingerprint layer (spec §4.2, §6.4
-"Computation", "Write (CAS)"; review 6.5-U06, 6.5-U07; coordinator decisions
-on empty prints, an unknown duration (DEV-6.5-08) and re-matching).
+"""The worker computes the fingerprint layer.
 
 One row per step, in this order: a pending exact layer first, then a pending
 fingerprint (once the exact layer is current or unsupported), then matching.
@@ -25,16 +23,11 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_journal, add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sql_dicts
+from tests.upload_test_fixtures import music  # noqa: F401
 
 VARIED_BLOB = struct.pack("<200I", *VARIED_ITEMS)
 FLAT_BLOB = struct.pack("<200I", *FLAT_ITEMS)
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):
@@ -53,8 +46,8 @@ def _settled(db, path, **values):
 
 
 def _fingerprint_row(db, uuid_id):
-    rows = sql(db, "SELECT backend, algorithm, duration_s, item_count, data FROM track_audio_fingerprint "
-                   "WHERE uuid_id = ?", (uuid_id,))
+    rows = sql_dicts(db, "SELECT backend, algorithm, duration_s, item_count, data FROM track_audio_fingerprint "
+                         "WHERE uuid_id = ?", (uuid_id,))
     return rows[0] if rows else None
 
 

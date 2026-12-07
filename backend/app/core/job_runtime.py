@@ -1,4 +1,4 @@
-"""SC-16d durable job runtime: claim and lease rules for background workers.
+"""Durable job runtime: claim and lease rules for background workers.
 
 - Each process has one boot id, ``app.state.boot_id`` (never logged).
 - A claim is a compare-and-swap (pending -> running) that stamps the boot id
@@ -13,19 +13,23 @@ Every claimable table must be registered here and have the fixed columns
 ``lease_boot_id`` (TEXT) and ``cancel_requested`` (INTEGER 0/1) next to its key
 and state columns. Table and column names are identifiers, so they come only
 from the registry; every value is bound. Helpers never open, commit or close a
-transaction: they run on the caller's connection.
+transaction: they run on the caller's connection. The one exception is
+``claim_next``, the queues' claim, which is handed a connection with no open
+transaction and leaves none open.
 """
 
 import logging
 import re
 import sqlite3
 import threading
-from typing import Callable, Hashable, Mapping
+from typing import Callable, Hashable, Mapping, TypeVar
 
 from app.core.deletion_states import DELETION_ITEM_TERMINAL_STATES
 from app.core.upload_states import ENDED_STATES
 
-# The log name is the one this module had as app/services/job_runtime.py.
+Answer = TypeVar("Answer")
+
+# The log name operators filter on.
 logger = logging.getLogger("app.services.job_runtime")
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # name -> (key_columns, state_column, terminal_states)
@@ -93,25 +97,53 @@ def claim(
     return _one_row(cursor)
 
 
+def claim_next(
+    conn: sqlite3.Connection,
+    *,
+    find: Callable[[sqlite3.Connection], sqlite3.Row | None],
+    reselect: Callable[[sqlite3.Connection, sqlite3.Row], sqlite3.Row | None],
+    take: Callable[[sqlite3.Connection, sqlite3.Row], Answer | None],
+    served: Callable[[int], None] | None,
+) -> Answer | None:
+    """The claim of a queue, on ``conn`` (a connection with no open transaction). A read
+    transaction runs ``find`` for a candidate; only a found candidate opens ``BEGIN
+    IMMEDIATE``, where ``reselect`` selects that row again (still work, its lease still the
+    one the read saw) and ``take`` stamps it and returns the answer. Before the commit the
+    row's ``owner_id`` is passed to ``served``. A row taken meanwhile (``reselect`` or
+    ``take`` answers None) ends that transaction and the claim reads again, so None means
+    only that nothing is claimable."""
+    while True:
+        conn.execute("BEGIN")
+        try:
+            found = find(conn)
+        finally:
+            conn.rollback()
+        if found is None:
+            return None
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = reselect(conn, found)
+            if row is None:
+                conn.rollback()
+                continue
+            answer = take(conn, row)
+            if answer is None:
+                conn.rollback()
+                continue  # taken or cancelled meanwhile: the next candidate
+            if served is not None:
+                served(row["owner_id"])
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+        return answer
+
+
 def _one_row(cursor) -> bool:
     if cursor.rowcount > 1:
         # Registered key columns must be unique; the caller's transaction rolls back.
         raise RuntimeError("key matched more than one row")
     return cursor.rowcount == 1
-
-
-def is_live(lease_boot_id, *, boot_id) -> bool:
-    return lease_boot_id is not None and lease_boot_id == boot_id
-
-
-def request_cancel(conn: sqlite3.Connection, table: str, key: Mapping[str, object]) -> bool:
-    """Set the durable cancel flag; a terminal row is immutable and untouched."""
-    state_column, terminal, where, values = _target(table, key)
-    clause, params = _not_terminal(state_column, terminal)
-    cursor = conn.execute(
-        f"UPDATE {table} SET cancel_requested=1 WHERE {where}{clause}", (*values, *params)
-    )
-    return _one_row(cursor)
 
 
 def cancel_requested(conn: sqlite3.Connection, table: str, key: Mapping[str, object]) -> bool:

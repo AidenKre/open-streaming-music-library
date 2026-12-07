@@ -16,7 +16,7 @@ TrackUI _track(String uuid, {int? revision}) => TrackUI(
   hasAlbumArt: false,
 );
 
-/// SC-17 controller: the input seam over the `TrackSelection` model.
+/// The selection controller: the input seam over the `TrackSelection` model.
 void main() {
   late ProviderContainer container;
   late TrackSelectionControls controls;
@@ -57,7 +57,7 @@ void main() {
     expect(notified, 2);
   });
 
-  // 8-R1-19: select by uuid and revision (a row that is not a TrackUI).
+  // Select by uuid and revision (a row that is not a TrackUI).
   test('select adds the uuid with its revision, in order, and notifies', () {
     controls.select('b', baseRevision: 4);
     controls.select('a', baseRevision: null);

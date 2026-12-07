@@ -7,7 +7,7 @@ import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
-/// Phase 9's Settings section (SC-21): Home rail visibility (SC-07).
+/// The Settings section for Home rail visibility.
 const phase9SettingsSections = <SettingsSection>[
   SettingsSection(id: 'home', order: 350, title: 'Home'),
 ];

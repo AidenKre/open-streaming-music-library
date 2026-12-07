@@ -5,8 +5,8 @@ library;
 enum SessionStartKind {
   serverAddress,
 
-  /// A saved URL and no stored credentials (spec 7.1): the Log in screen,
-  /// also offline. Nothing is sent.
+  /// A saved URL and no stored credentials: the Log in screen, also offline.
+  /// Nothing is sent.
   logIn,
 
   /// The stored credentials could not be read (unknown, not absent): a retry
@@ -15,7 +15,7 @@ enum SessionStartKind {
   online,
   offline,
 
-  /// Launch finished a reset that had been interrupted (review major 2):
+  /// Launch finished a reset that had been interrupted:
   /// local data is wiped and nothing is signed in. Like any finished reset,
   /// the provider scope is rebuilt next.
   resetFinished,
@@ -54,14 +54,14 @@ final class ConnectFailed extends ConnectOutcome {
 }
 
 /// The server at [url] is a different instance from the one this library is
-/// bound to (SC-01 rule 1): connecting needs a confirmed local reset first
+/// bound to: connecting needs a confirmed local reset first
 /// (`SessionService.resetForNewServer`). Nothing was saved or changed.
 final class ConnectDifferentServer extends ConnectOutcome {
   const ConnectDifferentServer(this.url);
   final String url;
 }
 
-/// The result of a login or registration (spec 7.5).
+/// The result of a login or registration.
 sealed class SignInOutcome {
   const SignInOutcome();
 }
@@ -71,7 +71,7 @@ final class SignInSucceeded extends SignInOutcome {
   const SignInSucceeded();
 }
 
-/// Nothing stored; [message] is shown (the server's SC-22 message when it
+/// Nothing stored; [message] is shown (the server's error message when it
 /// sent one).
 final class SignInFailed extends SignInOutcome {
   const SignInFailed(this.message);

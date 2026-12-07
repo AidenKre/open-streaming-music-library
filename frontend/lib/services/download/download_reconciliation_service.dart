@@ -47,7 +47,7 @@ class DownloadReconciliationService {
   /// rows whose file is missing, and bumps the download-status version when
   /// at least one row changed. Concurrent calls dedupe onto the running run
   /// so app startup and a quick resume can't double-scan. A damaged download
-  /// (decision 6) is its `file_path`, so it is checked here too, and clearing
+  /// is its `file_path`, so it is checked here too, and clearing
   /// it drops its mark.
   ///
   /// Returns true iff any rows were updated.
@@ -82,7 +82,7 @@ class DownloadReconciliationService {
       });
 
   /// Marks a download that is on disk but failed to play as damaged
-  /// (decision 6; playback marks only with evidence). `file_path` and the
+  /// (playback marks only with evidence). `file_path` and the
   /// other download columns are kept, so a re-download uses the original
   /// quality; the mark alone makes it an unusable download
   /// (`usableDownloadPredicate`): the track streams online and is skipped

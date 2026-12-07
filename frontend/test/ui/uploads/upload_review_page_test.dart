@@ -1,6 +1,6 @@
-// Phase 7B.2c S11: the review page (view; SC-26: renders the controller's
-// state, sends every input to `UploadReviewControls` or the preview
-// controller). Spec §7 para 4: header `1/X`, MetadataForm keyed by
+// The review page (view: renders the controller's state, sends every input
+// to `UploadReviewControls` or the preview controller): header `1/X`,
+// MetadataForm keyed by
 // (item_uuid, review_generation) with that item's draft (field initial
 // values must not leak from the prior item), preview control, Previous,
 // `Skip edits and import`, `Confirm and import` (confirmation shows the
@@ -9,10 +9,12 @@
 // `openTrackInfo`. The write-tags toggle is disabled when the server says
 // the file can't take tags; unknown support is worded as unknown and left
 // to the server's check (null ≠ false).
-import 'package:drift/native.dart';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/app_info_service.dart';
@@ -24,24 +26,11 @@ import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 
+import '../../helpers/fake_preview_engine.dart';
+import '../../helpers/pump_app.dart';
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_upload_review_controls.dart';
-
-class _Preview implements PreviewControls {
-  final calls = <String>[];
-  @override
-  Future<void> playStaged(String itemUuid) async =>
-      calls.add('playStaged $itemUuid');
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async =>
-      calls.add('playLibrary $trackUuid');
-  @override
-  Future<void> pause() async => calls.add('pause');
-  @override
-  Future<void> resume() async => calls.add('resume');
-  @override
-  Future<void> close() async => calls.add('close');
-}
 
 /// A preview player that only reports a fixed state.
 class _PlayingPreview extends PreviewPlayer {
@@ -68,31 +57,41 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
   late FakeUploadReviewControls fake;
-  late _Preview preview;
+  late RecordingPreviewControls preview;
+
+  late Directory directory;
+
+  setUpAll(() async {
+    directory = await Directory.systemTemp.createTemp('upload-review');
+  });
+  tearDownAll(() async {
+    if (await directory.exists()) await directory.delete(recursive: true);
+  });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    harness = await BrowseHarness.create(db);
+    db = testDatabase();
+    harness = await BrowseHarness.create(db, directory: directory);
+    // Before the database closes.
+    addTearDown(harness.dispose);
     fake = FakeUploadReviewControls();
-    preview = _Preview();
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    preview = RecordingPreviewControls();
   });
 
-  Future<void> pump(WidgetTester tester, {String? startAt = 'a'}) async {
-    tester.view.physicalSize = const Size(900, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(harness.wrap(
-      UploadReviewPage(batchUuid: 'b-1', startAt: startAt),
-      appInfo: defaultAppInfo(),
+  Future<void> pump(WidgetTester tester, {String? startAt = 'a',
+      List<String> moreBatches = const [], String? runId}) async {
+    await pumpApp(
+      tester,
+      UploadReviewPage(
+          batchUuid: 'b-1', startAt: startAt, moreBatches: moreBatches,
+          runId: runId),
+      surface: const Size(900, 1600),
       overrides: [
         uploadReviewControllerFactoryProvider.overrideWithValue(() => fake),
         previewControlsProvider.overrideWithValue(preview),
       ],
-    ));
+      wrap: (home, overrides) =>
+          harness.wrap(home, appInfo: defaultAppInfo(), overrides: overrides),
+    );
     await tester.pump();
   }
 
@@ -107,6 +106,41 @@ void main() {
       (tester) async {
     await pump(tester, startAt: 'b');
     expect(fake.calls, contains('start b-1 b'));
+    await teardownTree(tester);
+  });
+
+  testWidgets("it starts one review over the upload's other batches too, "
+      'and Try again does the same', (tester) async {
+    await pump(tester, startAt: null, moreBatches: const ['b-2']);
+    expect(fake.calls.where((c) => c.startsWith('start')),
+        ['start b-1 - +b-2']);
+
+    fake.load = ReviewLoad.failed;
+    fake.loadRetryHelps = true;
+    fake.changed();
+    await tester.pump();
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(fake.calls.where((c) => c.startsWith('start')),
+        ['start b-1 - +b-2', 'start b-1 - +b-2']);
+    await teardownTree(tester);
+  });
+
+  testWidgets('opened from an upload, it starts with that upload, and Try '
+      'again does the same', (tester) async {
+    await pump(tester, startAt: null, moreBatches: const ['b-2'],
+        runId: 'r1');
+    expect(fake.calls.where((c) => c.startsWith('start')),
+        ['start b-1 - +b-2 @r1']);
+
+    fake.load = ReviewLoad.failed;
+    fake.loadRetryHelps = true;
+    fake.changed();
+    await tester.pump();
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(fake.calls.where((c) => c.startsWith('start')),
+        ['start b-1 - +b-2 @r1', 'start b-1 - +b-2 @r1']);
     await teardownTree(tester);
   });
 
@@ -301,8 +335,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Refactor APP-UPLOAD, section 6 #4 (owner 2026-11-17): Cancel waits for a
-  // review submit like Confirm and Skip, and shows it: the button is off.
+  // Cancel waits for a review submit like Confirm and Skip, and shows it:
+  // the button is off.
   testWidgets('while a submit is being sent, Cancel this item is off; it is '
       'on again when the submit ended', (tester) async {
     fake.show(fakeReviewView('a'));
@@ -339,6 +373,30 @@ void main() {
       expect(tester.widget<ButtonStyleButton>(f).onPressed, isNull,
           reason: label);
     }
+    await teardownTree(tester);
+  });
+
+  testWidgets('Try again shows only where the view offers it, and calls '
+      'tryAgain', (tester) async {
+    fake.show(fakeReviewView('a'));
+    await pump(tester);
+    expect(find.byKey(const ValueKey('review-try-again')), findsNothing);
+
+    fake.show(fakeReviewView('a', holdReason: 'import_failed'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('review-try-again')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('review-try-again')));
+    expect(fake.calls, contains('tryAgain'));
+
+    fake.busy = true;
+    fake.changed();
+    await tester.pump();
+    expect(
+        tester
+            .widget<ButtonStyleButton>(
+                find.byKey(const ValueKey('review-try-again')))
+            .onPressed,
+        isNull);
     await teardownTree(tester);
   });
 
@@ -399,12 +457,15 @@ void main() {
       'Play preview',
       'Confirm and import',
       'Skip edits and import',
-      'Cancel this item',
     ]) {
       final b = tester.widget<ButtonStyleButton>(find.ancestor(
           of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()));
       expect(b.onPressed, isNull, reason: label);
     }
+    final cancel = tester.widget<ButtonStyleButton>(find.ancestor(
+        of: find.text('Cancel this item'),
+        matching: find.bySubtype<ButtonStyleButton>()));
+    expect(cancel.onPressed, isNotNull);
     await tester.enterText(titleField(), 'Offline edit');
     await tester.pump();
     expect(fake.calls.last, contains('Offline edit'));
@@ -431,6 +492,18 @@ void main() {
     fake.changed();
     await tester.pump();
     expect(find.text('Nothing to review right now.'), findsOneWidget);
+    await teardownTree(tester);
+  });
+
+  testWidgets("a load the server refused for good shows the server's "
+      'sentence, with Try again', (tester) async {
+    fake.load = ReviewLoad.failed;
+    fake.loadRefusal = libraryPermissionText;
+    fake.loadRetryHelps = true;
+    await pump(tester);
+    expect(find.text(libraryPermissionText), findsOneWidget);
+    expect(find.text("Couldn't load the files to review."), findsNothing);
+    expect(find.text('Try again'), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -507,8 +580,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 #9: while this item's preview plays, Pause stays reachable
-  // even when the item can no longer be previewed (after Confirm, offline).
+  // While this item's preview plays, Pause stays reachable even when the
+  // item can no longer be previewed (after Confirm, offline).
   testWidgets('r1 #9 Pause preview stays available while this item plays',
       (tester) async {
     fake.show(fakeReviewView('a', state: 'review_submitted'));

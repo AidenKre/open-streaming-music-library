@@ -1,10 +1,9 @@
-"""7A.2d S4 (spec §5 "on archive-wide structural/quota failure mark parent
-failed and remove unpublished derived data. Use stream counters ... fail on
-CRC/corruption. Separate transport error, invalid audio, invalid archive,
-quota, probe-timeout and disk failures. Clean temporary work."; §3 "handle
-ENOSPC at every write anyway"): any failure after the manifest exists fails
-the parent, deletes the children rows and every staged child file, and
-carries no path or member name in its message."""
+"""An archive-wide structural or quota failure marks the parent failed and
+removes unpublished derived data; stream counters fail on CRC/corruption;
+transport error, invalid audio, invalid archive, quota, probe-timeout and disk
+failures are kept separate; ENOSPC is handled at every write. Any failure after
+the manifest exists fails the parent, deletes the children rows and every
+staged child file, and carries no path or member name in its message."""
 
 import errno
 import stat
@@ -13,6 +12,7 @@ import zipfile
 import pytest
 
 from tests.identity_worker_fixtures import sql
+from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry, FailingFiles, children_of, corrupt_local_name, corrupt_member_data, files_under,
@@ -21,13 +21,6 @@ from tests.upload_zip_fixtures import (
 
 ONE, TWO = "one-secret.flac", "two-secret.flac"
 DATA = bytes(range(60))
-
-
-@pytest.fixture
-def root(tmp_path):
-    path = tmp_path / "music" / ".uploads"
-    path.mkdir(parents=True)
-    return path
 
 
 def two(extra=()):
@@ -54,7 +47,7 @@ def expect_failed(db, root, tmp_path, staged, code, retryable):
 
 def run(db, root, tmp_path, staged_entries=None, *, limits=None, ledger=None, files=None, staged=None):
     staged = staged or stage_zip(db, root, tmp_path, staged_entries)
-    expander = make_expander(db, root, tmp_path, limits=limits, ledger=ledger, files=files)
+    expander = make_expander(db, root, tmp_path, archive_limits=limits, ledger=ledger, files=files)
     zip_worker(db, root, tmp_path, expander=expander).process_one()
     return staged
 
@@ -65,9 +58,8 @@ def run(db, root, tmp_path, staged_entries=None, *, limits=None, ledger=None, fi
     ([Entry(ONE, DATA, external_attr=(stat.S_IFLNK | 0o777) << 16)], "upload_archive_unsafe_member"),
     ([Entry(ONE, DATA, flag_bits=1)], "upload_archive_encrypted"),
     ([Entry(ONE, DATA), Entry(ONE.upper(), DATA)], "upload_archive_duplicate_names"),
-    ([Entry(f"{i}-secret.flac", DATA) for i in range(5)], "upload_archive_too_many_audio"),
-    ([Entry(ONE, bytes(2000))], "upload_archive_member_too_large"),
-], ids=["traversal", "nested", "symlink", "encrypted", "duplicate", "too-many-audio", "too-large"])
+    ([Entry(f"{i}-secret.flac", DATA) for i in range(9)], "upload_archive_too_many_members"),
+], ids=["traversal", "nested", "symlink", "encrypted", "duplicate", "too-many-entries"])
 def test_inspection_rejections_end_to_end(db, root, tmp_path, entries, code):
     staged = run(db, root, tmp_path, entries)
     expect_failed(db, root, tmp_path, staged, code, False)
@@ -95,11 +87,14 @@ def test_insufficient_free_space(db, root, tmp_path):
     expect_failed(db, root, tmp_path, staged, "insufficient_storage", True)
 
 
-def test_user_quota(db, root, tmp_path):
+def test_storage_limit(db, root, tmp_path):
+    from app.core.storage_limit import StorageLimitKind
+
     staged = stage_zip(db, root, tmp_path, two())
     size = staged["source"].stat().st_size
-    run(db, root, tmp_path, staged=staged, limits=tiny_limits(user_staged_quota_bytes=size + 10))
-    expect_failed(db, root, tmp_path, staged, "user_staged_quota_exceeded", True)
+    db.set_storage_limit(StorageLimitKind.BYTES, 100, owner_id=db.owner_id)
+    run(db, root, tmp_path, staged=staged)
+    expect_failed(db, root, tmp_path, staged, "storage_limit_exceeded", False)
 
 
 @pytest.mark.parametrize("op,exc,code", [
@@ -113,13 +108,12 @@ def test_write_failures(db, root, tmp_path, op, exc, code):
     expect_failed(db, root, tmp_path, staged, code, True)
 
 
-def _two_archives(db, root, tmp_path, limits, second_n):
+def _two_archives(db, root, tmp_path, second):
     batch = "c3000000-0000-4000-8000-000000000001"
     first = stage_zip(db, root, tmp_path, [Entry(f"a{i}-secret.flac", bytes([i]) * 100) for i in range(3)],
                       batch_uuid=batch)
-    second = stage_zip(db, root, tmp_path, [Entry(f"b{i}-secret.flac", bytes([9 - i]) * 100) for i in range(second_n)],
-                       batch_uuid=batch)
-    worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, limits=limits))
+    second = stage_zip(db, root, tmp_path, second, batch_uuid=batch)
+    worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, archive_limits=tiny_limits()))
     assert worker.process_one() == "expanded"
     kids = children_of(db, first)
     files = files_under(root)
@@ -127,13 +121,12 @@ def _two_archives(db, root, tmp_path, limits, second_n):
     return first, second, kids, files
 
 
-@pytest.mark.parametrize("limits,second_n,code", [
-    (tiny_limits(), 2, "upload_archive_too_many_audio"),
-    (tiny_limits(max_audio_items_per_batch=10, max_expanded_bytes_per_batch=400), 2,
-     "upload_archive_expanded_too_large"),
-], ids=["audio", "expanded-bytes"])
-def test_second_archive_fails_first_untouched(db, root, tmp_path, limits, second_n, code):
-    first, second, kids, files_before = _two_archives(db, root, tmp_path, limits, second_n)
+@pytest.mark.parametrize("second,code", [
+    ([Entry(f"b{i}-secret.flac", bytes([9 - i]) * 100) for i in range(9)], "upload_archive_too_many_members"),
+    ([Entry("../b0-secret.flac", b"x" * 100)], "upload_archive_unsafe_path"),
+], ids=["too-many-entries", "unsafe-path"])
+def test_second_archive_fails_first_untouched(db, root, tmp_path, second, code):
+    first, second, kids, files_before = _two_archives(db, root, tmp_path, second)
     row = item_row(db, second)
     assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", code, 0)
     assert children_of(db, second) == [] and row["source_path"] is None
@@ -163,7 +156,7 @@ def test_a_flip_that_does_not_land_leaves_no_staged_child_file(db, root, tmp_pat
 
 
 def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(db, root, tmp_path, monkeypatch):
-    """U11-B-03: an I/O error while reading the archive's directory is not a
+    """An I/O error while reading the archive's directory is not a
     refusal of the archive: the item fails retryable and keeps its staged copy."""
     staged = stage_zip(db, root, tmp_path, two())
     real = zipfile._EndRecData
@@ -180,3 +173,39 @@ def test_a_passing_read_error_while_inspecting_keeps_the_upload_for_a_retry(db, 
 
     assert failed
     expect_failed(db, root, tmp_path, staged, "upload_validation_failed", True)
+
+
+def test_a_release_that_fails_still_releases_the_other_and_keeps_the_failure(db, root, tmp_path):
+    """A busy database on the first release must not skip the second one or
+    replace the ZIP's own content failure."""
+    import sqlite3
+
+    from tests.upload_zip_fixtures import LedgerSpy
+
+    class BusyFirstRelease(LedgerSpy):
+        def __init__(self, ledger):
+            super().__init__(ledger)
+            self.released: list = []
+            self.made: list = []
+
+        def reserve(self, **kw):
+            made = super().reserve(**kw)
+            self.made.append(made)
+            return made
+
+        def release(self, reservation_id):
+            self.released.append(reservation_id)
+            if len(self.released) == 1:
+                raise sqlite3.OperationalError("database is locked")
+            return self._ledger.release(reservation_id)
+
+    staged = stage_zip(db, root, tmp_path, two())
+    corrupt_member_data(staged["source"], TWO)
+    ledger = BusyFirstRelease(make_ledger(db, tmp_path))
+    run(db, root, tmp_path, staged=staged, ledger=ledger)
+
+    assert len(ledger.made) == 2
+    assert ledger.released == ledger.made
+    row = item_row(db, staged)
+    assert (row["state"], row["error_code"]) == ("failed", "upload_archive_corrupt")
+    assert sql(db, "SELECT * FROM storage_reservations WHERE purpose = 'import_unpack'") == []

@@ -1,4 +1,4 @@
-"""Sign-off DEV-7-25 / DEV-7-15 point 3, link fallback (A2): an import whose
+"""Link fallback: an import whose
 library refuses hard links is moved (same filesystem) or copied (another
 filesystem) into place. Before anything moves, a placement record next to the
 work file holds the prepared file's size and sha256 (flushed); after a crash
@@ -19,19 +19,13 @@ import pytest
 from app.services import organizer, upload_placement
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
-from tests.upload_commit_fixtures import accept, journal, library_root, make_commit_worker, ready_item
+from tests.upload_commit_fixtures import FakeExact, accept, journal, library_root, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import make_publisher, prepared_commit
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 _real_link = os.link
 _Usage = namedtuple("_Usage", "total used free")
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _accepted(db, music, content=b"audio-A"):
@@ -89,6 +83,8 @@ def test_a_library_without_hard_links_still_imports(db, music, monkeypatch, capl
 
     item = item_row(db, commit)
     assert item["state"] == "imported"
+    assert item["error_code"] is None
+    assert journal(db, commit)["state"] == "imported"
     [track] = sql(db, "SELECT file_path FROM tracks WHERE uuid_id = ?", (commit["track"],))
     assert Path(track["file_path"]).read_bytes() == commit["content"]
     assert not commit["work"].exists()
@@ -99,6 +95,33 @@ def test_a_library_without_hard_links_still_imports(db, music, monkeypatch, capl
                       "temp": mode.startswith("copy")}
     operator = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
     assert len(operator) == 1 and "hard links" in operator[0] and "/" not in operator[0]
+
+
+def test_a_byte_copy_import_measures_its_record_from_the_work_file(db, music, monkeypatch):
+    """An import whose copy matches the received bytes skips the decode; the
+    placement record is still measured from the work file."""
+    commit = _accepted(db, music, b"audio-record")
+    _mode(monkeypatch, music, "rename-ENOTSUP")
+    measured = []
+    real_measure = upload_placement.measure
+
+    def spy_measure(row):
+        measured.append(Path(row["work_path"]))
+        return real_measure(row)
+
+    monkeypatch.setattr(upload_placement, "measure", spy_measure)
+    exact = FakeExact()
+    worker = make_commit_worker(db, music, exact=exact, after_prepared=make_publisher(db, music))
+
+    assert worker.process_one() == "imported"
+
+    assert exact.calls == []
+    assert journal(db, commit)["digest_check"] == "verified"
+    assert measured == [commit["work"]]
+    [track] = sql(db, "SELECT file_path FROM tracks WHERE uuid_id = ?", (commit["track"],))
+    record = json.loads(_record(commit).read_text())
+    assert record == {"v": 1, "sha256": hashlib.sha256(b"audio-record").hexdigest(),
+                      "size": len(b"audio-record"), "final": track["file_path"], "temp": False}
 
 
 def test_the_operator_line_is_written_once_per_process(db, music, monkeypatch, caplog):
@@ -180,7 +203,7 @@ def _full_disk(*_args, **_kwargs):
 
 @pytest.mark.parametrize("where", ["link", "rename", "copy"])
 def test_a_full_disk_while_placing_answers_insufficient_storage(db, music, monkeypatch, where):
-    """O2: ENOSPC while placing is the retryable full-disk answer in every mode."""
+    """ENOSPC while placing is the retryable full-disk answer in every mode."""
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
     library.mkdir(parents=True, exist_ok=True)
@@ -229,7 +252,7 @@ def test_another_failure_while_placing_stays_upload_commit_failed(db, music, mon
     assert (item["error_code"], item["error_retryable"]) == ("upload_commit_failed", 1)
 
 
-# ── the free-space floor before a copy (Q1) ─────────────────────────────────
+# ── the free-space floor before a copy ──────────────────────────────────────
 
 def test_a_copy_below_the_floor_is_refused_as_a_full_disk(db, music, monkeypatch):
     commit = _accepted(db, music)

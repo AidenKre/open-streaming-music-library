@@ -1,6 +1,6 @@
-"""Sign-off DEV-7-14 point 1: the one archive inspection, for the formats the
-upload path never sees (tar, tar.gz, RAR). The ZIP rules themselves are tested
-once, in ``test_upload_zip_inspect.py``; both callers use that inspection.
+"""The one archive inspection, for the formats the upload path never sees
+(tar, tar.gz, RAR). The ZIP rules themselves are tested once,
+in ``test_upload_zip_inspect.py``; both callers use that inspection.
 Here: the extension decides the reader (a file whose real format differs is
 invalid), the shared per-member rules reach the tar/RAR lister, link and
 device entries are refused, and the compression ratio is checked for the whole
@@ -119,19 +119,22 @@ def test_an_archive_whose_real_format_differs_from_its_extension_is_invalid(tmp_
     ([("/abs/evil.flac", AUDIO)], "upload_archive_unsafe_path"),
     ([("A.flac", AUDIO), ("a.FLAC", AUDIO)], "upload_archive_duplicate_names"),
     ([("a.flac", AUDIO), ("inner.zip", b"PK")], "upload_archive_nested"),
-    ([("a.flac", b"A" * 1001)], "upload_archive_member_too_large"),
-    ([(f"{i}.flac", AUDIO) for i in range(5)], "upload_archive_too_many_audio"),
     ([(f"{i}.txt", b"x") for i in range(9)], "upload_archive_too_many_members"),
 ])
 def test_the_shared_member_rules_apply_to_a_tar(tmp_path, entries, code):
     _fail(write_tar(tmp_path / "a.tar", entries), code)
 
 
-def test_the_expanded_total_counts_audio_entries(tmp_path):
-    path = write_tar(tmp_path / "a.tar", [("a.flac", b"A" * 800), ("b.flac", b"B" * 800)])
+def test_a_tar_member_and_the_unpacked_total_are_not_capped_by_size(tmp_path):
+    path = write_tar(tmp_path / "a.tar", [("a.flac", b"A" * 1500), ("b.flac", b"B" * 1500)])
 
-    _fail(path, "upload_archive_expanded_too_large", max_expanded_bytes_per_batch=1599)
-    assert len(import_archive.inspect(path, tiny_limits(max_expanded_bytes_per_batch=1600)).members) == 2
+    assert [m.declared_bytes for m in import_archive.inspect(path, tiny_limits()).members] == [1500, 1500]
+
+
+def test_more_audio_entries_than_the_old_cap_are_listed_from_a_tar(tmp_path):
+    path = write_tar(tmp_path / "a.tar", [(f"{i}.flac", AUDIO) for i in range(5)])
+
+    assert len(import_archive.inspect(path, tiny_limits()).members) == 5
 
 
 @pytest.mark.parametrize("build", [rar5, rar4], ids=["rar5", "rar4"])
@@ -199,8 +202,6 @@ def test_an_empty_tar_has_no_members(tmp_path):
     assert plan.members == () and plan.skipped == 0
 
 
-# --- review r1 (s7-import-archives-review.md) -------------------------------------
-
 def _no_libarchive(monkeypatch):
     """libarchive must not even open the file: the Python pre-checks refuse it."""
     def refuse(*args, **kwargs):
@@ -215,7 +216,7 @@ def _no_libarchive(monkeypatch):
 def test_r1_1_an_oversized_special_header_is_refused_before_libarchive_reads_it(
         tmp_path, monkeypatch, fmt, name, mode):
     """libarchive reads a long-name header's body into memory (1000 MiB from a
-    1 MB tar.gz in the review); a special header over 64 KiB is refused first."""
+    1 MB tar.gz); a special header over 64 KiB is refused first."""
     path = tmp_path / name
     with tarfile.open(path, mode, format=fmt) as t:
         info, data = tar_info("d/" + "n" * 70_000 + ".mp3", AUDIO)
@@ -296,8 +297,6 @@ def test_r1_4_a_rar_without_a_rar_signature_is_refused_before_libarchive(tmp_pat
     _fail(path, "upload_archive_invalid")
 
 
-# --- review re-check r1 ----------------------------------------------------------------
-
 @pytest.mark.parametrize("build,fmt", [(rar5, "rar5"), (rar4, "rar")], ids=["rar5", "rar4"])
 def test_r2_1_a_rar_is_read_with_the_rar_reader_its_signature_names(tmp_path, monkeypatch, build, fmt):
     """With every format enabled, a file starting with a RAR signature and
@@ -345,7 +344,7 @@ def test_r2_2_header_bytes_count_toward_the_ratio(tmp_path, monkeypatch):
     _no_libarchive(monkeypatch)
     assert 30 * 512 > 2 * path.stat().st_size
 
-    _fail(path, "upload_archive_ratio_exceeded", max_compression_ratio=2, max_archive_members=100)
+    _fail(path, "upload_archive_ratio_exceeded", max_compression_ratio=2, max_archive_entries=100)
 
 
 def test_r2_2_the_header_walk_stops_when_the_server_stops(tmp_path, monkeypatch):

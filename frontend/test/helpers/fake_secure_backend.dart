@@ -1,8 +1,56 @@
+import 'dart:io';
+
+import 'package:file/memory.dart' show MemoryFileSystem;
 import 'package:flutter/services.dart';
 import 'package:frontend/services/credential_store.dart';
 
+/// The real [CredentialStore] for a test. With no [directory] its files live
+/// in its own memory filesystem: [read], [save] and [delete] run with
+/// `File(path)` mapped there, because the store builds its `File`s itself.
+/// With a [directory] it uses ordinary files. The owner-only chmod is
+/// answered as successful, never run.
+class TestCredentialStore extends CredentialStore {
+  TestCredentialStore({
+    required FakeSecureBackend secure,
+    Directory? directory,
+  }) : this._(
+         secure,
+         directory,
+         directory == null ? MemoryFileSystem() : null,
+       );
+
+  TestCredentialStore._(
+    FakeSecureBackend secure,
+    Directory? directory,
+    MemoryFileSystem? memory,
+  ) : _memory = memory,
+      super(
+        secure: secure,
+        directory: directory ?? memory!.directory('/credentials'),
+        runProcess: (_, _) async => ProcessResult(0, 0, '', ''),
+      );
+
+  final MemoryFileSystem? _memory;
+
+  Future<T> _files<T>(Future<T> Function() body) {
+    final memory = _memory;
+    if (memory == null) return body();
+    return IOOverrides.runZoned(body, createFile: memory.file);
+  }
+
+  @override
+  Future<Credentials?> read() => _files(super.read);
+
+  @override
+  Future<void> save(Credentials credentials) =>
+      _files(() => super.save(credentials));
+
+  @override
+  Future<void> delete() => _files(super.delete);
+}
+
 /// An in-memory stand-in for the platform secure storage. Tests never touch
-/// the real keychain (rules §10).
+/// the real keychain.
 class FakeSecureBackend implements SecureCredentialBackend {
   final Map<String, String> values = {};
 

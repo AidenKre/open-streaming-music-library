@@ -1,14 +1,13 @@
-// V-FIX-P7-01 (TR-UPLOAD-06 residue): work the user started is followed to
-// its end whatever page is open. A commit is answered 202 `committing`; the
-// import itself ends seconds later on the server, and only a status read
-// stores `imported` (which fires the import sync). So while one of this
-// device's own commits is `committing`, the manager keeps polling those
-// batches even with Uploads closed: the same poll and cadence, only those
-// batches, stopping at a terminal state, offline, on a 401 or another
-// server, and at the latest `followLimit` after the commit was sent.
-// A `validating` row is not followed while hidden ("not visible: no poll"
-// in upload_manager_polling_test): its ends (review_ready, failed,
-// expanded) need the user on the Uploads page, whose entry reads at once.
+// Work the user started is followed to its end whatever page is open. A commit
+// is answered 202 `committing`; the import itself ends seconds later on the
+// server, and only a status read stores `imported` (which fires the import
+// sync). So while one of this device's own commits is `committing`, the manager
+// keeps polling those batches even with Uploads closed: the same poll and
+// cadence, only those batches, stopping at a terminal state, offline, on a 401
+// or another server, and at the latest `followLimit` after the commit was sent.
+// A `validating` row is not followed while hidden ("not visible: no poll" in
+// upload_manager_polling_test): its ends (review_ready, failed, expanded) need
+// the user on the Uploads page, whose entry reads at once.
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -19,22 +18,10 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_review_transport.dart';
+import 'package:frontend/services/uploads/upload_polling.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/upload_manager_harness.dart';
-
-/// Answers every commit `committing` (a fresh 202).
-class _Review implements UploadReviewTransport {
-  @override
-  Future<Map<String, dynamic>> send(
-    ReviewActionKind kind,
-    String itemUuid,
-    String frozenBodyJson, {
-    Future<void>? abortTrigger,
-  }) async =>
-      itemJson(itemUuid, batchUuid: 'u-1', state: 'committing',
-          reviewVersion: 1);
-}
 
 const _body = {
   'base_review_version': 1,
@@ -50,9 +37,16 @@ void main() {
 
   setUp(() async {
     visible = ValueNotifier(false);
-    h = await UploadHarness.create(visible: visible, review: _Review());
+    h = await UploadHarness.create(
+      visible: visible,
+      // Answers every commit `committing` (a fresh 202).
+      review: FakeReviewTransport(
+        answer: (kind, item) async => itemJson(item,
+            batchUuid: 'u-1', state: 'committing', reviewVersion: 1),
+      ),
+    );
     h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
+      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
       fromCache: false,
     );
     await h.verify();
@@ -81,14 +75,14 @@ void main() {
 
   List<ManualTimer> pollTimers() => [
     for (final t in h.timers.active)
-      if (t.duration == UploadManager.pollInterval) t,
+      if (t.duration == UploadPolling.visibleInterval) t,
   ];
 
   void advanceTo(int ms) =>
       h.clock.advance(Duration(milliseconds: ms - h.clock.nowUtcMs()));
 
   Future<void> poll() async {
-    h.timers.fire(UploadManager.pollInterval);
+    h.timers.fire(UploadPolling.visibleInterval);
     await h.pump();
   }
 
@@ -248,16 +242,18 @@ void main() {
     expect(pollTimers(), hasLength(1));
   });
 
-  // Review r1 (7-fix-r4-fe rev-1 #1): a follow read still running when the
-  // manager quiesces arms no timer afterwards.
+  // A follow read still running when the manager quiesces arms no timer
+  // afterwards.
   test('rev #1 a quiesce during a follow read leaves no poll timer',
       () async {
     final held = Completer<UploadItemPage>();
-    h.api.onListItems = (batch, after) => held.future;
-    h.timers.fire(UploadManager.pollInterval);
-    for (var i = 0; i < 10; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
+    final listed = Completer<void>();
+    h.api.onListItems = (batch, after) {
+      if (!listed.isCompleted) listed.complete();
+      return held.future;
+    };
+    h.timers.fire(UploadPolling.visibleInterval);
+    await listed.future;
     expect(lists(), 1);
     final quiesced = h.manager.quiesce();
     held.complete(UploadItemPage.fromJson({
@@ -269,8 +265,8 @@ void main() {
     expect(pollTimers(), isEmpty);
   });
 
-  // Review r1 (rev-1 #2): a 401 anywhere (here a transfer) parks the manager;
-  // the hidden follow stops then too instead of waking every tick.
+  // A 401 anywhere (here a transfer) parks the manager; the hidden follow stops
+  // then too instead of waking every tick.
   test('rev #2 a 401 on a transfer stops the follow', () async {
     await h.manager.addFiles([await h.file('b.flac', 'abcd')]);
     await h.pump();

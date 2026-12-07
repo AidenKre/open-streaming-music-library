@@ -1,5 +1,5 @@
-// D29 (folded into 5A.0): the "server quality needs the server" rule is the
-// model's; the Settings controller exposes it computed, and follows it.
+// The "server quality needs the server" rule is the model's; the Settings
+// controller exposes it computed, and follows it.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';

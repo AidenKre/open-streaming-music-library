@@ -1,6 +1,6 @@
-"""UserCooldown (OPEN-9-03): one per-user, per-action limit shared by Last.fm
-Connect and Finish. Undoing a claim gives back only that claim: it never
-erases a newer claim taken meanwhile (review s9-review-answers #3)."""
+"""UserCooldown: one per-user, per-action limit shared by Last.fm Connect and
+Finish. Undoing a claim gives back only that claim: it never erases a newer
+claim taken meanwhile."""
 
 from app.services.user_cooldown import UserCooldown
 from tests.lastfm_fake import FakeClock

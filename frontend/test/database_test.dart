@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
+
+import 'helpers/test_database.dart';
 
 Map<String, dynamic> _trackJson({
   String uuid = 'abc-123',
@@ -44,27 +47,21 @@ Map<String, dynamic> _minimalMetadataJson() => {
 void main() {
   late AppDatabase db;
 
-  // ID counters for artists and albums tables
   var nextArtistId = 1;
   var nextAlbumId = 1;
 
   // Maps to deduplicate artists/albums by lowercase name (per artist for albums)
   final artistIds = <String, int>{}; // lowercased name -> id
   final albumIds = <String, int>{}; // "artistId:lowercasedAlbumName" -> id
-  // Track single-grouping albums per (artistId, year)
   final singleGroupingIds = <String, int>{}; // "artistId:year" -> id
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     nextArtistId = 1;
     nextAlbumId = 1;
     artistIds.clear();
     albumIds.clear();
     singleGroupingIds.clear();
-  });
-
-  tearDown(() async {
-    await db.close();
   });
 
   group('tracksCompanionFromDto', () {
@@ -269,7 +266,6 @@ void main() {
     return id;
   }
 
-  /// Rebuilds all FTS tables from current data.
   Future<void> rebuildFts(AppDatabase db) => db.rebuildFtsIndexes();
 
   /// Inserts a track with its metadata, creating artist/album rows as needed.
@@ -284,7 +280,6 @@ void main() {
     int? trackNumber,
     int? year,
   }) async {
-    // Determine effective artist for grouping (albumArtist takes precedence)
     final effectiveArtist = albumArtist ?? artist;
 
     int? artistId;
@@ -334,17 +329,14 @@ void main() {
     return (artistId, albumId);
   }
 
-  // Helper to look up an artist ID by name (case-insensitive)
   int? artistIdFor(String name) => artistIds[name.toLowerCase()];
 
-  // Helper to look up an album ID by artist name + album name
   int? albumIdFor(String artistName, String albumName) {
     final aId = artistIdFor(artistName);
     if (aId == null) return null;
     return albumIds['$aId:${albumName.toLowerCase()}'];
   }
 
-  // Standard all-tracks sort order: artist, album, track_number, uuid_id
   final allTracksOrder = [
     OrderParameter(column: 'artist'),
     OrderParameter(column: 'album'),
@@ -352,7 +344,6 @@ void main() {
     OrderParameter(column: 'uuid_id'),
   ];
 
-  // Album sort order: track_number, uuid_id
   final albumOrder = [
     OrderParameter(column: 'track_number'),
     OrderParameter(column: 'uuid_id'),
@@ -433,6 +424,36 @@ void main() {
       final rows = await db.getTracksByUuids(const ['c', 'a', 'b']);
 
       expect(rows.map((row) => row.read<String>('uuid_id')), ['c', 'a', 'b']);
+    });
+
+    test('getTracksByUuids reads a very long list in chunks', () async {
+      final limited = testDatabase(interceptor: _VariableLimit());
+      await insertTrack(
+        limited,
+        uuid: 'a',
+        title: 'Track A',
+        artist: 'Artist',
+        album: 'Album',
+        trackNumber: 1,
+      );
+      await insertTrack(
+        limited,
+        uuid: 'b',
+        title: 'Track B',
+        artist: 'Artist',
+        album: 'Album',
+        trackNumber: 2,
+      );
+      final uuids = [
+        for (var i = 0; i < 20000; i++) 'missing-$i',
+        'b',
+        for (var i = 20000; i < 40000; i++) 'missing-$i',
+        'a',
+      ];
+
+      final rows = await limited.getTracksByUuids(uuids);
+
+      expect(rows.map((row) => row.read<String>('uuid_id')), ['b', 'a']);
     });
 
     test('returns tracks joined with metadata', () async {
@@ -727,7 +748,6 @@ void main() {
     });
   });
 
-  // Standard album sort order: album, artist, year, is_single_grouping
   final defaultAlbumOrder = [
     AlbumOrderParameter(column: 'name', nullsLast: true),
     AlbumOrderParameter(column: 'artist'),
@@ -1053,7 +1073,6 @@ void main() {
     });
 
     test('includes single groupings for tracks without album', () async {
-      // Track with album
       await insertTrack(
         db,
         uuid: '1',
@@ -1148,7 +1167,6 @@ void main() {
         year: 2020,
       );
 
-      // Manually set has_album_art and cover_art_id
       await db.customUpdate(
         'UPDATE trackmetadata SET has_album_art = 1, cover_art_id = 42 '
         'WHERE uuid_id = ?',
@@ -1551,90 +1569,15 @@ void main() {
     });
   });
 
-  group('resetLocalData', () {
-    test(
-      'clears all app tables and FTS rows while leaving DB writable',
-      () async {
-        await db.customStatement(
-          "INSERT INTO artists (id, name) VALUES (1, 'Reset Artist')",
-        );
-        await db.customStatement(
-          "INSERT INTO albums "
-          "(id, name, artist_id, year, is_single_grouping) "
-          "VALUES (1, 'Reset Album', 1, 2024, 0)",
-        );
-        await db.customStatement(
-          "INSERT INTO tracks "
-          "(uuid_id, created_at, last_updated, file_path) "
-          "VALUES ('reset-track', 1, 2, '/tmp/reset-track.m4a')",
-        );
-        await db.customStatement(
-          "INSERT INTO trackmetadata "
-          "(uuid_id, title, artist, album, artist_id, album_id, duration, "
-          "bitrate_kbps, sample_rate_hz, channels, has_album_art) "
-          "VALUES ('reset-track', 'Reset Song', 'Reset Artist', "
-          "'Reset Album', 1, 1, 120, 320, 44100, 2, 0)",
-        );
-        await db.customStatement(
-          "INSERT INTO queue_sessions "
-          "(id, is_active, created_at, updated_at, source_type) "
-          "VALUES (1, 1, 1, 1, 'library')",
-        );
-        await db.customStatement(
-          "INSERT INTO queue_session_items "
-          "(item_id, session_id, queue_type, position, uuid_id) "
-          "VALUES (1, 1, 'main', 0, 'reset-track')",
-        );
-        await db.customStatement(
-          "INSERT INTO queue_session_play_order "
-          "(session_id, play_position, item_id) VALUES (1, 0, 1)",
-        );
-        await db.customStatement(
-          "INSERT INTO fts_tracks "
-          "(rowid, title, artist_name, album_name) "
-          "VALUES (1, 'Reset Song', 'Reset Artist', 'Reset Album')",
-        );
-        await db.customStatement(
-          "INSERT INTO fts_artists (rowid, name) VALUES (1, 'Reset Artist')",
-        );
-        await db.customStatement(
-          "INSERT INTO fts_albums "
-          "(rowid, name, artist_name) VALUES (1, 'Reset Album', 'Reset Artist')",
-        );
-
-        await db.resetLocalData();
-
-        expect(await db.select(db.queueSessionPlayOrder).get(), isEmpty);
-        expect(await db.select(db.queueSessionItems).get(), isEmpty);
-        expect(await db.select(db.queueSessions).get(), isEmpty);
-        expect(await db.select(db.trackmetadata).get(), isEmpty);
-        expect(await db.select(db.tracks).get(), isEmpty);
-        expect(await db.select(db.albums).get(), isEmpty);
-        expect(await db.select(db.artists).get(), isEmpty);
-
-        final ftsRows = await db
-            .customSelect(
-              "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH '\"Reset\"*'",
-            )
-            .get();
-        expect(ftsRows, isEmpty);
-
-        await db.customStatement(
-          "INSERT INTO artists (id, name) VALUES (2, 'After Reset')",
-        );
-        expect(await db.select(db.artists).get(), hasLength(1));
-      },
-    );
-  });
-
-  // U15-FE-DB-A-09: every table is seeded, so a table added later without a
+  // Every table is seeded, so a table added later without a
   // seed here fails, and the reset must leave every one of them empty.
   test('a local reset leaves every table and search table empty', () async {
     const statements = [
       "INSERT INTO artists (id, name) VALUES (1, 'A')",
       "INSERT INTO albums (id, name, artist_id) VALUES (1, 'B', 1)",
-      "INSERT INTO tracks (uuid_id, created_at, last_updated, file_path) "
-          "VALUES ('t1', 1, 1, '/tmp/t1.m4a')",
+      "INSERT INTO tracks "
+          "(uuid_id, created_at, last_updated, revision, file_path) "
+          "VALUES ('t1', 1, 1, 1, '/tmp/t1.m4a')",
       "INSERT INTO trackmetadata (uuid_id, title, artist_id, album_id) "
           "VALUES ('t1', 'Song', 1, 1)",
       "INSERT INTO queue_sessions (id, created_at, updated_at, source_type) "
@@ -1665,8 +1608,14 @@ void main() {
       "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
           "display_name, last_state, local_binding_id, created_at, updated_at) "
           "VALUES ('i1', 'batch', 0, 'a.flac', 'selected', 'b1', 1, 1)",
+      "INSERT INTO upload_runs (run_id, local_binding_id, kind, label, "
+          "auto_import, state, created_at, updated_at) "
+          "VALUES ('r1', 'b1', 'folder', 'Music', 0, 'sending', 1, 1)",
       "INSERT INTO owned_file_cleanup (path, root_kind, created_at) "
           "VALUES ('/tmp/x', 'downloads', 1)",
+      "INSERT INTO upload_digest_cache (local_binding_id, source_path, "
+          "byte_length, mtime_ms, sha256, hashed_at) "
+          "VALUES ('b1', '/m/a.flac', 3, 1000, 'ab', 1)",
       "INSERT INTO fts_tracks (rowid, title, artist_name, album_name) "
           "VALUES (1, 'Song', 'A', 'B')",
       "INSERT INTO fts_artists (rowid, name) VALUES (1, 'A')",
@@ -1687,7 +1636,7 @@ void main() {
         .length;
 
     final tables = [for (final t in db.allTables) t.actualTableName];
-    expect(tables, hasLength(18));
+    expect(tables, hasLength(20));
     // The search tables are not Drift tables; a new one must be added here.
     final searchTables = await db
         .customSelect(
@@ -1712,9 +1661,14 @@ void main() {
     expect(await ftsHits('fts_tracks', 'Song'), 0);
     expect(await ftsHits('fts_artists', 'A'), 0);
     expect(await ftsHits('fts_albums', 'B'), 0);
+
+    await db.customStatement(
+      "INSERT INTO artists (id, name) VALUES (2, 'After Reset')",
+    );
+    expect(await db.select(db.artists).get(), hasLength(1));
   });
 
-  // U15-FE-DB-A-03: a column that marks a track as downloaded must be in
+  // A column that marks a track as downloaded must be in
   // clearedDownloadColumns, or a delete leaves the row half-cleared. Every
   // tracks column is either server-owned or one of these.
   test('clearedDownloadColumns nulls every download column of tracks', () {
@@ -1972,19 +1926,14 @@ void main() {
   });
 
   group('reactive browse', () {
-    // Drift on an in-memory NativeDatabase needs real event-loop turns, not
-    // virtual time: yield turns until the condition holds (bounded). A
-    // stream that never re-emits leaves the condition false and the
-    // following expect fails.
-    Future<void> until(bool Function() condition) async {
-      for (var i = 0; i < 1000 && !condition(); i++) {
-        await pumpEventQueue(times: 5);
-      }
-    }
-
+    // One subscription per case, read emission by emission: the next read is
+    // armed before the write, so only the write's own re-emission answers it.
+    // An error on the stream fails the read; the subscription is cancelled
+    // before the database closes.
     test('watchTracks re-emits an optimistic edit without a refresh', () async {
       await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated) VALUES ('u1',0,0)",
+        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
+        "VALUES ('u1',0,0,1)",
       );
       await db.customStatement(
         'INSERT INTO trackmetadata (uuid_id, title, artist, album, duration, '
@@ -2001,37 +1950,41 @@ void main() {
         [rowid],
       );
 
-      final titles = <String?>[];
-      final sub = db.watchTracks(limit: 50).listen(
-        (rows) =>
-            titles.add(rows.isEmpty ? null : rows.first.read<String?>('title')),
+      final titles = StreamIterator(
+        db
+            .watchTracks(limit: 50)
+            .map(
+              (rows) => rows.isEmpty ? null : rows.first.read<String?>('title'),
+            ),
       );
-      addTearDown(sub.cancel);
-      await until(() => titles.isNotEmpty);
-      expect(titles.last, 'Old');
+      addTearDown(titles.cancel);
+      expect(await titles.moveNext(), isTrue);
+      expect(titles.current, 'Old');
 
       // The real optimistic-write path (customUpdate) must notify watchers.
+      final next = titles.moveNext();
       await db.applyOptimisticTrackEdit('u1', {'title': 'New'});
-      await until(() => titles.last == 'New');
-      expect(titles.last, 'New');
+      expect(await next, isTrue);
+      expect(titles.current, 'New');
     });
 
     test('watchArtists re-emits when an artist row is removed', () async {
       await db.customStatement(
         "INSERT INTO artists (id, name) VALUES (1,'A'),(2,'B')",
       );
-      final counts = <int>[];
-      final sub =
-          db.watchArtists(limit: 50).listen((rows) => counts.add(rows.length));
-      addTearDown(sub.cancel);
-      await until(() => counts.isNotEmpty);
-      expect(counts.last, 2);
+      final counts = StreamIterator(
+        db.watchArtists(limit: 50).map((rows) => rows.length),
+      );
+      addTearDown(counts.cancel);
+      expect(await counts.moveNext(), isTrue);
+      expect(counts.current, 2);
 
       // A typed delete (as the orphan sweep's sibling writes do) notifies the
       // artists stream so the removed card disappears with no manual refresh.
+      final next = counts.moveNext();
       await (db.delete(db.artists)..where((a) => a.id.equals(2))).go();
-      await until(() => counts.last == 1);
-      expect(counts.last, 1);
+      expect(await next, isTrue);
+      expect(counts.current, 1);
     });
   });
 
@@ -2046,8 +1999,8 @@ void main() {
         "(1, 'OK Computer', 1, 0), (2, 'Okay', 1, 0), (3, 'Abbey Road', 3, 0)",
       );
       await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated) VALUES "
-        "('u1', 0, 0), ('u2', 0, 0), ('u3', 0, 0)",
+        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
+        "VALUES ('u1', 0, 0, 1), ('u2', 0, 0, 1), ('u3', 0, 0, 1)",
       );
       await db.customStatement(
         "INSERT INTO trackmetadata "
@@ -2080,8 +2033,8 @@ void main() {
       await seed();
       // A second track of the same genre: suggested once.
       await db.customStatement(
-        "INSERT INTO tracks (uuid_id, created_at, last_updated) "
-        "VALUES ('u4', 0, 0)",
+        "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
+        "VALUES ('u4', 0, 0, 1)",
       );
       await db.customStatement(
         "INSERT INTO trackmetadata "
@@ -2103,4 +2056,19 @@ void main() {
       expect(await db.artistSuggestions('200'), isEmpty);
     });
   });
+}
+
+/// Refuses a statement with more variables than SQLite's own limit.
+class _VariableLimit extends QueryInterceptor {
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    if (args.length > 32000) {
+      throw StateError('too many SQL variables: ${args.length}');
+    }
+    return super.runSelect(executor, statement, args);
+  }
 }

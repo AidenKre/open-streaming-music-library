@@ -1,13 +1,12 @@
-// Phase 9D.2e S9: source checks for the Last.fm terms and the layering.
-//  * Spec §7.12: "No Last.fm logo or artwork. Clause 7.1 requires written
-//    approval for its marks." Exit proof: no asset whose name or content
-//    matches Last.fm marks.
-//  * Spec §7.12 / plan O5: URLs open through a platform adapter
-//    (`url_launcher`); the model owns it. Brief: no URL other than the
-//    validated authorization URL and the fixed and profile links reaches the
-//    launcher, so the adapter has exactly one caller.
-//  * SC-26: the view imports no API or launcher; the model imports nothing
-//    from ui/.
+// Source checks for the Last.fm terms and the layering.
+//  * No Last.fm logo or artwork (Clause 7.1 requires written approval for
+//    its marks): no asset whose name or content matches Last.fm marks.
+//  * URLs open through a platform adapter (`url_launcher`); the model owns
+//    it. No URL other than the validated authorization URL and the fixed and
+//    profile links reaches the launcher, so the adapter has exactly one
+//    caller.
+//  * The view imports no API or launcher; the model imports nothing from
+//    ui/.
 // Runs from the `frontend/` folder (flutter test's working directory).
 import 'dart:io';
 

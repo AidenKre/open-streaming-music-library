@@ -1,8 +1,8 @@
-"""Review r1 7-R1-06: the one background worker thread lifecycle every worker
-shares (``app.services.worker_thread``): start once, ``done`` resolved when the
-thread has ended (or for a worker never started), stop and join, ``is_alive``,
-the wake-up, a stop during a process step (killed) or during plain work
-(waited for), and a crash in the loop (reported, never looking alive).
+"""The one background worker thread lifecycle every worker shares
+(``app.services.worker_thread``): start once, ``done`` resolved when the thread
+has ended (or for a worker never started), stop and join, ``is_alive``, the
+wake-up, a stop during a process step (killed) or during plain work (waited
+for), and a crash in the loop (reported, never looking alive).
 
 No sleeps: every wait ends on an event; joins are bounded."""
 

@@ -1,13 +1,13 @@
-"""7A.3b S8 (spec §4 ``POST /tracks/uploads/items/{item}/resolve-duplicate``:
-"`{operation_uuid, expected_review_version, existing_track_uuid}` from
-`review_ready` or `duplicate_conflict`. Through the operation-receipt helper
-(SC-16c). The UUID must be one of the item's reported library matches (exact
-or fingerprint) or one of the matches retained by its `duplicate_conflict`, and
-still live; revalidate both under the item lock, then close the item as
-terminal `duplicate` pointing at that track. Never edits the existing track.
-Repeats return the receipt."; §3 `duplicate` carries the chosen track and
-whether the match was exact or fingerprint; SC-16b bounded body; SC-22; SC-28
-foreign == unknown)."""
+"""``POST /tracks/uploads/items/{item}/resolve-duplicate``:
+`{operation_uuid, expected_review_version, existing_track_uuid}` from
+`review_ready` or `duplicate_conflict`, through the operation-receipt helper.
+The UUID must be one of the item's reported library matches (exact or
+fingerprint) or one of the matches retained by its `duplicate_conflict`, and
+still live; both are revalidated under the item lock, then the item closes as
+terminal `duplicate` pointing at that track. The existing track is never
+edited. Repeats return the receipt. `duplicate` carries the chosen track and
+whether the match was exact or fingerprint; the body is bounded; a foreign
+item reads as unknown."""
 
 import json
 import uuid
@@ -17,19 +17,12 @@ import pytest
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import accept, ready_item, reservations
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 from tests.upload_validation_fixtures import stage_item
 
 NOW = 1_700_000_000
 UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 LAYER = {"subject_state": "current", "library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
-
-
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
 
 
 def report(*matches) -> str:
@@ -40,13 +33,9 @@ def report(*matches) -> str:
                      "score": None if kind == "exact" else 0.97} for ref, ref_id, kind in matches]})
 
 
-class Env:
+class Env(UploadApi):
     def __init__(self, client):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
+        super().__init__(client)
         self.n = 0
 
     def track(self, owner_id=None) -> str:
@@ -94,6 +83,20 @@ def env(client):
     return Env(client)
 
 
+@pytest.fixture(scope="module")
+def seeded():
+    return {}
+
+
+@pytest.fixture(scope="module")
+def module_app_seed(seeded):
+    def seed(client):
+        env = Env(client)
+        track = env.track()
+        seeded.update(env=env, track=track, staged=env.item([("library_track", track, "exact")]))
+    return seed
+
+
 def _error(response):
     return response.json()["detail"]["error"]
 
@@ -118,6 +121,121 @@ def test_resolving_a_review_ready_item_closes_it_as_duplicate_of_the_track(env, 
     assert env.client.get(f"/tracks/uploads/items/{staged['item_uuid']}").json() == body
 
 
+def test_use_existing_track_ends_the_item_through_the_one_duplicate_function(env):
+    from unittest.mock import patch
+
+    from app.database.database import Database
+
+    track = env.track()
+    staged = env.item([("library_track", track, "exact")])
+
+    with patch.object(Database, "_end_item_as_duplicate_in", autospec=True,
+                      side_effect=Database._end_item_as_duplicate_in) as spy:
+        r = env.resolve(staged, track)
+
+    assert r.status_code == 200, r.text
+    assert (r.json()["state"], r.json()["result_track_uuid"], r.json()["duplicate_kind"]) == (
+        "duplicate", track, "exact")
+    assert spy.call_count == 1
+    kwargs = spy.call_args.kwargs
+    assert (kwargs["owner_id"], kwargs["item_uuid"], kwargs["from_states"], kwargs["track_uuid"],
+            kwargs["kind"], kwargs["now"]) == (
+        env.admin, staged["item_uuid"], ("review_ready", "duplicate_conflict"), track, "exact", NOW)
+
+
+def _end_directly(env, staged, track, *, from_states):
+    with env.db._connection(commit=True, immediate=True) as conn:
+        return env.db._end_item_as_duplicate_in(
+            conn, owner_id=env.admin, item_uuid=staged["item_uuid"], from_states=from_states,
+            track_uuid=track, kind="exact", now=NOW + 5)
+
+
+def test_the_duplicate_function_returns_false_and_writes_nothing_for_an_item_in_another_state(env):
+    track = env.track()
+    staged = env.item([("library_track", track, "exact")], "cancelled")
+    before = env.state()
+    batches_before = sql(env.db, "SELECT * FROM upload_batches ORDER BY batch_uuid")
+
+    assert _end_directly(env, staged, track, from_states=("review_ready", "duplicate_conflict")) is False
+
+    assert env.state() == before
+    assert sql(env.db, "SELECT * FROM upload_batches ORDER BY batch_uuid") == batches_before
+
+
+def test_the_duplicate_function_ends_a_review_ready_item_and_leaves_no_hold_reason(env):
+    track = env.track()
+    staged = env.item([("library_track", track, "exact")], hold_reason="needs_tags")
+
+    assert _end_directly(env, staged, track, from_states=("review_ready",)) is True
+
+    assert sql(env.db, "SELECT state, result_track_uuid, duplicate_kind, hold_reason, "
+                       "conflict_track_uuids, updated_at FROM upload_items WHERE item_uuid = ?",
+               (staged["item_uuid"],)) == [{
+        "state": "duplicate", "result_track_uuid": track, "duplicate_kind": "exact",
+        "hold_reason": None, "conflict_track_uuids": None, "updated_at": NOW + 5}]
+
+
+def _remembered(env):
+    return sql(env.db, "SELECT owner_id, sha256, byte_length, track_uuid FROM uploaded_files "
+                       "ORDER BY sha256, byte_length")
+
+
+def _digest_of(env, staged):
+    [row] = sql(env.db, "SELECT expected_sha256, expected_bytes FROM upload_items "
+                        "WHERE owner_id = ? AND item_uuid = ?", (staged["owner_id"], staged["item_uuid"]))
+    return row["expected_sha256"], row["expected_bytes"]
+
+
+def test_use_existing_track_remembers_the_file_by_its_digest_and_length(env):
+    track = env.track()
+    staged = env.item([("library_track", track, "exact")])
+    sha, length = _digest_of(env, staged)
+
+    assert env.resolve(staged, track).status_code == 200
+
+    assert _remembered(env) == [
+        {"owner_id": env.admin, "sha256": sha, "byte_length": length, "track_uuid": track}]
+
+
+def test_two_items_with_the_same_bytes_ended_as_duplicates_keep_one_row(env):
+    track = env.track()
+    first = env.item([("library_track", track, "exact")])
+    second = env.item([("library_track", track, "exact")])
+    assert _digest_of(env, first) == _digest_of(env, second)
+
+    assert env.resolve(first, track).status_code == 200
+    assert env.resolve(second, track).status_code == 200
+
+    assert len(_remembered(env)) == 1
+
+
+def test_a_zip_member_ended_as_duplicate_writes_no_row(env):
+    track = env.track()
+    parent = stage_item(env.db, env.root, owner_id=env.admin, state="validating", content=b"zip-bytes")
+    sql(env.db, "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+        (env.admin, parent["item_uuid"]))
+    member = stage_item(env.db, env.root, owner_id=env.admin, state="review_ready",
+                        batch_uuid=parent["batch_uuid"], content=b"member-bytes")
+    sql(env.db, "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac', "
+                "duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
+        (parent["item_uuid"], report(("library_track", track, "exact")), env.admin, member["item_uuid"]))
+
+    assert env.resolve(member, track).status_code == 200
+
+    assert sql(env.db, "SELECT state FROM upload_items WHERE item_uuid = ?",
+               (member["item_uuid"],)) == [{"state": "duplicate"}]
+    assert _remembered(env) == []
+
+
+def test_a_call_that_changes_nothing_writes_no_row(env):
+    track = env.track()
+    staged = env.item([("library_track", track, "exact")], "cancelled")
+
+    assert _end_directly(env, staged, track, from_states=("review_ready", "duplicate_conflict")) is False
+
+    assert _remembered(env) == []
+
+
 def test_a_match_retained_only_by_the_conflict_is_accepted_as_exact(env):
     track, other = env.track(), env.track()
     staged = env.item([("library_track", other, "fingerprint")], "duplicate_conflict",
@@ -128,6 +246,19 @@ def test_a_match_retained_only_by_the_conflict_is_accepted_as_exact(env):
     assert r.status_code == 200, r.text
     assert (r.json()["state"], r.json()["result_track_uuid"], r.json()["duplicate_kind"]) == (
         "duplicate", track, "exact")
+
+
+@pytest.mark.parametrize("stored", [lambda track: "5", lambda track: json.dumps({track: 1})])
+def test_a_conflict_list_that_is_not_a_list_of_track_uuids_leaves_no_match_to_use(env, stored):
+    track = env.track()
+    staged = env.item([], "duplicate_conflict", conflict_track_uuids=stored(track))
+    before = env.state()
+
+    r = env.resolve(staged, track)
+
+    assert r.status_code == 409, r.text
+    assert _error(r) == "upload_duplicate_match_unavailable"
+    assert env.state() == before
 
 
 def test_resolving_never_touches_the_commit_journal(env):
@@ -269,15 +400,14 @@ def test_a_track_that_is_not_a_live_reported_match_is_unavailable_with_one_body(
 
 # ── body handling ───────────────────────────────────────────────────────────
 
-def test_a_body_over_the_bound_is_413(env):
-    staged = env.item([])
+def test_a_body_over_the_bound_is_413(module_app_client, seeded):
+    env, staged = seeded["env"], seeded["staged"]
     r = env.resolve(staged, None, raw=b" " * (256 * 1024 + 1))
     assert r.status_code == 413
 
 
-def test_unknown_fields_are_422_without_echoing_the_input(env):
-    track = env.track()
-    staged = env.item([("library_track", track, "exact")])
+def test_unknown_fields_are_422_without_echoing_the_input(module_app_client, seeded):
+    env, track, staged = seeded["env"], seeded["track"], seeded["staged"]
     before = env.state()
 
     r = env.resolve(staged, track, secret_field="hunter2-value")
@@ -288,7 +418,7 @@ def test_unknown_fields_are_422_without_echoing_the_input(env):
 
 
 def test_a_retained_exact_conflict_match_stays_exact_when_the_report_says_fingerprint(env):
-    """Review r1 F5: exact wins over fingerprint for the same track (finder rule)."""
+    """Exact wins over fingerprint for the same track (finder rule)."""
     track = env.track()
     staged = env.item([("library_track", track, "fingerprint")], "duplicate_conflict",
                       conflict_track_uuids=json.dumps([track]))
@@ -297,3 +427,41 @@ def test_a_retained_exact_conflict_match_stays_exact_when_the_report_says_finger
 
     assert r.status_code == 200, r.text
     assert r.json()["duplicate_kind"] == "exact"
+
+
+def _imported(env, staged, track):
+    sql(env.db, "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
+                " WHERE owner_id = ? AND item_uuid = ?", (track, staged["owner_id"], staged["item_uuid"]))
+
+
+def test_a_staged_match_imported_since_can_be_used_as_the_existing_track(env):
+    """The page reports a staged match that has since been imported as a library match of its
+    track; the button that answer enables must be accepted."""
+    first = env.item([])
+    second = env.item([("staged_item", first["item_uuid"], "exact")])
+    track = env.track()
+    _imported(env, first, track)
+
+    page = env.client.get(f"/tracks/uploads/items/{second['item_uuid']}").json()
+    [match] = page["duplicate_check"]["matches"]
+    assert (match["subject_kind"], match["track_uuid"], match["available"]) == ("library_track", track, True)
+
+    r = env.resolve(second, track)
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["state"], body["result_track_uuid"], body["duplicate_kind"]) == ("duplicate", track, "exact")
+
+
+def test_a_staged_match_of_another_owner_imported_since_is_unavailable(env):
+    other = add_test_user(env.db, "bob")
+    foreign = env.item([], owner_id=other)
+    staged = env.item([("staged_item", foreign["item_uuid"], "exact")])
+    track = env.track()
+    _imported(env, foreign, track)
+    before = env.state()
+
+    r = env.resolve(staged, track)
+
+    assert (r.status_code, _error(r)) == (409, "upload_duplicate_match_unavailable"), r.text
+    assert env.state() == before

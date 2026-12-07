@@ -1,4 +1,4 @@
-"""Phase 6.5A.2d: the identity worker's thread (spec §6.4; plan D10; review 6.5-U06).
+"""The identity worker's thread.
 
 One daemon thread with its own stop flag. It waits on the writers'
 ``IdentityWakeup`` with a bounded idle poll, wakes on a post-commit notify,
@@ -6,24 +6,19 @@ and on stop kills its running child process and is joined. Waits use events
 and gates, never wall-clock sleeps.
 """
 
-import subprocess
+import signal
 import threading
 
 import pytest
 
+from app.services import ffmpeg_runner
 from app.services.audio_identity import ExactUnavailable
 from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_worker_fakes import FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
+from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 
 WAIT = 10  # generous upper bound for an event; a passing run never waits this long
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 class RecordingWakeup(IdentityWakeup):
@@ -95,23 +90,41 @@ def test_a_notify_after_a_commit_wakes_the_idle_worker(db, music, stop_after):
     assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)
 
 
-@pytest.mark.integration
-def test_stop_kills_the_running_child_and_joins(db, music, stop_after):
+class FakeChild:
+    """A started tool as the registry sees it: a process-group id and a return code."""
+
+    pid = 4242
+    returncode = None
+
+
+def test_stop_kills_the_running_child_and_joins(db, music, stop_after, monkeypatch):
     path = music / "a.flac"
     path.write_bytes(b"slow")
     uuid_id = add_track(db, path)
     started = threading.Event()
+    killed = threading.Event()
     children = []
+    events = []
+
+    def killpg(pid, sig):
+        events.append(("signal", pid, sig))
+        for child in children:
+            if child.pid == pid:
+                child.returncode = -sig
+        killed.set()
+
+    monkeypatch.setattr(ffmpeg_runner.os, "killpg", killpg)
 
     def slow_compute(path, codec_hint, *, options):
-        child = subprocess.Popen(["sleep", "30"], start_new_session=True)
+        child = FakeChild()
         children.append(child)
         options.registry.register(options.job_id, child)
         started.set()
         try:
-            child.wait()
+            events.append(("killed", killed.wait(WAIT)))
         finally:
             options.registry.discard(options.job_id)
+            events.append(("discarded",))
         return ExactUnavailable("failed", "killed")
 
     worker = make_worker(db, compute=slow_compute)
@@ -119,14 +132,9 @@ def test_stop_kills_the_running_child_and_joins(db, music, stop_after):
     worker.start()
     assert started.wait(WAIT)
 
-    try:
-        assert worker.stop(timeout=WAIT) is True
-        assert children[0].poll() is not None and children[0].returncode < 0
-    finally:
-        for child in children:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
+    assert worker.stop(timeout=WAIT) is True
+    assert events == [("signal", FakeChild.pid, signal.SIGKILL), ("killed", True), ("discarded",)]
+    assert children[0].returncode is not None and children[0].returncode < 0
     row = identity(db, uuid_id)
     assert (row["exact_state"], row["attempts"]) == ("pending", 0)  # a shutdown kill is no attempt
 
@@ -148,7 +156,7 @@ def test_a_join_that_times_out_reports_the_thread_alive(db, music):
     assert started.wait(WAIT)
     try:
         worker.request_stop()
-        assert worker.join(timeout=0.05) is False
+        assert worker.join(timeout=0) is False
         assert worker.is_alive() and not worker.done.done()
     finally:
         release.set()

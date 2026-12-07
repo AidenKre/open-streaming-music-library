@@ -1,6 +1,6 @@
 // A reset that never finished its wipe leaves a marker in the device's
-// preferences; launch, connect and sign-in finish it before anything binds
-// (review major 2). Two different faults can happen there (owner, 2026-11-17):
+// preferences; launch, connect and sign-in finish it before anything binds. Two
+// different faults can happen there:
 //  * asking whether a reset is pending fails (the preferences store cannot
 //    be read): that is not a reset that could not finish. Launch lands on
 //    the launch-fault screen; connect and sign-in refuse with their own
@@ -15,13 +15,11 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:http/http.dart' as http;
@@ -29,7 +27,10 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 /// The raw text of every fault below: it must never reach a screen or the
 /// session event log.
@@ -78,39 +79,7 @@ class _MarkerKeepingPrefs extends _MarkerUnreadablePrefs {
       key == LocalResetService.resetPendingKey ? false : _real.remove(key);
 }
 
-/// The prefs wipe band: everything but the reset marker, like the real one.
-class _ClearPrefs implements LocalResettable {
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
-  Future<void> resetLocalState() async {
-    final prefs = await SharedPreferences.getInstance();
-    for (final k in prefs.getKeys().toList()) {
-      if (k != LocalResetService.resetPendingKey) await prefs.remove(k);
-    }
-  }
-}
-
-class _FailingDbWipe extends AppDatabase {
-  _FailingDbWipe() : super(NativeDatabase.memory());
-  @override
-  Future<void> resetLocalState() async => throw StateError(_raw);
-}
-
-class _FailingWipe implements LocalResettable {
-  @override
-  int get resetPriority => ResetPriority.deleteFiles;
-  @override
-  Future<void> resetLocalState() async => throw StateError(_raw);
-}
-
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError(_raw);
-}
-
-/// The database is of another schema version (D3-01): the fence is refused,
+/// The database is of another schema version: the fence is refused,
 /// and so is the fresh database that should replace the file.
 class _RefusedFence extends ServerBindingRepository {
   _RefusedFence(super.db);
@@ -129,8 +98,8 @@ class _RefusedFileKept extends AppDatabase {
 const _notFinished = 'An earlier reset could not finish clearing local data, '
     'so no server can be connected yet. Connecting tries again.';
 
-/// Proposed for the owner (not yet approved): connect or sign-in could not
-/// read whether an earlier reset is still pending.
+/// Shown when connect or sign-in could not read whether an earlier reset is
+/// still pending.
 const _settingsUnreadable = "This device's saved settings could not be read.";
 
 void main() {
@@ -140,16 +109,13 @@ void main() {
   late List<String> events;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     controlled = ControlledGate(db);
     requests = [];
     events = [];
   });
 
-  tearDown(() async {
-    controlled.dispose();
-    await db.close();
-  });
+  tearDown(() => controlled.dispose());
 
   http.Client transport() => MockClient((req) async {
         requests.add('${req.method} ${req.url.path}');
@@ -188,29 +154,32 @@ void main() {
   }) async {
     final t = transport();
     final prefs = await SharedPreferences.getInstance();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(database ?? db),
-      apiClientProvider.overrideWithValue(testApiClient('http://s', t)),
-      unauthenticatedApiClientProvider
-          .overrideWithValue((url) => testApiClient(url, t)),
-      if (signedIn) credentialsProvider.overrideWithValue(testCredentials),
-      credentialStoreTestOverride(),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      if (markerUnreadable)
-        sharedPreferencesProvider
-            .overrideWith((_) async => _MarkerUnreadablePrefs(prefs)),
-      if (markerKept)
-        sharedPreferencesProvider
-            .overrideWith((_) async => _MarkerKeepingPrefs(prefs)),
-      if (repository != null)
-        serverBindingRepositoryProvider.overrideWithValue(repository),
-      localQuiescablesProvider.overrideWithValue(const []),
-      localResettablesProvider.overrideWithValue(wipe ?? [_ClearPrefs()]),
-      sessionEventLogProvider.overrideWithValue(events.add),
-      onSessionChangedProvider.overrideWithValue(() async {}),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: database ?? db,
+      gate: controlled.gate,
+      credentials: signedIn ? testCredentials : null,
+      overrides: [
+        ...sessionApiOverrides(
+          authenticated: testApiClient('http://s', t),
+          unauthenticated: (url) => testApiClient(url, t),
+        ),
+        ...sessionOverrides(
+          quiescables: const [],
+          resettables: wipe ?? [ClearPrefsWipe(keepMarker: true)],
+          onSessionChanged: () async {},
+        ),
+        credentialStoreTestOverride(),
+        if (markerUnreadable)
+          sharedPreferencesProvider
+              .overrideWith((_) async => _MarkerUnreadablePrefs(prefs)),
+        if (markerKept)
+          sharedPreferencesProvider
+              .overrideWith((_) async => _MarkerKeepingPrefs(prefs)),
+        if (repository != null)
+          serverBindingRepositoryProvider.overrideWithValue(repository),
+        sessionEventLogProvider.overrideWithValue(events.add),
+      ],
+    );
   }
 
   Future<bool?> marker() async => (await SharedPreferences.getInstance())
@@ -289,15 +258,26 @@ void main() {
     Future<ProviderContainer> failing(String reason) async {
       switch (reason) {
         case 'fence_failed':
-          return scope(repository: _FailingFence(db));
+          return scope(
+            repository: FailingFenceRepository(db, error: StateError(_raw)),
+          );
         case 'database_wipe_failed':
-          final failingDb = _FailingDbWipe();
-          addTearDown(failingDb.close);
-          return scope(wipe: [_ClearPrefs(), failingDb]);
+          return scope(wipe: [
+            ClearPrefsWipe(keepMarker: true),
+            FailingDbWipe(StateError(_raw)),
+          ]);
         case 'marker_not_cleared':
           return scope(markerKept: true);
         default:
-          return scope(wipe: [_ClearPrefs(), _FailingWipe()]);
+          return scope(wipe: [
+            ClearPrefsWipe(keepMarker: true),
+            RecordingWipe(
+              'failing',
+              <String>[],
+              priority: ResetPriority.deleteFiles,
+              onReset: () async => throw StateError(_raw),
+            ),
+          ]);
       }
     }
 

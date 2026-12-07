@@ -1,6 +1,5 @@
-"""Phase 6.5B.1a (spec §4.1 "Selection", review 6.5-U07): the fingerprinter
-is chosen by ``AUDIO_FINGERPRINT_BACKEND=auto|fpcalc|ffmpeg|off`` (default
-``auto``) with an optional ``FPCALC_PATH``."""
+"""The fingerprinter is chosen by ``AUDIO_FINGERPRINT_BACKEND=auto|fpcalc|ffmpeg|off``
+(default ``auto``) with an optional ``FPCALC_PATH``."""
 
 import pytest
 from pydantic import ValidationError

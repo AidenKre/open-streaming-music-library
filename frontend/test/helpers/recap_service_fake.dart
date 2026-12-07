@@ -1,6 +1,6 @@
 // A fake AnnualRecapService whose snapshots the test answers by hand, and
 // the recap and token it answers with (moved here from
-// annual_recap_controller_test.dart, APP-TEST stage 2).
+// annual_recap_controller_test.dart).
 import 'dart:async';
 
 import 'package:frontend/models/annual_recap.dart';

@@ -1,19 +1,19 @@
-// 8B.3 S5: Play through the preview player, and "Delete this copy".
-//  * Spec §6: "Play either track through the shared preview/audition
-//    player ... so the user's queue is untouched and no history click or
-//    play is recorded. Offline, Play is disabled" (the preview player
-//    streams only: O11).
-//  * Spec §6: "Delete this copy appears only when server_delete is true. It
-//    opens the standard single-track preview and destructive confirmation
-//    for that UUID/revision (§4) and submits a normal delete job through
-//    DurableSubmission." "A pair whose track revision changed since the list
-//    loaded gets the normal preview conflict."
-//  * Brief: it can only delete the copy whose button was tapped as that
-//    pair looked when it was tapped; a pair that changed, was dismissed or
-//    lost a member while the confirmation was open cannot be confirmed
-//    without a new preview. The page never deletes anything by itself.
-//  * 8B.1c hand-over: build a one-track selection at the pair's revision,
-//    a review from deletionReviewControllerFactoryProvider, requestPreview().
+// Play through the preview player, and "Delete this copy".
+//  * Either track plays through the shared preview/audition player, so the
+//    user's queue is untouched and no history click or play is recorded.
+//    Offline, Play is disabled (the preview player streams only).
+//  * "Delete this copy" appears only when server_delete is true. It opens
+//    the standard single-track preview and destructive confirmation for
+//    that UUID/revision and submits a normal delete job through
+//    DurableSubmission. A pair whose track revision changed since the list
+//    loaded gets the normal preview conflict.
+//  * It can only delete the copy whose button was tapped as that pair
+//    looked when it was tapped; a pair that changed, was dismissed or lost
+//    a member while the confirmation was open cannot be confirmed without a
+//    new preview. The page never deletes anything by itself.
+//  * The review is built from a one-track selection at the pair's
+//    revision, through deletionReviewControllerFactoryProvider, with
+//    requestPreview().
 import 'dart:convert';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -29,15 +29,6 @@ import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/duplicate_fixtures.dart';
 import '../fake_track_selection_controls.dart';
 import 'duplicates_test_support.dart';
-
-/// The preview model's observable state, set by the test.
-class _PreviewModel extends PreviewPlayer {
-  @override
-  PreviewState build() => const PreviewState();
-
-  void show(PreviewSource? source, PreviewStatus status) =>
-      state = PreviewState(source: source, status: status);
-}
 
 void main() {
   late DupHarness h;
@@ -58,9 +49,9 @@ void main() {
   tearDown(() => h.dispose());
 
   group('Play', () {
-    late _PreviewModel model;
+    late DuplicatesPreviewModel model;
     List<Override> previewModel() => [
-      previewPlayerProvider.overrideWith(() => model = _PreviewModel()),
+      previewPlayerProvider.overrideWith(() => model = DuplicatesPreviewModel()),
     ];
 
     test('plays a copy through the preview controls', () async {
@@ -70,8 +61,7 @@ void main() {
       expect(h.preview.calls, ['playLibraryTrack b1']);
     });
 
-    // Sign-off OPEN-M-11 (E8 review): a failed server check is handled like
-    // offline, as playback does since step D.
+    // A failed server check is handled like offline, as playback does.
     test('the server check failed: Play is disabled and sends nothing',
         () async {
       await h.open(extra: [
@@ -195,7 +185,7 @@ void main() {
       h.dup.endDeleteCopy(review);
     });
 
-    // 8-R1-19: the tapped copy is selected by its uuid and the revision the
+    // The tapped copy is selected by its uuid and the revision the
     // row showed, not through a TrackUI built with invented fields.
     test('selects the tapped copy by uuid and revision', () async {
       final fake = FakeTrackSelectionControls();
@@ -306,7 +296,7 @@ void main() {
         await expectStale(review);
       });
 
-      // Audit V-FIX-P89 U33-B-01(b): going offline drops the review (above)
+      // Going offline drops the review (above)
       // but the pair did not change: never "This pair changed ...".
       test('going offline never says the pair changed', () async {
         final review = await started();

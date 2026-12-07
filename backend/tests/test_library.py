@@ -1,6 +1,6 @@
-"""Phase M.0b (SC-28 rule 3): ``Library(db, owner_id)`` binds one owner over an
-explicit allow-list of owned ``Database`` methods, and ``current_library``
-returns the master admin's ``Library`` until M.1 adds a principal."""
+"""``Library(db, owner_id)`` binds one owner over an explicit allow-list of
+owned ``Database`` methods, and ``current_library`` refuses a request that has
+no principal."""
 
 import sqlite3
 
@@ -93,8 +93,8 @@ def test_the_app_exposes_the_master_admins_library(app_client):
 
 
 def test_current_library_without_a_principal_is_refused_not_the_admins(app_client):
-    # M.0 returned the admin's Library for every request; from M.1b it binds
-    # the principal's (tests/test_current_library.py) and fails closed here.
+    # ``current_library`` binds the principal's (tests/test_current_library.py)
+    # and fails closed here.
     from fastapi import HTTPException
     from starlette.requests import Request
 

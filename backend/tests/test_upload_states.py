@@ -7,30 +7,23 @@ import re
 import pytest
 
 from app.core.upload_states import (
-    ENDED_STATES, SOURCE_GIVEN_BACK_STATES, SOURCE_RELEASE_STATES, STAGED_MATCH_STATES,
+    CANCELLABLE, COMPLETED_STATES, ENDED_STATES, SOURCE_RELEASE_STATES, STAGED_MATCH_STATES,
+    HoldReason,
 )
-from tests.schema_fixtures import INIT_SQL
+from tests.schema_fixtures import INIT_SQL, allowed_upload_item_states
 
 SETS = {
+    "CANCELLABLE": CANCELLABLE,
+    "COMPLETED_STATES": COMPLETED_STATES,
     "ENDED_STATES": ENDED_STATES,
-    "SOURCE_GIVEN_BACK_STATES": SOURCE_GIVEN_BACK_STATES,
     "SOURCE_RELEASE_STATES": SOURCE_RELEASE_STATES,
     "STAGED_MATCH_STATES": STAGED_MATCH_STATES,
 }
 
 
-def _allowed_item_states() -> set[str]:
-    sql = INIT_SQL.read_text()
-    table = re.search(r"CREATE TABLE IF NOT EXISTS upload_items \((.*?)\n\);", sql, re.S)
-    assert table is not None, "upload_items is not in init.sql"
-    check = re.search(r"^\s*state\s+TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)", table.group(1), re.M)
-    assert check is not None, "upload_items.state has no CHECK list"
-    return set(re.findall(r"'([a-z_]+)'", check.group(1)))
-
-
 def test_the_schema_list_is_read():
     # Guards the parser: a few states every upload passes through.
-    assert {"allocated", "receiving", "validating", "imported", "cancelled"} <= _allowed_item_states()
+    assert {"allocated", "receiving", "validating", "imported", "cancelled"} <= allowed_upload_item_states()
 
 
 @pytest.mark.parametrize("name", sorted(SETS))
@@ -38,14 +31,11 @@ def test_each_set_names_only_states_the_schema_allows(name):
     states = SETS[name]
     assert states, name
     assert len(set(states)) == len(states), f"{name} repeats a state"
-    assert set(states) <= _allowed_item_states(), set(states) - _allowed_item_states()
+    assert set(states) <= allowed_upload_item_states(), set(states) - allowed_upload_item_states()
 
 
-def test_a_state_that_gives_its_source_back_is_ended_and_releasable():
-    # The janitor reads the ended items and keeps those of SOURCE_GIVEN_BACK_STATES,
-    # then releases each with its own state as from_states.
-    assert set(SOURCE_GIVEN_BACK_STATES) <= set(ENDED_STATES)
-    assert set(SOURCE_GIVEN_BACK_STATES) <= set(SOURCE_RELEASE_STATES)
+def test_the_release_set_is_the_ended_states_and_a_failed_item():
+    assert SOURCE_RELEASE_STATES == (*ENDED_STATES, "failed")
 
 
 def test_a_staged_match_is_compared_and_shown_only_while_its_upload_has_not_ended():
@@ -53,3 +43,23 @@ def test_a_staged_match_is_compared_and_shown_only_while_its_upload_has_not_ende
     # STAGED_MATCH_STATES, and the duplicate report shows such a match as
     # available: nothing can be imported from an upload that has ended.
     assert not set(STAGED_MATCH_STATES) & set(ENDED_STATES)
+
+
+def _allowed_hold_reasons() -> set[str]:
+    sql = INIT_SQL.read_text()
+    table = re.search(r"CREATE TABLE IF NOT EXISTS upload_items \((.*?)\n\);", sql, re.S)
+    assert table is not None, "upload_items is not in init.sql"
+    check = re.search(
+        r"^\s*hold_reason\s+TEXT CHECK \(hold_reason IS NULL OR hold_reason IN \(([^)]*)\)\)",
+        table.group(1), re.M,
+    )
+    assert check is not None, "upload_items.hold_reason has no CHECK list"
+    return set(re.findall(r"'([a-z_]+)'", check.group(1)))
+
+
+def test_the_hold_reasons_are_exactly_the_schemas_allowed_values():
+    assert {reason.value for reason in HoldReason} == _allowed_hold_reasons()
+    assert HoldReason.NEEDS_TAGS == "needs_tags"
+    assert HoldReason.CHECK_INCOMPLETE == "check_incomplete"
+    assert HoldReason.IMPORT_FAILED == "import_failed"
+    assert HoldReason.SAME_AUDIO_OTHER_TAGS == "same_audio_other_tags"

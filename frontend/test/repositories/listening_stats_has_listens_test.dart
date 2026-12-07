@@ -1,17 +1,17 @@
-// Phase 9A.2a (spec §4 para 1; brief "three states that must never be
-// confused"): `ListeningStatsRepository.hasListens(boundary)` tells "no
-// listening history at all" (the empty copy) apart from "history exists but
-// the chosen range has none" (zeros). It is true exactly when a row that a
+// `ListeningStatsRepository.hasListens(boundary)` tells "no listening
+// history at all" (the empty copy) apart from "history exists but the
+// chosen range has none" (zeros). It is true exactly when a row that a
 // statistic could ever count exists within the insertion boundary: a
 // `kind='play'`, `entity_type='track'` event with positive finite seconds,
 // whatever its date (a future-dated listen is history that counts later).
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
+
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -19,11 +19,10 @@ void main() {
   var n = 0;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = ListeningStatsRepository(db, BrowseRepository(db));
     n = 0;
   });
-  tearDown(() => db.close());
 
   /// Inserts one history row and returns its local id.
   Future<int> insert({
@@ -89,9 +88,8 @@ void main() {
   group('pendingListens (review r1 F2)', () {
     final now = DateTime.utc(2026, 11, 18, 12).millisecondsSinceEpoch;
 
-    // C2-01 (pre-merge review) turned this test around: a future-dated
-    // pending listen is "not counted yet" on the page, so it is not among
-    // the listens the totals include (it was counted here before).
+    // A future-dated pending listen is "not counted yet" on the page, so
+    // it is not among the listens the totals include.
     test('counts only counted plays still waiting to upload', () async {
       await insert(pending: true);
       await insert(pending: true, atMs: DateTime.utc(2999).millisecondsSinceEpoch);
@@ -110,7 +108,7 @@ void main() {
       expect(await repo.pendingListens(StatsRange.allTime, 0, now), 0);
     });
 
-    // C2-01: "Includes N listens from this device not uploaded yet" speaks of
+    // "Includes N listens from this device not uploaded yet" speaks of
     // the totals on screen: only listens inside the shown range count.
     test('pendingListens counts only listens inside the shown range',
         () async {

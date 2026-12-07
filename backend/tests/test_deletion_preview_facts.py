@@ -1,37 +1,25 @@
-"""Piece 8A.2b S2 (spec §4 preview row and para 4, plan D15, D21, SC-28 rule 4):
-``Database.get_deletion_preview_facts`` reads, for the caller only, what the
+"""``Database.get_deletion_preview_facts`` reads, for the caller only, what the
 deletion preview needs about each requested UUID: a live track's title,
 artist, album, revision and master path plus whether it is busy; an own
 tombstone's revision. Another user's live track or tombstone is absent from
 the result, exactly like a UUID nobody has. It writes nothing.
 
-Busy (spec §5 "Reader and mutation coordination"): an active (queued or
-running) conversion, an edit journal row, a non-terminal upload commit
-journal row naming the track, or a pending deletion (a deletion journal row).
+Busy: an active (queued or running) conversion, an edit journal row, a
+non-terminal upload commit journal row naming the track, or a pending deletion
+(a deletion journal row).
 """
 
 import sqlite3
 
 import pytest
 
-from app.library import Library
 from app.models import Track, TrackMetaData
-from tests.owned_database import add_test_user
+from tests.deletion_world import dump, me, sam  # noqa: F401  (fixtures)
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_exec
 from tests.track_removal import delete_track
 
 UNKNOWN = "00000000-0000-4000-8000-0000000000ee"
-
-
-@pytest.fixture
-def me(db):
-    return Library(db, db.owner_id)
-
-
-@pytest.fixture
-def sam(db):
-    return Library(db, add_test_user(db, "sam"))
 
 
 def _add(library, title, *, artist="Radiohead", album="OK Computer"):
@@ -41,17 +29,6 @@ def _add(library, title, *, artist="Radiohead", album="OK Computer"):
     )
     assert library.add_track(track=track)
     return track.uuid_id
-
-
-def _dump(db):
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        tables = [r[0] for r in conn.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-            " ORDER BY name")]
-        return {t: conn.execute(f"SELECT * FROM {t}").fetchall() for t in tables}
-    finally:
-        conn.close()
 
 
 def test_an_own_live_track_reports_its_identity_revision_and_path(me):
@@ -100,13 +77,17 @@ def test_unknown_foreign_live_and_foreign_tombstone_are_all_absent(me, sam):
     assert sam.get_deletion_preview_facts([their_gone])[their_gone]["state"] == "tombstone"
 
 
-def test_many_targets_in_one_call(me):
-    uuids = [_add(me, f"t{i}") for i in range(100)]
+def test_many_targets_in_one_call(db, me):
+    db.hold_open()  # a hundred inserts and the read share one open file
+    try:
+        uuids = [_add(me, f"t{i}") for i in range(100)]
 
-    facts = me.get_deletion_preview_facts(uuids)
+        facts = me.get_deletion_preview_facts(uuids)
 
-    assert set(facts) == set(uuids)
-    assert {f["title"] for f in facts.values()} == {f"t{i}" for i in range(100)}
+        assert set(facts) == set(uuids)
+        assert {f["title"] for f in facts.values()} == {f"t{i}" for i in range(100)}
+    finally:
+        db.close()
 
 
 @pytest.mark.parametrize("status,busy", [
@@ -161,7 +142,7 @@ def test_another_users_busy_rows_do_not_make_my_track_busy(me, sam):
     # Track UUIDs are global, but a foreign row naming my UUID is not mine.
     uuid_id = _add(me, "Mine")
     sql_exec(me.unbound_database,
-         "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('x', ?, 0, ?)",
+         "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', ?, 0, ?)",
          (uuid_id, sam.owner_id))
     sql_exec(me.unbound_database,
          "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id)"
@@ -175,8 +156,8 @@ def test_reading_the_facts_writes_nothing(db, me, sam):
     gone = _add(me, "Gone")
     assert delete_track(me, gone)
     theirs = _add(sam, "Theirs")
-    before = _dump(db)
+    before = dump(db)
 
     me.get_deletion_preview_facts([mine, gone, theirs, UNKNOWN])
 
-    assert _dump(db) == before
+    assert dump(db) == before

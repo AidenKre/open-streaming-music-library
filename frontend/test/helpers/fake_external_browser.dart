@@ -1,4 +1,4 @@
-// A recording system browser for tests (9D.2e). Nothing is ever opened.
+// A recording system browser for tests. Nothing is ever opened.
 import 'package:frontend/services/external_browser.dart';
 
 class FakeExternalBrowser implements ExternalBrowser {

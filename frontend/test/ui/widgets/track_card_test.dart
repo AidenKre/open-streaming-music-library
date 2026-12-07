@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +12,7 @@ import 'package:frontend/ui/widgets/track_card.dart';
 import '../browse_harness.dart';
 import '../fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -24,7 +24,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(uuid: 'r', title: 'Remote Song', artistId: 1, artist: 'Ann',
           albumId: 1, album: 'X'),
@@ -32,6 +32,7 @@ void main() {
           albumId: 1, album: 'X', trackNumber: 2, downloaded: true),
     ]);
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     actions = FakeLibraryActions();
     tracks = {
       for (final t in await BrowseRepository(db).watchTracks().first) t.uuidId: t,
@@ -40,8 +41,6 @@ void main() {
 
   tearDown(() async {
     debugDefaultTargetPlatformOverride = null;
-    await harness.dispose();
-    await db.close();
   });
 
   Widget host(Widget card, {bool offline = false}) => harness.wrap(

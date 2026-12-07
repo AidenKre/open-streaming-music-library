@@ -1,4 +1,4 @@
-"""Live-gate observation (Phase 6.5 live run): at the server's default log level
+"""At the server's default log level
 nothing said that the schema was upgraded, what the identity startup
 reconcile did, or that fingerprinting is off because fpcalc is missing.
 

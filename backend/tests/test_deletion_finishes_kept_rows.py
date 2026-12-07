@@ -1,16 +1,13 @@
 """A deletion first finishes the journal row a finished edit or conversion left
-behind (pre-merge review B1-02).
+behind.
 
 A tag edit that moved the file commits, and then the database flush before the
 old file is removed fails: the edit answers success, the journal row stays and
-the old file is remembered by the running server. Until that row was finished
-(by the track's next edit or conversion, by the idle pass, or by a restart),
-deleting the track answered "busy", and so did every retry. An edit and a
-conversion finish such rows first, under the track's lock; the deletion now
-does the same, with the server's one registry of remembered old files.
+the old file is remembered by the running server. Like an edit or a
+conversion, the deletion finishes such a row first, under the track's lock and
+with the server's one registry of remembered old files, instead of answering
+"busy" until the row is finished elsewhere.
 """
-
-import pytest
 
 from app.library import Library
 from app.services.journal_recovery import PendingOldMasters
@@ -18,7 +15,7 @@ from tests.pending_deletion import mark_pending_deletion
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
+    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,
@@ -29,11 +26,6 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _a_finished_move_whose_row_was_kept(world, *, old_file: bool):
@@ -58,9 +50,9 @@ def _edit_rows(world):
 
 
 def test_a_kept_row_whose_old_file_is_remembered_is_finished_and_the_track_deleted(world):
-    """The finding's case: the old file is still there, remembered by the
-    running server. The deletion removes it as the track's next edit would
-    (after a durable point), drops the row, and then deletes the track."""
+    """The old file is still there, remembered by the running server. The
+    deletion removes it as the track's next edit would (after a durable point),
+    drops the row, and then deletes the track."""
     uuid_id, old, row = _a_finished_move_whose_row_was_kept(world, old_file=True)
     remembered = PendingOldMasters()
     remembered.remember(row, old)

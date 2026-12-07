@@ -1,7 +1,6 @@
-"""Piece 8A.3a (review case 8-U05): ``open_track_source`` is the only source-open
-path for the stream route and the encoder. Source guards, because a second
-open path would silently skip the resolve → open → revalidate rule (SC-16i),
-and Phase 8 builds no reader-lease registry (spec §5 "No reader leases")."""
+"""``open_track_source`` is the only source-open path for the stream route and
+the encoder. Source guards, because a second open path would silently skip the
+resolve → open → revalidate rule, and there is no reader-lease registry."""
 
 import ast
 import inspect

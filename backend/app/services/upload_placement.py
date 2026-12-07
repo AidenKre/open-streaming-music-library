@@ -1,4 +1,4 @@
-"""Upload link fallback (sign-off DEV-7-25): the placement record and its proof.
+"""Upload link fallback: the placement record and its proof.
 
 Before a library that refuses hard links gets the work file moved (or, once
 its temp exists, copied) into place, a record next to the work file
@@ -9,9 +9,8 @@ a crash it is the only proof (besides the work file's own hard link) that the
 file at the final name is this import's, and the only licence to remove that
 temp. A record is trusted only inside the owner's own uploads folder; a final
 or temp only in a folder inside the owner's library root. ``final_is_placed``
-holds the proof order; its third proof (name and audio, sign-off
-s7-live-findings item 3) is used at startup only, with the work file proven
-absent."""
+holds the proof order; its third proof (name and audio) is used at startup
+only, with the work file proven absent."""
 
 import errno
 import hashlib
@@ -23,10 +22,11 @@ import stat
 from pathlib import Path
 
 from app.core.durable_fs import fsync_dir, fsync_file
+from app.core.permission_refusal import ENTER_FOLDER
 from app.core.operator_log import operator_logger
 from app.library import is_plain_folder_name, library_root as _library_root
 from app.services import organizer
-from app.services.master_paths import check_master_in_root
+from app.services.master_paths import MasterState, check_master_in_root
 from app.services.path_sanitize import PathEscapesRoot, assert_within
 from app.services.upload_receipt import owner_dir
 
@@ -146,6 +146,19 @@ class LibraryChanged(PathEscapesRoot):
         self.found = found
 
 
+class DestinationRefused(PathEscapesRoot):
+    """The final name was refused because the system refused the server a
+    folder on the way to it (``path``, looked at as ``attempt``), found by the
+    same look that judged the name, not by a second walk. ``refusal`` is the
+    system's ``PermissionError``. The message holds no path."""
+
+    def __init__(self, path, attempt, refusal):
+        super().__init__(_NOT_PLAIN)
+        self.path = path
+        self.attempt = attempt
+        self.refusal = refusal
+
+
 def owner_library_root(music_library_dir, user) -> Path:
     """The owner's library root (``app.library.library_root``) for an upload
     already accepted. A library folder the server refuses (a link leading
@@ -203,7 +216,9 @@ def assert_final_within(final, library_root) -> None:
     when the library folder is proven not a folder or a folder below it is
     proven changed; anything unknown (an entry that cannot be examined, a
     dangling link) or a wrong entry at the final name itself gets the plain
-    ``PathEscapesRoot``, which a retry may get past."""
+    ``PathEscapesRoot``, which a retry may get past. A refusal of access by
+    the system at the look that judged the name is ``DestinationRefused``,
+    carrying that look's cause."""
     root = Path(library_root)
     try:
         os.lstat(root)
@@ -211,6 +226,8 @@ def assert_final_within(final, library_root) -> None:
         # A root not made yet holds nothing, so nothing on the way can be a link.
         assert_within(final, root)
         return
+    except PermissionError as e:
+        raise DestinationRefused(root, ENTER_FOLDER, e) from None
     except OSError:
         raise PathEscapesRoot(_NOT_PLAIN)
     try:
@@ -227,8 +244,14 @@ def assert_final_within(final, library_root) -> None:
             break
     else:
         raise PathEscapesRoot(_NOT_PLAIN)
-    verdict, _ = check_master_in_root(resolved, resolved.joinpath(*parts))
-    if verdict == "rejected":
+    verdict = check_master_in_root(resolved, resolved.joinpath(*parts))
+    if verdict.state is MasterState.REJECTED:
+        if verdict.refusal is not None:
+            refused, attempt, refusal = verdict.refusal
+            # Named under the library root as the caller knows it, not as resolved.
+            if resolved != root and Path(refused).is_relative_to(resolved):
+                refused = root / Path(refused).relative_to(resolved)
+            raise DestinationRefused(refused, attempt, refusal)
         found = None
         if parts and not any(part in ("", ".", "..") for part in parts):
             found = _proven_changed(resolved, parts, root.name)
@@ -325,21 +348,27 @@ class AudioUnknown(organizer.LinkUnknown):
         self.reason = reason
 
 
+def final_is_own_link(row) -> bool:
+    """Is a commit journal's final name its work file's own link? Raises
+    ``LinkUnknown`` when the name cannot be examined."""
+    return organizer.is_own_hard_link(row["work_path"], row["final_path"], strict=True)
+
+
 def final_is_placed(row, *, uploads_root, library_root, audio=None) -> bool:
     """Is the file at the row's final name this operation's? The one proof
     order: its own hard link, then a file its placement record proves, then,
     only when ``audio`` is given (startup recovery alone), its name and audio
     (``audio_proves_final``: the work file proven absent). Raises
     ``LinkUnknown`` when a name or the audio cannot be examined."""
-    if organizer.final_is_own_link(row) or record_proves_final(
+    if final_is_own_link(row) or record_proves_final(
             row, uploads_root=uploads_root, library_root=library_root):
         return True
     return audio is not None and audio_proves_final(row, library_root=library_root, audio=audio)
 
 
 def audio_proves_final(row, *, library_root, audio) -> bool:
-    """Row HP (a power cut lost the ``moved`` commit but kept the work file's
-    removal): the work file is proven absent, and the row's final name is a
+    """For a power cut that lost the ``moved`` commit but kept the work file's
+    removal: the work file is proven absent, and the row's final name is a
     regular file inside ``library_root`` (a symbolic link is never followed)
     for which ``audio(final)`` says the decoded audio equals the journaled
     digest. ``audio`` returns a bool or raises ``LinkUnknown``. Raises

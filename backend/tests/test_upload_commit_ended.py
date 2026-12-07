@@ -1,5 +1,5 @@
-"""Other-issues row 43 (U12-B-09), pinned before Phase 10's P2c: what the commit
-worker and the publisher do with an operation that is no longer running.
+"""What the commit worker and the publisher do with an operation that is no
+longer running.
 
 - The commit worker's in-process retry of an outcome it could not record is
   dropped for good once the item has left ``committing``.
@@ -48,7 +48,7 @@ def test_a_retry_is_dropped_for_good_once_the_item_has_left_committing(db, music
     monkeypatch.setattr(db, "fail_upload_publish", _AlwaysBusy())
     worker = make_commit_worker(db, music, after_prepared=counting)
 
-    assert worker.process_one() == "error"  # the outcome could not be recorded: kept for a retry
+    assert worker.process_one() == "busy"  # the outcome could not be recorded: kept for a retry
     assert (handed_over, moved.calls) == ([commit["op"]], 1)
 
     _set_item_state(db, commit, "review_ready")  # the item left committing

@@ -1,5 +1,5 @@
 """The one place that builds the input arguments of media processes run on
-staged upload bytes (review r1 7-R1-18). FFmpeg auto-probes its input, so an
+staged upload bytes. FFmpeg auto-probes its input, so an
 uploaded playlist-style file could make it open a second file or a URL: the
 upload probe is limited to the allow-listed demuxers and the ``file`` protocol,
 and every later process forces the demuxer the probe detected. ``None`` means a
@@ -9,8 +9,11 @@ import json
 
 # The demuxers of the allow-listed upload containers (mov also reads mp4/m4a).
 UPLOAD_DEMUXERS = ("flac", "mp3", "wav", "mov")
+# Opened by the probe only, so these formats are refused by name, not as damaged.
+REFUSED_DEMUXERS = ("ogg", "aiff", "wv", "ape", "asf", "dsf")
 
-UPLOAD_PROBE_ARGS = ["-protocol_whitelist", "file", "-format_whitelist", ",".join(UPLOAD_DEMUXERS)]
+UPLOAD_PROBE_ARGS = [
+    "-protocol_whitelist", "file", "-format_whitelist", ",".join((*UPLOAD_DEMUXERS, *REFUSED_DEMUXERS))]
 
 
 def demuxer_for(container: str | None) -> str | None:

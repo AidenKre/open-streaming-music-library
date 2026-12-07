@@ -1,12 +1,12 @@
-"""PR 5A (5-U01): backend history tables.
+"""Backend history tables.
 
 `history_events`: primary key `event_uuid`; unique positive `revision`
 (indexed for paging); immutable payload (kind/entity_type max 64, entity_ref
 max 256, occurred_at Unix ms 0..253402300799999, seconds_played >= 0,
-track_length > 0, both nullable); server-stamped `received_at`; Phase M's
-required `owner_id` referencing `users`. `history_hook_failures(subscriber, event_uuid, error,
-created_at)` records SC-23 subscriber failures. (Phase M deleted the v11
-upgrade cases: pre-M databases are refused, see test_schema_refusal.py.)
+track_length > 0, both nullable); server-stamped `received_at`; required
+`owner_id` referencing `users`. `history_hook_failures(subscriber, event_uuid,
+error, created_at)` records subscriber failures. (There are no upgrade cases:
+older databases are refused, see test_schema_refusal.py.)
 """
 
 import sqlite3

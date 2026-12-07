@@ -5,7 +5,7 @@ core and never another part.
 """
 
 import logging
-from typing import Any, Callable, List, Mapping, Optional
+from typing import AbstractSet, Any, Callable, List, Mapping, Optional
 
 from app.core.owner import ANY_OWNER, Owner, _require_owner
 from app.database.core import (
@@ -20,6 +20,19 @@ logger = logging.getLogger("app.database.database")
 MATCHER_VERSION_SETTING = "matcher_version"
 FINGERPRINT_DURATION_RULE_SETTING = "fingerprint_duration_rule"
 FINGERPRINT_CLASSIFIER_VERSION_SETTING = "fingerprint_classifier_version"
+
+
+def _queue_sql(template: str, fingerprint: bool, layers: tuple[str, ...]) -> str:
+    """The queue text with the branches of the layers a caller leaves out switched off."""
+
+    def clause(on: bool) -> str:
+        return "1 = 1 AND" if on else "0 = 1 AND"
+
+    return (
+        template.replace("EXACT_CLAUSE", clause("exact" in layers))
+        .replace("FP_CLAUSE", clause(fingerprint and "fingerprint" in layers))
+        .replace("MATCH_CLAUSE", clause("match" in layers))
+    )
 
 
 class IdentityPart(DatabaseCore):
@@ -94,54 +107,148 @@ class IdentityPart(DatabaseCore):
         "stat_size", "stat_mtime_ns", "stat_inode", "computed_at", "tool_versions",
     })
 
-    # Work is: (a) a due pending exact layer; (b) only for the fingerprint variant, a due pending
-    # fingerprint whose exact layer is settled (current/unsupported; a failed exact
-    # never queues its fingerprint); (c) pending matching once exact is not pending,
-    # NOT gated by next_attempt_at (that backoff belongs to the exact/fingerprint
-    # layer and never holds back matching). ORDER BY follows idx_tai_work
-    # (priority, next_attempt_at); rows never backed off (NULL) keep rowid order,
-    # due retries follow them.
-    _IDENTITY_QUEUE_SQL_TEMPLATE = (
-        "SELECT uuid_id, generation FROM track_audio_identity i "
-        "WHERE ((exact_state = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
-        "OR (FP_CLAUSE fp_state = 'pending' AND exact_state IN ('current', 'unsupported') "
-        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
-        "OR (match_state = 'pending' AND exact_state <> 'pending')) "
-        # Redundant; it states idx_tai_work's own predicate so the planner may use it.
-        "AND (exact_state = 'pending' OR fp_state = 'pending' OR match_state = 'pending') "
+    # The skips every queue query shares (and the one-track re-check after a wait).
+    _IDENTITY_SKIP_CONDITIONS = (
         "AND NOT EXISTS (SELECT 1 FROM edit_journal j WHERE j.uuid_id = i.uuid_id) "
         "AND EXISTS (SELECT 1 FROM live_tracks lt WHERE lt.uuid_id = i.uuid_id) "
         # A user being deleted gets no more work.
         "AND NOT EXISTS (SELECT 1 FROM tracks t JOIN users u ON u.id = t.owner_id "
         "WHERE t.uuid_id = i.uuid_id AND u.deleting_at IS NOT NULL) "
-        "ORDER BY priority, next_attempt_at, rowid"
+    )
+    # The skips, then idx_tai_work's order.
+    _IDENTITY_QUEUE_SKIPS = _IDENTITY_SKIP_CONDITIONS + "ORDER BY priority, next_attempt_at, rowid"
+
+    # Work is: (a) a due pending exact layer; (b) only for the fingerprint variant, a due pending
+    # fingerprint whose exact layer is settled (current/unsupported; a failed exact
+    # never queues its fingerprint); (c) pending matching once exact is not pending,
+    # NOT gated by next_attempt_at (that backoff belongs to the exact/fingerprint
+    # layer and never holds back matching). Priority orders first: ORDER BY follows
+    # idx_tai_work (priority, next_attempt_at); rows never backed off (NULL) keep
+    # rowid order, due retries follow them. The row's priority is returned, so the
+    # exact query can look for a pending hash of that same priority.
+    _IDENTITY_QUEUE_SQL_TEMPLATE = (
+        "SELECT uuid_id, generation, priority FROM track_audio_identity i "
+        "WHERE ((EXACT_CLAUSE exact_state = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
+        "OR (FP_CLAUSE fp_state = 'pending' AND exact_state IN ('current', 'unsupported') "
+        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
+        "OR (MATCH_CLAUSE match_state = 'pending' AND exact_state <> 'pending')) "
+        # Redundant; it states idx_tai_work's own predicate so the planner may use it.
+        "AND (exact_state = 'pending' OR fp_state = 'pending' OR match_state = 'pending') "
+        + _IDENTITY_QUEUE_SKIPS
     )
 
-    # Two fixed texts (one bound parameter, ?1 = now): without a fingerprinter the
-    # fingerprint branch is constant false.
-    _IDENTITY_QUEUE_SQL = _IDENTITY_QUEUE_SQL_TEMPLATE.replace("FP_CLAUSE", "0 = 1 AND")
+    # The fixed text (one bound parameter, ?1 = now) for the default layers without
+    # fingerprints; any other call builds its text (``_queue_sql``).
+    _IDENTITY_QUEUE_SQL = _queue_sql(_IDENTITY_QUEUE_SQL_TEMPLATE, False, ("exact", "fingerprint", "match"))
 
-    _IDENTITY_QUEUE_FP_SQL = _IDENTITY_QUEUE_SQL_TEMPLATE.replace("FP_CLAUSE", "1 = 1 AND")
+    # Tried first among rows of the same priority (?2): rows whose exact layer is
+    # pending and due (a hash is cheap and unlocks the other layers), in
+    # idx_tai_work order.
+    _IDENTITY_QUEUE_EXACT_SQL = (
+        "SELECT uuid_id, generation FROM track_audio_identity i "
+        "WHERE exact_state = 'pending' AND priority = ?2 "
+        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1) "
+        + _IDENTITY_QUEUE_SKIPS
+    )
 
     def next_identity_work(
-        self, now: int, *, skip: Mapping[str, int], owner_id: Owner, fingerprint: bool = False
+        self,
+        now: int,
+        *,
+        skip: Mapping[str, int],
+        owner_id: Owner,
+        fingerprint: bool = False,
+        layers: tuple[str, ...] = ("exact", "fingerprint", "match"),
+        in_flight: AbstractSet[str] = frozenset(),
     ) -> Optional[str]:
-        """The next due uuid by (priority, rowid), skipping any with an edit_journal
+        """The next due uuid by priority; within one priority a due pending hash
+        first, then (next_attempt_at, rowid). Skips any with an edit_journal
         row or a pending deletion (not in live_tracks) and any in ``skip``
         (uuid -> generation) while its generation still matches. Pending
         fingerprints count as work only when ``fingerprint`` is true (see
-        ``_IDENTITY_QUEUE_SQL``). The queue spans every owner, so only
+        ``_IDENTITY_QUEUE_SQL``). ``layers`` leaves out rows whose only pending
+        layers are outside it. A uuid in ``in_flight`` (another worker has it)
+        is skipped whatever its generation. The queue spans every owner, so only
         ANY_OWNER is accepted."""
         if owner_id is not ANY_OWNER:
             raise TypeError("next_identity_work requires owner_id=ANY_OWNER")
         with self._connection() as conn:
-            cursor = conn.execute(
-                self._IDENTITY_QUEUE_FP_SQL if fingerprint else self._IDENTITY_QUEUE_SQL, (now,)
+            default = layers == ("exact", "fingerprint", "match")
+            main = (
+                self._IDENTITY_QUEUE_SQL if default and not fingerprint
+                else _queue_sql(self._IDENTITY_QUEUE_SQL_TEMPLATE, fingerprint, layers)
             )
-            for uuid_id, generation in cursor:
-                if skip.get(uuid_id) != generation:
-                    return uuid_id
-            return None
+
+            def takeable(rows):
+                for row in rows:
+                    if row[0] in in_flight:
+                        continue
+                    if skip.get(row[0]) != row[1]:
+                        return row
+                return None
+
+            first = takeable(conn.execute(main, (now,)))
+            if first is None:
+                return None
+            if "exact" in layers:
+                hashed = takeable(conn.execute(self._IDENTITY_QUEUE_EXACT_SQL, (now, first[2])))
+                if hashed is not None:
+                    return hashed[0]
+            return first[0]
+
+    # Per layer, what makes a row's work on it still due (the queue's own terms).
+    _IDENTITY_DUE_BY_KIND = {
+        "exact": "i.exact_state = 'pending'",
+        "fingerprint": "i.fp_state = 'pending' AND i.exact_state IN ('current', 'unsupported')",
+        "match": "i.match_state = 'pending' AND i.exact_state <> 'pending'",
+    }
+
+    def identity_work_still_due(self, *, uuid_id: str, owner_id: int, kind: str) -> bool:
+        """Whether ``kind`` work (exact, fingerprint, match) on one of ``owner_id``'s
+        tracks is still due as the queue would answer: its layer still pending and
+        no edit_journal row, pending deletion or user deletion since. Read again
+        by a worker after a wait for its slot."""
+        _require_owner(owner_id)
+        due = self._IDENTITY_DUE_BY_KIND[kind]
+        with self._connection() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM track_audio_identity i "
+                "WHERE i.uuid_id = ? AND EXISTS (SELECT 1 FROM tracks o "
+                "WHERE o.uuid_id = i.uuid_id AND o.owner_id = ?) "
+                f"AND {due} " + self._IDENTITY_SKIP_CONDITIONS,
+                (uuid_id, owner_id),
+            ).fetchone()
+            return row is not None
+
+    # Per layer, what makes a row's work on it pending and taken by the queue at some time: a
+    # print waits for a hash still pending, but never follows one that failed for good.
+    _IDENTITY_PENDING_BY_KIND = {
+        "exact": "i.exact_state = 'pending'",
+        "fingerprint": "i.fp_state = 'pending' AND i.exact_state IN ('pending', 'current', 'unsupported')",
+        "match": "i.match_state = 'pending'",
+    }
+    # The predicate of idx_tai_work (so the index serves it), then per layer the queue's own
+    # terms apart from the retry time (a retry not yet due still waits), then the queue's skips.
+    # Each layer's count is of rows with that layer pending, due now or not. INDEXED BY: a plan
+    # that leaves the index is an error, not a slow scan.
+    _IDENTITY_BACKLOG_SQL = (
+        "SELECT COUNT(*), "
+        f"COALESCE(SUM({_IDENTITY_PENDING_BY_KIND['exact']}), 0), "
+        f"COALESCE(SUM({_IDENTITY_PENDING_BY_KIND['fingerprint']}), 0), "
+        f"COALESCE(SUM({_IDENTITY_PENDING_BY_KIND['match']}), 0) "
+        "FROM track_audio_identity i INDEXED BY idx_tai_work "
+        "WHERE (i.exact_state = 'pending' OR i.fp_state = 'pending' OR i.match_state = 'pending') "
+        f"AND (({_IDENTITY_DUE_BY_KIND['exact']}) OR ({_IDENTITY_DUE_BY_KIND['fingerprint']}) "
+        f"OR ({_IDENTITY_DUE_BY_KIND['match']})) "
+        + _IDENTITY_SKIP_CONDITIONS
+    )
+
+    def identity_backlog(self) -> dict[str, int]:
+        """The identity queue's waiting rows from one query: ``pending`` counts a row with any
+        layer pending once; ``exact``, ``fingerprint`` and ``match`` count per layer."""
+        with self._connection() as conn:
+            pending, exact, fingerprint, match = conn.execute(self._IDENTITY_BACKLOG_SQL).fetchone()
+        return {"pending": pending, "exact": exact, "fingerprint": fingerprint, "match": match}
 
     def get_identity_subject(self, uuid_id: str, *, owner_id: Owner) -> Optional[dict]:
         """Identity row joined with its track's owner, path and codec, for any owner."""
@@ -177,7 +284,7 @@ class IdentityPart(DatabaseCore):
         transaction) is true. Otherwise changes nothing and returns False.
 
         ``fingerprint`` (optional) is the fingerprint layer's result, a mapping
-        with the ``audio_identity.FINGERPRINT_COLUMNS`` keys (fp_state is one of
+        with the ``FINGERPRINT_COLUMNS`` keys (fp_state is one of
         current, low_information, too_short, failed). It is validated before
         anything is written, then written in the same transaction: the identity
         row's fp_state and fp_algorithm, ``match_state = 'pending'`` only when
@@ -216,6 +323,13 @@ class IdentityPart(DatabaseCore):
                 )
                 if values.get("exact_state") in EXACT_NOT_COMPARABLE_STATES:
                     self._drop_open_pairs_in(conn, uuid_id, "exact")
+                if values.get("stat_size") is not None:
+                    # An exact step carries a fresh stat of the file it read: its size
+                    # heals a writer that missed one. A step without a stat heals nothing.
+                    conn.execute(
+                        "UPDATE tracks SET file_size = ? WHERE uuid_id = ?",
+                        (values["stat_size"], uuid_id),
+                    )
             if fingerprint is not None:
                 self._write_fingerprint_in(conn, uuid_id, fingerprint)
             return True
@@ -225,7 +339,7 @@ class IdentityPart(DatabaseCore):
         live library, uncapped, excluding the track itself; the matches only,
         without the coverage counts. ``owner_id`` is the track's real owner, never
         ANY_OWNER."""
-        # Local import: app.services' package init imports this module (cycle).
+        # app.services imports this module
         from app.services import duplicate_detection
 
         owner = _require_owner(owner_id)
@@ -241,7 +355,7 @@ class IdentityPart(DatabaseCore):
         track has no fingerprint row or is not that owner's. The state is the
         identity row's ``fp_state``; the rest comes from the fingerprint row.
         """
-        # Local imports: app.services' package init imports this module (cycle).
+        # app.services imports this module
         from app.services.audio_identity import FingerprintIdentity
         from app.services.fingerprinter import unpack_fingerprint
 
@@ -263,7 +377,7 @@ class IdentityPart(DatabaseCore):
     # live, exact-current track of the same owner (?1 = uuid, ?2 = owner).
     # The unary plus on status/owner_id disables idx_tdc_list for them, so SQLite uses
     # the primary key (uuid_a) and idx_tdc_b instead of reading every open pair of the
-    # owner inside the write lock. Semantics are unchanged.
+    # owner inside the write lock.
     _CANDIDATE_PARTNERS_SQL = (
         "SELECT c.uuid_a, c.uuid_b, i.exact_kind, i.exact_digest, "
         "i.sample_rate_hz, i.channels, i.bits_per_sample "
@@ -335,7 +449,7 @@ class IdentityPart(DatabaseCore):
         that state is written; dismissed pairs are never removed that way.
         """
         owner = _require_owner(owner_id)
-        # Local import: app.services' package init imports this module (cycle).
+        # app.services imports this module
         from app.services.audio_identity import ExactAudioHash, exact_match
         from app.services.duplicate_detection import BAND_RANK, TrackRef
 
@@ -412,7 +526,7 @@ class IdentityPart(DatabaseCore):
         dismissed), and only a new match run removes or re-types it. The
         caller wakes the identity worker after the commit.
 
-        The not-comparable rule (DEV-6.5-15) runs when a track's state is
+        The not-comparable rule runs when a track's state is
         written and skips dismissed pairs, so a pair restored after one of its
         tracks became not comparable for the pair's kind is dropped here, in
         the same transaction (with that track's other open pairs of the kind).
@@ -603,7 +717,7 @@ class IdentityPart(DatabaseCore):
                     summary[name][state] = count
         return summary
 
-    # --- identity startup reconcile (spec §6.4): maintenance over every owner's rows ---
+    # --- identity startup reconcile: maintenance over every owner's rows ---
 
     @staticmethod
     def _require_any_owner(method: str, owner_id: object) -> None:
@@ -705,7 +819,7 @@ class IdentityPart(DatabaseCore):
             ).rowcount
 
     def requeue_matching(self, matcher_version: str, *, owner_id: Owner) -> int:
-        """Re-match everything when the matcher version changed (spec 6.4 reconcile).
+        """Re-match everything when the matcher version changed (startup reconcile).
 
         If ``app_settings`` already holds ``matcher_version`` this does nothing
         and returns 0. Otherwise, in one transaction, every row not already
@@ -800,7 +914,7 @@ class IdentityPart(DatabaseCore):
 
         Returns the number of rows changed."""
         self._require_any_owner("reclassify_fingerprints", owner_id)
-        # Local import: app.services' package init imports this module (cycle).
+        # app.services imports this module
         from app.services.fingerprinter import unpack_fingerprint
 
         with self._connection() as conn:
@@ -885,7 +999,7 @@ class IdentityPart(DatabaseCore):
         failed for ``duration_unknown`` also follows the ffmpeg part (the decoded
         duration comes from ffmpeg)."""
         self._require_any_owner("reset_failed_identity_rows", owner_id)
-        # Local import: app.services' package init imports this module (cycle).
+        # app.services imports this module
         from app.services.audio_identity import split_tool_versions
 
         ffmpeg_part, fingerprinter_part = split_tool_versions(tool_versions)
@@ -905,8 +1019,6 @@ class IdentityPart(DatabaseCore):
                     f"AND {self._FP_OWNS_ATTEMPTS}",
                     (fingerprinter_part,),
                 ).rowcount
-                # The decoded duration (third source) comes from ffmpeg, so a
-                # duration_unknown print is also retried on an ffmpeg change.
                 count += conn.execute(
                     "UPDATE track_audio_identity SET fp_state = 'pending', "
                     "attempts = 0, next_attempt_at = NULL, failure_reason = NULL "

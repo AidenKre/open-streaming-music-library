@@ -1,4 +1,4 @@
-// Refactor A.3 slice 2, characterization: which requests of the upload
+// Which requests of the upload
 // manager treat a 4xx answer as final whatever its `retryable` flag says.
 //
 // A review answer does (pinned in upload_manager_review_answers_test, "422
@@ -10,11 +10,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/upload_manager_harness.dart';
-
-List<String> _allocations(FakeUploadsApi api) => [
-  for (final c in api.calls)
-    if (c.startsWith('allocate') || c.startsWith('getBatch')) c,
-];
 
 void main() {
   late UploadHarness h;
@@ -46,7 +41,7 @@ void main() {
     h.timers.fire(); // the runner's backoff retry
     await h.pump();
 
-    expect(_allocations(h.api), [
+    expect(h.api.allocationCalls, [
       'allocate u-1',
       'getBatch u-1',
       'allocate u-1',
@@ -73,6 +68,6 @@ void main() {
     h.timers.fire();
     h.manager.start();
     await h.pump();
-    expect(_allocations(h.api), ['allocate u-1']);
+    expect(h.api.allocationCalls, ['allocate u-1']);
   });
 }

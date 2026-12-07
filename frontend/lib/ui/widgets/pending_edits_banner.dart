@@ -21,11 +21,15 @@ class PendingEditsBanner extends ConsumerWidget {
     final total = counts.pending + counts.conflicted + counts.rejected;
     if (total == 0) return const SizedBox.shrink();
 
+    // The server's sentences of edits that wait on its admin: they will not
+    // go away by themselves, so they read in the attention colours.
+    final waiting =
+        ref.watch(waitingEditSentencesProvider).value ?? const <String>[];
     final colors = Theme.of(context).colorScheme;
     final needsAttention = counts.conflicted > 0 || counts.rejected > 0;
+    final attention = needsAttention || waiting.isNotEmpty;
     return Material(
-      color:
-          needsAttention ? colors.errorContainer : colors.secondaryContainer,
+      color: attention ? colors.errorContainer : colors.secondaryContainer,
       child: InkWell(
         onTap: needsAttention ? () => _openIssues(context, ref) : null,
         child: Padding(
@@ -33,20 +37,27 @@ class PendingEditsBanner extends ConsumerWidget {
           child: Row(
             children: [
               Icon(
-                needsAttention ? Icons.sync_problem : Icons.sync,
+                attention ? Icons.sync_problem : Icons.sync,
                 size: 18,
-                color: needsAttention
+                color: attention
                     ? colors.onErrorContainer
                     : colors.onSecondaryContainer,
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  pendingEditsSummary(
-                    pending: counts.pending,
-                    conflicted: counts.conflicted,
-                    rejected: counts.rejected,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      pendingEditsSummary(
+                        pending: counts.pending,
+                        conflicted: counts.conflicted,
+                        rejected: counts.rejected,
+                      ),
+                    ),
+                    for (final sentence in waiting) Text(sentence),
+                  ],
                 ),
               ),
               if (needsAttention) const Text('Review'),

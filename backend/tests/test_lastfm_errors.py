@@ -1,7 +1,6 @@
-"""9D.1d (spec §7.4 error table, SC-22, 9-U10): ``services/lastfm_errors.py`` is
-the one home of the Last.fm feature's error codes and holds exactly the
-table's rows: code, HTTP status, ``retryable``, the extra fields and
-``Retry-After``."""
+"""``services/lastfm_errors.py`` is the one home of the Last.fm feature's
+error codes and holds exactly the table's rows: code, HTTP status,
+``retryable``, the extra fields and ``Retry-After``."""
 
 import inspect
 
@@ -11,7 +10,7 @@ from fastapi import HTTPException
 from app.services import lastfm_errors
 from app.services.lastfm_errors import LastfmError
 
-# Spec §7.4, copied by hand from the error table.
+# The error table, copied by hand.
 TABLE = {
     "lastfm_disabled": (403, False),
     "lastfm_stopped": (503, False),

@@ -1,14 +1,13 @@
-// Phase 8B.2a / 8-U08 / 8-C04 (unit half): the user's Delete download
-// (`DownloadManager.deleteDownload`) and Delete downloads for a scope
-// (`deleteDownloadsForUuids`) enqueue their files into `owned_file_cleanup`
-// in the same transaction that clears `tracks.file_path` /
+// The user's Delete download (`DownloadManager.deleteDownload`) and Delete
+// downloads for a scope (`deleteDownloadsForUuids`) enqueue their files into
+// `owned_file_cleanup` in the same transaction that clears `tracks.file_path` /
 // `damaged_file_path`, then try the delete at once. A failed delete is never
 // swallowed: its row stays for the cleanup worker, and the manager asks for a
 // retry. A file outside the app's downloads root is never deleted.
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show TableUpdateQuery, Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -22,6 +21,7 @@ import 'package:frontend/services/storage/owned_file_cleanup.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
 
 Future<List<Map<String, Object?>>> _cleanupRows(AppDatabase db) =>
     ownedFileCleanupRows(
@@ -44,7 +44,7 @@ void main() {
   late OwnedFileCleanup cleanup;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     docs = await Directory.systemTemp.createTemp('owned_cleanup_dm');
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();
     unlinkError = null;
@@ -70,11 +70,10 @@ void main() {
   });
 
   tearDown(() async {
-    await db.close();
     if (docs.existsSync()) await docs.delete(recursive: true);
   });
 
-  DownloadManager buildManager() {
+  DownloadManager buildManager({int deleteChunkSize = 200}) {
     final manager = DownloadManager(
       apiClient: testApiClient(
         'http://test:8080',
@@ -85,6 +84,7 @@ void main() {
       directoryProvider: () async => docs,
       ownedFileCleanup: cleanup,
       onOwnedCleanupPending: () => retryRequests++,
+      deleteChunkSize: deleteChunkSize,
     );
     addTearDown(manager.dispose);
     return manager;
@@ -103,6 +103,7 @@ void main() {
           uuidId: uuid,
           createdAt: 0,
           lastUpdated: 0,
+          revision: 1,
           filePath: Value(filePath),
           damagedFilePath: Value(damagedFilePath),
           fileSizeBytes: const Value(3),
@@ -192,7 +193,7 @@ void main() {
         expect(await _cleanupRows(db), isEmpty);
       });
 
-      // A.2 characterization: only the listed track's files are read.
+      // Only the listed track's files are read.
       test("another track's download and damaged copy are left alone",
           () async {
         final f = download('u1.m4a');
@@ -208,7 +209,7 @@ void main() {
         expect(await _cleanupRows(db), isEmpty);
       });
 
-      // A.2 characterization: a damaged download keeps its path in both
+      // A damaged download keeps its path in both
       // columns; it is enqueued once.
       test('a path held in both columns is enqueued once', () async {
         final f = download('u1.m4a');
@@ -218,7 +219,7 @@ void main() {
         expect([for (final r in await _cleanupRows(db)) r['path']], [f.path]);
       });
 
-      // A.2 characterization: the clean-up refuses a path a track still
+      // The clean-up refuses a path a track still
       // names, so only what is enqueued shows that another track's files
       // are not read. An attempt that cannot resolve the root keeps the rows.
       test("only the listed track's files are enqueued", () async {
@@ -263,6 +264,7 @@ void main() {
       await insertTrack('u1', filePath: f.path);
       final manager = buildManager();
       final seenAtNotification = <(bool, int)>[];
+      final seen = Completer<void>();
       final sub = db
           .tableUpdates(TableUpdateQuery.onTable(db.tracks))
           .listen((_) async {
@@ -270,6 +272,7 @@ void main() {
           f.existsSync(),
           (await _cleanupRows(db)).length,
         ));
+        if (!seen.isCompleted) seen.complete();
       });
       addTearDown(sub.cancel);
       if (bulk) {
@@ -277,17 +280,15 @@ void main() {
       } else {
         await manager.deleteDownload('u1');
       }
-      for (var i = 0; i < 20 && seenAtNotification.isEmpty; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await seen.future;
       expect(seenAtNotification, isNotEmpty);
       expect(seenAtNotification.first, (false, 0),
           reason: 'file deleted and row cleared before the change is seen');
     });
   }
 
-  // Review r1 #4: the reference-dropping transaction has committed, so an
-  // attempt that fails unexpectedly must not fail the user's action.
+  // The reference-dropping transaction has committed, so an attempt that fails
+  // unexpectedly must not fail the user's action.
   test('a cleanup attempt that throws still completes the delete and asks '
       'for a retry', () async {
     final f = download('u1.m4a');
@@ -315,13 +316,13 @@ void main() {
   });
 
   test('deleteDownloadsForUuids enqueues every chunk', () async {
-    final uuids = [for (var i = 0; i < 205; i++) 'u$i'];
+    final uuids = [for (var i = 0; i < 5; i++) 'u$i'];
     for (final u in uuids) {
       await insertTrack(u, filePath: download('$u.m4a').path);
     }
     unlinkError = const FileSystemException('Cannot delete file');
-    await buildManager().deleteDownloadsForUuids(uuids);
-    expect(await _cleanupRows(db), hasLength(205));
+    await buildManager(deleteChunkSize: 2).deleteDownloadsForUuids(uuids);
+    expect(await _cleanupRows(db), hasLength(5));
     unlinkError = null;
     await seedTestBinding(db); // a pass fences on a session's binding
     await cleanup.runPass({'retry'});

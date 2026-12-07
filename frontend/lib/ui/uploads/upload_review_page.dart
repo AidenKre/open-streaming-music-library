@@ -1,6 +1,5 @@
-// The review page (spec §7 para 4; SC-26: a view). It renders the review
-// controller's state and sends every input to it or to the preview
-// controller.
+// The review page, a view. It renders the review controller's state and
+// sends every input to it or to the preview controller.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -18,9 +17,23 @@ import 'package:frontend/services/uploads/upload_review_rules.dart'
     show ReviewItemView, previewPlaying;
 
 class UploadReviewPage extends ConsumerStatefulWidget {
-  const UploadReviewPage({super.key, required this.batchUuid, this.startAt});
+  const UploadReviewPage({
+    super.key,
+    required this.batchUuid,
+    this.startAt,
+    this.moreBatches = const [],
+    this.runId,
+  });
   final String batchUuid;
   final String? startAt;
+
+  /// The upload's other batches to review after [batchUuid], oldest first;
+  /// empty for one batch.
+  final List<String> moreBatches;
+
+  /// The upload this review was opened from, so that its batches that get
+  /// files to review later join it; null for one batch.
+  final String? runId;
 
   @override
   ConsumerState<UploadReviewPage> createState() => _UploadReviewPageState();
@@ -33,7 +46,12 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
   void initState() {
     super.initState();
     _controls = ref.read(uploadReviewControllerFactoryProvider)();
-    _controls.start(widget.batchUuid, startAt: widget.startAt);
+    _controls.start(
+      widget.batchUuid,
+      startAt: widget.startAt,
+      moreBatches: widget.moreBatches,
+      runId: widget.runId,
+    );
   }
 
   @override
@@ -156,12 +174,17 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(reviewLoadFailedText(_controls.loadUnreachable)),
+              Text(reviewLoadFailedText(
+                _controls.loadUnreachable,
+                refusal: _controls.loadRefusal,
+              )),
               if (_controls.loadRetryHelps)
                 TextButton(
                   onPressed: () => _controls.start(
                     widget.batchUuid,
                     startAt: widget.startAt,
+                    moreBatches: widget.moreBatches,
+                    runId: widget.runId,
                   ),
                   child: const Text('Try again'),
                 ),
@@ -262,6 +285,12 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
                     : null,
                 child: const Text('Confirm and import'),
               ),
+              if (view.tryAgain != null)
+                OutlinedButton(
+                  key: const ValueKey('review-try-again'),
+                  onPressed: !_controls.busy ? _controls.tryAgain : null,
+                  child: const Text('Try again'),
+                ),
               TextButton(
                 onPressed: view.canCancel && !_controls.busy
                     ? _controls.cancelItem

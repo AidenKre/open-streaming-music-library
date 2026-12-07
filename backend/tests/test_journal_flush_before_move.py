@@ -1,20 +1,19 @@
-"""The journal row is on disk before a file moves (sign-off s8-journal-flush).
+"""The journal row is on disk before a file moves.
 
-The user's decision of 2026-11-17: "Add the flush." A tag edit that moves the
-file and a conversion that changes its path insert their ``edit_journal`` row
-(a commit), then move the staged copy to the new path. When the decision was
-made a commit was not yet flushed to disk (``synchronous=NORMAL`` in WAL
-mode), so a power cut could keep the move and lose the row and the later
-commit: the track keeps its old file and a second copy sits at the new path
-with no row and no track. Both writers take a durable point between the row
-insert and the move. Every commit is now flushed when it returns, so the point
-is a second line of defence. Best effort, like decision D10: when
-it answers False or raises, the operation goes ahead and one path-free operator
-line (entry id and track uuid) says so; it never fails the edit or the job.
+A tag edit that moves the file and a conversion that changes its path insert
+their ``edit_journal`` row (a commit), then move the staged copy to the new
+path. A commit is not necessarily flushed to disk (``synchronous=NORMAL`` in WAL
+mode), so a power cut could keep the move and lose the row and the later commit:
+the track keeps its old file and a second copy sits at the new path with no row
+and no track. Both writers take a durable point between the row insert and the
+move. Every commit is now flushed when it returns, so the point is a second line
+of defence. Best effort: when it answers False or raises, the operation goes
+ahead and one path-free operator line (entry id and track uuid) says so; it
+never fails the edit or the job.
 
-Startup recovery moves staged copies too. It takes one durable point before the first row is settled, only when
-rows exist; a failure does not keep any row by itself (the per-row point, K1,
-still guards every deletion).
+Startup recovery moves staged copies too. It takes one durable point before the
+first row is settled, only when rows exist; a failure does not keep any row by
+itself (the per-row point still guards every deletion).
 """
 
 import logging

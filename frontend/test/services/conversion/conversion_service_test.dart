@@ -1,14 +1,13 @@
-// SC-26 (5A.0): the conversion rules live in the model. ConversionService
-// decides whether a conversion may start (online, not loaded in the player,
-// a fresh completed sync, no pending edit, the track still exists, the
-// server advertises convert with an allowed target, a still-valid preset)
-// and maps enqueue/cancel failures to user text. The view only shows the
-// sheets and the messages it returns.
+// The conversion rules live in the model. ConversionService decides whether
+// a conversion may start (online, not loaded in the player, a fresh
+// completed sync, no pending edit, the track still exists, the server
+// advertises convert with an allowed target, a still-valid preset) and maps
+// enqueue/cancel failures to user text. The view only shows the sheets and
+// the messages it returns.
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -18,7 +17,6 @@ import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
@@ -26,21 +24,41 @@ import 'package:frontend/services/conversion/conversion_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
 import '../../helpers/server_binding.dart';
-import '../../helpers/test_offline.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 class _Sync extends TrackSyncNotifier {
-  _Sync({this.result = true, this.onSync});
+  _Sync({
+    this.result = true,
+    this.onSync,
+    this.refusal,
+    this.earlierRefusal,
+  });
   final bool result;
   final Future<void> Function()? onSync;
+
+  /// The server's sentence a failed library sync leaves in the state, as the
+  /// real notifier does for a final refusal.
+  final String? refusal;
+
+  /// The sentence an earlier library sync left in the state, before this
+  /// call.
+  final String? earlierRefusal;
   int calls = 0;
   @override
-  Future<TrackSyncState> build() async => const TrackSyncState();
+  Future<TrackSyncState> build() async =>
+      TrackSyncState(libraryRefusal: earlierRefusal);
   @override
   Future<void> sync() async {}
   @override
   Future<bool> syncFresh() async {
     calls++;
     await onSync?.call();
+    if (!result && refusal != null) {
+      state = AsyncData(TrackSyncState(libraryRefusal: refusal));
+      // The real notifier counts a library run that finished.
+      libraryRunsFinished++;
+    }
     return result;
   }
 }
@@ -130,7 +148,7 @@ void main() {
   late AppDatabase db;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     final dto = ClientTrackDto.fromJson({
       'uuid_id': 'u1',
       'created_at': 1000,
@@ -151,8 +169,6 @@ void main() {
     await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
   });
 
-  tearDown(() => db.close());
-
   ({ProviderContainer c, _Sync sync, _Jobs jobs}) scope({
     bool offline = false,
     TrackUI? playing,
@@ -166,9 +182,11 @@ void main() {
   }) {
     final s = sync ?? _Sync();
     final j = jobs ?? _Jobs();
-    final c = ProviderContainer(
+    final c = testContainer(
+      db: db,
+      offline: offline,
+      gate: gate,
       overrides: [
-        databaseProvider.overrideWithValue(db),
         if (playingNow != null)
           currentTrackProvider.overrideWith((ref) => playingNow())
         else
@@ -179,11 +197,8 @@ void main() {
           return capsNow?.call() ?? caps;
         }),
         conversionJobsProvider.overrideWith(() => j),
-        offlineModeProvider.overrideWith(() => TestOffline(offline)),
-        if (gate != null) serverBindingGateProvider.overrideWithValue(gate),
       ],
     );
-    addTearDown(c.dispose);
     return (c: c, sync: s, jobs: j);
   }
 
@@ -204,9 +219,45 @@ void main() {
       expect(s.sync.calls, 1, reason: 'a fresh sync first');
     });
 
-    // U22-FE-LIFECYCLE-B-08: every app resume (each window refocus on the
-    // desktop) re-probes the server. Convert right after it waits for that
-    // check (bounded) instead of failing "Couldn't sync" at once.
+    test('a sync refused with the server sentence shows that sentence', () async {
+      const sentence = "Your library folder can't be used. Ask the server's admin.";
+      final s = scope(sync: _Sync(result: false, refusal: sentence));
+      final prep = await service(s.c).prepare('u1');
+      expect(prep, isA<ConversionRefused>());
+      expect((prep as ConversionRefused).message, sentence);
+      expect(s.sync.calls, 1);
+      expect(s.jobs.enqueued, isEmpty, reason: 'no POST is sent');
+    });
+
+    test('an old refusal is not shown when no sync ran at all', () async {
+      // The admin fixed the library folder since; the connection check is
+      // still pending, so this Convert ran no sync and the old sentence is
+      // not its reason.
+      final s = scope(
+        sync: _Sync(
+          result: false,
+          earlierRefusal: "Your library folder can't be used. Ask the server's admin.",
+        ),
+      );
+      final prep = await service(s.c).prepare('u1');
+      expect(prep, isA<ConversionRefused>());
+      expect((prep as ConversionRefused).message,
+          "Couldn't sync with the server. Try again.");
+      expect(s.sync.calls, 1);
+    });
+
+    test('a sync that fails without a refusal keeps the generic sentence',
+        () async {
+      final s = scope(sync: _Sync(result: false));
+      final prep = await service(s.c).prepare('u1');
+      expect((prep as ConversionRefused).message,
+          "Couldn't sync with the server. Try again.");
+      expect(s.jobs.enqueued, isEmpty);
+    });
+
+    // Every app resume (each window refocus on the desktop) re-probes the
+    // server. Convert right after it waits for that check (bounded)
+    // instead of failing "Couldn't sync" at once.
     test('right after an app resume, Convert waits for the pending check',
         () async {
       await seedTestBinding(db, baseUrl: 'http://s');
@@ -228,9 +279,9 @@ void main() {
       expect(s.sync.calls, 1);
     });
 
-    // U25-A-04: every provider is read before the first wait, so a rebuild
-    // of the service while the fresh sync runs (its ref disposed) still
-    // gets the verdict instead of a use-after-dispose error.
+    // Every provider is read before the first wait, so a rebuild of the
+    // service while the fresh sync runs (its ref disposed) still gets
+    // the verdict instead of a use-after-dispose error.
     test('reads its providers before waiting: a rebuild during the sync '
         'still answers', () async {
       late ProviderContainer c;
@@ -248,8 +299,8 @@ void main() {
       expect(s.sync.calls, 1);
     });
 
-    // Review r1 #2: capabilities refreshed while the sync runs (recovery's
-    // refetch, or the flush's 422 drift) are the ones checked, as before.
+    // Capabilities refreshed while the sync runs (recovery's refetch, or
+    // the flush's 422 drift) are the ones checked.
     test('capabilities refreshed during the sync are the ones checked',
         () async {
       var current = const AppInfo(); // advertises no convert
@@ -267,9 +318,9 @@ void main() {
       expect(await service(c).prepare('u1'), isA<ConversionNeedsTarget>());
     });
 
-    // The capabilities are read before the sync now: a refusal that never
-    // gets to them leaves no unhandled error behind (the test zone would
-    // report it).
+    // The capabilities are read before the sync: a refusal that never gets
+    // to them leaves no unhandled error behind (the test zone would report
+    // it).
     test('a refusal before the capability check leaves no stray error',
         () async {
       final s = scope(
@@ -555,6 +606,60 @@ void main() {
       });
     });
 
+    // A 507 for free space the server could not read is not "not enough
+    // space": deleting files cannot help, so the sentence is the generic one.
+    group('507', () {
+      test('free space that cannot be read: the conversion could not start', () {
+        expect(
+          conversionErrorMessage(_apiError(507, {
+            'error': 'free_space_unknown',
+            'message': 'Free disk space could not be determined.',
+            'retryable': true,
+          })),
+          'Could not start the conversion. Try again later.',
+        );
+      });
+
+      test('not enough space keeps the old sentence', () {
+        expect(
+          conversionErrorMessage(
+              _apiError(507, {'error': 'insufficient_storage'})),
+          'Not enough disk space on the server.',
+        );
+      });
+    });
+
+    // A track whose deletion is running: the server's own sentence, not the
+    // "changed" text that sends a person into a retry that cannot help.
+    group('409 track_pending_deletion', () {
+      const sentence = 'This track is being deleted.';
+      String forDetail(Map<String, Object?> detail) =>
+          conversionErrorMessage(_apiError(409, detail));
+
+      test("shows the server's own sentence, not the fallback", () {
+        const own = 'This track is being deleted from the server.';
+        expect(
+          forDetail({
+            'error': 'track_pending_deletion',
+            'message': own,
+            'retryable': true,
+          }),
+          own,
+        );
+      });
+
+      test('without a message, or with one that is not text, the same sentence',
+          () {
+        expect(forDetail({'error': 'track_pending_deletion'}), sentence);
+        expect(
+            forDetail({'error': 'track_pending_deletion', 'message': ''}),
+            sentence);
+        expect(
+            forDetail({'error': 'track_pending_deletion', 'message': 7}),
+            sentence);
+      });
+    });
+
     // The server says what holds the converted file's path: only another
     // track's record ("track"), or a file on disk ("file").
     group('409 target_exists', () {
@@ -608,6 +713,38 @@ void main() {
           'Track or its file was not found on the server.');
       expect(conversionErrorMessage(_apiError(507, 'disk')),
           'Not enough disk space on the server.');
+      const busy = 'The server is busy. Try again in a moment.';
+      expect(conversionErrorMessage(_apiError(503, 'busy')), busy);
+      expect(
+        conversionErrorMessage(_apiError(503, {
+          'error': 'database_busy',
+          'message': 'Some other sentence.',
+          'retryable': true,
+        })),
+        busy,
+      );
+      expect(
+        conversionErrorMessage(
+          _apiError(503, {'error': 'library_folder_unusable', 'retryable': false}),
+        ),
+        busy,
+      );
+      expect(
+        conversionErrorMessage(_apiError(503, {
+          'error': 'library_folder_unusable',
+          'message': '   ',
+          'retryable': false,
+        })),
+        busy,
+      );
+      expect(
+        conversionErrorMessage(_apiError(503, {
+          'error': 'library_folder_unusable',
+          'message': "Your library folder can't be used. Ask the server's admin.",
+          'retryable': false,
+        })),
+        "Your library folder can't be used. Ask the server's admin.",
+      );
       expect(conversionErrorMessage(_apiError(422, 'bitrate must be one of 320, 256')),
           "Can't convert: bitrate must be one of 320, 256");
       expect(

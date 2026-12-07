@@ -1,10 +1,9 @@
-"""Phase 8A.2a (8-U09 "one liveness definition", plan D2/D3/D4; spec §5 step 2):
-the pending-deletion marker.
+"""The pending-deletion marker.
 
-"The marker is the existence of a ``deletion_journal`` row for the UUID
-(removed when a deletion rolls back). ``live_tracks`` becomes ``SELECT ...
+The marker is the existence of a ``deletion_journal`` row for the UUID
+(removed when a deletion rolls back). ``live_tracks`` is ``SELECT ...
 FROM tracks t WHERE NOT EXISTS (SELECT 1 FROM deletion_journal d WHERE
-d.uuid_id = t.uuid_id)``." Every reader of ``live_tracks`` therefore treats a
+d.uuid_id = t.uuid_id)``. Every reader of ``live_tracks`` therefore treats a
 track with a journal row as not live, with no predicate of its own, and the
 track comes back as soon as the row is removed.
 
@@ -81,7 +80,7 @@ def test_the_view_keeps_its_columns_and_hides_a_pending_track(db):
     assert view() == live
 
 
-# --- the finder (SC-25) ------------------------------------------------------------------------
+# --- the finder --------------------------------------------------------------------------------
 
 
 def _find_exact(db, subject_uuid):
@@ -149,7 +148,7 @@ def test_the_finders_coverage_does_not_count_a_pending_track(db):
     assert pending_count() == 1
 
 
-# --- the candidate store API (SC-25, Phase 8's dismiss/restore and summary) -------------------
+# --- the candidate store API (dismiss/restore and summary) ------------------------------------
 
 
 def test_the_coverage_summary_does_not_count_a_pending_track(db):
@@ -251,7 +250,7 @@ def test_keep_both_never_seeds_a_pair_with_a_pending_partner(db):
     assert candidates(db) == {pair(new, old): "dismissed"}
 
 
-# --- Phase 7's "is this library track still live" check ----------------------------------------
+# --- the "is this library track still live" check ----------------------------------------------
 
 
 class _Inner(BaseModel):
@@ -279,7 +278,7 @@ def test_the_upload_duplicate_resolution_sees_a_pending_track_as_gone(db):
     def is_live():
         seen = []
 
-        def decide(row, live):
+        def decide(row, live, imported_track_of):
             seen.append(live(existing))
             raise _Refused  # refuse: everything rolls back, nothing is written
 
@@ -309,7 +308,7 @@ def test_a_pending_track_hides_only_itself(db):
     assert [r["uuid_id"] for r in sql(db, "SELECT uuid_id FROM live_tracks")] == [b]
 
 
-# --- plan D3: the store's subject check reads live_tracks too -----------------------------------
+# --- the store's subject check reads live_tracks too --------------------------------------------
 
 
 def test_the_store_discards_a_result_for_a_pending_subject(db):
@@ -328,7 +327,7 @@ def test_the_store_discards_a_result_for_a_pending_subject(db):
     assert candidates(db) == {pair(subject, partner): "open"}
 
 
-# --- plan D4: the identity worker never hashes or matches a pending track ----------------------
+# --- the identity worker never hashes or matches a pending track -------------------------------
 
 
 def test_the_identity_queue_skips_a_pending_track(db):

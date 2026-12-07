@@ -1,5 +1,4 @@
-"""Phase 8A.3b (spec §5 step 2, plan D14): the background writers leave a
-track that is pending deletion alone.
+"""The background writers leave a track that is pending deletion alone.
 
 Two writers change a track without a request: the settle refresh (re-reads a
 file that changed after import, bumps the revision and marks the identity
@@ -21,7 +20,7 @@ from tests.identity_editor_fixtures import SpyWakeup, _identity, _world as _edit
 from tests.test_identity_journal_finisher import _edit_with_a_failing_mark
 from tests.test_identity_settle import WHOLE, _duration
 from tests.test_identity_settle import _world as _settle_world
-from app.services.settle_check import DEFER, make_settle_refresh
+from app.services.settle_check import Refresh, make_settle_refresh
 from tests.track_editor_fixtures import _lib
 
 
@@ -48,8 +47,8 @@ def test_the_settle_refresh_skips_a_pending_track_and_writes_nothing(tmp_path):
     revision, duration, original = _revision(db, track.uuid_id), _duration(db, track.uuid_id), path.read_bytes()
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE) as probe:
-        # 8A.3c: deferred (entry kept for after a rollback), no longer dropped.
-        assert refresh(track.uuid_id, db.owner_id, path) is DEFER
+        # Deferred (entry kept for after a rollback), no longer dropped.
+        assert refresh(track.uuid_id, db.owner_id, path) is Refresh.DEFER
 
     assert not probe.called  # the file is not even read
     assert _revision(db, track.uuid_id) == revision
@@ -72,7 +71,7 @@ def test_the_settle_refresh_works_again_once_the_deletion_rolls_back(tmp_path):
     revision = _revision(db, track.uuid_id)
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE):
-        assert refresh(track.uuid_id, db.owner_id, path) is True
+        assert refresh(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
 
     assert _revision(db, track.uuid_id) > revision
 

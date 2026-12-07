@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
-/// 4B.1 (phase-4 §8): the shell gives every nested surface its chrome
-/// insets, measured from the ACTUAL laid-out bottom stack.
+/// The shell gives every nested surface its chrome insets, measured from
+/// the ACTUAL laid-out bottom stack.
 void main() {
   group('ShellChromeInsets', () {
     testWidgets('zero outside the shell', (tester) async {

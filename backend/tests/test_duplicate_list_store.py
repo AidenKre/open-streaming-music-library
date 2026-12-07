@@ -1,5 +1,4 @@
-"""Phase 8A.4: the owned duplicate-pair reads behind ``/tracks/duplicates``
-(spec §4 duplicates rows; SC-25 with DEV-6.5-02; SC-16l; review 8-U10, 8-U09).
+"""The owned duplicate-pair reads behind ``/tracks/duplicates``.
 
 - ``list_duplicate_candidates(*, owner_id, status, after, limit)``: one owner's
   pairs of one status, in ``(band_rank, sort_score DESC, uuid_a, uuid_b)``
@@ -36,7 +35,7 @@ def plant(db, a, b, *, kind="exact", band_rank=0, score=1.0, status="open", owne
 
 
 def expected_order(keys):
-    """The spec's order, written independently: band ascending, score
+    """The expected order, written independently: band ascending, score
     descending, then the canonical uuids ascending."""
     return sorted(keys, key=lambda k: (k[0], -k[1], k[2], k[3]))
 

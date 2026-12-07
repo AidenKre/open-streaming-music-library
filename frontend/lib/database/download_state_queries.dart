@@ -37,8 +37,8 @@ mixin _DownloadStateQueries on _$AppDatabase {
     ).watch();
   }
 
-  /// Downloads that failed to play although their file exists (decision 6),
-  /// kept for the user to re-download or delete.
+  /// Downloads that failed to play although their file exists, kept for the
+  /// user to re-download or delete.
   Stream<List<QueryRow>> watchDamagedDownloads() {
     return customSelect(
       'SELECT $trackSelectColumns '

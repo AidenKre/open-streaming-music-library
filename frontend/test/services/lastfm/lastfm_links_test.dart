@@ -1,14 +1,12 @@
-// Phase 9D.2e S1: the links the Integrations page opens and the system
-// browser adapter (plan O5).
-//  * Spec §7.12: "The text 'Scrobbling powered by Last.fm' links to
-//    https://www.last.fm/. The connected account's name links to
-//    https://www.last.fm/user/<name>, built by the client with the name
-//    percent-encoded. Links open in the system browser on a tap."
-//  * Spec §7.5 point 2: "Last.fm's own terms and privacy policy apply (link
-//    both)."
-//  * Spec §7.4 "Approve": the authorization URL is opened only after the
-//    client parsed it (9D.2d's validator); it is never logged or stored.
-//  * Brief: tests never open a browser; only the adapter is faked.
+// The links the Integrations page opens and the system browser adapter.
+//  * The text 'Scrobbling powered by Last.fm' links to https://www.last.fm/.
+//    The connected account's name links to https://www.last.fm/user/<name>,
+//    built by the client with the name percent-encoded. Links open in the
+//    system browser on a tap.
+//  * Last.fm's own terms and privacy policy are both linked.
+//  * The authorization URL is opened only after the client parsed it with its
+//    validator; it is never logged or stored.
+//  * Tests never open a browser; only the adapter is faked.
 // Expected strings are written out by hand (UTF-8 bytes per RFC 3986), not
 // computed with the encoder under test.
 import 'package:flutter_riverpod/flutter_riverpod.dart';

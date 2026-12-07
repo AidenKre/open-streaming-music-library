@@ -1,5 +1,5 @@
 """Startup check: folders on another filesystem than the music library
-directory (sign-off s7-live-findings item 2, XF-L-02/XF-L-03)."""
+directory."""
 
 import errno
 import os

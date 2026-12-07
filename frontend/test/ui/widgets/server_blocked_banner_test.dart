@@ -1,6 +1,6 @@
-// SC-01 rule 1 (blocked: different server): a persistent banner offers
-// Reset (keep the URL, bind to the server there) or Disconnect, each behind
-// a confirmation that names what will be lost (SC-15).
+// Blocked (different server): a persistent banner offers Reset (keep the
+// URL, bind to the server there) or Disconnect, each behind a confirmation
+// that names what will be lost.
 import 'dart:async';
 
 import 'package:frontend/services/session_service.dart' show ServerBlockedReason;
@@ -119,9 +119,9 @@ void main() {
     });
   }
 
-  // Phase M §7.7 (M-U24): a 401 signed the session out. The banner says so;
-  // its action is Log in, which performs logout first (user decision), so
-  // the rebuilt scope opens at Log in with the local data kept.
+  // A 401 signed the session out. The banner says so; its action is Log in,
+  // which performs logout first, so the rebuilt scope opens at Log in with
+  // the local data kept.
   group('signed out', () {
     Future<FakeSessionControls> pumpSignedOut(WidgetTester tester) async {
       final fake = await pump(tester, blocked: false);
@@ -144,14 +144,13 @@ void main() {
       final fake = await pumpSignedOut(tester);
       await tester.tap(find.widgetWithText(TextButton, 'Log in'));
       await tester.pumpAndSettle();
-      // Round 3: a log-out that keeps the unsent changes.
+      // A log-out that keeps the unsent changes.
       expect(fake.calls, ['logout keep']);
     });
 
-    // signoff-8-logout-warning round 3 (user 2026-11-14): after an ended
-    // session there is nothing to choose, so no sheet: Log in logs out
-    // keeping the unsent uploads and deletions for the same user's next
-    // login (where they continue).
+    // After an ended session there is nothing to choose, so no sheet: Log in
+    // logs out keeping the unsent uploads and deletions for the same user's
+    // next login (where they continue).
     testWidgets('with unsent changes: no sheet; they are kept', (tester) async {
       final fake = await pumpSignedOut(tester);
       fake.logoutLosses = const LogoutLosses(

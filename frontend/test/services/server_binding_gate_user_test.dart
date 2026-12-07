@@ -1,17 +1,15 @@
-// Phase M §7.4 / SC-01 Phase M: the gate never verifies without stored
-// credentials (it stays BindingNoSession, so every network runner waits and
-// the Log in screen sends nothing), and it adds a LOCAL check that the
-// binding row's user is the signed-in user. There is no /auth/me call.
+// The gate never verifies without stored credentials (it stays
+// BindingNoSession, so every network runner waits and the Log in screen sends
+// nothing), and it adds a LOCAL check that the binding row's user is the
+// signed-in user. There is no /auth/me call.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
@@ -21,7 +19,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -29,11 +29,10 @@ void main() {
   late List<Completer<ServerIdentity>> probes;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = ServerBindingRepository(db);
     probes = [];
   });
-  tearDown(() => db.close());
 
   ServerBindingGate gate({required int? signedInUserId}) {
     final g = ServerBindingGate(
@@ -108,8 +107,7 @@ void main() {
         return http.Response('{"server":{"instance_id":"i1"},'
             '"auth":{"version":1,"signup_enabled":true}}', 200);
       });
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
+      return testContainer(db: db, overrides: [
         apiClientProvider
             .overrideWithValue(testApiClient('http://localhost:8000', transport)),
         unauthenticatedApiClientProvider
@@ -117,8 +115,6 @@ void main() {
         sessionUrlProvider.overrideWithValue('http://localhost:8000'),
         if (signedIn) credentialsProvider.overrideWithValue(testCredentials),
       ]);
-      addTearDown(c.dispose);
-      return c;
     }
 
     test('signed out: the gate stays BindingNoSession and recovery sends no '

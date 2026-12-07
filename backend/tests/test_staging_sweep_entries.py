@@ -1,13 +1,11 @@
 """The startup staging sweep never stops startup on an entry that is not a file.
 
-Sign-off OPEN-6.5-05, coordinator addition of 2026-11-16. ``reconcile_conversion_jobs``
-removes every staged temp no journal row owns, right after journal recovery. It
-used to ``unlink`` every name that looked like a temp, so a folder with such a
-name raised and stopped startup (the step is fatal). Before this piece a kept
-journal row could protect such a folder; journal recovery now drops every row,
-so the sweep would meet it at every start. The sweep now removes only regular
-files and symbolic links (a link's name, never its target) and leaves anything
-else in place.
+``reconcile_conversion_jobs`` removes every staged temp no journal row owns,
+right after journal recovery. It used to ``unlink`` every name that looked like
+a temp, so a folder with such a name raised and stopped startup (the step is
+fatal). Journal recovery drops every row, so the sweep would meet such a folder
+at every start. The sweep now removes only regular files and symbolic links
+(a link's name, never its target) and leaves anything else in place.
 """
 
 from fastapi.testclient import TestClient

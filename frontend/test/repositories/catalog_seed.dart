@@ -1,4 +1,4 @@
-// Explicit-ID catalog and click seeding for the recents and SC-12 resolver
+// Explicit-ID catalog and click seeding for the recents and resolver
 // tests. Every ID, name and timestamp is chosen by the test, so expected
 // results come from the test's own manifest, never from production SQL.
 import 'package:drift/drift.dart';

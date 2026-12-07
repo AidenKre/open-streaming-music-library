@@ -1,4 +1,4 @@
-"""Pre-merge A1-02: a user left "being deleted" (``users.deleting_at`` set, the
+"""A user left "being deleted" (``users.deleting_at`` set, the
 removal not finished, for example a refused resume at start-up) gets no more
 background work. The deletion worker, the conversion resume, the cover-art
 backfill and the import scans already skip such a user; the upload validation

@@ -6,7 +6,7 @@ import 'package:flutter/rendering.dart';
 import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
 
-/// The recap's export image (spec §6): a fixed layout, rendered apart from
+/// The recap's export image: a fixed layout, rendered apart from
 /// the viewport, so a short window or large text never crops it. It reads
 /// only the [AnnualRecap] it is given.
 ///

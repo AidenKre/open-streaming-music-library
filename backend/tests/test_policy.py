@@ -1,7 +1,7 @@
-"""Phase M.0c (SC-28 rule 7): cross-user access is granted in one place.
+"""Cross-user access is granted in one place.
 
-``policy.can(viewer, action, owner)`` returns ``viewer == owner`` in Phase M;
-future friend features extend this module instead of adding owner checks.
+``policy.can(viewer, action, owner)`` returns ``viewer == owner``; future friend features extend this module
+instead of adding owner checks.
 """
 
 import pytest
@@ -22,6 +22,6 @@ def test_nobody_may_act_on_another_users_data(action):
 
 @pytest.mark.parametrize("viewer, owner", [(None, None), (True, 1), ("1", "1"), (1.0, 1.0)])
 def test_only_real_user_ids_are_accepted(viewer, owner):
-    # Review r1 #7: None == None must never grant access.
+    # None == None must never grant access.
     with pytest.raises(TypeError):
         policy.can(viewer, "read", owner)

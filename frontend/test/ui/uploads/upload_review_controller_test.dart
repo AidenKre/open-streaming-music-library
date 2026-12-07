@@ -1,6 +1,5 @@
-// Phase 7B.2c S10: the review controller (SC-26: input → model, holds only
-// presentation state; rules come from upload_review_rules.dart). Exit proof
-// of the piece:
+// The review controller (input → model, holds only presentation state;
+// rules come from upload_review_rules.dart):
 //  * the snapshot's X is stable while items arrive (Refresh adds them);
 //  * Next / Previous restore each item's own values and nulls;
 //  * Skip goes to the model's skip (empty edits, false);
@@ -11,8 +10,8 @@
 // Plus: View track once the imported UUID resolves after a sync; preview
 // stops when the item changes or the page closes; one submit at a time.
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
@@ -21,8 +20,9 @@ import 'package:frontend/api/authenticated_client.dart'
     show TokenWithheldException;
 import 'package:frontend/api/gated_send.dart'
     show BindingNotVerified, BindingRefusal;
-import 'package:frontend/database/database.dart';
+import 'package:frontend/database/database.dart' hide UploadRun;
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/models/ui/track_ui.dart';
@@ -34,14 +34,23 @@ import 'package:frontend/services/uploads/upload_duplicate_decisions.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_review.dart';
+import 'package:frontend/services/uploads/upload_review_rules.dart'
+    show ReviewTryAgain;
+import 'package:frontend/services/uploads/upload_run_store.dart'
+    show UploadRun;
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
 import 'package:frontend/ui/preview_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_controller.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
+import '../../helpers/fake_preview_engine.dart';
 import '../../helpers/fake_uploads_api.dart' show itemJson;
+import '../../helpers/query_probes.dart';
+import '../../helpers/run_async_until.dart' show waitForEmission;
 import '../../helpers/sync_tombstone.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../repositories/catalog_seed.dart';
 import '../fake_uploads_controls.dart';
@@ -53,15 +62,19 @@ UploadItem _item(
   int version = 1,
   String? title,
   String? result,
+  String? holdReason,
+  String batch = 'b-1',
 }) => UploadItem.fromJson({
   ...itemJson(
     uuid,
+    batchUuid: batch,
     filename: '$uuid.flac',
     selectionIndex: index,
     state: state,
     expectedBytes: 3,
     receivedBytes: 3,
     reviewVersion: version,
+    holdReason: holdReason,
   ),
   'tag_write_supported': true,
   'result_track_uuid': result,
@@ -81,6 +94,24 @@ UploadIntentRecord _intent(String uuid, String state, {String? code,
   localBindingId: 'bind',
 );
 
+UploadRun _run(String id) => UploadRun(
+  runId: id,
+  localBindingId: 'bind',
+  kind: 'files',
+  label: 'Run $id',
+  rootPath: null,
+  autoImport: false,
+  state: 'sending',
+  filesFound: null,
+  bytesFound: null,
+  filesPrepared: null,
+  alreadyOnServer: null,
+  leftOut: null,
+  notSentLimit: null,
+  createdAt: 1,
+  updatedAt: 1,
+);
+
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
   createdAt: 0,
@@ -97,6 +128,8 @@ TrackUI _track(String uuid) => TrackUI(
 class _Review implements UploadReview {
   final calls = <String>[];
   List<UploadItem> snap = [];
+  final snapByBatch = <String, List<UploadItem>>{};
+  final snapshotErrorFor = <String, Object>{};
   Object? snapshotError;
   Set<String>? lastKeep;
   final server = <String, UploadItem>{};
@@ -112,9 +145,11 @@ class _Review implements UploadReview {
     calls.add('snapshot $batchUuid');
     lastKeep = keep;
     // The list as the server had it when the read started.
-    final answer = [...snap];
+    final answer = [...(snapByBatch[batchUuid] ?? snap)];
     await snapshotGate?.future;
     if (snapshotError != null) throw snapshotError!;
+    final failed = snapshotErrorFor[batchUuid];
+    if (failed != null) throw failed;
     return answer;
   }
 
@@ -191,7 +226,7 @@ class _Review implements UploadReview {
   }
 
   // No syncLibrary: the library sync after an import is the model's
-  // (UploadImportSync, TR-UPLOAD-06); a call from the controller would hit
+  // (UploadImportSync); a call from the controller would hit
   // noSuchMethod and fail the test.
 
   final chosen = <String, Set<DuplicateGroup>>{};
@@ -226,26 +261,11 @@ class _Review implements UploadReview {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Preview implements PreviewControls {
-  final calls = <String>[];
-  @override
-  Future<void> playStaged(String itemUuid) async =>
-      calls.add('playStaged $itemUuid');
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async =>
-      calls.add('playLibrary $trackUuid');
-  @override
-  Future<void> pause() async => calls.add('pause');
-  @override
-  Future<void> resume() async => calls.add('resume');
-  @override
-  Future<void> close() async => calls.add('close');
-}
-
 void main() {
   late _Review review;
-  late _Preview preview;
+  late RecordingPreviewControls preview;
   late StreamController<List<UploadIntentRecord>> intents;
+  late List<List<String>> watched;
   late StateProvider<UploadsOverview?> overview;
   late Map<String, StreamController<TrackUI?>> tracks;
   late StateProvider<ServerBlockedReason> blocked;
@@ -255,8 +275,9 @@ void main() {
     review = _Review()
       ..snap = [_item('a', index: 0), _item('b', index: 1),
         _item('c', index: 2)];
-    preview = _Preview();
+    preview = RecordingPreviewControls();
     intents = StreamController<List<UploadIntentRecord>>.broadcast();
+    watched = [];
     overview = StateProvider<UploadsOverview?>(
       (ref) => fakeUploadsOverview(const []),
     );
@@ -272,7 +293,10 @@ void main() {
         uploadReviewProvider.overrideWithValue(review),
         appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
         previewControlsProvider.overrideWithValue(preview),
-        uploadIntentsProvider.overrideWith((ref) => intents.stream),
+        uploadReviewIntentsProvider.overrideWithValue((batches) {
+          watched.add([...batches]);
+          return intents.stream;
+        }),
         uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
         uploadedTrackProvider.overrideWith((ref, uuid) =>
             (tracks[uuid] ??= StreamController<TrackUI?>.broadcast()).stream),
@@ -288,6 +312,16 @@ void main() {
   });
 
   Future<void> settle() => pumpEventQueue();
+
+  /// The controller's notifications for [waitForEmission]: the listener is
+  /// added first, then the controller's current state is handed over.
+  void Function() Function(void Function(UploadReviewControls c) onValue)
+      changesOf(UploadReviewControls c) => (onValue) {
+            void listener() => onValue(c);
+            c.addListener(listener);
+            onValue(c);
+            return () => c.removeListener(listener);
+          };
 
   /// Confirm for the item and review version on screen (what the confirm
   /// sheet captures when it opens).
@@ -431,6 +465,40 @@ void main() {
       expect(c.loadUnreachable, isNull);
       expect(c.loadRetryHelps, isTrue);
       c.dispose();
+    });
+
+    // The server's own sentence for a refusal it calls final is the page's
+    // sentence; a retryable answer or any other failure has none.
+    ApiException refusedWith({required bool retryable}) => ApiException(
+        503,
+        jsonEncode({
+          'detail': {
+            'error': 'library_folder_unusable',
+            'message': libraryPermissionText,
+            'retryable': retryable,
+          },
+        }));
+
+    test('a final refusal from the server: its sentence, no reason, and a '
+        'later load that succeeds clears it', () async {
+      final c = await failedWith(refusedWith(retryable: false));
+      expect(c.loadRefusal, libraryPermissionText);
+      expect(c.loadUnreachable, isNull);
+      review.snapshotError = null;
+      await c.start('b-1');
+      expect(c.load, ReviewLoad.ready);
+      expect(c.loadRefusal, isNull);
+      c.dispose();
+    });
+
+    test('a retryable answer or any other failure has no server sentence',
+        () async {
+      final retryable = await failedWith(refusedWith(retryable: true));
+      expect(retryable.loadRefusal, isNull);
+      retryable.dispose();
+      final other = await failedWith(StateError('broken'));
+      expect(other.loadRefusal, isNull);
+      other.dispose();
     });
 
     // While the session is blocked, the banner's reason is the page's
@@ -768,8 +836,8 @@ void main() {
       c.dispose();
     });
 
-    // Refactor APP-UPLOAD, section 6 #4 (owner 2026-11-17): Cancel and the
-    // duplicate choice wait for a review submit, like Confirm and Skip.
+    // Cancel and the duplicate choice wait for a review submit, like Confirm
+    // and Skip.
     test('while a submit is being sent, Cancel and the duplicate choice do '
         'nothing; Cancel works again once the submit ended', () async {
       review.submitGate = Completer<void>();
@@ -797,7 +865,8 @@ void main() {
       c.dispose();
     });
 
-    test('offline: Confirm, Skip and Cancel send nothing', () async {
+    test('offline: Confirm and Skip send nothing, Cancel is still sent',
+        () async {
       final c = await started();
       container.read(overview.notifier).state = fakeUploadsOverview(const [],
           availability: UploadsAvailability.offline);
@@ -807,8 +876,53 @@ void main() {
       await c.skip();
       await c.cancelItem();
       expect(review.confirmed, isEmpty);
-      expect(review.calls.where((x) => x.startsWith('skip') ||
-          x.startsWith('cancel')), isEmpty);
+      expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
+      expect(review.calls.where((x) => x.startsWith('cancel')).length, 1);
+      c.dispose();
+    });
+
+    test('an Import tapped for the file on screen while offline says nothing '
+        'was imported', () async {
+      final c = await started();
+      final opened = (c.current!.itemUuid, c.current!.reviewVersion);
+      container.read(overview.notifier).state = fakeUploadsOverview(const [],
+          availability: UploadsAvailability.offline);
+      await settle();
+      await c.confirm(
+          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+      expect(review.confirmed, isEmpty);
+      expect(c.notice, 'Unavailable while offline. Nothing was imported.');
+      c.dispose();
+    });
+
+    test('an Import tapped while transfers are paused says the server cannot '
+        'be reached', () async {
+      final c = await started();
+      final opened = (c.current!.itemUuid, c.current!.reviewVersion);
+      container.read(overview.notifier).state =
+          fakeUploadsOverview(const [], transfersPaused: true);
+      await settle();
+      await c.confirm(
+          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+      expect(review.confirmed, isEmpty);
+      expect(c.notice,
+          "Can't reach your server right now. Nothing was imported.");
+      c.dispose();
+    });
+
+    test('an Import tapped while network features are paused says nothing '
+        'was imported', () async {
+      final c = await started();
+      final opened = (c.current!.itemUuid, c.current!.reviewVersion);
+      container.read(overview.notifier).state = fakeUploadsOverview(const [],
+          availability: UploadsAvailability.serverBlocked);
+      await settle();
+      await c.confirm(
+          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+      expect(review.confirmed, isEmpty);
+      expect(c.notice,
+          'Unavailable while network features are paused. Nothing was '
+          'imported.');
       c.dispose();
     });
 
@@ -857,6 +971,52 @@ void main() {
       });
     }
 
+    test('each failing action names its cause', () async {
+      final down = NetworkException('down', attemptsMade: 1);
+      final busy = ApiException(503, '{"detail": {"error": "database_busy"}}');
+      final conflict = ApiException(
+          409, '{"detail": {"error": "upload_review_version_conflict"}}');
+      const reach = "Can't reach your server right now.";
+      const busyText = 'The server is busy. Try again in a moment.';
+      const conflictText =
+          'This file changed on the server since you opened it. Check it and '
+          'confirm again.';
+
+      review.submitError = down;
+      var c = await started();
+      await c.skip();
+      expect(c.notice, reach);
+      c.dispose();
+
+      review.submitError = null;
+      review.cancelError = busy;
+      c = await started();
+      await c.cancelItem();
+      expect(c.notice, busyText);
+      c.dispose();
+
+      review.cancelError = null;
+      review.retryError = conflict;
+      review.snap = [
+        reviewItem('a',
+            state: 'duplicate_conflict',
+            version: 3,
+            check: duplicateCheckJson(),
+            conflicts: [libraryMatchJson('t-new')]),
+      ];
+      c = await started(local: [_intent('a', 'duplicate_conflict')]);
+      await c.backToReview();
+      expect(c.notice, conflictText);
+      c.dispose();
+
+      review.retryError = null;
+      c = await started();
+      review.snapshotError = const TokenWithheldException();
+      await c.refresh();
+      expect(c.notice, reach);
+      c.dispose();
+    });
+
     test('Cancel this item cancels the current item', () async {
       final c = await started(at: 'c');
       await c.cancelItem();
@@ -881,8 +1041,7 @@ void main() {
     });
   });
 
-  // Refactor APP-UPLOAD (sign-off s7-app-texts, cascade-8 review #1): the
-  // review page reads the same other-device check as the Uploads page.
+  // The review page reads the same other-device check as the Uploads page.
   group('another device is sending the upload', () {
     test('a waiting row reads as being sent while the upload is seen '
         'arriving, and as not found here once it is not', () async {
@@ -921,6 +1080,32 @@ void main() {
       expect(c.current!.statusText, 'Paused');
       c.dispose();
     });
+
+    test('while transfers are paused Cancel this item still works, and '
+        'everything that needs the server is off', () async {
+      final c = await started();
+      container.read(overview.notifier).state =
+          fakeUploadsOverview(const [], transfersPaused: true);
+      await settle();
+      expect(c.current!.canCancel, isTrue);
+      expect(c.current!.canConfirm, isFalse);
+      expect(c.current!.canSkip, isFalse);
+      expect(c.current!.canPreview, isFalse);
+      c.dispose();
+    });
+
+    test('while offline Cancel this item still works, and everything that '
+        'needs the server is off', () async {
+      final c = await started();
+      container.read(overview.notifier).state = fakeUploadsOverview(const [],
+          availability: UploadsAvailability.offline);
+      await settle();
+      expect(c.current!.canCancel, isTrue);
+      expect(c.current!.canConfirm, isFalse);
+      await c.cancelItem();
+      expect(review.calls.where((x) => x.startsWith('cancel')).length, 1);
+      c.dispose();
+    });
   });
 
   group('outcomes', () {
@@ -954,7 +1139,6 @@ void main() {
       c.dispose();
     });
 
-    // 7B.2d review r1 #1: closed as a duplicate is not "imported".
     test('r1 (7B.2d) #1 closed as a duplicate is reported as already in the '
         'library; an import is not', () async {
       final c = await started();
@@ -1050,17 +1234,19 @@ void main() {
     });
   });
 
-  // 8B.2b (D27; spec §6 last paragraph: "Remove converted/uploaded receipt
-  // navigation actions when the referenced track no longer resolves, but
-  // preserve historical outcome records"; 8-C05 unit half), over real Drift:
-  // the imported track resolves through the local mirror, and a sync
-  // tombstone deleting it takes View track away; the outcome stays.
+  // Over real Drift: the imported track resolves through the local mirror,
+  // and a sync tombstone deleting it takes View track away; the outcome
+  // stays.
   group('View track after a tombstone (real Drift)', () {
     late AppDatabase db;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      db = testDatabase(closeAtEnd: false);
+      // The live scope first: its reads end before the database closes.
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+      });
       final seed = CatalogSeed(db);
       await seed.artist(1, 'Aria');
       await seed.album(1, artistId: 1, name: 'One');
@@ -1072,18 +1258,11 @@ void main() {
           uploadReviewProvider.overrideWithValue(review),
           appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
           previewControlsProvider.overrideWithValue(preview),
-          uploadIntentsProvider.overrideWith((ref) => intents.stream),
+          uploadReviewIntentsProvider.overrideWithValue((_) => intents.stream),
           uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
         ],
       );
     });
-
-    Future<void> drain() async {
-      for (var i = 0; i < 5; i++) {
-        await settle();
-        await Future<void>.delayed(Duration.zero);
-      }
-    }
 
     test('resolves while the track exists; a tombstone removes it and the '
         'imported outcome stays', () async {
@@ -1091,14 +1270,20 @@ void main() {
       local({'c': ('committing', null)});
       await settle();
       review.server['c'] = _item('c', state: 'imported', result: 't-3');
-      local({'c': ('imported', null)});
-      await drain();
+      await waitForEmission<UploadReviewControls>(
+        subscribe: changesOf(c),
+        matches: (c) => c.currentTrack?.uuidId == 't-3',
+        trigger: () => local({'c': ('imported', null)}),
+      );
       expect(c.currentTrack?.uuidId, 't-3');
       expect(c.lastImported?.track?.uuidId, 't-3');
       final status = c.current!.statusText;
 
-      await applySyncTombstone(db, ['t-3']);
-      await drain();
+      await waitForEmission<UploadReviewControls>(
+        subscribe: changesOf(c),
+        matches: (c) => c.currentTrack == null,
+        trigger: () => applySyncTombstone(db, ['t-3']),
+      );
 
       expect(c.currentTrack, isNull, reason: 'no View track on the item');
       expect(c.lastImported!.track, isNull,
@@ -1111,11 +1296,11 @@ void main() {
     });
   });
 
-  // U32-FE-UPL-REVIEW-B-01: the import already succeeded on the server (the
-  // intent turned imported / duplicate); a failed follow-up read of the item
-  // must not lose the advance or the note (spec §7: advance after the durable
-  // result); the read is tried again, so View track still appears. The
-  // library sync itself is the model's (upload_import_sync_test.dart).
+  // The import already succeeded on the server (the intent turned imported /
+  // duplicate); a failed follow-up read of the item must not lose the
+  // advance or the note (the advance follows the durable result); the read
+  // is tried again, so View track still appears. The library sync itself is
+  // the model's (upload_import_sync_test.dart).
   group('U32-FE-UPL-REVIEW-B-01 a failed read at the import', () {
     test('still advances and notes the import', () async {
       final c = await started();
@@ -1189,7 +1374,6 @@ void main() {
     });
   });
 
-  // Review r1 of 7-fix-r3-fe (rev-1 #2, #3) on the U32-FE-UPL-REVIEW-B-01 fix.
   group('U32-FE-UPL-REVIEW-B-01 review r1', () {
     Future<UploadReviewControls> importedWithFailedRead() async {
       final c = await started(at: 'c');
@@ -1244,9 +1428,9 @@ void main() {
       c.dispose();
     });
 
-    // DR-332-FE-B-07: every intent write (each draft save on the next item)
-    // re-asked a read the server refuses for good (a pruned item answers
-    // 404). A definitive refusal ends the retries; anything else is retried.
+    // An intent write (each draft save on the next item) must not re-ask a
+    // read the server refuses for good (a pruned item answers 404). A
+    // definitive refusal ends the retries; anything else is retried.
     Future<UploadReviewControls> importedWithRefusedRead(Object error) async {
       final c = await started(at: 'c');
       local({'c': ('committing', null)});
@@ -1320,9 +1504,9 @@ void main() {
   });
 
   group('review r1', () {
-    // 7-R1-20 changed how: the move no longer waits for the re-read, so the
-    // screen, the draft and the submit are on the new item at once and stay
-    // together while the re-read is out.
+    // The move does not wait for the re-read, so the screen, the draft and
+    // the submit are on the new item at once and stay together while the
+    // re-read is out.
     test('#4 while Next re-reads the next item, the screen, the draft and '
         'the submit stay on the item shown', () async {
       final c = await started();
@@ -1344,7 +1528,7 @@ void main() {
       c.dispose();
     });
 
-    // 7-R1-20: navigation never waits on a gated network read.
+    // Navigation never waits on a gated network read.
     test('7-R1-20 a held re-read never blocks Next or Previous', () async {
       final c = await started();
       review.itemGate = Completer<void>();
@@ -1412,8 +1596,8 @@ void main() {
       await settle();
     });
 
-    // 7-R1-01: the confirm sheet acts on the item and review version it was
-    // opened for.
+    // The confirm sheet acts on the item and review version it was opened
+    // for.
     test('7-R1-01 a confirm for an item the review has moved away from '
         'sends nothing', () async {
       final c = await started();
@@ -1473,8 +1657,8 @@ void main() {
       c.dispose();
     });
 
-    // 7-R1-29 (M5): a move whose draft load lands after a newer move is
-    // dropped; the newer move's item stays.
+    // A move whose draft load lands after a newer move is dropped; the newer
+    // move's item stays.
     test('7-R1-29 at b, Next to c held, then Previous to a: the review '
         'stays at a when c finally loads', () async {
       final c = await started(at: 'b');
@@ -1493,8 +1677,8 @@ void main() {
       c.dispose();
     });
 
-    // Review (7-fix-r1-fe) R-3: background re-reads of one item can land
-    // out of order; the newest read wins.
+    // Background re-reads of one item can land out of order; the newest read
+    // wins.
     test('R-3 an older re-read of an item landing last does not undo a newer '
         'one', () async {
       final c = await started();
@@ -1520,9 +1704,9 @@ void main() {
       c.dispose();
     });
 
-    // 7-R2-04: a snapshot load (Refresh) replaces the items too: it goes
-    // through the same order as the per-item re-reads, so the newest read
-    // of an item wins whichever kind it is.
+    // A snapshot load (Refresh) replaces the items too: it goes through the
+    // same order as the per-item re-reads, so the newest read of an item wins
+    // whichever kind it is.
     test('7-R2-04 a Refresh started before a newer re-read and landing '
         'after it does not undo it', () async {
       final c = await started();
@@ -1559,9 +1743,8 @@ void main() {
       c.dispose();
     });
 
-    // Review of 7-fix-r2-fe, F1: which items the review holds comes from a
-    // snapshot too: an older Refresh landing after a newer one changes
-    // nothing.
+    // Which items the review holds comes from a snapshot too: an older
+    // Refresh landing after a newer one changes nothing.
     test('7-R2-04 an older Refresh landing after a newer one does not undo '
         'its list', () async {
       final c = await started();
@@ -1595,8 +1778,8 @@ void main() {
       c.dispose();
     });
 
-    // TR-UPLOAD-06: the sync is no longer the controller's (no gate here);
-    // the advance and a later move still hold.
+    // The sync is not the controller's (no gate here); the advance and a
+    // later move still hold.
     test('#5 moving after the import advance: the review stays where the '
         'user went', () async {
       final c = await started();
@@ -1646,13 +1829,232 @@ void main() {
     });
   });
 
-  // 7B.2d S7: the duplicate inputs (SC-26: the controller forwards to the
-  // model; the rules and words come from the model). Spec §7 Duplicate UX:
-  // batch summary over the snapshot; Import as separate / Import both
-  // unlock Confirm and Skip; Use existing / Don't import resolve to the
-  // model's target; `duplicate_conflict`: Use existing or Back to review
-  // (retry, which refreshes the report). A refusal or failure keeps the
-  // item where it was, with plain words.
+  group('Try again', () {
+    UploadIntentRecord lostFile({String code = 'upload_source_missing',
+            String? sha256 = 'abc'}) =>
+        intentRecord('a',
+            batchUuid: 'b-1',
+            displayName: 'a.flac',
+            state: 'failed',
+            lastErrorCode: code,
+            localBindingId: 'bind',
+            expectedSha256: sha256);
+
+    test('an import that failed is offered Try again, which imports it as '
+        'it is', () async {
+      review.snap = [_item('a', holdReason: 'import_failed')];
+      final c = await started(local: [_intent('a', 'review_ready')]);
+      expect(c.current!.tryAgain, ReviewTryAgain.importAsIs);
+      await c.tryAgain();
+      expect(review.calls, contains('skip a v1'));
+      c.dispose();
+    });
+
+    test('an edit in the form takes Try again away; undoing it brings it back',
+        () async {
+      review.snap = [_item('a', holdReason: 'import_failed')];
+      final c = await started(local: [_intent('a', 'review_ready')]);
+      c.editChanged(const MetadataEdit.empty().set('artist', 'X'));
+      expect(c.current!.tryAgain, isNull);
+      await c.tryAgain();
+      expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
+      c.editChanged(c.edit.clearTouched('artist'));
+      expect(c.current!.tryAgain, ReviewTryAgain.importAsIs);
+      c.dispose();
+    });
+
+    test('after Refresh moves to another file, Try again waits for its saved '
+        'draft', () async {
+      for (final saved in [true, false]) {
+        review.calls.clear();
+        review.drafts.clear();
+        review.snap = [
+          _item('a'),
+          _item('b', index: 1, holdReason: 'import_failed'),
+        ];
+        final c = await started(local: [
+          _intent('a', 'review_ready'),
+          _intent('b', 'review_ready'),
+        ]);
+        review.snap = [_item('b', index: 1, holdReason: 'import_failed')];
+        if (saved) {
+          review.drafts['b'] = const MetadataEdit.empty().set('artist', 'X');
+        }
+        final gate = review.draftGates['b'] = Completer<void>();
+        final r = c.refresh();
+        await settle();
+        local({'b': ('review_ready', null)});
+        await settle();
+        expect(c.current!.itemUuid, 'b');
+        expect(c.current!.tryAgain, isNull,
+            reason: 'its saved draft is not read yet');
+        await c.tryAgain();
+        expect(review.calls.where((x) => x.startsWith('skip')), isEmpty);
+        gate.complete();
+        await r;
+        expect(c.current!.tryAgain,
+            saved ? isNull : ReviewTryAgain.importAsIs);
+        c.dispose();
+        review.draftGates.remove('b');
+      }
+    });
+
+    test('a file the server lost, with its bytes here, is sent again',
+        () async {
+      review.snap = [_item('a', state: 'failed')];
+      final c = await started(local: [lostFile()]);
+      expect(c.current!.tryAgain, ReviewTryAgain.sendAgain);
+      review.calls.clear();
+      await c.tryAgain();
+      expect(review.calls, contains('backToReview a'));
+      expect(c.notice, isNull);
+      c.dispose();
+    });
+
+    test('nothing else is offered Try again, and calling it sends nothing',
+        () async {
+      for (final (item, local) in <(UploadItem, UploadIntentRecord)>[
+        (_item('a', holdReason: 'needs_tags'), _intent('a', 'review_ready')),
+        (_item('a'), _intent('a', 'review_ready')),
+        (_item('a', state: 'failed'), lostFile(sha256: null)),
+        (_item('a', state: 'failed'), lostFile(code: 'probe_timeout')),
+      ]) {
+        review.snap = [item];
+        review.calls.clear();
+        final c = await started(local: [local]);
+        expect(c.current!.tryAgain, isNull);
+        await c.tryAgain();
+        expect(
+            review.calls.where((x) =>
+                x.startsWith('skip') || x.startsWith('backToReview')),
+            isEmpty);
+        c.dispose();
+      }
+    });
+
+    test('a failure of Try again names its cause', () async {
+      review.snap = [_item('a', state: 'failed')];
+      final c = await started(local: [lostFile()]);
+      review.retryError = ApiException(503, '{}');
+      await c.tryAgain();
+      expect(c.notice, 'The server is busy. Try again in a moment.');
+      review.retryError = const UploadIntentMissing();
+      await c.tryAgain();
+      expect(c.notice,
+          "This file isn't in this device's list of uploads, so nothing "
+          'was sent.');
+      c.dispose();
+    });
+  });
+
+  group('a page that does not hold its buttons or keep old words', () {
+    test('back to review frees the buttons before the follow-up read '
+        'answers', () async {
+      review.snap = [
+        reviewItem('a',
+            state: 'duplicate_conflict',
+            version: 3,
+            check: duplicateCheckJson(),
+            conflicts: [libraryMatchJson('t-new')]),
+      ];
+      final c = await started(local: [_intent('a', 'duplicate_conflict')]);
+      review.itemGate = Completer<void>();
+      await c.backToReview();
+      expect(c.busy, isFalse);
+      expect(review.calls, contains('backToReview a'));
+      // The read still happens and updates the item when it lands.
+      review.server['a'] = reviewItem('a', state: 'validating', version: 4);
+      await waitForEmission<UploadReviewControls>(
+        subscribe: changesOf(c),
+        matches: (c) => c.current!.reviewVersion == 4,
+        trigger: review.itemGate!.complete,
+      );
+      expect(c.current!.reviewVersion, 4);
+      c.dispose();
+    });
+
+    test('a notice of a failed action is gone after the next attempt '
+        'succeeds', () async {
+      review.submitError = Exception('boom');
+      final c = await started();
+      await c.skip();
+      expect(c.notice, 'Something went wrong. Try again.');
+      review.submitError = null;
+      await c.skip();
+      expect(c.notice, isNull);
+      c.dispose();
+    });
+
+    test('an Import for a file that moved on says so and sends nothing',
+        () async {
+      final c = await started();
+      final opened = (c.current!.itemUuid, c.current!.reviewVersion);
+      await c.next();
+      expect(c.current!.itemUuid, 'b');
+      await c.confirm(
+          itemUuid: opened.$1, reviewVersion: opened.$2, writeTags: false);
+      expect(review.confirmed, isEmpty);
+      expect(c.notice,
+          'This file changed while you were choosing. Check it and import '
+          'again.');
+      c.dispose();
+    });
+
+    test('an Import for the file on screen that can no longer be confirmed '
+        'says so and sends nothing', () async {
+      final c = await started(at: 'c');
+      review.server['c'] = _item('c', state: 'imported', result: 't-3');
+      await waitForEmission<UploadReviewControls>(
+        subscribe: changesOf(c),
+        matches: (c) => c.current!.done,
+        trigger: () => local({'c': ('imported', null)}),
+      );
+      expect(c.current!.itemUuid, 'c');
+      expect(c.current!.canConfirm, isFalse);
+      expect(c.notice, isNull);
+
+      await c.confirm(
+          itemUuid: 'c',
+          reviewVersion: c.current!.reviewVersion,
+          writeTags: false);
+      expect(review.confirmed, isEmpty);
+      expect(c.notice,
+          'This file changed while you were choosing. Check it and import '
+          'again.');
+      c.dispose();
+    });
+
+    test('a review opened at a file no longer waiting says so and shows the '
+        'first', () async {
+      final c = await started(at: 'gone');
+      expect(c.positionText, '1/3');
+      expect(c.current!.itemUuid, 'a');
+      expect(c.notice, 'That file is no longer waiting for review.');
+      c.dispose();
+    });
+
+    test('an item that became imported between the read and the first '
+        'emission is read again', () async {
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1');
+      review.server['a'] = _item('a', state: 'imported', result: 't-1');
+      review.calls.clear();
+      await waitForEmission<UploadReviewControls>(
+        subscribe: changesOf(c),
+        matches: (c) => c.lastImported != null,
+        trigger: () => intents.add([
+          _intent('a', 'imported'),
+          _intent('b', 'review_ready'),
+          _intent('c', 'review_ready'),
+        ]),
+      );
+      expect(review.calls, contains('item a'));
+      expect(c.current!.itemUuid, 'b');
+      expect(c.lastImported!.displayName, 'a.flac');
+      c.dispose();
+    });
+  });
+
   group('duplicates', () {
     final exact = duplicateCheckJson(matches: [libraryMatchJson('t-1')]);
     final fingerprint = duplicateCheckJson(matches: [
@@ -1796,7 +2198,11 @@ void main() {
         review.calls.clear();
         review.server['a'] =
             reviewItem('a', state: 'validating', version: 4);
-        await c.backToReview();
+        await waitForEmission<UploadReviewControls>(
+          subscribe: changesOf(c),
+          matches: (c) => c.current!.reviewVersion == 4,
+          trigger: c.backToReview,
+        );
         expect(review.calls, ['backToReview a', 'item a']);
         expect(c.current!.reviewVersion, 4);
         expect(c.notice, isNull);
@@ -1851,6 +2257,422 @@ void main() {
             isEmpty);
         c.dispose();
       });
+    });
+  });
+
+  // The review reads the intents of the batch it shows, and a write to any
+  // other intent reads none.
+  group('reads only its own batch (real Drift)', () {
+    test('with 600 intents of other batches, only the three of the review '
+        'are read, and a write elsewhere reads none', () async {
+      // Marks the reads of the probe below, which are not the review's.
+      const probeTag = '/* foreign row probe */';
+      final counter = RowCounter(
+        where: (sql) =>
+            sql.contains('upload_intents') && !sql.contains(probeTag),
+      );
+      final db = testDatabase(interceptor: counter, closeAtEnd: false);
+      // The scope first: its live reads end before the database closes.
+      addTearDown(() async {
+        container.dispose();
+        await db.close();
+      });
+      final token = await seedTestBinding(db, reconciled: true);
+      Future<void> insert(String uuid, String batch, int index) =>
+          db.into(db.uploadIntents).insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: uuid,
+              batchUuid: batch,
+              selectionIndex: index,
+              displayName: '$uuid.flac',
+              lastState: 'review_ready',
+              localBindingId: token,
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+      await db.batch((b) {
+        for (var n = 0; n < 600; n++) {
+          b.insert(
+            db.uploadIntents,
+            UploadIntentsCompanion.insert(
+              itemUuid: 'x-$n',
+              batchUuid: 'other-${n % 500}',
+              selectionIndex: n,
+              displayName: 'x$n.flac',
+              lastState: 'allocated',
+              localBindingId: token,
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
+        }
+      });
+      await insert('a', 'b-1', 0);
+      await insert('b', 'b-1', 1);
+      await insert('c', 'b-1', 2);
+      // c is ready in the database and not in the snapshot: the review's
+      // first rows announce it.
+      review.snap = [_item('a', index: 0), _item('b', index: 1)];
+      container.dispose();
+      container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          uploadReviewProvider.overrideWithValue(review),
+          appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
+          previewControlsProvider.overrideWithValue(preview),
+          uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
+        ],
+      );
+      counter
+        ..rows = 0
+        ..counting = true;
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      // The controller, armed before the start; the wait ends at the
+      // review's first rows, which announce c.
+      await waitForEmission<bool>(
+        subscribe: (onValue) {
+          void listener() => onValue(c.moreItemsReady);
+          c.addListener(listener);
+          return () => c.removeListener(listener);
+        },
+        matches: (ready) => ready,
+        trigger: () => c.start('b-1'),
+      );
+      expect(c.load, ReviewLoad.ready);
+      expect(counter.rows, 3);
+
+      // A live read of the foreign row: it is read again after the write
+      // like the batch's, and its new state marks that the write was seen.
+      String? foreignState;
+      final foreignListeners = <void Function(String)>{};
+      final probe = db
+          .customSelect(
+            'SELECT last_state FROM upload_intents $probeTag '
+            "WHERE item_uuid = 'x-1'",
+            readsFrom: {db.uploadIntents},
+          )
+          .watch()
+          .listen((rows) {
+            final state = rows.single.read<String>('last_state');
+            foreignState = state;
+            for (final l in [...foreignListeners]) {
+              l(state);
+            }
+          });
+      // Before the database closes.
+      addTearDown(probe.cancel);
+      void Function() foreignOf(void Function(String state) onValue) {
+        foreignListeners.add(onValue);
+        if (foreignState case final state?) onValue(state);
+        return () => foreignListeners.remove(onValue);
+      }
+
+      await waitForEmission<String>(
+        subscribe: foreignOf,
+        matches: (state) => state == 'allocated',
+      );
+      counter.rows = 0;
+      await waitForEmission<String>(
+        subscribe: foreignOf,
+        matches: (state) => state == 'imported',
+        trigger: () => db.customUpdate(
+          "UPDATE upload_intents SET last_state = 'imported' "
+          "WHERE item_uuid = 'x-1'",
+          updates: {db.uploadIntents},
+        ),
+      );
+      await container.pump();
+      counter.counting = false;
+      expect(counter.rows, lessThanOrEqualTo(3));
+      c.dispose();
+    });
+  });
+
+  group('one review across an upload\'s batches', () {
+    void twoBatches() {
+      review.snapByBatch
+        ..['b-1'] = [_item('a', index: 0), _item('b', index: 1)]
+        ..['b-2'] = [
+          _item('c', index: 0, batch: 'b-2'),
+          _item('d', index: 1, batch: 'b-2'),
+          _item('e', index: 2, batch: 'b-2'),
+        ];
+    }
+
+    test('two batches are read in order and counted as one', () async {
+      twoBatches();
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      final reads = review.calls.where((x) => x.startsWith('snapshot'));
+      expect(reads, ['snapshot b-1', 'snapshot b-2']);
+      expect(c.total, 5);
+      expect(c.positionText, '1/5');
+      expect(c.current!.itemUuid, 'a');
+      c.dispose();
+    });
+
+    test('an import at the last file of a batch goes on to the next batch',
+        () async {
+      twoBatches();
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', startAt: 'b', moreBatches: ['b-2']);
+      await settle();
+      expect(c.positionText, '2/5');
+      local({'a': ('review_ready', null), 'b': ('review_ready', null)});
+      await settle();
+      review.server['b'] = _item('b', state: 'imported');
+      local({'a': ('review_ready', null), 'b': ('imported', null)});
+      await settle();
+      expect(c.current!.itemUuid, 'c');
+      expect(c.positionText, '3/5');
+      c.dispose();
+    });
+
+    test('nothing to review only when no batch has a file', () async {
+      review.snapByBatch
+        ..['b-1'] = []
+        ..['b-2'] = [_item('c', batch: 'b-2')];
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(c.current!.itemUuid, 'c');
+      expect(c.positionText, '1/1');
+
+      review.snapByBatch['b-2'] = [];
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(c.current, isNull);
+      expect(c.positionText, '');
+      c.dispose();
+    });
+
+    test('a newly ready file of a later batch is announced, and Refresh '
+        'reads every batch', () async {
+      twoBatches();
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(c.moreItemsReady, isFalse);
+      intents.add([_intent('f', 'review_ready', batch: 'b-2')]);
+      await settle();
+      expect(c.moreItemsReady, isTrue);
+
+      review.calls.clear();
+      await c.refresh();
+      await settle();
+      final reads = review.calls.where((x) => x.startsWith('snapshot'));
+      expect(reads, ['snapshot b-1', 'snapshot b-2']);
+      expect(review.lastKeep, {'a', 'b', 'c', 'd', 'e'});
+      c.dispose();
+    });
+
+    test('a duplicate in the other batch of the review reads as this upload',
+        () async {
+      review.snapByBatch
+        ..['b-1'] = [
+          reviewItem('a',
+              check: duplicateCheckJson(matches: [
+                stagedMatchJson('c', filename: 'c.flac', batchUuid: 'b-2'),
+              ])),
+        ]
+        ..['b-2'] = [reviewItem('c', batchUuid: 'b-2')];
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(c.duplicateSummary!.line, contains('within this upload'));
+      expect(c.duplicateSummary!.line, isNot(contains('another upload')));
+      expect(c.current!.duplicates.banners.single.rows.single.details,
+          'in this upload');
+      c.dispose();
+    });
+
+    test('one watch serves every batch of the review', () async {
+      twoBatches();
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(watched, [
+        ['b-1', 'b-2'],
+      ]);
+      c.dispose();
+    });
+
+    test('closing the review releases its watch', () async {
+      twoBatches();
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(intents.hasListener, isTrue);
+      c.dispose();
+      await settle();
+      expect(intents.hasListener, isFalse);
+    });
+
+    test('an action on a file of the second batch follows that batch\'s '
+        'intent', () async {
+      twoBatches();
+      review.server['c'] = _item('c', batch: 'b-2');
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      await c.next();
+      await c.next();
+      expect(c.current!.itemUuid, 'c');
+
+      intents.add([
+        _intent('a', 'review_ready'),
+        _intent('b', 'review_ready'),
+        _intent('c', 'review_submitted', batch: 'b-2'),
+      ]);
+      await settle();
+      expect(c.current!.canConfirm, isFalse);
+      await c.confirm(itemUuid: 'c', reviewVersion: 1, writeTags: false);
+      await settle();
+      expect(review.calls, isNot(contains('confirm c v1')));
+
+      intents.add([
+        _intent('a', 'review_ready'),
+        _intent('b', 'review_ready'),
+        _intent('c', 'review_ready', batch: 'b-2'),
+      ]);
+      await settle();
+      expect(c.current!.canConfirm, isTrue);
+      await c.confirm(itemUuid: 'c', reviewVersion: 1, writeTags: false);
+      await settle();
+      expect(review.calls, contains('confirm c v1'));
+      c.dispose();
+    });
+
+    /// The overview's line for the upload 'r1', listing [batches] to review.
+    Future<void> runReviews(List<String> batches) async {
+      container.read(overview.notifier).state = fakeUploadsOverview(
+        const [],
+        runs: [
+          UploadRunSummary(_run('r1'), const {}, reviewBatchUuids: batches),
+        ],
+      );
+      await settle();
+    }
+
+    void laterBatch() => review.snapByBatch['b-3'] = [
+      _item('f', batch: 'b-3'),
+      _item('g', index: 1, batch: 'b-3'),
+    ];
+
+    test('a batch of the same upload that gets files to review later is '
+        'announced, and Refresh reads it', () async {
+      twoBatches();
+      laterBatch();
+      await runReviews(['b-1', 'b-2']);
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2'], runId: 'r1');
+      await settle();
+      expect(c.total, 5);
+      expect(c.moreItemsReady, isFalse);
+
+      await runReviews(['b-1', 'b-2', 'b-3']);
+      expect(c.moreItemsReady, isTrue);
+
+      await c.refresh();
+      await settle();
+      final reads = review.calls.where((x) => x.startsWith('snapshot'));
+      expect(reads.skip(reads.length - 3),
+          ['snapshot b-1', 'snapshot b-2', 'snapshot b-3']);
+      expect(c.total, 7);
+      expect(c.positionText, '1/7');
+      expect(c.current!.itemUuid, 'a');
+      expect(c.moreItemsReady, isFalse);
+      expect(watched.last, ['b-1', 'b-2', 'b-3']);
+      expect(watched, hasLength(2));
+      c.dispose();
+    });
+
+    test('a file of a batch added by Refresh whose state changed before the '
+        'first intent rows is read again', () async {
+      twoBatches();
+      laterBatch();
+      await runReviews(['b-1', 'b-2']);
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2'], runId: 'r1');
+      await settle();
+
+      await runReviews(['b-1', 'b-2', 'b-3']);
+      await c.refresh();
+      await settle();
+      expect(c.total, 7);
+      review.calls.clear();
+
+      review.server['f'] = _item('f', state: 'imported', batch: 'b-3');
+      intents.add([
+        _intent('a', 'review_ready'),
+        _intent('b', 'review_ready'),
+        _intent('f', 'imported', batch: 'b-3'),
+      ]);
+      await settle();
+      expect(review.calls, contains('item f'));
+      c.dispose();
+    });
+
+    test('without a run id the review keeps its batches', () async {
+      twoBatches();
+      laterBatch();
+      await runReviews(['b-1', 'b-2']);
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+
+      await runReviews(['b-1', 'b-2', 'b-3']);
+      expect(c.moreItemsReady, isFalse);
+
+      review.calls.clear();
+      await c.refresh();
+      await settle();
+      final reads = review.calls.where((x) => x.startsWith('snapshot'));
+      expect(reads, ['snapshot b-1', 'snapshot b-2']);
+      expect(c.total, 5);
+      c.dispose();
+    });
+
+    test('a failed Refresh keeps the later batch announced', () async {
+      twoBatches();
+      laterBatch();
+      review.snapshotErrorFor['b-3'] = Exception('down');
+      await runReviews(['b-1', 'b-2']);
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2'], runId: 'r1');
+      await settle();
+
+      await runReviews(['b-1', 'b-2', 'b-3']);
+      await c.refresh();
+      await settle();
+      expect(c.notice, isNotNull);
+      expect(c.total, 5);
+      expect(c.moreItemsReady, isTrue);
+      expect(watched, hasLength(1));
+      c.dispose();
+    });
+
+    test('a failed read of any batch fails the load', () async {
+      twoBatches();
+      review.snapshotErrorFor['b-2'] = Exception('down');
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', moreBatches: ['b-2']);
+      await settle();
+      expect(c.load, ReviewLoad.failed);
+      c.dispose();
+    });
+
+    test('the counter writes separators from 1,000', () async {
+      review.snap = [
+        for (var i = 0; i < 1200; i++) _item('i$i', index: i),
+      ];
+      final c = container.read(uploadReviewControllerFactoryProvider)();
+      await c.start('b-1', startAt: 'i1000');
+      await settle();
+      expect(c.positionText, '1,001/1,200');
+      c.dispose();
     });
   });
 }

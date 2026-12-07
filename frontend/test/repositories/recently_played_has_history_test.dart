@@ -1,14 +1,14 @@
-// 6-R1-07: Home's "is there any eligible history at all" question is a cheap
-// live stream over the same eligibility rule (no hydration), so the chip ON
+// Home's "is there any eligible history at all" question is a cheap live
+// stream over the same eligibility rule (no hydration), so the chip ON
 // state needs no second hydrating `watchRecent`.
 
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 
+import '../helpers/test_database.dart';
 import '../helpers/server_binding.dart';
 import 'catalog_seed.dart';
 
@@ -18,7 +18,7 @@ void main() {
   late RecentlyPlayedRepository repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     repo = RecentlyPlayedRepository(db, BrowseRepository(db));
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
@@ -27,7 +27,6 @@ void main() {
     await seed.track('a', artistId: 1, albumId: 1);
   });
 
-  tearDown(() => db.close());
 
   Future<List<bool>> watching() async {
     final seen = <bool>[];

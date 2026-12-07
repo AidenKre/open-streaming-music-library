@@ -1,8 +1,7 @@
-// Phase M §7.4 / decision O3 (DEV-M-03): the pre-session `/app/info` probe
-// returns the server's `instance_id` AND its `auth.version`, so `connect`
-// (M.3c) can reject a pre-M server. Read straight from `/app/info`, no
-// SC-03 typed feature-block parser. A missing block is unknown (null),
-// never 0; a mistyped one is an error.
+// The pre-session `/app/info` probe returns the server's `instance_id` AND
+// its `auth.version`, so `connect` can reject a server without accounts. Read
+// straight from `/app/info`, no typed feature-block parser. A
+// missing block is unknown (null), never 0; a mistyped one is an error.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';

@@ -1,15 +1,13 @@
-// SC-01 rule 1 consumers: every network-backed RecoveryService member awaits
-// the binding gate before its first request, including the coldStart run that
-// main.dart fires before StartupGate has health-checked. networkRecovered and
-// appResume are connection edges: each starts a NEW verification. Local-only
-// members (reconcile downloads) never wait.
+// Every network-backed RecoveryService member awaits the binding gate before
+// its first request, including the coldStart run that main.dart fires before
+// StartupGate has health-checked. networkRecovered and appResume are connection
+// edges: each starts a NEW verification. Local-only members (reconcile
+// downloads) never wait.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:http/testing.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
@@ -20,6 +18,9 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 class _Member implements RecoverableService {
   _Member(this.label, this.log, {required this.requiresBinding});
@@ -49,7 +50,7 @@ void main() {
       'http://a',
       MockClient((_) async => fail('unexpected request')),
     );
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await ServerBindingRepository(db)
         .ensureProvisional('http://a', userId: 1, instanceId: 'inst-1');
     probes = [];
@@ -65,24 +66,26 @@ void main() {
       backoff: BackoffSchedule(jitter: 0),
       timer: (d, f) => Timer(const Duration(days: 1), f),
     );
-    c = ProviderContainer(
+    c = testContainer(
+      db: db,
+      api: api,
+      gate: gate,
+      disposeAtEnd: false,
       overrides: [
-        apiClientProvider.overrideWithValue(api),
-        databaseProvider.overrideWithValue(db),
-        serverBindingGateProvider.overrideWithValue(gate),
         recoverablesProvider.overrideWithValue([
           _Member('net', log, requiresBinding: true),
           _Member('local', log, requiresBinding: false),
         ]),
       ],
     );
+    // The gate, then the container, then (the database's own teardown,
+    // registered first) the database.
+    addTearDown(() {
+      gate.dispose();
+      c.dispose();
+    });
   });
 
-  tearDown(() async {
-    gate.dispose();
-    c.dispose();
-    await db.close();
-  });
 
   RecoveryService recovery() => c.read(recoveryServiceProvider);
 
@@ -100,10 +103,10 @@ void main() {
     expect(log, ['local:coldStart', 'net:coldStart']);
   });
 
-  // Review s7-session-network F3 (sign-off OPEN-M-11): the verification from
-  // before an outage or a suspend must not stand while the app is back
-  // online. The edge clears it and starts the new probe in the same
-  // synchronous step as the trigger, so no token request can go in between.
+  // The verification from before an outage or a suspend must not stand while
+  // the app is back online. The edge clears it and starts the new probe in the
+  // same synchronous step as the trigger, so no token request can go in
+  // between.
   for (final trigger in [
     RecoveryTrigger.networkRecovered,
     RecoveryTrigger.appResume,
@@ -165,7 +168,7 @@ void main() {
     expect(log, ['local:appResume']);
   });
 
-  // Audit 5A.0(a) #1: a run waiting on the gate must not swallow later edges.
+  // A run waiting on the gate must not swallow later edges.
   test('every edge re-verifies and runs local members, even while an earlier '
       'run still waits on the gate', () async {
     final repo = ServerBindingRepository(db);

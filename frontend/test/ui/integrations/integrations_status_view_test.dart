@@ -1,10 +1,10 @@
-// Phase 9D.2e S5: the connected account on the Integrations page.
-//  * Spec §7.12: "It shows ... the counts, the list of scrobbles that did
-//    not go through with a plain reason for each". "The connected account's
-//    name links to https://www.last.fm/user/<name>" (the link is built by
-//    the model; the page forwards the tap).
-//  * Spec §7.4: "counts cover the 30 days of rows that are kept";
-//    "last_success_at is the newest done_at among the caller's sent rows".
+// The connected account on the Integrations page.
+//  * It shows the counts and the list of scrobbles that did not go through,
+//    with a plain reason for each. The connected account's name links to
+//    https://www.last.fm/user/<name> (the link is built by the model; the
+//    page forwards the tap).
+//  * Counts cover the 30 days of rows that are kept; last_success_at is the
+//    newest done_at among the caller's sent rows.
 //  * Unknown is not zero: a count the server did not give shows "Unknown",
 //    never 0.
 //  * The account name and the problem rows' artist/track are shown as plain

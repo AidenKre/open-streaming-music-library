@@ -1,6 +1,6 @@
 from typing import List, Literal, Optional, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .album import Album
 from .artist import Artist
@@ -73,8 +73,7 @@ class WarmResponse(BaseModel):
     accepted: bool
     # Only background encodes that were actually scheduled. Cache hits and
     # ORIGINAL_QUALITY pass-throughs count toward [prefetch_skipped], not
-    # this field — previously they were lumped in here, making metrics
-    # look like work happened when nothing was scheduled.
+    # this field.
     prefetch_queued: int
     prefetch_skipped: int = 0
 
@@ -92,8 +91,7 @@ class FieldDescriptor(BaseModel):
 
 class EntityInfo(BaseModel):
     fields: List[FieldDescriptor] = []
-    # Non-mutation operations (e.g. Phase 2 master-type conversion). Empty in
-    # Phase 1.
+    # Non-mutation operations (e.g. master-type conversion).
     actions: List[str] = []
 
 
@@ -130,26 +128,24 @@ class AuthCapabilities(BaseModel):
 
 
 class UploadLimitsInfo(BaseModel):
-    """Effective upload limits (SC-03); mirrors services.upload_limits.UploadLimits."""
+    """Effective upload limits: the one type ``effective_upload_limits``
+    returns, checked by the server and advertised by ``/app/info``."""
+
+    model_config = ConfigDict(extra="forbid")
 
     max_files_per_batch: int
-    max_file_bytes: int
+    max_file_bytes: int | None
     max_batch_bytes: int
-    max_expanded_bytes_per_batch: int
-    max_expanded_member_bytes: int
-    max_audio_items_per_batch: int
-    max_archive_members: int
+    max_archive_entries: int
     max_compression_ratio: int
-    receives: int
-    staged_quota_bytes: int
-    # O4 / DEV-7-02 per-user fairness.
-    receives_per_user: int
-    user_staged_quota_bytes: int
+    receives_per_device: int
 
 
 class UploadsCapabilities(BaseModel):
     version: int = 1
     limits: UploadLimitsInfo
+    # Sorted, lower case, without the leading dot.
+    audio_extensions: List[str]
 
 
 class LibraryToolsCapabilities(BaseModel):
@@ -168,8 +164,8 @@ class IntegrationsCapabilities(BaseModel):
 
 
 class AppInfoResponse(BaseModel):
-    """App-level bootstrap blob. The home for app-global facts so later phases
-    extend it (Phase 2 adds a ``conversion`` block) rather than add endpoints.
+    """App-level bootstrap blob. The home for app-global facts so new ones
+    extend it (e.g. the ``conversion`` block) rather than add endpoints.
     Per-entity *live* data stays out of it; this is cached client-side."""
 
     entities: dict[str, EntityInfo]
@@ -194,6 +190,7 @@ class JobResponse(BaseModel):
     target_bitrate: Optional[int] = None
     status: Literal["queued", "running", "done", "failed", "cancelled"]
     error_text: Optional[str] = None
+    retryable: Optional[bool] = None
     created_at: int
     updated_at: int
 
@@ -202,14 +199,13 @@ class GetJobsResponse(BaseModel):
     data: List[JobResponse]
     # The last job id consumed when the page filled exactly `limit` (more may
     # exist); None once the client has caught up. Mirrors GetChangesResponse's
-    # int-cursor convention (jobs are naturally id-ordered, unlike tracks'
-    # multi-column sortable browse, which needs the heavier JSON cursor).
+    # int-cursor convention.
     nextCursor: Optional[int] = None
 
 
 class DeleteJobResponse(BaseModel):
-    # False for both "already terminal" and "unknown job_id" -- DELETE is
-    # idempotent per the doc, so neither case is treated as an error.
+    # False for both "already terminal" and "unknown job_id": DELETE is
+    # idempotent, so neither case is an error.
     cancelled: bool
 
 

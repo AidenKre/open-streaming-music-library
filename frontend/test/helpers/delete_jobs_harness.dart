@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:drift/native.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/feature_blocks.dart';
@@ -83,13 +81,15 @@ class DeleteJobsHarness {
     backoff: BackoffSchedule(jitter: 0),
   );
 
-  /// Verifies the gate's connection.
-  Future<void> verify() async {
-    unawaited(gate.gate.startConnection('http://test'));
-    await pump();
-    gate.respond(instanceId);
-    await pump();
-  }
+  /// Verifies the gate's connection: answers exactly that attempt's probe
+  /// and returns once the attempt has ended.
+  Future<void> verify() =>
+      verifyGate(gate, url: 'http://test', instanceId: instanceId);
+
+  /// Completes when the manager's pass in flight, and any it queued to run
+  /// at once, has ended. For work that is verified and whose answers are
+  /// released: a held answer or gate keeps it waiting.
+  Future<void> settlePass() => manager.idle(waitForPass: true);
 
   /// Lets every pass, write and fake answer run.
   Future<void> pump() async {
