@@ -1,9 +1,9 @@
-// 8B.1c S3: while a submission's outcome is unknown (its answer is lost, or
-// not yet back), nothing new can be submitted for those tracks (spec §4
-// para 3 "disable repeated submission while response is ambiguous"; the
-// model resolves the lost answer by asking the server, never by sending
-// again). The refusal reads the durable submissions, so it also holds after
-// a relaunch, before any pass has run. A refused submit writes nothing.
+// While a submission's outcome is unknown (its answer is lost, or not yet
+// back), nothing new can be submitted for those tracks (repeated submission is
+// disabled while the response is ambiguous; the model resolves the lost answer
+// by asking the server, never by sending again). The refusal reads the durable
+// submissions, so it also holds after a relaunch, before any pass has run. A
+// refused submit writes nothing.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -30,7 +30,12 @@ void main() {
     };
   }
 
-  Future<void> expectAwaitingRefusal(List<(String, int?)> candidates) async {
+  /// [held]: a pass is held on an unanswered send, so the check does not
+  /// wait for it to end.
+  Future<void> expectAwaitingRefusal(
+    List<(String, int?)> candidates, {
+    bool held = false,
+  }) async {
     final before = await h.submissions();
     final createsBefore = h.api.callsOf('createJob');
     final p = await h.preview(candidates);
@@ -38,7 +43,7 @@ void main() {
       h.manager.submit(p, confirmedCount: p.count),
       throwsA(isA<DeletionAwaitingAnswer>()),
     );
-    await h.pump();
+    if (!held) await h.settlePass();
     expect(await h.submissions(), before, reason: 'nothing written');
     expect(h.api.callsOf('createJob'), createsBefore, reason: 'nothing sent');
   }
@@ -47,7 +52,7 @@ void main() {
       'includes one of them is refused with nothing written or sent', () async {
     receivedButLost();
     await h.submitAll([('a', 1), ('b', 2)]);
-    await h.pump();
+    await h.settlePass();
     expect(h.job('op-1')!.phase, DeleteJobPhase.unconfirmed);
 
     expect(h.manager.awaitingAnswer(const ['b']), isTrue);
@@ -60,36 +65,44 @@ void main() {
   test('other tracks can still be submitted meanwhile', () async {
     receivedButLost();
     await h.submitAll([('a', 1)]);
-    await h.pump();
+    await h.settlePass();
     expect(await h.submitAll([('c', 3)]), 'op-2');
   });
 
   test('a job still being sent (no answer yet) also blocks its tracks',
       () async {
+    final sent = Completer<void>();
     final answer = Completer<DeletionJobDto>();
-    h.api.onCreateJob = (_) => answer.future;
+    h.api.onCreateJob = (_) {
+      sent.complete();
+      return answer.future;
+    };
     await h.submitAll([('a', 1)]);
-    await h.pump();
-    expect(h.job('op-1')!.phase, DeleteJobPhase.submitting);
-    expect(h.manager.awaitingAnswer(const ['a']), isTrue);
+    await sent.future;
+    try {
+      expect(h.job('op-1')!.phase, DeleteJobPhase.submitting);
+      expect(h.manager.awaitingAnswer(const ['a']), isTrue);
 
-    await expectAwaitingRefusal([('a', 1)]);
-
-    answer.complete(
-      DeletionJobDto.fromJson(
-        deletionJobJson('op-1', [deletionItemJson('a', baseRevision: 1)]),
-      ),
-    );
-    await h.pump();
+      await expectAwaitingRefusal([('a', 1)], held: true);
+      expect(answer.isCompleted, isFalse,
+          reason: 'refused while the send is still unanswered');
+    } finally {
+      answer.complete(
+        DeletionJobDto.fromJson(
+          deletionJobJson('op-1', [deletionItemJson('a', baseRevision: 1)]),
+        ),
+      );
+      await h.settlePass();
+    }
   });
 
   test('once the server answers (accepted), the tracks are no longer '
       'awaiting', () async {
     receivedButLost();
     await h.submitAll([('a', 1)]);
-    await h.pump();
+    await h.settlePass();
     h.timers.fire(); // the status query finds the job
-    await h.pump();
+    await h.settlePass();
     expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
     expect(h.manager.awaitingAnswer(const ['a']), isFalse);
   });
@@ -98,7 +111,7 @@ void main() {
       'refuses', () async {
     receivedButLost();
     await h.submitAll([('a', 1)]);
-    await h.pump();
+    await h.settlePass();
     await h.manager.quiesce();
     h.manager = h.build(); // a relaunch over the same database
     expect(h.manager.jobs.value, isEmpty);
@@ -120,7 +133,7 @@ void main() {
     ]);
     expect(results.whereType<String>(), hasLength(1));
     expect(results.whereType<DeletionAwaitingAnswer>(), hasLength(1));
-    await h.pump();
+    await h.settlePass();
     expect(await h.submissions(), hasLength(1));
   });
 }

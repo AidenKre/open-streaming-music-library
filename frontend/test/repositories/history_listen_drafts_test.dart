@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
@@ -10,6 +9,7 @@ import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 ListenDraft _draft(String uuid, {int micros = 5000000, int checkpoint = 10}) =>
     ListenDraft(
@@ -40,12 +40,10 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
     repo = HistoryRepository(db);
   });
-  tearDown(() => db.close());
-
   Future<List<HistoryEvent>> events() => db.select(db.historyEvents).get();
 
   test('a checkpoint creates the draft and later ones update it', () async {
@@ -137,8 +135,8 @@ void main() {
     expect((await repo.drafts()).single.listenUuid, u);
   });
 
-  // U26-A-07: one frozen draft whose stored payload cannot be read made
-  // drafts() throw, so recovery settled none of the others.
+  // One unreadable frozen draft must not make drafts() throw: recovery
+  // would settle none of the others.
   test('a draft whose payload cannot be read is skipped, the rest are listed',
       () async {
     const good = '44444444-4444-4444-8444-444444444444';
@@ -167,10 +165,9 @@ void main() {
     expect(await db.select(db.activeListens).get(), hasLength(4));
   });
 
-  // B.13 (U26-A-01): the drafts read their stored payload with the one
-  // strict reader the transport uses, so a payload missing a key is
-  // unreadable (it was read with the measure as unknown) and skipped like
-  // the others; the app always writes every key.
+  // The drafts read their stored payload with the one strict reader the
+  // transport uses, so a payload missing a key is unreadable and skipped
+  // like the others; the app always writes every key.
   test('a stored payload missing a key is unreadable and skipped', () async {
     const good = '88888888-8888-4888-8888-888888888888';
     const missingKey = '99999999-9999-4999-8999-999999999999';

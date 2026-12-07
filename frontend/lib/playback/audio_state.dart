@@ -11,11 +11,11 @@ class PlaybackSlice {
   /// Presentation summary of the axes below (idle/loading/playing/paused).
   final PlayerStatus status;
 
-  /// SC-27 desired-transport axis: did the user ask for audio? Independent
+  /// Desired-transport axis: did the user ask for audio? Independent
   /// of [processing] (what the engine is doing) and of the lifecycle.
   final bool playWhenReady;
 
-  /// SC-27 processing axis.
+  /// Processing axis.
   final EngineProcessingState processing;
   final Duration position;
 
@@ -26,8 +26,8 @@ class PlaybackSlice {
   final Duration? measuredDuration;
   final double volume;
 
-  /// Best known duration (SC-27 invariant 15): measured, else catalog,
-  /// else unknown (null, never zero).
+  /// Best known duration: measured, else catalog, else unknown (null,
+  /// never zero).
   Duration? get duration => measuredDuration ?? catalogDuration;
 
   const PlaybackSlice({
@@ -146,7 +146,7 @@ class AudioState {
   }
 }
 
-/// SC-27 lifecycle axis: does the playback runtime accept work?
+/// Lifecycle axis: does the playback runtime accept work?
 /// Independent of the desired transport and the processing state.
 ///  * [none]: no live session yet; no request is held back.
 ///  * [active]: the session is ready; no request is held back.

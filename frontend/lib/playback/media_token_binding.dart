@@ -2,8 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
-/// What the binding gate drives in the playback engine (sign-off OPEN-M-11
-/// step D).
+/// What the binding gate drives in the playback engine.
 abstract interface class MediaTokenSources {
   /// The next verification: stream sources built without the media token get
   /// it. The current item is replaced too, safely: a stream without the token
@@ -17,10 +16,9 @@ abstract interface class MediaTokenSources {
 }
 
 /// Whether stream sources cannot be played now: offline, or the server check
-/// failed. A pending verdict is not unavailable (sign-off OPEN-M-11 step D),
-/// except that a retry of a failed check ([lastVerdictFailed]) stays
-/// unavailable so nothing blinks; a probe after a success (launch, resume,
-/// refocus) is not.
+/// failed. A pending verdict is not unavailable, except that a retry of a
+/// failed check ([lastVerdictFailed]) stays unavailable so nothing blinks; a
+/// probe after a success (launch, resume, refocus) is not.
 bool remoteStreamsUnavailable({
   required bool offline,
   required BindingGateState gate,
@@ -30,7 +28,7 @@ bool remoteStreamsUnavailable({
     gate is BindingUnverified ||
     (gate is BindingVerifying && lastVerdictFailed);
 
-/// What the playback core does for a gate state (sign-off OPEN-M-11 step D).
+/// What the playback core does for a gate state.
 enum MediaTokenAction {
   none,
 
@@ -70,7 +68,7 @@ final streamsUnavailableProvider = Provider<bool Function()>((ref) => () =>
 /// The reactive form of [streamsUnavailableProvider], for the screens to
 /// watch: it rebuilds on offline changes and on every gate state. A pending
 /// verdict is not unavailable, so nothing flickers on launch, resume or
-/// refocus (sign-off OPEN-M-11 Part N). Both use [remoteStreamsUnavailable].
+/// refocus. Both use [remoteStreamsUnavailable].
 final streamsUnavailableNowProvider = Provider<bool>((ref) {
   final offline = ref.watch(offlineModeProvider);
   ServerBindingGate? gate;

@@ -1,8 +1,6 @@
-// Phase 9 §5 / SC-07 / 9-U05 (hide preference) / 9-R02 (persisted local
-// hide preference): `HomeLayoutPreferences` stores the hidden Home section
-// ids on the device. A hidden section stays hidden in a new app session (a
-// new container over the same stored preferences); showing it again removes
-// it from the stored set.
+// `HomeLayoutPreferences` stores the hidden Home section ids on the device. A
+// hidden section stays hidden in a new app session (a new container over the
+// same stored preferences); showing it again removes it from the stored set.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/providers.dart';
@@ -87,7 +85,7 @@ void main() {
     expect(again.hidden, {rediscover});
   });
 
-  // U28-B-05: a refused save must not look saved. The toggle's error report
+  // A refused save must not look saved. The toggle's error report
   // shows (the call throws) and the published state stays as stored.
   test('a save the platform refuses throws and keeps the stored state',
       () async {
@@ -121,7 +119,7 @@ void main() {
     expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {more});
   });
 
-  // Review r1 F7: two toggles inside one platform write both stick.
+  // Two toggles inside one platform write both stick.
   test('two changes in flight at once both land', () async {
     final c = container();
     await load(c);

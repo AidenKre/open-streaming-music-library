@@ -169,7 +169,7 @@ mixin RootBrowseMixin<W extends ConsumerStatefulWidget, T>
     }
     return Column(
       children: [
-        // Results kept from before the failure (4A.3), under the error.
+        // Results kept from before the failure, under the error.
         if (search.failed)
           SearchFailedNotice(compact: true, onRetry: search.retry),
         if (search.isCapped)

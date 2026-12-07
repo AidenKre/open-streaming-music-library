@@ -1,4 +1,4 @@
-"""Duplicate detection (Phase 6.5, spec §5).
+"""Duplicate detection.
 
 Holds the pure comparator (no I/O, no numpy) and the finder.
 """
@@ -7,25 +7,32 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
+import sqlite3
 import struct
+import urllib.parse
 from dataclasses import asdict, dataclass
 from typing import Literal, Sequence
 
 from app.core.owner import _require_owner
+from app.core.upload_states import STAGED_MATCH_STATES
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,
     FingerprintIdentity,
     FingerprintUnavailable,
     exact_match,
+    identity_from_columns,
 )
+
+log = logging.getLogger(__name__)
 
 # Bump whenever the comparator's logic changes.
 COMPARATOR_ALGORITHM = "osml-fp-ber-v2"
 
-# Diversity looks only at the top 14 bits of each uint32 item (spec 4.2,
-# following pg_acoustid compare2); the low bits carry hiss and dither.
+# Diversity looks only at the top 14 bits of each uint32 item
+# (following pg_acoustid compare2); the low bits carry hiss and dither.
 COARSE_KEY_BITS = 14
 # Names the rule that turns a print into current / too_short / low_information.
 CLASSIFIER_ALGORITHM = "osml-fp-class-v1"
@@ -136,7 +143,8 @@ def prepare_fingerprint(items) -> PreparedFingerprint:
 
 
 def compare_fingerprints(
-    a, b, params: MatcherParams, *, duration_a_s=None, duration_b_s=None
+    a, b, params: MatcherParams, *, duration_a_s=None, duration_b_s=None,
+    below: float | None = None,
 ) -> FingerprintComparison | None:
     """Best alignment of two uint32 fingerprints by minimum bit error rate.
 
@@ -152,12 +160,26 @@ def compare_fingerprints(
     ``8 - 7 * diversity`` when the less diverse side's whole-fingerprint
     diversity is below 1.0. ``alignments`` and ``items_compared`` count the
     offsets compared and the items XORed over them. ``a`` may be a
-    ``PreparedFingerprint`` (the same result, without repacking it).
+    ``PreparedFingerprint`` (the same result, without repacking it). ``b`` may be
+    a stored print's little-endian bytes (read as they are, without repacking
+    them) or its items. With ``below`` set, a pair whose ``1 - ber`` is already
+    under it answers None before the diversity of ``b`` is worked out: the
+    diversity can only lower a score (its exponent ``8 - 7 * diversity`` is at
+    least 1, on a score between 0 and 1), so such a pair is below ``below`` too.
     """
     prepared = a if isinstance(a, PreparedFingerprint) else prepare_fingerprint(a)
-    na, nb = len(prepared.items), len(b)
+    if isinstance(b, (bytes, bytearray, memoryview)):
+        pb = bytes(b)
+        if len(pb) % 4:
+            raise ValueError(f"fingerprint blob length {len(pb)} is not a multiple of 4")
+        nb = len(pb) // 4
+        items_b = None
+    else:
+        nb = len(b)
+        pb = struct.pack(f"<{nb}I", *b)
+        items_b = b
+    na = len(prepared.items)
     pa = prepared.packed
-    pb = struct.pack(f"<{nb}I", *b)
     from_bytes = int.from_bytes
     best = None  # (ber, offset, overlap)
     alignments = items_compared = 0
@@ -181,7 +203,11 @@ def compare_fingerprints(
         return None
     ber, offset, overlap = best
     score = 1 - ber
-    diversity = min(prepared.diversity, _penalty_diversity(b))
+    if below is not None and score < below:
+        return None
+    if items_b is None:
+        items_b = struct.unpack(f"<{nb}I", pb)
+    diversity = min(prepared.diversity, _penalty_diversity(items_b))
     if diversity < 1.0:
         score = score ** (8 - 7 * diversity)
     return FingerprintComparison(
@@ -205,7 +231,7 @@ def band_for(score: float, params: MatcherParams) -> FingerprintBand | None:
 def matcher_version(params: MatcherParams) -> str:
     """Stable hash of the algorithm id, the matching parameters and the diversity rule.
 
-    A change re-queues matching (spec 6.4). Constants are read at call time.
+    A change re-queues matching. Constants are read at call time.
     ``min_items`` and ``min_diversity`` are left out: they decide a print's class
     (see ``classifier_version``), not how two prints are compared.
     """
@@ -241,7 +267,7 @@ def classifier_version(params: MatcherParams) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
 
 
-# --- the finder (spec §5) -------------------------------------------------------------------
+# --- the finder -------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -253,7 +279,7 @@ class TrackRef:
 
 @dataclass(frozen=True)
 class StagedRef:
-    """A Phase 7 staged upload item, by its item uuid."""
+    """A staged upload item, by its item uuid."""
 
     item_uuid: str
 
@@ -266,11 +292,11 @@ class StagedIdentity:
     identity: AudioIdentity
 
 
-# ``matcher_version`` of a pair seeded as dismissed (Phase 7 keep-both); the worker's
+# ``matcher_version`` of a pair seeded as dismissed (upload keep-both); the worker's
 # next refresh overwrites it.
 SEEDED_MATCHER_VERSION = "seeded"
 
-# Stored ``band_rank`` of a candidate row (spec 6.1): lower sorts first.
+# Stored ``band_rank`` of a candidate row: lower sorts first.
 BAND_RANK: dict[str, int] = {"exact": 0, "strong": 1, "possible": 2}
 
 
@@ -291,9 +317,9 @@ class LayerCoverage:
     """
 
     subject_state: str  # the subject's own state on this layer, e.g. "current", "too_short", "unavailable"
-    library_pending: int  # not yet computed for this layer (unknown)
-    library_failed: int  # computation failed (unknown)
-    library_not_comparable: int  # unsupported / too_short / low_information by design; disclosed, not blocking
+    library_pending: int | None  # not yet computed for this layer (unknown); None: not computed at all
+    library_failed: int | None  # computation failed (unknown); None: not computed at all
+    library_not_comparable: int | None  # unsupported / too_short / low_information by design; disclosed, not blocking
 
 
 @dataclass(frozen=True)
@@ -303,7 +329,7 @@ class DuplicateReport:
     matches: tuple[DuplicateMatch, ...]
 
     def no_duplicates_found(self, *, layers) -> bool:
-        """THE spec section 5 rule: may a consumer say "no duplicates found"?
+        """The one rule: may a consumer say "no duplicates found"?
 
         True only when ``matches`` is empty and, for every named layer
         ("exact" and/or "fingerprint"), the subject's state is "current" and
@@ -317,12 +343,18 @@ class DuplicateReport:
             return False
         for name in layers:
             cov = getattr(self, name)
-            if cov.subject_state != "current" or cov.library_pending or cov.library_failed:
+            if (
+                cov.subject_state != "current"
+                or cov.library_pending is None
+                or cov.library_failed is None
+                or cov.library_pending
+                or cov.library_failed
+            ):
                 return False
         return True
 
 
-def _coverage(
+def coverage(
     conn, identity: AudioIdentity, owner_id: int, exclude: frozenset[str]
 ) -> tuple[LayerCoverage, LayerCoverage]:
     """Per-layer coverage of the owner's live tracks (minus ``exclude``), one query.
@@ -378,13 +410,15 @@ def _compare_prints(
     items, params: MatcherParams,
 ) -> tuple[FingerprintBand, float] | None:
     """THE fingerprint match rule: same algorithm, inside the window, comparable, banded.
-    ``prepared`` is ``subject.items`` prepared once for the lookup."""
+    ``prepared`` is ``subject.items`` prepared once for the lookup; ``items`` is the
+    other print's items or its stored bytes."""
     if algorithm != subject.algorithm:
         return None
     if not within_duration_window(subject.duration_s, duration_s, params):
         return None
     cmp = compare_fingerprints(
-        prepared, items, params, duration_a_s=subject.duration_s, duration_b_s=duration_s
+        prepared, items, params, duration_a_s=subject.duration_s, duration_b_s=duration_s,
+        below=params.possible,
     )
     if cmp is None:
         return None
@@ -400,7 +434,7 @@ def _fingerprint_matches(
     extra_subjects: Sequence[StagedIdentity],
     params: MatcherParams,
 ) -> list[DuplicateMatch]:
-    from app.services.fingerprinter import unpack_fingerprint  # import cycle
+    from app.services.fingerprinter import MAX_FINGERPRINT_ITEMS  # import cycle
 
     if not isinstance(subject, FingerprintIdentity) or subject.state != "current":
         return []
@@ -418,7 +452,10 @@ def _fingerprint_matches(
     for uuid_id, algorithm, duration_s, blob in rows:
         if uuid_id in exclude:
             continue
-        hit = _compare_prints(subject, prepared, algorithm, duration_s, unpack_fingerprint(blob), params)
+        if len(blob) % 4 or len(blob) // 4 > MAX_FINGERPRINT_ITEMS:
+            log.warning("stored print unreadable, skipped")  # one bad row costs one comparison
+            continue
+        hit = _compare_prints(subject, prepared, algorithm, duration_s, blob, params)
         if hit is not None:
             found.append(DuplicateMatch(TrackRef(uuid_id), "fingerprint", hit[0], hit[1]))
     for staged in extra_subjects:
@@ -429,6 +466,79 @@ def _fingerprint_matches(
         if hit is not None:
             found.append(DuplicateMatch(staged.ref, "fingerprint", hit[0], hit[1]))
     return found
+
+
+# The helper process's one read-only connection, opened on its first request
+# and kept (path, connection). Only ``fingerprint_matches`` uses it.
+_helper_connection: tuple[str, sqlite3.Connection] | None = None
+
+
+def _helper_connection_to(database_path: str) -> sqlite3.Connection:
+    global _helper_connection
+    if _helper_connection is not None and _helper_connection[0] == database_path:
+        return _helper_connection[1]
+    _close_helper_connection()
+    uri = f"file:{urllib.parse.quote(database_path)}?mode=ro"
+    conn = sqlite3.connect(uri, uri=True)
+    _helper_connection = (database_path, conn)
+    return conn
+
+
+def _close_helper_connection() -> None:
+    global _helper_connection
+    held, _helper_connection = _helper_connection, None
+    if held is not None:
+        held[1].close()
+
+
+# The owner's other items in the waiting states whose print could match: bound
+# owner, the item left out, the algorithm, the duration window, then the states.
+_WAITING_PRINTS_SQL = (
+    "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "
+    "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
+    "WHERE i.owner_id = ? AND i.item_uuid IS NOT ? AND i.fp_state = 'current' AND i.fp_algorithm = ? "
+    "AND i.fp_duration_s BETWEEN ? AND ? "
+    f"AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))}) ORDER BY i.item_uuid"
+)
+
+
+def fingerprint_matches(
+    database_path: str,
+    owner_id: int,
+    subject_print: FingerprintIdentity,
+    params: MatcherParams,
+    exclude: frozenset[str],
+    staged: str | None,
+    *,
+    include_waiting: bool = True,
+) -> list[DuplicateMatch]:
+    """The fingerprint layer of ``find_matches``, run by the helper process on
+    its own read-only connection: the owner's library prints, then the prints of
+    the owner's waiting upload items (``STAGED_MATCH_STATES``) except ``staged``,
+    the item that is being checked. It reads those itself, so only the subject's
+    print is sent to it. Every query filters on the owner. With
+    ``include_waiting`` false (the identity worker, which stores no match with
+    an upload item) no waiting print is read or compared."""
+    owner = _require_owner(owner_id)
+    if not isinstance(subject_print, FingerprintIdentity) or subject_print.state != "current":
+        return []
+    conn = _helper_connection_to(database_path)
+    if not include_waiting:
+        return _fingerprint_matches(conn, subject_print, owner, exclude, (), params)
+    lo, hi = duration_window(subject_print.duration_s, params)
+    cursor = conn.execute(
+        _WAITING_PRINTS_SQL, (owner, staged, subject_print.algorithm, lo, hi, *STAGED_MATCH_STATES)
+    )
+    names = [d[0] for d in cursor.description]
+    waiting = []
+    for row in cursor.fetchall():
+        try:
+            identity = identity_from_columns(dict(zip(names, row)))
+        except ValueError as e:  # skipped and logged, as the in-process finder does
+            log.warning("staged identity unreadable, skipped: %s", type(e).__name__)
+            continue
+        waiting.append(StagedIdentity(StagedRef(row[names.index("item_uuid")]), identity))
+    return _fingerprint_matches(conn, subject_print, owner, exclude, waiting, params)
 
 
 def _rank_key(m: DuplicateMatch):
@@ -450,6 +560,95 @@ def _fingerprint_state(fp) -> str:
     return fp.state
 
 
+def exact_library_matches(
+    conn, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
+) -> tuple[str, ...]:
+    """The owner's live track uuids whose exact hash matches ``exact``.
+
+    One indexed equality lookup on (kind, digest); ``current`` rows and
+    ``pending`` rows that still carry a digest. The rows carry sample rate,
+    channels and bit depth; ``exact_match`` decides. ``exclude`` is skipped. Ordered by uuid, as the finder ranks them.
+    """
+    owner = _require_owner(owner_id)
+    rows = conn.execute(
+        "SELECT i.uuid_id, i.sample_rate_hz, i.channels, i.bits_per_sample "
+        "FROM track_audio_identity i JOIN live_tracks lt ON lt.uuid_id = i.uuid_id "
+        "WHERE i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
+        "AND i.exact_state IN ('current','pending') AND lt.owner_id = ?",
+        (exact.kind, exact.digest, owner),
+    ).fetchall()
+    found: list[str] = []
+    for row in rows:
+        uuid_id = row[0]
+        if uuid_id in exclude:
+            continue
+        candidate = ExactAudioHash(exact.kind, exact.digest, row[1], row[2], row[3])
+        if exact_match(exact, candidate):
+            found.append(uuid_id)
+    return tuple(sorted(found))
+
+
+_STAGED_EXACT_SQL = (
+    "SELECT i.item_uuid, i.sample_rate_hz, i.channels, i.bits_per_sample "
+    "FROM upload_item_audio_identity i JOIN upload_items u "
+    "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
+    "WHERE i.owner_id = ? AND i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
+    "AND i.item_uuid IS NOT ? "
+    f"AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))})"
+)
+
+
+def exact_staged_matches(
+    conn, exact: ExactAudioHash, owner_id: int, exclude_item: str | None
+) -> tuple[str, ...]:
+    """The owner's item uuids in the waiting states whose exact hash matches.
+
+    Reads through ``idx_upload_identity_exact``; ``exclude_item`` (the subject's
+    own item) is never listed. Ordered by item uuid (sorted here, so the
+    index decides the plan, not the order).
+    """
+    owner = _require_owner(owner_id)
+    rows = conn.execute(
+        _STAGED_EXACT_SQL, (owner, exact.kind, exact.digest, exclude_item, *STAGED_MATCH_STATES)
+    ).fetchall()
+    found: list[str] = []
+    for row in rows:
+        candidate = ExactAudioHash(exact.kind, exact.digest, row[1], row[2], row[3])
+        if exact_match(exact, candidate):
+            found.append(row[0])
+    return tuple(sorted(found))
+
+
+def exact_upload_matches(conn, identity: AudioIdentity, owner_id: int, item_uuid: str) -> list[DuplicateMatch]:
+    """An upload item's exact matches: the owner's library tracks, then the
+    other waiting items."""
+    exact = identity.exact
+    library, staged = (), ()
+    if isinstance(exact, ExactAudioHash):
+        library = exact_library_matches(conn, exact, owner_id, frozenset())
+        staged = exact_staged_matches(conn, exact, owner_id, item_uuid)
+    return [DuplicateMatch(TrackRef(u), "exact", "exact", None) for u in library] + [
+        DuplicateMatch(StagedRef(u), "exact", "exact", None) for u in staged]
+
+
+def merge_duplicate_report(
+    report: DuplicateReport, exact: Sequence[DuplicateMatch], newer: Sequence[DuplicateMatch]
+) -> DuplicateReport:
+    """``report`` with its exact matches replaced by ``exact`` and the
+    fingerprint matches of ``newer`` added: one match per subject, an exact
+    one first, else the strongest; coverage unchanged."""
+    exact_subjects = {m.subject for m in exact}
+    strongest: dict[TrackRef | StagedRef, DuplicateMatch] = {}
+    for m in [*report.matches, *newer]:
+        if m.kind == "exact" or m.subject in exact_subjects:
+            continue
+        held = strongest.get(m.subject)
+        if held is None or _rank_key(m) < _rank_key(held):
+            strongest[m.subject] = m
+    matches = tuple(sorted([*exact, *strongest.values()], key=_rank_key))
+    return DuplicateReport(exact=report.exact, fingerprint=report.fingerprint, matches=matches)
+
+
 def find_matches(
     conn,
     identity: AudioIdentity,
@@ -466,23 +665,10 @@ def find_matches(
     """
     owner = _require_owner(owner_id)
     subject = identity.exact
-    library: list[str] = []
+    library: tuple[str, ...] = ()
     staged: list[StagedRef] = []
     if isinstance(subject, ExactAudioHash):
-        rows = conn.execute(
-            "SELECT i.uuid_id, i.sample_rate_hz, i.channels, i.bits_per_sample "
-            "FROM track_audio_identity i JOIN live_tracks lt ON lt.uuid_id = i.uuid_id "
-            "WHERE i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
-            "AND i.exact_state IN ('current','pending') AND lt.owner_id = ?",
-            (subject.kind, subject.digest, owner),
-        ).fetchall()
-        for row in rows:
-            uuid_id = row[0]
-            if uuid_id in exclude:
-                continue
-            candidate = ExactAudioHash(subject.kind, subject.digest, row[1], row[2], row[3])
-            if exact_match(subject, candidate):
-                library.append(uuid_id)
+        library = exact_library_matches(conn, subject, owner, exclude)
         staged = [
             s.ref for s in extra_subjects if exact_match(subject, s.identity.exact)
         ]
@@ -534,7 +720,7 @@ def find_duplicates(
     typically the subject track itself when re-checking an existing track.
 
     ``extra_subjects`` are other candidates that are not library tracks yet
-    (Phase 7's active staged items). They go through both layers and are
+    (an upload's active staged items). They go through both layers and are
     reported as ``StagedRef`` matches. They must be the same owner's staged
     items: the finder cannot check their owner, so passing another user's
     staged items would pair across users.
@@ -552,5 +738,5 @@ def find_duplicates(
         conn, identity, owner_id=owner_id, exclude=exclude,
         extra_subjects=extra_subjects, params=params,
     )
-    exact_cov, fp_cov = _coverage(conn, identity, owner_id, exclude)
+    exact_cov, fp_cov = coverage(conn, identity, owner_id, exclude)
     return DuplicateReport(exact_cov, fp_cov, matches)

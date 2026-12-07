@@ -1,11 +1,6 @@
-"""Phase 7A.1d, decision O4 / DEV-7-02 (per-user fairness): a per-user cap on
-receiving transfers (default 1) and a per-user staged quota (default 5 GiB),
-both capped by their server-wide counterparts and advertised in
-``uploads.limits``; a busy transfer slot answers 503 ``upload_slots_busy``
-(retryable, with ``Retry-After``). 7A.2b raises that error; this piece
-defines it. Kept in its own file and commits so the decision reverts alone."""
-
-import dataclasses
+"""A per-user cap on receiving transfers (default 1), capped by its
+server-wide counterpart and advertised in ``uploads.limits``; a busy transfer
+slot answers 503 ``upload_slots_busy`` (retryable, with ``Retry-After``)."""
 
 import pytest
 from fastapi import FastAPI
@@ -24,85 +19,82 @@ def _settings(**overrides) -> Settings:
 
 
 def _effective(**overrides) -> dict:
-    return dataclasses.asdict(effective_upload_limits(_settings(**overrides)))
+    return effective_upload_limits(_settings(**overrides)).model_dump()
 
 
 @pytest.fixture(autouse=True)
 def _no_upload_env(monkeypatch):
-    for name in ("UPLOAD_MAX_RECEIVES_PER_USER", "UPLOAD_USER_STAGED_QUOTA_BYTES",
-                 "UPLOAD_MAX_RECEIVES", "UPLOAD_STAGED_QUOTA_BYTES"):
+    for name in ("UPLOAD_MAX_RECEIVES_PER_DEVICE",):
         monkeypatch.delenv(name, raising=False)
 
 
-def test_the_per_user_settings_default_to_one_receive_and_5_gib():
+def test_the_per_sign_in_setting_defaults_to_four_receives():
     settings = _settings()
 
-    assert settings.upload_max_receives_per_user == 1
-    assert settings.upload_user_staged_quota_bytes == 5 * GiB
+    assert settings.upload_max_receives_per_device == 4
 
 
-def test_the_per_user_settings_are_read_from_the_environment(monkeypatch):
-    monkeypatch.setenv("UPLOAD_MAX_RECEIVES_PER_USER", "2")
-    monkeypatch.setenv("UPLOAD_USER_STAGED_QUOTA_BYTES", "77")
+def test_the_per_sign_in_setting_is_read_from_the_environment(monkeypatch):
+    monkeypatch.setenv("UPLOAD_MAX_RECEIVES_PER_DEVICE", "2")
 
     settings = _settings()
 
-    assert (settings.upload_max_receives_per_user, settings.upload_user_staged_quota_bytes) == (2, 77)
+    assert settings.upload_max_receives_per_device == 2
 
 
-@pytest.mark.parametrize("name", ["upload_max_receives_per_user", "upload_user_staged_quota_bytes"])
-def test_a_per_user_limit_must_be_positive(name):
+def test_the_per_sign_in_limit_must_be_at_least_one():
     with pytest.raises(ValidationError) as caught:
-        _settings(**{name: 0})
+        _settings(upload_max_receives_per_device=0)
     [error] = caught.value.errors()
-    assert (error["loc"], error["type"]) == ((name,), "greater_than_equal")
+    assert (error["loc"], error["type"]) == (("upload_max_receives_per_device",), "greater_than_equal")
 
 
-def test_the_effective_per_user_defaults():
+def test_the_receipt_runtime_counts_per_sign_in_with_the_setting(open_app_client):
+    with open_app_client(env={"UPLOAD_MAX_RECEIVES_PER_DEVICE": "2"}) as client:
+        slots = client.app.state.upload_receipt.slots
+
+        assert slots.try_acquire("a" * 64) is not None
+        assert slots.try_acquire("a" * 64) is not None
+        assert slots.try_acquire("a" * 64) is None
+        assert slots.try_acquire("b" * 64) is not None
+
+
+def test_the_effective_per_sign_in_defaults():
     limits = _effective()
 
-    assert (limits["receives_per_user"], limits["user_staged_quota_bytes"]) == (1, 5 * GiB)
-    # The per-user quota (5 GiB) is above the default batch (2 GiB): nothing else moves.
-    assert (limits["max_batch_bytes"], limits["max_file_bytes"]) == (2 * GiB, 250 * 1024**2)
+    assert limits["receives_per_device"] == 4
+    assert not {"receives", "receives_per_user"} & set(limits)
+    assert "user_staged_quota_bytes" not in limits
+    assert (limits["max_batch_bytes"], limits["max_file_bytes"]) == (2 * GiB, None)
 
 
-def test_a_user_can_never_have_more_than_the_server_wide_values():
-    limits = _effective(
-        upload_max_receives=2, upload_max_receives_per_user=5,
-        upload_staged_quota_bytes=300, upload_user_staged_quota_bytes=900,
-    )
+def test_the_effective_count_per_sign_in_is_the_setting():
+    limits = _effective(upload_max_receives_per_device=7)
 
-    assert (limits["receives_per_user"], limits["user_staged_quota_bytes"]) == (2, 300)
+    assert limits["receives_per_device"] == 7
 
 
-def test_a_batch_file_and_expansion_never_exceed_the_user_s_quota():
-    limits = _effective(
-        upload_user_staged_quota_bytes=100,
-        upload_max_batch_bytes=800, upload_max_file_bytes=700,
-        upload_max_expanded_bytes_per_batch=600, upload_max_expanded_member_bytes=500,
-    )
+def test_the_byte_caps_follow_their_own_settings_and_not_a_quota():
+    limits = _effective(upload_max_batch_bytes=800, upload_max_file_bytes=900)
 
-    assert {k: limits[k] for k in (
-        "max_batch_bytes", "max_file_bytes", "max_expanded_bytes_per_batch", "max_expanded_member_bytes",
-        "user_staged_quota_bytes",
-    )} == {
-        "max_batch_bytes": 100, "max_file_bytes": 100, "max_expanded_bytes_per_batch": 100,
-        "max_expanded_member_bytes": 100, "user_staged_quota_bytes": 100,
+    # A batch is its own setting and a file limit is passed through.
+    # What a user may store is the ledger's.
+    assert {k: limits[k] for k in ("max_batch_bytes", "max_file_bytes")} == {
+        "max_batch_bytes": 800, "max_file_bytes": 900,
     }
-    assert limits["staged_quota_bytes"] == 10 * GiB  # the server-wide value is unchanged
+    assert not {"staged_quota_bytes", "user_staged_quota_bytes"} & set(limits)
 
 
-def test_app_info_advertises_the_effective_per_user_values(open_app_client):
-    env = {"UPLOAD_MAX_RECEIVES_PER_USER": "4", "UPLOAD_MAX_RECEIVES": "3",
-           "UPLOAD_USER_STAGED_QUOTA_BYTES": "9000", "UPLOAD_STAGED_QUOTA_BYTES": "4000"}
-    with open_app_client(env=env) as client:
+def test_app_info_advertises_the_transfers_per_device(open_app_client):
+    with open_app_client(env={"UPLOAD_MAX_RECEIVES_PER_DEVICE": "3"}) as client:
         limits = client.get("/app/info").json()["uploads"]["limits"]
 
-    assert (limits["receives"], limits["receives_per_user"]) == (3, 3)
-    assert (limits["staged_quota_bytes"], limits["user_staged_quota_bytes"]) == (4000, 4000)
+    assert limits["receives_per_device"] == 3
+    assert not {"receives", "receives_per_user"} & set(limits)
+    assert not {"staged_quota_bytes", "user_staged_quota_bytes"} & set(limits)
 
 
-# ── 503 upload_slots_busy (SC-22) ──────────────────────────────────────────
+# ── 503 upload_slots_busy ───────────────────────────────────────────────────
 
 def test_slots_busy_is_a_retryable_503_with_retry_after():
     error = upload_slots_busy(retry_after_s=7)

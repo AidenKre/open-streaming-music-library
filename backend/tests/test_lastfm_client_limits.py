@@ -1,7 +1,7 @@
-"""9D.1c: the client's limits (spec §7.8, 9-U09 client).
+"""The client's limits.
 
-"Certificate verification is on, redirects are not followed, a request is
-abandoned after 20 seconds in total, and reading stops at 1 MiB." The
+Certificate verification is on, redirects are not followed, a request is
+abandoned after 20 seconds in total, and reading stops at 1 MiB. The
 deadline runs on an injected clock; the cap is enforced while streaming, not
 after reading the whole reply.
 """
@@ -152,8 +152,8 @@ def test_an_abandoned_reply_is_closed():
 
 
 def test_the_default_transport_verifies_certificates_and_never_redirects_or_retries(monkeypatch):
-    # 9-R1-18: observed through the arguments the client builds its transport
-    # with (httpx's defaults: verify=True, retries=0), not httpx's private pool.
+    # Observed through the arguments the client builds its transport with
+    # (httpx's defaults: verify=True, retries=0), not httpx's private pool.
     built = []
 
     class RecordingTransport(httpx.BaseTransport):

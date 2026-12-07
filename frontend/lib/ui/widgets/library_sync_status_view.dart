@@ -6,15 +6,18 @@ import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 
-/// The library sync's feedback for a feed (Home, Search): a bounded
-/// progress line while syncing, an error with Retry after a failure, and
+/// The library sync's feedback for a feed (Home, Search, Tracks): a bounded
+/// progress line while syncing unless [showProgress] is false (Tracks starts
+/// a sync each time it opens), an error with Retry after a failure, and
 /// nothing otherwise. A server whose library looks restored from an older
 /// backup gets its own text and a Reset… that opens the "Reset and
-/// disconnect?" sheet instead of Retry (decision 3 (a)); the app never resets
-/// on its own. Observes the model status; input goes to the session
-/// controller (SC-26).
+/// disconnect?" sheet instead of Retry; the app never resets on its own.
+/// Observes the model status; input goes to the session controller.
 class LibrarySyncStatusView extends ConsumerWidget {
-  const LibrarySyncStatusView({super.key});
+  const LibrarySyncStatusView({super.key, this.showProgress = true});
+
+  /// False: nothing shows while syncing; failure and restored are unchanged.
+  final bool showProgress;
 
   /// The last library sync failed.
   static const failedMessage = "Couldn't sync your library.";
@@ -34,6 +37,7 @@ class LibrarySyncStatusView extends ConsumerWidget {
       case LibrarySyncStatus.idle:
         return const SizedBox.shrink();
       case LibrarySyncStatus.syncing:
+        if (!showProgress) return const SizedBox.shrink();
         return Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: Column(
@@ -62,7 +66,7 @@ class LibrarySyncStatusView extends ConsumerWidget {
                 child: Text(
                   restored
                       ? serverRestoredMessage
-                      : failedMessage,
+                      : ref.watch(librarySyncRefusalProvider) ?? failedMessage,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.error,
                   ),
@@ -86,7 +90,7 @@ class LibrarySyncStatusView extends ConsumerWidget {
 /// The restored-server line's Reset…: the existing Disconnect confirmation,
 /// with what would be lost; only a confirmed sheet resets. One sheet at a
 /// time: a second tap while the loss lines are read or the sheet is open
-/// does nothing (pre-merge review D4-06).
+/// does nothing.
 class _RestoredResetButton extends ConsumerStatefulWidget {
   const _RestoredResetButton();
 

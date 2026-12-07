@@ -1,14 +1,12 @@
-// Sign-off OPEN-M-11 (2026-11-17): while the server is not verified the token
-// client withholds a download's request (TokenWithheldException). For the
-// downloads that is a wait, like a 401 or an outage: the downloader reports
-// `notVerified`, the job goes back to Queued (never Failed), the pool pauses
-// without a loop, and the next verification resumes it by itself.
+// While the server is not verified the token client withholds a download's
+// request (TokenWithheldException). For the downloads that is a wait, like a
+// 401 or an outage: the downloader reports `notVerified`, the job goes back
+// to Queued (never Failed), the pool pauses without a loop, and the next
+// verification resumes it by itself.
 import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -20,7 +18,6 @@ import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/download/worker_pool.dart';
@@ -32,13 +29,16 @@ import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
 
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
 import '../../helpers/test_credentials.dart';
+import '../../helpers/test_database.dart';
 
 Future<void> _insertTrack(AppDatabase db, String uuid) async {
   await db
       .into(db.tracks)
       .insert(
-        TracksCompanion.insert(uuidId: uuid, createdAt: 0, lastUpdated: 0),
+        TracksCompanion.insert(
+          uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
       );
   await db
       .into(db.trackmetadata)
@@ -130,7 +130,7 @@ void main() {
   late int networkFailures;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('download_not_verified_');
     queue = DownloadQueue();
     permit = _Permit();
@@ -171,25 +171,24 @@ void main() {
     );
   }
 
-  /// Waits until no job is active, then a few more turns (a loop would keep
-  /// asking the permit here).
-  Future<void> settle() async {
-    if (queue.state.jobs.any((j) => j.isActive)) {
-      final idle = Completer<void>();
-      void check() {
-        if (!idle.isCompleted && !queue.state.jobs.any((j) => j.isActive)) {
-          idle.complete();
-        }
-      }
-
-      queue.addListener(check);
-      try {
-        await idle.future;
-      } finally {
-        queue.removeListener(check);
-      }
+  /// Runs [action] (a pump or a resume) with a listener on the queue
+  /// registered first, and waits on the queue's own notifications until
+  /// [done] holds (by default: no job of that invocation is still active).
+  Future<void> runUntil(void Function() action, [bool Function()? done]) async {
+    final reached = done ?? () => !queue.state.jobs.any((j) => j.isActive);
+    final settled = Completer<void>();
+    void check() {
+      if (!settled.isCompleted && reached()) settled.complete();
     }
-    await pumpEventQueue(times: 20);
+
+    queue.addListener(check);
+    try {
+      action();
+      check();
+      await settled.future;
+    } finally {
+      queue.removeListener(check);
+    }
   }
 
   test('the downloader maps a withheld request to notVerified, with no '
@@ -221,8 +220,7 @@ void main() {
     );
     queue.addAll([for (var i = 0; i < n; i++) _job('u$i')]);
 
-    pool.pump();
-    await settle();
+    await runUntil(pool.pump);
 
     expect(pool.verifyPaused, isTrue);
     expect(queue.state.jobs.where((j) => j.isQueued), hasLength(n),
@@ -233,12 +231,15 @@ void main() {
     final asked = permit.asked;
 
     pool.pump(); // an enqueue, or back online
-    await settle();
+    expect(queue.state.jobs.where((j) => j.isActive), isEmpty,
+        reason: 'a paused pump starts nothing');
     expect(permit.asked, asked, reason: 'paused: nothing restarts');
 
     permit.allow = true;
-    pool.resumeAfterVerified();
-    await settle();
+    await runUntil(
+      pool.resumeAfterVerified,
+      () => queue.state.jobs.every((j) => j.status is Completed),
+    );
     expect(pool.verifyPaused, isFalse);
     expect(requests, n);
     expect(queue.state.jobs.where((j) => j.status is Completed), hasLength(n));
@@ -282,26 +283,28 @@ void main() {
     final controlled = ControlledGate(db);
     addTearDown(controlled.dispose);
     final seen = <http.BaseRequest>[];
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      httpClientProvider.overrideWithValue(MockClient((req) async {
-        seen.add(req);
-        return http.Response.bytes([1, 2, 3], 200);
-      })),
-      sessionUrlProvider.overrideWithValue('http://s'),
-      credentialsProvider.overrideWithValue(testCredentials),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      coverArtDirectoryProvider.overrideWithValue(tempDir),
-      downloadDirectoryProvider.overrideWithValue(() async => tempDir),
-      queueWarmServiceProvider.overrideWithValue(_NoWarm()),
-      streamQualityProvider.overrideWithValue('320'),
-    ]);
-    addTearDown(c.dispose);
+    final c = testContainer(
+      db: db,
+      gate: controlled.gate,
+      credentials: testCredentials,
+      sessionUrl: 'http://s',
+      overrides: [
+        httpClientProvider.overrideWithValue(MockClient((req) async {
+          seen.add(req);
+          return http.Response.bytes([1, 2, 3], 200);
+        })),
+        coverArtDirectoryProvider.overrideWithValue(tempDir),
+        downloadDirectoryProvider.overrideWithValue(() async => tempDir),
+        queueWarmServiceProvider.overrideWithValue(_NoWarm()),
+        streamQualityProvider.overrideWithValue('320'),
+      ],
+    );
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.fail(ApiException(500, 'app/info broke'));
-    await pumpEventQueue();
+    final after = controlled.probeSequence;
+    final failed = controlled.gate.startConnection('http://s');
+    (await controlled.nextProbe(after: after, url: 'http://s'))
+        .fail(ApiException(500, 'app/info broke'));
+    await failed;
     expect(controlled.gate.state, isA<BindingUnverified>());
 
     final manager = c.read(downloadManagerProvider);
@@ -310,9 +313,7 @@ void main() {
         'the withheld attempt put the job back in the queue');
     expect(seen, isEmpty, reason: 'withheld while unverified');
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await _until(manager, () => manager.state.jobs.single.status is Completed,
         'the verification resumed the download and it completed');
 

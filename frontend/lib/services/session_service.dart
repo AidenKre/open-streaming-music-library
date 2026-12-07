@@ -49,11 +49,11 @@ void _logDatabaseRefusal(Ref ref, Object e) {
 }
 
 /// Whether [error] is this device's database refused for being of another
-/// schema version (pre-merge review D3-01): the controller then shows the
-/// refusal screen, whose Reset… deletes that database.
+/// schema version: the controller then shows the refusal screen, whose
+/// Reset… deletes that database.
 bool isDatabaseRefusal(Object error) => databaseVersionRefusalIn(error) != null;
 
-/// The session rules (SC-26 model; formerly inside StartupGate): which
+/// The session rules (model code; formerly inside StartupGate): which
 /// server we use, what a health result means, and the local reset.
 ///
 /// This class is the entry point. The rules live in the parts it owns, in
@@ -102,13 +102,13 @@ class SessionService {
   Future<SessionStart> resumeSavedSession() =>
       _namingRefusal(_launch.resumeSavedSession);
 
-  /// Manual connect (spec 7.4): checks an entered address and saves it
+  /// Manual connect: checks an entered address and saves it
   /// ([_ManualConnect.connect]).
   Future<ConnectOutcome> connect(String url) =>
       _namingRefusal(() => _connect.connect(url));
 
   /// A database of another schema version fails launch and connect; the
-  /// session log names it (pre-merge review D3-01), then it is rethrown.
+  /// session log names it, then it is rethrown.
   Future<T> _namingRefusal<T>(Future<T> Function() run) async {
     try {
       return await run();
@@ -118,11 +118,11 @@ class SessionService {
     }
   }
 
-  /// Log in to the saved server (spec 7.5). See [_SignInFlow].
+  /// Log in to the saved server. See [_SignInFlow].
   Future<SignInOutcome> login(String username, String password) =>
       _signInFlow.login(username, password);
 
-  /// Create an account on the saved server and sign in (spec 7.5).
+  /// Create an account on the saved server and sign in.
   Future<SignInOutcome> register(String username, String password) =>
       _signInFlow.register(username, password);
 
@@ -160,8 +160,8 @@ class SessionService {
   /// discard it, and change nothing else. A no-op when nothing is held.
   Future<void> cancelPendingSignIn() => _signInFlow.cancelPendingSignIn();
 
-  /// The authenticated client got a 401 (Phase M 7.7); [servedBy] is the
-  /// answer's server stamp. Who sent it decides between signed out and a
+  /// The authenticated client got a 401; [servedBy] is the answer's server
+  /// stamp. Who sent it decides between signed out and a
   /// different server ([_ServerBlockWatch.onUnauthorized]). Idempotent, and
   /// a no-op once this scope is disposed.
   void onUnauthorized([String? servedBy]) {
@@ -176,7 +176,7 @@ class SessionService {
   /// alike (Home and Search need the mirror without visiting a browse page;
   /// recovery triggers keep covering resume/reconnect). Once per session:
   /// a reset rebuilds the scope, and with it this service. The sync itself
-  /// awaits the SC-01 binding gate before its first request.
+  /// awaits the binding gate before its first request.
   Future<void> onSessionActivated() async {
     if (_activated) return;
     _activated = true;
@@ -187,8 +187,8 @@ class SessionService {
   /// [onSessionActivated], runs every time it is asked.
   Future<void> syncLibrary() => _ref.read(trackSyncProvider.notifier).sync();
 
-  /// Why the session is blocked: the saved server is a different library
-  /// (SC-01 rule 1) or a 401 signed us out. Network runners wait on the
+  /// Why the session is blocked: the saved server is a different library or
+  /// a 401 signed us out. Network runners wait on the
   /// binding gate; the app behaves as offline.
   ValueListenable<ServerBlockedReason> get serverBlocked =>
       _block.serverBlocked;
@@ -198,7 +198,7 @@ class SessionService {
   Future<LocalResetException?> resetForBlockedServer() =>
       _resets.resetForBlockedServer();
 
-  /// The Disconnect / reset confirmation's "will be lost" lines (SC-15).
+  /// The Disconnect / reset confirmation's "will be lost" lines.
   Future<List<String>> pendingLossSummaries() =>
       _resets.pendingLossSummaries();
 

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import dataclasses
+import logging
+import os
 import sqlite3
+import stat
 
 import threading
 from pathlib import Path
@@ -9,10 +13,76 @@ from unittest.mock import Mock, patch
 import pytest
 
 import app.services.organizer as organizer
-from app.services.cover_art_manager import CoverArtAddResult
+from app.services import file_ops
+from app.services.cover_art_manager import CoverArtAddResult, CoverArtTooManyPixels
 from app.services.import_outcome import ImportOutcome
+from app.services.keyed_locks import KeyedLocks
 from app.models.track_meta_data import TrackMetaData
 from app.services.path_sanitize import PathEscapesRoot
+
+
+class _WatchedLocks(KeyedLocks):
+    """``file_ops``' folder locks, watched. ``lock_for`` hands out the real
+    per-key lock in a wrapper that records each entry as (thread, lock). On the
+    ``contender`` thread the entry first tries the shared lock without blocking:
+    ``contended`` records whether that try was refused (False: the lock was
+    free, which a test reports), ``tried`` is set after the try, and then the
+    lock is waited for as the product waits for it."""
+
+    def __init__(self):
+        super().__init__()
+        self.entered: list[tuple[threading.Thread, threading.Lock]] = []
+        self.contender: threading.Thread | None = None
+        self.contended: bool | None = None
+        self.tried = threading.Event()
+
+    def raw(self, key) -> threading.Lock:
+        return super().lock_for(key)
+
+    def lock_for(self, key):
+        return _WatchedLock(self, super().lock_for(key))
+
+
+class _WatchedLock:
+    def __init__(self, locks: _WatchedLocks, lock: threading.Lock):
+        self.locks, self.lock = locks, lock
+
+    def __enter__(self):
+        me = threading.current_thread()
+        self.locks.entered.append((me, self.lock))
+        if me is self.locks.contender and self.locks.contended is None:
+            free = self.lock.acquire(blocking=False)
+            self.locks.contended = not free
+            self.locks.tried.set()
+            if free:
+                return self
+        self.lock.acquire()
+        return self
+
+    def __exit__(self, *exc):
+        self.lock.release()
+
+
+@pytest.fixture
+def watched_locks(monkeypatch):
+    locks = _WatchedLocks()
+    monkeypatch.setattr(file_ops, "_directory_locks", locks)
+    return locks
+
+
+def _contender(locks: _WatchedLocks, target) -> threading.Thread:
+    """A thread whose folder-lock entry is watched; ``tried`` is also set when it
+    ends, so a move that never asks for the lock is seen at once."""
+    def run():
+        try:
+            target()
+        finally:
+            locks.tried.set()
+
+    thread = threading.Thread(target=run)
+    locks.contender = thread
+    return thread
+
 
 class TestMoveFile:
     def test_move_file__source_does_not_exist__does_not_move_file(self, tmp_path: Path):
@@ -23,7 +93,7 @@ class TestMoveFile:
 
         result =organizer.move_file(file_path, file_destination_path)
 
-        assert result is False
+        assert result == file_ops.MoveResult(moved=False)
         assert not file_destination_path.is_file()
         assert not destination_dir.is_dir()
     
@@ -36,54 +106,59 @@ class TestMoveFile:
         destination_path = Path(destination_dir / "file.mp3")
         result = organizer.move_file(file_path, destination_path)
 
-        assert result is True
+        assert result == file_ops.MoveResult(moved=True)
         assert destination_dir.is_dir()
         assert destination_path.is_file()
 
-    def test_move_file__blocked_while_directory_lock_is_held__then_succeeds(self, tmp_path: Path):
+    def test_move_file__blocked_while_directory_lock_is_held__then_succeeds(
+        self, tmp_path: Path, watched_locks
+    ):
         dest_parent = tmp_path / "music"
         src = tmp_path / "b.mp3"
         src.write_bytes(b"B")
         dest = dest_parent / "b.mp3"
 
-        lock = organizer._directory_locks.lock_for(organizer.directory_lock_key(dest_parent))
+        lock = watched_locks.raw(file_ops.directory_lock_key(dest_parent))
         lock.acquire()
         results = {}
-        t = threading.Thread(
-            target=lambda: results.update(ok=organizer.move_file(src, dest))
-        )
-        t.start()
-        t.join(timeout=0.2)
-        assert t.is_alive(), "move_file proceeded without acquiring the directory lock"
-        lock.release()
+        t = _contender(watched_locks, lambda: results.update(ok=organizer.move_file(src, dest)))
+        try:
+            t.start()
+            assert watched_locks.tried.wait(5)
+            assert watched_locks.contended is True, \
+                "move_file proceeded without acquiring the directory lock"
+        finally:
+            lock.release()
+            t.join(timeout=5)
 
-        t.join(timeout=5)
-        assert results["ok"] is True
+        assert results["ok"] == file_ops.MoveResult(moved=True)
         assert dest.read_bytes() == b"B"
 
-    def test_move_file__concurrent_calls_to_same_destination__second_call_refuses(self, tmp_path: Path):
+    def test_move_file__concurrent_calls_to_same_destination__second_call_refuses(
+        self, tmp_path: Path, watched_locks
+    ):
         src_a = tmp_path / "a.mp3"
         src_a.write_bytes(b"AAAA")
         dest = tmp_path / "music" / "song.mp3"
 
         # Simulates a concurrent move_file already in its critical section.
-        lock = organizer._directory_locks.lock_for(organizer.directory_lock_key(dest.parent))
+        lock = watched_locks.raw(file_ops.directory_lock_key(dest.parent))
         lock.acquire()
         results = {}
-        t = threading.Thread(
-            target=lambda: results.update(a=organizer.move_file(src_a, dest))
-        )
-        t.start()
-        t.join(timeout=0.2)
-        assert t.is_alive()
+        t = _contender(watched_locks, lambda: results.update(a=organizer.move_file(src_a, dest)))
+        try:
+            t.start()
+            assert watched_locks.tried.wait(5)
+            assert watched_locks.contended is True
 
-        # The "other" concurrent call places a file at dest while holding the lock.
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(b"WINNER")
-        lock.release()
+            # The "other" concurrent call places a file at dest while holding the lock.
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"WINNER")
+        finally:
+            lock.release()
+            t.join(timeout=5)
 
-        t.join(timeout=5)
-        assert results["a"] is False  # correctly refuses -- dest now exists
+        assert results["a"] == file_ops.MoveResult(moved=False)  # correctly refuses -- dest now exists
         assert dest.read_bytes() == b"WINNER"  # untouched by the losing call
         assert src_a.exists()  # loser's source file preserved, not consumed
 
@@ -165,6 +240,7 @@ class TestOrganizer:
             add_to_database=add_to_database,
             add_cover_art=add_cover_art,
             release_cover_art=release_cover_art,
+            owner_id=7,
         )
         return organizer.Organizer(ctx)
     
@@ -264,7 +340,7 @@ class TestOrganizer:
         with (
             patch("app.services.organizer.get_track_metadata") as get_track_metadata,
             patch("app.services.organizer.extract_cover_art_bytes", return_value=b"art"),
-            patch("app.services.organizer.move_file", return_value=False),
+            patch("app.services.organizer.move_file", return_value=file_ops.MoveResult(moved=False)),
         ):
             get_track_metadata.return_value = TrackMetaData(
                 duration=1.0,
@@ -275,8 +351,42 @@ class TestOrganizer:
             result = organize.organize(file_path=file_path) is ImportOutcome.IMPORTED
 
         assert result is False
-        add_cover_art.assert_called_once_with(b"art")
+        add_cover_art.assert_called_once_with(b"art", 7)
         release_cover_art.assert_called_once_with(7)
+
+    def test_organize__cover_art_over_the_size_cap__imports_as_if_it_had_no_picture(self, tmp_path: Path):
+        from app.services.metadata import CoverArtTooLarge
+
+        music_dir = Path(tmp_path / "music")
+        added = []
+        add_cover_art = Mock(return_value=CoverArtAddResult(cover_art_id=7, was_created=True))
+        release_cover_art = Mock(return_value=True)
+        organize = self._create_organizing_moving_organizer(
+            music_dir=music_dir,
+            add_to_database=lambda track: added.append(track) or True,
+            add_cover_art=add_cover_art,
+            release_cover_art=release_cover_art,
+        )
+        file_path = tmp_path / "file.mp3"
+        file_path.write_bytes(b"dataaaaaaaaaa")
+
+        with (
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            patch("app.services.organizer.extract_cover_art_bytes", side_effect=CoverArtTooLarge()),
+        ):
+            get_track_metadata.return_value = TrackMetaData(
+                duration=1.0,
+                artist="artist",
+                has_album_art=True,
+            )
+
+            outcome = organize.organize(file_path=file_path)
+
+        assert outcome is ImportOutcome.IMPORTED
+        [track] = added
+        assert track.metadata.cover_art_id is None
+        add_cover_art.assert_not_called()
+        release_cover_art.assert_not_called()
 
     def test_organize__database_failure__rolls_back_file_and_cover_art(self, tmp_path: Path):
         music_dir = Path(tmp_path / "music")
@@ -311,10 +421,238 @@ class TestOrganizer:
         assert not destination_path.exists()
         release_cover_art.assert_called_once_with(11)
 
+    def test_organize__cover_art_lookup_fails__imports_without_art_and_names_the_file(
+        self, tmp_path: Path, caplog
+    ):
+        music_dir = Path(tmp_path / "music")
+        added = []
+        add_cover_art = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+        release_cover_art = Mock(return_value=True)
+        organize = self._create_organizing_moving_organizer(
+            music_dir=music_dir,
+            add_to_database=lambda track: added.append(track) or True,
+            add_cover_art=add_cover_art,
+            release_cover_art=release_cover_art,
+        )
+        file_path = tmp_path / "file.mp3"
+        file_path.write_bytes(b"dataaaaaaaaaa")
+
+        with (
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            patch("app.services.organizer.extract_cover_art_bytes", return_value=b"art"),
+            caplog.at_level(logging.WARNING, logger="uvicorn.error"),
+        ):
+            get_track_metadata.return_value = TrackMetaData(
+                duration=1.0,
+                artist="artist",
+                has_album_art=True,
+            )
+
+            outcome = organize.organize(file_path=file_path)
+
+        assert outcome is ImportOutcome.IMPORTED
+        [track] = added
+        assert track.metadata.cover_art_id is None
+        assert track.metadata.has_album_art is True
+        warnings = [
+            r.getMessage() for r in caplog.records
+            if r.levelno == logging.WARNING and "was not stored" in r.getMessage()
+        ]
+        assert len(warnings) == 1
+        assert warnings[0].startswith('Cover art of "file.mp3" of user ')
+        assert "(OperationalError); the track is imported without it and its art is read again at the next start" in warnings[0]
+
+    @pytest.mark.parametrize(
+        "error, file_name, shown_name, reason",
+        [
+            (
+                ValueError("Invalid image bytes: cannot identify image file <_io.BytesIO object at 0x1>"),
+                "file.mp3", "file.mp3", "is not an image this server can read",
+            ),
+            (
+                CoverArtTooManyPixels("Invalid image bytes: the picture has more pixels than cover art may have"),
+                "file.mp3", "file.mp3", "is too large",
+            ),
+            (
+                ValueError("Invalid image bytes: cannot identify image file <_io.BytesIO object at 0x1>"),
+                "a\nb.mp3", "a\\nb.mp3", "is not an image this server can read",
+            ),
+        ],
+    )
+    def test_organize__cover_art_is_refused__imports_without_art_and_names_file_and_user_only(
+        self, tmp_path: Path, caplog, error, file_name, shown_name, reason
+    ):
+        music_dir = Path(tmp_path / "music")
+        added = []
+        organize = self._create_organizing_moving_organizer(
+            music_dir=music_dir,
+            add_to_database=lambda track: added.append(track) or True,
+            add_cover_art=Mock(side_effect=error),
+            release_cover_art=Mock(return_value=True),
+        )
+        file_path = tmp_path / file_name
+        file_path.write_bytes(b"dataaaaaaaaaa")
+
+        with (
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            patch("app.services.organizer.extract_cover_art_bytes", return_value=b"art"),
+            caplog.at_level(logging.WARNING, logger="uvicorn.error"),
+        ):
+            get_track_metadata.return_value = TrackMetaData(
+                duration=1.0,
+                artist="artist",
+                has_album_art=True,
+            )
+
+            outcome = organize.organize(file_path=file_path)
+
+        assert outcome is ImportOutcome.IMPORTED
+        [track] = added
+        assert track.metadata.cover_art_id is None
+        warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert warnings[0].startswith(f'Art of "{shown_name}" of user ')
+        assert warnings[0].endswith(
+            f"{reason}; the track is imported without it and its art is read again at the next start"
+        )
+        assert "BytesIO" not in "".join(r.getMessage() for r in caplog.records)
+
+    def test_organize__file_on_another_device_than_the_library__is_refused_before_any_work(
+        self, tmp_path: Path, caplog
+    ):
+        music_dir = tmp_path / "music"
+        music_dir.mkdir()
+        file_path = tmp_path / "file.mp3"
+        file_path.write_bytes(b"dataaaaaaaaaa")
+        identity_calls = []
+        ctx = organizer.OrganizerContext(
+            music_library_dir=music_dir,
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=lambda track: True,
+            compute_identity=lambda path, codec: identity_calls.append(path),
+            owner_id=7,
+        )
+        organize = organizer.Organizer(ctx)
+        real_stat = os.stat
+
+        class OtherDevice:  # this module's ``os``: the incoming file reports another device
+            def __getattr__(self, name):
+                return getattr(os, name)
+
+            @staticmethod
+            def stat(path, *args, **kwargs):
+                result = real_stat(path, *args, **kwargs)
+                if Path(path) == file_path:
+                    fields = list(result)
+                    fields[stat.ST_DEV] = result.st_dev + 1
+                    return os.stat_result(fields)
+                return result
+
+        with (
+            patch.object(organizer, "os", OtherDevice()),
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            caplog.at_level(logging.WARNING, logger="app.services.organizer"),
+        ):
+            get_track_metadata.return_value = TrackMetaData(duration=1.0, artist="artist")
+
+            outcome = organize.organize(file_path=file_path)
+
+        assert outcome is ImportOutcome.MOVE_FAILED
+        get_track_metadata.assert_not_called()
+        assert identity_calls == []
+        assert file_path.exists()
+        assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+            "could not move a file: the import folder and the music library are on different filesystems"
+        ]
+
+    def test_organize__archive_member_on_another_device_than_the_library__names_the_unpack_folder(
+        self, tmp_path: Path, caplog
+    ):
+        from app.services.import_outcome import importing_archive_members
+
+        music_dir = tmp_path / "music"
+        music_dir.mkdir()
+        file_path = tmp_path / "file.mp3"
+        file_path.write_bytes(b"dataaaaaaaaaa")
+        organize = organizer.Organizer(organizer.OrganizerContext(
+            music_library_dir=music_dir,
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=lambda track: True,
+            owner_id=7,
+        ))
+        real_stat = os.stat
+
+        class OtherDevice:  # this module's ``os``: the incoming file reports another device
+            def __getattr__(self, name):
+                return getattr(os, name)
+
+            @staticmethod
+            def stat(path, *args, **kwargs):
+                result = real_stat(path, *args, **kwargs)
+                if Path(path) == file_path:
+                    fields = list(result)
+                    fields[stat.ST_DEV] = result.st_dev + 1
+                    return os.stat_result(fields)
+                return result
+
+        token = importing_archive_members.set(True)
+        try:
+            with (
+                patch.object(organizer, "os", OtherDevice()),
+                patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+                caplog.at_level(logging.WARNING, logger="app.services.organizer"),
+            ):
+                outcome = organize.organize(file_path=file_path)
+        finally:
+            importing_archive_members.reset(token)
+
+        assert outcome is ImportOutcome.MOVE_FAILED
+        get_track_metadata.assert_not_called()
+        assert file_path.exists()
+        assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
+            "could not move a file: MUSIC_LIBRARY_DIR/.import-unpack, where archives are unpacked,"
+            " and the user's music folder are on different filesystems"
+        ]
+
+    def test_organize__database_failure_and_art_release_fails__keeps_the_database_error(
+        self, tmp_path: Path
+    ):
+        music_dir = Path(tmp_path / "music")
+        add_cover_art = Mock(return_value=CoverArtAddResult(cover_art_id=11, was_created=True))
+        release_cover_art = Mock(side_effect=sqlite3.OperationalError("database is locked"))
+        organize = self._create_organizing_moving_organizer(
+            music_dir=music_dir,
+            add_to_database=lambda _: False,
+            add_cover_art=add_cover_art,
+            release_cover_art=release_cover_art,
+        )
+
+        file_path = tmp_path / "file.mp3"
+        file_path.write_bytes(b"dataaaaaaaaaa")
+
+        with (
+            patch("app.services.organizer.get_track_metadata") as get_track_metadata,
+            patch("app.services.organizer.extract_cover_art_bytes", return_value=b"art"),
+        ):
+            get_track_metadata.return_value = TrackMetaData(
+                duration=1.0,
+                artist="artist",
+                has_album_art=True,
+            )
+
+            outcome = organize.organize(file_path=file_path)
+
+        assert outcome is ImportOutcome.DATABASE_ERROR
+        assert file_path.exists()
+        assert not (music_dir / "artist" / "file.mp3").exists()
+        release_cover_art.assert_called_once_with(11)
+
     def test_organize__re_registration_failure__rolls_back_the_move(self, tmp_path: Path):
-        # Review r1 #2: the art vanished before the insert (CoverArtGone) and
+        # The art vanished before the insert (CoverArtGone) and
         # re-registering it fails too: the file must not be stranded in the library.
-        from app.database.database import CoverArtGone
+        from app.database.core import CoverArtGone
 
         music_dir = Path(tmp_path / "music")
         results = iter([
@@ -322,7 +660,7 @@ class TestOrganizer:
             sqlite3.OperationalError("database is locked"),
         ])
 
-        def add_cover_art(_):
+        def add_cover_art(_, owner):
             result = next(results)
             if isinstance(result, Exception):
                 raise result
@@ -359,7 +697,7 @@ class TestOrganizer:
         organize = self._create_organizing_moving_organizer(
             music_dir=music_dir,
             add_to_database=lambda _: False,
-            add_cover_art=lambda _: CoverArtAddResult(cover_art_id=22, was_created=False),
+            add_cover_art=lambda _, owner: CoverArtAddResult(cover_art_id=22, was_created=False),
             release_cover_art=release_cover_art,
         )
 
@@ -383,7 +721,7 @@ class TestOrganizer:
         release_cover_art.assert_not_called()
 
 
-# ── ingest path safety (spec phase-m §3 M-P1; review M-U01) ────────────────
+# ── ingest path safety ─────────────────────────────────────────────────────
 
 _WINDOWS_ILLEGAL = set(':*?"<>|\\/') | {chr(c) for c in range(0x20)}
 _DEVICE_STEMS = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(1, 10)} | {
@@ -501,13 +839,13 @@ class TestOrganizeFileHostileNames:
         assert added == []
 
     def test_create_destination_dir_is_gone(self):
-        # The organizer and the editor share one builder (M-U01).
+        # The organizer and the editor share one builder.
         assert not hasattr(organizer, "create_destination_dir")
 
 
 class TestOrganizeFileContainment:
     """A destination that resolves outside the library root is refused before
-    anything is created (spec phase-m §3 M-P1; SC-16 path containment)."""
+    anything is created."""
 
     def _setup(self, tmp_path: Path):
         music_dir = tmp_path / "music"
@@ -585,25 +923,20 @@ class TestOrganizeFileContainment:
 
 
 class TestImportedTextIsNfc:
-    """Bug row U05-A-08: the text tags of an import are NFC-normalised once,
-    before the destination is computed, so an NFD spelling ("e" + combining
-    acute, as macOS tools often write) lands in the same artist row and the
-    same folder as the NFC one, and the database and the folders agree."""
+    """The text tags of an import are NFC-normalised once, before the
+    destination is computed, so an NFD spelling ("e" + combining acute, as
+    macOS tools often write) lands in the same artist row and the same folder
+    as the NFC one, and the database and the folders agree."""
 
     NFC = "Beyoncé"
     NFD = "Beyoncé"
 
     def _env(self, tmp_path: Path):
-        from app.database import DatabaseContext
         from app.services.cover_art_manager import CoverArtContext, CoverArtManager
         from app.services.pipeline import make_pipeline
-        from tests.owned_database import OwnedTestDatabase
-        from tests.schema_fixtures import INIT_SQL
+        from tests.database_fixtures import make_db
 
-        db = OwnedTestDatabase(
-            DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
-        )
-        assert db.initialize()
+        db = make_db(tmp_path)
         manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
         org, _ = make_pipeline(
             db.get_user(db.owner_id), database=db, cover_art_manager=manager,
@@ -666,14 +999,13 @@ class TestImportedTextIsNfc:
 
 
 class TestADifferentTrackGetsANumberedName:
-    """Bug row U05-B-01 (A3, the owner's decisions of 2026-11-17): a different
-    track whose library file name is taken is imported as ``"<stem> (N)<ext>"``
-    in the same folder, with no upper limit; the same audio stays DUPLICATE.
-    A name is taken when the file exists or a track's path folds to it. The
-    existing file's audio comes from the hash stored for its track when that is
-    current, and is decoded only when there is none; a hash missing on either
-    side compares bytes. The next number is one above the highest in use for
-    that name (gaps are not reused)."""
+    """A different track whose library file name is taken is imported as
+    ``"<stem> (N)<ext>"`` in the same folder, with no upper limit; the same
+    audio stays DUPLICATE. A name is taken when the file exists or a track's
+    path folds to it. The existing file's audio comes from the hash stored for
+    its track when that is current, and is decoded only when there is none; a
+    hash missing on either side compares bytes. The next number is one above
+    the highest in use for that name (gaps are not reused)."""
 
     @pytest.fixture
     def rig(self, tmp_path, monkeypatch):
@@ -738,12 +1070,14 @@ class TestADifferentTrackGetsANumberedName:
 
         assert rig.decoded == [other]
 
-    def test_150_clashes_need_no_decode_and_no_upper_limit(self, rig):
+    def test_sparse_high_numbered_clashes_need_no_decode_and_no_upper_limit(self, rig):
         from app.services.import_outcome import ImportOutcome
 
         rig.seed_track("song.flac", b"x1|t")
-        for n in range(2, 151):
+        for n in [*range(2, 20), 150]:
             rig.seed_track(f"song ({n}).flac", f"x{n}|t".encode())
+        # More taken names than rounds of choosing one: the next name is computed.
+        assert len(rig.names()) > rig.organizer.ctx.name_attempts
         new = rig.source("b", "song.flac", b"brand new|t")
 
         assert rig.organize(new) is ImportOutcome.IMPORTED
@@ -755,13 +1089,13 @@ class TestADifferentTrackGetsANumberedName:
         from app.services.import_outcome import ImportOutcome
 
         rig.seed_track("song.flac", b"x1|t")
-        for n in range(2, 151):
+        for n in [*range(2, 20), 150]:
             rig.seed_track(f"song ({n}).flac", f"x{n}|t".encode())
-        same = rig.source("b", "song.flac", b"x77|retagged")
+        same = rig.source("b", "song.flac", b"x150|retagged")
 
         assert rig.organize(same) is ImportOutcome.DUPLICATE
 
-        assert len(rig.names()) == 150
+        assert len(rig.names()) == 20
         assert rig.decoded == [same]
 
     def test_a_gap_in_the_numbers_is_not_reused(self, rig):
@@ -788,7 +1122,7 @@ class TestADifferentTrackGetsANumberedName:
         assert (rig.folder / "song.flac").read_bytes() == b"one|untracked"
 
     @pytest.mark.parametrize("content,outcome", [
-        (b"unavailable|same bytes", "duplicate"),
+        (b"unavailable|same bytes", "already_in"),
         (b"unavailable|other bytes", "imported"),
     ])
     def test_without_hashes_the_bytes_decide(self, rig, content, outcome):
@@ -857,9 +1191,11 @@ class TestADifferentTrackGetsANumberedName:
 
 
 class TestNamesNeverReplaceAFile:
-    """Review r1 of U05-B-01: the guards the numbered-name rule relies on."""
+    """The guards the numbered-name rule relies on."""
 
-    def test_moves_into_folders_differing_only_in_case_share_one_lock(self, tmp_path: Path, monkeypatch):
+    def test_moves_into_folders_differing_only_in_case_share_one_lock(
+        self, tmp_path: Path, monkeypatch, watched_locks
+    ):
         """On a case-insensitive disk "ABBA/Gold" and "Abba/Gold" are one folder:
         two moves into them must not both pass the exists check before either
         replaces (the second would overwrite the first). Thread A is held inside
@@ -883,17 +1219,22 @@ class TestNamesNeverReplaceAFile:
         monkeypatch.setattr(pathlib.Path, "replace", held_replace)
         results = {}
         ta = threading.Thread(target=lambda: results.update(a=organizer.move_file(src_a, dest_a)))
-        ta.start()
-        assert inside.wait(10)
-        tb = threading.Thread(target=lambda: results.update(b=organizer.move_file(src_b, dest_b)))
-        tb.start()
-        tb.join(timeout=0.3)
-        blocked = tb.is_alive()
-        go.set()
-        ta.join(timeout=10)
-        tb.join(timeout=10)
+        tb = _contender(watched_locks, lambda: results.update(b=organizer.move_file(src_b, dest_b)))
+        try:
+            ta.start()
+            assert inside.wait(10)
+            tb.start()
+            assert watched_locks.tried.wait(10)
+            blocked = watched_locks.contended is True
+        finally:
+            go.set()
+            ta.join(timeout=10)
+            tb.join(timeout=10)
 
         assert blocked, "a move into a case-variant folder did not wait for the folder lock"
+        [(_, lock_a)] = [(t, lock) for t, lock in watched_locks.entered if t is ta]
+        [(_, lock_b)] = [(t, lock) for t, lock in watched_locks.entered if t is tb]
+        assert lock_a is lock_b
         # Nothing lost: every byte string is still somewhere.
         contents = sorted(p.read_bytes() for p in tmp_path.rglob("*.flac"))
         assert contents == [b"A", b"B"]
@@ -905,7 +1246,7 @@ class TestNamesNeverReplaceAFile:
         dest.parent.mkdir(parents=True)
         dest.symlink_to(tmp_path / "nowhere")
 
-        assert organizer.move_file(src, dest) is False
+        assert organizer.move_file(src, dest) == file_ops.MoveResult(moved=False)
 
         assert dest.is_symlink() and src.read_bytes() == b"A"
 
@@ -914,7 +1255,7 @@ class TestNamesNeverReplaceAFile:
         org = organizer.Organizer(organizer.OrganizerContext(
             music_library_dir=tmp_path / "music", should_organize_files=True,
             should_copy_files=False, add_to_database=lambda track: True,
-            add_cover_art=lambda image: CoverArtAddResult(cover_art_id=5, was_created=True),
+            add_cover_art=lambda image, owner: CoverArtAddResult(cover_art_id=5, was_created=True),
             release_cover_art=lambda art_id: released.append(art_id) or True,
             **ctx))
         return org, released
@@ -955,7 +1296,7 @@ class TestNamesNeverReplaceAFile:
         source = self._source(tmp_path)
         taken = tmp_path / "music" / "Artist" / "Album" / "song.flac"
         taken.parent.mkdir(parents=True)
-        taken.write_bytes(b"one|t")  # same bytes, no hashes
+        taken.write_bytes(b"one|t")  # same bytes, no hashes, no track row
 
         assert self._organize(org, source) is ImportOutcome.DUPLICATE
 
@@ -973,13 +1314,64 @@ class TestNamesNeverReplaceAFile:
             destination_path.parent.mkdir(parents=True, exist_ok=True)
             destination_path.write_bytes(b"racer")
             Path(file_path).unlink(missing_ok=True)
-            return False
+            return file_ops.MoveResult(moved=False)
 
         monkeypatch.setattr(organizer, "move_file", taken_and_source_gone)
 
         assert self._organize(org, source) is ImportOutcome.MOVE_FAILED
 
         assert len(calls) == 1 and released == [5]
+
+    def _placing_seen_by_rollback(self, monkeypatch):
+        seen = []
+        real_rollback = organizer.rollback_move
+
+        def recording(destination_path, original_path, source=None):
+            seen.append(organizer._is_being_placed(destination_path))
+            return real_rollback(destination_path=destination_path, original_path=original_path,
+                                 source=source)
+
+        monkeypatch.setattr(organizer, "rollback_move", recording)
+        return seen
+
+    def test_a_refused_row_is_taken_back_while_its_name_is_still_being_placed(
+        self, tmp_path: Path, monkeypatch
+    ):
+        from app.services.import_outcome import ImportOutcome
+
+        org, _ = self._organizer(tmp_path)
+        org = organizer.Organizer(dataclasses.replace(org.ctx, add_to_database=lambda track: False))
+        seen = self._placing_seen_by_rollback(monkeypatch)
+        destination = tmp_path / "music" / "Artist" / "Album" / "song.flac"
+
+        assert self._organize(org, self._source(tmp_path)) is ImportOutcome.DATABASE_ERROR
+
+        assert seen == [True]
+        assert not organizer._is_being_placed(destination)
+
+    def test_a_taken_path_is_taken_back_while_its_name_is_still_being_placed(
+        self, tmp_path: Path, monkeypatch
+    ):
+        from app.database.core import TrackPathTaken
+        from app.services.import_outcome import ImportOutcome
+
+        refused = []
+
+        def taken_once(track):
+            if not refused:
+                refused.append(track)
+                raise TrackPathTaken()
+            return True
+
+        org, _ = self._organizer(tmp_path)
+        org = organizer.Organizer(dataclasses.replace(org.ctx, add_to_database=taken_once))
+        seen = self._placing_seen_by_rollback(monkeypatch)
+        destination = tmp_path / "music" / "Artist" / "Album" / "song.flac"
+
+        assert self._organize(org, self._source(tmp_path)) is ImportOutcome.IMPORTED
+
+        assert seen == [True]
+        assert not organizer._is_being_placed(destination)
 
     def test_rounds_of_refused_moves_end_as_move_failed(self, tmp_path: Path, monkeypatch):
         from app.services.import_outcome import ImportOutcome
@@ -992,20 +1384,20 @@ class TestNamesNeverReplaceAFile:
             calls.append(destination_path.name)
             destination_path.parent.mkdir(parents=True, exist_ok=True)
             destination_path.write_bytes(f"racer {len(calls)}".encode())
-            return False
+            return file_ops.MoveResult(moved=False)
 
         monkeypatch.setattr(organizer, "move_file", always_taken)
 
         assert self._organize(org, source) is ImportOutcome.MOVE_FAILED
 
-        assert len(calls) == organizer.MAX_NAME_ATTEMPTS
+        assert len(calls) == org.ctx.name_attempts == 16
         assert calls[:3] == ["song.flac", "song (2).flac", "song (3).flac"]
         assert source.read_bytes() == b"one|t" and released == [5]
 
 
 class TestCaseVariantRowsAreEachCompared:
     def test_two_tracks_whose_names_differ_only_in_case_are_both_compared(self, tmp_path, monkeypatch):
-        """Review r1 of U05-B-01: on a case-sensitive disk "Song.flac" and
+        """On a case-sensitive disk "Song.flac" and
         "song.flac" can both be tracks; the incoming file must be compared with
         each, or the same audio is imported twice."""
         from app.models import Track
@@ -1016,7 +1408,7 @@ class TestCaseVariantRowsAreEachCompared:
         rig = Rig(tmp_path, monkeypatch)
         rig.seed_track("Song.flac", b"one|t")
         # Its case twin: only the row (a case-insensitive disk cannot hold both files),
-        # and only without the unique index, which now refuses the twin on any disk.
+        # and only without the unique index, which refuses the twin on any disk.
         allow_two_tracks_on_one_path(rig.db)
         assert rig.db.add_track(Track(file_path=rig.folder / "song.flac", metadata=META,
                                       audio_identity=identity_of("two")))
@@ -1025,13 +1417,270 @@ class TestCaseVariantRowsAreEachCompared:
         assert rig.organize(incoming) is ImportOutcome.DUPLICATE
 
 
+class TestTheSameBytesCountAsInOnlyForALiveTrack:
+    """A library file with the very same bytes counts as already in only when a
+    live track stands behind it. A file with no row or a track being deleted is
+    a duplicate: an archive is then set aside, never deleted, so the person's
+    copy is not lost. One exception: an archive member that meets the file an
+    interrupted import of its own left under the name (a kill between the move
+    and the row's commit: the very same bytes, no row, no journal and no import
+    of this process placing it) makes that file its track, so the archive can
+    be deleted once every song is in."""
+
+    @pytest.fixture
+    def rig(self, tmp_path, monkeypatch):
+        from tests.name_clash_rig import Rig
+
+        return Rig(tmp_path, monkeypatch)
+
+    def test_a_file_with_no_track_row_is_a_duplicate(self, rig):
+        rig.folder.mkdir(parents=True)
+        (rig.folder / "song.flac").write_bytes(b"one|t")
+        incoming = rig.source("b", "song.flac", b"one|t")
+
+        assert rig.organize(incoming) is ImportOutcome.DUPLICATE
+        assert incoming.read_bytes() == b"one|t"
+        assert rig.track_names() == []
+
+    def test_a_track_being_deleted_is_a_duplicate(self, rig):
+        from tests.pending_deletion import mark_pending_deletion
+
+        rig.seed_track("song.flac", b"one|t")
+        [track] = rig.db.get_tracks(owner_id=rig.db.owner_id)
+        mark_pending_deletion(rig.tmp / "db.sqlite", track.uuid_id)
+        incoming = rig.source("b", "song.flac", b"one|t")
+
+        assert rig.organize(incoming) is ImportOutcome.DUPLICATE
+        assert incoming.read_bytes() == b"one|t"
+
+    def test_a_live_track_is_already_in(self, rig):
+        rig.seed_track("song.flac", b"one|t")
+        incoming = rig.source("b", "song.flac", b"one|t")
+
+        assert rig.organize(incoming) is ImportOutcome.ALREADY_IN
+
+    def _ingest_archive(self, rig, monkeypatch, content=b"one|tags"):
+        """Import a zip holding ``a.flac`` (``content``) from an import folder;
+        returns the archive's path and the folder it is set aside in."""
+        import zipfile
+
+        from app.services import ingestion
+        from tests.name_clash_rig import META
+
+        monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
+        folder = rig.tmp / "import-folder"
+        folder.mkdir()
+        archive = folder / "a.zip"
+        with zipfile.ZipFile(archive, "w") as z:
+            z.writestr("a.flac", content)
+        imported_dir = folder / ".imported"
+
+        with (
+            patch("app.services.organizer.get_track_metadata", return_value=META),
+            patch("app.services.organizer.extract_cover_art_bytes", return_value=None),
+        ):
+            rig.ingestor.ingest(archive, imported_dir=imported_dir)
+        return archive, imported_dir
+
+    def _leftover(self, rig, content=b"one|tags"):
+        rig.folder.mkdir(parents=True, exist_ok=True)
+        leftover = rig.folder / "a.flac"
+        leftover.write_bytes(content)
+        return leftover
+
+    def _set_aside_with_no_track(self, rig, archive, imported_dir):
+        assert not archive.exists()
+        assert (imported_dir / "a.zip").exists()
+        assert rig.track_names() == []
+
+    def test_an_archive_whose_member_meets_its_own_leftover_makes_it_a_track(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        assert not archive.exists() and not (imported_dir / "a.zip").exists()
+        assert rig.names() == ["a.flac"] and rig.track_names() == ["a.flac"]
+        assert leftover.read_bytes() == b"one|tags"
+        [track] = rig.db.get_tracks(owner_id=rig.db.owner_id)
+        assert rig.db.get_track_file(track.uuid_id, owner_id=rig.db.owner_id).size == 8
+
+    def test_a_leftover_with_other_bytes_sets_the_archive_aside(self, rig, monkeypatch):
+        leftover = self._leftover(rig, b"one|other tags")
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert leftover.read_bytes() == b"one|other tags"
+
+    def test_a_leftover_an_edit_journal_names_is_not_made_a_track(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+        rig.db.insert_journal_entry("relocate", "some-uuid", new_path=str(leftover),
+                                    owner_id=rig.db.owner_id)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert leftover.read_bytes() == b"one|tags"
+
+    def test_a_leftover_an_upload_commit_names_is_not_made_a_track(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+        asked = []
+        monkeypatch.setattr(rig.db, "library_path_claimed",
+                            lambda path, *, owner_id: asked.append(path) or True)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert asked == [str(leftover)]
+
+    def test_a_name_this_process_is_placing_is_not_made_a_track(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+
+        with organizer._being_placed(leftover):
+            archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+
+    def test_a_hard_linked_leftover_is_not_made_a_track(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+        os.link(leftover, rig.tmp / "elsewhere.flac")
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+
+    @pytest.mark.parametrize("in_library", [False, True])
+    def test_a_symbolic_link_at_the_name_is_not_made_a_track(self, rig, monkeypatch, in_library):
+        # The link leads outside the library, or elsewhere in it.
+        outside = rig.root / "Other" / "a.flac" if in_library else rig.tmp / "outside.flac"
+        outside.parent.mkdir(parents=True, exist_ok=True)
+        outside.write_bytes(b"one|tags")
+        rig.folder.mkdir(parents=True)
+        link = rig.folder / "a.flac"
+        link.symlink_to(outside)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert link.is_symlink() and os.readlink(link) == str(outside)
+        assert outside.read_bytes() == b"one|tags"
+
+    def test_a_live_track_of_the_same_audio_in_the_family_wins(self, rig, monkeypatch):
+        self._leftover(rig)
+        rig.seed_track("a (2).flac", b"one|tags")
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        assert not archive.exists() and not (imported_dir / "a.zip").exists()
+        assert rig.track_names() == ["a (2).flac"]
+
+    def test_a_row_that_lands_first_makes_the_member_already_in(self, rig, monkeypatch):
+        from app.models import Track
+        from tests.name_clash_rig import META, identity_of
+
+        leftover = self._leftover(rig)
+        real_add = rig.db.add_track
+        competed = []
+
+        def competing_first(track, *args, **kwargs):
+            if not competed:
+                competed.append(track)
+                assert real_add(Track(file_path=leftover, metadata=META,
+                                      audio_identity=identity_of("one")), owner_id=rig.db.owner_id)
+            return real_add(track, *args, **kwargs)
+
+        monkeypatch.setattr(rig.db, "add_track", competing_first)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        assert len(competed) == 1
+        assert not archive.exists() and not (imported_dir / "a.zip").exists()
+        assert rig.track_names() == ["a.flac"]
+
+    def test_a_row_that_keeps_refusing_the_leftover_makes_the_member_a_duplicate_once(
+            self, rig, monkeypatch):
+        # A row of another spelling (letter case, Unicode form) that the folder's
+        # rows do not show for this name: the unique folded-path index refuses
+        # every write for the leftover's path.
+        from app.database.core import TrackPathTaken
+
+        leftover = self._leftover(rig)
+        real_add = rig.db.add_track
+        refused = []
+
+        def refusing(track, *args, **kwargs):
+            if Path(track.file_path) == leftover:
+                refused.append(track)
+                raise TrackPathTaken()
+            return real_add(track, *args, **kwargs)
+
+        monkeypatch.setattr(rig.db, "add_track", refusing)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert leftover.read_bytes() == b"one|tags"
+        assert len(refused) == 1
+
+    def test_the_leftovers_own_bytes_reach_the_disk_before_its_row(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+        calls = []
+        real_flush = organizer.flush_move
+        monkeypatch.setattr(organizer, "fsync_file",
+                            lambda path: calls.append(("fsync_file", Path(path))))
+        monkeypatch.setattr(organizer, "flush_move",
+                            lambda *args, **kwargs: calls.append(("flush_move", Path(args[0])))
+                            or real_flush(*args, **kwargs))
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        assert rig.track_names() == ["a.flac"]
+        assert calls[:2] == [("fsync_file", leftover), ("flush_move", leftover)]
+
+    def test_a_leftover_whose_bytes_cannot_be_flushed_is_not_made_a_track(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+
+        def failing(path):
+            raise OSError("the disk refused the flush")
+
+        monkeypatch.setattr(organizer, "fsync_file", failing)
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert leftover.read_bytes() == b"one|tags"
+
+    def test_two_row_less_files_with_the_members_bytes_are_a_duplicate(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+        second = rig.folder / "a (2).flac"
+        second.write_bytes(b"one|tags")
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        self._set_aside_with_no_track(rig, archive, imported_dir)
+        assert leftover.read_bytes() == b"one|tags" and second.read_bytes() == b"one|tags"
+        assert rig.names() == ["a (2).flac", "a.flac"]
+
+    def test_a_leftover_beside_audio_that_cannot_be_read_now_defers_the_member(self, rig, monkeypatch):
+        leftover = self._leftover(rig)
+        unreadable = rig.folder / "a (2).flac"
+        unreadable.write_bytes(b"two|untracked")
+        rig.failures[unreadable] = "tool_missing"
+
+        archive, imported_dir = self._ingest_archive(rig, monkeypatch)
+
+        assert archive.exists() and not (imported_dir / "a.zip").exists()
+        assert rig.track_names() == []
+        assert leftover.read_bytes() == b"one|tags"
+        assert rig.names() == ["a (2).flac", "a.flac"]
+
+
 class TestAHashFailureOnATakenNameIsRetried:
-    """Owner's decision 2026-11-17 (review #4 of U05-B-01): when the audio of
-    the file already under a taken name cannot be read now (the decoder cannot
-    run, a time-out, a kill, an unexpected error, an I/O error), the import is
-    an environmental failure retried later: nothing is placed, no numbered name
-    is taken, the source stays. Only a file the identity code classes as
-    unreadable for good (identity_reasons.is_content_failure, an unsupported
+    """When the audio of the file already under a taken name cannot be read
+    now (the decoder cannot run, a time-out, a kill, an unexpected error, an
+    I/O error), the import is an environmental failure retried later: nothing
+    is placed, no numbered name is taken, the source stays. Only a file the
+    identity code classes as unreadable for good (identity_reasons.is_content_failure, an unsupported
     codec, ffprobe refusing it) still lets the bytes decide."""
 
     OUTSIDE = ["tool_missing", "timeout", "killed", "internal_error", None]
@@ -1187,7 +1836,7 @@ class TestAHashFailureOnATakenNameIsRetried:
         org = organizer.Organizer(organizer.OrganizerContext(
             music_library_dir=tmp_path / "music", should_organize_files=True,
             should_copy_files=False, add_to_database=lambda track: True,
-            add_cover_art=lambda image: CoverArtAddResult(cover_art_id=5, was_created=True),
+            add_cover_art=lambda image, owner: CoverArtAddResult(cover_art_id=5, was_created=True),
             release_cover_art=lambda art_id: released.append(art_id) or True,
             compute_identity=compute))
         source = tmp_path / "import" / "song.flac"
@@ -1235,7 +1884,7 @@ class TestAHashFailureOnATakenNameIsRetried:
 
 
 class TestAHashFailureOnATakenNameReviewR1:
-    """Review r1 of the hash-failure rule (bugs-BE-A-review-hash-retry.md)."""
+    """A taken name whose file cannot be read now: retried, not numbered."""
 
     @pytest.fixture
     def rig(self, tmp_path, monkeypatch):
@@ -1366,32 +2015,39 @@ class TestAHashFailureOnATakenNameReviewR1:
         assert rig.names() == ["song.flac"] and incoming.exists()
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_shutdown_also_ends_the_cover_extraction_of_an_import(tmp_path):
-    # Pre-merge review of A3-04 (R-01): the import's probes run registered in the
-    # organizer's probe registry so a shutdown ends them; the cover extraction
-    # must be one of them, not wait out its own bound.
-    import subprocess
+def test_a_shutdown_also_ends_the_cover_extraction_of_an_import(tmp_path, monkeypatch):
+    # The import's probes run registered in the organizer's probe registry so
+    # a shutdown ends them; the cover extraction must be one of them, not wait
+    # out its own bound.
+    import signal
 
-    from app.services.ffmpeg_runner import FfmpegProcessRegistry
+    from app.services import metadata
+    from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, run_capture
+    from tests.tool_call_capture import tool_call
 
-    song = tmp_path / "song.m4a"
-    subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-y",
-         "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-         "-f", "lavfi", "-i", "testsrc=size=64x64:rate=1:duration=1",
-         "-map", "0:a", "-map", "1:v", "-c:a", "aac", "-c:v", "mjpeg", "-frames:v", "1",
-         "-disposition:v", "attached_pic", "-f", "mp4", str(song)],
-        check=True)
+    song = tmp_path / "song.m4a"  # never read: the runner below stands in for ffmpeg
+    picture = (Path(__file__).parent / "fixtures" / "attached-picture.jpg").read_bytes()
     registry = FfmpegProcessRegistry()
     registry.close()  # shutting down: every run registered from now on is killed
+    calls = []
+
+    def killed_when_registered(cmd, **kwargs):
+        call = tool_call(run_capture, cmd, **kwargs)
+        calls.append(call)
+        if call["registry"] is registry and call["job_id"] is not None:
+            return CaptureResult(-signal.SIGKILL, b"", "")
+        return CaptureResult(0, picture, "")
+
+    monkeypatch.setattr(metadata, "run_capture", killed_when_registered)
     add_cover_art = Mock()
     ctx = organizer.OrganizerContext(
         music_library_dir=tmp_path / "music", should_organize_files=True, should_copy_files=False,
         add_to_database=lambda x: True, add_cover_art=add_cover_art, probe_registry=registry)
 
     meta = TrackMetaData(title="T", artist="A", codec="aac", has_album_art=True)
-    _, result, art = organizer.Organizer(ctx)._register_cover_art(song, meta)
+    _, art = organizer.Organizer(ctx)._register_cover_art(song, meta)
 
-    assert (result, art) == (None, None)
+    assert (art.result, art.image) == (None, None)
     add_cover_art.assert_not_called()
+    [call] = calls
+    assert call["registry"] is registry and call["job_id"] is not None

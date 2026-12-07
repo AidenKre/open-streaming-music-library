@@ -1,11 +1,10 @@
-// 8B.3 review r1 (`phase-8/8B.3-review.md`): page halves of the findings.
-//  * #2: the outcome of a copy's deletion job is shown on its pair.
-//  * #3: while a copy of the pair is being (or was) deleted, neither copy
+// Page halves of the controller rules (duplicates_controller_rules_test).
+//  * The outcome of a copy's deletion job is shown on its pair.
+//  * While a copy of the pair is being (or was) deleted, neither copy
 //    offers "Delete this copy".
-//  * #5: Undo is offered only when the row was actually set aside.
-//  * #6: the Undo snackbar belongs to the page: it does not outlive it.
-//  * #9: each copy showed its short id; no track ID is shown any more
-//    (owner, 2026-11-17).
+//  * Undo is offered only when the row was actually set aside.
+//  * The Undo snackbar belongs to the page: it does not outlive it.
+//  * No track ID is shown on a copy.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,7 +90,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // The owner, 2026-11-17: "We should never reveal track ids to users."
   // Two copies that read the same show no ID.
   testWidgets('#9 no copy shows an ID', (tester) async {
     await open(tester);

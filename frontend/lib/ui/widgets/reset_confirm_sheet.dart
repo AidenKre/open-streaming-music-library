@@ -5,7 +5,7 @@ import 'package:frontend/ui/session_controller.dart';
 
 /// The shared confirmation for every local reset (Disconnect, the blocked
 /// banner's Reset): a bottom sheet with explicit Cancel / confirm that pops
-/// only itself, listing [losses] ("will be lost", SC-15) when there are any.
+/// only itself, listing [losses] ("will be lost") when there are any.
 /// A null [lossesLabel] lists them without a header; [footer] is an extra line
 /// under the list. Resolves true only when the user confirmed.
 Future<bool> showResetConfirmSheet(
@@ -79,7 +79,7 @@ Future<bool> showDisconnectConfirmSheet(
   losses: losses,
 );
 
-/// The Log out confirmation (DEV-7-22, DEV-8-14): the unsent changes of this
+/// The Log out confirmation: the unsent changes of this
 /// sign-in are discarded, so [losses] lists them before the user confirms.
 Future<bool> showLogOutConfirmSheet(
   BuildContext context, {

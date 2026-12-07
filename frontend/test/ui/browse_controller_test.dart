@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +15,8 @@ import '../helpers/fake_session_service.dart';
 import 'browse_harness.dart';
 import 'fake_track_selection_controls.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/stub_track_sync.dart';
+import '../helpers/test_database.dart';
 
 class _FakeBrowse implements BrowseControls {
   int refreshes = 0;
@@ -23,15 +24,7 @@ class _FakeBrowse implements BrowseControls {
   Future<void> refreshLibrary() async => refreshes++;
 }
 
-class _CountingSync extends TrackSyncNotifier {
-  int syncs = 0;
-  @override
-  Future<TrackSyncState> build() async => const TrackSyncState();
-  @override
-  Future<void> sync() async => syncs++;
-}
-
-/// SC-26: pages ask their controller to refresh the library; they never
+/// Pages ask their controller to refresh the library; they never
 /// call the sync notifier themselves.
 void main() {
   late AppDatabase db;
@@ -42,7 +35,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'u1',
@@ -54,12 +47,8 @@ void main() {
       ),
     ]);
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     browse = _FakeBrowse();
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Future<void> pump(WidgetTester tester, Widget page) async {
@@ -72,9 +61,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  // 4A.4 (phase-4 §4): the session host runs the initial sync; only the
-  // creation of a Tracks browse route still refreshes (was: every browse
-  // page and detail refreshed once on creation).
+  // The session host runs the initial sync; only the creation of a Tracks
+  // browse route refreshes.
   for (final (name, page, expected) in [
     ('Tracks browse', const TracksBrowsePage() as Widget, 1),
     ('Artists browse', const ArtistsBrowsePage(), 0),
@@ -102,11 +90,9 @@ void main() {
     });
   }
 
-  // Owner's decision 2026-11-17 (section 6 #3, U29-A-10): Manage library's
-  // track picker is a whole-library Tracks list in selection mode, and
-  // opening it starts no library sync (it used to, through the shared
-  // page). Its rows are the live device library, so a sync started
-  // elsewhere still updates them.
+  // Manage library's track picker is a whole-library Tracks list in
+  // selection mode, and opening it starts no library sync. Its rows are the
+  // live device library, so a sync started elsewhere still updates them.
   testWidgets('the Manage library track picker starts no library sync', (
     tester,
   ) async {
@@ -122,9 +108,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 4A.4: the Tracks-tab re-select hook is gone (phase-4 §4); opening the
-  // Tracks browse route from Home refreshes instead, and re-tapping the tab
-  // does not (was: re-selecting the Tracks tab refreshed again).
   testWidgets('opening Tracks browse from Home refreshes; re-tapping Home '
       'does not', (tester) async {
     await pump(tester, const AppShell());
@@ -138,7 +121,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(b) #4: one model entry for a catalog sync (5A.0 gates it).
+  // One model entry for a catalog sync.
   test('refreshLibrary goes through SessionService.syncLibrary', () async {
     late FakeSessionService service;
     final container = ProviderContainer(
@@ -154,7 +137,7 @@ void main() {
   });
 
   test('BrowseController.refreshLibrary runs a catalog sync', () async {
-    final sync = _CountingSync();
+    final sync = RecordingTrackSync();
     final container = ProviderContainer(
       overrides: [trackSyncProvider.overrideWith(() => sync)],
     );

@@ -5,7 +5,7 @@ import 'package:frontend/services/uploads/upload_diagnostics.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 
-/// Uploads' "Sync & storage" contribution (SC-21).
+/// Uploads' "Sync & storage" contribution.
 const uploadDiagnosticsRow = DiagnosticsRow(
   id: 'uploads',
   order: 20,
@@ -31,7 +31,21 @@ String _summaryText(UploadDiagnostics d) {
       'uploads waiting to send',
     );
   }
-  return 'Nothing waiting';
+  if (d.waitingForFolder > 0) {
+    return countText(
+      d.waitingForFolder,
+      '1 upload waiting for its folder',
+      'uploads waiting for their folders',
+    );
+  }
+  if (d.preparing > 0) {
+    return countText(
+      d.preparing,
+      '1 upload being prepared',
+      'uploads being prepared',
+    );
+  }
+  return 'Nothing waiting to send';
 }
 
 class _UploadsRow extends ConsumerWidget {
@@ -65,6 +79,8 @@ class _UploadsDetail extends ConsumerWidget {
           const SizedBox(height: 8),
           Text('Waiting to send: ${d.pending}'),
           Text('Need your attention: ${d.quarantined}'),
+          Text('Uploads being prepared: ${d.preparing}'),
+          Text('Uploads waiting for their folder: ${d.waitingForFolder}'),
           Text('From an earlier sign-in: ${d.earlierSignIn}'),
           const Text(
             'Uploads from an earlier sign-in are never sent; Disconnect '

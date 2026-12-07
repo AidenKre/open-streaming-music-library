@@ -1,9 +1,8 @@
-"""Phase 8A.3c (spec §5 step 5, SC-16h, plan D12/D34; exit proof 2; review
-8-D11, 8-U06): after the database commit the worker evicts the encoded caches,
-releases the journaled cover art only when no track references it any more,
-unlinks the quarantine copy only after an identity check, and prunes. A
-clean-up failure keeps the committed journal and the item says
-``storage_cleanup_pending``; the deletion stays committed.
+"""After the database commit the worker evicts the encoded caches, releases the
+journaled cover art only when no track references it any more, unlinks the
+quarantine copy only after an identity check, and prunes. A clean-up failure
+keeps the committed journal and the item says ``storage_cleanup_pending``; the
+deletion stays committed.
 """
 
 import os
@@ -16,7 +15,6 @@ from tests.deletion_world import (
     accept_job,
     add_art,
     add_master,
-    build_world,
     files_under,
     item,
     journal,
@@ -25,12 +23,8 @@ from tests.deletion_world import (
     path_of,
     revision,
     tombstone,
+    world,  # noqa: F401  (the fixture)
 )
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _art_file(world, art_id):

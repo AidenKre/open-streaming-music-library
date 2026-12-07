@@ -1,17 +1,18 @@
-"""9D.1c: the gate (spec §7.8 "The gate", §7.9 kind 2 waits; 9-U09b), on an injected clock.
+"""The gate, on an injected clock.
 
-"One lock and one time, shared by every request to Last.fm of every kind."
+One lock and one time, shared by every request to Last.fm of every kind.
 - One request at a time.
-- "No request before the gate's next allowed time: the end of the last request
+- No request before the gate's next allowed time: the end of the last request
   plus LASTFM_MIN_REQUEST_GAP_S, or plus the current try-later wait when the
   last answer to any call was a try-later answer. The first request after
-  startup waits one gap."
-- "After taking the lock, the gate checks that the server is still `running`
-  and refuses the request otherwise."
+  startup waits one gap.
+- After taking the lock, the gate checks that the server is still `running`
+  and refuses the request otherwise.
 - connect/complete wait up to 10 s, a Now Playing notice is discarded after
   10 s, the sender waits as long as it takes.
-§7.9: "the gate then lets nothing out for 1 minute, then 5, then 30, then an
-hour each time; any answer that is not a try-later answer resets that."
+After a try-later answer the gate lets nothing out for 1 minute, then 5, then
+30, then an hour each time; any answer that is not a try-later answer resets
+that.
 
 No test sleeps: time moves only on the fake clock; tests with threads block
 on real conditions and events and join with a timeout.
@@ -39,7 +40,7 @@ GAP = 5
 OK = Answer(AnswerKind.OK, http_status=200)
 LATER = Answer(AnswerKind.TRY_LATER, http_status=503)
 
-# Each kind of request with the bound its caller puts on the wait (§7.8).
+# Each kind of request with the bound its caller puts on the wait.
 KINDS = {"scrobble": None, "nowPlaying": 10.0, "connect": 10.0, "complete": 10.0}
 
 
@@ -59,7 +60,7 @@ def _request(gate, clock, *, answer=OK, duration=2.0, max_wait_s=None):
     return start, end
 
 
-# --- spacing (step 8) --------------------------------------------------------
+# --- spacing -----------------------------------------------------------------
 
 
 def test_the_first_request_after_startup_waits_one_gap():
@@ -129,7 +130,7 @@ def test_a_slot_that_raised_counts_as_a_request():
     assert start - failed_at == pytest.approx(GAP)
 
 
-# --- try-later waits (step 9) -------------------------------------------------
+# --- try-later waits ----------------------------------------------------------
 
 
 def test_try_later_answers_hold_every_request_on_the_ladder():
@@ -217,7 +218,7 @@ def test_a_stop_answer_stops_the_server_and_nothing_more_goes_out(caplog, code):
             pytest.fail("a request went out after a stop answer")
 
 
-# --- refusals and waiting (step 10) -----------------------------------------------
+# --- refusals and waiting ---------------------------------------------------------
 
 
 def test_a_waiter_that_sees_stopped_after_its_wait_sends_nothing():
@@ -455,9 +456,6 @@ def test_the_gate_never_shows_a_secret():
     gate, _, state = _gate()
 
     planted.assert_no_secret(repr(gate) + str(gate), "the gate's repr")
-
-
-# --- review r1 (C4, S6) ------------------------------------------------------------
 
 
 @pytest.mark.parametrize("bound", [0.0, -0.5, -100.0])

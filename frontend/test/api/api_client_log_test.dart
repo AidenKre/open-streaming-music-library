@@ -1,4 +1,4 @@
-// Phase M §7.2 "No secrets in logs" (M-U19): send() logs the method and the
+// No secrets in logs: send() logs the method and the
 // path, never the query (a later piece puts the media token in a query).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -28,7 +28,7 @@ void main() {
         isEmpty);
   });
 
-  // U16-FE-API-B-06: a server address typed with a user name and password
+  // A server address typed with a user name and password
   // in it must never reach the log; the JSON requests log the path only.
   test('a JSON request logs the path, never the address or its user info',
       () async {

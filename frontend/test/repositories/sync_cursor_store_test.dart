@@ -1,19 +1,18 @@
-// SC-02: Drift sync-cursor store.
-import 'package:drift/native.dart';
+// Drift sync-cursor store.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
+
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
   late SyncCursorStore store;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     store = SyncCursorStore(db);
   });
-
-  tearDown(() => db.close());
 
   test('an unknown stream reads 0', () async {
     expect(await store.read(SyncStream.catalog), 0);

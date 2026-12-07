@@ -1,8 +1,7 @@
-// Phase 7B.2c S3: how the upload manager settles a review action's answer
-// (spec §4 commit; 7A.3a: 422 `tag_write_unsupported` (retryable: a changed
-// choice may succeed) and 409 `upload_review_version_conflict` are refused
-// before acceptance, with no receipt; SC-14: a new operation id only for a
-// deliberately changed request).
+// How the upload manager settles a review action's answer (commit: 422
+// `tag_write_unsupported` (retryable: a changed choice may succeed) and 409
+// `upload_review_version_conflict` are refused before acceptance, with no
+// receipt; a new operation id only for a deliberately changed request).
 //  * A refusal (4xx other than 401/408/429) ends the operation whatever its
 //    `retryable` says: the same body would be refused again, so it is never
 //    resent (no loop).
@@ -18,6 +17,7 @@ import 'dart:convert';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -66,7 +66,7 @@ void main() {
     review = _Review();
     h = await UploadHarness.create(review: review);
     h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
+      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
       fromCache: false,
     );
     await h.verify();
@@ -90,14 +90,6 @@ void main() {
   Future<void> submit(Map<String, dynamic> body, {int version = 1}) =>
       h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
           reviewVersion: version, body: body);
-
-  /// Lets queued work run without waiting for the runner to go idle (a held
-  /// answer keeps a pass running).
-  Future<void> settle() async {
-    for (var i = 0; i < 20; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
-  }
 
   /// Lets every backoff and poll timer fire once more.
   Future<void> laterPasses() async {
@@ -169,10 +161,14 @@ void main() {
     await h.store.update(h.token, ['u-2'],
         lastErrorCode: const Value('upload_commit_failed'));
     final answer = Completer<Map<String, dynamic>>();
-    review.answer = (_) => answer.future;
+    final sent = Completer<void>();
+    review.answer = (_) {
+      if (!sent.isCompleted) sent.complete();
+      return answer.future;
+    };
 
     await submit(_body());
-    await settle();
+    await sent.future;
 
     final row = await intent();
     expect(row['last_state'], 'review_submitted');
@@ -198,6 +194,32 @@ void main() {
     expect(review.sent, hasLength(1));
   });
 
+  test('a review send whose token is withheld is retried and does not hold '
+      'back the transfer of an allocated file in the same pass', () async {
+    review.answer = (_) async => throw const TokenWithheldException();
+    h.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(item, state: 'allocated', reviewVersion: 1));
+    await submit(_body());
+    await h.pump();
+    expect(review.sent, hasLength(1));
+    expect(h.api.openPuts, isEmpty);
+
+    // The failed pass waits for its backoff, so the new file is queued but
+    // nothing is started before the retry pass.
+    await h.manager.addFiles([await h.file('b.flac', 'def')]);
+    await h.pump();
+    expect(h.api.openPuts, isEmpty);
+
+    h.timers.fire(const Duration(seconds: 1));
+    await h.pump();
+
+    expect(review.sent.length, greaterThan(1),
+        reason: 'the withheld review send is tried again in the retry pass');
+    expect(h.api.puts, hasLength(2),
+        reason: 'the pass went on to start the allocated file');
+    expect((await intent())['last_state'], 'review_submitted');
+  });
+
   test('a server error (5xx) is not a refusal: status first, then the same '
       'operation is resent', () async {
     var n = 0;
@@ -217,9 +239,13 @@ void main() {
   test('a changed body under the same version while the first one is still '
       'unsettled is a conflict, and nothing new is sent', () async {
     final answer = Completer<Map<String, dynamic>>();
-    review.answer = (_) => answer.future;
+    final sent = Completer<void>();
+    review.answer = (_) {
+      if (!sent.isCompleted) sent.complete();
+      return answer.future;
+    };
     await submit(_body());
-    await settle();
+    await sent.future;
 
     await expectLater(
       submit(_body(writeTags: true)),
@@ -235,20 +261,24 @@ void main() {
     await h.store.update(h.token, ['u-2'],
         lastState: const Value('committing'));
     final answer = Completer<Map<String, dynamic>>();
-    review.answer = (_) => answer.future;
+    final sent = Completer<void>();
+    review.answer = (_) {
+      if (!sent.isCompleted) sent.complete();
+      return answer.future;
+    };
 
     await submit(_body());
-    await settle();
+    await sent.future;
 
     expect((await intent())['last_state'], 'committing');
     answer.complete(itemJson('u-2', state: 'committing', reviewVersion: 1));
     await h.pump();
   });
 
-  // Review r1 #1: after an accepted commit failed on the server (item back
-  // to review_ready at a new version), a Confirm still carrying the old
-  // version must not reuse the settled operation: it goes out (and the
-  // server answers), so the item never stays "Sending".
+  // After an accepted commit failed on the server (item back to review_ready at
+  // a new version), a Confirm still carrying the old version must not reuse the
+  // settled operation: it goes out (and the server answers), so the item never
+  // stays "Sending".
   test('r1 #1 a settled operation is never reused: an old-version Confirm '
       'goes out and the item does not stay review_submitted', () async {
     await submit(_body());
@@ -274,8 +304,8 @@ void main() {
     expect(row['last_error_code'], 'upload_review_version_conflict');
   });
 
-  // Review r1 #2: a refusal whose follow-up item read fails still leaves the
-  // item reviewable (with the refusal's code), never review_submitted.
+  // A refusal whose follow-up item read fails still leaves the item reviewable
+  // (with the refusal's code), never review_submitted.
   test('r1 #2 a refusal whose follow-up read fails leaves the item '
       'reviewable with the refusal code', () async {
     review.answer = (_) async =>
@@ -291,9 +321,36 @@ void main() {
     expect(row['last_error_code'], 'tag_write_unsupported');
   });
 
-  // Review r1 #3: a 4xx on the status query (after a lost answer) is not a
-  // refusal of the commit: the operation stays unsettled and is resolved by
-  // a later status read.
+  // A 4xx on the status query (after a lost answer) is not a refusal of the
+  // commit: the operation stays unsettled and is resolved by a later status
+  // read.
+  test('an ambiguous review whose item already reads imported is resolved by '
+      'its status on the next pass and is not read again', () async {
+    review.answer = (_) async =>
+        throw NetworkException('lost', attemptsMade: 1);
+    h.api.onGetItem = (_) async =>
+        throw NetworkException('lost', attemptsMade: 1);
+    await submit(_body());
+    await h.pump();
+    final op = (await intent())['operation_uuid'];
+    Future<Object?> subState() async => (await h.submissions())
+        .firstWhere((s) => s['operation_uuid'] == op)['state'];
+    expect(await subState(), 'ambiguous');
+
+    // The poll read the commit's outcome while its own answer was lost.
+    await h.store.update(h.token, ['u-2'], lastState: const Value('imported'));
+    h.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(item, state: 'imported', reviewVersion: 1));
+    await laterPasses();
+    expect(await subState(), 'accepted');
+    expect((await intent())['last_state'], 'imported');
+    expect(review.sent, hasLength(1));
+
+    final reads = h.api.calls.where((c) => c == 'getItem u-2').length;
+    await laterPasses();
+    expect(h.api.calls.where((c) => c == 'getItem u-2'), hasLength(reads));
+  });
+
   test('r1 #3 a 4xx on the status query does not settle the operation as '
       'refused', () async {
     review.answer = (_) async =>
@@ -318,12 +375,12 @@ void main() {
     expect(review.sent, hasLength(1));
   });
 
-  // 7B.2d review r1 #3: a resolve-duplicate sent from `duplicate_conflict`
-  // (Use existing track in the conflict view) whose answer is lost. The
-  // item still reading `duplicate_conflict` (or `review_ready`) at the same
-  // version proves the resolve was NOT acted on (only `duplicate` does), so
-  // the same operation is sent again; for a commit, `duplicate_conflict`
-  // still proves the commit was acted on.
+  // A resolve-duplicate sent from `duplicate_conflict` (Use existing track in
+  // the conflict view) whose answer is lost. The item still reading
+  // `duplicate_conflict` (or `review_ready`) at the same version proves the
+  // resolve was NOT acted on (only `duplicate` does), so the same operation is
+  // sent again; for a commit, `duplicate_conflict` still proves the commit was
+  // acted on.
   group('r1 (7B.2d) #3 a lost resolve answer from duplicate_conflict', () {
     Map<String, dynamic> resolveBody() => {
       'expected_review_version': 1,

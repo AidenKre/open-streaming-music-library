@@ -1,8 +1,7 @@
-// Phase 7B.2d S2: the per-item duplicate banners, library part (model,
-// pure; the view only renders them). Spec §7 Duplicate UX (user decisions
-// 2026-10-29), driven by `duplicate_check` only, never by client guessing:
-//  * Display caps: "Each banner shows at most five matches per kind, with
-//    '+N more' opening the full list."
+// The per-item duplicate banners, library part (model, pure; the view only
+// renders them), driven by `duplicate_check` only, never by client guessing:
+//  * Display caps: each banner shows at most five matches per kind, with
+//    '+N more' opening the full list.
 //  * Exact match banner: "This audio is already in your library". It shows
 //    the existing track (title, artist, album, format, bitrate, duration)
 //    next to the staged file's detected values. Primary action Use existing
@@ -10,8 +9,8 @@
 //    and Skip are disabled (an explicit decision is required).
 //  * Fingerprint match banner: "Possibly the same song as *Title — Artist*
 //    (FLAC, 4:12)", or "Very likely the same recording" for the `strong`
-//    band. Advisory (thresholds provisional, DEV-6.5-04): never a required
-//    decision. `Don't import` "resolves to the best match".
+//    band. Advisory (thresholds provisional): never a required
+//    decision. `Don't import` resolves to the best match.
 // Unknown is not zero: an unknown bitrate is left out, never "0 kbps". A
 // match whose track is gone (`available` false, or unknown) is shown as
 // unavailable: never hidden, never counted as absent, never offered to play
@@ -248,5 +247,20 @@ void main() {
     expect(b.needsChoice, isFalse);
     expect(b.useExistingTrackUuid, isNull);
     expect(b.dontImportTrackUuid, isNull);
+  });
+
+  test('a held Import-without-review file has no sound note, '
+      'and not that it could not be compared', () {
+    final b = DuplicateBanners.of(reviewItem('i-1',
+        check: duplicateCheckJson(
+          exact: coverageJson(pending: null, failed: null, notComparable: null),
+          fingerprint: coverageJson(
+              subject: 'not_run',
+              pending: null,
+              failed: null,
+              notComparable: null),
+        )));
+    expect(b.notes, isEmpty);
+    expect(b.coverage, 'No matches among what could be compared');
   });
 }

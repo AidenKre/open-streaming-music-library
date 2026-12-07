@@ -1,8 +1,7 @@
-// Phase 5 decision 6: DownloadsController's damaged-download input.
+// DownloadsController's damaged-download input.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,6 +14,7 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/downloads_controller.dart';
 import '../helpers/no_server_api.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -23,7 +23,7 @@ void main() {
   late ProviderContainer c;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('dl-controller-damaged');
     manager = DownloadManager(
       db: db,
@@ -39,7 +39,7 @@ void main() {
       downloadQualityProvider.overrideWithValue('256'),
     ]);
     await db.into(db.tracks).insert(TracksCompanion.insert(
-        uuidId: 'a', createdAt: 0, lastUpdated: 0));
+        uuidId: 'a', createdAt: 0, lastUpdated: 0, revision: 1));
   });
 
   tearDown(() async {
@@ -49,8 +49,8 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  // A pre-2026-11-09 mark moved the path off file_path ([legacy]); a mark
-  // now keeps the download and its quality.
+  // An earlier mark moved the path off file_path ([legacy]); a mark now
+  // keeps the download and its quality.
   TrackUI damagedTrack(String path,
           {bool legacy = false, String? downloadedQuality}) =>
       TrackUI(
@@ -88,8 +88,8 @@ void main() {
         [('a', 'original', true, file.path)]);
   });
 
-  // D5 (owner, 2026-11-17): the manager's count of tracks it could not
-  // queue reaches the view, which reports it.
+  // The manager's count of tracks it could not queue reaches the view,
+  // which reports it.
   test('redownloadDamaged returns how many tracks could not be queued',
       () async {
     final ok = await c

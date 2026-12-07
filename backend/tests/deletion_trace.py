@@ -1,4 +1,4 @@
-"""A recording rig for the deletion executor (refactor piece BE-DEL).
+"""A recording rig for the deletion executor.
 
 It runs the real ``DeletionExecutor`` on the two-user fixture library of
 ``deletion_world`` and writes down, in order, everything the executor does for
@@ -38,6 +38,7 @@ from pathlib import Path
 from app.services import deletion_recovery, deletion_worker
 from app.services.deletion_recovery import DeletionJanitor
 from app.services.deletion_worker import DeletionExecutor, DeletionWorker
+from app.services.master_paths import MasterVerdict
 from tests.deletion_world import (
     BOOT,
     NOW,
@@ -407,6 +408,8 @@ class DeletionRig:
             return type(value).__name__
         if isinstance(value, os.stat_result):
             return "<stat>"
+        if isinstance(value, MasterVerdict):
+            return f"({value.state}, {self.show(value.st)})"
         if isinstance(value, (str, os.PathLike)):
             return self.text(os.fspath(value))
         if isinstance(value, tuple):

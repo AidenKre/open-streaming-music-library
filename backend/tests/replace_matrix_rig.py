@@ -1,4 +1,4 @@
-"""A rig for the "replace a track's file" crash matrix (refactor piece BE-REPLACE).
+"""A rig for the "replace a track's file" crash matrix.
 
 Four writers swap a track's audio file: a tag edit that moves the file (W1), a
 conversion to another extension (W2), a tag edit that keeps the path (W3) and a
@@ -56,18 +56,21 @@ import fcntl
 import inspect
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
 import pytest
 
-from app.database.database import ANY_OWNER, ConversionJobActive, Database, DatabaseContext
+from app.core.owner import ANY_OWNER
+from app.database.database import Database, DatabaseContext
+from app.database.tracks import ConversionJobActive
 from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
@@ -98,7 +101,7 @@ from tests.crash import Crash
 from tests.recovery_steps import in_startup_order
 from tests.schema_fixtures import INIT_SQL
 from tests.tool_call_capture import bound_to
-from tests.track_paths import allow_two_tracks_on_one_path, set_track_path, stale_path_rows
+from tests.track_paths import allow_two_tracks_on_one_path, set_track_paths, stale_path_rows
 
 OPERATOR_LOGGER = "uvicorn.error"
 # The start-up recovery steps of main.py this rig runs (``World.start_up``);
@@ -239,7 +242,7 @@ DB_WRITES = frozenset({
     "insert_journal_entry", "delete_journal_entry", "apply_track_metadata_edit",
     "complete_conversion_job", "undo_inplace_conversion", "mark_audio_identity_stale",
     "write_conversion_identity",
-    "mark_conversion_job_running", "mark_conversion_job_failed",
+    "claim_next_conversion", "mark_conversion_job_running", "mark_conversion_job_failed",
     "mark_conversion_job_cancelled", "settle_swapped_conversion_job", "bump_track_revision",
     "refresh_track_audio_properties", "add_track", "insert_conversion_job",
     "release_storage_leases_except", "make_durable",
@@ -247,7 +250,7 @@ DB_WRITES = frozenset({
 # ... and methods that only read, or whose writes the rig records elsewhere
 # (the storage ledger's rows are recorded as ledger steps).
 DB_READS = frozenset({
-    "get_track_by_uuid", "get_track_file_path", "is_pending_deletion", "list_journal_entries",
+    "get_track_by_uuid", "get_track_file_path", "get_track_file", "is_pending_deletion", "list_journal_entries",
     "has_journal_entry_for_uuid", "get_user", "get_conversion_job", "track_path_in_use",
     "get_audio_identity", "list_conversion_jobs_with_status", "get_deleting_user_ids",
     "reserve_storage", "release_storage", "storage_totals",
@@ -607,8 +610,8 @@ class _Coordinator:
     def __init__(self):
         self.submitted: list[tuple] = []
 
-    def submit_conversion(self, fn, *args, **kwargs):
-        self.submitted.append((fn, args, kwargs))
+    def submit_conversion(self, fn):
+        self.submitted.append((fn, (), {}))
 
 
 # --- the world --------------------------------------------------------------------------------------
@@ -794,7 +797,7 @@ class World:
           leaves is pinned by its own test (the "staged copy lost" ending).
 
         The second and third rule allow the documented exception: a durable
-        point that failed and said so in the operator log (decision D10).
+        point that failed and said so in the operator log.
         A broken rule is written to ``recorder.violations`` (an assertion
         raised here could be swallowed by the product's own handlers)."""
         if name in ("mkdir", "rmdir", "symlink", "link"):
@@ -887,6 +890,8 @@ class World:
     def boot(self) -> None:
         """The objects of a new server process on the same disk."""
         self.boots += 1
+        if self.db is not None:
+            self.db._real.close()  # the previous process's held connection
         # A new process has its own folder locks: a writer frozen inside a move
         # still holds the old ones.
         self.patch.setattr(file_ops, "_directory_locks", KeyedLocks())
@@ -899,7 +904,8 @@ class World:
         self.cache = RecordingCache(self.recorder, "cache")
         self.default_cache = RecordingCache(self.recorder, "default_cache")
         self.ledger = RecordingLedger(
-            StorageLedger(self.db, path=self.tmp, floor_bytes=0, boot_id=f"boot-{self.boots}"),
+            StorageLedger(self.db, path=self.tmp, floor_bytes=0, boot_id=f"boot-{self.boots}",
+                          default_limit_bytes=None),
             self.recorder)
         self.editor = TrackEditor(self.music, self.staging, identity_signal=self.wakeup,
                                   pending_old_masters=self.pending)
@@ -924,7 +930,7 @@ class World:
                 return self.editor.apply_edit(
                     self.library(), self.uuid, dict(writer.fields), self.revision0,
                     WriteMode.db_and_master)
-        return self.orchestrator._run_job(self.job_id)
+        return self.orchestrator._claim_and_run(object())  # a stand-in slot
 
     def start_up(self) -> None:
         """The next start's recovery of main.py, in its order: the convert rows
@@ -934,6 +940,7 @@ class World:
         ``tests.recovery_steps`` (``STARTUP_STEPS``), which
         ``tests/test_startup_recovery_order.py`` compares with main.py's."""
         self.boot()
+        self.db._real.hold_open()
         interrupted = {e["uuid_id"] for e in self.journal() if e["intent"] == "convert"}
 
         def conversion_jobs() -> None:
@@ -1056,6 +1063,7 @@ class World:
     def power_cut(self) -> None:
         """Every transaction after the last durable point is lost; files stay."""
         assert self.power_cuts, "call expect_power_cut() before the writer runs"
+        self.db._real.close()  # no connection of this process outlives the cut
         for suffix in ("", "-wal", "-shm"):
             Path(str(self.database_path) + suffix).unlink(missing_ok=True)
         shutil.copyfile(self.tmp / "durable.sqlite", self.database_path)
@@ -1100,51 +1108,67 @@ def _build_seed(writer: Writer) -> tuple:
         world.music.mkdir()
         world.database_path.parent.mkdir()
         world.boot()
-        assert world.db._real.initialize()
-        for name in ("owner", "other"):
-            world.sql(
-                "INSERT INTO users (username, username_key, password_hash, library_folder, "
-                "created_at) VALUES (?, ?, 'unused', ?, 0)", (name, name, name))
-        users = {r["username"]: r["id"] for r in world.sql("SELECT id, username FROM users")}
-        world.owner, world.other = users["owner"], users["other"]
-        world.uuid = _add_track(
-            world, writer.old_rel, writer.old_audio, *writer.old_tags, world.owner)
-        for rel, (audio, title, artist, user) in BYSTANDERS.items():
-            world.bystander_uuids[rel] = _add_track(world, rel, audio, title, artist, users[user])
-        # The worker's finished state, so that a mark of the identity is visible.
-        world.sql(
-            "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = ?, "
-            "exact_digest = ?, fp_state = 'current', fp_algorithm = 'chromaprint-2', "
-            "match_state = 'current', matcher_version = 'm1', priority = 1, generation = 3 "
-            "WHERE uuid_id = ?",
-            (_hash_of(writer.old_audio).kind, digest_of(writer.old_audio), world.uuid))
-        if writer.kind == "convert":
-            codec, bitrate = writer.target
-            world.job_id = world.orchestrator.enqueue(
-                world.library(), world.uuid, codec, bitrate, world.track()["revision"])
-        seed = folder / "seed.sqlite"
-        source, target = sqlite3.connect(world.database_path), sqlite3.connect(seed)
         try:
-            source.backup(target)
+            assert world.db._real.initialize()
+            world.db._real.hold_open()
+            for name in ("owner", "other"):
+                world.sql(
+                    "INSERT INTO users (username, username_key, password_hash, library_folder, "
+                    "created_at) VALUES (?, ?, 'unused', ?, 0)", (name, name, name))
+            users = {r["username"]: r["id"] for r in world.sql("SELECT id, username FROM users")}
+            world.owner, world.other = users["owner"], users["other"]
+            world.uuid = _add_track(
+                world, writer.old_rel, writer.old_audio, *writer.old_tags, world.owner)
+            for rel, (audio, title, artist, user) in BYSTANDERS.items():
+                world.bystander_uuids[rel] = _add_track(world, rel, audio, title, artist, users[user])
+            # The worker's finished state, so that a mark of the identity is visible.
+            world.sql(
+                "UPDATE track_audio_identity SET exact_state = 'current', exact_kind = ?, "
+                "exact_digest = ?, fp_state = 'current', fp_algorithm = 'chromaprint-2', "
+                "match_state = 'current', matcher_version = 'm1', priority = 1, generation = 3 "
+                "WHERE uuid_id = ?",
+                (_hash_of(writer.old_audio).kind, digest_of(writer.old_audio), world.uuid))
+            if writer.kind == "convert":
+                codec, bitrate = writer.target
+                world.job_id = world.orchestrator.enqueue(
+                    world.library(), world.uuid, codec, bitrate, world.track()["revision"])
+            seed = folder / "seed.sqlite"
+            source, target = sqlite3.connect(world.database_path), sqlite3.connect(seed)
+            try:
+                source.backup(target)
+            finally:
+                target.close()
+                source.close()
+            entries = sorted(world.music.rglob("*"))
+            facts = {
+                "owner": world.owner, "other": world.other, "uuid": world.uuid,
+                "bystander_uuids": dict(world.bystander_uuids), "job_id": world.job_id,
+                "music": str(world.music),
+                "folders": [str(p.relative_to(world.music)) for p in entries if p.is_dir()],
+                "files": {str(p.relative_to(world.music)): p.read_bytes()
+                          for p in entries if p.is_file()},
+            }
         finally:
-            target.close()
-            source.close()
-        entries = sorted(world.music.rglob("*"))
-        facts = {
-            "owner": world.owner, "other": world.other, "uuid": world.uuid,
-            "bystander_uuids": dict(world.bystander_uuids), "job_id": world.job_id,
-            "music": str(world.music),
-            "folders": [str(p.relative_to(world.music)) for p in entries if p.is_dir()],
-            "files": {str(p.relative_to(world.music)): p.read_bytes()
-                      for p in entries if p.is_file()},
-        }
+            world.db._real.close()
     return seed, facts
 
 
-def build_world(tmp_path: Path, monkeypatch, writer: Writer) -> World:
+def _end_world(world: World) -> None:
+    """The end of a world: its frozen threads are ended and joined, then the
+    current process's held connection is closed."""
+    try:
+        world.recorder.thaw()
+    finally:
+        world.db._real.close()
+
+
+def build_world(tmp_path: Path, monkeypatch, writer: Writer, *, cleanup: ExitStack) -> World:
     """A library of two users with the writer's track in its starting state: the
     old master in place, the identity settled, and (a conversion) its job queued.
-    Made from the writer's seed world, which is only read."""
+    Made from the writer's seed world, which is only read. Each process of the
+    world holds its database open (``DatabaseCore.hold_open``); ``cleanup`` ends
+    the world (``_end_world``), and must be closed before ``monkeypatch`` undoes
+    its patches."""
     # The whole writer (its repr names every field): a variant with another old
     # file, tags or kind never gets another writer's seed. (Writer is not
     # hashable: ``fields`` is a dict.)
@@ -1156,14 +1180,17 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer) -> World:
     world.music.mkdir()
     world.database_path.parent.mkdir()
     world.boot()
+    cleanup.callback(_end_world, world)
     for rel in facts["folders"]:
         (world.music / rel).mkdir()
     for rel, data in facts["files"].items():
         (world.music / rel).write_bytes(data)
     shutil.copyfile(seed, world.database_path)
-    for row in world.sql("SELECT uuid_id, file_path FROM tracks"):
-        set_track_path(world.database_path, row["uuid_id"],
-                       row["file_path"].replace(facts["music"], str(world.music)))
+    world.db._real.hold_open()
+    paths = world.sql("SELECT uuid_id, file_path FROM tracks")
+    set_track_paths(world.database_path, {
+        row["uuid_id"]: row["file_path"].replace(facts["music"], str(world.music))
+        for row in paths})
     world.owner, world.other, world.uuid = facts["owner"], facts["other"], facts["uuid"]
     world.bystander_uuids, world.job_id = dict(facts["bystander_uuids"]), facts["job_id"]
     world.revision0 = world.track()["revision"]
@@ -1183,6 +1210,15 @@ def build_world(tmp_path: Path, monkeypatch, writer: Writer) -> World:
     world.recorder.install(monkeypatch)
     world.recorder.begin("writer")
     return world
+
+
+@pytest.fixture
+def replace_worlds(monkeypatch):
+    """``build_world`` for one test: a factory taking ``(tmp_path, writer)``.
+    Every world it built is ended (``_end_world``) before the test's
+    ``monkeypatch`` undoes its patches."""
+    with ExitStack() as stack:
+        yield lambda tmp_path, writer: build_world(tmp_path, monkeypatch, writer, cleanup=stack)
 
 
 # --- what a cell expects, and the checks every cell makes ---------------------------------------------
@@ -1255,7 +1291,9 @@ def _check_safe(world: World, titles) -> None:
     if identity["exact_state"] == "current" and identity != world.identity0:
         assert identity["exact_digest"] == digest_of(audio_of(data)), identity
     for level, text in world.recorder.operator_lines:
-        assert str(world.tmp) not in text and "song." not in text, text
+        # The unsettled-swap line names its file and user and no other line names a file.
+        named = re.sub(r'^conversion of "song\.\w+" of user \d+: the swap of its new file', "", text)
+        assert str(world.tmp) not in text and "song." not in named, text
     # Wherever the writer or recovery left the track, its row's folded path is
     # the fold of its path (the unique index and the path lookups read it).
     assert stale_path_rows(world.database_path) == []
@@ -1387,10 +1425,12 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     pass. ``held`` says the rows must wait for the next start: then the edit and
     the request are refused and every row stays. Otherwise the edit and the
     request are accepted with no row left, and the idle pass finishes exactly
-    the rows whose staged copy is gone. Returns (the rows were finished by the
+    the rows whose staged copy is gone, and an in-place edit's row (it replays
+    the staged copy). Returns (the rows were finished by the
     running server, a next edit was applied)."""
     rows = world.journal()
-    finishable = [r for r in rows if not (r["temp_path"] and Path(r["temp_path"]).exists())]
+    finishable = [r for r in rows if r["intent"] == "inplace"
+                  or not (r["temp_path"] and Path(r["temp_path"]).exists())]
     world.recorder.begin(f"runtime {path}")
     finished, edited = False, False
     if path == "edit":
@@ -1425,8 +1465,8 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     check_safe(world, titles=("Next",))
     # A second pass of the running server finishes nothing more and changes nothing.
     before = world.snapshot()
-    left = [r for r in world.journal()
-            if not (r["temp_path"] and Path(r["temp_path"]).exists())]
+    left = [r for r in world.journal() if r["intent"] == "inplace"
+            or not (r["temp_path"] and Path(r["temp_path"]).exists())]
     assert world.idle_pass() == (0 if held else len(left)), "the second idle pass"
     if held or not left:
         after = world.snapshot()
@@ -1434,22 +1474,83 @@ def meet_at_runtime(world: World, path: str, held: bool, evidence: bool = True) 
     return finished, edited
 
 
-def each_killed_start(tmp_path: Path, monkeypatch, name: str, prepare, check, safe=True) -> int:
+def state_key(world: World) -> str:
+    """What a killed writer left on disk and in the rows, the same for two
+    worlds in the same state: the folders, the files, the rows of the snapshot,
+    with the music folder's own path replaced. Inodes and mtimes differ per
+    world and are left out.
+
+    The random values a world makes are renamed so that identity is kept: each
+    track's uuid becomes ``<track-N>`` in the order the world inserted the
+    tracks, and the random token of a track's staged edit copy becomes
+    ``<token of track-N>`` when that track has exactly one such token. Two
+    tokens for one track stay raw: the key is then unique to this run and the
+    state is simply run. Anything else random stays as it is."""
+    s = world.snapshot()
+    folders = [str(p.relative_to(world.music)) for p in world.music.rglob("*") if p.is_dir()]
+    renames = [(str(world.music), "<music>")]
+    # A uuid has a fixed length, so replacing its full text cannot touch part
+    # of another value.
+    names = []
+    for number, row in enumerate(s["tracks"], start=1):
+        renames.append((row["uuid_id"], f"<track-{number}>"))
+        names.append(f"<track-{number}>")
+
+    def rename(text: str) -> str:
+        for raw, placeholder in renames:
+            text = text.replace(raw, placeholder)
+        return text
+
+    seen_text = rename(repr((folders, s["files"], s["tracks"], s["identity"], s["journal"],
+                             s["jobs"], s["reservations"])))
+    for name in names:
+        # The staged edit copy's name as TrackEditor._stage_edited_copy builds
+        # it: ``<uuid>.<32-hex token>.edit<suffix>``.
+        tokens = set(re.findall(re.escape(name) + r"\.([0-9a-f]{32})\.edit\.", seen_text))
+        if len(tokens) == 1:
+            renames.append((tokens.pop(), f"<token of {name}>"))
+    # Lists whose order comes from a random value (a uuid or a token in a path)
+    # are sorted by their renamed text; the tracks (by id), the journal (by
+    # id) and the jobs (by id) keep their order.
+    folders = sorted(folders, key=rename)
+    files = dict(sorted(s["files"].items(), key=lambda item: rename(item[0])))
+    identity = sorted(s["identity"], key=lambda row: rename(row["uuid_id"]))
+    # edit_journal.created_at is the real clock's seconds and stays raw: two
+    # cells whose journal rows were written in different seconds do not share
+    # a key, so how many cells skip varies from run to run; such a cell runs
+    # its own loop, and no check is lost.
+    return rename(repr((folders, files, s["tracks"], identity, s["journal"], s["jobs"],
+                        s["reservations"])))
+
+
+def each_killed_start(tmp_path: Path, monkeypatch, name: str, prepare, check, safe=True, *,
+                      seen=None, expect=None) -> int:
     """The next start killed before its first step, its second, ... each time
     on a fresh world that ``prepare(world)`` brought into the same state; then a
     full start and ``check(world)``. Where the killed start stopped,
     ``check_safe`` must hold too (``safe``). Ends with the first start that
     finishes before reaching the step number. Returns how many starts were
-    killed."""
-    reached, index = True, 0
+    killed.
+
+    With ``seen`` given, a state an earlier call already ran (the same
+    ``state_key``) must carry the same ``expect`` and is not run again: the
+    earlier call's count is returned."""
+    reached, index, key = True, 0, None
     while reached:
         index += 1
         folder = tmp_path / f"kill-{index}"
         folder.mkdir()
-        with monkeypatch.context() as patch:
-            world = build_world(folder, patch, WRITERS[name])
+        with monkeypatch.context() as patch, ExitStack() as cleanup:
+            world = build_world(folder, patch, WRITERS[name], cleanup=cleanup)
             try:
                 prepare(world)
+                if seen is not None and index == 1:
+                    key = state_key(world)
+                    if key in seen:
+                        assert seen[key][0] == expect, (
+                            f"the same killed state expects {seen[key][0]} in one cell "
+                            f"and {expect} in another")
+                        return seen[key][1]
                 world.recorder.begin("killed start")
                 world.recorder.kill_index = index
                 reached = world.recorder.run_parked(world.start_up)
@@ -1460,4 +1561,6 @@ def each_killed_start(tmp_path: Path, monkeypatch, name: str, prepare, check, sa
                 check(world)
             finally:
                 world.recorder.thaw()
+    if seen is not None:
+        seen[key] = (expect, index - 1)
     return index - 1

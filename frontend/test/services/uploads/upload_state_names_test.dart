@@ -1,9 +1,8 @@
-// The owner's rule for a value used in several places (2026-11-20): "make
-// sure that this becomes a data type, and is not manually copied across
-// every place that uses it". Every upload item state name is
-// written once, as a constant in upload_item_rules.dart, and the server's
-// names there are exactly the server's own list. The expected names are
-// written here by hand, never taken from production code.
+// A value used in several places is a data type, not manually copied across
+// every place that uses it. Every upload item state name is written once, as a
+// constant in upload_item_rules.dart, and the server's names there are exactly
+// the server's own list. The expected names are written here by hand, never
+// taken from production code.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -33,7 +32,7 @@ final _definition = RegExp(r"^static const \w+ = '[a-z_]+';$");
 /// local source check's `source_changed` code (stored in `last_error_code`,
 /// beside `source_unavailable`). Matched as the whole trimmed line.
 const _errorCodeLines = {
-  'lib/services/uploads/upload_manager.dart': {
+  'lib/services/uploads/transfer_executor.dart': {
     "UploadSourceChanged() => const SubmissionTerminal('source_changed'),",
     "case SubmissionRejected(code: 'source_changed' || 'source_unavailable'):",
     "final changed = outcome.code == 'source_changed';",
@@ -127,5 +126,25 @@ void main() {
         expect(present, contains(l), reason: '$path: $l');
       }
     }
+  });
+
+  test('the transfer code spells the two refusal codes only as their shared '
+      'constants', () {
+    final literal = RegExp(
+      '([\'"])(storage_limit_exceeded|upload_too_large)\\1',
+    );
+    final found = <String>[];
+    final lines = File(
+      'lib/services/uploads/transfer_executor.dart',
+    ).readAsLinesSync();
+    for (var n = 0; n < lines.length; n++) {
+      final line = lines[n].trim();
+      if (line.startsWith('//')) continue;
+      for (final m in literal.allMatches(line)) {
+        found.add('${n + 1}: ${m.group(0)}');
+      }
+    }
+    expect(lines, isNotEmpty);
+    expect(found, isEmpty);
   });
 }

@@ -1,7 +1,7 @@
-// Phase 7B.1a (D24, SC-01 rule 6): the catalog and history page fetchers
+// The catalog and history page fetchers
 // carry the server's `X-Server-Instance-Id` stamp on the page they return,
 // so the page commit can compare it with the bound instance. A missing (or
-// blank) header is "no stamp" (a pre-Phase-7 server), never an invented
+// blank) header is "no stamp" (a server that sends none), never an invented
 // value.
 import 'dart:convert';
 

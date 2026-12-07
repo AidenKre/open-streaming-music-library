@@ -1,0 +1,125 @@
+// Shared database probes for tests: they sit at the point where drift hands a
+// statement to SQLite (a QueryInterceptor) and either pause it, record it or
+// count the rows it returns. A test that needs a different behaviour (a bind
+// ceiling, a call log of a repository) keeps its own probe.
+import 'dart:async';
+
+import 'package:drift/drift.dart';
+
+/// Pauses the [armAt]-th SELECT that reaches SQLite until [release].
+///
+/// Every SELECT that passes [where] (all of them by default) is counted in
+/// [selects] before it is forwarded, in the order the database receives
+/// them; the armed one announces itself through [reached] and waits for
+/// [release] before it is forwarded, so [reached] always completes before
+/// the statement runs. Statements and arguments reach SQLite unchanged.
+class GatedSelects extends QueryInterceptor {
+  GatedSelects({this.where});
+
+  /// Which statements are counted and can be paused (all when null).
+  final bool Function(String sql)? where;
+
+  /// The number of counted SELECTs that have reached SQLite so far.
+  int selects = 0;
+  int? _at;
+  final _reached = Completer<void>();
+  final _release = Completer<void>();
+
+  /// Completes when the armed SELECT has arrived and is paused.
+  Future<void> get reached => _reached.future;
+
+  /// Pauses the SELECT whose count is [absoluteNth] (compare [selects]).
+  void armAt(int absoluteNth) => _at = absoluteNth;
+
+  /// Lets the paused SELECT (and every later one) through; safe to repeat.
+  void release() {
+    if (!_release.isCompleted) _release.complete();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    if (where == null || where!(statement)) {
+      selects++;
+      if (selects == _at) {
+        if (!_reached.isCompleted) _reached.complete();
+        await _release.future;
+      }
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
+
+/// One SELECT as the database received it.
+typedef RecordedSelect = ({String sql, List<Object?> args});
+
+/// Counts the SELECTs that reach SQLite and, when asked, keeps each one's
+/// statement and arguments in the order they arrived.
+class SelectRecorder extends QueryInterceptor {
+  SelectRecorder({this.capture = false});
+
+  /// Whether [statements] is filled (the count is always kept).
+  final bool capture;
+
+  /// The number of SELECTs seen.
+  int selects = 0;
+
+  /// The statements seen, in order; empty unless [capture] is set.
+  final List<RecordedSelect> statements = [];
+
+  /// How many of the SELECTs seen pass [test]; needs [capture].
+  int countMatching(bool Function(String sql) test) {
+    assert(capture, 'countMatching reads the captured statements');
+    return statements.where((s) => test(s.sql)).length;
+  }
+
+  /// Forgets everything seen so far.
+  void reset() {
+    selects = 0;
+    statements.clear();
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    selects++;
+    if (capture) {
+      statements.add((sql: statement, args: List<Object?>.of(args)));
+    }
+    return super.runSelect(executor, statement, args);
+  }
+}
+
+/// Adds up the rows SQLite returns for the SELECTs that pass [where] (all
+/// of them by default) while [counting].
+class RowCounter extends QueryInterceptor {
+  RowCounter({this.where});
+
+  /// Which statements are counted (all when null).
+  final bool Function(String sql)? where;
+
+  bool counting = false;
+  int rows = 0;
+
+  /// Sets the row count back to zero; [counting] is left as it is.
+  void reset() => rows = 0;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final result = await super.runSelect(executor, statement, args);
+    if (counting && (where == null || where!(statement))) {
+      rows += result.length;
+    }
+    return result;
+  }
+}

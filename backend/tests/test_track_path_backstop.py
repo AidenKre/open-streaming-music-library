@@ -1,5 +1,5 @@
 """What each writer of a track's path answers when the database itself refuses
-the row (pre-merge PM-BE-PATHKEY).
+the row.
 
 Every writer asks first whether the path is taken (the import's name choice,
 ``track_path_in_use`` before an upload's placement, an edit's move, a
@@ -106,9 +106,9 @@ def test_an_import_that_cannot_take_its_file_back_fails_like_any_failed_row_writ
     assert len(moved) == 1
     assert rig.track_names() == ["SONG.flac"]
     assert stale_path_rows(rig.db) == []
-    # Where that leaves the file (an open item, stated here so it is not a
-    # surprise): in the library, under the name it was moved to, with no row of
-    # its own. The row that was planted names a spelling of that name.
+    # Where that leaves the file (an open item): in the library, under the name
+    # it was moved to, with no row of its own. The row that was planted names a
+    # spelling of that name.
     assert moved[0] == rig.folder / "song.flac"
     assert moved[0].read_bytes() == b"two|t"
     assert source.read_bytes() == b"something else took the place"
@@ -127,7 +127,7 @@ def test_a_leftover_file_whose_row_the_database_refuses_does_not_become_a_track(
     organizer = Organizer(OrganizerContext(
         music_library_dir=rig.root, should_organize_files=True, should_copy_files=False,
         add_to_database=lambda track: rig.db.add_track(track),
-        add_cover_art=lambda image: CoverArtAddResult(cover_art_id=7, was_created=True),
+        add_cover_art=lambda image, owner: CoverArtAddResult(cover_art_id=7, was_created=True),
         release_cover_art=lambda art_id: released.append(art_id) or True,
         path_in_use=lambda path: False,  # asked before the other row was committed
     ))

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Writes the annual-recap fixture (recap_fixture.json) and its golden exports.
 
-Phase 9 review §3 / 9-U06: every expected value and the golden JSON text are
-computed here from the measurement contract (spec §2) and the recap rules
-(spec §6), sharing nothing with the app's SQL or Dart. Run
+Every expected value and the golden JSON text are computed here from the
+rules below, sharing nothing with the app's SQL or Dart. Run
 `python3 make_recap_fixture.py` from this folder after changing the data; the
 Dart tests only read what it writes.
 

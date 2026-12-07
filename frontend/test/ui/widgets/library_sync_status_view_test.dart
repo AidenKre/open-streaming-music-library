@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -8,12 +7,14 @@ import 'package:frontend/services/library_sync_status.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/widgets/library_sync_status_view.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 
-/// Audit 4A(a) M2 (phase-4 §4): the session host's initial sync has bounded
-/// loading / error / Retry feedback on Home and Search.
+/// The session host's initial sync has bounded loading / error / Retry
+/// feedback on Home and Search.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -22,25 +23,27 @@ void main() {
   setUpAll(() {
   });
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     h = await BrowseHarness.create(db);
+    addTearDown(h.dispose);
     session = FakeSessionControls();
-  });
-  tearDown(() async {
-    await h.dispose();
-    await db.close();
   });
 
   for (final (name, page) in [
     ('Home', const HomePage() as Widget),
     ('Search', const SearchPage()),
   ]) {
-    Future<void> pump(WidgetTester t, LibrarySyncStatus status) async {
+    Future<void> pump(
+      WidgetTester t,
+      LibrarySyncStatus status, {
+      String? refusal,
+    }) async {
       await t.pumpWidget(
         h.wrap(
           page,
           overrides: [
             librarySyncStatusProvider.overrideWithValue(status),
+            librarySyncRefusalProvider.overrideWithValue(refusal),
             sessionControlsProvider.overrideWithValue(session),
           ],
         ),
@@ -65,9 +68,26 @@ void main() {
       await teardownTree(t);
     });
 
-    // Other-issues decision 3 (a): the decided text; Reset… in place of
-    // Retry opens the existing "Reset and disconnect?" sheet. The app never
-    // resets on its own: declining changes nothing.
+    // The server's own sentence for a refusal it says a retry cannot help
+    // (its library folder is not usable), in place of the generic text; the
+    // manual Retry stays (once the folder is repaired, trying again helps).
+    testWidgets('$name: a refusal the server explained shows its sentence', (
+      t,
+    ) async {
+      const sentence =
+          "This account's music folder on the server is not usable. The "
+          "server's admin needs to fix it.";
+      await pump(t, LibrarySyncStatus.failed, refusal: sentence);
+      expect(find.text(sentence), findsOneWidget);
+      expect(find.text("Couldn't sync your library."), findsNothing);
+      await t.tap(find.widgetWithText(TextButton, 'Retry'));
+      expect(session.calls, ['retrySync']);
+      await teardownTree(t);
+    });
+
+    // A restored server shows its text; Reset… in place of Retry opens the
+    // existing "Reset and disconnect?" sheet. The app never resets on its
+    // own: declining changes nothing.
     testWidgets('$name: a restored server shows its text and Reset…, which '
         'opens the reset sheet; Cancel changes nothing', (t) async {
       session.lossSummaries = const ['2 unsent history events'];
@@ -105,7 +125,6 @@ void main() {
       await teardownTree(t);
     });
 
-    // Pre-merge review D4-06: a double tap on Reset… opens one sheet.
     testWidgets('$name: a double tap on Reset… opens one sheet', (t) async {
       session.lossSummariesGate = Completer<List<String>>();
       await pump(t, LibrarySyncStatus.serverRestored);
@@ -140,6 +159,44 @@ void main() {
       await teardownTree(t);
     });
   }
+
+  testWidgets('showProgress false shows nothing while syncing', (t) async {
+    await t.pumpWidget(
+      h.wrap(
+        const Scaffold(body: LibrarySyncStatusView(showProgress: false)),
+        overrides: [
+          librarySyncStatusProvider.overrideWithValue(
+            LibrarySyncStatus.syncing,
+          ),
+          librarySyncRefusalProvider.overrideWithValue(null),
+          sessionControlsProvider.overrideWithValue(session),
+        ],
+      ),
+    );
+    await t.pump();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    expect(find.text('Syncing your library…'), findsNothing);
+    await teardownTree(t);
+  });
+
+  testWidgets('the default still shows the bar while syncing', (t) async {
+    await t.pumpWidget(
+      h.wrap(
+        const Scaffold(body: LibrarySyncStatusView()),
+        overrides: [
+          librarySyncStatusProvider.overrideWithValue(
+            LibrarySyncStatus.syncing,
+          ),
+          librarySyncRefusalProvider.overrideWithValue(null),
+          sessionControlsProvider.overrideWithValue(session),
+        ],
+      ),
+    );
+    await t.pump();
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.text('Syncing your library…'), findsOneWidget);
+    await teardownTree(t);
+  });
 
   test('Home registers the status right after the search header', () {
     final order = HomeSectionIds.order;

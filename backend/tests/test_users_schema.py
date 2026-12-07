@@ -1,8 +1,8 @@
-"""Phase M.0a (M-U04): the v13 account tables.
+"""The v13 account tables.
 
 ``users`` (one master admin at most, unique ``username_key`` and
 ``library_folder``), ``user_settings`` keyed by ``(user_id, key)`` and
-``auth_sessions`` (both token hashes unique, used from M.1). Each references
+``auth_sessions`` (both token hashes unique). Each references
 ``users`` with foreign keys enforced.
 """
 

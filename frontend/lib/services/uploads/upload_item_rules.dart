@@ -1,7 +1,23 @@
-// The upload item states and the shared rules over them (spec §7): the
-// server's item states, the local intent states, the sets several places
-// agree on, and the attention and review predicates. Pure model code: raw
-// strings, no I/O, nothing from ui/ (SC-26).
+// The upload item states and the shared rules over them: the server's item
+// states, the local intent states, the sets several places agree on, and the
+// attention and review predicates. Pure model code: raw strings, no I/O,
+// nothing from ui/.
+
+/// The states of an upload run (`upload_runs.state`), exactly the schema's list.
+abstract final class UploadRunState {
+  static const preparing = 'preparing';
+  static const needsFolder = 'needs_folder';
+  static const sending = 'sending';
+  static const stoppedAtLimit = 'stopped_at_limit';
+  static const done = 'done';
+  static const cancelled = 'cancelled';
+}
+
+/// The kinds of an upload run (`upload_runs.kind`), exactly the schema's list.
+abstract final class UploadRunKind {
+  static const files = 'files';
+  static const folder = 'folder';
+}
 
 /// The server's item states (an upload item's `state`).
 abstract final class ServerItemState {
@@ -32,7 +48,7 @@ abstract final class UploadIntentState {
   static const reviewSubmitted = 'review_submitted';
 
   /// An adopted item that still needs its bytes: they are on the device it
-  /// was picked on, never sent from here (7-R1-22). Cancel only.
+  /// was picked on, never sent from here. Cancel only.
   static const onOtherDevice = 'on_other_device';
 
   /// The states in which an item still needs its bytes (the server's
@@ -63,6 +79,22 @@ const otherDeviceWaitingStates = {
   UploadIntentState.transferring,
 };
 
+/// The states of a file that needs its bytes from this device.
+const needsBytesHereStates = {
+  UploadIntentState.allocating,
+  UploadIntentState.needsReselect,
+  ServerItemState.allocated,
+  UploadIntentState.transferring,
+};
+
+/// The states of a file still waiting for its bytes: a stored row that
+/// takes the file again when it is found, and a lookup by digest.
+const waitingForBytesStates = {
+  UploadIntentState.needsReselect,
+  ServerItemState.allocated,
+  UploadIntentState.transferring,
+};
+
 /// States of an item still waiting for its bytes, or receiving them: the
 /// server still holds the file as sendable. Differs from
 /// [UploadIntentState.awaitingBytes] by `receiving`.
@@ -72,8 +104,8 @@ const awaitingOrReceivingBytesStates = {
   UploadIntentState.transferring,
 };
 
-/// States the server changes on its own (polled). `expanded` is ended
-/// (spec §3): never polled, so a pruned batch cannot stall the poll.
+/// States the server changes on its own (polled). `expanded` is ended:
+/// never polled, so a pruned batch cannot stall the poll.
 const serverDrivenStates = {
   ServerItemState.receiving,
   ServerItemState.validating,
@@ -97,7 +129,9 @@ const reviewAcceptedStates = {
   ServerItemState.duplicateConflict,
 };
 
-/// States the Uploads page counts as in progress.
+/// States the Uploads page counts as in progress. A file the user cancelled
+/// (`cancelling`, its server not told yet) is not one of them: it counts as
+/// cancelled.
 const inProgressStates = {
   UploadIntentState.allocating,
   ServerItemState.allocated,
@@ -106,7 +140,6 @@ const inProgressStates = {
   ServerItemState.validating,
   ServerItemState.committing,
   UploadIntentState.reviewSubmitted,
-  UploadIntentState.cancelling,
 };
 
 /// States the Uploads page counts as done. Unlike [reviewResolvedStates],
@@ -156,7 +189,7 @@ const reviewResolvedStates = {
   ServerItemState.duplicate,
 };
 
-/// Ends that are no arrival of bytes.
+/// Ends without the bytes arriving.
 const noArrivalStates = {
   ServerItemState.cancelled,
   UploadIntentState.cancelling,
@@ -186,19 +219,19 @@ const pendingStates = {
 };
 
 /// Files held back until the user acts (the diagnostics row's quarantined
-/// count): needs_reselect, source_changed, rejected.
+/// count).
 const quarantinedStates = {
   UploadIntentState.needsReselect,
   UploadIntentState.sourceChanged,
   UploadIntentState.rejected,
 };
 
-/// Whether an item in [state] reads as sent by another device (sign-off
-/// s7-app-texts): an adopted row ([bytesHere] false) the server is
-/// receiving, or one still waiting while this device sees its upload's
-/// files arrive lately ([batchSending], from UploadArrivals). Without
-/// network ([online] false) nothing is known to move: the row reads as its
-/// stored state (Paused). One rule for the Uploads page and the review.
+/// Whether an item in [state] reads as sent by another device: an adopted
+/// row ([bytesHere] false) the server is receiving, or one still waiting
+/// while this device sees its upload's files arrive lately ([batchSending],
+/// from UploadArrivals). Without network ([online] false) nothing is known
+/// to move: the row reads as its stored state (Paused). One rule for the
+/// Uploads page and the review.
 bool sentFromOtherDevice(
   String state, {
   required bool bytesHere,
@@ -220,26 +253,30 @@ const uploadAttentionStates = {
   UploadIntentState.onOtherDevice,
 };
 
-/// The fallback for a `failed` item the server retries (7A.2c), used only
-/// while the server's own per-item `retryable` flag is unknown (SC-22).
+/// The codes of the storage refusals: the user's limit and the server's disk.
+const storageCodes = {
+  'storage_limit_exceeded',
+  'insufficient_storage',
+  'free_space_unknown',
+};
+
+/// The fallback for a `failed` item the server retries, used only while the
+/// server's own per-item `retryable` flag is unknown.
 const serverRetryableCodes = {
   'probe_timeout',
   'probe_unavailable',
   'upload_source_missing',
   'upload_validation_failed',
-  'user_staged_quota_exceeded',
-  'staged_quota_exceeded',
   'insufficient_storage',
   'free_space_unknown',
   'upload_write_failed',
 };
 
 /// The error codes of a `review_ready` item the server will refuse again, so
-/// the user cannot fix it by confirming (7-R1-UI-01): it is shown as not
+/// the user cannot fix it by confirming: it is shown as not
 /// importable, needs attention, and offers only Cancel.
 const serverRefusedReviewCodes = {'upload_library_changed'};
 
-/// True for a `review_ready` item carrying a [serverRefusedReviewCodes] code.
 bool isServerRefusedReview(String state, String? errorCode) =>
     state == ServerItemState.reviewReady &&
     serverRefusedReviewCodes.contains(errorCode);

@@ -1,8 +1,7 @@
-"""9D.2a (spec §7.7 para 2, SC-23 9D note, 9-U09 "the subscriber never
-raises"): one failing event in a multi-event ``POST /history`` loses only its
-own outbox row. The subscriber wraps each event in its own ``try`` and logs
-one ERROR line naming the exception class and the event UUID and nothing else
-(no exception message, no tag, no secret); it never raises, so the hook's
+"""One failing event in a multi-event ``POST /history`` loses only its own
+outbox row. The subscriber wraps each event in its own ``try`` and logs one
+ERROR line naming the exception class and the event UUID and nothing else (no
+exception message, no tag, no secret); it never raises, so the hook's
 whole-batch rollback and its ``history_hook_failures`` rows never happen.
 
 The failure is real, not mocked: an outbox row already holding the second
@@ -11,19 +10,17 @@ event's UUID makes that event's insert hit the primary key."""
 import json
 import logging
 
-import pytest
-
 from tests import lastfm_secrets as planted
 from tests.lastfm_outbox_helpers import add_catalog_track, history_uuids, hook_failures, listen, outbox, outbox_rig, post
-from tests.lastfm_routes import admin_id, clean_env, seed_connection
+from tests.lastfm_routes import (  # noqa: F401
+    admin_id,
+    clean_lastfm_env,
+    lastfm_app_client,
+    seed_connection,
+)
 from tests.lastfm_sender_rig import execute
 
 ORPHAN_PAYLOAD = {"artist": "Orphan", "track": "Row", "timestamp": 1}
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
 
 
 def _plant_orphan(rig, owner, event_uuid):
@@ -39,9 +36,9 @@ def _errors(caplog):
     return [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-def test_one_failing_event_in_three_loses_only_its_own_row(open_app_client, tmp_path, caplog):
+def test_one_failing_event_in_three_loses_only_its_own_row(lastfm_app_client, tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
-    with outbox_rig(open_app_client) as rig:
+    with outbox_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         track = add_catalog_track(rig, tmp_path / "m", owner, title="Secret-Looking Title")
@@ -74,9 +71,9 @@ def test_one_failing_event_in_three_loses_only_its_own_row(open_app_client, tmp_
         planted.assert_no_secret(caplog.text, "the captured log")
 
 
-def test_every_failing_event_logs_once_and_the_batch_still_commits(open_app_client, tmp_path, caplog):
+def test_every_failing_event_logs_once_and_the_batch_still_commits(lastfm_app_client, tmp_path, caplog):
     caplog.set_level(logging.DEBUG)
-    with outbox_rig(open_app_client) as rig:
+    with outbox_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True)
         track = add_catalog_track(rig, tmp_path / "m", owner)

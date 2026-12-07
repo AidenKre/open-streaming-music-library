@@ -1,10 +1,10 @@
-"""Phase 6.5 spec §8 fixture matrix, on real ffmpeg (``requires_ffmpeg``).
+"""The audio identity fixture matrix, on real ffmpeg (``requires_ffmpeg``).
 
 Expected groups come from ``tests/audio_fixtures.py``, written by hand from
-how each file was generated (review 6.5-U02), never from ``compute_exact``.
-Results recorded on ffmpeg 9.0.2 (2026-11-10), including the spec's "record
-the result" row: a seekable MP3 with appended APEv2 + ID3v1 tags keeps the
-packet digest of its source.
+how each file was generated, never from ``compute_exact``. Results recorded on
+ffmpeg 9.0.2 (2026-11-10), including the one case whose result is only
+recorded: a seekable MP3 with appended APEv2 + ID3v1 tags keeps the packet
+digest of its source.
 """
 
 from __future__ import annotations

@@ -1,8 +1,7 @@
-// Phase 9A.2a (spec §3 para 4 "Fill missing buckets with zeros, never
-// interpolate … Provide equivalent textual/table values for
-// accessibility"; review 9-V01 "chart alternative table"): the bucket chart
-// is a CustomPainter whose bars are drawn from the bucket values only, and
-// the table next to it carries the very same values as text.
+// Missing buckets are filled with zeros, never interpolated, and equivalent
+// textual/table values are provided for accessibility: the bucket chart is
+// a CustomPainter whose bars are drawn from the bucket values only, and the
+// table next to it carries the very same values as text.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';

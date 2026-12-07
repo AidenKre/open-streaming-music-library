@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -15,7 +14,9 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/sync_service.dart';
+import '../helpers/run_async_until.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 /// End-to-end-ish: a real `/changes` sync, a real download pipeline and the
 /// SQL stale query the banner watches, wired against one mock server.
@@ -65,7 +66,7 @@ void main() {
     serverRevision = 0;
     serverCodec = 'flac';
     changes.clear();
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('stale-flow-test');
     final api = testApiClient(
       'http://test:8080',
@@ -127,10 +128,29 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  Future<void> waitForDownloads() async {
-    while (manager.snapshot().any((j) => j.isActive || j.isQueued)) {
-      await Future<void>.delayed(const Duration(milliseconds: 5));
-    }
+  /// Runs [enqueue] and waits on the manager's own notifications: first a
+  /// queued or active job for u1 (so a finished row left by an earlier
+  /// download never counts), then that job finished.
+  Future<void> downloadAndWait(Future<void> Function() enqueue) async {
+    var sawPending = false;
+    await waitForEmission<List<DownloadJob>>(
+      subscribe: (onValue) {
+        void listener() => onValue(manager.snapshot());
+        manager.addListener(listener);
+        return () => manager.removeListener(listener);
+      },
+      matches: (jobs) {
+        final u1 = [for (final j in jobs) if (j.uuidId == 'u1') j];
+        if (u1.any((j) => j.isQueued || j.isActive)) {
+          sawPending = true;
+          return false;
+        }
+        return sawPending &&
+            u1.isNotEmpty &&
+            u1.every((j) => j.isCompleted || j.isFailed);
+      },
+      trigger: enqueue,
+    );
   }
 
   Future<List<String>> stale() async =>
@@ -138,16 +158,17 @@ void main() {
 
   Future<void> downloadU1({bool force = false}) async {
     final track = (await browse.getTrack('u1'))!;
-    if (force) {
-      await manager.enqueueTracksAtQuality(
-        [track],
-        quality: track.downloadedQuality!,
-        force: true,
-      );
-    } else {
-      await manager.enqueueTracks([track], quality: 'original');
-    }
-    await waitForDownloads();
+    await downloadAndWait(() async {
+      if (force) {
+        await manager.enqueueTracksAtQuality(
+          [track],
+          quality: track.downloadedQuality!,
+          force: true,
+        );
+      } else {
+        await manager.enqueueTracks([track], quality: 'original');
+      }
+    });
   }
 
   test('stale -> re-download completes -> stale list clears', () async {

@@ -1,18 +1,14 @@
-// Phase 8B.2a / SC-13 / D29: the owned-file cleanup runs on a
-// SingleFlightRunner. Recovery requests it on cold start and resume (a
-// local-only member: it needs no binding verification), a sync requests it,
-// and a Delete download whose immediate attempt failed requests it. A request
-// runs a pass that retries the kept rows.
+// The owned-file cleanup runs on a SingleFlightRunner. Recovery requests it on
+// cold start and resume (a local-only member: it needs no binding
+// verification), a sync requests it, and a Delete download whose immediate
+// attempt failed requests it. A request runs a pass that retries the kept rows.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
@@ -25,6 +21,8 @@ import 'package:path/path.dart' as p;
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/test_container.dart';
 
 Future<int> _pending(AppDatabase db) => pendingOwnedFileCleanups(db);
 
@@ -36,7 +34,7 @@ void main() {
   late ProviderContainer c;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db);
     docs = await Directory.systemTemp.createTemp('owned_cleanup_wiring');
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();
@@ -49,10 +47,11 @@ void main() {
       directoryProvider: () async => docs,
       apiClient: api,
     );
-    c = ProviderContainer(
+    c = testContainer(
+      db: db,
+      api: api,
+      disposeAtEnd: false,
       overrides: [
-        databaseProvider.overrideWithValue(db),
-        apiClientProvider.overrideWithValue(api),
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadDirectoryProvider.overrideWithValue(() async => docs),
         ownedFileCleanupProvider.overrideWith(
@@ -121,6 +120,7 @@ void main() {
         uuidId: 'u1',
         createdAt: 0,
         lastUpdated: 0,
+        revision: 1,
         filePath: Value(f.path),
       ),
     );
@@ -144,6 +144,6 @@ void main() {
     runner.request('after dispose');
     await runner.whenIdle();
     expect(f.existsSync(), isTrue);
-    c = ProviderContainer(); // tearDown disposes a fresh one
+    c = testContainer(disposeAtEnd: false); // tearDown disposes a fresh one
   });
 }

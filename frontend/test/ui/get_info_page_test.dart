@@ -1,8 +1,6 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
@@ -15,7 +13,9 @@ import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/ui/edit_controller.dart';
+import '../helpers/pump_app.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 const _track = TrackUI(
@@ -69,28 +69,24 @@ Future<AppDatabase> _pump(
   AppInfo? caps,
   Future<void> Function(AppDatabase db)? seed,
   TrackUI track = _track,
+  Size? surface,
 }) async {
-  // Tall surface so the whole form + info rows build (the ListView is lazy, so
-  // off-screen widgets wouldn't be in the tree on the default 800x600).
-  tester.view.physicalSize = const Size(1200, 4000);
-  tester.view.devicePixelRatio = 1.0;
-  addTearDown(tester.view.resetPhysicalSize);
-  addTearDown(tester.view.resetDevicePixelRatio);
-
-  final db = AppDatabase(NativeDatabase.memory());
-  await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
-  addTearDown(db.close);
+  // [surface]: a tall one makes the whole form + info rows build (the
+  // ListView is lazy, so off-screen widgets wouldn't be in the tree on the
+  // default 800x600); only the cases that read every row ask for it.
+  final db = testDatabase();
+  await seedTestBinding(db); // queue/outbox writes are fenced
   if (seed != null) await seed(db);
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        appInfoProvider.overrideWith((ref) async => caps ?? defaultAppInfo()),
-        // Offline so Save just enqueues (no flush / network) in these tests.
-        offlineModeProvider.overrideWith(() => TestOffline(true)),
-      ],
-      child: MaterialApp(home: GetInfoPage(track: track)),
-    ),
+  await pumpApp(
+    tester,
+    GetInfoPage(track: track),
+    surface: surface,
+    overrides: [
+      databaseProvider.overrideWithValue(db),
+      appInfoProvider.overrideWith((ref) async => caps ?? defaultAppInfo()),
+      // Offline so Save just enqueues (no flush / network) in these tests.
+      offlineModeProvider.overrideWith(() => TestOffline(true)),
+    ],
   );
   await tester.pumpAndSettle();
   return db;
@@ -104,6 +100,15 @@ Future<void> _enterEditMode(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The form's lazy list builds the master-file switch only near the view;
+/// on the binding's normal surface it has to be scrolled into it.
+Future<void> _showMasterSwitch(WidgetTester tester) => tester.scrollUntilVisible(
+      find.text('Update master file on server'),
+      200,
+      // The page's list is the first scrollable; the text fields have their own.
+      scrollable: find.byType(Scrollable).first,
+    );
+
 Finder _dialogText(String text) =>
     find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
 
@@ -111,7 +116,7 @@ void main() {
   testWidgets('opens in view-only mode with metadata and info rows', (
     tester,
   ) async {
-    await _pump(tester);
+    await _pump(tester, surface: const Size(1200, 4000));
 
     // Metadata tier (labels from capabilities, values from the track).
     expect(find.text('Title'), findsOneWidget);
@@ -133,19 +138,27 @@ void main() {
   testWidgets('bitrate row shows a known bitrate', (
     tester,
   ) async {
-    await _pump(tester);
+    await _pump(tester, surface: const Size(1200, 4000));
     expect(find.text('1000 kbps'), findsOneWidget);
   });
 
   testWidgets('bitrate row shows a real 0 as "0 kbps"', (tester) async {
-    await _pump(tester, track: _withBitrate(0));
+    await _pump(
+      tester,
+      track: _withBitrate(0),
+      surface: const Size(1200, 4000),
+    );
     expect(find.text('0 kbps'), findsOneWidget);
   });
 
   testWidgets('bitrate row shows "Unknown" when the server does not know it', (
     tester,
   ) async {
-    await _pump(tester, track: _withBitrate(null));
+    await _pump(
+      tester,
+      track: _withBitrate(null),
+      surface: const Size(1200, 4000),
+    );
     expect(find.text('Unknown'), findsOneWidget);
     expect(find.textContaining('kbps'), findsNothing);
   });
@@ -231,6 +244,7 @@ void main() {
       find.byKey(const ValueKey('field_title')),
       'New Title',
     );
+    await _showMasterSwitch(tester);
     await tester.tap(find.text('Update master file on server'));
     await tester.pump();
     expect(
@@ -269,6 +283,7 @@ void main() {
       find.byKey(const ValueKey('field_title')),
       'New Title',
     );
+    await _showMasterSwitch(tester);
     await tester.tap(find.text('Update master file on server'));
     await tester.pump();
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
@@ -292,6 +307,7 @@ void main() {
       ),
     );
     await _enterEditMode(tester);
+    await _showMasterSwitch(tester);
     await tester.tap(find.text('Update master file on server')); // toggled OFF
     await tester.pump();
     await tester.enterText(
@@ -334,18 +350,13 @@ void main() {
 
   testWidgets('Save goes through EditControls (SC-26)', (tester) async {
     final fake = _FakeEdits();
-    tester.view.physicalSize = const Size(1200, 4000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-          editControlsProvider.overrideWithValue(fake),
-        ],
-        child: const MaterialApp(home: GetInfoPage(track: _track)),
-      ),
+    await pumpApp(
+      tester,
+      const GetInfoPage(track: _track),
+      overrides: [
+        appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
+        editControlsProvider.overrideWithValue(fake),
+      ],
     );
     await tester.pumpAndSettle();
     await _enterEditMode(tester);
@@ -360,23 +371,18 @@ void main() {
     expect(find.text('Saved'), findsOneWidget);
   });
 
-  // D2 (owner, 2026-11-17): Save cannot run twice, a failure is told, and
-  // Cancel keeps a queued file write visible.
+  // Save cannot run twice, a failure is told, and Cancel keeps a queued
+  // file write visible.
   group('D2: saving', () {
     /// Get Info over a page of its own, so a second close would show.
     Future<void> pumpOverAPage(WidgetTester tester, EditControls edits) async {
-      tester.view.physicalSize = const Size(1200, 4000);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
-            editControlsProvider.overrideWithValue(edits),
-          ],
-          child: const MaterialApp(home: Scaffold(body: Text('Home'))),
-        ),
+      await pumpApp(
+        tester,
+        const Scaffold(body: Text('Home')),
+        overrides: [
+          appInfoProvider.overrideWith((ref) async => defaultAppInfo()),
+          editControlsProvider.overrideWithValue(edits),
+        ],
       );
       final nav = tester.state<NavigatorState>(find.byType(Navigator));
       unawaited(nav.push(MaterialPageRoute<void>(
@@ -442,8 +448,6 @@ void main() {
       expect(find.text('Page below'), findsOneWidget);
     });
 
-    // Coordinator round 2 (R2): Cancel during a save emptied the edit the
-    // save then submitted, and "Saved" showed with nothing saved.
     testWidgets(
         'Cancel is off while a save runs; the save submits what was typed',
         (tester) async {
@@ -486,10 +490,12 @@ void main() {
           .value;
 
       await _enterEditMode(tester);
+      await _showMasterSwitch(tester);
       expect(switchOn(), isTrue);
       await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
       await tester.pumpAndSettle();
       await _enterEditMode(tester);
+      await _showMasterSwitch(tester);
       expect(switchOn(), isTrue,
           reason: 'the queued file write is still queued after Cancel');
     });

@@ -1,27 +1,24 @@
-// Phase 6 §4 / SC-06 (6-U02): `CollectionRef` is the only code that formats
+// `CollectionRef` is the only code that formats
 // or parses collection history refs (`<instance_id>:<id>`). Any other file
 // that interpolates an instance id before a colon, splits or searches a
 // string on ':', or builds a `HistoryIntent` by hand would be a second
 // formatter or parser.
-import 'dart:io';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/lib_sources.dart';
 
 const _formatter = 'lib/models/collection_ref.dart';
 const _intent = 'lib/models/history_intent.dart';
 
-Iterable<File> _dartFiles(String dir) => Directory(dir)
-    .listSync(recursive: true)
-    .whereType<File>()
-    .where((f) => f.path.endsWith('.dart') && !f.path.endsWith('.g.dart'));
-
 /// `file:line: text` for every line of lib/ (outside [except]) matching
 /// [pattern].
 List<String> _offenders(RegExp pattern, {required Set<String> except}) => [
-      for (final file in _dartFiles('lib'))
-        if (!except.contains(file.path))
-          for (final (i, line) in file.readAsLinesSync().indexed)
-            if (pattern.hasMatch(line)) '${file.path}:${i + 1}: ${line.trim()}',
+      for (final MapEntry(key: key, value: source) in libSources().entries)
+        if (!key.endsWith('.g.dart') && !except.contains('lib/$key'))
+          for (final (i, line) in const LineSplitter().convert(source).indexed)
+            if (pattern.hasMatch(line)) 'lib/$key:${i + 1}: ${line.trim()}',
     ];
 
 /// An instance id (or a bound prefix) interpolated right before a colon:
@@ -70,7 +67,8 @@ void main() {
   });
 
   test('the formatter exists where this guard expects it', () {
-    final source = File(_formatter).readAsStringSync();
+    expect(libSources(), contains(_formatter.substring('lib/'.length)));
+    final source = libSources()[_formatter.substring('lib/'.length)]!;
     expect(source, contains('final class CollectionRef'));
     expect(source, contains('static CollectionRef? tryParse('));
     expect(source, contains('static CollectionRef? fromScope('));

@@ -29,7 +29,7 @@ class _ServerBlockWatch {
   }
 
   /// A session is live with its offline state decided: playback may now
-  /// restore the saved queue (SC-27 session-ready signal).
+  /// restore the saved queue (the session-ready signal).
   void markReady() => _ref.read(sessionReadinessProvider).markReady();
 
   /// Starts verifying a connection to [url] and returns the first state
@@ -73,12 +73,12 @@ class _ServerBlockWatch {
     }
   }
 
-  /// The one place "blocked: different server" is decided (SC-01 rule 1),
-  /// for a live session's every connection (launch, networkRecovered,
-  /// appResume). A different server blocks: offline, with health polling
-  /// cancelled so the healthy server can't flip it back online. The bound
-  /// server answering again clears it (D14). Subscribed once, before the
-  /// session's first connection starts.
+  /// The one place "blocked: different server" is decided, for a live
+  /// session's every connection (launch, networkRecovered, appResume). A
+  /// different server blocks: offline, with health polling cancelled so the
+  /// healthy server can't flip it back online. The bound server answering
+  /// again clears it. Subscribed once, before the session's first connection
+  /// starts.
   void watchServerBlock() {
     if (_gateWatch != null) return;
     _gateWatch = _ref.read(serverBindingGateProvider).states.listen((state) {
@@ -107,8 +107,8 @@ class _ServerBlockWatch {
           );
         }
       } else if (state is BindingSignedOut && !_signedOut) {
-        // Signed out (Phase M 7.7): offline with polling stopped. Memory
-        // only (stored credentials stay); cleared only by a scope rebuild.
+        // Signed out: offline with polling stopped. Memory only (stored
+        // credentials stay); cleared only by a scope rebuild.
         _signedOut = true;
         _publishBlocked();
         offline.enterOffline(poll: false);
@@ -116,8 +116,8 @@ class _ServerBlockWatch {
     });
   }
 
-  /// The authenticated client got a 401 (Phase M 7.7); [servedBy] is the
-  /// answer's server stamp. The binding gate withholds the token at once and
+  /// The authenticated client got a 401; [servedBy] is the answer's
+  /// server stamp. The binding gate withholds the token at once and
   /// decides who sent it ([ServerBindingGate.checkAfterUnauthorized]): the
   /// bound server means signed out, another server the different-server
   /// block, both through [watchServerBlock]. Idempotent.

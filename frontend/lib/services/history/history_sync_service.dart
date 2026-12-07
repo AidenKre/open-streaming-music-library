@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/history_api.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/repositories/history_repository.dart';
@@ -9,11 +10,12 @@ import 'package:frontend/repositories/sync_cursor_store.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
 
-/// What the history diagnostics row shows (SC-21), owned by the model.
+/// What the history diagnostics row shows, owned by the model.
 @immutable
 class HistorySyncStatus {
   const HistorySyncStatus({
     this.lastError,
+    this.syncRefusal,
     this.waitingForServerSupport = false,
     this.blockedConflicts = const [],
     this.serverRegressed = false,
@@ -21,6 +23,10 @@ class HistorySyncStatus {
 
   /// The last failure's message, cleared by a successful pass.
   final String? lastError;
+
+  /// The server's own sentence when the last failure was a refusal it calls
+  /// final; cleared with [lastError].
+  final String? syncRefusal;
 
   /// The server doesn't advertise history sync yet (capture continues).
   final bool waitingForServerSupport;
@@ -30,11 +36,11 @@ class HistorySyncStatus {
   final List<HistoryServerEvent> blockedConflicts;
 
   /// The server's history is behind this device's cursor (a restored
-  /// backup, SC-01 rule 5).
+  /// backup).
   final bool serverRegressed;
 }
 
-/// One server-scoped history pass: upload, then pull (Phase 5 §5). The body
+/// One server-scoped history pass: upload, then pull. The body
 /// of the history [SingleFlightRunner].
 ///
 /// A 401 parks the runner without quarantining or recording anything; the
@@ -49,7 +55,7 @@ class HistorySyncStatus {
 /// rewritten) and the healthy ones continue; a refusal that names no event
 /// halves the batch until the refused event stands alone. A fenced write (a reset) ends
 /// the pass quietly. A page or an upload response stamped by another server
-/// instance (SC-01 rule 6) is not applied: the pass reports it through
+/// instance is not applied: the pass reports it through
 /// `onServerInstanceChanged`, sends nothing further (no next batch, no pull)
 /// and fails with the offline wait.
 class HistorySyncService {
@@ -98,6 +104,7 @@ class HistorySyncService {
 
   void _update({
     Object? lastError = _keep,
+    String? syncRefusal,
     bool? waitingForServerSupport,
     List<HistoryServerEvent>? blockedConflicts,
     bool? serverRegressed,
@@ -107,6 +114,9 @@ class HistorySyncService {
       lastError: identical(lastError, _keep)
           ? s.lastError
           : lastError as String?,
+      // Every call that sets lastError sets the refusal too (null unless
+      // given); a call that leaves lastError alone leaves it alone.
+      syncRefusal: identical(lastError, _keep) ? s.syncRefusal : syncRefusal,
       waitingForServerSupport:
           waitingForServerSupport ?? s.waitingForServerSupport,
       blockedConflicts: blockedConflicts ?? s.blockedConflicts,
@@ -131,8 +141,8 @@ class HistorySyncService {
     if (token == null) return const PassFailed(BackoffReason.offline);
     final connection = _verifiedConnection?.call();
     // A server found without support is rechecked through its capabilities
-    // (/app/info), never by calling the history endpoints again (Phase 5
-    // §5); a cached "supported" may predate the 404 that set this.
+    // (/app/info), never by calling the history endpoints again; a cached
+    // "supported" may predate the 404 that set this.
     if (_status.value.waitingForServerSupport) {
       try {
         await _refreshCapabilities?.call();
@@ -222,7 +232,10 @@ class HistorySyncService {
         }
       } on ApiException catch (e) {
         if (e.statusCode == 401) return const PassParked();
-        _update(lastError: e.detailMessage ?? e.toString());
+        _update(
+          lastError: e.detailMessage ?? e.toString(),
+          syncRefusal: e.finalRefusalMessage,
+        );
         switch (e.statusCode) {
           case 409:
             final conflicting = e.details?['conflicting_event_uuids'];
@@ -262,12 +275,16 @@ class HistorySyncService {
           case 404:
             return _capabilityMissing();
           default:
-            return const PassFailed(BackoffReason.transient);
+            return PassFailed(BackoffReason.transient, retryAfter: e.retryAfter);
         }
       } on ServerInstanceChangedException catch (e) {
         // Thrown before applyAck: nothing was written. No lastError (ids must
         // not appear); wait for the next verified connection.
         _onServerInstanceChanged?.call(e, connection);
+        return const PassFailed(BackoffReason.offline);
+      } on TokenWithheldException {
+        // The connection dropped between the check and the send: a quiet
+        // wait for the next verified connection, no error for the person.
         return const PassFailed(BackoffReason.offline);
       } on HistoryProtocolException catch (e) {
         _update(lastError: e.message);
@@ -312,10 +329,13 @@ class HistorySyncService {
       }
       return const PassMoreWork();
     } on ServerInstanceChangedException catch (e) {
-      // SC-01 rule 6: another server answered; the page was not committed.
+      // Another server answered; the page was not committed.
       // Report it and wait for the next verified connection (no lastError:
       // its text must not carry instance ids).
       _onServerInstanceChanged?.call(e, connection);
+      return const PassFailed(BackoffReason.offline);
+    } on TokenWithheldException {
+      // As in the upload: a quiet wait, no lastError.
       return const PassFailed(BackoffReason.offline);
     } on HistoryPayloadConflict catch (e) {
       _update(lastError: e.toString(), blockedConflicts: e.events);
@@ -331,11 +351,14 @@ class HistorySyncService {
       return const PassFailed(BackoffReason.transient);
     } on ApiException catch (e) {
       if (e.statusCode == 401) return const PassParked();
-      _update(lastError: e.detailMessage ?? e.toString());
+      _update(
+          lastError: e.detailMessage ?? e.toString(),
+          syncRefusal: e.finalRefusalMessage,
+        );
       // A missing endpoint is a server without history support, like a
       // missing upload endpoint: wait for the capability, don't retry.
       if (e.statusCode == 404) return _capabilityMissing();
-      return const PassFailed(BackoffReason.transient);
+      return PassFailed(BackoffReason.transient, retryAfter: e.retryAfter);
     } on NetworkException catch (e) {
       _update(lastError: e.toString());
       return const PassFailed(BackoffReason.transient);

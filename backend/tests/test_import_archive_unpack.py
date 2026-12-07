@@ -1,4 +1,4 @@
-"""Sign-off DEV-7-14 point 1: the reserved, bounded unpack of an import-folder
+"""The reserved, bounded unpack of an import-folder
 archive. The inspection rules are tested once (``test_upload_zip_inspect.py``,
 ``test_archive_inspect_formats.py``) and the byte counters once
 (``test_upload_zip_stream.py``); here only what this module adds: only the
@@ -10,6 +10,7 @@ folders."""
 
 import builtins
 import errno
+import io
 import logging
 import os
 import re
@@ -66,8 +67,8 @@ def _never():
 def _disk_cost(*sizes):
     """What the reservation must cover for these written files: each file's
     bytes rounded up to a 4 KiB block, plus one block for its inode and one
-    for the folder it is unpacked into (round 2, review: every member gets
-    its own folder, whatever its path in the archive)."""
+    for the folder it is unpacked into (every member gets its own
+    folder, whatever its path in the archive)."""
     return sum(-(-n // 4096) * 4096 + 2 * 4096 for n in sizes)
 
 
@@ -100,7 +101,7 @@ def test_only_the_audio_entries_are_written_into_a_fresh_unpack_folder(db, tmp_p
 
     with _unpacker(db, tmp_path, owner).unpack(archive, workspace, should_stop=_never) as unpacked:
         assert unpacked.folder.parent == workspace and UNPACK.match(unpacked.folder.name)
-        # Round 2 (review): each member in a folder of its own, named by its
+        # Each member in a folder of its own, named by its
         # position, whatever its path in the archive (no deep trees).
         assert unpacked.files == (unpacked.folder / "0" / "a.flac", unpacked.folder / "1" / "b.mp3")
         assert [f.read_bytes() for f in unpacked.files] == [A, B]
@@ -126,7 +127,7 @@ def test_two_unpacks_of_one_archive_use_different_folders(db, tmp_path, owner):
 # --- the reservation -----------------------------------------------------------
 
 def test_the_worst_case_is_reserved_while_copying_and_released_once_on_disk(db, tmp_path, owner):
-    """Round 2 (review): the reservation covers the copy only. Once the bytes
+    """The reservation covers the copy only. Once the bytes
     are on disk the free space shows them, so holding it through the import
     would count them twice and refuse other users' work."""
     archive = _album_zip(tmp_path / "a.zip")
@@ -220,7 +221,7 @@ def test_a_stop_request_while_copying_stops_and_releases(db, tmp_path, owner):
 
 def test_a_copy_never_writes_more_than_was_reserved(db, tmp_path, owner, monkeypatch):
     """An entry whose real size exceeds its declared size is stopped at its
-    declared size (round 2: each member's cap is its own declared size, so a
+    declared size (each member's cap is its own declared size, so a
     copy can never pass the reservation); the archive is refused as corrupt."""
     archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A)])
     monkeypatch.setattr(import_archive, "inspect",
@@ -250,6 +251,61 @@ def test_an_inspection_refusal_creates_nothing_and_reserves_nothing(db, tmp_path
     assert not (tmp_path / "ws").exists() or list((tmp_path / "ws").iterdir()) == []
 
 
+def _ordered_unpacker(db, tmp_path, owner, monkeypatch, order):
+    """An unpacker whose inspection and reservation note themselves in ``order``."""
+    ledger = make_ledger(db, tmp_path)
+    real_inspect, real_reserve = import_archive.inspect, ledger.reserve
+    monkeypatch.setattr(import_archive, "inspect",
+                        lambda *a, **k: order.append("inspect") or real_inspect(*a, **k))
+    monkeypatch.setattr(ledger, "reserve", lambda **kw: order.append("reserve") or real_reserve(**kw))
+    return _unpacker(db, tmp_path, owner, ledger=ledger)
+
+
+def test_after_the_inspection_is_called_once_between_the_inspection_and_the_reservation(
+        db, tmp_path, owner, monkeypatch):
+    archive = _album_zip(tmp_path / "a.zip")
+    order = []
+
+    def after(plan):
+        order.append(("after", sorted(m.name for m in plan.members)))
+
+    with _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
+            archive, tmp_path / "ws", should_stop=_never, after_inspection=after) as unpacked:
+        assert len(unpacked.files) == 2
+
+    assert order == ["inspect", ("after", ["Album/a.flac", "Album/b.mp3"]), "reserve"]
+
+
+def test_after_the_inspection_is_not_called_when_the_inspection_refuses(db, tmp_path, owner, monkeypatch):
+    archive = tmp_path / "a.zip"
+    archive.write_bytes(b"not a zip")
+    order = []
+
+    with pytest.raises(ArchiveRefused):
+        with _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
+                archive, tmp_path / "ws", should_stop=_never, after_inspection=lambda plan: order.append("after")):
+            pytest.fail("unpacked a refused archive")
+
+    assert order == ["inspect"]
+
+
+def test_a_raise_after_the_inspection_reserves_nothing_and_unpacks_nothing(db, tmp_path, owner, monkeypatch):
+    archive = _album_zip(tmp_path / "a.zip")
+    order = []
+
+    def after(plan):
+        raise ArchiveStopped()
+
+    with pytest.raises(ArchiveStopped):
+        with _ordered_unpacker(db, tmp_path, owner, monkeypatch, order).unpack(
+                archive, tmp_path / "ws", should_stop=_never, after_inspection=after):
+            pytest.fail("unpacked after the caller ended it")
+
+    assert order == ["inspect"]
+    assert _rows(db) == []
+    assert not (tmp_path / "ws").exists() or list((tmp_path / "ws").iterdir()) == []
+
+
 def test_a_copy_time_refusal_removes_the_folder_and_releases(db, tmp_path, owner):
     archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A), Entry("b.flac", B)])
     corrupt_member_data(archive, "b.flac")
@@ -264,19 +320,18 @@ def test_a_copy_time_refusal_removes_the_folder_and_releases(db, tmp_path, owner
 
 
 def test_two_entries_whose_archive_paths_clash_are_both_written(db, tmp_path, owner):
-    """Round 2 (review): each member has its own folder, so ``a.flac`` and
-    ``a.flac/b.mp3`` no longer clash (they were refused as invalid)."""
+    """Each member has its own folder, so ``a.flac`` and
+    ``a.flac/b.mp3`` do not clash."""
     archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A), Entry("a.flac/b.mp3", B)])
 
     with _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
         assert [(f.name, f.read_bytes()) for f in unpacked.files] == [("a.flac", A), ("b.mp3", B)]
 
 
-def test_the_refusal_codes_are_the_thirteen_upload_codes():
+def test_the_refusal_codes_are_the_ten_upload_codes():
     assert REFUSAL_CODES == frozenset({
         "invalid", "corrupt", "unsafe_path", "unsafe_member", "encrypted", "unsupported_compression",
-        "duplicate_names", "nested", "too_many_members", "too_many_audio", "member_too_large",
-        "expanded_too_large", "ratio_exceeded",
+        "duplicate_names", "nested", "too_many_members", "ratio_exceeded",
     })
 
 
@@ -300,20 +355,20 @@ def _refused(unpacker, archive, tmp_path):
 
 
 def test_a_refused_archive_is_not_inspected_again_while_it_is_unchanged(db, tmp_path, owner, monkeypatch):
-    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(5)])  # 5 > 4 audio
+    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(9)])  # 9 > 8 entries
     calls = _spy_inspect(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner)
 
     first = _refused(unpacker, archive, tmp_path)
     second = _refused(unpacker, archive, tmp_path)
 
-    assert (first.code, first.remembered) == ("too_many_audio", False)
-    assert (second.code, second.remembered) == ("too_many_audio", True)
+    assert (first.code, first.remembered) == ("too_many_members", False)
+    assert (second.code, second.remembered) == ("too_many_members", True)
     assert calls == [archive]
 
 
 def test_a_changed_archive_is_inspected_again(db, tmp_path, owner, monkeypatch):
-    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(5)])
+    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(9)])
     calls = _spy_inspect(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner)
     _refused(unpacker, archive, tmp_path)
@@ -328,14 +383,14 @@ def test_a_changed_archive_is_inspected_again(db, tmp_path, owner, monkeypatch):
 def test_a_raised_limit_applies_to_the_next_attempt(db, tmp_path, owner, monkeypatch):
     """The limits are read for each archive; the memory is keyed by them too,
     so raising a setting admits an archive refused before."""
-    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(5)])
+    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.flac", b"x") for i in range(9)])
     current = {"limits": tiny_limits()}
     unpacker = _unpacker(db, tmp_path, owner, limits=lambda: current["limits"])
-    assert _refused(unpacker, archive, tmp_path).code == "too_many_audio"
+    assert _refused(unpacker, archive, tmp_path).code == "too_many_members"
 
-    current["limits"] = tiny_limits(max_audio_items_per_batch=5)
+    current["limits"] = tiny_limits(max_archive_entries=9)
     with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
-        assert len(unpacked.files) == 5
+        assert len(unpacked.files) == 9
 
 
 def test_no_space_is_not_remembered(db, tmp_path, owner, monkeypatch):
@@ -348,6 +403,30 @@ def test_no_space_is_not_remembered(db, tmp_path, owner, monkeypatch):
                 pass
 
     assert calls == [archive, archive]
+
+
+def test_too_many_links_for_a_folder_is_a_remembered_refusal_and_removes_the_unpack(
+        db, tmp_path, owner, monkeypatch):
+    archive = build_zip(tmp_path / "a.zip", [Entry(f"{i}.mp3", A) for i in range(3)])
+    real_mkdir = Path.mkdir
+
+    def mkdir(self, *args, **kwargs):
+        if self.name == "1" and UNPACK.match(self.parent.name):  # the second member's folder
+            raise OSError(errno.EMLINK, "Too many links")
+        return real_mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    calls = _spy_inspect(monkeypatch)
+    unpacker = _unpacker(db, tmp_path, owner)
+
+    first = _refused(unpacker, archive, tmp_path)
+    second = _refused(unpacker, archive, tmp_path)
+
+    assert (first.code, first.remembered) == ("too_many_members", False)
+    assert (second.code, second.remembered) == ("too_many_members", True)
+    assert calls == [archive]
+    assert not [p for p in (tmp_path / "ws").iterdir() if UNPACK.match(p.name)]
+    assert _rows(db) == []
 
 
 # --- the startup sweep ---------------------------------------------------------
@@ -391,10 +470,33 @@ def test_the_sweep_of_a_clean_or_missing_workspace_says_nothing(tmp_path, caplog
     assert (tmp_path / "workspace" / "u1").is_dir()
 
 
-# --- review r1 (s7-import-archives-review.md) -------------------------------------
+def test_a_member_with_a_very_long_name_is_written_under_a_short_name(db, tmp_path, owner):
+    """One member whose base name the disk cannot hold does not decide the
+    fate of the whole archive: it is written under a name that fits."""
+    long_name = "t" * (300 - len(".flac")) + ".flac"
+    assert len(long_name.encode("utf-8")) == 300
+    archive = build_zip(tmp_path / "a.zip", [Entry("a.flac", A), Entry(long_name, B)])
+
+    with _unpacker(db, tmp_path, owner).unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
+        assert [f.name for f in unpacked.files][0] == "a.flac"
+        assert len(unpacked.files) == 2
+        second = unpacked.files[1]
+        assert len(second.name.encode("utf-8")) <= 255 and second.name.endswith(".flac")
+        assert second.read_bytes() == B
+
+
+# --- the copy and its refusals ----------------------------------------------------
 
 def test_r1_5_a_name_the_disk_cannot_hold_is_a_remembered_refusal(db, tmp_path, owner, monkeypatch):
-    archive = build_zip(tmp_path / "a.zip", [Entry("a" * 300 + ".mp3", A)])
+    archive = build_zip(tmp_path / "a.zip", [Entry("a.mp3", A)])
+    real_open = builtins.open
+
+    def refusing_open(file, mode="r", *args, **kwargs):  # the disk itself refuses the name
+        if mode == "xb" and UNPACK.match(Path(file).parent.parent.name):
+            raise OSError(errno.ENAMETOOLONG, "File name too long")
+        return real_open(file, mode, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", refusing_open)
     calls = _spy_inspect(monkeypatch)
     unpacker = _unpacker(db, tmp_path, owner)
 
@@ -456,7 +558,7 @@ def test_r1_10_a_failed_release_does_not_replace_the_outcome(db, tmp_path, owner
     assert any("RuntimeError" in r.getMessage() for r in caplog.records if r.name == "uvicorn.error")
 
 
-# --- U11-B-03: a read error that can pass is not a remembered refusal ------------
+# --- a read error that can pass is not a remembered refusal ------------
 
 def _fails_once(monkeypatch, owner_obj, name, err):
     real = getattr(owner_obj, name, None) or getattr(builtins, name)
@@ -535,3 +637,187 @@ def test_a_passing_read_error_reported_by_libarchive_is_tried_again(db, tmp_path
     assert not unpacker.remembered(archive)
     with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never) as unpacked:
         assert len(unpacked.files) == 2
+
+
+# --- the completeness check reads a tar once ---------------------------------
+
+class _CountingFile(io.BytesIO):
+    """A file object that counts the bytes read from it and the bytes skipped."""
+
+    def __init__(self, data):
+        super().__init__(data)
+        self.read_bytes = 0
+        self.skipped = 0
+
+    def read(self, n=-1):
+        block = super().read(n)
+        self.read_bytes += len(block)
+        return block
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        if whence == io.SEEK_CUR:
+            self.skipped += offset
+        return super().seek(offset, whence)
+
+
+def test_a_plain_tars_member_data_is_skipped_by_the_completeness_check(tmp_path, monkeypatch):
+    from app.services import ingestion
+
+    archive = write_tar(tmp_path / "import" / "big.tar", [("a.flac", b"A" * 2_000_000), ("b.flac", b"B" * 700)])
+    counting = _CountingFile(archive.read_bytes())
+    monkeypatch.setattr(ingestion, "open_regular_file", lambda path: counting)
+
+    assert ingestion.archive_is_complete(archive) is True
+
+    assert counting.skipped >= 2_000_000
+    assert counting.read_bytes <= 6 * 512  # two headers and the end marker
+
+
+def test_a_gzipped_tar_is_decompressed_once_by_the_completeness_check(tmp_path, monkeypatch):
+    import gzip
+
+    from app.services import ingestion
+
+    data = b"A" * 300_000
+    archive = write_tar(tmp_path / "import" / "big.tar.gz", [("a.flac", data)], mode="w:gz")
+    whole = len(gzip.decompress(archive.read_bytes()))
+    decompressed = []
+
+    class CountingGzip(gzip.GzipFile):
+        def read(self, size=-1):
+            block = super().read(size)
+            decompressed.append(len(block))
+            return block
+
+    monkeypatch.setattr(ingestion.gzip, "GzipFile", CountingGzip)
+    unpacker = ArchiveUnpacker(owner_id=1, ledger=None, limits=import_archive.default_limits)
+
+    # As _ingest_archive calls it: the unpacker answers for a .tar.gz.
+    assert ingestion.archive_is_complete(archive, tar_gz=unpacker.tar_gz_is_complete) is True
+
+    assert sum(decompressed) <= whole
+
+
+def test_a_gzipped_tars_completeness_check_and_header_walk_share_one_gzip_pass(tmp_path, monkeypatch):
+    """Counts the reads of ``gzip.GzipFile`` in this process over a whole
+    attempt: the completeness check and the walk share one pass over the gzip
+    stream. It does not say the stream is decompressed once in all: the
+    unpacker's own listing and copy (libarchive) decompress it again."""
+    import gzip
+    from unittest.mock import MagicMock
+
+    from app.services import ingestion
+    from app.services.import_outcome import ImportOutcome
+
+    archive = write_tar(tmp_path / "import" / "big.tar.gz", [("a.mp3", os.urandom(300_000))], mode="w:gz")
+    whole = len(gzip.decompress(archive.read_bytes()))
+    decompressed = []
+
+    class CountingGzip(gzip.GzipFile):
+        def read(self, size=-1):
+            block = super().read(size)
+            decompressed.append(len(block))
+            return block
+
+    monkeypatch.setattr(gzip, "GzipFile", CountingGzip)
+    monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
+    organize = MagicMock(return_value=ImportOutcome.IMPORTED)
+    ingestor = ingestion.Ingestor(ingestion.IngestorContext(
+        workspace_dir=tmp_path / "ws", organize_function=organize,
+        archives=ArchiveUnpacker(owner_id=1, ledger=None, limits=import_archive.default_limits)))
+
+    assert ingestor.ingest(archive, imported_dir=archive.parent / ".imported") is ImportOutcome.IMPORTED
+
+    organize.assert_called_once()
+    assert sum(decompressed) <= whole
+
+
+def _noise(seed):
+    """Bytes that do not compress, so two of them give archives of one size."""
+    import random
+    return random.Random(seed).randbytes(800)
+
+
+def _count_tar_walks(monkeypatch):
+    walks = []
+    real = import_archive._walk_tar
+
+    def counting(*args, **kwargs):
+        walks.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(import_archive, "_walk_tar", counting)
+    return walks
+
+
+def test_an_archive_rewritten_in_place_with_the_same_size_and_mtime_is_walked_again(
+        db, tmp_path, owner, monkeypatch):
+    archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
+    original = archive.stat()
+    for seed in range(2, 200):  # other content that packs to the very same size
+        other = write_tar(tmp_path / "other" / "a.tar.gz", [("a.flac", _noise(seed))], mode="w:gz")
+        if other.stat().st_size == original.st_size:
+            break
+    assert other.stat().st_size == original.st_size
+    walks = _count_tar_walks(monkeypatch)
+    unpacker = _unpacker(db, tmp_path, owner)
+    assert unpacker.tar_gz_is_complete(archive) is True
+    assert len(walks) == 1
+
+    with archive.open("r+b") as f:  # in place: same device and inode
+        f.write(other.read_bytes())
+    os.utime(archive, ns=(original.st_atime_ns, original.st_mtime_ns))
+    while os.stat(archive).st_ctime_ns == original.st_ctime_ns:  # a coarse clock
+        os.utime(archive, ns=(original.st_atime_ns, original.st_mtime_ns))
+    now = os.stat(archive)
+    assert (now.st_ino, now.st_size, now.st_mtime_ns) == (
+        original.st_ino, original.st_size, original.st_mtime_ns)
+
+    with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
+        pass
+
+    assert len(walks) == 2
+
+
+def test_an_archive_nobody_touched_is_walked_once(db, tmp_path, owner, monkeypatch):
+    archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
+    walks = _count_tar_walks(monkeypatch)
+    unpacker = _unpacker(db, tmp_path, owner)
+    assert unpacker.tar_gz_is_complete(archive) is True
+
+    with unpacker.unpack(archive, tmp_path / "ws", should_stop=_never):
+        pass
+
+    assert len(walks) == 1
+
+
+def test_a_walk_is_dropped_when_the_unpack_is_not_reached(db, tmp_path, owner):
+    archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
+    unpacker = _unpacker(db, tmp_path, owner)
+    assert unpacker.tar_gz_is_complete(archive) is True
+    assert unpacker._walks != {}
+
+    unpacker.discard_walk(archive)
+
+    assert unpacker._walks == {}
+    unpacker.discard_walk(archive)  # nothing kept: nothing to say
+
+
+def test_an_ingest_that_stops_before_its_unpack_keeps_no_walk(db, tmp_path, owner):
+    from unittest.mock import MagicMock
+
+    from app.services.import_outcome import ImportOutcome
+    from app.services.ingestion import Ingestor, IngestorContext
+
+    archive = write_tar(tmp_path / "import" / "a.tar.gz", [("a.flac", _noise(1))], mode="w:gz")
+    unpacker = _unpacker(db, tmp_path, owner)
+    pool = MagicMock()
+    pool.acquire.return_value = None  # stopped while waiting for the pool slot: the unpack is never reached
+    ingestor = Ingestor(IngestorContext(
+        workspace_dir=tmp_path / "ws", organize_function=MagicMock(return_value=ImportOutcome.IMPORTED),
+        archives=unpacker, pool=pool))
+
+    outcome = ingestor.ingest(archive, imported_dir=archive.parent / ".imported")
+
+    assert outcome is ImportOutcome.STOPPED
+    assert unpacker._walks == {}

@@ -1,5 +1,4 @@
-// Phase 9A.1b (spec §3 para 1, SC-11, 9-U11 trigger row): the
-// `catalog_attribution` counter in `local_counters` is kept by SQLite
+// The `catalog_attribution` counter in `local_counters` is kept by SQLite
 // triggers on `trackmetadata`, never by increments in Dart writers. Every
 // assertion here goes through a REAL writer:
 //
@@ -19,19 +18,15 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value, Variable;
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -40,7 +35,8 @@ import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/sync_service.dart';
 
 import '../helpers/server_binding.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 /// Server-side metadata of one track. Absent keys are sent as null.
 Map<String, Object?> _meta({
@@ -106,7 +102,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
     pages = {};
     serverTracks = {};
@@ -140,8 +136,6 @@ void main() {
     );
   });
 
-  tearDown(() => db.close());
-
   Future<SyncService> sync() async => SyncService(
     db: db,
     api: TracksApi(api: api),
@@ -162,14 +156,15 @@ void main() {
       applyPage([_upsert(uuid, ++rev, meta)]);
 
   EditOutbox outbox() {
-    final c = ProviderContainer(overrides: [
-      apiClientProvider.overrideWithValue(api),
-      databaseProvider.overrideWithValue(db),
-      autoVerifiedGateOverride(),
-      tracksApiProvider.overrideWithValue(TracksApi(api: api)),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-    ]);
-    addTearDown(c.dispose);
+    final c = testContainer(
+      db: db,
+      api: api,
+      offline: false,
+      overrides: [
+        autoVerifiedGateOverride(),
+        tracksApiProvider.overrideWithValue(TracksApi(api: api)),
+      ],
+    );
     return c.read(editOutboxProvider);
   }
 
@@ -360,8 +355,7 @@ void main() {
 
   // No writer today updates artist_id or album_id alone (the page apply
   // rewrites every column); a future one through drift's update API must
-  // still be counted (spec §3: the trigger "cannot be forgotten by a future
-  // writer").
+  // still be counted (the trigger cannot be forgotten by a future writer).
   group('a writer touching only a parent id', () {
     test('artist_id alone, through drift\'s update API', () async {
       await upsert('u2', _meta(artist: 'Q', artistId: 2, albumId: null));

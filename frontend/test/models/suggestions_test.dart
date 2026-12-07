@@ -1,7 +1,6 @@
-// Phase 9B.1 (spec §5 items 1–2, para 3; review 9-U05): the pure suggestion
-// selection. Every expected list here is written out by hand from the spec's
-// rules; the pools are passed in shuffled so the rank rules are the
-// function's, not the input order's.
+// The pure suggestion selection. Every expected list here is written out by
+// hand from the selection rules; the pools are passed in shuffled so the
+// rank rules are the function's, not the input order's.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/suggestions.dart';

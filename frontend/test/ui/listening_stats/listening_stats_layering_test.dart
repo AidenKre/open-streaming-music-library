@@ -1,9 +1,8 @@
-// Phase 9A.2a SC-26 grep (exit proof) and SC-20/SC-27 guards: the
-// statistics view talks only to its controller and observes model state;
-// the controller does no I/O of its own, reads no clock (now comes from
-// the snapshot token), reaches playback only through `LibraryActions`
-// (SC-05/SC-06, 9A.2b) and no history writer; the model imports nothing
-// from ui/.
+// Layering guards: the statistics view talks only to its controller and
+// observes model state; the controller does no I/O of its own, reads no
+// clock (now comes from the snapshot token), reaches playback only through
+// `LibraryActions` and no history writer; the model imports nothing from
+// ui/.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -18,7 +17,7 @@ List<String> _imports(String source) => [
 
 /// The statistics page, every Dart file of `lib/ui/listening_stats/` and the
 /// Year in music files (`lib/ui/annual_recap_*.dart`), read from disk so a
-/// new file is checked by default (other-issues rows 92 and 83).
+/// new file is checked by default.
 final List<String> _files = [
   'lib/ui/listening_stats_page.dart',
   ..._dartFiles('lib/ui/listening_stats', (name) => true),
@@ -81,7 +80,7 @@ void main() {
       final hits = [
         for (final i in _imports(_src(path)))
           if (_forbiddenForViews.any((r) => r.hasMatch(i)) &&
-              // The SnapshotStaleness value type only (SC-10's home).
+              // The SnapshotStaleness value type only.
               i != 'package:frontend/repositories/history_snapshot.dart')
             i,
       ];
@@ -119,10 +118,10 @@ void main() {
               i != 'package:frontend/repositories/history_snapshot.dart' &&
               i !=
                   'package:frontend/repositories/listening_stats_repository.dart' &&
-              // 9A.2b See all: the shared 9A.1c pagers (SC-10), never a copy.
+              // See all: the shared pagers, never a copy.
               i != 'package:frontend/repositories/listening_rank_pagers.dart' &&
-              // 9A.2b: a track tap goes through the one SC-06 controller,
-              // whose outcome type lives with the SC-05 request types.
+              // A track tap goes through the one library-actions controller,
+              // whose outcome type lives with the playback request types.
               i != 'package:frontend/ui/library_actions.dart' &&
               i != 'package:frontend/playback/playback_requests.dart')
             i,

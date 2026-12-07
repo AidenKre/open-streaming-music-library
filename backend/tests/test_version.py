@@ -1,4 +1,4 @@
-"""9D.1a (D17, spec §7.8): one version constant, sent as ``User-Agent: OSML/<version>``."""
+"""One version constant, sent as ``User-Agent: OSML/<version>``."""
 
 import tomllib
 from pathlib import Path

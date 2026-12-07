@@ -1,14 +1,13 @@
-// Phase 7B.2d S4: the review rules with duplicates (model, pure).
-// Spec §7 Duplicate UX: exact library match → "Until the user picks one,
-// `Confirm and import` and `Skip edits and import` are disabled for that
-// item, because an exact match requires an explicit decision. After Import
-// as separate track they work normally." Staged exact match: "Until one is
-// chosen, Confirm and Skip are disabled, as for a library exact match."
-// Fingerprint: "advisory: the default remains importing (Confirm/Skip edits
-// work unchanged)". `duplicate_conflict`: "Use existing track or Back to
-// review". Every duplicate action is a network action (online only) and is
-// offered only while the item is in the state it applies to: an item that
-// expired or was cancelled while its banner is on screen offers none.
+// The review rules with duplicates (model, pure). Exact library match: until
+// the user picks one, `Confirm and import` and `Skip edits and import` are
+// disabled for that item, because an exact match requires an explicit decision;
+// after Import as separate track they work normally. Staged exact match: until
+// one is chosen, Confirm and Skip are disabled, as for a library exact match.
+// Fingerprint: advisory, the default remains importing (Confirm/Skip edits work
+// unchanged). `duplicate_conflict`: Use existing track or Back to review. Every
+// duplicate action is a network action (online only) and is offered only while
+// the item is in the state it applies to: an item that expired or was cancelled
+// while its banner is on screen offers none.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';

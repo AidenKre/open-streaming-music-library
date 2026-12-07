@@ -1,0 +1,56 @@
+"""The checked-in list of upload error codes (the app's test reads the same file)."""
+
+import ast
+import json
+from pathlib import Path
+
+from app.services import upload_errors
+
+CODES_FILE = Path(__file__).parent / "contracts" / "upload_error_codes.json"
+
+
+def _codes_the_module_produces() -> set[str]:
+    """Every code ``upload_errors.py`` gives an ``UploadError``: the literal second
+    argument of each construction, and the ledger's codes ``upload_storage_refused``
+    passes on (the strings its ``exc.code`` is compared with)."""
+    tree = ast.parse(Path(upload_errors.__file__).read_text())
+    codes: set[str] = set()
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "UploadError"
+            and len(node.args) >= 2
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+        ):
+            codes.add(node.args[1].value)
+        if (
+            isinstance(node, ast.Compare)
+            and ast.unparse(node.left) == "exc.code"
+        ):
+            for comparator in node.comparators:
+                for part in ast.walk(comparator):
+                    if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                        codes.add(part.value)
+    return codes
+
+
+def test_the_module_gives_codes_to_find():
+    assert {"upload_limit_exceeded", "storage_limit_exceeded", "insufficient_storage",
+            "free_space_unknown", "operation_conflict"} <= _codes_the_module_produces()
+
+
+def test_the_checked_in_list_holds_exactly_the_codes_the_module_produces():
+    listed = json.loads(CODES_FILE.read_text())
+
+    assert list(listed) == ["codes"]
+    assert listed["codes"] == sorted(_codes_the_module_produces())
+
+
+def test_the_list_is_written_sorted_with_two_space_indent_and_a_trailing_newline():
+    text = CODES_FILE.read_text()
+    codes = json.loads(text)["codes"]
+
+    assert codes == sorted(set(codes))
+    assert text == json.dumps({"codes": codes}, indent=2) + "\n"

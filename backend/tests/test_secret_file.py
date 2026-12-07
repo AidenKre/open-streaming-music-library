@@ -1,6 +1,6 @@
-"""9D.1a (D15, spec §7.2): the ``_FILE`` handling of ``OSML_ADMIN_PASSWORD_FILE``,
-generalised so the Last.fm secrets reuse it. The admin text is unchanged
-(``test_bootstrap.py`` pins it through the bootstrap)."""
+"""The ``_FILE`` handling of ``OSML_ADMIN_PASSWORD_FILE``, generalised so the
+Last.fm secrets reuse it. The admin text is unchanged (``test_bootstrap.py``
+pins it through the bootstrap)."""
 
 import logging
 

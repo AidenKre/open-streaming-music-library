@@ -5,6 +5,7 @@ core and never another part.
 """
 
 from app.core.owner import _require_owner
+from app.core.storage_limit import StorageLimitKind
 from app.database.core import DatabaseCore
 from app.database.table_registry import owner_predicate, REGISTRY
 
@@ -121,6 +122,12 @@ class UsersPart(DatabaseCore):
                 "UPDATE users SET username = ?, username_key = ? WHERE id = ?",
                 (username, username_key, user_id),
             )
+
+    def check_signup(self, check) -> None:
+        """Run a caller's read-only ``check(conn)`` on a plain read connection:
+        no write lock, no transaction held; what it raises passes through."""
+        with self._connection() as conn:
+            check(conn)
 
     def register_user(
         self,
@@ -315,6 +322,21 @@ class UsersPart(DatabaseCore):
                 (owner_id, key, value),
             )
 
+    def set_storage_limit(
+        self, kind: StorageLimitKind, nbytes: int | None = None, *, owner_id: int
+    ) -> bool:
+        _require_owner(owner_id)
+        if (kind is StorageLimitKind.BYTES) != (nbytes is not None):
+            raise ValueError("a byte count goes with the kind 'bytes' and with no other kind")
+        if nbytes is not None and nbytes < 1:
+            raise ValueError("a storage limit is at least 1 byte")
+        with self._connection(commit=True) as conn:
+            cursor = conn.execute(
+                "UPDATE users SET storage_limit_kind = ?, storage_limit_bytes = ? WHERE id = ?",
+                (kind.value, nbytes, owner_id),
+            )
+            return cursor.rowcount > 0
+
     def get_deleting_user_ids(self) -> set[int]:
         with self._connection() as conn:
             rows = conn.execute(
@@ -323,8 +345,8 @@ class UsersPart(DatabaseCore):
         return {row[0] for row in rows}
 
     def list_user_track_uuids_for_delete(self, user_id: int) -> set[str]:
-        """The user's track and tombstone uuids. Unlike the swallowing reads
-        above, a failure raises: a delete must not skip cleanup on a locked db."""
+        """The user's track and tombstone uuids. A failure raises: a delete must
+        not skip cleanup on a locked db."""
         with self._connection() as conn:
             tracks = conn.execute(
                 "SELECT uuid_id FROM tracks WHERE owner_id = ?", (user_id,)

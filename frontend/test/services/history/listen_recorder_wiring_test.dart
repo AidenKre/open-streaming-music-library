@@ -1,16 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/playback_engine.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/local_reset_service.dart';
@@ -18,6 +13,8 @@ import 'package:frontend/services/local_resettable.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 class _FakeRecorder implements ListenRecorder {
   int quiesces = 0;
@@ -36,8 +33,7 @@ class _FakeRecorder implements ListenRecorder {
 void main() {
   test('a reset quiesces the listen recorder after playback and before '
       'preview and history (SC-15)', () {
-    final c = ProviderContainer();
-    addTearDown(c.dispose);
+    final c = testContainer();
     // Only this participant's place; the full list is pinned once, in
     // local_reset_service_test.dart.
     expect(c.read(localQuiescablesProvider).map((q) => q.quiesceName),
@@ -48,13 +44,12 @@ void main() {
       'one', () async {
     final recorder = _FakeRecorder();
     var builds = 0;
-    final c = ProviderContainer(overrides: [
+    final c = testContainer(overrides: [
       listenRecorderProvider.overrideWith((ref) {
         builds++;
         return recorder;
       }),
     ]);
-    addTearDown(c.dispose);
     Quiescable listens() => c
         .read(localQuiescablesProvider)
         .singleWhere((q) => q.quiesceName == 'listens');
@@ -66,19 +61,15 @@ void main() {
   });
 
   test('recording failures surface in the history diagnostics', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     await seedTestBinding(db);
     final observations = StreamController<PlaybackObservation>.broadcast();
     addTearDown(observations.close);
     final clock = FakeClock();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      clockProvider.overrideWithValue(clock),
+    final c = testContainer(db: db, clock: clock, overrides: [
       listenObservationsProvider.overrideWithValue(observations.stream),
       historyRepositoryProvider.overrideWith((ref) => _FailingHistory(db)),
     ]);
-    addTearDown(c.dispose);
     final recorder = c.read(listenRecorderProvider);
     await recorder.start();
     for (var t = 0; t <= 2; t++) {

@@ -1,9 +1,8 @@
-// Sign-off OPEN-M-11 Part N: one predicate, "streams unavailable" (offline,
-// or the server check failed), read at call time by the playback core
-// (streamsUnavailableProvider) and watched by the screens
-// (streamsUnavailableNowProvider). Both come from remoteStreamsUnavailable,
-// so they cannot disagree; a pending verdict (launch, resume, refocus) is not
-// unavailable, so nothing flickers then.
+// One predicate, "streams unavailable" (offline, or the server check failed),
+// read at call time by the playback core (streamsUnavailableProvider) and
+// watched by the screens (streamsUnavailableNowProvider). Both come from
+// remoteStreamsUnavailable, so they cannot disagree; a pending verdict (launch,
+// resume, refocus) is not unavailable, so nothing flickers then.
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -138,8 +137,8 @@ void main() {
     expect(seen, [false, true]);
   });
 
-  // Part N review F1: the backoff retries of a failed check (every 1-30 s)
-  // do not blink the buttons and upload rows to "available".
+  // The backoff retries of a failed check (every 1-30 s) do not blink the
+  // buttons and upload rows to "available".
   test('a failed check being retried stays unavailable: no blink', () async {
     final seen = <bool>[];
     c.listen<bool>(streamsUnavailableNowProvider, (_, next) => seen.add(next),
@@ -157,9 +156,8 @@ void main() {
     expect(seen, [false, true, false]);
   });
 
-  // Characterization before the two providers share their guarded reads
-  // (refactor worklist 1.4 #5): a gate that cannot be read counts as no
-  // verdict; a last verdict that cannot be read counts as not failed.
+  // Guarded reads: a gate that cannot be read counts as no verdict; a last
+  // verdict that cannot be read counts as not failed.
   group('guarded gate reads', () {
     for (final offline in [false, true]) {
       test('a gate that cannot be built: only the offline flag decides '
@@ -219,7 +217,7 @@ void main() {
     expect(read(), offline);
 
     // A pending verdict after a success (launch, resume, refocus); a retry
-    // after the failed check stays unavailable (review F1, tested above).
+    // after the failed check stays unavailable (tested above).
     gate.publish(const BindingVerified(token: 't', instanceId: 'i'));
     gate.publish(const BindingVerifying());
     await pumpEventQueue();

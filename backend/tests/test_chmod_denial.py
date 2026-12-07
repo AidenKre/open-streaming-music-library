@@ -1,5 +1,5 @@
-"""Other-issues row 62: tests whose fault is a permission chmod takes away are
-skipped, never run, where chmod does not deny (``tests/conftest.py``)."""
+"""Tests whose fault is a permission chmod takes away are skipped, never run,
+where chmod does not deny (``tests/conftest.py``)."""
 
 import ast
 from pathlib import Path

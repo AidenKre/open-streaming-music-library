@@ -1,16 +1,14 @@
-"""The second durable point skips its wait when the first gave up (sign-off s8-second-wait).
+"""The second durable point skips its wait when the first gave up.
 
 A tag edit that moves the file and a conversion that changes its path take two
-durable points: one after the journal row insert, before the move
-(s8-journal-flush), and one after the commit, before the old file is deleted
-(s8-recovery-settle, Part 1). Each waits up to one second for a busy database.
-The user's decision of 2026-11-17: "skip the second wait". When the first point
-answered False or raised, the second tries once without waiting
-(``make_durable(timeout=0)``), so the extra wait stays at about one second. If the
-database became free in between, the second point works anyway and the old file
-goes as usual; if it is still busy, the old file and the row are kept exactly as
-when the second point fails today. When the first point succeeded, the second
-waits as today.
+durable points: one after the journal row insert, before the move, and one
+after the commit, before the old file is deleted. Each waits up to one second
+for a busy database. When the first point answered False or raised, the second
+tries once without waiting (``make_durable(timeout=0)``), so the extra wait
+stays at about one second. If the database became free in between, the second
+point works anyway and the old file goes as usual; if it is still busy, the
+old file and the row are kept exactly as when any second point fails. When
+the first point succeeded, the second waits as usual.
 
 Timing-free: a spy records the ``timeout`` each call asks for; nothing sleeps.
 """
@@ -21,12 +19,16 @@ import sqlite3
 import pytest
 
 import tests.conversion_fixtures as conv
+from app.services import metadata
+from app.services import track_editor as track_editor_module
 from app.services.track_edit import WriteMode
 from app.services.track_editor import PendingOldMasters, TrackEditor
-from tests.identity_editor_fixtures import _world
-from tests.track_editor_fixtures import _lib
-
-pytestmark = pytest.mark.requires_ffmpeg
+from tests.identity_editor_fixtures import _settle
+from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
+from tests.replace_matrix_rig import master
+from tests.tool_call_capture import bound_to
+from tests.tool_stand_ins import copying_tags
+from tests.track_editor_fixtures import _add_track, _db, _lib
 
 OPERATOR = "uvicorn.error"
 WAIT = 1  # the ordinary wait of a durable point, in seconds (the contract: "up to one second")
@@ -61,8 +63,16 @@ def _durable_spy(monkeypatch, db, answers):
 class _Edit:
     """A tag edit that moves the track's file to a new folder."""
 
-    def __init__(self, tmp_path):
-        library, self.old, self.db, self.track, _ = _world(tmp_path)
+    def __init__(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(track_editor_module, "write_metadata_tags",
+                            bound_to(metadata.write_metadata_tags)(copying_tags))
+        library = tmp_path / "music"
+        self.old = library / "owner" / "Art" / "song.m4a"
+        self.old.parent.mkdir(parents=True)
+        self.old.write_bytes(b"tiny m4a master")
+        self.db = _db(tmp_path)
+        self.track = _add_track(self.db, self.old, "Old", "Art")
+        _settle(self.db, self.track.uuid_id)
         self.new = library / "owner" / "New" / self.old.name
         self.original = self.old.read_bytes()
         self.pending = PendingOldMasters()
@@ -79,12 +89,13 @@ class _Edit:
 class _Conversion:
     """A flac -> aac conversion: the file's path changes (song.flac -> song.m4a)."""
 
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, monkeypatch):
         self.db, self.orch, self.coordinator = conv._make_orchestrator(tmp_path)
+        install_lossy_conversion_tools(monkeypatch, self.orch)
         self.pending = PendingOldMasters()
         self.orch.pending_old_masters = self.pending
         self.old = conv._root(tmp_path) / "song.flac"
-        conv._make_audio(self.old, codec="flac")
+        self.old.write_bytes(master("F", "T", "Art"))
         self.track = conv._add_track(self.db, self.old, codec="flac")
         self.new = self.old.with_suffix(".m4a")
         self.original = self.old.read_bytes()
@@ -111,7 +122,7 @@ def test_after_a_failed_first_point_the_second_tries_once_without_waiting_and_se
 ):
     """The database became free in between: the second point, without waiting,
     answers True, and the old file and the row go as usual."""
-    w = writer(tmp_path)
+    w = writer(tmp_path, monkeypatch)
     timeouts = _durable_spy(monkeypatch, w.db, [failure, True])
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
@@ -132,7 +143,7 @@ def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_ev
 ):
     """Still busy: the old file, the row and the registry entry are kept, one
     operator line for each point, and no path in either line."""
-    w = writer(tmp_path)
+    w = writer(tmp_path, monkeypatch)
     timeouts = _durable_spy(monkeypatch, w.db, [first, second])
 
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
@@ -156,7 +167,7 @@ def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_ev
 def test_after_a_successful_first_point_the_second_waits_as_today(
     tmp_path, monkeypatch, writer, second
 ):
-    w = writer(tmp_path)
+    w = writer(tmp_path, monkeypatch)
     timeouts = _durable_spy(monkeypatch, w.db, [True, second])
 
     w.run()

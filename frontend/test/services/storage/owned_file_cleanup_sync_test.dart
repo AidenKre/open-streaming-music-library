@@ -1,16 +1,14 @@
-// Phase 8B.2a / 8-U08 / 8-C04 (unit half): a sync tombstone
-// (`SyncService._deleteTracks`, fenced, serving `/changes` pages and
-// `refetchAndApplyTrack`) enqueues the track's downloaded and damaged files
-// into `owned_file_cleanup` in the same fenced transaction that deletes the
-// row, then tries the delete after the commit. A failed delete keeps a
-// durable row instead of being swallowed; a fenced (late) sync writes
-// nothing and deletes nothing.
+// A sync tombstone (`SyncService._deleteTracks`, fenced, serving `/changes`
+// pages and `refetchAndApplyTrack`) enqueues the track's downloaded and damaged
+// files into `owned_file_cleanup` in the same fenced transaction that deletes
+// the row, then tries the delete after the commit. A failed delete keeps a
+// durable row instead of being swallowed; a fenced (late) sync writes nothing
+// and deletes nothing.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
@@ -26,6 +24,7 @@ import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
 
 Map<String, Object?> _delete(String uuid, int rev) =>
     {'type': 'delete', 'revision': rev, 'uuid_id': uuid, 'track': null};
@@ -48,7 +47,7 @@ void main() {
   Completer<void>? requestArrived;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     docs = await Directory.systemTemp.createTemp('owned_cleanup_sync');
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();
     token = (await ServerBindingRepository(db)
@@ -117,7 +116,7 @@ void main() {
           uuidId: uuid,
           createdAt: 0,
           lastUpdated: 0,
-          revision: const Value(1),
+          revision: 1,
           filePath: Value(filePath),
           damagedFilePath: Value(damagedFilePath),
         ),
@@ -201,7 +200,7 @@ void main() {
       expect(await _cleanupRows(db), isEmpty);
     });
 
-    // A.2 characterization: only the tombstoned track's files are read.
+    // Only the tombstoned track's files are read.
     test("another track's download and damaged copy are left alone",
         () async {
       final f = download('u1.m4a');
@@ -218,7 +217,7 @@ void main() {
       expect(await _cleanupRows(db), isEmpty);
     });
 
-    // A.2 characterization: the clean-up refuses a path a track still
+    // The clean-up refuses a path a track still
     // names, so only what is enqueued shows that another track's files are
     // not read. An attempt that cannot resolve the root keeps the rows.
     test("only the tombstoned track's files are enqueued", () async {
@@ -241,8 +240,7 @@ void main() {
     });
   });
 
-  // Review r1 #9: a damaged download keeps its path in both columns; it is
-  // enqueued once.
+  // A damaged download keeps its path in both columns; it is enqueued once.
   test('a path held in both columns is enqueued once', () async {
     final f = download('u1.m4a');
     await insertTrack('u1', filePath: f.path, damagedFilePath: f.path);
@@ -252,8 +250,8 @@ void main() {
     expect(await _cleanupRows(db), hasLength(1));
   });
 
-  // A tombstone also removes the stored covers of the tracks it
-  // removes, when no remaining download uses them (the owner, 2026-11-17).
+  // A tombstone also removes the stored covers of the tracks it removes, when
+  // no remaining download uses them.
   group('stored covers of tombstoned tracks', () {
     late LocalCoverArtStore covers;
 

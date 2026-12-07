@@ -1,6 +1,7 @@
 """Owner binding: a Library exposes owned Database methods with owner_id fixed."""
 
 import functools
+import os
 import threading
 from pathlib import Path, PurePath, PureWindowsPath
 
@@ -9,7 +10,12 @@ from fastapi import Request
 from app.auth.principal import auth_error, current_principal
 from app.core.api_errors import api_error
 from app.core.operator_log import operator_logger
-from app.services.path_sanitize import PathEscapesRoot, assert_within
+from app.core.permission_refusal import (
+    ENTER_FOLDER,
+    permission_refused_error,
+    report_permission_refusal,
+)
+from app.services.path_sanitize import PathEscapesRoot, PathIsLinkLoop, assert_within
 
 OWNED_METHODS = frozenset(
     {
@@ -19,7 +25,9 @@ OWNED_METHODS = frozenset(
         "get_audio_identity",
         "set_duplicate_candidate_status",
         "get_identity_coverage_summary",
-        # 8A.4: the duplicates API's reads.
+        "upload_usage_figures",
+        "known_uploaded_files",
+        # The duplicates API's reads.
         "list_duplicate_candidates",
         "count_duplicate_candidates",
         "insert_conversion_job",
@@ -31,7 +39,8 @@ OWNED_METHODS = frozenset(
         "get_track_by_uuid",
         "apply_track_metadata_edit",
         "get_track_file_path",
-        # 8A.3a: reader-side pending-deletion predicate.
+        "get_track_file",
+        # Reader-side pending-deletion predicate.
         "is_pending_deletion",
         "get_all_track_uuids",
         "get_changes",
@@ -46,6 +55,7 @@ OWNED_METHODS = frozenset(
         "list_conversion_jobs",
         "mark_conversion_job_running",
         "mark_conversion_job_failed",
+        "requeue_conversion_job",
         "mark_conversion_job_cancelled",
         "complete_conversion_job",
         "undo_inplace_conversion",
@@ -54,6 +64,7 @@ OWNED_METHODS = frozenset(
         "list_journal_entries",
         "has_journal_entry_for_uuid",
         "track_path_in_use",
+        "library_path_claimed",
         "track_identities_in_folder",
         "live_track_paths",
         "delete_journal_entry",
@@ -64,30 +75,35 @@ OWNED_METHODS = frozenset(
         "get_owned_cover_art",
         "get_user_setting",
         "set_user_setting",
-        # 7A.1d: the upload API.
+        # The upload API.
         "allocate_upload_batch",
         "get_upload_batch",
+        "upload_batch_exists",
         "list_upload_items",
         "get_upload_item",
         "list_upload_batches",
-        # 7A.2b: the streamed byte receipt.
+        # The streamed byte receipt.
         "begin_upload_receipt",
         "complete_upload_receipt",
         "end_upload_receipt",
         "record_upload_progress",
         "cancel_upload_item",
         "get_upload_item_source_path",
+        "list_upload_children",
+        "list_upload_children_holding_sources",
         "get_upload_preview",
+    "upload_page_tracks",
+    "upload_page_staged_items",
         "retry_upload_item",
         "accept_upload_commit",
         "resolve_upload_duplicate",
         "release_removed_upload_source",
-        # 8A.2b: the deletion preview, jobs and receipts API (spec §4).
+        # The deletion preview, jobs and receipts API.
         "get_deletion_preview_facts",
         "create_deletion_job",
         "get_deletion_job",
         "list_deletion_jobs",
-        # 9D.1b: the Last.fm connection and outbox rows behind the routes (spec §7.3, §7.4).
+        # The Last.fm connection and outbox rows behind the routes.
         "get_lastfm_connection",
         "store_lastfm_pending_token",
         "clear_lastfm_pending_token",
@@ -100,7 +116,7 @@ OWNED_METHODS = frozenset(
 
 
 class Library:
-    """Allow-list binding of a Database to one owner (SC-28 rule 3).
+    """Allow-list binding of a Database to one owner.
 
     Exposes only the owned Database methods named in the allow-list, with
     ``owner_id`` bound; callers cannot pass their own. ``current_library``
@@ -165,6 +181,37 @@ def library_root(music_library_dir, user) -> Path:
     return root
 
 
+def unusable_folder_error():
+    """The one answer for a library folder that leads outside the music folder,
+    is not a plain name or loops."""
+    return api_error(
+        503, "library_folder_unusable",
+        "This account's music folder on the server is not usable. The server's admin needs"
+        " to fix it.",
+        retryable=False,
+    )
+
+
+def permission_folder_error():
+    """The one answer for a library folder the server may not enter."""
+    return permission_refused_error(503, "library_folder_unusable")
+
+
+def folder_entry_refusal(root) -> PermissionError | None:
+    """The refusal when the library folder ``root`` cannot be entered or read,
+    for example at mode 000. Only a refusal of access says so: a folder not
+    made yet, a file in its place or a passing fault of a mounted folder does
+    not, and the route then does what it always did. Only the folder itself is
+    looked at, never a name below it."""
+    try:
+        os.lstat(os.path.join(os.fspath(root), "."))
+    except PermissionError as exc:
+        return exc
+    except OSError:
+        return None
+    return None
+
+
 def current_library(request: Request) -> Library:
     principal = current_principal(request)
     folder = (request.scope.get("state") or {}).get("library_folder")
@@ -172,36 +219,42 @@ def current_library(request: Request) -> Library:
         raise auth_error("auth_required")
     try:
         root = library_root(request.app.state.settings.music_library_dir, {"library_folder": folder})
-    except PathEscapesRoot:
-        _report_unusable_folder(request.app.state, principal.user_id, folder)
-        raise api_error(
-            503, "library_folder_unusable",
-            "This account's music folder on the server is not usable. The server's admin needs"
-            " to fix it.",
-            retryable=False,
-        ) from None
+    except PathEscapesRoot as exc:
+        _report_unusable_folder(
+            request.app.state, principal.user_id, folder, loop=isinstance(exc, PathIsLinkLoop)
+        )
+        raise unusable_folder_error() from None
+    refusal = folder_entry_refusal(root)
+    if refusal is not None:
+        report_permission_refusal(
+            user_id=principal.user_id, root=root, path=root, attempt=ENTER_FOLDER, exc=refusal
+        )
+        raise permission_folder_error()
     return Library(request.app.state.database, principal.user_id, root=root)
 
 
-# Guards the per-server set of users whose unusable library folder was
-# already reported: every request of theirs refuses, the operator needs to
-# read it once per server start.
+# Guards the per-server set of user and reason pairs already reported for
+# unusable library folders.
 _reported_lock = threading.Lock()
 
 
-def _report_unusable_folder(state, user_id: int, folder) -> None:
+def _report_unusable_folder(state, user_id: int, folder, *, loop: bool = False) -> None:
+    if loop:
+        why = "it runs into a loop of symbolic links"
+    else:
+        why = "it is not a plain folder name or it leads outside the music folder"
+    key = (user_id, why)
     with _reported_lock:
         reported = getattr(state, "reported_unusable_folders", None)
         if reported is None:
             reported = state.reported_unusable_folders = set()
-        if user_id in reported:
+        if key in reported:
             return
-        reported.add(user_id)
+        reported.add(key)
     # A stored name that is not a plain folder name could be an absolute path.
     shown = folder if is_plain_folder_name(folder) else "(not a plain folder name)"
     operator_logger.warning(
-        "The music library folder of user %s (%s in the music folder) is not usable: it is not"
-        " a plain folder name or it leads outside the music folder. That user's library answers"
-        " 503 until it is fixed.",
-        user_id, shown,
+        "The music library folder of user %s (%s in the music folder) is not usable: %s."
+        " That user's library answers 503 until it is fixed.",
+        user_id, shown, why,
     )

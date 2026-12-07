@@ -1,10 +1,9 @@
-"""Phase M.1b (M-U12, SC-18, spec §5.4 "Route enumeration"): every route in
-``app.routes`` is either on the exact public allow-list or answers 401 without
-a valid token — every method, the FastAPI docs routes included, and an
-oversized body is refused before the body is read.
+"""Every route in ``app.routes`` is either on the exact public allow-list or
+answers 401 without a valid token — every method, the FastAPI docs routes
+included, and an oversized body is refused before the body is read.
 
-The routes are derived from ``app.routes`` (never a hand list), so a route a
-later phase adds is covered automatically.
+The routes are derived from ``app.routes`` (never a hand list), so a route
+added later is covered automatically.
 """
 
 import asyncio
@@ -37,25 +36,24 @@ def _probes(app):
     return probes
 
 
-def test_the_enumeration_sees_every_route(app_client):
-    paths = {template for _, template, _ in _probes(app_client.app)}
+def test_the_enumeration_sees_every_route(module_app_client):
+    paths = {template for _, template, _ in _probes(module_app_client.app)}
 
     assert {"/tracks", "/tracks/{uuid_id:uuid}/stream", "/history", "/auth/logout", "/docs"} <= paths
     assert len(paths) >= 20
-    # 9D.1d: the Last.fm routes are enumerated like every other route.
     assert {"/settings/integrations/lastfm", "/settings/integrations/lastfm/connect",
             "/settings/integrations/lastfm/complete"} <= paths
-    # 9D.2a: the opt-in route too.
     assert "/settings/integrations/lastfm/enable" in paths
-    # 9D.2c: Now Playing.
     assert "/settings/integrations/lastfm/now-playing" in paths
+    assert "/tracks/uploads/usage" in paths
+    assert "/tracks/uploads/known-files" in paths
 
 
-def test_every_route_is_public_or_refused_without_a_token(app_client):
-    app_client.headers.pop("Authorization")
+def test_every_route_is_public_or_refused_without_a_token(module_app_client):
+    module_app_client.headers.pop("Authorization")
     wrong = {}
-    for method, template, path in _probes(app_client.app):
-        response = app_client.request(method, path)
+    for method, template, path in _probes(module_app_client.app):
+        response = module_app_client.request(method, path)
         if template in PUBLIC_PATHS:
             if response.status_code == 401:
                 wrong[(method, template)] = "public route refused"
@@ -65,23 +63,23 @@ def test_every_route_is_public_or_refused_without_a_token(app_client):
     assert wrong == {}
 
 
-def test_every_non_public_route_refuses_a_bad_token(app_client):
+def test_every_non_public_route_refuses_a_bad_token(module_app_client):
     wrong = {}
-    for method, template, path in _probes(app_client.app):
+    for method, template, path in _probes(module_app_client.app):
         if template in PUBLIC_PATHS:
             continue
-        response = app_client.request(method, path, headers={"Authorization": "Bearer nope"})
+        response = module_app_client.request(method, path, headers={"Authorization": "Bearer nope"})
         if _refusal(response, method) != _expected(method, "invalid_token"):
             wrong[(method, template)] = response.status_code
 
     assert wrong == {}
 
 
-def test_only_the_four_spec_paths_are_public(app_client):
-    app_client.headers.pop("Authorization")
+def test_only_the_four_spec_paths_are_public(module_app_client):
+    module_app_client.headers.pop("Authorization")
     public = {
-        template for method, template, path in _probes(app_client.app)
-        if app_client.request(method, path).status_code != 401
+        template for method, template, path in _probes(module_app_client.app)
+        if module_app_client.request(method, path).status_code != 401
     }
 
     assert public == {"/", "/app/info", "/auth/login", "/auth/register"}
@@ -103,10 +101,10 @@ def test_only_the_four_spec_paths_are_public(app_client):
     ],
 )
 @pytest.mark.parametrize("method", ["GET", "POST"])
-def test_look_alikes_of_public_paths_are_not_public(app_client, path, method):
-    app_client.headers.pop("Authorization")
+def test_look_alikes_of_public_paths_are_not_public(module_app_client, path, method):
+    module_app_client.headers.pop("Authorization")
 
-    response = app_client.request(method, path)
+    response = module_app_client.request(method, path)
 
     assert (response.status_code, _code(response)) == (401, "auth_required")
 
@@ -152,12 +150,12 @@ def _call(app, method, path, headers):
 
 
 @pytest.mark.parametrize("headers", [[], [(b"authorization", b"Bearer nope")]], ids=["none", "bad"])
-def test_an_oversized_body_on_any_route_is_refused_before_it_is_read(app_client, headers):
+def test_an_oversized_body_on_any_route_is_refused_before_it_is_read(module_app_client, headers):
     read = {}
-    for method, template, path in _probes(app_client.app):
+    for method, template, path in _probes(module_app_client.app):
         if template in PUBLIC_PATHS:
             continue
-        receives, sent = _call(app_client.app, method, path, headers)
+        receives, sent = _call(module_app_client.app, method, path, headers)
         if receives or sent[0]["status"] != 401:
             read[(method, template)] = (len(receives), sent[0]["status"])
 
@@ -246,7 +244,7 @@ def _json_body_routes(app):
         if hasattr(route, "dependant") and takes_json_body(route.dependant)
         for method in route.methods
     }
-    assert len(routes) >= 19  # the four routes that moved out of main.py and the fifteen others
+    assert len(routes) >= 19
     return routes - {(m, p) for m, p in routes if p in PUBLIC_PATHS}
 
 
@@ -269,9 +267,9 @@ _SECRET = "SECRET-INPUT-NOT-ECHOED"
     ids=["warm", "quality", "patch-track", "jobs"],
 )
 def test_a_body_of_the_wrong_type_is_a_422_that_does_not_repeat_the_input(
-    app_client, method, path, body
+    module_app_client, method, path, body
 ):
-    response = app_client.request(method, path, json=body)
+    response = module_app_client.request(method, path, json=body)
 
     assert response.status_code == 422
     items = response.json()["detail"]

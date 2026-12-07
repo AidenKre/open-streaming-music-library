@@ -4,21 +4,21 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
 
-/// Decides whether a queue entry plays from its download (SC-27 §2; Phase 5
-/// decision 6 and review major 1). The rule the target resolver decides with
-/// (plus its file check). The engine uses it only as the plan for sources
-/// nobody landed on and to tell whether a rebuild has new evidence; the queue
-/// player no longer computes a seed's source from it. Decide-only.
+/// Decides whether a queue entry plays from its download. The rule the
+/// target resolver decides with (plus its file check). The engine uses it
+/// only as the plan for sources nobody landed on and to tell whether a
+/// rebuild has new evidence; the queue player does not compute a seed's
+/// source from it. Decide-only.
 ///
 /// An entry's `filePath` is already only a usable download (a download
 /// marked damaged reads null). A download in a codec this device cannot
 /// decode ([CodecSupport]) is not played from its file either, and an
-/// "original" stream of such a codec is streamed transcoded instead (the
-/// user, 2026-11-09). On top of that, a download whose file failed
-/// to play while online is a suspect: it streams until the stream proves the
-/// device can play audio (then playback marks it damaged) or the evidence is
-/// lost (then the suspicion is dropped and the file is tried again). Kept in
-/// memory only, so a platform failure can never leave a persistent mark.
+/// "original" stream of such a codec is streamed transcoded instead. On top
+/// of that, a download whose file failed to play while online is a suspect:
+/// it streams until the stream proves the device can play audio (then
+/// playback marks it damaged) or the evidence is lost (then the suspicion is
+/// dropped and the file is tried again). Kept in memory only, so a platform
+/// failure can never leave a persistent mark.
 class LocalSourcePolicy {
   LocalSourcePolicy({this.codecs = const CodecSupport.unknown()});
 

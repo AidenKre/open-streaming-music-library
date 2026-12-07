@@ -1,4 +1,4 @@
-// Phase 9 §7.12: the Integrations page (SC-26 view). Renders the
+// The Integrations page. Renders the
 // controller's view, busy flag and message only; every tap calls the
 // controller; a control shows exactly when the offer allows it. All
 // server-supplied strings are plain Text.
@@ -73,17 +73,19 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
         return [
           ?_messageRow(context),
           Text(view.loadError ?? lastfmProblemText(LastfmProblem.failed)),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: KeyedSubtree(
-              key: const Key('integrations.retry'),
-              child: FilledButton(
-                onPressed: _controls.refresh,
-                child: const Text('Retry'),
+          if (view.retryCanHelp) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: KeyedSubtree(
+                key: const Key('integrations.retry'),
+                child: FilledButton(
+                  onPressed: _controls.refresh,
+                  child: const Text('Retry'),
+                ),
               ),
             ),
-          ),
+          ],
         ];
       case IntegrationsLoad.notOffered:
         return [
@@ -93,7 +95,21 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
       case IntegrationsLoad.unreachable:
         return [
           ?_messageRow(context),
-          Text(lastfmProblemText(LastfmProblem.unreachable)),
+          if (view.online) ...[
+            const Text(lastfmCannotConfirmText),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: KeyedSubtree(
+                key: const Key('integrations.retry'),
+                child: FilledButton(
+                  onPressed: _controls.refresh,
+                  child: const Text('Retry'),
+                ),
+              ),
+            ),
+          ] else
+            Text(lastfmProblemText(LastfmProblem.unreachable)),
         ];
       case IntegrationsLoad.known:
         return _known(context, view);

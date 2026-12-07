@@ -1,6 +1,4 @@
-"""Phase 8A.3c (spec §5 step 3 and the rollback paragraph; plan exit proofs 5
-and 6; review 8-D10, 8-U06; 8A.3b hand-over (b)): faults around the
-quarantine move.
+"""Faults around the quarantine move.
 
 - A failed rename leaves the catalog intact. The journal row is removed only
   after the original is proven intact (same ``lstat`` identity, nothing at the
@@ -24,7 +22,7 @@ import pytest
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
+    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,
@@ -35,11 +33,6 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _outcome(world, op, uuid_id):
@@ -66,7 +59,7 @@ def test_a_refused_rename_leaves_the_catalog_and_the_master_intact(world):
     finally:
         os.chmod(master.parent, 0o700)
 
-    assert _outcome(world, op, uuid_id) == ("failed", "rename")
+    assert _outcome(world, op, uuid_id) == ("failed", "permission_refused")
     assert os.lstat(master).st_ino == ino and master.read_bytes() == data
     assert journal(world, uuid_id) is None  # cleared after the original was verified
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
@@ -234,7 +227,7 @@ def test_a_restore_that_fails_keeps_the_journal(world):
     assert Path(journal(world, uuid_id)["quarantine_path"]) == q
 
 
-# ── review r1 8-R1-10: the commit is one transaction (U04a) ────────────────
+# ── the commit is one transaction ──────────────────────────────────────────
 
 
 def test_a_failure_after_the_catalog_delete_inside_the_commit_rolls_everything_back(
@@ -268,7 +261,7 @@ def test_a_failure_after_the_catalog_delete_inside_the_commit_rolls_everything_b
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
     assert master.read_bytes() == b"master A/a.flac"
     assert journal(world, uuid_id) is None
-    # Sign-off DEV-8-17 item 4: a database error that is not "busy" ends failed.
+    # A database error that is not "busy" ends failed.
     assert _outcome(world, op, uuid_id) == ("failed", "internal_error")
     assert sql(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == [
         ("completed",)

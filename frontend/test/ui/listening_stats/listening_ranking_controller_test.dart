@@ -1,9 +1,8 @@
-// Phase 9A.2b (spec §3 paras 1, 3, 5: "See all pages of 50 grouped
-// entities using deterministic rank+ID cursors against the same immutable
-// query snapshot; invalidate and request refresh"; SC-10; 9A.1c hand-over;
-// review 9-S06 unit half, 9-U03): the "See all" ranking controller over the
-// real 9A.1c pagers, with the snapshot service, statistics repository and
-// freshness faked so every page is answered by the test.
+// The "See all" ranking controller pages 50 grouped entities using
+// deterministic rank+ID cursors against the same immutable query snapshot,
+// and on invalidation requests a refresh. It runs over the real pagers,
+// with the snapshot service, statistics repository and freshness faked so
+// every page is answered by the test.
 //
 //  * It pages the token it was given (the statistics page's snapshot), 50
 //    at a time, one request at a time; ranks continue across pages.
@@ -350,8 +349,7 @@ void main() {
       expect(snapshots.pageReads, hasLength(1));
     });
 
-    // Owner's answer to worklist question 4 (a), 2026-11-17: both "See all"
-    // pages start watching before their first page loads.
+    // Both "See all" pages start watching before their first page loads.
     test('the watch starts before the first page loads: a new listen during '
         'the first load is noticed', () async {
       expect(c.cards, isNull);
@@ -420,8 +418,8 @@ void main() {
       expect(c.cards!.first.listeningSeconds, 1999);
     });
 
-    // O-332-11: a failing watch is not an error of the page: it is
-    // swallowed and the numbers already shown stay.
+    // A failing watch is not an error of the page: it is swallowed and the
+    // numbers already shown stay.
     test('a failing watch is swallowed; the shown cards and numbers stay',
         () async {
       await answer(page(tracks(1, 2)));

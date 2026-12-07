@@ -17,7 +17,7 @@ class SelectedTrack {
   int get hashCode => Object.hash(uuid, baseRevision);
 }
 
-/// SC-17 selection: an ordered set of (uuid, base revision) pairs, in
+/// A track selection: an ordered set of (uuid, base revision) pairs, in
 /// selection order. Immutable; [toggled] returns a new value.
 ///
 /// The only way to change the revision of an already selected entry is the

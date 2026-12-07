@@ -1,4 +1,4 @@
-// PM-APP-SEARCH safety net: what SQLite's FTS5 does when a contentless search
+// Safety net: what SQLite's FTS5 does when a contentless search
 // table is told to delete a row with values other than the ones it indexed,
 // and what state a transaction is in after FTS5 refuses such a delete. The
 // sync's per-page search update relies on both (SyncService
@@ -11,6 +11,8 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+
+import '../helpers/test_database.dart';
 
 Future<List<int>> _hits(AppDatabase db, String term) async => [
   for (final r in await db
@@ -39,14 +41,12 @@ void main() {
     late AppDatabase db;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       await db.customStatement(
         'INSERT INTO fts_tracks(rowid, title, artist_name, album_name) '
         "VALUES(1, 'a b', '', ''), (2, 'c d', '', '')",
       );
     });
-    tearDown(() => db.close());
-
     // given values -> (raises, rows still found by 'a', by 'b')
     final cases = <String, ((String, String), bool, List<int>, List<int>)>{
       'the exact values': (('a b', ''), false, [], []),

@@ -23,6 +23,8 @@ class FakeUploadReviewControls extends ChangeNotifier
   @override
   LibraryToolsUnreachable? loadUnreachable;
   @override
+  String? loadRefusal;
+  @override
   bool loadRetryHelps = true;
   @override
   int position = 0;
@@ -79,8 +81,16 @@ class FakeUploadReviewControls extends ChangeNotifier
   Object? detectedValue(String key) => detected[key];
 
   @override
-  Future<void> start(String batchUuid, {String? startAt}) async =>
-      calls.add('start $batchUuid ${startAt ?? '-'}');
+  Future<void> start(
+    String batchUuid, {
+    String? startAt,
+    List<String> moreBatches = const [],
+    String? runId,
+  }) async => calls.add(
+    'start $batchUuid ${startAt ?? '-'}'
+    '${moreBatches.isEmpty ? '' : ' +${moreBatches.join(',')}'}'
+    '${runId == null ? '' : ' @$runId'}',
+  );
   @override
   Future<void> next() async => calls.add('next');
   @override
@@ -130,6 +140,8 @@ class FakeUploadReviewControls extends ChangeNotifier
   Future<void> dontImport() async => calls.add('dontImport');
   @override
   Future<void> backToReview() async => calls.add('backToReview');
+  @override
+  Future<void> tryAgain() async => calls.add('tryAgain');
 
   bool disposed = false;
   @override
@@ -152,6 +164,8 @@ ReviewItemView fakeReviewView(
   List<Map<String, dynamic>>? conflicts,
   Map<String, dynamic>? detected,
   Set<DuplicateGroup> chosen = const {},
+  String? holdReason,
+  String? sha256,
 }) => ReviewItemView.of(
   item: UploadItem.fromJson({
     ...itemJson(
@@ -161,6 +175,7 @@ ReviewItemView fakeReviewView(
       expectedBytes: 3,
       receivedBytes: 3,
       reviewVersion: version,
+      holdReason: holdReason,
     ),
     'tag_write_supported': tagWrite,
     'result_track_uuid': result,
@@ -175,6 +190,7 @@ ReviewItemView fakeReviewView(
     state: state,
     lastErrorCode: code,
     localBindingId: 'bind',
+    expectedSha256: sha256,
   ),
   online: online,
   chosen: chosen,

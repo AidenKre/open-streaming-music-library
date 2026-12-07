@@ -20,10 +20,10 @@ a job with, and how it ends it) is in ``journal_settle``. ``file_identity``
 (which file a name is, with its size and times) is read here and by the
 conversion's undo of a refused swap.
 
-These functions used to live in ``track_editor.py``; that module still exports
-the public names (``PendingOldMasters``, ``finish_track_journal_rows``,
-``finish_kept_journal_rows``, ``reached_durable_point``,
-``JournalOwnershipUnproven``, ``JournalRecoveryDeferred``).
+``track_editor.py`` also exports the public names (``PendingOldMasters``,
+``finish_track_journal_rows``, ``finish_kept_journal_rows``,
+``reached_durable_point``, ``JournalOwnershipUnproven``,
+``JournalRecoveryDeferred``).
 """
 
 import logging
@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.durable_fs import fsync_file
+from app.core.operator_log import operator_logger
 from app.core.internal_dirs import STAGING
 from app.database import ANY_OWNER
 from app.database.database import Database
@@ -42,7 +43,7 @@ from app.library import Library, library_root
 from app.services.file_ops import flush_move, prune_empty_dirs
 from app.services.path_sanitize import assert_within
 
-# The lines these functions log keep the logger name they had in track_editor.py.
+# These functions log under track_editor.py's logger name.
 logger = logging.getLogger("app.services.track_editor")
 
 
@@ -98,7 +99,6 @@ def reconcile_one(
         # A conversion's extension change (e.g. .flac -> .m4a) is physically
         # the same situation _reconcile_relocate already handles; a
         # same-codec re-encode (path unchanged) is exactly _reconcile_inplace.
-        # No separate reconcile body needed.
         if entry["new_path"] and entry["new_path"] != entry["old_path"]:
             _reconcile_relocate(
                 database, entry, root, identity_signal, pending_old_masters=pending_old_masters,
@@ -185,6 +185,11 @@ class JournalOwnershipUnproven(Exception):
 
 class JournalRecoveryDeferred(Exception):
     """A journal row that only startup recovery may finish; it is kept."""
+
+
+class _ConversionFileUnproven(JournalRecoveryDeferred):
+    """A same-file convert row whose track's recorded size does not show which
+    file is on disk (``_conversion_file_unproven``): kept for the next start."""
 
 
 def _defer_unlink(path: str, current: Optional[str], entry: dict) -> None:
@@ -355,6 +360,12 @@ def _reconcile_inplace(database: Database, entry: dict, identity_signal=None) ->
         if not is_regular_file(temp_path):
             raise JournalOwnershipUnproven("the staged copy is not a regular file")
         replay_staged_copy(Path(temp_path), Path(old_path))
+    if convert and _conversion_file_unproven(database, entry):
+        # The catalog may hold the converted columns over the original: only the
+        # next start, which reads the file, may settle the row (every runtime path).
+        raise _ConversionFileUnproven(
+            f"journal entry {entry['id']} waits for startup recovery"
+        )
     mark_identity_stale(database, entry, identity_signal)
     database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
 
@@ -384,7 +395,7 @@ def conversion_job_id_of(entry: dict) -> Optional[int]:
 
 def _swap_job_failed(database: Database, entry: dict) -> bool:
     """Whether a same-file convert row belongs to a job its own failed swap left
-    failed (U06-B-06): only startup settles such a row."""
+    failed: only startup settles such a row."""
     if entry["intent"] != "convert":
         return False
     if entry["new_path"] and entry["new_path"] != entry["old_path"]:
@@ -412,22 +423,23 @@ def finish_kept_journal_rows(
     """Finish journal rows kept after a failed identity mark, in a running server.
 
     Only a row whose staged temp is gone (empty or missing: the file operation is
-    over) is considered, and only while no writer holds the track's lock (every
-    journal writer holds it, so a held lock means one is in flight and the row
-    is skipped). Under the lock the row is re-read and re-checked, then finished
-    through runtime recovery (``reconcile_one``). A failure leaves the row
-    for the next pass or for startup. ``reported`` (a set the caller keeps
-    across passes) logs a row that keeps failing once, not on every pass; it is
-    keyed by (id, uuid, created_at), and forgets rows that are gone, so it
-    holds only rows still in the journal. A row whose track is pending deletion is left for later.
+    over) is considered, or an in-place (tag edit) row whose staged copy is still
+    there (its swap was refused: runtime recovery replays it), and only while no
+    writer holds the track's lock (every journal writer holds it, so a held lock
+    means one is in flight and the row is skipped). Under the lock the row is
+    re-read and re-checked, then finished through runtime recovery
+    (``reconcile_one``). A failure leaves the row for the next pass or for
+    startup. ``reported`` (a set the caller keeps across passes) logs a row that
+    keeps failing once, not on every pass; it is keyed by (id, uuid, created_at),
+    and forgets rows that are gone, so it holds only rows still in the journal.
+    A row whose track is pending deletion is left for later.
     Returns the number of rows finished."""
     finished = 0
     entries = database.list_journal_entries(owner_id=ANY_OWNER)
     if reported is not None:
-        # Forget rows that are gone, so the set holds only rows still in the journal.
         reported.intersection_update(_row_key(e) for e in entries)
     for entry in entries:
-        if _temp_present(entry):
+        if _temp_present(entry) and entry["intent"] != "inplace":
             continue
         lock = track_locks.lock_for(entry["uuid_id"])
         if not lock.acquire(blocking=False):
@@ -437,9 +449,8 @@ def finish_kept_journal_rows(
                 (e for e in database.list_journal_entries(owner_id=ANY_OWNER) if e["id"] == entry["id"]),
                 None,
             )
-            if current is None or _temp_present(current):
+            if current is None or (_temp_present(current) and current["intent"] != "inplace"):
                 continue
-            # The row is kept for a later pass; finally still releases the lock.
             if database.is_pending_deletion(
                 current["uuid_id"], owner_id=current["owner_id"]
             ):
@@ -449,6 +460,16 @@ def finish_kept_journal_rows(
                 pending_old_masters=pending_old_masters,
             )
             finished += 1
+        except _ConversionFileUnproven:
+            # Kept for the next start, which reads the file; nothing changed here.
+            if reported is None or _row_key(entry) not in reported:
+                operator_logger.warning(
+                    "a conversion's unfinished record for one track is kept: the track "
+                    "cannot be edited or converted until the server is next started, "
+                    "and the start settles it when it can read the file"
+                )
+                if reported is not None:
+                    reported.add(_row_key(entry))
         except Exception as e:  # noqa: BLE001 - the row stays for the next pass or startup
             if reported is None or _row_key(entry) not in reported:
                 logger.warning("journal finish failed for entry %s: %s", entry["id"], type(e).__name__)
@@ -457,6 +478,27 @@ def finish_kept_journal_rows(
         finally:
             lock.release()
     return finished
+
+
+def _conversion_file_unproven(database: Database, entry: dict) -> bool:
+    """Whether a same-file convert row's evidence does not show which file is on
+    disk: the track's recorded size is unknown or differs from the file's (one
+    read of the track, one lstat). Unknown is not a match; a track that is gone
+    has nothing to protect. ``_reconcile_inplace`` asks only for a convert row
+    whose staged file is gone and whose job's own swap did not fail."""
+    track_file = database.get_track_file(entry["uuid_id"], owner_id=entry["owner_id"])
+    if track_file is None:
+        return False
+    recorded = track_file.size
+    if recorded is None:
+        return True
+    if not entry["old_path"]:
+        return True
+    try:
+        st = os.lstat(entry["old_path"])
+    except OSError:
+        return True
+    return not stat.S_ISREG(st.st_mode) or st.st_size != recorded
 
 
 def _row_key(entry: dict) -> tuple:

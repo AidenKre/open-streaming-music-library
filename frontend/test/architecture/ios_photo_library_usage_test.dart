@@ -1,8 +1,8 @@
-// Pre-merge review H1-04 (owner, 2026-11-18): on iOS the Year in music image
-// is shared as a PNG, and the share sheet offers "Save Image". iOS ends an
-// app that saves to Photos without a usage description, so the iOS
-// Info.plist carries `NSPhotoLibraryAddUsageDescription` with the approved
-// text. macOS adds nothing: the app saves there through the save panel (the
+// On iOS the Year in music image is shared as a PNG, and the share sheet
+// offers "Save Image". iOS ends an app that saves to Photos without a usage
+// description, so the iOS Info.plist carries
+// `NSPhotoLibraryAddUsageDescription` with the exact text pinned below. macOS
+// adds nothing: the app saves there through the save panel (the
 // user-selected read-write entitlement), and its share sheet hands the file
 // to the service the person picks; the app itself never writes to Photos.
 import 'dart:io';

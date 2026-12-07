@@ -1,4 +1,4 @@
-// Phase 8 spec §3 and §4 para 3; O6: whether Manage library may offer
+// Whether Manage library may offer
 // server deletion, and the typed-count rule. Model code: nothing from ui/.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/feature_blocks.dart';
@@ -52,5 +52,5 @@ ServerDeleteAvailability serverDeleteAvailabilityOf(
   offline: offline,
 );
 
-/// The user typed exactly [count] (spec §4 para 3, N > 1).
+/// The user typed exactly [count] (N > 1).
 bool typedCountMatches(String typed, int count) => typed.trim() == '$count';

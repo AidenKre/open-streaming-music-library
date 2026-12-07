@@ -12,6 +12,7 @@ from pydantic import SecretStr
 
 from app.services.lastfm_config import LastfmConfig
 from tests import lastfm_secrets as planted
+from tests.manual_clock import ManualClock
 
 Reply = httpx.Response | BaseException | Callable[[httpx.Request], httpx.Response]
 
@@ -128,7 +129,7 @@ class ChunkStream(httpx.SyncByteStream):
         self.closed = True
 
 
-class FakeClock:
+class FakeClock(ManualClock):
     """A monotonic clock that moves only when told to, or when a gate waits on it.
 
     ``wait(condition, timeout)`` is the gate's waiting seam: with a timeout it
@@ -137,15 +138,9 @@ class FakeClock:
     """
 
     def __init__(self, start: float = 1000.0):
-        self.now = start
+        super().__init__(start)
         self.waits: list[float | None] = []
         self.on_wait: list[Callable[[float | None], None]] = []
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
 
     def wait(self, condition, timeout: float | None) -> None:
         self.waits.append(timeout)
@@ -154,4 +149,4 @@ class FakeClock:
         if timeout is None:
             condition.wait()
         else:
-            self.now += timeout
+            self.advance(timeout)

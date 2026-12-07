@@ -1,12 +1,11 @@
-// Phase M §7.5 login ordering and the user switch (M-U22), in the session
-// model:
+// Login ordering and the user switch, in the session model:
 //  1. finish any pending reset first;
 //  2. authenticate through the unhooked client;
 //  3. compare (instance_id, user_id) with the binding row BEFORE the
 //     credentials are stored or any scope uses them:
 //     - no row / same pair: store, bind with both IDs, rebuild the scope;
 //     - same instance, different (or NULL) user: hold the new sign-in in
-//       memory only; confirm runs the SC-15 reset (resetPending) and persists
+//       memory only; confirm runs the reset (resetPending) and persists
 //       only if no wipe step failed; cancel revokes the new session through
 //       the unhooked client and leaves the store untouched;
 //     - different instance: the different-server sheet, same rules.
@@ -20,7 +19,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -28,7 +26,6 @@ import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -36,6 +33,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 /// Every durable step of the flow, in order, across the store, the wipe and
 /// the network: the ordering assertions read this one log.
@@ -90,14 +90,6 @@ class _FailingProvisional extends ServerBindingRepository {
   Future<ServerBindingRecord> ensureProvisional(String baseUrl,
           {int? userId, String? instanceId}) async =>
       throw StateError('disk full');
-}
-
-/// The SC-15 fence (the binding-row delete) fails: the reset aborts before
-/// anything is quiesced or wiped.
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError('disk I/O error');
 }
 
 /// The binding-row read fails (an I/O error, a locked database), but only
@@ -208,7 +200,7 @@ void main() {
 
   setUp(() async {
     _events.clear();
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     controlled = ControlledGate(db);
     dir = await Directory.systemTemp.createTemp('osml-login-');
     downloads = await Directory('${dir.path}/downloads').create();
@@ -227,7 +219,6 @@ void main() {
 
   tearDown(() async {
     controlled.dispose();
-    await db.close();
     await dir.delete(recursive: true);
   });
 
@@ -266,29 +257,34 @@ void main() {
     ServerBindingRepository? repository,
     ApiClient Function(String url)? unauthenticated,
     List<Quiescable> quiescables = const [],
+    bool disposeAtEnd = true,
   }) {
     final t = transport();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      // The Log in screen's scope: a saved URL, no credentials.
-      apiClientProvider.overrideWithValue(testApiClient('http://s', t)),
-      unauthenticatedApiClientProvider.overrideWithValue(
-          unauthenticated ?? (url) => testApiClient(url, t)),
-      if (repository != null)
-        serverBindingRepositoryProvider.overrideWithValue(repository),
-      serverBindingGateProvider.overrideWithValue(controlled.gate),
-      credentialStoreProvider.overrideWithValue(store),
-      downloadDirectoryProvider.overrideWithValue(() async => downloads),
-      localQuiescablesProvider.overrideWithValue(quiescables),
-      localResettablesProvider
-          .overrideWithValue(wipeSteps ?? [wipe, store]),
-      onSessionChangedProvider.overrideWithValue(() async {
-        _events.add('onSessionChanged');
-        rebuilds++;
-      }),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: db,
+      gate: controlled.gate,
+      disposeAtEnd: disposeAtEnd,
+      overrides: [
+        // The Log in screen's scope: a saved URL, no credentials.
+        ...sessionApiOverrides(
+          authenticated: testApiClient('http://s', t),
+          unauthenticated:
+              unauthenticated ?? (url) => testApiClient(url, t),
+        ),
+        if (repository != null)
+          serverBindingRepositoryProvider.overrideWithValue(repository),
+        ...sessionOverrides(
+          store: store,
+          quiescables: quiescables,
+          resettables: wipeSteps ?? [wipe, store],
+          onSessionChanged: () async {
+            _events.add('onSessionChanged');
+            rebuilds++;
+          },
+        ),
+        downloadDirectoryProvider.overrideWithValue(() async => downloads),
+      ],
+    );
   }
 
   ServerBindingRepository repo() => ServerBindingRepository(db);
@@ -352,11 +348,11 @@ void main() {
       expect(rebuilds, 1);
     });
 
-    // A row whose instance is unknown (NULL) is never written: the sign-in,
-    // its one writer, stores the server's instance id. If one were found it
-    // is not "matches any server" (review r2 m-R2-08): user ids are small
-    // per-server integers, so the login could be any server. The
-    // different-server sheet, nothing persisted, on any URL.
+    // A row whose instance is unknown (NULL) is never written: the sign-in, its
+    // one writer, stores the server's instance id. If one were found it is not
+    // "matches any server": user ids are small per-server integers, so the
+    // login could be any server. The different-server sheet, nothing persisted,
+    // on any URL.
     test('a row with an unknown (NULL) instance on the same URL is the '
         'different-server sheet; nothing is persisted or filled in', () async {
       final row = await repo().ensureProvisional('http://s', userId: 7);
@@ -538,12 +534,12 @@ void main() {
           reason: 'the next launch or login wipes again');
     });
 
-    // Review r1 m-R1-06 (DEV-M-09): an aborted reset wiped nothing, so the
-    // held sign-in must never be persisted next to A's untouched data.
+    // An aborted reset wiped nothing, so the held sign-in must never be
+    // persisted next to A's untouched data.
     test('an aborted reset (the fence failed) persists nothing and revokes '
         'the held session once', () async {
       final token = await seedAlice();
-      final c = scope(repository: _FailingFence(db));
+      final c = scope(repository: FailingFenceRepository(db));
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
       expect(await service.confirmPendingSignIn(), isNotNull);
@@ -570,11 +566,12 @@ void main() {
           isA<SignInDifferentServer>());
     });
 
-    // Review r1 m-R1-45: a held sign-in is never dropped without a revoke:
-    // not when the scope is rebuilt, not when the user connects elsewhere.
+    // A held sign-in is never dropped without a revoke: not when the scope is
+    // rebuilt, not when the user connects elsewhere.
     test('a scope rebuilt while a sign-in is held revokes it once', () async {
       await seedAlice();
-      final c = scope();
+      // The test disposes the scope itself, before the answer arrives.
+      final c = scope(disposeAtEnd: false);
       await c.read(sessionServiceProvider).login('bob', 'pw-bob-123');
       c.dispose();
       await pumpEventQueue();
@@ -587,7 +584,7 @@ void main() {
     test('a scope rebuilt after a confirmed switch does not revoke the saved '
         'sign-in', () async {
       await seedAlice();
-      final c = scope();
+      final c = scope(disposeAtEnd: false);
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
       expect(await service.confirmPendingSignIn(), isNull);
@@ -695,7 +692,10 @@ void main() {
       final answers = [Completer<void>()];
       final login = _GatedLogins(answers);
       final c =
-          scope(unauthenticated: (url) => testApiClient(url, login.client));
+          scope(
+        unauthenticated: (url) => testApiClient(url, login.client),
+        disposeAtEnd: false,
+      );
       final pending = c.read(sessionServiceProvider).login('bob', 'pw-bob-123');
       await pumpEventQueue();
       expect(login.requests, 1);
@@ -719,6 +719,7 @@ void main() {
       final c = scope(
         repository: read,
         unauthenticated: (url) => testApiClient(url, login.client),
+        disposeAtEnd: false,
       );
       final pending = c.read(sessionServiceProvider).login('bob', 'pw-bob-123');
       await pumpEventQueue();
@@ -798,9 +799,9 @@ void main() {
     });
   });
 
-  // U21-FE-SESSION-B-02: the confirmed switch's reset ran, then the held
-  // sign-in could not be saved. That is its own failure: never dropped
-  // behind a quiesce-only reset result, never reported as a failed wipe.
+  // The confirmed switch's reset ran, then the held sign-in could not be saved.
+  // That is its own failure: never dropped behind a quiesce-only reset result,
+  // never reported as a failed wipe.
   group('the sign-in cannot be saved after a confirmed switch', () {
     setUp(() {
       userId = 8;
@@ -851,9 +852,9 @@ void main() {
       expect(_events, contains('POST /auth/logout [Bearer tok-alice]'));
     });
 
-    // Pre-merge review A5-03: an exception after authentication (the
-    // binding-row read) ends the attempt: the issued session is revoked, the
-    // sign-in fails with a sentence, nothing is stored or bound.
+    // An exception after authentication (the binding-row read) ends the
+    // attempt: the issued session is revoked, the sign-in fails with a
+    // sentence, nothing is stored or bound.
     for (final register in [false, true]) {
       test('a binding read that throws after ${register ? 'register' : 'login'}'
           ' revokes the issued session and fails the sign-in', () async {
@@ -871,10 +872,10 @@ void main() {
         expect(rebuilds, 0);
       });
 
-      // Pre-merge review D3-01 (owner, 2026-11-18): a database of another
-      // schema version, met at the binding-row read, is the refusal the
-      // controller shows its own screen for: the issued session is revoked
-      // first, then the refusal reaches the caller (not a sign-in sentence).
+      // A database of another schema version, met at the binding-row read, is
+      // the refusal the controller shows its own screen for: the issued session
+      // is revoked first, then the refusal reaches the caller (not a sign-in
+      // sentence).
       test('a database of another version found after '
           '${register ? 'register' : 'login'}: the issued session is revoked '
           'and the refusal reaches the caller', () async {
@@ -911,7 +912,7 @@ void main() {
     });
   });
 
-  // Review F9: a malformed answer is not "could not reach the server".
+  // A malformed answer is not "could not reach the server".
   test('a malformed sign-in response says so', () async {
     final c = scope(
       unauthenticated: (url) => testApiClient(
@@ -923,9 +924,9 @@ void main() {
     expect((outcome as SignInFailed).message, isNot(contains('reach')));
   });
 
-  // Review F7: the binding row is written before the URL, so a kill between
-  // them never leaves a saved URL with a NULL-instance row (a later offline
-  // launch would create one) after a confirmed switch wiped the prefs.
+  // The binding row is written before the URL, so a kill between them never
+  // leaves a saved URL with a NULL-instance row (a later offline launch would
+  // create one) after a confirmed switch wiped the prefs.
   test('a failed binding write after a confirmed switch leaves no URL',
       () async {
     await seedAlice();
@@ -971,11 +972,10 @@ void main() {
       expect((await prefs()).getString('serverUrl'), 'http://s');
     });
 
-    // Review r1 m-R1-06: the different-server sheet's confirm goes through
-    // the same rule.
+    // The different-server sheet's confirm goes through the same rule.
     test('an aborted reset persists nothing for the new instance', () async {
       await seedAlice();
-      final c = scope(repository: _FailingFence(db));
+      final c = scope(repository: FailingFenceRepository(db));
       final service = c.read(sessionServiceProvider);
       await service.login('alice', 'pw-alice-1');
       expect(await service.resetForNewServer('http://s'), isNotNull);

@@ -1,4 +1,4 @@
-"""Phase M.2b (spec §6.4, M-U17): ``users disable|enable|reset-password``.
+"""``users disable|enable|reset-password``.
 
 These commands run while the server runs: short WAL transactions, no flock.
 ``reset-password`` and ``disable`` refuse the master admin (``.env`` owns it).
@@ -12,22 +12,11 @@ from app.auth.passwords import verify_password
 from app.auth.sessions import hash_token
 from app.core.instance_lock import acquire_instance_lock
 from tests.auth_helpers import create_session
-from tests.cli_fixtures import ADMIN, add_user, cli_settings, open_server_database, run_cli, sql
+from tests.cli_fixtures import ADMIN, add_user, run_cli, sql
+from tests.cli_fixtures import cli_admin_db as db  # noqa: F401  (the fixtures)
+from tests.cli_fixtures import cli_test_settings, settings  # noqa: F401
 
 NEW_PASSWORD = "a-good-new-password"
-
-
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return cli_settings(tmp_path)
-
-
-@pytest.fixture
-def db(settings):
-    database = open_server_database(settings)
-    add_user(database, ADMIN, master=True)
-    return database
 
 
 def _user(db, name):
@@ -126,26 +115,30 @@ def test_the_master_admin_is_refused(db, settings, tmp_path, command):
     assert prompt.asked == [] and confirmed == []
 
 
-@pytest.mark.parametrize("command", ["disable", "enable", "reset-password"])
+@pytest.mark.parametrize("command", ["disable", "enable", "reset-password", "set-storage-limit"])
 def test_a_user_being_deleted_is_refused(db, settings, tmp_path, command):
     sam = add_user(db, "Sam")
     sql(db, "UPDATE users SET deleting_at = 1 WHERE id = ?", (sam,))
     before = _user(db, "Sam")
     prompt = _prompts(NEW_PASSWORD, NEW_PASSWORD)
 
-    result = run_cli(settings, tmp_path, "users", command, "Sam", prompt=prompt)
+    extra = ["200G"] if command == "set-storage-limit" else []
+    result = run_cli(settings, tmp_path, "users", command, "Sam", *extra, prompt=prompt)
 
     assert result.code == 1
     assert "being deleted" in result.err
     assert _user(db, "Sam") == before
 
 
-@pytest.mark.parametrize("command", ["disable", "enable", "reset-password", "list"])
+@pytest.mark.parametrize(
+    "command", ["disable", "enable", "reset-password", "list", "set-storage-limit"]
+)
 def test_non_delete_commands_run_while_the_server_holds_the_flock(db, settings, tmp_path, command):
     add_user(db, "Sam")
     lock = acquire_instance_lock(settings.app_data_dir)
     try:
-        argv = ["users", command] + ([] if command == "list" else ["Sam"])
+        extra = {"list": [], "set-storage-limit": ["Sam", "200G"]}.get(command, ["Sam"])
+        argv = ["users", command] + extra
         result = run_cli(settings, tmp_path, *argv, prompt=_prompts(NEW_PASSWORD, NEW_PASSWORD))
     finally:
         lock.release()

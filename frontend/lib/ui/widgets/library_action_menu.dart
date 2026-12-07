@@ -51,8 +51,8 @@ final class LibraryMenuDownload extends LibraryMenuEntry {
   final Future<String?> Function(String quality) onDownloadAtQuality;
 }
 
-/// The one library action menu (SC-06), used by TrackTile, LibraryCard and
-/// (4A.2) TrackCard so no surface forks it.
+/// The one library action menu, used by TrackTile, LibraryCard and
+/// TrackCard so no surface forks it.
 ///
 /// Every entry acts on [scope] through [actions]; enablement comes only from
 /// [availability] (play/queue: `canPlay`; Download: `canDownload`; Delete:
@@ -69,11 +69,11 @@ List<LibraryMenuEntry> buildLibraryActionMenu(
   List<LibraryMenuEntry> extraActions = const [],
 }) {
   final isTrack = scope is TrackScope;
-  // Decision 6: a damaged download replaces the Download row with its
+  // A damaged download replaces the Download row with its
   // re-download and offers the Delete of the kept file.
   final damaged = scope is TrackScope && scope.track.isDownloadDamaged;
   final canPlay = availability.canPlay;
-  // U30-A-01: awaited, and a failure is reported (not silent).
+  // Awaited, and a failure is reported (not silent).
   Future<String?> download() => downloadActionMessage(
     () => actions.download(scope),
     damaged ? redownloadFailedMessage : downloadFailedMessage(scope),

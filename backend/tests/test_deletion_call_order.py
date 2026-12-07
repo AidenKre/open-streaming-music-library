@@ -1,5 +1,4 @@
-"""What the deletion executor does for one target, call by call (refactor
-piece BE-DEL, written before the executor's helpers were reshaped).
+"""What the deletion executor does for one target, call by call.
 
 The other ``test_deletion_*`` suites assert where a target ends: its item, its
 journal, its files. These tests pin how it gets there: each one drives the real
@@ -361,15 +360,15 @@ def test_a_refused_move_clears_the_journal_and_fails_the_target(rig):
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
-        log WARNING organizer: could not move a file: Permission denied
+        log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the music folder: the server tried to open the file for writing, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> free
         worker.is_journaled_file(owner/A/Album/a.flac, <identity>) -> True
         db.clear_deletion_journal(<key>) -> True
         os.rmdir .deleting/1/<op>
         seam after_journal_clear
-        db.finish_deletion_item(<key>, boot_id=boot-test, details=(), error_code=rename, status=failed, tombstone_revision=None) -> True
+        db.finish_deletion_item(<key>, boot_id=boot-test, details=(), error_code=permission_refused, status=failed, tombstone_revision=None) -> True
         lock(<uuid>).release()
-        end <uuid>: item=failed/rename lease=boot-test details=[] journal=None
+        end <uuid>: item=failed/permission_refused lease=boot-test details=[] journal=None
         end files: [owner/A/Album/a.flac]
     """)
 
@@ -405,7 +404,7 @@ def test_a_refused_move_with_an_unreadable_quarantine_keeps_the_journal(rig):
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
-        log WARNING organizer: could not move a file: Permission denied
+        log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the music folder: the server tried to open the file for writing, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> unknown
         db.get_deletion_journal(<key>) -> <journal intent>
         db.get_user(1) -> <user owner>
@@ -430,7 +429,7 @@ def test_a_refused_move_whose_journal_clear_fails_is_released(rig):
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
-        log WARNING organizer: could not move a file: Permission denied
+        log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the music folder: the server tried to open the file for writing, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) -> free
         worker.is_journaled_file(owner/A/Album/a.flac, <identity>) -> True
         db.clear_deletion_journal(<key>) raises OperationalError
@@ -459,7 +458,7 @@ def test_an_error_while_judging_a_refused_move_is_released(rig):
         os.mkdir .deleting/1
         os.mkdir .deleting/1/<op>
         os.replace owner/A/Album/a.flac -> .deleting/1/<op>/<uuid>.flac raises PermissionError(EACCES)
-        log WARNING organizer: could not move a file: Permission denied
+        log WARNING uvicorn.error: Permission refused for user 1 on "owner/A/Album/a.flac" in the music folder: the server tried to open the file for writing, and the system answered "Permission denied".
         worker.quarantine_state(.deleting/1/<op>/<uuid>.flac, <identity>) raises RuntimeError
         log WARNING deletion_worker: deletion rename recovery failed: RuntimeError
         db.get_deletion_journal(<key>) -> <journal intent>

@@ -1,14 +1,14 @@
-// 6B.1 review r1 (findings 1, 2, 4): the live recents stream honours
-// pause, coalesces bursts into one follow-up read, forwards errors and
-// recovers, and starts no read after cancel.
+// The live recents stream honours pause, coalesces bursts into one
+// follow-up read, forwards errors and recovers, and starts no read
+// after cancel.
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// Counts reads (each read hydrates tracks once) and can make a read fail.
@@ -34,7 +34,7 @@ void main() {
   late RecentlyPlayedRepository repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     browse = _ProbeBrowse(db);
     repo = RecentlyPlayedRepository(db, browse);
@@ -44,8 +44,6 @@ void main() {
     await seed.track('b', artistId: 1, albumId: 1);
     await seed.click('track', 'a', at: 100);
   });
-
-  tearDown(() => db.close());
 
   List<String> uuids(List<ResolvedRecent> rs) =>
       [for (final r in rs) (r.entity as TrackUI).uuidId];

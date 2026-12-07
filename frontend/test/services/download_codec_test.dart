@@ -1,8 +1,7 @@
-// Review major 1 (user, 2026-11-09): an "original" download of a codec this
-// device can't decode is downloaded transcoded (AAC 320), and says so.
+// An "original" download of a codec this device can't decode is
+// downloaded transcoded (AAC 320), and says so.
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import '../helpers/no_server_api.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -18,7 +18,7 @@ void main() {
   late DownloadManager manager;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('dl-codec');
     manager = DownloadManager(
       db: db,

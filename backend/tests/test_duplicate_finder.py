@@ -1,17 +1,16 @@
-"""Phase 6.5A.3: the exact layer of ``find_duplicates`` (spec §5; review 6.5-U09).
+"""The exact layer of ``find_duplicates``.
 
 - One indexed equality lookup on ``(exact_kind, exact_digest)`` over
   ``live_tracks``, ``current`` rows plus ``pending`` rows that still carry a
-  digest; equality parameters per kind (§3 matching rule); never capped.
-- Only the given owner's live tracks (SC-28, plan decisions 2 + 3,
-  DEV-6.5-02): two users' identical audio is never paired.
-- ``extra_subjects`` (Phase 7 staged items) go through the same rule.
+  digest; equality parameters per kind; never capped.
+- Only the given owner's live tracks: two users' identical audio is never
+  paired.
+- ``extra_subjects`` (staged upload items) go through the same rule.
 
 Rows are written with plain SQL (``identity_worker_fixtures``); expected
 matches come from how the rows were built.
 """
 
-import sqlite3
 
 import pytest
 
@@ -33,18 +32,11 @@ from app.services.duplicate_detection import (
     find_duplicates,
 )
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track
+from tests.identity_read_fixtures import conn  # noqa: F401  (fixture)
 from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 
 T = 1_800_000_000
-
-
-@pytest.fixture
-def conn(db):
-    connection = sqlite3.connect(db.context.database_path)
-    connection.execute("PRAGMA foreign_keys=ON")
-    yield connection
-    connection.close()
 
 
 def pcm(digest=DIGEST_A, rate=44100, channels=2, kind=KIND_PCM):
@@ -164,7 +156,7 @@ def test_the_exact_layer_is_never_capped_and_is_ordered_by_uuid(db, conn):
     assert matched(report) == [TrackRef(u) for u in sorted(copies)]
 
 
-# --- owner isolation (SC-28; DEV-6.5-02) -----------------------------------------------------
+# --- owner isolation --------------------------------------------------------------------------
 
 
 def test_two_users_with_identical_audio_never_see_each_others_tracks(db, conn):
@@ -203,7 +195,7 @@ def test_a_track_the_live_tracks_view_leaves_out_is_never_matched(db, conn):
     assert matched(report) == [TrackRef(shown)]
 
 
-# --- extra_subjects (Phase 7 staged items) ---------------------------------------------------
+# --- extra_subjects (staged upload items) -----------------------------------------------------
 
 
 def test_staged_items_go_through_the_same_rule(db, conn):

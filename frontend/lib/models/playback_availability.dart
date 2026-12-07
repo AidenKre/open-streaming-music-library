@@ -13,7 +13,7 @@ enum LocalCoverage {
 }
 
 /// Whether a library scope can be played or queued right now, and what its
-/// download actions should offer (SC-06). The single enablement predicate
+/// download actions should offer. The single enablement predicate
 /// for every surface: views read it to enable or dim, never decide it.
 ///
 /// [coverage] is null while the download counts are still loading. Unknown
@@ -30,7 +30,7 @@ final class PlaybackAvailability {
       {this.hasUndecodable = false});
 
   /// [undecodable]: how many of the [downloaded] tracks are in a codec this
-  /// device can't decode (review major 1): still downloads (Delete applies),
+  /// device can't decode: still downloads (Delete applies),
   /// but they don't play offline.
   factory PlaybackAvailability.of({
     required bool offline,
@@ -76,7 +76,7 @@ final class PlaybackAvailability {
   /// membership query then narrows the request to those members). A single
   /// track whose download this device can't decode doesn't play offline;
   /// collection counts carry no undecodable count, so a collection whose
-  /// downloads are all undecodable ends `RejectedUnplayableOffline` (O2).
+  /// downloads are all undecodable ends `RejectedUnplayableOffline`.
   bool get canPlay => !offline || (hasAnyDownloaded && !hasUndecodable);
 
   /// Download (the missing tracks) needs the server and something missing.

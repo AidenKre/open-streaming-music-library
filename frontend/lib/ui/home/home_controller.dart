@@ -11,7 +11,7 @@ import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/ui/feed/feed.dart';
 
-/// What Home's recents section shows (Phase 6 §3).
+/// What Home's recents section shows.
 sealed class HomeRecentsState {
   const HomeRecentsState();
 }
@@ -40,7 +40,7 @@ final class HomeRecentsEmpty extends HomeRecentsState {
   final bool filtered;
 }
 
-/// Home's input and presentation state (SC-07, SC-09, SC-26).
+/// Home's input and presentation state.
 abstract interface class HomeControls implements Listenable {
   /// The Home Downloaded chip (session-only, `manual`: starts OFF, never
   /// follows connectivity).

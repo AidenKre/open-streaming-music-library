@@ -1,6 +1,5 @@
-// Phase 9A.2a (spec §3 paras 3–4; SC-10, SC-20, SC-26; review 9-U04
-// "range change/late-result generation"): the statistics page controller
-// against hand-released model fakes.
+// The statistics page controller against hand-released model fakes (range
+// change and late-result generation).
 //
 //  * Each snapshot captures one token for the range, then loads with that
 //    token's boundary and captured now (never a clock of its own).
@@ -113,7 +112,7 @@ void main() {
       await complete(0, boundary: 77);
       expect((c.state as StatsReady).pendingListens, 4);
       expect(repo.pendingBoundaries, [77]);
-      // C2-01: counted over the range on screen at the token's now.
+      // Counted over the range on screen at the token's now.
       expect(repo.pendingWindows, [(StatsRange.last7Days, 1800000000000)]);
     });
 
@@ -193,8 +192,8 @@ void main() {
       expect(c.range, StatsRange.last30Days);
       expect(c.state, isA<StatsLoading>());
       expect(snapshots.captures.last.filterKey, StatsRange.last30Days);
-      // The old capture lands late. Since 9-R1-09 its reads run inside the
-      // capture's own transaction, so they may run; their result is dropped.
+      // The old capture lands late. Its reads run inside the capture's own
+      // transaction, so they may run; their result is dropped.
       snapshots.captures[0].done.complete(tokenFor(StatsRange.last7Days));
       await settle();
       final oldLoad = repo.loads.single;
@@ -277,8 +276,8 @@ void main() {
       local.dispose();
       cap.done.complete(tokenFor(StatsRange.last7Days));
       await settle();
-      // Since 9-R1-09 the reads run inside the capture's transaction; what
-      // they return is dropped and nobody is notified.
+      // The reads run inside the capture's transaction; what they return is
+      // dropped and nobody is notified.
       for (final l in repo.loads.where((l) => !l.done.isCompleted)) {
         l.done.complete(statsFor(l.range));
       }

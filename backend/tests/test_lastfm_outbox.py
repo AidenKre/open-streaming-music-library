@@ -1,5 +1,4 @@
-"""9D.2a (spec §7.7, SC-23, SC-28, 9-U09 subscriber part): the
-``lastfm_scrobble_outbox`` subscriber on the history-insert hook.
+"""The ``lastfm_scrobble_outbox`` subscriber on the history-insert hook.
 
 - It is registered whenever the server is not ``off`` (running, stopped at
   startup, stopped at run time all queue) and is gone when it is ``off``.
@@ -14,8 +13,8 @@
   ``created_at`` the server clock, no ``done_at``, ``listened_at_s =
   occurred_at // 1000`` and a frozen payload in Last.fm's names.
 
-Expected values here are written out by hand from the spec, never computed by
-the code under test."""
+Expected values here are written out by hand, never computed by the code under
+test."""
 
 import sqlite3
 import time
@@ -25,8 +24,10 @@ import pytest
 from app.services import history_hooks, lastfm_client
 from tests.lastfm_outbox_helpers import (
     add_catalog_track,
+    direct_outbox_rig,
     history_uuids,
     hook_failures,
+    insert_listens,
     listen,
     outbox,
     outbox_rig,
@@ -36,19 +37,22 @@ from tests.lastfm_routes import (
     BASE,
     admin_id,
     clean_env,
+    clean_lastfm_env,  # noqa: F401
     open_rig,
-    second_user,
     seed_connection,
     seed_token,
 )
 from tests.lastfm_sender_rig import execute
+from tests.owned_database import add_test_user
 from tests.pending_deletion import mark_pending_deletion
 from tests.track_removal import delete_track
 
 
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
+@pytest.fixture
+def rig(tmp_path):
+    """A rig over a held database with the subscriber installed; no HTTP."""
+    with direct_outbox_rig(tmp_path) as rig:
+        yield rig
 
 
 def _opted_in(rig, owner, **kwargs):
@@ -58,94 +62,89 @@ def _opted_in(rig, owner, **kwargs):
 # ── the row ──────────────────────────────────────────────────────────────────
 
 
-def test_a_qualifying_listen_is_queued_with_its_row_and_frozen_payload(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        occurred_at = rig.wall.ms - 300_123  # 1_799_999_699_877 ms
-        event = listen(track, occurred_at)
+def test_a_qualifying_listen_is_queued_with_its_row_and_frozen_payload(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    occurred_at = rig.wall.ms - 300_123  # 1_799_999_699_877 ms
+    event = listen(track, occurred_at)
 
-        post(rig, [event])
+    insert_listens(rig, [event], owner=owner)
 
-        assert outbox(rig) == [{
-            "event_uuid": event["event_uuid"],
-            "owner_id": owner,
-            "payload": {
-                "artist": "Radiohead",
-                "track": "Airbag",
-                "timestamp": 1_799_999_699,
-                "album": "OK Computer",
-                "duration": 284,
-            },
-            "listened_at_s": 1_799_999_699,
-            "status": "pending",
-            "result_code": None,
-            "attempts": 0,
-            "alone": 0,
-            "created_at": rig.wall.ms,
-            "done_at": None,
-        }]
-        assert hook_failures(rig) == []
+    assert outbox(rig) == [{
+        "event_uuid": event["event_uuid"],
+        "owner_id": owner,
+        "payload": {
+            "artist": "Radiohead",
+            "track": "Airbag",
+            "timestamp": 1_799_999_699,
+            "album": "OK Computer",
+            "duration": 284,
+        },
+        "listened_at_s": 1_799_999_699,
+        "status": "pending",
+        "result_code": None,
+        "attempts": 0,
+        "alone": 0,
+        "created_at": rig.wall.ms,
+        "done_at": None,
+    }]
+    assert hook_failures(rig) == []
 
 
-def test_every_field_the_hook_writes_is_a_field_the_sender_sends(open_app_client, tmp_path):
-    """Other-issues row 84: the payload names the history hook writes (here with
-    every optional one present) are fields the sender's row check accepts, so a
-    renamed or added key cannot leave every queued row refused as invalid_row."""
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner, album_artist="Thom Yorke")
+def test_every_field_the_hook_writes_is_a_field_the_sender_sends(rig, tmp_path):
+    """The payload names the history hook writes (here with every optional one
+    present) are fields the sender's row check accepts, so a renamed or added key
+    cannot leave every queued row refused as invalid_row."""
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner, album_artist="Thom Yorke")
 
-        post(rig, [listen(track, rig.wall.ms - 300_000)])
+    insert_listens(rig, [listen(track, rig.wall.ms - 300_000)], owner=owner)
 
-        [row] = outbox(rig)
+    [row] = outbox(rig)
     assert set(row["payload"]) == {"artist", "track", "timestamp", "album", "albumArtist", "duration"}
     assert set(row["payload"]) <= lastfm_client._ROW_FIELDS
     lastfm_client.check_scrobble_row(row["payload"])  # raises RowRefused on any refused field
 
 
-def test_listened_at_is_the_listen_start_in_whole_unix_seconds(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        events = [listen(track, ms) for ms in (1_700_000_000_000, 1_700_000_000_999, 1_700_000_001_000)]
+def test_listened_at_is_the_listen_start_in_whole_unix_seconds(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    events = [listen(track, ms) for ms in (1_700_000_000_000, 1_700_000_000_999, 1_700_000_001_000)]
 
-        post(rig, events)
+    insert_listens(rig, events, owner=owner)
 
-        got = {row["event_uuid"]: (row["listened_at_s"], row["payload"]["timestamp"]) for row in outbox(rig)}
-        assert got == {
-            events[0]["event_uuid"]: (1_700_000_000, 1_700_000_000),
-            events[1]["event_uuid"]: (1_700_000_000, 1_700_000_000),
-            events[2]["event_uuid"]: (1_700_000_001, 1_700_000_001),
-        }
-
-
-def test_each_new_event_of_a_batch_gets_its_own_row(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        events = [listen(track, rig.wall.ms - 1_000_000 + i * 1000) for i in range(5)]
-
-        post(rig, events)
-
-        assert sorted(row["event_uuid"] for row in outbox(rig)) == sorted(e["event_uuid"] for e in events)
+    got = {row["event_uuid"]: (row["listened_at_s"], row["payload"]["timestamp"]) for row in outbox(rig)}
+    assert got == {
+        events[0]["event_uuid"]: (1_700_000_000, 1_700_000_000),
+        events[1]["event_uuid"]: (1_700_000_000, 1_700_000_000),
+        events[2]["event_uuid"]: (1_700_000_001, 1_700_000_001),
+    }
 
 
-def test_a_later_rename_does_not_change_a_queued_payload(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        post(rig, [listen(track, rig.wall.ms - 300_000)])
-        [before] = outbox(rig)
+def test_each_new_event_of_a_batch_gets_its_own_row(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    events = [listen(track, rig.wall.ms - 1_000_000 + i * 1000) for i in range(5)]
 
-        execute(rig, "UPDATE trackmetadata SET title = 'Renamed', artist = 'Someone' WHERE uuid_id = ?", (track,))
+    insert_listens(rig, events, owner=owner)
 
-        assert outbox(rig) == [before]
+    assert sorted(row["event_uuid"] for row in outbox(rig)) == sorted(e["event_uuid"] for e in events)
+
+
+def test_a_later_rename_does_not_change_a_queued_payload(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    insert_listens(rig, [listen(track, rig.wall.ms - 300_000)], owner=owner)
+    [before] = outbox(rig)
+
+    execute(rig, "UPDATE trackmetadata SET title = 'Renamed', artist = 'Someone' WHERE uuid_id = ?", (track,))
+
+    assert outbox(rig) == [before]
 
 
 # ── registration per server state ────────────────────────────────────────────
@@ -201,31 +200,30 @@ def test_an_off_server_after_a_running_one_has_no_subscriber_left(open_app_clien
         assert hook_failures(rig) == []
 
 
-# ── step 1: opted in and not needing a reconnect ─────────────────────────────
+# ── opted in and not needing a reconnect ─────────────────────────────────────
 
 
 @pytest.mark.parametrize("setup", ["never_connected", "awaiting_authorization", "not_opted_in", "needs_reconnect"])
-def test_only_an_opted_in_owner_without_needs_reconnect_gets_rows(open_app_client, tmp_path, setup):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        if setup == "awaiting_authorization":
-            seed_token(rig, owner)
-        elif setup == "not_opted_in":
-            seed_connection(rig, owner)
-        elif setup == "needs_reconnect":
-            seed_connection(rig, owner, opted_in=True, needs_reconnect=True)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        bea, bea_headers = second_user(rig)  # control: an opted-in user in the same server
-        _opted_in(rig, bea, account="beta")
-        beas_track = add_catalog_track(rig, tmp_path / "b", bea)
-        mine = listen(track, rig.wall.ms - 300_000)
-        beas = listen(beas_track, rig.wall.ms - 300_000)
+def test_only_an_opted_in_owner_without_needs_reconnect_gets_rows(rig, tmp_path, setup):
+    owner = rig.db.owner_id
+    if setup == "awaiting_authorization":
+        seed_token(rig, owner)
+    elif setup == "not_opted_in":
+        seed_connection(rig, owner)
+    elif setup == "needs_reconnect":
+        seed_connection(rig, owner, opted_in=True, needs_reconnect=True)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    bea = add_test_user(rig.db, "bea")  # control: an opted-in user in the same server
+    _opted_in(rig, bea, account="beta")
+    beas_track = add_catalog_track(rig, tmp_path / "b", bea)
+    mine = listen(track, rig.wall.ms - 300_000)
+    beas = listen(beas_track, rig.wall.ms - 300_000)
 
-        post(rig, [mine])
-        post(rig, [beas], headers=bea_headers)
+    insert_listens(rig, [mine], owner=owner)
+    insert_listens(rig, [beas], owner=bea)
 
-        assert [(row["event_uuid"], row["owner_id"]) for row in outbox(rig)] == [(beas["event_uuid"], bea)]
-        assert {mine["event_uuid"], beas["event_uuid"]} <= history_uuids(rig)
+    assert [(row["event_uuid"], row["owner_id"]) for row in outbox(rig)] == [(beas["event_uuid"], bea)]
+    assert {mine["event_uuid"], beas["event_uuid"]} <= history_uuids(rig)
 
 
 def test_listens_stored_before_opt_in_are_never_backfilled(open_app_client, tmp_path):
@@ -243,62 +241,59 @@ def test_listens_stored_before_opt_in_are_never_backfilled(open_app_client, tmp_
         assert [row["event_uuid"] for row in outbox(rig)] == [after["event_uuid"]]
 
 
-# ── step 2: plays of tracks only ─────────────────────────────────────────────
+# ── plays of tracks only ─────────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(("kind", "entity_type"), [("skip", "track"), ("play", "album"), ("Play", "track")])
-def test_only_track_plays_are_queued(open_app_client, tmp_path, kind, entity_type):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        other = listen(track, rig.wall.ms - 300_000, kind=kind, entity_type=entity_type)
-        play = listen(track, rig.wall.ms - 200_000)
+def test_only_track_plays_are_queued(rig, tmp_path, kind, entity_type):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    other = listen(track, rig.wall.ms - 300_000, kind=kind, entity_type=entity_type)
+    play = listen(track, rig.wall.ms - 200_000)
 
-        post(rig, [other, play])
+    insert_listens(rig, [other, play], owner=owner)
 
-        assert [row["event_uuid"] for row in outbox(rig)] == [play["event_uuid"]]
-        assert {other["event_uuid"], play["event_uuid"]} <= history_uuids(rig)
-
-
-# ── step 4: the track is in the owner's catalog ──────────────────────────────
+    assert [row["event_uuid"] for row in outbox(rig)] == [play["event_uuid"]]
+    assert {other["event_uuid"], play["event_uuid"]} <= history_uuids(rig)
 
 
-def test_a_track_that_is_not_in_the_owners_catalog_is_not_queued(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        mine = add_catalog_track(rig, tmp_path / "m", owner)
-        bea, _ = second_user(rig)
-        beas_track = add_catalog_track(rig, tmp_path / "b", bea)
-        pending = add_catalog_track(rig, tmp_path / "p", owner)
-        mark_pending_deletion(rig.db.context.database_path, pending)
-        events = {
-            "unknown": listen("a1000000-0000-4000-8000-0000000000aa", rig.wall.ms - 500_000),
-            "foreign": listen(beas_track, rig.wall.ms - 400_000),
-            "pending_deletion": listen(pending, rig.wall.ms - 300_000),
-            "control": listen(mine, rig.wall.ms - 200_000),
-        }
-
-        post(rig, list(events.values()))
-
-        assert [row["event_uuid"] for row in outbox(rig)] == [events["control"]["event_uuid"]]
-        assert {e["event_uuid"] for e in events.values()} <= history_uuids(rig)
-        assert hook_failures(rig) == []
+# ── the track is in the owner's catalog ──────────────────────────────────────
 
 
-def test_a_deleted_track_is_not_queued(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        gone = add_catalog_track(rig, tmp_path / "g", owner)
-        kept = add_catalog_track(rig, tmp_path / "k", owner)
-        assert delete_track(rig.db, gone, owner_id=owner)
-        events = [listen(gone, rig.wall.ms - 300_000), listen(kept, rig.wall.ms - 200_000)]
+def test_a_track_that_is_not_in_the_owners_catalog_is_not_queued(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    mine = add_catalog_track(rig, tmp_path / "m", owner)
+    bea = add_test_user(rig.db, "bea")
+    beas_track = add_catalog_track(rig, tmp_path / "b", bea)
+    pending = add_catalog_track(rig, tmp_path / "p", owner)
+    mark_pending_deletion(rig.db.context.database_path, pending)
+    events = {
+        "unknown": listen("a1000000-0000-4000-8000-0000000000aa", rig.wall.ms - 500_000),
+        "foreign": listen(beas_track, rig.wall.ms - 400_000),
+        "pending_deletion": listen(pending, rig.wall.ms - 300_000),
+        "control": listen(mine, rig.wall.ms - 200_000),
+    }
 
-        post(rig, events)
+    insert_listens(rig, list(events.values()), owner=owner)
 
-        assert [row["event_uuid"] for row in outbox(rig)] == [events[1]["event_uuid"]]
+    assert [row["event_uuid"] for row in outbox(rig)] == [events["control"]["event_uuid"]]
+    assert {e["event_uuid"] for e in events.values()} <= history_uuids(rig)
+    assert hook_failures(rig) == []
+
+
+def test_a_deleted_track_is_not_queued(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    gone = add_catalog_track(rig, tmp_path / "g", owner)
+    kept = add_catalog_track(rig, tmp_path / "k", owner)
+    assert delete_track(rig.db, gone, owner_id=owner)
+    events = [listen(gone, rig.wall.ms - 300_000), listen(kept, rig.wall.ms - 200_000)]
+
+    insert_listens(rig, events, owner=owner)
+
+    assert [row["event_uuid"] for row in outbox(rig)] == [events[1]["event_uuid"]]
 
 
 # ── one transaction with the history insert ──────────────────────────────────
@@ -320,32 +315,31 @@ def test_a_history_failure_after_the_outbox_write_rolls_both_back(open_app_clien
         monkeypatch.setattr(history_hooks, "on_history_events_inserted", then_fail)
         event = listen(track, rig.wall.ms - 300_000)
 
-        response = rig.client.post("/history", json={"events": [event]})
+        with pytest.raises(sqlite3.OperationalError, match="the history insert fails after the hooks ran"):
+            rig.client.post("/history", json={"events": [event]})
 
-        assert response.status_code == 503
         assert seen_inside == [1], "the outbox row was written inside the history transaction"
         assert outbox(rig) == []
         assert event["event_uuid"] not in history_uuids(rig)
 
 
-def test_a_replayed_duplicate_creates_nothing(open_app_client, tmp_path):
-    with outbox_rig(open_app_client) as rig:
-        owner = admin_id(rig)
-        _opted_in(rig, owner)
-        track = add_catalog_track(rig, tmp_path / "m", owner)
-        first = listen(track, rig.wall.ms - 300_000)
-        post(rig, [first])
-        [row] = outbox(rig)
-        rig.wall.ms += 60_000
+def test_a_replayed_duplicate_creates_nothing(rig, tmp_path):
+    owner = rig.db.owner_id
+    _opted_in(rig, owner)
+    track = add_catalog_track(rig, tmp_path / "m", owner)
+    first = listen(track, rig.wall.ms - 300_000)
+    insert_listens(rig, [first], owner=owner)
+    [row] = outbox(rig)
+    rig.wall.ms += 60_000
 
-        post(rig, [first])
-        post(rig, [first, first])
+    insert_listens(rig, [first], owner=owner)
+    insert_listens(rig, [first, first], owner=owner)
 
-        assert outbox(rig) == [row]
-        assert hook_failures(rig) == []
+    assert outbox(rig) == [row]
+    assert hook_failures(rig) == []
 
 
-# ── review r1 F2: the process-wide hook never outlives its app ───────────────
+# ── the process-wide hook never outlives its app ─────────────────────────────
 
 
 def test_r1_a_failed_startup_leaves_no_subscriber_registered(configure_app, monkeypatch):

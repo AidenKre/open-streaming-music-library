@@ -1,6 +1,4 @@
-"""Phase 6.5B.2b: the worker's matching step uses the fingerprint layer (spec §6.4
-"Matching"; review 6.5-U09/U10; live cases L03 fingerprint half and L10, here at
-unit level).
+"""The worker's matching step uses the fingerprint layer, at unit level.
 
 Tracks get different exact digests (different bytes) and stored synthetic
 prints, so any pair can only come from the fingerprint layer. A step matches
@@ -15,24 +13,19 @@ from app.services.audio_identity import KIND_PCM
 from app.services.duplicate_detection import MatcherParams
 from app.services.fingerprinter import pack_fingerprint
 from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings, random_print
+from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity, sql
 from tests.owned_database import add_test_user
+from tests.upload_test_fixtures import music  # noqa: F401
 
 V1 = "matcher-v1"
 
 
 @pytest.fixture(autouse=True)
 def _explicit_matcher_settings(monkeypatch):
-    # U09-B-06: these tests prove matching at stated settings, not at the defaults.
+    # These tests prove matching at stated settings, not at the defaults.
     pin_matcher_settings(monkeypatch)
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def printed(db, music, name, items=BASE, *, state="current", duration=200.0, owner_id=None):
@@ -49,13 +42,6 @@ def printed(db, music, name, items=BASE, *, state="current", duration=200.0, own
                 "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
             (uuid_id, ALGO, duration, len(items), pack_fingerprint(items)))
     return uuid_id
-
-
-def drain(worker, limit=200):
-    for _ in range(limit):
-        if worker.process_one().outcome == "idle":
-            return
-    raise AssertionError("worker never went idle")
 
 
 def pairs(db):
@@ -87,9 +73,9 @@ def test_a_possible_match_is_stored_with_its_band_and_score(db, music):
 
 
 def test_a_copy_with_a_longer_lead_in_is_paired_by_the_worker(db, music):
-    # s7-fingerprint-search: 30 extra items of lead-in (30 * 1365 / 11025 s = 3.71 s
-    # longer, inside the window) sit beyond today's +-24 items; the stored durations
-    # point the search at them.
+    # 30 extra items of lead-in (30 * 1365 / 11025 s = 3.71 s longer, inside the
+    # window) sit beyond today's +-24 items; the stored durations point the
+    # search at them.
     x = printed(db, music, "x")
     y = printed(db, music, "y", random_print(79, 30) + BASE, duration=200.0 + 30 * 1365 / 11025)
 
@@ -101,8 +87,8 @@ def test_a_copy_with_a_longer_lead_in_is_paired_by_the_worker(db, music):
 
 
 def test_at_the_defaults_the_worker_pairs_a_copy_5_s_longer_by_its_lead_in(db, music, monkeypatch):
-    # s7-fingerprint-search round 2: the default window is max(7 s, 2%). 41 items of
-    # lead-in = 41 * 1365 / 11025 s = 5.08 s longer, beyond the old max(3 s, 2%).
+    # The default window is max(7 s, 2%). 41 items of lead-in = 41 * 1365 / 11025 s
+    # = 5.08 s longer.
     pin_matcher_settings(monkeypatch, MatcherParams.from_settings(Settings(_env_file=None)))
     x = printed(db, music, "x")
     y = printed(db, music, "y", random_print(81, 41) + BASE, duration=200.0 + 41 * 1365 / 11025)

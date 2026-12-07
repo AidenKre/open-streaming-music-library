@@ -23,7 +23,7 @@ class PlaybackTargetResolution {
   final List<PlaybackIssue> issues;
 }
 
-/// SC-27 invariant 8: decides, never applies or publishes; issues come back
+/// Decides, never applies or publishes; issues come back
 /// on success and on rejection. File checks are an async stat, off the
 /// event loop.
 class PlaybackTargetResolver {
@@ -94,6 +94,9 @@ class PlaybackTargetResolver {
     return PlaybackTargetResolution(target, issues: List.unmodifiable(issues));
   }
 
+  /// How many file checks of [filterPlayableOffline] run at once.
+  static const _offlineCheckSlice = 64;
+
   /// Offline: the members of [uuids] that play from a local file (the rule
   /// of a landing target, [_localFile]), in order and with duplicates, and
   /// the issues found on the way. Uuids the library doesn't know are
@@ -101,14 +104,26 @@ class PlaybackTargetResolver {
   Future<({List<String> playable, List<PlaybackIssue> issues})>
       filterPlayableOffline(List<String> uuids) async {
     final sources = await _repository.getLocalSourcesForUuids(uuids);
-    final issues = <PlaybackIssue>[];
     final local = <String, bool>{};
-    for (final uuid in sources.keys) {
-      final source = sources[uuid]!;
-      local[uuid] = await _localFile(
-              uuid, source.filePath, source.downloadedCodec, issues) !=
-          null;
+    final found = <List<PlaybackIssue>>[];
+    // The file checks run together, 64 at a time so that a very large
+    // offline scope does not queue every check ahead of other file work; each
+    // keeps its own issues so that they are joined in the order of the
+    // sources, not the order they finish in.
+    final entries = sources.entries.toList(growable: false);
+    for (var i = 0; i < entries.length; i += _offlineCheckSlice) {
+      await Future.wait([
+        for (final entry in entries.skip(i).take(_offlineCheckSlice))
+          () async {
+            final own = <PlaybackIssue>[];
+            found.add(own);
+            local[entry.key] = await _localFile(entry.key,
+                    entry.value.filePath, entry.value.downloadedCodec, own) !=
+                null;
+          }()
+      ]);
     }
+    final issues = <PlaybackIssue>[for (final own in found) ...own];
     return (
       playable: [
         for (final uuid in uuids)

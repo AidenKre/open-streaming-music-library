@@ -22,7 +22,7 @@ void openListeningRanking(
 );
 
 /// "See all" for one statistics ranking: keyset pages of the statistics
-/// page's snapshot (spec §3 para 5, §4).
+/// page's snapshot.
 class ListeningRankingPage extends ConsumerStatefulWidget {
   const ListeningRankingPage({
     super.key,

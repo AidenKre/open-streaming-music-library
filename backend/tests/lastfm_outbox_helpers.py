@@ -1,10 +1,10 @@
-"""Helpers for the scrobble-outbox subscriber tests (9D.2a): catalog tracks
+"""Helpers for the scrobble-outbox subscriber tests: catalog tracks
 with exact tag values, listens posted through the real ``POST /history`` and
 the outbox rows read back in plain SQL.
 
 ``outbox_rig`` opens a started app (``tests/lastfm_routes.open_rig``) and
 re-installs the subscriber with the rig's fixed wall clock, so the server
-clock of spec §7.7 step 6 is ``rig.wall``."""
+clock is ``rig.wall``."""
 
 import contextlib
 import json
@@ -12,9 +12,16 @@ import sqlite3
 import uuid
 from pathlib import Path
 
+import pytest
+
 from app.models import Track, TrackMetaData
-from app.services.lastfm_outbox import install_scrobble_outbox
+from app.models.history import HistoryEvent
+from app.services import history_hooks
+from app.services.lastfm_outbox import HOOK_NAME, install_scrobble_outbox, uninstall_scrobble_outbox
+from tests.database_fixtures import make_db
 from tests.lastfm_routes import admin_id, open_rig, rows, seed_connection
+from tests.lastfm_sender_rig import make_rig
+from tests.sqlite_helpers import sql_exec
 
 OCCURRED_AT = 1_799_999_000_000  # 1_000 s before the rig's wall clock
 TIMESTAMP = 1_799_999_000
@@ -30,6 +37,41 @@ def outbox_rig(open_app_client, server_state: str = "running"):
     with open_rig(open_app_client, server_state) as rig:
         install_scrobble_outbox(rig.state, now_ms=rig.wall)
         yield rig
+
+
+@contextlib.contextmanager
+def direct_outbox_rig(tmp_path):
+    """A sender rig over a held database with the subscriber installed on the
+    rig's fixed wall clock; listens go in through the database (no HTTP). The
+    rig never starts its sender. The hook, the rig's client and the database
+    are released on exit, also after a failure."""
+    assert HOOK_NAME not in history_hooks._hooks, "a subscriber from an earlier app is still registered"
+    db = make_db(tmp_path, held=True)
+    try:
+        rig = make_rig(tmp_path, db=db)
+        try:
+            install_scrobble_outbox(rig.state, now_ms=rig.wall)
+            yield rig
+        finally:
+            uninstall_scrobble_outbox()
+            rig.client.close()
+    finally:
+        db.close()
+
+
+@pytest.fixture(scope="module")
+def direct_matrix(tmp_path_factory):
+    """One direct rig for a module of matrix cases, with one opted-in owner;
+    ``queue_direct`` clears the rows between cases."""
+    with direct_outbox_rig(tmp_path_factory.mktemp("lastfm-matrix")) as rig:
+        seed_connection(rig, rig.db.owner_id, opted_in=True)
+        yield rig
+
+
+def insert_listens(rig, events, *, owner):
+    """Store ``events`` (dicts of ``listen``) for ``owner`` through the database,
+    as ``POST /history`` does after its validation."""
+    return rig.db.insert_history_events([HistoryEvent(**event) for event in events], owner_id=owner)
 
 
 def add_catalog_track(rig, folder: Path, owner: int, **tags) -> str:
@@ -117,3 +159,22 @@ def queue(open_app_client, tmp_path, *, tags=None, occurred_at=OCCURRED_AT, **ev
         found = outbox(rig)
         assert len(found) <= 1
         return found[0]["payload"] if found else None
+
+
+def queue_direct(rig, tmp_path, *, tags=None, occurred_at=OCCURRED_AT, **event):
+    """``queue`` without HTTP, on a ``direct_matrix`` rig: clears the last case's
+    rows, stores one listen of a fresh track with ``tags`` for the rig's owner and
+    returns the one outbox payload, or None when no row was made (the history row
+    is always stored)."""
+    for table in ("scrobble_outbox", "history_events", "history_hook_failures"):
+        sql_exec(rig.db, f"DELETE FROM {table}")
+    owner = rig.db.owner_id
+    track = add_catalog_track(rig, tmp_path / "m", owner, **(tags or {}))
+    sent = listen(track, occurred_at, **event)
+
+    insert_listens(rig, [sent], owner=owner)
+
+    assert sent["event_uuid"] in history_uuids(rig)
+    found = outbox(rig)
+    assert len(found) <= 1
+    return found[0]["payload"] if found else None

@@ -1,4 +1,4 @@
-// Review major 1 (user, 2026-11-09): which codecs this device can decode.
+// Which codecs this device can decode.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

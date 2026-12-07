@@ -1,4 +1,4 @@
-// The app database's schema version (2026-11-17 reset, refactor APP-RESET).
+// The app database's schema version.
 //
 // Schema history was reset before the first release: version 1 is the
 // baseline and no database from before the reset is upgraded. This file
@@ -9,9 +9,7 @@
 //    leaves the file exactly as it was (one transaction, version included);
 //  * a fresh install is version 1 with every table, index, trigger and search
 //    table, and a second open changes nothing.
-// The "fresh install" groups also hold the fresh-database tests and checks
-// that used to live in the deleted test/database/migration_v2..v8_test.dart
-// (each one's disposition is in the APP-RESET progress file).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,16 +18,24 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 
+import '../helpers/test_database.dart';
+
 Future<List<Map<String, Object?>>> _rows(GeneratedDatabase db, String sql) async =>
     [for (final r in await db.customSelect(sql).get()) r.data];
+
+/// Runs one read-only query on a live database and gives its rows.
+typedef _LiveReader = Future<List<Map<String, Object?>>> Function(String sql);
 
 Future<int> _version(GeneratedDatabase db) async =>
     (await _rows(db, 'PRAGMA user_version')).single.values.single! as int;
 
 /// Every schema object, SQL whitespace-normalised, ordered by type and name.
-Future<List<(String, String, String, String?)>> _schema(GeneratedDatabase db) async => [
-  for (final r in await _rows(
-    db,
+/// With [read], the query goes through it instead of straight to [db].
+Future<List<(String, String, String, String?)>> _schema(
+  GeneratedDatabase db, {
+  _LiveReader? read,
+}) async => [
+  for (final r in await (read ?? (sql) => _rows(db, sql))(
     'SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name',
   ))
     (
@@ -249,7 +255,9 @@ const _tables = {
   'active_listens',
   'durable_submissions',
   'upload_intents',
+  'upload_runs',
   'owned_file_cleanup',
+  'upload_digest_cache',
 };
 
 const _searchTables = {'fts_tracks', 'fts_artists', 'fts_albums'};
@@ -289,6 +297,14 @@ const _indexes = {
   'idx_active_listens_accumulating',
   'idx_durable_submissions_unresolved',
   'idx_upload_intents_batch',
+  'idx_upload_intents_state',
+  'idx_upload_intents_digest',
+  'idx_upload_intents_path',
+  'idx_upload_intents_run',
+  'idx_upload_intents_order',
+  'idx_upload_intents_top_counts',
+  'idx_tracks_file_path',
+  'idx_tracks_damaged_file_path',
 };
 
 /// (trigger, table).
@@ -318,17 +334,37 @@ const _intentColumns = [
   ('parent_item_uuid', 0, 0),
   ('selection_index', 1, 0),
   ('display_name', 1, 0),
-  ('source_descriptor_json', 0, 0),
   ('expected_sha256', 0, 0),
   ('expected_length', 0, 0),
   ('last_state', 1, 0),
   ('last_error_code', 0, 0),
-  ('last_error_message', 0, 0),
   ('operation_uuid', 0, 0),
   ('transfer_operation_uuid', 0, 0),
   ('review_generation', 0, 0),
   ('draft_json', 0, 0),
   ('local_binding_id', 1, 0),
+  ('created_at', 1, 0),
+  ('updated_at', 1, 0),
+  ('run_id', 0, 0),
+  ('source_path', 0, 0),
+  ('source_mtime_ms', 0, 0),
+  ('last_error_retryable', 0, 0),
+];
+
+const _runColumns = [
+  ('run_id', 1, 1),
+  ('local_binding_id', 1, 0),
+  ('kind', 1, 0),
+  ('label', 1, 0),
+  ('root_path', 0, 0),
+  ('auto_import', 1, 0),
+  ('state', 1, 0),
+  ('files_found', 0, 0),
+  ('bytes_found', 0, 0),
+  ('files_prepared', 0, 0),
+  ('already_on_server', 0, 0),
+  ('left_out', 0, 0),
+  ('not_sent_limit', 0, 0),
   ('created_at', 1, 0),
   ('updated_at', 1, 0),
 ];
@@ -337,8 +373,6 @@ const _cleanupColumns = [
   ('id', 1, 1),
   ('path', 1, 0),
   ('root_kind', 1, 0),
-  ('dev', 0, 0),
-  ('ino', 0, 0),
   ('size', 0, 0),
   ('mtime', 0, 0),
   ('local_binding_id', 0, 0),
@@ -358,7 +392,7 @@ Future<Map<String, int>> _notNull(GeneratedDatabase db, String table) async => {
     c['name']! as String: c['notnull']! as int,
 };
 
-// ── Helpers of the moved history-store tests (from migration_v3_test) ────
+// ── Helpers of the history-store tests ──────────────────────────────────
 
 Future<int> _counter(AppDatabase db) async {
   final rows = await _rows(
@@ -383,7 +417,7 @@ Future<void> _insertEvent(
   "${serverRevision ?? 'NULL'}, NULL, $pending)",
 );
 
-// ── Helpers of the moved v6 / v7 table tests ────────────────────────────
+// ── Helpers of the submission and cleanup-queue tests ───────────────────
 
 Future<void> _insertSubmission(AppDatabase db, {required String state}) =>
     db.customStatement(
@@ -404,7 +438,7 @@ Future<void> _insertCleanup(
       [path, rootKind, 'bind-1'],
     );
 
-// ── The version-1 snapshot guard (pre-merge review D5-01) ───────────────
+// ── The version-1 snapshot guard ─────────────────────────────────────────
 //
 // drift_schema_v1.json holds two descriptions of the schema, and the guard
 // compares both with the live database:
@@ -643,14 +677,15 @@ List<String> _indexSqlDifferences(String index, String snap, String live) {
 /// The live tables and indexes drift creates from the table classes, by
 /// name: (type, table, SQL). The search tables and their shadow tables are
 /// created by hand-written SQL and are not in the snapshot; SQLite's own
-/// objects are not either.
+/// objects are not either. With [read], the query goes through it.
 Future<Map<String, (String, String, String)>> _liveObjects(
-  GeneratedDatabase db,
-) async {
+  GeneratedDatabase db, {
+  _LiveReader? read,
+}) async {
   bool search(String name) =>
       _searchTables.any((s) => name == s || name.startsWith('${s}_'));
   return {
-    for (final o in await _schema(db))
+    for (final o in await _schema(db, read: read))
       if ((o.$1 == 'table' || o.$1 == 'index') &&
           !o.$2.startsWith('sqlite_') &&
           !search(o.$3))
@@ -667,12 +702,16 @@ String? _defaultSql(String dart) {
 
 /// Every way the live schema of [db] differs from [snapshot] (the decoded
 /// drift_schema_v1.json), each naming the table, column or index and the
-/// property; empty when they match.
+/// property; empty when they match. With [read], every query of the live
+/// schema (the object list and the PRAGMAs) goes through it instead of
+/// straight to [db].
 Future<List<String>> _snapshotDifferences(
   GeneratedDatabase db,
-  Map<String, Object?> snapshot,
-) async {
-  final live = await _liveObjects(db);
+  Map<String, Object?> snapshot, {
+  _LiveReader? read,
+}) async {
+  final query = read ?? (String sql) => _rows(db, sql);
+  final live = await _liveObjects(db, read: query);
   final diffs = <String>[];
 
   // 1. The CREATE statements drift generated (`fixed_sql`).
@@ -741,7 +780,7 @@ Future<List<String>> _snapshotDifferences(
     if (type == 'table') {
       final parts = _tableParts(now.$3);
       final xinfo = {
-        for (final c in await _rows(db, 'PRAGMA table_xinfo("$name")'))
+        for (final c in await query('PRAGMA table_xinfo("$name")'))
           c['name']! as String: c,
       };
       final snapOrder = [for (final c in columns) c['name']! as String];
@@ -826,8 +865,7 @@ Future<List<String>> _snapshotDifferences(
     } else {
       final on = nameOf[data['on']];
       if (on != now.$2) entity('index $name, table: snapshot `$on`, live `${now.$2}`');
-      final unique = (await _rows(
-        db,
+      final unique = (await query(
         "SELECT \"unique\" FROM pragma_index_list('${now.$2}') WHERE name = '$name'",
       )).single['unique'] == 1;
       if ((data['unique'] == true) != unique) {
@@ -845,7 +883,7 @@ Future<List<String>> _snapshotDifferences(
             '${c['column']}${'${c['order_by']}'.toLowerCase() == 'desc' ? ' DESC' : ''}';
         final snapKeys = [for (final c in columns) key(c)];
         final liveKeys = [
-          for (final c in await _rows(db, 'PRAGMA index_xinfo("$name")'))
+          for (final c in await query('PRAGMA index_xinfo("$name")'))
             if (c['key'] == 1) '${c['name']}${c['desc'] == 1 ? ' DESC' : ''}',
         ];
         if (snapKeys.join(', ') != liveKeys.join(', ')) {
@@ -859,21 +897,46 @@ Future<List<String>> _snapshotDifferences(
 }
 
 void main() {
-  late Directory dir;
-  setUp(() async => dir = await Directory.systemTemp.createTemp('app_schema'));
-  tearDown(() => dir.delete(recursive: true));
+  /// A new empty folder for this case only. Its deletion is registered here,
+  /// before the case opens a database in it, so it runs after every close
+  /// the case registers later (teardowns run in reverse order).
+  Future<Directory> newCaseDir() async {
+    final dir = await Directory.systemTemp.createTemp('app_schema');
+    addTearDown(() => dir.delete(recursive: true));
+    return dir;
+  }
+
+  // The bytes of one closed fresh install with a few rows, built once (by
+  // _installedFile and _seed) the first time a case needs it.
+  Future<List<int>>? pristine;
+
+  /// A new copy of that install at `app.db` in [dir], for this case alone.
+  Future<File> installedCopy(Directory dir) async {
+    final bytes = await (pristine ??= () async {
+      final build = await Directory.systemTemp.createTemp('app_schema_image');
+      try {
+        return await (await _installedFile(build)).readAsBytes();
+      } finally {
+        await build.delete(recursive: true);
+      }
+    }());
+    final file = File('${dir.path}/app.db');
+    await file.writeAsBytes(bytes, flush: true);
+    return file;
+  }
 
   group('another stored version is refused', () {
     for (final stored in [2, 8]) {
       test('a file stamped $stored fails to open and is not written', () async {
-        final file = await _installedFile(dir);
+        final dir = await newCaseDir();
+        final file = await installedCopy(dir);
         await _stamp(file, stored);
         final before = await _stateOf(file, version: stored);
         expect(before.$1, stored, reason: 'fixture sanity');
         expect(before.$3['trackmetadata'], hasLength(1), reason: 'fixture sanity');
 
         final db = AppDatabase(NativeDatabase(file));
-        // Pre-merge review D3-01: the refusal names both versions and
+        // The refusal names both versions and
         // nothing else (no path).
         await expectLater(
           db.customSelect('SELECT 1').get(),
@@ -895,7 +958,7 @@ void main() {
   group('the place for upgrade steps', () {
     test('a subclass at version 2 runs its one step on a version-1 file',
         () async {
-      final file = await _installedFile(dir);
+      final file = await installedCopy(await newCaseDir());
       final before = await _stateOf(file, version: 1);
       final calls = <(int, int)>[];
       final db = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
@@ -921,7 +984,7 @@ void main() {
 
     test('a step that fails leaves the file at version 1 with nothing added',
         () async {
-      final file = await _installedFile(dir);
+      final file = await installedCopy(await newCaseDir());
       final before = await _stateOf(file, version: 1);
       final failing = _NextVersionDb(NativeDatabase(file), (m, from, to) async {
         // Writes DDL, a row and the version before it fails: the one
@@ -968,7 +1031,7 @@ void main() {
       // The open fails after onUpgrade returned: drift never writes the
       // version, so only onUpgrade's own write inside its transaction can
       // record that the step ran (a re-run would fail on the existing table).
-      final file = await _installedFile(dir);
+      final file = await installedCopy(await newCaseDir());
       final db = _NextVersionDb(
         NativeDatabase(file),
         (m, from, to) async => m.database.customStatement(
@@ -995,7 +1058,7 @@ void main() {
   // version 1 (the next launch opens it).
   group('a first creation that fails part-way', () {
     Future<List<(String, String, String, String?)>> freshSchema() async {
-      final fresh = AppDatabase(NativeDatabase.memory());
+      final fresh = testDatabase(closeAtEnd: false);
       try {
         return await _schema(fresh);
       } finally {
@@ -1003,19 +1066,28 @@ void main() {
       }
     }
 
+    // What a recovered file is compared with, the same for every case: the
+    // schema of an independent fresh install and the unedited snapshot. Each
+    // is made once; the recovered file itself is read anew in every case.
+    Future<List<(String, String, String, String?)>>? referenceSchema;
+    Map<String, Object?>? expectedSnapshot;
+
     /// The next launch opens [file] at version 1 with exactly a fresh
     /// install's schema.
     Future<void> expectNextLaunchOpens(File file) async {
       final app = AppDatabase(NativeDatabase(file));
       addTearDown(app.close);
       expect(await _version(app), 1);
-      expect(await _snapshotDifferences(app, _readSnapshot()), isEmpty);
-      expect(await _schema(app), await freshSchema());
+      expect(
+        await _snapshotDifferences(app, expectedSnapshot ??= _readSnapshot()),
+        isEmpty,
+      );
+      expect(await _schema(app), await (referenceSchema ??= freshSchema()));
     }
 
     test('a statement that fails in SQLite leaves nothing of the creation',
         () async {
-      final file = File('${dir.path}/app.db');
+      final file = File('${(await newCaseDir()).path}/app.db');
       // A trigger that already has the name of one onCreate makes, so that
       // statement fails after the tables and an earlier trigger were made.
       const planted = [
@@ -1056,7 +1128,7 @@ void main() {
     ]) {
       test('stopped at `$point`: nothing stays and the next launch creates it',
           () async {
-        final file = File('${dir.path}/app.db');
+        final file = File('${(await newCaseDir()).path}/app.db');
         final db = _FailingCreationDb(NativeDatabase(file), failOn: point);
         await expectLater(
           db.customSelect('SELECT 1').get(),
@@ -1075,7 +1147,7 @@ void main() {
         () async {
       // drift writes the version itself only after the open finished; the
       // stamp must already be in onCreate's own transaction.
-      final file = File('${dir.path}/app.db');
+      final file = File('${(await newCaseDir()).path}/app.db');
       final db = _FailingCreationDb(NativeDatabase(file), failBeforeOpen: true);
       await expectLater(
         db.customSelect('SELECT 1').get(),
@@ -1090,8 +1162,7 @@ void main() {
 
   group('a fresh install', () {
     late AppDatabase db;
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
-    tearDown(() => db.close());
+    setUp(() => db = testDatabase());
 
     test('is version 1', () async {
       expect(db.schemaVersion, 1);
@@ -1143,9 +1214,137 @@ void main() {
       );
     });
 
-    // Row 15: the artists' own name_lower index was a duplicate of the
-    // automatic index of its unique() constraint and is gone; the constraint
-    // and its index stay.
+    // The run table's CHECKs refuse a kind, a state or an auto_import that
+    // the contract does not list.
+    test('upload_runs refuses a kind, state or auto_import outside the lists',
+        () async {
+      Future<void> insertRun({
+        String id = 'r1',
+        String kind = 'folder',
+        String state = 'preparing',
+        int autoImport = 0,
+      }) => db.customStatement(
+        'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+        'auto_import, state, created_at, updated_at) '
+        "VALUES ('$id', 'bind-1', '$kind', 'Music', $autoImport, '$state', 1, 1)",
+      );
+
+      for (final kind in ['folder', 'files']) {
+        await insertRun(id: 'k-$kind', kind: kind);
+      }
+      for (final state in [
+        'preparing', 'needs_folder', 'sending', 'stopped_at_limit', 'done',
+        'cancelled',
+      ]) {
+        await insertRun(id: 's-$state', state: state);
+      }
+      await insertRun(id: 'a1', autoImport: 1);
+      await expectLater(insertRun(id: 'bad-kind', kind: 'zip'),
+          throwsA(isA<SqliteException>()));
+      await expectLater(insertRun(id: 'bad-state', state: 'paused'),
+          throwsA(isA<SqliteException>()));
+      await expectLater(insertRun(id: 'bad-auto', autoImport: 2),
+          throwsA(isA<SqliteException>()));
+    });
+
+    test('upload_runs counts and root_path may be unknown (null)', () async {
+      await db.customStatement(
+        'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+        'auto_import, state, created_at, updated_at) '
+        "VALUES ('r1', 'bind-1', 'files', 'Two files', 0, 'preparing', 1, 1)",
+      );
+      final row = (await _rows(db, 'SELECT * FROM upload_runs')).single;
+      for (final c in [
+        'root_path', 'files_found', 'bytes_found', 'files_prepared',
+        'already_on_server', 'left_out', 'not_sent_limit',
+      ]) {
+        expect(row[c], isNull, reason: c);
+      }
+    });
+
+    test('upload_digest_cache holds a digest per binding and path, every '
+        'column required', () async {
+      expect([
+        for (final r in await _rows(
+          db,
+          'SELECT name, "notnull", pk '
+          "FROM pragma_table_info('upload_digest_cache') ORDER BY cid",
+        ))
+          (r['name'], r['notnull'], r['pk']),
+      ], [
+        ('local_binding_id', 1, 1),
+        ('source_path', 1, 2),
+        ('byte_length', 1, 0),
+        ('mtime_ms', 1, 0),
+        ('sha256', 1, 0),
+        ('hashed_at', 1, 0),
+      ]);
+      Future<void> insert() => db.customStatement(
+        'INSERT INTO upload_digest_cache (local_binding_id, source_path, '
+        'byte_length, mtime_ms, sha256, hashed_at) '
+        "VALUES ('bind-1', '/m/a.flac', 3, 1000, 'ab', 1)",
+      );
+      await insert();
+      await expectLater(insert(), throwsA(isA<SqliteException>()));
+    });
+
+    test('upload_intents has its four indexes and no last_error_message',
+        () async {
+      Future<List<String>> indexColumns(String name) async => [
+        for (final r in await _rows(
+          db,
+          "SELECT name FROM pragma_index_info('$name') ORDER BY seqno",
+        ))
+          r['name']! as String,
+      ];
+      expect(await indexColumns('idx_upload_intents_state'),
+          [
+            'local_binding_id',
+            'last_state',
+            'created_at',
+            'batch_uuid',
+            'selection_index',
+            'item_uuid',
+          ]);
+      expect(await indexColumns('idx_upload_intents_digest'),
+          ['local_binding_id', 'expected_sha256']);
+      expect(await indexColumns('idx_upload_intents_path'),
+          ['local_binding_id', 'source_path']);
+      expect(await indexColumns('idx_upload_intents_run'),
+          ['local_binding_id', 'run_id', 'last_state']);
+      final names = {
+        for (final c in await _columns(db, 'upload_intents')) c.$1,
+      };
+      expect(names, isNot(contains('last_error_message')));
+      final cleanup = {
+        for (final c in await _columns(db, 'owned_file_cleanup')) c.$1,
+      };
+      expect(cleanup, isNot(contains('dev')));
+      expect(cleanup, isNot(contains('ino')));
+    });
+
+    test('upload_intents has an index that serves the Uploads list order',
+        () async {
+      final columns = [
+        for (final r in await _rows(
+          db,
+          "SELECT name FROM pragma_index_info('idx_upload_intents_order') "
+          'ORDER BY seqno',
+        ))
+          r['name']! as String,
+      ];
+      expect(columns, [
+        'local_binding_id',
+        'parent_item_uuid',
+        'created_at',
+        'batch_uuid',
+        'selection_index',
+        'item_uuid',
+      ]);
+    });
+
+    // name_lower has one unique index: the automatic one of its unique()
+    // constraint.
     test('a second artist with the same lower-cased name is refused',
         () async {
       await db.customStatement("INSERT INTO artists (id, name) VALUES (1, 'Abba')");
@@ -1166,6 +1365,7 @@ void main() {
     test('has the columns the upgrade tests pinned', () async {
       expect(await _columns(db, 'durable_submissions'), _submissionColumns);
       expect(await _columns(db, 'upload_intents'), _intentColumns);
+      expect(await _columns(db, 'upload_runs'), _runColumns);
       expect(await _columns(db, 'owned_file_cleanup'), _cleanupColumns);
 
       final binding = await _notNull(db, 'server_binding');
@@ -1182,24 +1382,52 @@ void main() {
       expect((await _notNull(db, 'sync_cursors')).keys,
           containsAll(['stream', 'value']));
 
-      // SC-16l: unknown audio properties are NULL, never 0.
+      // Unknown audio properties are NULL, never 0.
       final meta = await _notNull(db, 'trackmetadata');
       for (final col in ['duration', 'bitrate_kbps', 'sample_rate_hz', 'channels']) {
         expect(meta[col], 0, reason: 'trackmetadata.$col is nullable');
       }
       expect((await _notNull(db, 'tracks'))['damaged_file_path'], 0);
     });
+
+    test('queue_sessions has no column for a resume point that nothing reads',
+        () async {
+      expect([for (final c in await _columns(db, 'queue_sessions')) c.$1], [
+        'id',
+        'is_active',
+        'created_at',
+        'updated_at',
+        'source_type',
+        'source_artist_id',
+        'source_album_id',
+        'current_item_id',
+        'current_position_ms',
+        'repeat_mode',
+        'shuffle_enabled',
+      ]);
+    });
   });
 
-  // Pre-merge review D5-01: the guard above must fail for every kind of
+  // The guard above must fail for every kind of
   // drift between the tables and the snapshot. A table edit needs code
   // generation to reach the live database, so each case edits a copy of the
   // snapshot instead (the same difference, seen from the other side) and
   // expects the guard to name the table, column or index and the property.
   group('the snapshot guard names each kind of difference', () {
     late AppDatabase db;
-    setUpAll(() => db = AppDatabase(NativeDatabase.memory()));
+    late String snapshotText;
+    setUpAll(() {
+      db = testDatabase(closeAtEnd: false);
+      snapshotText = File(_snapshotPath).readAsStringSync();
+    });
     tearDownAll(() => db.close());
+
+    // This database is never changed, so what it answers to each query of
+    // the live schema is read once and given to every case. Each case edits
+    // its own snapshot, decoded anew from the unedited text.
+    final answers = <String, Future<List<Map<String, Object?>>>>{};
+    Future<List<Map<String, Object?>>> unchangedLive(String sql) =>
+        answers.putIfAbsent(sql, () => _rows(db, sql));
 
     Map<String, Object?> data(Map<String, Object?> snap, String name) =>
         [
@@ -1343,7 +1571,8 @@ void main() {
       ),
       (
         'a column type',
-        (s) => sql(s, 'tracks', '"revision" INTEGER NULL', '"revision" TEXT NULL'),
+        (s) => sql(s, 'tracks', '"revision" INTEGER NOT NULL',
+            '"revision" TEXT NOT NULL'),
         'CREATE statements: table tracks, column revision, type: snapshot '
             '`TEXT`, live `INTEGER`',
       ),
@@ -1501,15 +1730,18 @@ void main() {
     ];
     for (final (what, edit, expected) in cases) {
       test(what, () async {
-        final snap = _readSnapshot();
+        final snap = jsonDecode(snapshotText) as Map<String, Object?>;
         edit(snap);
-        expect(await _snapshotDifferences(db, snap), contains(startsWith(expected)));
+        expect(
+          await _snapshotDifferences(db, snap, read: unchangedLive),
+          contains(startsWith(expected)),
+        );
       });
     }
 
+    // Its own database, read straight (no shared answers): this one changes.
     test('an index added to the live database', () async {
-      final grown = AppDatabase(NativeDatabase.memory());
-      addTearDown(grown.close);
+      final grown = testDatabase();
       await grown.customStatement('CREATE INDEX idx_extra ON albums (year)');
       expect(await _snapshotDifferences(grown, _readSnapshot()), [
         'CREATE statements: index idx_extra: in the live database, not in the '
@@ -1520,7 +1752,7 @@ void main() {
   });
 
   test('a second open of an installed file changes nothing', () async {
-    final file = await _installedFile(dir);
+    final file = await installedCopy(await newCaseDir());
     final first = AppDatabase(NativeDatabase(file));
     await _insertCleanup(first);
     await _insertSubmission(first, state: 'prepared');
@@ -1535,11 +1767,9 @@ void main() {
     expect(await _allRows(second), rowsAfterFirst);
   });
 
-  // Moved verbatim from migration_v3_test.dart ("the v3 history store").
   group('a fresh install: the history store', () {
     late AppDatabase db;
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
-    tearDown(() => db.close());
+    setUp(() => db = testDatabase());
 
     test('history_events shape, uniqueness and indexes', () async {
       final cols = {
@@ -1625,23 +1855,33 @@ void main() {
     test('a Drift write to history_events reaches local_counters watchers',
         () async {
       await _insertEvent(db);
-      final seen = <int>[];
-      final sub = db
-          .customSelect(
-            "SELECT value FROM local_counters WHERE key = 'history_content'",
-            readsFrom: {_table(db, 'local_counters')},
-          )
-          .watch()
-          .listen((rows) => seen.add(rows.isEmpty ? 0 : rows.single.read<int>('value')));
-      addTearDown(sub.cancel);
-      await pumpEventQueue();
+      final seen = StreamIterator(
+        db
+            .customSelect(
+              "SELECT value FROM local_counters WHERE key = 'history_content'",
+              readsFrom: {_table(db, 'local_counters')},
+            )
+            .watch()
+            .map((rows) => rows.isEmpty ? 0 : rows.single.read<int>('value')),
+      );
+      // Registered after the database's close, so it runs before it.
+      addTearDown(seen.cancel);
+      // The bound only ends a wait that would otherwise never end.
+      Future<int> next() async {
+        expect(
+          await seen.moveNext().timeout(const Duration(seconds: 10)),
+          isTrue,
+        );
+        return seen.current;
+      }
+
+      expect(await next(), 0);
       await db.customUpdate(
         "UPDATE history_events SET kind = 'clicked' WHERE event_uuid = 'e1'",
         updates: {_table(db, 'history_events')},
         updateKind: UpdateKind.update,
       );
-      await pumpEventQueue();
-      expect(seen.last, 1);
+      expect(await next(), 1);
     });
 
     test('at most one listen draft accumulates', () async {
@@ -1680,12 +1920,10 @@ void main() {
     });
   });
 
-  // Moved verbatim from migration_v6_test.dart and migration_v7_test.dart.
   group('a fresh install: submissions, upload intents and the cleanup queue',
       () {
     test('durable_submissions.state accepts only the SC-14 states', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       for (final s in ['prepared', 'sent', 'accepted', 'rejected', 'ambiguous']) {
         await db.customStatement('DELETE FROM durable_submissions');
         await _insertSubmission(db, state: s);
@@ -1697,8 +1935,7 @@ void main() {
 
     test('a local reset wipes durable submissions and upload intents',
         () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       await _insertSubmission(db, state: 'sent');
       await db.customStatement(
         'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
@@ -1710,9 +1947,19 @@ void main() {
       expect(await _rows(db, 'SELECT * FROM upload_intents'), isEmpty);
     });
 
+    test('a local reset wipes the remembered digests', () async {
+      final db = testDatabase();
+      await db.customStatement(
+        'INSERT INTO upload_digest_cache (local_binding_id, source_path, '
+        'byte_length, mtime_ms, sha256, hashed_at) '
+        "VALUES ('bind-1', '/m/a.flac', 3, 1000, 'ab', 1)",
+      );
+      await db.resetLocalData();
+      expect(await _rows(db, 'SELECT * FROM upload_digest_cache'), isEmpty);
+    });
+
     test('root_kind accepts only the known roots', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       await _insertCleanup(db);
       await expectLater(
         _insertCleanup(db, rootKind: 'documents'),
@@ -1724,8 +1971,7 @@ void main() {
     });
 
     test('a local reset wipes pending cleanup rows', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       await _insertCleanup(db);
       await _insertCleanup(db, path: '/docs/tracks/u2.m4a');
       await db.resetLocalData();

@@ -1,6 +1,6 @@
 // Client mirror of the backend `GET /app/info` bootstrap blob. The home for
-// app-global facts (editable fields now; later phases add e.g. conversion
-// actions), cached client-side and consulted to decide what a user may edit.
+// app-global facts, cached client-side and consulted to decide what a user
+// may edit.
 
 import 'package:frontend/models/feature_blocks.dart';
 
@@ -8,8 +8,8 @@ class FieldDescriptor {
   final String key;
   final String label;
 
-  /// Open string set (text/int/year/enum/bool now, `image` later for cover
-  /// art) so a new type doesn't force a refactor of the form switch.
+  /// Open string set (text/int/year/enum/bool) so a new type doesn't force a
+  /// refactor of the form switch.
   final String valueType;
   final bool editable;
 
@@ -28,20 +28,13 @@ class FieldDescriptor {
       editable: json['editable'] as bool? ?? true,
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'key': key,
-    'label': label,
-    'valueType': valueType,
-    'editable': editable,
-  };
 }
 
 class EntityInfo {
   final List<FieldDescriptor> fields;
 
-  /// Non-mutation operations (e.g. a future master-type conversion). Empty in
-  /// Phase 1; kept so later phases extend the blob rather than add endpoints.
+  /// Non-mutation operations (e.g. a future master-type conversion). Empty
+  /// for now; kept so later features extend the blob, not add endpoints.
   final List<String> actions;
 
   const EntityInfo({this.fields = const [], this.actions = const []});
@@ -56,11 +49,6 @@ class EntityInfo {
       actions: rawActions.map((a) => a as String).toList(),
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'fields': fields.map((f) => f.toJson()).toList(),
-    'actions': actions,
-  };
 }
 
 /// Whether a *source* codec (as stored in `trackmetadata.codec`, i.e.
@@ -117,8 +105,6 @@ class ConversionTargetInfo {
       isLossless: json['is_lossless'] as bool,
     );
   }
-
-  Map<String, dynamic> toJson() => {'codec': codec, 'is_lossless': isLossless};
 }
 
 class ConversionCapabilities {
@@ -132,10 +118,9 @@ class ConversionCapabilities {
 
   /// Every target this build supports, minus the hard no-op (a lossless
   /// target that's the same codec as [sourceCodec]). Lossy same-codec stays
-  /// in the list -- it's warn-only, not blocked server-side either. This is
-  /// the client-side "per-track allowed target list" the backend doc
-  /// deliberately keeps out of the cached bootstrap blob: computed live from
-  /// this global list + the track's own (already-synced) source codec.
+  /// in the list: the client warns, and the server refuses it when the
+  /// target bitrate is at or above the source's minus 8 kbps (the person
+  /// then reads the server's sentence).
   List<ConversionTargetInfo> allowedFor(String? sourceCodec) {
     if (sourceCodec == null) return targets;
     return targets
@@ -153,11 +138,6 @@ class ConversionCapabilities {
       bitratePresets: rawPresets.map((p) => p as int).toList(),
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'targets': targets.map((t) => t.toJson()).toList(),
-    'bitrate_presets': bitratePresets,
-  };
 }
 
 class AppInfo {
@@ -200,7 +180,7 @@ class AppInfo {
     isBuiltInDefault: true,
   );
 
-  /// The typed SC-03 feature blocks; an absent block means unsupported.
+  /// The typed feature blocks; an absent block means unsupported.
   final FeatureBlocks features;
 
   EntityInfo? entity(String name) => entities[name];
@@ -208,29 +188,37 @@ class AppInfo {
   /// Whether the server supports history sync (version 1 or later).
   bool get supportsHistory => features.history != null;
 
-  /// The `history` block's version, null when the server doesn't advertise it.
-  int? get historyVersion => features.history?.version;
-
+  /// Each part reads on its own: an entity or the conversion block that does
+  /// not match the schema (a server of another version) is left out, and the
+  /// rest of the blob, the feature blocks included, still reads.
   factory AppInfo.fromJson(Map<String, dynamic> json) {
-    final rawEntities = (json['entities'] as Map<dynamic, dynamic>? ?? const {});
-    final rawConversion = json['conversion'] as Map<dynamic, dynamic>?;
+    final entities = <String, EntityInfo>{};
+    final rawEntities = json['entities'];
+    if (rawEntities is Map) {
+      for (final entry in rawEntities.entries) {
+        try {
+          entities[entry.key as String] =
+              EntityInfo.fromJson(Map<String, dynamic>.from(entry.value as Map));
+        } on TypeError {
+          continue;
+        }
+      }
+    }
+    var conversion = const ConversionCapabilities();
+    final rawConversion = json['conversion'];
+    if (rawConversion is Map) {
+      try {
+        conversion = ConversionCapabilities.fromJson(
+          Map<String, dynamic>.from(rawConversion),
+        );
+      } on TypeError {
+        conversion = const ConversionCapabilities();
+      }
+    }
     return AppInfo(
-      entities: rawEntities.map(
-        (key, value) => MapEntry(
-          key as String,
-          EntityInfo.fromJson(Map<String, dynamic>.from(value as Map)),
-        ),
-      ),
-      conversion: rawConversion != null
-          ? ConversionCapabilities.fromJson(Map<String, dynamic>.from(rawConversion))
-          : const ConversionCapabilities(),
+      entities: entities,
+      conversion: conversion,
       features: FeatureBlocks.fromJson(json),
     );
   }
-
-  Map<String, dynamic> toJson() => {
-    'entities': entities.map((k, v) => MapEntry(k, v.toJson())),
-    'conversion': conversion.toJson(),
-    ...features.toJson(),
-  };
 }

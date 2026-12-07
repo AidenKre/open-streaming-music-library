@@ -1,35 +1,127 @@
-"""The bounded ZIP service for uploads (Phase 7 spec §5 "ZIP"): stdlib
-``zipfile`` with streamed member reads, never ``extractall``/``extract``.
-``inspect_archive`` vets every member before anything is extracted;
-``copy_member`` streams one member with actual byte counters."""
+"""The bounded ZIP service for uploads: stdlib ``zipfile`` with streamed
+member reads, never ``extractall``/``extract``. ``inspect_archive`` vets every
+member before anything is extracted; ``copy_member`` streams one member with
+actual byte counters."""
 
 import hashlib
+import os
 import re
 import stat
 import struct
+import threading
 import unicodedata
 import zipfile
 import zlib
 import errno
 import logging
 import time
-from contextlib import nullcontext
-from dataclasses import dataclass
+from collections.abc import Callable
+from contextlib import ExitStack, contextmanager, nullcontext
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
+import app.database.core as database_core
+from app.config import Settings
+from app.core.disk_blocks import block_size, disk_cost
+from app.core.disk_full import is_disk_full
+from app.core.sqlite_busy import is_sqlite_busy
 from app.core.media_types import ARCHIVE_EXTENSIONS, AUDIO_EXTENSIONS, OTHER_AUDIO_EXTENSIONS
 from app.services import upload_errors as errors
 from app.services.path_sanitize import assert_within
-from app.services.storage_ledger import UPLOAD_EXPAND, UPLOAD_SOURCE, InsufficientStorage, StagedQuota
+from app.services.storage_ledger import IMPORT_UNPACK, UPLOAD_EXPAND, UPLOAD_SOURCE, InsufficientStorage
 from app.services.upload_receipt import (
-    ReceiptFiles, _item_dir, discard_child_files, owner_dir, remove_then_release, remove_verified,
+    ReceiptFiles, _item_dir, _safe_uuid, discard_child_files, owner_dir, release_staged_source, remove_verified,
 )
-from app.services.upload_validation import ValidationFailed, ValidationInterrupted
+from app.services.upload_validation import CheckOutcome, ValidationFailed, ValidationInterrupted
 
 log = logging.getLogger(__name__)
 
-CENTRAL_DIRECTORY_BYTES_PER_MEMBER = 4096
 _DRIVE = re.compile(r"^[A-Za-z]:")
+
+# Archive unpacks at once, across uploaded ZIPs, import folders and owners:
+# a large archive's listing alone takes hundreds of MiB.
+CONCURRENT_UNPACKS = 2
+# Long enough for a ZIP's checker to come back for a released slot.
+ZIP_FIRST_S = 30.0
+
+
+class UnpackSlots:
+    """The archive unpack slots shared by uploaded ZIPs and import-folder
+    archives. A ZIP never waits: with none free it is marked waiting and its
+    check queue is refreshed at the next release. Those ZIPs then go ahead of
+    import-folder archives for ``ZIP_FIRST_S``."""
+
+    def __init__(self, semaphore=None, *, clock=time.monotonic):
+        self._slots = semaphore if semaphore is not None else threading.BoundedSemaphore(CONCURRENT_UNPACKS)
+        self._clock = clock
+        # Guards both dicts and every semaphore call.
+        self._lock = threading.Lock()
+        self._free = threading.Condition(self._lock)
+        # Uploaded ZIPs that found no slot free -> what refreshes the check queue.
+        self._waiting: dict[tuple[int, str], Callable[[], None] | None] = {}
+        # The same ZIPs -> until when import-folder archives leave a released slot
+        # to them (None: no slot released since they waited).
+        self._zips_first: dict[tuple[int, str], float | None] = {}
+
+    def _zips_first_locked(self, now) -> bool:
+        """With the lock held: drops the entries whose time has passed; True
+        while an uploaded ZIP that waited may still come for a slot."""
+        for key in [k for k, until in self._zips_first.items() if until is not None and until <= now]:
+            del self._zips_first[key]
+        return bool(self._zips_first)
+
+    def take(self, owner_id: int, item_uuid: str, *, on_free=None) -> bool:
+        """For an uploaded ZIP, never waiting: True when taken. Else the item
+        waits for an unpack slot (``waiting``) until one is released; the
+        check and the mark are one step against a release."""
+        with self._lock:
+            if self._slots.acquire(blocking=False):
+                self._zips_first.pop((owner_id, item_uuid), None)
+                self._free.notify_all()
+                return True
+            self._waiting[(owner_id, item_uuid)] = on_free
+            self._zips_first[(owner_id, item_uuid)] = None  # a fresh wait: its time starts at the next release
+            return False
+
+    def take_for_folder(self, *, wait_s: float = 0.0) -> bool:
+        """For an import-folder archive: takes a slot only when no uploaded ZIP
+        that waited may still come for it. With ``wait_s``, it first waits
+        once, up to that long, for a release or a ZIP's take; it never blocks
+        on the slots themselves."""
+        with self._free:
+            if not self._zips_first_locked(self._clock()) and self._slots.acquire(blocking=False):
+                return True
+            if wait_s <= 0:
+                return False
+            self._free.wait(wait_s)
+            return not self._zips_first_locked(self._clock()) and self._slots.acquire(blocking=False)
+
+    def waiting(self) -> frozenset:
+        """The uploaded ZIPs the check queue passes over now, as (owner ID, item UUID) pairs."""
+        with self._lock:
+            return frozenset(self._waiting)
+
+    def release(self) -> None:
+        """Gives a slot back, an uploaded ZIP's or an import-folder archive's:
+        every ZIP that waited for one is claimable again, and the check queue
+        is refreshed so a checker claims it, in users' turns."""
+        with self._lock:
+            self._slots.release()
+            now = self._clock()
+            self._zips_first_locked(now)  # the ZIPs that never came back leave even with no import-folder archive
+            until = now + ZIP_FIRST_S
+            for key, value in self._zips_first.items():
+                if value is None:
+                    self._zips_first[key] = until
+            self._free.notify_all()
+            refreshes = [f for f in dict.fromkeys(self._waiting.values()) if f is not None]
+            self._waiting.clear()
+        for refresh in refreshes:
+            refresh()
+
+
+unpack_slots = UnpackSlots()
 
 # Read errors that can pass (an I/O error, no free file descriptor, no memory):
 # they say nothing about the archive, so they are a retryable failure, never a refusal.
@@ -41,6 +133,31 @@ def is_transient_read_error(exc) -> bool:
     ArchiveError (it carries errno too), or a BadZipFile zipfile raised over one."""
     return any(getattr(e, "errno", None) in _TRANSIENT_READ_ERRNOS
                for e in (exc, getattr(exc, "__context__", None)) if e is not None)
+
+
+@dataclass(frozen=True)
+class ArchiveLimits:
+    """The one rule for an uploaded ZIP and an import-folder archive:
+    only the bomb guards, the entry count and the compression ratio. No size or
+    audio-count cap. ``central_directory_bytes_per_member`` bounds the ZIP
+    central directory read before ``ZipFile`` parses it, per allowed entry: at
+    100,000 entries that is about 100 MiB, and it still fits names of several
+    hundred characters."""
+    max_archive_entries: int
+    max_compression_ratio: int
+    central_directory_bytes_per_member: int = 1024
+
+
+def ratio_budget(limits, size: int) -> int:
+    """The most an archive of ``size`` bytes may declare in all: the
+    compression ratio applied to the whole archive file. One rule for an
+    uploaded ZIP and every import-folder archive."""
+    return limits.max_compression_ratio * max(size, 1)
+
+
+def archive_limits(settings: Settings) -> ArchiveLimits:
+    return ArchiveLimits(max_archive_entries=settings.archive_max_entries,
+                         max_compression_ratio=settings.archive_max_compression_ratio)
 
 
 @dataclass(frozen=True)
@@ -58,31 +175,49 @@ class ArchivePlan:
     other_audio: int = 0          # of those, audio the server does not import (is_other_audio)
 
 
-def inspect_archive(path, limits, *, audio_used: int = 0, expanded_used: int = 0) -> ArchivePlan:
-    """``path`` is a path, or a binary file already open (it is read, not closed).
-    The central directory read before parsing is bounded per allowed member:
-    the limits' own bound if they carry one (import folders), else 4 KiB."""
-    cap = limits.max_archive_members
-    cd_bytes_per_member = getattr(limits, "central_directory_bytes_per_member",
-                                  CENTRAL_DIRECTORY_BYTES_PER_MEMBER)
+def _bounded_zip(fp, limits) -> zipfile.ZipFile:
+    """A ``ZipFile`` over the open binary file ``fp`` (left open when the ZipFile closes).
+    The central directory read before parsing is bounded per allowed entry by
+    the limits' ``central_directory_bytes_per_member``."""
+    cap = limits.max_archive_entries
+    fp.seek(0)
+    # Private helper, but it bounds ZipFile's in-memory parse of the central directory before it happens.
+    endrec = zipfile._EndRecData(fp)
+    if endrec is None:
+        raise ValidationFailed(errors.upload_archive_invalid())
+    if (endrec[zipfile._ECD_ENTRIES_TOTAL] > cap
+            or endrec[zipfile._ECD_SIZE] > cap * limits.central_directory_bytes_per_member):
+        raise ValidationFailed(errors.upload_archive_too_many_members())
+    fp.seek(0)
+    return zipfile.ZipFile(fp)
+
+
+@contextmanager
+def _zip_read_errors():
+    """A ZIP that cannot be read is a refusal; an error that can pass is a retryable failure."""
     try:
-        with nullcontext(path) if hasattr(path, "read") else open(path, "rb") as fp:
-            fp.seek(0)
-            # Private helper, but it bounds ZipFile's in-memory parse of the central directory before it happens.
-            endrec = zipfile._EndRecData(fp)
-            if endrec is None:
-                raise ValidationFailed(errors.upload_archive_invalid())
-            if (endrec[zipfile._ECD_ENTRIES_TOTAL] > cap
-                    or endrec[zipfile._ECD_SIZE] > cap * cd_bytes_per_member):
-                raise ValidationFailed(errors.upload_archive_too_many_members())
-            fp.seek(0)
-            with zipfile.ZipFile(fp) as zf:
-                infos = zf.infolist()
+        yield
     except (zipfile.BadZipFile, zipfile.LargeZipFile, EOFError, OSError, ValueError,
             struct.error, UnicodeDecodeError) as exc:
         if is_transient_read_error(exc):
             raise ValidationFailed(errors.upload_validation_failed()) from None
         raise ValidationFailed(errors.upload_archive_invalid()) from None
+
+
+def inspect_archive(path, limits) -> ArchivePlan:
+    """``path`` is a path, or a binary file already open (it is read, not closed)."""
+    with _zip_read_errors():
+        with nullcontext(path) if hasattr(path, "read") else open(path, "rb") as fp:
+            with _bounded_zip(fp, limits) as zf:
+                return plan_zip(zf, fp, limits)
+
+
+def plan_zip(zf, fp, limits) -> ArchivePlan:
+    """The plan of the archive ``zf`` is open on, read from ``fp``; one parse of the central directory."""
+    cap = limits.max_archive_entries
+    with _zip_read_errors():
+        infos = zf.infolist()
+        size = fp.seek(0, os.SEEK_END)
     if len(infos) > cap:
         raise ValidationFailed(errors.upload_archive_too_many_members())
 
@@ -103,7 +238,10 @@ def inspect_archive(path, limits, *, audio_used: int = 0, expanded_used: int = 0
             continue
         candidates.append(Member(index, name, info.file_size, info.compress_size))
 
-    check_batch_totals(candidates, limits, audio_used=audio_used, expanded_used=expanded_used)
+    # Each member passed its own ratio; the whole archive gets the rule of a tar
+    # or RAR too (an overlapped ZIP points many entries at one copy).
+    if sum(m.declared_bytes for m in candidates) > ratio_budget(limits, size):
+        raise ValidationFailed(errors.upload_archive_ratio_exceeded())
     return ArchivePlan(tuple(candidates), skipped, other_audio)
 
 
@@ -121,11 +259,10 @@ def _zip_refusal(info, kind):
 def check_member(name: str, *, is_dir: bool, declared: int, compressed: int | None, limits,
                  seen: set[str], refused=None) -> str | None:
     """The per-member rules every archive format shares (one inspection for
-    uploads and import folders, sign-off DEV-7-14). Raises ``ValidationFailed``
+    uploads and import folders). Raises ``ValidationFailed``
     for an unsafe path, a case-insensitive duplicate (``seen`` collects the
-    folded names), a nested archive, or an audio member over the size or
-    ratio caps (a cap of None: no cap). Returns the normalized name of an audio candidate, or None for
-    a directory or a skipped entry (the caller counts the skipped ones).
+    folded names), a nested archive, or an audio member over the ratio cap. Returns the
+    normalized name of an audio candidate, or None for a directory or a skipped entry (the caller counts the skipped ones).
 
     ``refused`` is the format's own refusal for this entry (an UploadError),
     raised after the path checks so every format reports in the same order.
@@ -151,8 +288,6 @@ def check_member(name: str, *, is_dir: bool, declared: int, compressed: int | No
     suffix, helper = _suffix_and_helper(parts)
     if helper or suffix not in AUDIO_EXTENSIONS:
         return None
-    if limits.max_expanded_member_bytes is not None and declared > limits.max_expanded_member_bytes:
-        raise ValidationFailed(errors.upload_archive_member_too_large())
     if compressed is not None and declared > limits.max_compression_ratio * max(compressed, 1):
         raise ValidationFailed(errors.upload_archive_ratio_exceeded())
     return normalized
@@ -174,17 +309,6 @@ def is_other_audio(name: str) -> bool:
     return not helper and suffix in OTHER_AUDIO_EXTENSIONS
 
 
-def check_batch_totals(candidates, limits, *, audio_used: int = 0, expanded_used: int = 0) -> None:
-    """The batch caps over an archive's audio candidates plus what the batch
-    already holds: their count, then their declared bytes. A cap of None
-    (import-folder archives) is no cap."""
-    audio_cap, bytes_cap = limits.max_audio_items_per_batch, limits.max_expanded_bytes_per_batch
-    if audio_cap is not None and audio_used + len(candidates) > audio_cap:
-        raise ValidationFailed(errors.upload_archive_too_many_audio())
-    if bytes_cap is not None and expanded_used + sum(m.declared_bytes for m in candidates) > bytes_cap:
-        raise ValidationFailed(errors.upload_archive_expanded_too_large())
-
-
 def copy_member(read, write, *, compressed_bytes: int, member_cap: int, budget_left: int,
                 ratio: int, chunk_size: int, between=None) -> tuple[int, str]:
     digest = hashlib.sha256()
@@ -200,9 +324,9 @@ def copy_member(read, write, *, compressed_bytes: int, member_cap: int, budget_l
             return total, digest.hexdigest()
         total += len(block)
         if total > member_cap:
-            raise ValidationFailed(errors.upload_archive_member_too_large())
+            raise ValidationFailed(errors.upload_archive_corrupt())
         if total > budget_left:
-            raise ValidationFailed(errors.upload_archive_expanded_too_large())
+            raise ValidationFailed(errors.upload_archive_corrupt())
         if total > ratio * max(compressed_bytes, 1):
             raise ValidationFailed(errors.upload_archive_ratio_exceeded())
         digest.update(block)
@@ -214,135 +338,327 @@ def _staging_error(exc):
     if isinstance(exc, (zipfile.BadZipFile, zlib.error, EOFError)):
         return ValidationFailed(errors.upload_archive_corrupt())
     if isinstance(exc, OSError):
-        full = exc.errno in (errno.ENOSPC, errno.EDQUOT)
-        return ValidationFailed(errors.upload_disk_full() if full else errors.upload_write_failed())
+        return ValidationFailed(errors.upload_disk_full() if is_disk_full(exc) else errors.upload_write_failed())
     return exc
+
+
+def copy_declared_member(read, write, member, *, reserved: int, written: int, ratio: int,
+                         chunk_size: int, between=None) -> tuple[int, str]:
+    """``copy_member`` for both kinds of archive, with the two caps computed
+    here and nowhere else: the member's declared size (more is a corrupt
+    archive) and what is left of the reservation, which counted each entry's
+    declared size."""
+    return copy_member(
+        read, write, compressed_bytes=member.compressed_bytes, member_cap=member.declared_bytes,
+        budget_left=reserved - written, ratio=ratio, chunk_size=chunk_size, between=between)
+
+
+class _StagedMember(NamedTuple):
+    item_uuid: str  # the child item's
+    path: str
+    nbytes: int
+    sha256: str
+
+
+class _KeptKey(NamedTuple):
+    boot_id: str
+    owner_id: int
+    item_uuid: str  # the archive's
+    review_version: int
+
+
+@dataclass
+class _KeptArchive:
+    members: dict[str, _StagedMember]  # by child item UUID
+    uploads_root: Path
+    batch_uuid: str
+    files: ReceiptFiles
+
+
+class KeptMembers:
+    """Members staged by a run that met a busy database, unpublished, for the
+    next run of the same archive (any checker of this server run): it
+    publishes them without copying them again. One entry per archive being
+    unpacked at most; an entry dropped has its files removed, so it costs
+    only the copy again."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._archives: dict[_KeptKey, _KeptArchive] = {}
+
+    def take(self, key: _KeptKey) -> dict[str, _StagedMember]:
+        with self._lock:
+            kept = self._archives.pop(key, None)
+        return {} if kept is None else kept.members
+
+    def keep(self, key: _KeptKey, staged, *, uploads_root, batch_uuid, files) -> None:
+        if not staged:
+            return  # nothing to keep: another archive's entry stays
+        with self._lock:
+            while len(self._archives) >= CONCURRENT_UNPACKS:
+                dropped_key = next(iter(self._archives))
+                dropped = self._archives.pop(dropped_key)
+                # A cancel would no longer find these files. They go under the lock, so the
+                # archive's next run cannot stage the same fixed names before they are gone.
+                for child in dropped.members:
+                    discard_child_files(dropped.files, dropped.uploads_root, dropped_key.owner_id,
+                                        {"batch_uuid": dropped.batch_uuid, "item_uuid": child})
+            self._archives[key] = _KeptArchive({member.item_uuid: member for member in staged},
+                                               uploads_root=uploads_root, batch_uuid=batch_uuid, files=files)
+
+    def release(self, uploads_root, owner, item, *, files=None, taken=None) -> None:
+        """Remove the members a busy run kept for the archive ``item`` (its row's
+        ``item_uuid`` and ``batch_uuid``) and forget them, when its run is given up
+        (a cancel, a stale run). ``taken``: the members a run already took. Each file
+        is a child's fixed name, its folder built from the archive's own ids."""
+        with self._lock:
+            keys = [key for key in self._archives if key.owner_id == owner and key.item_uuid == item["item_uuid"]]
+            members = [member for key in keys for member in self._archives.pop(key).members.values()]
+        members += list((taken or {}).values())
+        for member in members:
+            discard_child_files(files or ReceiptFiles(), uploads_root, owner,
+                                {"batch_uuid": item["batch_uuid"], "item_uuid": member.item_uuid})
+
+
+kept_members = KeptMembers()
+
+
+@dataclass
+class _ExpandRun:
+    """One expansion's state, read by its failure handler and ``finally`` as it stands."""
+    claimed: dict
+    kept_key: _KeptKey
+    kept: dict[str, _StagedMember]
+    staged: list[_StagedMember] = field(default_factory=list)
+    published: set[str] = field(default_factory=set)
+    reservation: int | None = None
+    overhead: int | None = None
+
+    @property
+    def owner(self) -> int:
+        return self.claimed["owner_id"]
+
+    @property
+    def parent(self) -> str:
+        return self.claimed["item_uuid"]
+
+
+def _unpublished(children, published) -> list:
+    """The children published neither by an earlier run nor by this one."""
+    return [c for c in children if c["source_path"] is None and c["item_uuid"] not in published]
 
 
 class ZipExpander:
     """The validation worker's zip_handler: expands a received ZIP into
-    ordered child items (spec §5), one opaque staged file per audio member."""
+    ordered child items, one opaque staged file per audio member."""
 
-    def __init__(self, database, *, uploads_root, boot_id, ledger, limits, files=None,
+    def __init__(self, database, *, uploads_root, boot_id, ledger, archive_limits, files=None,
                  clock=time.time, chunk_size=1024 * 1024):
         self._database = database
         self._root = uploads_root
         self._boot_id = boot_id
         self._ledger = ledger
-        self._limits = limits
+        self._archive_limits = archive_limits
         self._files = files or ReceiptFiles()
         self._clock = clock
         self._chunk_size = chunk_size
 
-    def __call__(self, claimed, *, token, stopping) -> str:
-        owner, parent = claimed["owner_id"], claimed["item_uuid"]
+    def __call__(self, claimed, *, token, stopping) -> CheckOutcome:
+        owner = claimed["owner_id"]
         if claimed["parent_item_uuid"] is not None:
             raise ValidationFailed(errors.upload_archive_nested())  # a child is never expanded
-        limits = self._limits()
-        reservation = None
+        limits = self._archive_limits()
+        kept_key = _KeptKey(self._boot_id, owner, claimed["item_uuid"], claimed["review_version"])
+        run = _ExpandRun(claimed, kept_key, kept_members.take(kept_key))
+        opened = ExitStack()  # the archive, opened once for the plan and the unpacking
         try:
             path = Path(claimed["source_path"])
             assert_within(path, owner_dir(self._root, owner))
-            count, used = self._database.upload_child_usage(
-                owner_id=owner, batch_uuid=claimed["batch_uuid"], parent_item_uuid=parent)
-            plan = inspect_archive(path, limits, audio_used=count, expanded_used=used)
-            try:
-                reservation = self._ledger.reserve(
-                    owner_id=owner, purpose=UPLOAD_EXPAND,
-                    nbytes=sum(m.declared_bytes for m in plan.members), subject_ref=parent,
-                    quota=StagedQuota(user_bytes=limits.user_staged_quota_bytes,
-                                      total_bytes=limits.staged_quota_bytes))
-            except InsufficientStorage as exc:
-                raise ValidationFailed(errors.upload_storage_refused(exc)) from None
-            version = claimed["review_version"]
-            children = self._database.ensure_upload_manifest(
-                owner_id=owner, item_uuid=parent, boot_id=self._boot_id, review_version=version,
-                members=[(m.name, m.declared_bytes) for m in plan.members],
-                skipped=plan.skipped, now=int(self._clock()))
+            zf, plan = self._open_and_plan(path, limits, opened)
+            block = block_size(owner_dir(self._root, owner))
+            reserved = self._reserve(run, path, plan, block)
+            children = self._write_manifest(run, plan)
             if children is None:
-                return "stale"
+                return CheckOutcome.STALE
             by_name = {m.name: m for m in plan.members}
             if {c["member_order_key"] for c in children} != set(by_name) or len(children) != len(by_name):
                 raise ValidationFailed(errors.upload_validation_failed())
-            staged = self._stage(path, children, by_name, owner, limits, used, token, stopping)
-            published = self._database.finish_upload_expansion(
-                owner_id=owner, item_uuid=parent, boot_id=self._boot_id, review_version=version,
-                staged=staged, reservation_id=reservation, source_purpose=UPLOAD_SOURCE,
-                now=int(self._clock()))
-            if published is False:
-                # The children were never published: their files must not outlive the step.
-                self._discard_children(owner, children)
-                return "stale"
-            try:  # past the flip nothing may reach the failure handler (it would discard published files)
-                # A child cancelled while it was being staged is not published; its file goes.
-                self._discard_children(owner, [c for c in children if c["item_uuid"] not in published])
-                remove_then_release(  # the path was checked inside the owner's stage above
-                    self._files, path,
-                    lambda: self._database.release_removed_upload_source(
-                        parent, owner_id=owner, source_path=str(path),
-                        now=int(self._clock()), from_states=("expanded",)),
-                    remove=remove_verified)
-            except Exception as e:
-                log.warning("expanded archive not released: %s", type(e).__name__)
-            return "expanded"
+            run.staged = self._stage(zf, children, by_name, owner, limits, reserved, token, stopping, run.kept)
+            opened.close()
+            if not self._publish(run, children, by_name, block):
+                return CheckOutcome.STALE
+            self._after_publish(run, children, path)
+            return CheckOutcome.EXPANDED
         except Exception as exc:
-            if stopping() and not token.cancelled:
-                # A restart reuses the manifest and overwrites the files; record nothing.
-                if isinstance(exc, ValidationInterrupted):
-                    raise
-                raise ValidationInterrupted() from exc
-            try:
-                self._discard_children(
-                    owner, self._database.list_upload_children(owner_id=owner, item_uuid=parent))
-            except Exception as e:  # never mask the original failure
-                log.warning("archive child files not discarded: %s", type(e).__name__)
-            mapped = _staging_error(exc)
-            if mapped is exc:
-                raise
-            raise mapped from None
+            self._on_failure(exc, run, token, stopping)
         finally:
-            if reservation is not None:
-                self._ledger.release(reservation)
+            opened.close()
+            for held in (run.reservation, run.overhead):
+                if held is not None:
+                    self._release(held)
+
+    @staticmethod
+    def _open_and_plan(path, limits, opened):
+        with _zip_read_errors():
+            fp = opened.enter_context(open(path, "rb"))
+            zf = opened.enter_context(_bounded_zip(fp, limits))
+            return zf, plan_zip(zf, fp, limits)
+
+    def _reserve(self, run, path, plan, block) -> int:
+        """Reserves what is still to unpack, into ``run`` as each is taken; returns
+        the disk cost the copy may write."""
+        # An earlier run may have published some chunks: only the rest is reserved.
+        done = {c["member_order_key"] for c in self._database.list_upload_children(
+            owner_id=run.owner, item_uuid=run.parent) if c["source_path"] is not None}
+        pending = [m for m in plan.members if m.name not in done]
+        unpacked = sum(m.declared_bytes for m in pending)
+        reserved = sum(disk_cost(m.declared_bytes, block) for m in pending)
+        # Members a busy run kept already took their space from the disk: not asked for again.
+        on_disk = [member for member in run.kept.values() if Path(member.path).is_file()]
+        fresh = max(0, unpacked - sum(member.nbytes for member in on_disk))
+        fresh_cost = max(fresh, reserved - sum(disk_cost(member.nbytes, block) for member in on_disk))
+        try:
+            # The ZIP's own source makes way for what it unpacks into. The owner is
+            # counted the declared bytes; the blocks beyond them hold the disk only.
+            run.reservation = self._ledger.reserve(
+                owner_id=run.owner, purpose=UPLOAD_EXPAND, nbytes=fresh, subject_ref=run.parent,
+                counts=unpacked, credit=path.stat().st_size)
+            # The overhead uses import_unpack: the same flags (floor only, not counted); its subject is the upload item.
+            run.overhead = self._ledger.reserve(
+                owner_id=run.owner, purpose=IMPORT_UNPACK, nbytes=fresh_cost - fresh, subject_ref=run.parent)
+        except InsufficientStorage as exc:
+            if exc.code == "storage_limit_exceeded":
+                raise ValidationFailed(
+                    errors.upload_archive_over_limit(exc, unpacked_bytes=unpacked)) from None
+            raise ValidationFailed(errors.upload_storage_refused(exc)) from None
+        return reserved
+
+    def _write_manifest(self, run, plan):
+        """The archive's children, the manifest written in chunks; None when the run is stale."""
+        names = [(m.name, m.declared_bytes) for m in plan.members]
+        for start in range(0, max(len(names), 1), database_core.ROWS_PER_TRANSACTION):
+            children = self._database.ensure_upload_manifest(
+                owner_id=run.owner, item_uuid=run.parent, boot_id=self._boot_id,
+                review_version=run.claimed["review_version"], members=names, skipped=plan.skipped,
+                now=int(self._clock()), start=start, chunk=database_core.ROWS_PER_TRANSACTION)
+            if children is None:
+                kept_members.release(self._root, run.owner, run.claimed, files=self._files, taken=run.kept)
+                return None
+            if children:  # complete: written by this chunk, or by an earlier run
+                break
+        return children
+
+    def _publish(self, run, children, by_name, block) -> bool:
+        """Publishes the staged children in chunks, into ``run.published``; False when the run is stale."""
+        costs = {c["item_uuid"]: by_name[c["member_order_key"]].declared_bytes for c in children}
+        overheads = {c["item_uuid"]: disk_cost(by_name[c["member_order_key"]].declared_bytes, block)
+                     - costs[c["item_uuid"]] for c in children}
+        staged = run.staged
+        for start in range(0, max(len(staged), 1), database_core.ROWS_PER_TRANSACTION):
+            done_now = self._database.finish_upload_expansion(
+                owner_id=run.owner, item_uuid=run.parent, boot_id=self._boot_id,
+                review_version=run.claimed["review_version"],
+                staged=staged[start:start + database_core.ROWS_PER_TRANSACTION], reservation_id=run.reservation,
+                source_purpose=UPLOAD_SOURCE, now=int(self._clock()),
+                last=start + database_core.ROWS_PER_TRANSACTION >= len(staged), costs=costs,
+                overhead_id=run.overhead, overheads=overheads)
+            if done_now is False:
+                # What this run staged and did not publish must not outlive the step.
+                self._discard_children(run.owner, _unpublished(children, run.published))
+                kept_members.release(self._root, run.owner, run.claimed, files=self._files)
+                return False
+            run.published |= done_now
+        return True
+
+    def _after_publish(self, run, children, path) -> None:
+        try:  # past the flip nothing may reach the failure handler (it would discard published files)
+            # A child cancelled while it was being staged is not published; its file goes.
+            self._discard_children(run.owner, _unpublished(children, run.published))
+            release_staged_source(  # the path was checked inside the owner's stage above
+                self._database, item_uuid=run.parent, path=path, files=self._files,
+                within=owner_dir(self._root, run.owner), now=int(self._clock()),
+                from_states=("expanded",), owner_id=run.owner, remove=remove_verified)
+        except Exception as e:
+            log.warning("expanded archive not released: %s", type(e).__name__)
+
+    def _on_failure(self, exc, run, token, stopping):
+        """Raises what the step ends with; called while ``exc`` is being handled."""
+        if stopping() and not token.cancelled:
+            # A restart reuses the manifest and overwrites the files; record nothing.
+            if isinstance(exc, ValidationInterrupted):
+                raise
+            raise ValidationInterrupted() from exc
+        if is_sqlite_busy(exc):
+            # The run is given back and tried again: what it staged and did not publish waits for it.
+            kept_members.keep(
+                run.kept_key,
+                [member for member in (run.staged or run.kept.values()) if member.item_uuid not in run.published],
+                uploads_root=self._root, batch_uuid=run.claimed["batch_uuid"], files=self._files)
+            raise
+        try:
+            # Published children keep their files while their rows stay; a
+            # failure that deletes the rows has the worker remove them.
+            self._discard_children(run.owner, [
+                c for c in self._database.list_upload_children(owner_id=run.owner, item_uuid=run.parent)
+                if c["source_path"] is None])
+        except Exception as e:  # never mask the original failure
+            log.warning("archive child files not discarded: %s", type(e).__name__)
+        mapped = _staging_error(exc)
+        if mapped is exc:
+            raise
+        raise mapped from None
+
+    def _release(self, reservation_id) -> None:
+        try:
+            self._ledger.release(reservation_id)
+        except Exception as e:
+            # Never replaces the step's outcome or skips the other reservation; the
+            # next start's reconcile releases the lease of this server run.
+            log.warning("expanded archive reservation not released: %s", type(e).__name__)
 
     def _discard_children(self, owner, children):
         for child in children:
             discard_child_files(self._files, self._root, owner, child)
 
-    def _stage(self, path, children, by_name, owner, limits, used, token, stopping):
+    def _stage(self, zf, children, by_name, owner, limits, reserved, token, stopping, kept=None):
         def between():
             if token.cancelled or stopping():
                 raise ValidationInterrupted()
 
         files, staged, written = self._files, [], 0
-        with zipfile.ZipFile(path) as zf:
-            infos = zf.infolist()
-            for child in children:
-                if child["state"] != "validating":
-                    discard_child_files(files, self._root, owner, child)  # cancelled since the last run
-                    continue
-                member = by_name[child["member_order_key"]]
-                folder = _item_dir(self._root, owner, child)
-                files.make_dir(folder)
-                part = folder / "source.part"
-                files.remove(part)
-                handle = files.open_part(part)
-                try:
-                    with zf.open(infos[member.index]) as src:
-                        total, digest = copy_member(
-                            src.read, lambda b: files.write_block(handle, b),
-                            compressed_bytes=member.compressed_bytes,
-                            member_cap=limits.max_expanded_member_bytes,
-                            budget_left=limits.max_expanded_bytes_per_batch - used - written,
-                            ratio=limits.max_compression_ratio, chunk_size=self._chunk_size,
-                            between=between)
-                    files.sync_close(handle)
-                except BaseException:
-                    files.close(handle)
-                    raise
-                files.rename(part, folder / "source")
-                files.sync_dir(folder)
-                written += total
-                staged.append((child["item_uuid"], str(folder / "source"), total, digest))
+        infos = zf.infolist()
+        for child in children:
+            if child["source_path"] is not None:
+                continue  # published by an earlier run: it stays as it is
+            if child["state"] != "validating":
+                discard_child_files(files, self._root, owner, child)  # cancelled since the last run
+                continue
+            member = by_name[child["member_order_key"]]
+            earlier = (kept or {}).get(child["item_uuid"])
+            if earlier is not None and Path(earlier.path).is_file():
+                written += earlier.nbytes  # staged by a run a busy database cut short
+                staged.append(earlier)
+                continue
+            folder = _item_dir(self._root, owner, child)
+            files.make_dir(folder)
+            part = folder / "source.part"
+            files.remove(part)
+            handle = files.open_part(part)
+            try:
+                with zf.open(infos[member.index]) as src:
+                    total, digest = copy_declared_member(
+                        src.read, lambda b: files.write_block(handle, b), member,
+                        reserved=reserved, written=written,
+                        ratio=limits.max_compression_ratio, chunk_size=self._chunk_size,
+                        between=between)
+                files.sync_close(handle)
+            except BaseException:
+                files.close(handle)
+                raise
+            files.rename(part, folder / "source")
+            files.sync_dir(folder)
+            written += total
+            staged.append(_StagedMember(child["item_uuid"], str(folder / "source"), total, digest))
         return staged
 
 
@@ -353,17 +669,25 @@ def reconcile_expanded_archives(database, uploads_root) -> int:
     files, released = ReceiptFiles(), 0
     for row in database.list_expanded_upload_archives():
         try:
-            if remove_then_release(
-                    files, Path(row["source_path"]),
-                    lambda: database.release_removed_upload_source(
-                        row["item_uuid"], owner_id=row["owner_id"], source_path=row["source_path"],
-                        now=int(time.time()), from_states=("expanded",)),
-                    within=owner_dir(uploads_root, row["owner_id"]), remove=remove_verified):
+            if release_staged_source(
+                    database, item_uuid=row["item_uuid"], path=Path(row["source_path"]), files=files,
+                    within=owner_dir(uploads_root, row["owner_id"]), now=int(time.time()),
+                    from_states=("expanded",), owner_id=row["owner_id"], remove=remove_verified):
                 released += 1
         except Exception as e:
             log.warning("expanded archive not released: %s", type(e).__name__)
+    batch_folder_exists: dict[tuple, bool] = {}
     for row in database.list_ended_upload_children():
         try:
+            # The janitor removes a batch's folder once no item of it is live, so a
+            # missing folder means no child file of that batch can be left.
+            batch = (row["owner_id"], row["batch_uuid"])
+            if batch not in batch_folder_exists:
+                folder = owner_dir(uploads_root, row["owner_id"]) / _safe_uuid(row["batch_uuid"])
+                assert_within(folder, uploads_root)
+                batch_folder_exists[batch] = os.path.isdir(folder)
+            if not batch_folder_exists[batch]:
+                continue
             discard_child_files(files, uploads_root, row["owner_id"], row)
         except Exception as e:
             log.warning("ended child files not removed: %s", type(e).__name__)

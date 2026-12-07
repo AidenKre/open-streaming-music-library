@@ -1,5 +1,5 @@
-"""Phase M.1b (M-U12, SC-28 rule 3, spec §5.3): ``current_library()`` binds
-the request principal's ``Library``, not the master admin's."""
+"""``current_library()`` binds the request principal's ``Library``, not the master
+admin's."""
 
 import pytest
 from fastapi import Depends, HTTPException

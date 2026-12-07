@@ -1,11 +1,9 @@
-// U15-FE-DB-B-03: a search issued while a sync updates fts_tracks must see
-// the old entries or the new ones, never neither. The sync used to rebuild
-// the whole index after every sync (empty it, fill it again); it now updates
-// each page's entries (delete the old ones, index the current ones) in the
-// transaction that saves the page (PM-APP-SEARCH). Either way the step that
-// writes the current entries comes after the old ones are gone: a search
-// started just before it, from outside the transaction, must still find the
-// track.
+// A search issued while a sync updates fts_tracks must see the old entries or
+// the new ones, never neither. The sync updates each page's entries (delete the
+// old ones, index the current ones) in the transaction that saves the page. The
+// step that writes the current entries comes after the old ones are gone: a
+// search started just before it, from outside the transaction, must still find
+// the track.
 import 'dart:async';
 import 'dart:convert';
 

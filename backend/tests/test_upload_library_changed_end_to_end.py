@@ -5,8 +5,8 @@ line naming the entry relative to the music folder. Driven as the server
 drives it: the commit worker with the publisher behind it, or the start-up
 step; real folders, a real link put in place before the commit.
 
-An entry that cannot be examined, and a link at the file name itself, stay the
-retryable refusal; the library folder itself may be a link inside the music
+An entry that cannot be examined gets the one permission sentence, for good; a
+link at the file name itself stays the retryable refusal; the library folder itself may be a link inside the music
 folder (see ``test_upload_final_link_refused.py``)."""
 
 import logging
@@ -21,17 +21,13 @@ from tests.upload_commit_fixtures import (
     FakeCoverArt, FakeExact, accept, journal, library_root, make_commit_worker, ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 REFUSED = ("This file could not be imported: the server's library folder was changed outside the"
            " server. After the server's admin fixes it, cancel this upload and add the file again.")
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
+PERMISSION_SENTENCE = (
+    "The server doesn't have permission to read this music. The server's admin needs to fix it.")
 
 
 def _commit_and_run(db, music, content):
@@ -82,20 +78,46 @@ def test_an_artist_folder_replaced_by_a_link_is_refused_for_good_by_the_commit(
     assert track_row(db, commit["track"]) is None
 
 
+@pytest.fixture
+def fresh_names(monkeypatch):
+    """A fresh record of the paths already named, so a test counts its own lines."""
+    from app.core import permission_refusal
+
+    monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
+
+
+def _permission_lines(caplog):
+    return [r.getMessage() for r in caplog.records
+            if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+
+
 @pytest.mark.requires_chmod_denial
-def test_an_artist_folder_that_cannot_be_examined_stays_retryable(db, music, caplog):
+def test_an_artist_folder_that_cannot_be_examined_says_the_permission_sentence(
+        db, music, caplog, fresh_names):
     root, artist = _artist_folder(db, music)
     (root / artist).chmod(0)
     try:
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
             commit, outcome = _commit_and_run(db, music, b"audio-B")
+            again, again_outcome = _commit_and_run(db, music, b"audio-C")
     finally:
         (root / artist).chmod(0o755)
 
-    assert outcome == "failed"
-    state, code, _message, retryable = _refusal(db, commit)
-    assert (state, code, retryable) == ("review_ready", "upload_commit_failed", 1)
+    for refused, how in ((commit, outcome), (again, again_outcome)):
+        assert how == "failed"
+        # Final, with its own code and the one sentence; no path in it.
+        assert _refusal(db, refused) == ("review_ready", "permission_refused", PERMISSION_SENTENCE, 0)
+        assert str(music) not in item_row(db, refused)["error_message"]
+    # One line for the path, never absolute; the library-changed line is not written.
+    [line] = _permission_lines(caplog)
+    # The path below the closed folder that the look was refused at.
+    assert f'on "{root.name}/{artist}/' in line
+    assert 'in the music folder: the server tried to read the file\'s details' in line
+    assert '"Permission denied"' in line
+    assert str(music) not in caplog.text
     assert _operator_lines(caplog) == []
+    assert not [r for r in caplog.records
+                if "could not be placed in the music library folder" in r.getMessage()]
 
 
 def test_a_library_folder_linked_outside_the_music_folder_is_refused_for_good_by_the_commit(

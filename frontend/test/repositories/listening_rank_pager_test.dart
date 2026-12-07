@@ -1,9 +1,9 @@
-// Phase 9A.1c (spec §3 paras 1 and 4; SC-10; review 9-U04): the ranking
-// pagers behind "See all". Pages of 50 keyset-paged on (rank, id) through
-// HistorySnapshotService.readPage, bound to one token; SnapshotExpired when
-// history content or catalog attribution changed, decided inside the page's
-// read transaction before the keyset query runs. Every expected order below
-// is written by hand from the seeded rows, never from production SQL.
+// The ranking pagers behind "See all". Pages of 50 keyset-paged on (rank,
+// id) through HistorySnapshotService.readPage, bound to one token;
+// SnapshotExpired when history content or catalog attribution changed,
+// decided inside the page's read transaction before the keyset query runs.
+// Every expected order below is written by hand from the seeded rows, never
+// from production SQL.
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull;

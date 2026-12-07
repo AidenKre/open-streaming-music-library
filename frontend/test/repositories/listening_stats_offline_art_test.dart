@@ -1,21 +1,19 @@
-// Phase 9 review r1, 9-R1-42 (DR-332-STATS-B-03): offline, the statistics
-// cards resolve album and artist covers from downloaded tracks only, like
-// Recently Played (whose Downloaded filter auto-applies offline, Phase 3
-// D12), so a cover never needs the network. Online the shared rule picks the
-// lowest-numbered track with art, downloaded or not.
+// Offline, the statistics cards resolve album and artist covers from
+// downloaded tracks only, like Recently Played (whose Downloaded filter
+// auto-applies offline), so a cover never needs the network. Online the
+// shared rule picks the lowest-numbered track with art, downloaded or not.
 //
 // Real in-memory SQLite; the expected covers follow from the seed alone.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 import 'catalog_seed.dart';
 
@@ -35,7 +33,7 @@ void main() {
 
   setUp(() async {
     offline = false;
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     final seed = CatalogSeed(db);
     await seed.artist(1, 'One');
     await seed.album(1, artistId: 1);
@@ -59,8 +57,6 @@ void main() {
       );
     }
   });
-
-  tearDown(() => db.close());
 
   for (final (label, isOffline, art) in [
     ('online: the lowest-numbered track with art', false, _remoteArt),
@@ -95,15 +91,14 @@ void main() {
     });
   }
 
-  // F903-O-11: the app's provider passes the offline flag itself, read at
+  // The app's provider passes the offline flag itself, read at
   // each load (no rebuild needed when the connection flips).
   test('the provider reads the offline flag at each load', () async {
     final offlineFlag = TestOffline(false);
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      offlineModeProvider.overrideWith(() => offlineFlag),
-    ]);
-    addTearDown(c.dispose);
+    final c = testContainer(
+      db: db,
+      overrides: [offlineModeProvider.overrideWith(() => offlineFlag)],
+    );
     c.read(offlineModeProvider);
     final r = c.read(listeningStatsRepositoryProvider);
     var s = await r.load(StatsRange.allTime, 1 << 40, _now);

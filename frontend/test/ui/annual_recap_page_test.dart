@@ -1,6 +1,5 @@
-// Phase 9C.1 S7 (spec §6 paragraph 1; review 9-U06 labels and "accessible
-// equivalent chart data"; SC-26: the page only observes the controller and
-// forwards input). The controller is a fake.
+// The page only observes the controller and forwards input (labels and
+// accessible equivalent chart data). The controller is a fake.
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -47,9 +46,9 @@ void main() {
     controls = FakeRecapControls();
   });
 
-  // 9-R1-19 (U30-A-11): the page is pushed on the Home tab navigator inside
-  // the shell, so its last rows must end above the bottom chrome (mini
-  // player / nav bar), like the statistics page.
+  // The page is pushed on the Home tab navigator inside the shell, so its
+  // last rows must end above the bottom chrome (mini player / nav bar),
+  // like the statistics page.
   testWidgets('the last month row ends above the shell bottom chrome',
       (tester) async {
     const inset = 150.0;
@@ -80,8 +79,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 9-R1-15: the case asserting the page passes a year and token to the
-  // factory was removed with those parameters; this keeps its disposal proof.
   testWidgets('opens one controller and disposes it on leaving',
       (tester) async {
     await pumpPage(tester);
@@ -116,12 +113,11 @@ void main() {
     expect(inKey('recap.unique_tracks', '7'), findsOneWidget);
     expect(inKey('recap.active_days', '11'), findsOneWidget);
     expect(inKey('recap.unavailable', '1 min'), findsOneWidget);
-    // Decision 6, row 1 (owner, 2026-11-17).
     expect(inKey('recap.unavailable', 'Deleted or unknown tracks'),
         findsOneWidget);
     expect(find.textContaining('Unavailable history'), findsNothing);
     expect(inKey('recap.busiest_month', 'March'), findsOneWidget);
-    // Review F2: the tile's label says "Generated"; the value is the time.
+    // The tile's label says "Generated"; the value is the time.
     expect(inKey('recap.generated', '15 Mar 2026, 12:00 UTC'), findsOneWidget);
     expect(find.textContaining('Generated Generated'), findsNothing);
 
@@ -250,10 +246,10 @@ void main() {
   });
 
   group('export (9C.2)', () {
-    // Spec §6: "Export contains listening data, so preview it before
-    // save/share"; the share sheet opens "only on explicit tap". 9-U06,
-    // 9-Y02/9-Y03 unit halves. SC-26: the page renders the export image
-    // and hands its bytes to the controller; it does no file work itself.
+    // Export contains listening data, so it is previewed before
+    // save/share; the share sheet opens only on explicit tap. The page
+    // renders the export image and hands its bytes to the controller; it
+    // does no file work itself.
     const exportAction = ValueKey('recap.export.open');
     const savePng = ValueKey('recap.export.save_png');
     const sharePng = ValueKey('recap.export.share_png');
@@ -283,7 +279,7 @@ void main() {
       await tester.pump();
     }
 
-    // 9-R1-27: reopening the preview while the previous one is still
+    // Reopening the preview while the previous one is still
     // leaving must not mount the export frame twice under one key.
     testWidgets('reopening the preview during its exit transition is fine',
         (tester) async {

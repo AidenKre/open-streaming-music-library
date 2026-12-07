@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/session_controller.dart';
 
-/// Log in to the saved server (spec 7.1). A view over [SessionControls]:
+/// Log in to the saved server. A view over [SessionControls]:
 /// it shows the controller's state and forwards every input.
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});

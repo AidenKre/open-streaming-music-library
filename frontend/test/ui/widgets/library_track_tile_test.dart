@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,6 +13,7 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 import '../browse_harness.dart';
 import '../fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 /// The page-facing track row: availability, menu, Get info and the
 /// controller come from providers; the page supplies only the tap.
@@ -27,7 +27,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(uuid: 'remote', title: 'Remote', artistId: 1, artist: 'A',
           albumId: 1, album: 'X'),
@@ -35,16 +35,12 @@ void main() {
           albumId: 1, album: 'X', trackNumber: 2, downloaded: true),
     ]);
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     actions = FakeLibraryActions();
     tracks = {
       for (final t in await BrowseRepository(db).watchTracks().first)
         t.uuidId: t,
     };
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Widget host(Widget child, {bool offline = false}) => harness.wrap(
@@ -102,8 +98,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review major 1 (user, 2026-11-09): a codec this device can't decode is
-  // shown, and its download doesn't play offline.
+  // A codec this device can't decode is shown, and its download doesn't
+  // play offline.
   testWidgets('a download in an undecodable codec says so and is inert '
       'offline', (tester) async {
     var tapped = false;

@@ -1,4 +1,4 @@
-// Refactor A.3 slice 1, characterization: what "wait for the server check,
+// What "wait for the server check,
 // then send" guarantees in each of the three API classes that have it
 // (uploads, library tools, Last.fm), beyond what their own test files pin.
 //
@@ -14,7 +14,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/lastfm_api.dart';
@@ -30,6 +29,7 @@ import '../helpers/fake_library_tools_api.dart'
 import '../helpers/fake_uploads_api.dart' show itemJson;
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart';
+import '../helpers/test_database.dart';
 
 const _item = '11111111-1111-4111-8111-111111111111';
 const _op = '33333333-3333-4333-8333-333333333333';
@@ -75,15 +75,12 @@ void main() {
   late LastfmApi lastfm;
 
   Future<void> verify() async {
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond(boundInstance);
-    await pumpEventQueue();
+    await verifyGate(controlled, url: 'http://s', instanceId: boundInstance);
     expect(controlled.gate.state, isA<BindingVerified>());
   }
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     controlled = ControlledGate(db);
     server = _Server();

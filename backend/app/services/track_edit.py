@@ -5,7 +5,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.database.database import EDITABLE_METADATA_COLUMNS
+from app.database.tracks import EDITABLE_METADATA_COLUMNS
 from app.models.edit_fields import EDIT_FIELD_SPECS
 
 # (label, valueType) per editable column, in display order — derived from the
@@ -16,9 +16,9 @@ EDITABLE_FIELD_META: dict[str, tuple[str, str]] = {
 
 
 class WriteMode(str, Enum):
-    """Where a metadata edit is persisted: ``db_only`` (Phase 1) writes the
-    database row; ``db_and_master`` (slice 4) also rewrites the master file's
-    tags. The value is part of the request shape."""
+    """Where a metadata edit is persisted: ``db_only`` writes the database
+    row; ``db_and_master`` also rewrites the master file's tags. The value is
+    part of the request shape."""
 
     db_only = "db_only"
     db_and_master = "db_and_master"

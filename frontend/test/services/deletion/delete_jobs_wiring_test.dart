@@ -1,23 +1,28 @@
-// Phase 8B.1b S10: the delete-jobs model in the app's shared lifecycles.
-//  * SC-13 / plan D29: a recovery member requests a pass on every trigger
+// The delete-jobs model in the app's shared lifecycles.
+//  * A recovery member requests a pass on every trigger
 //    (cold start, network recovery, app resume), gated on the binding; a
 //    cold start resumes an unresolved submission without visiting any page.
-//  * SC-15 / plan D30: a quiesce participant after uploads and before the
+//  * A quiesce participant after uploads and before the
 //    shared submissions helper; it never builds the manager just to stop it.
-//  * SC-15 Disconnect copy: a loss reporter counts the deletions frozen on
-//    this binding but not yet answered ("N deletions not yet confirmed": some may already have been accepted, 8-R1-26).
+//  * A loss reporter counts the deletions frozen on this binding but not
+//    yet answered ("N deletions not yet confirmed": some may already have
+//    been accepted).
 //  * One manager per scope over the scope's DurableSubmission; quiesced
 //    when the scope is disposed.
-import 'package:drift/native.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/clock.dart';
+import 'package:frontend/services/app_info_service.dart';
+import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
+import 'package:frontend/services/deletion/deletion_preview.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -28,6 +33,9 @@ import 'package:frontend/services/recovery/recovery_service.dart';
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/stub_track_sync.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 String _frozen(String op, List<String> uuids) =>
     '{"operation_uuid":"$op","targets":['
@@ -39,19 +47,23 @@ void main() {
   late ProviderContainer c;
   late FakeLibraryToolsApi api;
   late String token;
-  late _RecordingSync syncs;
+  late RecordingTrackSync syncs;
+  var freshResult = true;
+  late void Function() disposeScope;
   final clock = FakeClock();
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db, reconciled: true);
     api = FakeLibraryToolsApi();
-    syncs = _RecordingSync();
-    c = ProviderContainer(
+    freshResult = true;
+    syncs = RecordingTrackSync(onFresh: () => freshResult);
+    c = testContainer(
+      db: db,
+      clock: clock,
+      disposeAtEnd: false,
       overrides: [
         trackSyncProvider.overrideWith(() => syncs),
-        databaseProvider.overrideWithValue(db),
-        clockProvider.overrideWithValue(clock),
         autoVerifiedGateOverride(),
         libraryToolsApiProvider.overrideWithValue(api),
         libraryToolsFeatureProvider.overrideWith(
@@ -66,10 +78,16 @@ void main() {
         ),
       ],
     );
-  });
-  tearDown(() async {
-    c.dispose();
-    await db.close();
+    // One disposal, shared by the teardown and the case that disposes the
+    // scope itself; registered after the database, so it runs before its
+    // close.
+    var disposed = false;
+    disposeScope = () {
+      if (disposed) return;
+      disposed = true;
+      c.dispose();
+    };
+    addTearDown(disposeScope);
   });
 
   DurableSubmission submissions() =>
@@ -104,24 +122,66 @@ void main() {
       await prepare('op-1', ['a']);
 
       await member().recover(RecoveryTrigger.coldStart);
-      for (var i = 0; i < 10; i++) {
-        await pumpEventQueue();
-        await c.read(deleteJobsManagerProvider).idle();
-      }
+      await c.read(deleteJobsManagerProvider).idle(waitForPass: true);
 
       expect(api.callsOf('createJob'), ['createJob op-1']);
       expect(api.createBodies.single, _frozen('op-1', ['a']));
     });
+
+    // One failed /app/info read while online leaves the cached blob, and a
+    // cached block never starts a request: the pass reads it again once.
+    test('a pass re-reads app info once when the block is cached and online',
+        () async {
+      var loads = 0;
+      const tools = AppInfo(
+        features: FeatureBlocks(
+          libraryTools: LibraryToolsFeature(
+            version: 1,
+            serverDelete: true,
+            duplicateReview: false,
+          ),
+        ),
+      );
+      final cached = testContainer(
+        db: db,
+        clock: clock,
+        overrides: [
+          trackSyncProvider.overrideWith(() => syncs),
+          autoVerifiedGateOverride(),
+          libraryToolsApiProvider.overrideWithValue(api),
+          appInfoProvider.overrideWith((ref) async {
+            loads++;
+            return loads == 1 ? tools.asCached() : tools;
+          }),
+        ],
+      );
+      await prepare('op-1', ['a']);
+
+      final sent = Completer<void>();
+      final createJob = api.onCreateJob;
+      api.onCreateJob = (body) {
+        if (!sent.isCompleted) sent.complete();
+        return createJob(body);
+      };
+
+      cached.read(deleteJobsManagerProvider).request('test', bypassBackoff: true);
+      // The pass sends the job once app info is read; then it ends.
+      await sent.future;
+      await cached.read(deleteJobsManagerProvider).idle(waitForPass: true);
+
+      expect(api.callsOf('createJob'), ['createJob op-1']);
+      expect(loads, 2, reason: 'read again once, not on every check');
+    });
   });
 
-  // 8-fix-r1 TR-DELETE-02: the post-deletion sync is a fresh pull (it waits
-  // out a sync already in flight, whose pull may predate the tombstone) and
-  // its outcome reaches the manager.
+  // The post-deletion sync is a fresh pull (it waits out a sync already in
+  // flight, whose pull may predate the tombstone) and its outcome reaches
+  // the manager.
   group('post-deletion sync', () {
     for (final ran in [true, false]) {
       test('is a fresh pull, never the plain sync (fresh pull ran: $ran)',
           () async {
-        syncs.freshResult = ran;
+        freshResult = ran;
         api.onCreateJob = (body) async {
           api.serverJobs['op-1'] = deletionJobJson('op-1', [
             deletionItemJson('a',
@@ -132,13 +192,11 @@ void main() {
         await prepare('op-1', ['a']);
 
         c.read(deleteJobsManagerProvider).request('test', bypassBackoff: true);
-        for (var i = 0; i < 10; i++) {
-          await pumpEventQueue();
-          await c.read(deleteJobsManagerProvider).idle();
-        }
+        await c.read(deleteJobsManagerProvider).idle(waitForPass: true);
 
-        expect(syncs.calls, ['syncFresh'],
+        expect(syncs.syncs, 0,
             reason: 'never the plain sync, a no-op while one runs');
+        expect(syncs.freshSyncs, 1);
       });
     }
   });
@@ -168,7 +226,7 @@ void main() {
 
     test('the scope dispose quiesces the manager', () {
       final manager = c.read(deleteJobsManagerProvider);
-      c.dispose();
+      disposeScope();
       expect(manager.isClosed, isTrue);
     });
   });
@@ -208,9 +266,9 @@ void main() {
       expect(await reporter().pendingLossSummary(), '1 deletion not yet confirmed');
     });
 
-    // Round 3: records kept from an ended sign-in (a same-user log-out
-    // rotated the token) count, since a reset removes them; with no binding
-    // at all there is nothing.
+    // Records kept from an ended sign-in (a same-user log-out rotated the
+    // token) count, since a reset removes them; with no binding at all
+    // there is nothing.
     test('an earlier sign-in\'s kept rows count; no binding at all reports '
         'nothing',
         () async {
@@ -222,18 +280,57 @@ void main() {
       expect(await reporter().pendingLossSummary(), isNull);
     });
   });
-}
 
-class _RecordingSync extends TrackSyncNotifier {
-  final calls = <String>[];
-  bool freshResult = true;
+  group('feature read', () {
+    Future<void> expectUnavailable(
+      Future<AdvertisedFeature<LibraryToolsFeature>?> Function(Ref) read,
+      DeleteJobsUnavailableReason reason,
+    ) async {
+      final unknown = testContainer(
+        db: db,
+        clock: clock,
+        overrides: [
+          autoVerifiedGateOverride(),
+          libraryToolsApiProvider.overrideWithValue(api),
+          libraryToolsFeatureProvider.overrideWith(read),
+        ],
+      );
+      await expectLater(
+        unknown
+            .read(deleteJobsManagerProvider)
+            .preview([DeletionCandidate('a', 1)]),
+        throwsA(
+          isA<DeleteJobsUnavailable>().having(
+            (e) => e.reason,
+            'reason',
+            reason,
+          ),
+        ),
+      );
+      expect(api.callsOf('preview'), isEmpty);
+    }
 
-  @override
-  Future<void> sync() async => calls.add('sync');
+    test('nothing known about the server reads as not confirmed', () async {
+      await expectUnavailable(
+        (ref) async => throw const FeatureInfoUnknown(),
+        DeleteJobsUnavailableReason.notConfirmedLive,
+      );
+    });
 
-  @override
-  Future<bool> syncFresh() async {
-    calls.add('syncFresh');
-    return freshResult;
-  }
+    test('an unread capability throws notConfirmedLive, not notAdvertised',
+        () async {
+      await expectUnavailable(
+        (ref) async => throw StateError('app info failed'),
+        DeleteJobsUnavailableReason.notConfirmedLive,
+      );
+    });
+
+    test('a live answer without the block still reads as not advertised',
+        () async {
+      await expectUnavailable(
+        (ref) async => null,
+        DeleteJobsUnavailableReason.notAdvertised,
+      );
+    });
+  });
 }

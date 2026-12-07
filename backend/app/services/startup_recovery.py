@@ -1,4 +1,4 @@
-"""SC-16e startup recovery registry.
+"""Startup recovery registry.
 
 Steps run once each, in list order, before serving: after the database,
 CoverArtManager and both encoded caches exist, and before any worker starts.

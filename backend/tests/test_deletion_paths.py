@@ -1,7 +1,5 @@
-"""Phase 8A.3c (spec §5 step 1 "an allowed master path within the configured
-library. Reject symlink/out-of-root targets instead of deleting arbitrary
-paths"; plan D35; SC-28 rule 5; review 8-D10): a master whose path is not
-plainly the owner's own regular file is ``failed:path_rejected`` and nothing is
+"""A master whose path is not plainly the owner's own regular file (a symlink or
+an out-of-root target, say) is ``failed:path_rejected`` and nothing is
 touched: no journal row, no move, no catalog change. Sentinels live in an
 owned scratch area outside the library; their bytes are compared by hash.
 """
@@ -14,7 +12,7 @@ import pytest
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
+    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,
@@ -24,11 +22,6 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.track_paths import set_track_path
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 @pytest.fixture

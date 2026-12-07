@@ -11,7 +11,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 
-/// Where the current connection's binding verification stands (SC-01).
+/// Where the current connection's binding verification stands.
 sealed class BindingGateState {
   const BindingGateState();
 }
@@ -58,8 +58,8 @@ class BindingDifferentServer extends BindingGateState {
   final String serverInstanceId;
 }
 
-/// Signed out: the bound server refused the token with a 401 (Phase M 7.7,
-/// [ServerBindingGate.checkAfterUnauthorized]). Closed until the scope is
+/// Signed out: the bound server refused the token with a 401
+/// ([ServerBindingGate.checkAfterUnauthorized]). Closed until the scope is
 /// rebuilt.
 class BindingSignedOut extends BindingGateState {
   const BindingSignedOut();
@@ -81,7 +81,7 @@ class BindingGateClosedException implements Exception {
   String toString() => 'BindingGateClosedException';
 }
 
-/// SC-01 rule 1: binding verification is a gate, not a step.
+/// Binding verification is a gate, not a step.
 ///
 /// Each connection ([startConnection]: session activation, every
 /// networkRecovered / appResume edge) is verified against the server's
@@ -90,11 +90,10 @@ class BindingGateClosedException implements Exception {
 /// A failed probe leaves the connection unverified and is retried with
 /// [BackoffSchedule]; a different server blocks without retrying.
 ///
-/// It also checks locally that the binding's user is the signed-in user
-/// (spec 7.4). Without credentials, when the row's user differs or is
-/// unknown (NULL), or when the row has no instance id (never written: no
-/// server may adopt it), the gate stays [BindingNoSession] and sends
-/// nothing.
+/// It also checks locally that the binding's user is the signed-in user.
+/// Without credentials, when the row's user differs or is unknown (NULL),
+/// or when the row has no instance id (never written: no server may adopt
+/// it), the gate stays [BindingNoSession] and sends nothing.
 class ServerBindingGate implements TokenPermit {
   ServerBindingGate({
     required ServerBindingRepository repository,
@@ -155,15 +154,15 @@ class ServerBindingGate implements TokenPermit {
 
   /// The last settled verdict was a failed check. Kept through its backoff
   /// retries and a new connection's probe; cleared by any other verdict,
-  /// [stop] included (sign-off OPEN-M-11 Part N review F1).
+  /// [stop] included.
   bool get lastVerdictFailed => _lastVerdict is BindingUnverified;
 
   /// True from a connection start (or a retry) until its verdict is published.
   bool _verdictPending = false;
 
-  /// The token client's rule (sign-off OPEN-M-11, 2026-11-17): the token may
-  /// go to [url] only while this connection is verified, the app is online,
-  /// and [url] is under the verified base URL. Synchronous.
+  /// The token client's rule: the token may go to [url] only while this
+  /// connection is verified, the app is online, and [url] is under the
+  /// verified base URL. Synchronous.
   @override
   bool allowsTokenTo(Uri url) {
     if (_closed ||
@@ -257,7 +256,7 @@ class ServerBindingGate implements TokenPermit {
   static const tokenWaitBound = Duration(seconds: 10);
 
   /// For requests that do not go through the token client (cover art, the
-  /// upload preview): the same rule as the token client (sign-off OPEN-M-11).
+  /// upload preview): the same rule as the token client.
   /// False at once when closed or signed out; otherwise it waits only for a
   /// pending verdict ([verdictSettled]), then answers [allowsTokenTo]. Never
   /// starts a probe, never throws.
@@ -325,8 +324,8 @@ class ServerBindingGate implements TokenPermit {
   /// gone out since then, so a 401 arriving now came from that other server.
   bool _differentSinceVerified = false;
 
-  /// A request with the token got a 401 (Phase M 7.7). Who sent it decides
-  /// what it means, and the token is withheld from that moment on.
+  /// A request with the token got a 401. Who sent it decides what it means,
+  /// and the token is withheld from that moment on.
   ///
   /// [servedBy], the answer's own `X-Server-Instance-Id` stamp (the server
   /// stamps every answer, its 401s included), says who sent it: the bound
@@ -375,8 +374,8 @@ class ServerBindingGate implements TokenPermit {
     unawaited(_verify(_generation, baseUrl, true));
   }
 
-  /// Closes the gate after a 401 (Phase M 7.7): no more probes, and awaiters
-  /// keep waiting until [dispose] (the scope rebuild) ends the wait.
+  /// Closes the gate after a 401: no more probes, and awaiters keep waiting
+  /// until [dispose] (the scope rebuild) ends the wait.
   void closeSignedOut() {
     if (_closed || _signedOut) return;
     _signedOut = true;
@@ -389,7 +388,7 @@ class ServerBindingGate implements TokenPermit {
   /// connection) so a later report can name the connection it ran on.
   int? get verifiedConnection => _state is BindingVerified ? _generation : null;
 
-  /// SC-01 rule 6: a run on [connection] found a page stamped by another
+  /// A run on [connection] found a page stamped by another
   /// instance ([changed]). Blocks as a different server only while that same
   /// connection is still the verified one; dropped otherwise.
   void reportDifferentInstance(
@@ -447,7 +446,7 @@ class ServerBindingGate implements TokenPermit {
       // No credentials, no row, a row for another (or an unknown) user, or a
       // row without the bound server's instance id (never written: the
       // sign-in stores it; unknown is never "any server"): never verify,
-      // never probe. Runners keep waiting (spec 7.4).
+      // never probe. Runners keep waiting.
       if (_signedInUserId == null ||
           row == null ||
           row.userId != _signedInUserId ||
@@ -475,7 +474,7 @@ class ServerBindingGate implements TokenPermit {
       }
       final bound = current.instanceId;
       final server = identity.instanceId;
-      // Exact on purpose (SC-01): this decides a reset, and both ids come from
+      // Exact on purpose: this decides a reset, and both ids come from
       // the server's own answers. Only the header stamp is compared leniently.
       if (bound != null && server != null && bound != server) {
         _verifiedBaseUrl = null;
@@ -549,7 +548,7 @@ class ServerBindingGate implements TokenPermit {
   }
 }
 
-/// The scope's SC-01 binding gate, shared by recovery triggers and the
+/// The scope's binding gate, shared by recovery triggers and the
 /// session's sync entry points. Scope-bound: a reset builds a new one.
 final Provider<ServerBindingGate> serverBindingGateProvider =
     Provider<ServerBindingGate>((ref) {

@@ -4,23 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:mocktail/mocktail.dart';
 
-import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/playback/just_audio_engine.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
+import '../helpers/server_binding.dart' show FixedPermit;
+
 class MockAudioPlayer extends Mock implements ja.AudioPlayer {}
 
 class FakeAudioSource extends Fake implements ja.AudioSource {}
-
-/// Fixture: the media token is allowed (sign-off OPEN-M-11 step D).
-class _AllowAll implements TokenPermit {
-  @override
-  bool allowsTokenTo(Uri url) => true;
-  @override
-  Future<void> verdictSettled() async {}
-}
 
 void main() {
   late MockAudioPlayer player;
@@ -432,8 +425,8 @@ void main() {
       expect(controller!.loadedItemIds, [1, 2, 3]);
     });
 
-    // Review major 1: a download suspected after a failure streams, even
-    // though its entry still records the file, until playback resolves it.
+    // A download suspected after a failure streams, even though its entry still
+    // records the file, until playback resolves it.
     test('a suspected download is rebuilt as the stream and stays one',
         () async {
       final policy = LocalSourcePolicy();
@@ -746,8 +739,8 @@ void main() {
       expect(inserted, [2], reason: "the old seed's next insert is dropped");
       final items = <int?>[];
       final sub = controller!.currentItemIdStream.listen(items.add);
-      // 7P.1: the next item (an explained advance); on the old seed index 1
-      // would have named item 2.
+      // The next item (an explained advance); on the old seed index 1 would
+      // have named item 2.
       currentIndex = 1;
       currentIndexController.add(1);
       await pumpEventQueue();
@@ -1000,10 +993,10 @@ void main() {
       await sub.cancel();
     });
 
-    // Live gate (2026-11-07, macOS): after a source error the plugin sits
-    // deactivated (or stuck loading the dead source) with `playing` still
-    // true, so neither a seek, a play nor a plain new seed starts the next
-    // item. The next seed resets the plugin first.
+    // After a source error (seen on macOS) the plugin sits deactivated (or
+    // stuck loading the dead source) with `playing` still true, so neither a
+    // seek, a play nor a plain new seed starts the next item. The next seed
+    // resets the plugin first.
     test('live gate: the first seed after a source error stops the plugin '
         'first; later seeds do not', () async {
       final calls = <String>[];
@@ -1059,10 +1052,9 @@ void main() {
       await sub.cancel();
     });
 
-    // Review (2026-11-07): a held failure belongs to the source the plugin
-    // was on; a seek elsewhere, a stop or the seed's own load failure must
-    // not re-report it against another item (since decision 6 that could
-    // mark a healthy download damaged).
+    // A held failure belongs to the source the plugin was on; a seek
+    // elsewhere, a stop or the seed's own load failure must not re-report it
+    // against another item (that could mark a healthy download damaged).
     group('review: a held failure is not blamed on another item', () {
       Future<List<EngineSourceFailure>> holdDuringInsert() async {
         when(() => player.play()).thenAnswer((_) async {});
@@ -1473,8 +1465,7 @@ void main() {
     });
   });
 
-  // Phase M §7.2, SC-27 Phase M amendment, M-U20: the engine builds stream
-  // URIs from its scope's base URL, passed explicitly.
+  // The engine builds stream URIs from its scope's base URL, passed explicitly.
   test('stream sources use the base URL the engine was built with', () async {
     final engine = JustAudioEngine(player, streamBaseUrl: 'http://scope:9/base');
     addTearDown(engine.dispose);
@@ -1495,10 +1486,9 @@ void main() {
         'http://scope:9/base/tracks/abc/stream');
   });
 
-  // Phase M §7.3 / SC-27 Phase M amendment (M-U20, exit proof): the player's
-  // stream URI is the ONE place a token appears in a URL: the scope's media
-  // token as `?access_token=`, because just_audio can't send headers on
-  // every platform.
+  // The player's stream URI is the ONE place a token appears in a URL: the
+  // scope's media token as `?access_token=`, because just_audio can't send
+  // headers on every platform.
   group('Phase M: media token', () {
     Future<Uri> seededUri(JustAudioEngine engine, {String? quality}) async {
       if (quality != null) engine.setStreamQuality(quality);
@@ -1517,13 +1507,13 @@ void main() {
       return (sources.single as ja.UriAudioSource).uri;
     }
 
-    // Sign-off OPEN-M-11 step D: only while the binding gate allows it (an
-    // allowing permit here; media_token_permit_test covers the rule).
+    // Only while the binding gate allows it (an allowing permit here;
+    // media_token_permit_test covers the rule).
     test('stream sources carry the scope media token as access_token',
         () async {
       final engine = JustAudioEngine(player,
           streamBaseUrl: 'http://scope:9', streamMediaToken: 'media-token-A',
-          mediaTokenPermit: _AllowAll());
+          mediaTokenPermit: const FixedPermit());
       addTearDown(engine.dispose);
       final uri = await seededUri(engine, quality: '256');
       expect(uri.path, '/tracks/abc/stream');
@@ -1563,9 +1553,8 @@ void main() {
     });
   });
 
-  // Phase M §7.2 "No secrets in logs" (M-U20, exit proof): player errors can
-  // quote the stream URL; the engine redacts the access_token value from
-  // what it logs and from the messages it reports onward.
+  // Player errors can quote the stream URL; the engine redacts the access_token
+  // value from what it logs and from the messages it reports onward.
   group('Phase M: redacted player errors', () {
     const leaky = 'Could not load http://scope:9/tracks/abc/stream'
         '?quality=256&access_token=media-token-A (404)';
@@ -1625,8 +1614,8 @@ void main() {
       expect(failures.single.errorMessage, isNot(contains('media-token-A')));
     });
 
-    // Review r1 m-R1-31: the two remaining sites, a load error that is not
-    // a PlayerException and a held failure re-reported at settle.
+    // Two more sites: a load error that is not a PlayerException and a held
+    // failure re-reported at settle.
     test('a non-player load error is reported without the token', () async {
       when(
         () => player.setAudioSources(
@@ -1717,8 +1706,8 @@ void main() {
     });
   });
 
-  // SC-27 §6 row 1 (7P.1): a native command that fails is a typed value on
-  // the engine's stream, never only a log line.
+  // A native command that fails is a typed value on the engine's stream,
+  // never only a log line.
   group('7P.1 typed command failure', () {
     late List<EngineCommandFailure> failures;
     late StreamSubscription<EngineCommandFailure> failureSub;
@@ -1818,7 +1807,7 @@ void main() {
     });
   });
 
-  // 7P.1: after a native command failed the engine no longer knows what the
+  // After a native command failed the engine no longer knows what the
   // plugin holds. Nothing is settled, committed or labelled naturalAdvance
   // until the core reseeds (rebuild from queue data).
   group('7P.1 divergence', () {
@@ -2034,7 +2023,7 @@ void main() {
     });
   });
 
-  // 7P.1: just_audio's seek() returns without seeking while the plugin is
+  // just_audio's seek() returns without seeking while the plugin is
   // loading (just_audio 0.10.5 `seek`, `case ProcessingState.loading`).
   group('7P.1 dropped seek', () {
     late List<PlaybackObservation> seen;
@@ -2158,8 +2147,8 @@ void main() {
     });
   });
 
-  // 7P.1: an index the plugin reports outside any transition is trusted only
-  // when it can be explained: the same item, the next one, or the wrap to the
+  // An index the plugin reports outside any transition is trusted only when
+  // it can be explained: the same item, the next one, or the wrap to the
   // first under a native loop-all the engine asked for. A late report of the
   // old playlist is never committed.
   group('7P.1 unexplained index', () {
@@ -2287,13 +2276,13 @@ void main() {
     });
   });
 
-  // 7-R1-05 (7P.1 R1-06): just_audio keeps the plugin's old index until the
-  // platform reports the new one, so after an edit that shifts the playing
-  // item (a remove or insert before it, a rebuild around it) the index read
-  // at the settle can be the pre-edit one. An index is explained by the
-  // playlist as it was when the command that moved it was issued, never by
-  // the playlist now: the stale index is not a natural advance and not a
-  // failure; the plugin's fresh report confirms the item.
+  // just_audio keeps the plugin's old index until the platform reports the
+  // new one, so after an edit that shifts the playing item (a remove or
+  // insert before it, a rebuild around it) the index read at the settle can
+  // be the pre-edit one. An index is explained by the playlist as it was
+  // when the command that moved it was issued, never by the playlist now:
+  // the stale index is not a natural advance and not a failure; the plugin's
+  // fresh report confirms the item.
   group('7-R1-05 stale index after an edit', () {
     late List<PlaybackObservation> seen;
     late List<int?> items;
@@ -2350,9 +2339,9 @@ void main() {
     Iterable<PlaybackObservation> advances() => seen.where(
         (o) => o.transitionCause == PlaybackTransitionCause.naturalAdvance);
 
-    // 7-R2-12: a replacement queue seeded while reports of the old queue's
-    // steps are still outstanding starts from a fresh trail: its settle and
-    // its first reports are explained by the new queue only.
+    // A replacement queue seeded while reports of the old queue's steps are
+    // still outstanding starts from a fresh trail: its settle and its first
+    // reports are explained by the new queue only.
     test('7-R2-12 a new seed drops the old queue\'s outstanding steps: the '
         'new queue settles certain and advances normally', () async {
       await seeded(); // b plays at index 1
@@ -2494,10 +2483,9 @@ void main() {
       expect(advances(), isEmpty);
       expect(failures, isEmpty);
       // Only the final index arrives (a platform that coalesces the steps'
-      // reports): it cannot be told from the first of the in-order reports
-      // (review r1, P1), so it is read as the older step. Nothing moves and
-      // nothing fails; every step names c, so the observation is certain
-      // (review r2) ...
+      // reports): it cannot be told from the first of the in-order reports,
+      // so it is read as the older step. Nothing moves and nothing fails;
+      // every step names c, so the observation is certain ...
       report(1); // c, as the rebuilt playlist has it
       await pumpEventQueue();
       expect(items, isEmpty);
@@ -2547,13 +2535,11 @@ void main() {
     });
 
     // The same rule for an item seek (a skip or a tap): until the plugin
-    // reports the target's index, it may still report the item it left
-    // (7P.1's residual, its live-gate check 2).
-    // 7-fix-r1-pb review r1 (findings 1–4): the plugin reports each native
-    // step's index in order. A report is explained by the step it belongs to;
-    // only the report of the last step confirms the item, and the settle
-    // never confirms early because the stale value happens to equal the
-    // current one.
+    // reports the target's index, it may still report the item it left.
+    // The plugin reports each native step's index in order. A report is
+    // explained by the step it belongs to; only the report of the last step
+    // confirms the item, and the settle never confirms early because the
+    // stale value happens to equal the current one.
     group('review r1: reports belong to the steps, in order', () {
       Future<void> reportAll(List<int> indices) async {
         for (final i in indices) {
@@ -2732,10 +2718,9 @@ void main() {
       });
     });
 
-    // Re-check R2-1 (the playing source is the last one) and the trade-off of
-    // DEV-7fixpb-05: each recorded step carries the item the plugin is on, so
-    // a report naming the committed item is a certain observation even while
-    // later steps' reports are outstanding.
+    // The playing source is the last one; each recorded step carries the
+    // item the plugin is on, so a report naming the committed item is a
+    // certain observation even while later steps' reports are outstanding.
     group('review r2: the playing source last, and certainty by item', () {
       setUp(() {
         when(() => player.seek(any(), index: any(named: 'index')))
@@ -3014,7 +2999,7 @@ void main() {
     });
   });
 
-  // 7P.1: commands the engine sends the plugin directly are typed too. Only a
+  // Commands the engine sends the plugin directly are typed too. Only a
   // failed pause leaves the output untrusted (it may still be audible).
   group('7P.1 direct command failures', () {
     late List<EngineCommandFailure> failures;
@@ -3112,8 +3097,8 @@ void main() {
     });
   });
 
-  // 7P.1 (5B.0d m5): the core acknowledges window coverage only once the
-  // engine reports the native work applied.
+  // The core acknowledges window coverage only once the engine reports the
+  // native work applied.
   group('7P.1 whenApplied', () {
     setUp(() => when(() => player.play()).thenAnswer((_) async {}));
 
@@ -3163,8 +3148,8 @@ void main() {
     });
   });
 
-  // 7P.1 review r1 (R1-03): the seeks that follow a source replacement go
-  // through the same dropped-seek check.
+  // The seeks that follow a source replacement go through the same
+  // dropped-seek check.
   group('7P.1 review r1 engine', () {
     late List<EngineCommandFailure> failures;
     late StreamSubscription<EngineCommandFailure> sub;
@@ -3263,9 +3248,8 @@ void main() {
     });
   });
 
-  // 7P.2 (SC-27 §6 "one local-vs-remote decision point"): the resolver
-  // decides, the engine applies the target's source kind and never
-  // second-guesses it from the recorded download.
+  // The resolver decides, the engine applies the target's source kind and
+  // never second-guesses it from the recorded download.
   group('7P.2 the engine applies the target source kind', () {
     setUp(() => when(() => player.play()).thenAnswer((_) async {}));
 
@@ -3346,8 +3330,8 @@ void main() {
       }
     });
 
-    // 5B.0d m6: a failed load is classified by the source the engine
-    // built, so the load event names it.
+    // A failed load is classified by the source the engine built, so the
+    // load event names it.
     for (final (kind, path) in [
       (PlaybackSourceKind.remote, null),
       (null, '/dl/u1'),
@@ -3386,7 +3370,7 @@ void main() {
     });
   });
 
-  // 7P.2: a rebuild re-decides nothing behind the resolver's back. A source
+  // A rebuild re-decides nothing behind the resolver's back. A source
   // keeps the kind the engine applied unless the rule's own verdict for its
   // entry changed since it was built (a new download, a deletion, a suspect).
   group('7P.2 engine rebuilds keep the applied kind', () {
@@ -3448,8 +3432,8 @@ void main() {
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.remote);
     });
 
-    // Review r1 R1-02: a changed verdict that needs no rebuild is still
-    // remembered, so a later re-download to the same path is new evidence.
+    // A changed verdict that needs no rebuild is still remembered, so a
+    // later re-download to the same path is new evidence.
     test('a re-download to the same path after the claim was cleared plays '
         'the file', () async {
       await seedRemote();
@@ -3463,8 +3447,8 @@ void main() {
       expect(controller!.sourceKindOf(1), PlaybackSourceKind.local);
     });
 
-    // Review r1 R1-01: a kept `local` never bypasses the rule: a download
-    // suspected since is not reloaded by a reseed without a new decision.
+    // A kept `local` never bypasses the rule: a download suspected since is
+    // not reloaded by a reseed without a new decision.
     test('a local kind for a suspected download builds the stream', () async {
       final policy = LocalSourcePolicy();
       final engine = JustAudioEngine(player, localSources: policy);

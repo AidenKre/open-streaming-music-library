@@ -1,14 +1,12 @@
-// Phase 9A.1c (spec §3 "Performance fixture"; review §3; decision O14): the
-// seeded 100,000-event / 10,000-track statistics fixture and its independent
-// oracle. The generator and the oracle share nothing with the code under
-// test: their own PRNG, their own reading of the spec §2 rules in plain Dart,
-// no production SQL fragment. The recorded counts and checksum below prove a
-// later run generates the same data (recorded in stats_perf_test.dart).
+// The seeded 100,000-event / 10,000-track statistics fixture and its
+// independent oracle. The generator and the oracle share nothing with the
+// code under test: their own PRNG, their own reading of the statistic rules
+// in plain Dart, no production SQL fragment.
 //
 // Evidence recorded 2026-11-12 (macOS, debug-mode `flutter test`, in-memory
 // Drift, machine shared with other runs: load average 6.5–7.3 on 12 cores;
 // medians of 3; timings vary up to tenfold under load, so no test asserts
-// them; reprint with OSML_PERF_EVIDENCE=1, see stats_perf_test.dart):
+// them):
 //   load 30 days 74 ms, this UTC year 243 ms, all time 807 ms;
 //   ranking page 1 (all time): tracks 134 ms, artists 182 ms, albums 231 ms.
 //   All time per statement: totals ~170 ms (walks every play row: it also
@@ -16,12 +14,9 @@
 //   catalog lookups per row), buckets ~45 ms, hydration 0 ms.
 //   Plans: every history_events read is SEARCH … idx_history_events_kind_
 //   occurred (kind=? AND occurred_at>? AND occurred_at<?), totals (kind=?);
-//   no SCAN. The spec's candidate index (kind, entity_type, occurred_at,
+//   no SCAN. The candidate index (kind, entity_type, occurred_at,
 //   entity_ref), created in the test DB only: SQLite uses it, no measurable
-//   gain (all time 724 vs 807 ms, within noise), so it is not added (D5).
-import 'dart:convert';
-
-import 'package:crypto/crypto.dart';
+//   gain (all time 724 vs 807 ms, within noise), so it is not added.
 import 'package:drift/drift.dart';
 import 'package:frontend/database/database.dart';
 
@@ -39,8 +34,8 @@ const perfAlbumCount = 1000;
 /// Played refs with no catalog row (deleted or never synced tracks).
 const perfGoneCount = 200;
 
-/// Spec §2 as the oracle reads it (independent of the repository): seconds
-/// above a week of played audio are implausible (the 9A.1c bound).
+/// The statistic rules as the oracle reads them (independent of the
+/// repository): seconds above a week of played audio are implausible.
 const _oracleMaxSeconds = 604800.0;
 
 const _dayMs = 86400000;
@@ -72,8 +67,6 @@ class PerfEvent {
   final int at;
   final double? seconds;
   final double? length;
-
-  String get canonical => '$uuid|$kind|$type|$ref|$at|$seconds|$length';
 }
 
 class PerfTrack {
@@ -89,14 +82,19 @@ String trackUuid(int i) => 'pt-${i.toString().padLeft(5, '0')}';
 class PerfFixture {
   PerfFixture._(this.tracks, this.events);
 
-  factory PerfFixture.generate() {
+  /// [events] and [tracks] default to the full sizes; a smaller fixture draws
+  /// the same generator over fewer events and tracks.
+  factory PerfFixture.generate({
+    int events = perfEventCount,
+    int tracks = perfTrackCount,
+  }) {
     final rng = _Lcg(perfSeed);
-    final tracks = [
-      for (var i = 0; i < perfTrackCount; i++)
+    final trackList = [
+      for (var i = 0; i < tracks; i++)
         PerfTrack(trackUuid(i), _trackArtist(i), _trackAlbum(i)),
     ];
-    final events = <PerfEvent>[];
-    for (var i = 0; i < perfEventCount; i++) {
+    final eventList = <PerfEvent>[];
+    for (var i = 0; i < events; i++) {
       final shape = rng.below(1000);
       // Kinds and types: mostly track plays, plus clicks, an unknown future
       // kind and plays of a non-track type (stored, never counted).
@@ -113,7 +111,7 @@ class PerfFixture {
         ref = 'gone-${rng.below(perfGoneCount).toString().padLeft(3, '0')}';
       } else {
         final u = rng.unit();
-        ref = trackUuid((u * u * u * perfTrackCount).floor());
+        ref = trackUuid((u * u * u * tracks).floor());
       }
       // Starts over the last three years; 0.5 % in the future.
       final future = rng.below(200) == 0;
@@ -137,14 +135,19 @@ class PerfFixture {
         1 => 0.0,
         _ => (30000 + rng.below(370000)) / 1000,
       };
-      events.add(PerfEvent('pe-${i.toString().padLeft(6, '0')}', kind, type,
+      eventList.add(PerfEvent('pe-${i.toString().padLeft(6, '0')}', kind, type,
           ref, at, seconds, length));
     }
-    return PerfFixture._(tracks, events);
+    return PerfFixture._(trackList, eventList);
   }
 
   final List<PerfTrack> tracks;
   final List<PerfEvent> events;
+
+  /// The tracks by UUID, built once for [oracle].
+  late final Map<String, PerfTrack> _byUuid = {
+    for (final t in tracks) t.uuid: t,
+  };
 
   /// Albums 1..1000 belong to artists 1..500; the extra albums
   /// 1001..1010 name artist 8888, which has no row (an orphan parent).
@@ -175,18 +178,6 @@ class PerfFixture {
 
   static bool _albumExists(int id) => id >= 1 && id <= perfAlbumCount + 10;
 
-  /// SHA-256 over every generated event and track, one canonical line each.
-  String checksum() {
-    final b = StringBuffer();
-    for (final t in tracks) {
-      b.writeln('${t.uuid}|${t.artistId}|${t.albumId}');
-    }
-    for (final e in events) {
-      b.writeln(e.canonical);
-    }
-    return sha256.convert(utf8.encode(b.toString())).toString();
-  }
-
   /// Inserts the catalog and the events (local ids 1..N in generation order).
   /// [eventLimit] seeds only the first that many events (a smaller history
   /// over the same catalog, for probes that must stay short).
@@ -209,7 +200,7 @@ class PerfFixture {
           uuidId: t.uuid,
           createdAt: 1700000000,
           lastUpdated: 1700000100,
-          revision: const Value(1),
+          revision: 1,
         ));
         b.insert(db.trackmetadata, TrackmetadataCompanion(
           uuidId: Value(t.uuid),
@@ -240,7 +231,6 @@ class PerfFixture {
 
   /// The oracle for the half-open window `[start, min(end, now))`.
   PerfExpect oracle({required int? startMs, required int endMs}) {
-    final byUuid = {for (final t in tracks) t.uuid: t};
     final countedEnd = endMs < perfNowMs ? endMs : perfNowMs;
     var micros = 0;
     var q = 0;
@@ -249,7 +239,6 @@ class PerfFixture {
     var uMicros = 0;
     var uQ = 0;
     var future = 0;
-    var overlong = 0;
     final trackRank = <String, List<int>>{};
     final artistRank = <int, List<int>>{};
     final albumRank = <int, List<int>>{};
@@ -258,11 +247,7 @@ class PerfFixture {
       final s = e.seconds;
       if (s == null || !(s > 0) || s == double.infinity) continue;
       final inWindow = (startMs == null || e.at >= startMs) && e.at < countedEnd;
-      if (s > _oracleMaxSeconds) {
-        // Counted as overlong whatever its date (in range, or future).
-        if (inWindow || e.at >= perfNowMs) overlong++;
-        continue;
-      }
+      if (s > _oracleMaxSeconds) continue;
       if (e.at >= perfNowMs) future++;
       if (!inWindow) continue;
       final len = e.length;
@@ -277,7 +262,7 @@ class PerfFixture {
         uniq.add(e.ref);
       }
       days.add(e.at ~/ _dayMs);
-      final track = byUuid[e.ref];
+      final track = _byUuid[e.ref];
       if (track == null) {
         uMicros += m;
         if (qualified) uQ++;
@@ -285,7 +270,7 @@ class PerfFixture {
       }
       _add(trackRank, track.uuid, m, qualified);
       // Parents rank only when their rows exist (an album also needs its
-      // album artist's row): the spec's "current catalog parent IDs".
+      // album artist's row).
       if (_artistExists(track.artistId)) {
         _add(artistRank, track.artistId, m, qualified);
       }
@@ -302,7 +287,6 @@ class PerfFixture {
       unavailableMicros: uMicros,
       unavailableQualified: uQ,
       futureCount: future,
-      overlongCount: overlong,
       tracks: _rank(trackRank),
       artists: _rank(artistRank),
       albums: _rank(albumRank),
@@ -334,7 +318,6 @@ class PerfExpect {
     required this.unavailableMicros,
     required this.unavailableQualified,
     required this.futureCount,
-    required this.overlongCount,
     required this.tracks,
     required this.artists,
     required this.albums,
@@ -346,7 +329,6 @@ class PerfExpect {
   final int unavailableMicros;
   final int unavailableQualified;
   final int futureCount;
-  final int overlongCount;
 
   /// Full rankings: (key, micros, qualified), rank order.
   final List<(String, int, int)> tracks;

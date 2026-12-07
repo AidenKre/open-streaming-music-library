@@ -1,4 +1,4 @@
-"""Open candidate pairs end when a layer settles as not comparable (sign-off DEV-6.5-15).
+"""Open candidate pairs end when a layer settles as not comparable.
 
 When a track's fingerprint settles as ``too_short`` or ``low_information``,
 its open fingerprint pairs are removed; when its exact layer settles as
@@ -14,6 +14,7 @@ import pytest
 from app.services.audio_identity import KIND_PCM, ExactUnavailable
 from app.services.fingerprinter import FingerprintFailure, RawFingerprint, pack_fingerprint
 from tests.fingerprint_fixtures import ALGO, BASE
+from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import (
     FLAT_ITEMS,
     FakeClock,
@@ -24,15 +25,9 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
+from tests.upload_test_fixtures import music  # noqa: F401
 
 V1 = "matcher-v1"
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def printed(db, music, name, *, content=None, owner_id=None):
@@ -46,13 +41,6 @@ def printed(db, music, name, *, content=None, owner_id=None):
     sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
             "VALUES (?, 'fpcalc', ?, 200.0, ?, ?)", (uuid_id, ALGO, len(BASE), pack_fingerprint(BASE)))
     return uuid_id
-
-
-def drain(worker, limit=200):
-    for _ in range(limit):
-        if worker.process_one().outcome == "idle":
-            return
-    raise AssertionError("worker never went idle")
 
 
 def pair(db, a, b):
@@ -278,7 +266,7 @@ def test_an_open_exact_pair_survives_an_exact_layer_that_fails(db, music, both):
     assert (row["status"], row["kind"]) == ("open", "exact")
 
 
-# --- the insert and conversion writers (Phase 7's upload path reaches both) -----------------------
+# --- the insert and conversion writers (the upload path reaches both) -----------------------
 
 
 def _unsupported():

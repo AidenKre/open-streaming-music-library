@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/ui/preview_controller.dart';
 
+import '../helpers/fake_preview_engine.dart' show RecordingPreviewControls;
+
 /// The model behind the controller, recording the commands it receives.
 class _RecordingPreview extends PreviewPlayer {
   final calls = <Object>[];
@@ -54,7 +56,7 @@ void main() {
   });
 
   test('the controller provider can be overridden with a fake', () {
-    final fake = _FakeControls();
+    final fake = RecordingPreviewControls();
     final o = ProviderContainer(
         overrides: [previewControlsProvider.overrideWithValue(fake)]);
     addTearDown(o.dispose);
@@ -77,21 +79,4 @@ void main() {
       expect(previewStatusMessage(quiet), isNull, reason: '$quiet');
     }
   });
-}
-
-class _FakeControls implements PreviewControls {
-  @override
-  Future<void> playStaged(String itemUuid) async {}
-
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async {}
-
-  @override
-  Future<void> pause() async {}
-
-  @override
-  Future<void> resume() async {}
-
-  @override
-  Future<void> close() async {}
 }

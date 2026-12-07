@@ -1,11 +1,11 @@
-"""9D.1c: per-row outcomes of an "ok" scrobble reply (spec §7.9 kind 1).
+"""Per-row outcomes of an "ok" scrobble reply.
 
-- "If `accepted` equals the number sent and `ignored` is 0, every row is `sent`."
-- "Otherwise each result is matched to a row by timestamp (two rows with the
+- If `accepted` equals the number sent and `ignored` is 0, every row is `sent`.
+- Otherwise each result is matched to a row by timestamp (two rows with the
   same timestamp are matched in the order sent): ignored code 0 is `sent`; any
-  other code is `ignored` with that code."
-- "A row the reply does not mention is `dropped` (`no_answer`)."
-- "Corrected names in the reply are ignored and never stored."
+  other code is `ignored` with that code.
+- A row the reply does not mention is `dropped` (`no_answer`).
+- Corrected names in the reply are ignored and never stored.
 """
 
 import pytest

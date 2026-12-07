@@ -1,7 +1,6 @@
-// Refactor APP-DUP (guide A.9): the Possible duplicates delete rules as pure
-// model functions, with no controller, manager or provider. The controller's
-// answers over the same rules are in
-// test/ui/duplicates/duplicates_delete_rules_test.dart.
+// The Possible duplicates delete rules as pure model functions, with no
+// controller, manager or provider. The controller's answers over the same
+// rules are in test/ui/duplicates/duplicates_delete_rules_test.dart.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/services/deletion/delete_job.dart';

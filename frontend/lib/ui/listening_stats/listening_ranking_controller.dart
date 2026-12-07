@@ -18,8 +18,8 @@ import 'package:frontend/ui/snapshot_paging_controller.dart';
 /// Which statistics ranking a "See all" page shows.
 enum StatsRankingKind { tracks, artists, albums }
 
-/// A "See all" ranking page's input and presentation state (spec §3 paras
-/// 1, 3, 5; SC-10, SC-26): keyset pages of one snapshot.
+/// A "See all" ranking page's input and presentation state: keyset
+/// pages of one snapshot.
 abstract interface class ListeningRankingControls implements Listenable {
   StatsRankingKind get kind;
 
@@ -222,8 +222,8 @@ class ListeningRankingController
     if (_entries.isEmpty) return;
     final ids = [for (final e in _entries) e.entity];
     // `_watchLoaded` and `cancelLoaded` cancel the previous watch before it
-    // is replaced, and a cancelled subscription delivers nothing
-    // (DR-332-STATS-B-01): no staleness check is needed in the listener.
+    // is replaced, and a cancelled subscription delivers nothing,
+    // so no staleness check is needed in the listener.
     _watch = _ref
         .read(listeningStatsRepositoryProvider)
         .watchCurrent(

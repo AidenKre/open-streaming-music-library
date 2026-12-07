@@ -1,4 +1,4 @@
-// Phase M §7.2 (M-U19 client): `AuthenticatedClient extends http.BaseClient`
+// `AuthenticatedClient extends http.BaseClient`
 // adds `Authorization: Bearer` to every request (the JSON verbs, `getBytes`
 // and `send()`), calls `onUnauthorized` synchronously on a 401 before the
 // response is returned, is a no-op after its scope is disposed, and its
@@ -30,7 +30,7 @@ const _bob = Credentials(
 
 String? _auth(http.BaseRequest r) => r.headers['Authorization'];
 
-/// A permit the test controls (sign-off OPEN-M-11).
+/// A permit the test controls.
 class _FakePermit implements TokenPermit {
   _FakePermit({this.allow = true});
   bool allow;
@@ -101,7 +101,7 @@ void main() {
       expect(_auth(inner.requests.single), 'Bearer api-token-A');
     });
 
-    // Review r1 finding 4: the scope's token always wins (invariant 14); a
+    // The scope's token always wins; a
     // caller that sets another bearer (a revoke meant for the unhooked
     // client) fails loudly instead of revoking the scope's own session.
     test("refuses a request that carries another token's header", () async {
@@ -267,7 +267,7 @@ void main() {
     });
   });
 
-  // Sign-off OPEN-M-11 (2026-11-17): the token is attached only while the
+  // The token is attached only while the
   // permit (the binding gate) says this server is verified. A refused request
   // is never handed to the transport and fails with its own error, which
   // ApiClient neither retries nor reports as a lost connection.
@@ -389,7 +389,7 @@ void main() {
     });
   });
 
-  // Sign-off OPEN-M-11: log-out and Disconnect decide before the gate is
+  // Log-out and Disconnect decide before the gate is
   // stopped whether the revoke may go (today's rule, LocalResetService). The
   // exemption sends exactly one POST /auth/logout with the scope's token,
   // whatever the permit says afterwards, and nothing else.

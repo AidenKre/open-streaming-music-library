@@ -1,12 +1,11 @@
-"""7A.3a S5 (spec §6 step 1: "sanitize path components, pick collision-safe
-filename `<sanitized-stem>-<track_uuid>.<validated-extension>`"; step 2: "Copy
-source to same-filesystem work file ... Probe resulting file for technical
-fields, then build final catalog metadata as those probed fields plus the
-reviewed editable-field overlay (including explicit nulls). Re-probing must not
-erase DB-only edits. ... Fsync; persist prepared journal fields ... Original
-staged source remains recoverable until commit completes."; §3: the staged
-quota "includes ... work copies"; SC-16g; SC-28 rule 5 (`library_root(owner)`
-+ `assert_within`); review 7-U05 original staged source preservation). The
+"""The commit's prepare step. It sanitizes path components and picks a
+collision-safe filename `<sanitized-stem>-<track_uuid>.<validated-extension>`;
+copies the source to a same-filesystem work file; probes the resulting file for
+technical fields, then builds the final catalog metadata as those probed fields
+plus the reviewed editable-field overlay (including explicit nulls), so
+re-probing does not erase DB-only edits; fsyncs and persists the prepared
+journal fields. The original staged source stays recoverable until the commit
+completes. Paths go through `library_root(owner)` + `assert_within`. The
 worker stops at ``prepared``: no move, no insert."""
 
 import json
@@ -14,6 +13,7 @@ import os
 
 import pytest
 
+from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import (
@@ -33,13 +33,6 @@ FINAL_KEYS = {
     "disc_number", "codec", "duration", "bitrate_kbps", "sample_rate_hz", "channels",
     "has_album_art", "cover_art_id",
 }
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _ready(db, music, **kwargs):
@@ -74,7 +67,7 @@ def umask_022():
 
 
 def test_the_work_copy_gets_the_usual_file_mode_not_a_private_one(db, music, umask_022):
-    """Review r1 7-R1-11: the work copy becomes the library master (a hard
+    """The work copy becomes the library master (a hard
     link), so it is created like any file the server writes (0o666 less the
     umask), never owner-only like the staged source."""
     commit = accept(db, _ready(db, music, content=b"audio-A"))
@@ -263,8 +256,6 @@ def test_an_item_no_longer_committing_is_not_prepared(db, music):
 
 
 def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(db, music):
-    # 7-fix-r0 F0-2 (7A.3a review #3): was a retryable upload_commit_failed on
-    # every attempt.
     commit = accept(db, _ready(db, music, filename="a.flac"),
                     edits={"artist": ".uploads", "album": ".staging"})
 
@@ -276,7 +267,7 @@ def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(db,
 
 
 def test_the_final_metadata_and_path_are_nfc(db, music):
-    """Bug row U05-A-08: an NFD tag or edit (macOS tools write them) is
+    """An NFD tag or edit (macOS tools write them) is
     NFC-normalised before the final path is computed, so the upload lands in
     the same artist folder and row as an NFC spelling."""
     import unicodedata

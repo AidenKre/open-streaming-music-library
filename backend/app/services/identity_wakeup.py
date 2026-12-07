@@ -1,4 +1,4 @@
-"""Phase 6.5 (SC-25): the identity writers' post-commit wake-up signal."""
+"""The identity writers' post-commit wake-up signal."""
 
 import threading
 

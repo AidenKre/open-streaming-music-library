@@ -1,5 +1,4 @@
-"""Phase M.0a (M-U09 bootstrap half, spec §4.4): the master admin comes from
-``.env``.
+"""The master admin comes from ``.env``.
 
 Startup runs ``bootstrap_master_admin`` right after ``Database.initialize()``.
 Missing admin variables or a password shorter than 8 characters are fatal.
@@ -18,8 +17,7 @@ from fastapi.testclient import TestClient
 from app.auth.passwords import password_hasher, verify_password
 from app.bootstrap import BootstrapError, bootstrap_master_admin
 from app.config import Settings
-from app.database.database import Database, DatabaseContext
-from tests.schema_fixtures import INIT_SQL
+from tests.database_fixtures import plain_database
 
 PASSWORD = "correct horse battery"
 
@@ -56,9 +54,7 @@ def _settings(**overrides) -> Settings:
 @pytest.fixture
 def db(tmp_path):
     # A plain Database: bootstrap must see no users but its own.
-    database = Database(DatabaseContext(database_path=tmp_path / "database.db", init_sql_path=INIT_SQL))
-    assert database.initialize()
-    return database
+    return plain_database(tmp_path)
 
 
 def _users(db):
@@ -166,7 +162,7 @@ def test_an_invalid_admin_username_is_fatal(db, tmp_path, username):
 
 
 def test_the_env_admin_may_use_a_reserved_name(db, tmp_path):
-    # Reserved names are refused for signup only (spec §4.4).
+    # Reserved names are refused for signup only.
     _boot(db, _settings(osml_admin_username="root"), tmp_path)
     assert _users(db)[0]["username_key"] == "root"
 
@@ -214,7 +210,7 @@ def test_startup_without_admin_variables_fails(configure_app):
             pass
 
 
-# ── password file and permission warning (S8) ───────────────────────────────
+# ── password file and permission warning ────────────────────────────────────
 
 def test_the_password_can_come_from_a_file(db, tmp_path):
     secret = tmp_path / "admin-password"
@@ -290,7 +286,7 @@ def test_a_group_readable_password_file_warns(db, tmp_path, caplog):
     assert any(str(secret) in w and "chmod 600" in w for w in warnings), warnings
 
 
-# ── later boots: rename (S9) ────────────────────────────────────────────────
+# ── later boots: rename ─────────────────────────────────────────────────────
 
 def _add_user(db, username):
     conn = sqlite3.connect(db.context.database_path)
@@ -337,7 +333,7 @@ def test_a_rename_onto_a_taken_name_is_fatal(db, tmp_path):
 
 
 def test_a_rename_onto_a_user_being_deleted_says_to_finish_the_delete(db, tmp_path):
-    """Review r1 m-R1-43: bootstrap runs before the boot delete resume, so a
+    """Bootstrap runs before the boot delete resume, so a
     name held by an unfinished ``users delete`` cannot be freed by this boot;
     the message says how to recover."""
     _boot(db, _settings(), tmp_path)
@@ -350,7 +346,7 @@ def test_a_rename_onto_a_user_being_deleted_says_to_finish_the_delete(db, tmp_pa
     assert "users delete Boss" in str(failed.value)
 
 
-# ── later boots: password change (S10) ──────────────────────────────────────
+# ── later boots: password change ────────────────────────────────────────────
 
 def _add_session(db, token, user_id, revoked_at=None):
     conn = sqlite3.connect(db.context.database_path)
@@ -405,7 +401,7 @@ def test_an_unchanged_password_revokes_nothing(db, tmp_path):
 
 def test_a_weak_parameter_hash_is_rehashed_without_revoking_sessions(db, tmp_path):
     # A hash made under the test-only cheap flag must not stay weak once the
-    # flag is gone (M.0a review #5).
+    # flag is gone.
     admin_id = _boot(db, _settings(), tmp_path)
     _add_session(db, "live", admin_id)
     production = _settings(osml_insecure_fast_password_hashing=False)
@@ -419,7 +415,7 @@ def test_a_weak_parameter_hash_is_rehashed_without_revoking_sessions(db, tmp_pat
     assert _sessions(db) == {"live": None}
 
 
-# ── quality seed (S11) ──────────────────────────────────────────────────────
+# ── quality seed ────────────────────────────────────────────────────────────
 
 def _admin_quality(db, admin_id):
     conn = sqlite3.connect(db.context.database_path)
@@ -457,8 +453,6 @@ def test_a_missing_quality_is_seeded_on_a_later_boot(db, tmp_path):
 
     assert _admin_quality(db, admin_id) == [("128",)]
 
-
-# ── review r1 fixes ─────────────────────────────────────────────────────────
 
 def test_an_empty_password_file_variable_counts_as_unset(db, tmp_path, monkeypatch):
     monkeypatch.setenv("OSML_ADMIN_PASSWORD_FILE", "")

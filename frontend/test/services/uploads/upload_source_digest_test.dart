@@ -183,9 +183,8 @@ void main() {
       );
     });
 
-    // Moved here from the deleted reopenUploadSource group (refactor
-    // APP-UPLOAD, B.9): a file the app may no longer read is unavailable
-    // (reselect), never a changed file.
+    // A file the app may no longer read is unavailable (reselect), never a
+    // changed file.
     test('a file the app may no longer read is unavailable when read',
         skip: skipUnlessChmodDenies, () async {
       final file = File('${dir.path}/song.flac');

@@ -1,13 +1,12 @@
-// What Disconnect and Log out would drop from the upload intents (DEV-7-22,
-// DEV-8-14). Model code: nothing from ui/ (SC-26).
+// What Disconnect and Log out would drop from the upload intents. Model
+// code: nothing from ui/.
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_review.dart' show decodeDraft;
 
 /// What one sign-in holds in the upload intents that Disconnect or Log out
-/// would drop (DEV-7-22, DEV-8-14); see [UploadLossReporter.counts].
+/// would drop; see [UploadLossReporter.counts].
 class UploadLossCounts {
   const UploadLossCounts({
     required this.unsent,
@@ -49,22 +48,14 @@ class UploadLossReporter implements LossReporter {
   Future<UploadLossCounts?> counts() async {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return null;
-    var unsent = 0, drafts = 0, reviews = 0, cancels = 0;
-    for (final i in await _intents.all()) {
-      final state = i.lastState;
-      if (i.bytesOnThisDevice && unsentStates.contains(state)) unsent++;
-      if (reviewableStates.contains(state) &&
-          decodeDraft(i.draftJson).isNotEmpty) {
-        drafts++;
-      }
-      if (state == UploadIntentState.reviewSubmitted) reviews++;
-      if (state == UploadIntentState.cancelling) cancels++;
-    }
+    final read = await _intents.lossCounts();
     return UploadLossCounts(
-      unsent: unsent,
-      reviewDrafts: drafts,
-      unsentReviews: reviews,
-      unsentCancels: cancels,
+      unsent: read.unsent,
+      reviewDrafts: read.drafts
+          .where((json) => decodeDraft(json).isNotEmpty)
+          .length,
+      unsentReviews: read.unsentReviews,
+      unsentCancels: read.unsentCancels,
     );
   }
 

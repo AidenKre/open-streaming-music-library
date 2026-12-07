@@ -1,23 +1,21 @@
-// PR 5A wiring: the history runner reaches recovery, reset and the network.
+// Wiring: the history runner reaches recovery, reset and the network.
 //  * recovery member (after appInfo): requests a pass, recovery edges
 //    bypass backoff, requiresBinding;
 //  * reset: the history participant quiesces right after playback; its loss
 //    line counts every unsent event;
 //  * offline mode drives the poll; an end-to-end pass through the real
 //    providers uploads a local event and clears it.
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
@@ -33,7 +31,10 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
+import '../../helpers/upload_manager_harness.dart';
 
 class _RecordingRunner extends SingleFlightRunner {
   _RecordingRunner()
@@ -66,41 +67,65 @@ HistoryEventPayload _event(String uuid) => HistoryEventPayload(
   occurredAt: 1000,
 );
 
-/// The scope's API client: reset in setUp to one that fails every request;
-/// a test that needs answers installs its own (U26-B-07).
-late ApiClient api;
+/// An API client that fails every request: the scope's default for a case
+/// that must not reach the network; a case that needs answers passes its own.
+ApiClient _noClient() => testApiClient(
+  '',
+  MockClient((_) async => throw StateError('no client installed')),
+);
+
+/// Runs [body] with the history triggers' two timers (the 1 s debounce after
+/// a local insert, the 30 s foreground poll) held in [timers] instead of
+/// started; every other timer is the parent zone's.
+Future<T> _withHeldTriggerTimers<T>(
+  ManualTimers timers,
+  Future<T> Function() body,
+) => runZoned(
+  body,
+  zoneSpecification: ZoneSpecification(
+    createTimer: (self, parent, zone, duration, callback) =>
+        duration == const Duration(seconds: 1) ||
+            duration == const Duration(seconds: 30)
+        ? timers.call(duration, callback)
+        : parent.createTimer(zone, duration, callback),
+  ),
+);
 
 void main() {
-  late AppDatabase db;
-  late String token;
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  setUp(() async {
-    SharedPreferences.setMockInitialValues({});
-    api = testApiClient(
-        '', MockClient((_) async => throw StateError('no client installed')));
-    db = AppDatabase(NativeDatabase.memory());
-    token = await seedTestBinding(db);
-  });
-  tearDown(() => db.close());
-
-  ProviderContainer scope({SingleFlightRunner? runner, TestOffline? offline}) {
-    final c = ProviderContainer(
-      overrides: [
-        apiClientProvider.overrideWithValue(api),
-        databaseProvider.overrideWithValue(db),
-        autoVerifiedGateOverride(),
-        if (runner != null) historyRunnerProvider.overrideWithValue(runner),
-        if (offline != null) offlineModeProvider.overrideWith(() => offline),
-        appInfoProvider.overrideWith((ref) async => const AppInfo(features: FeatureBlocks(history: HistoryFeature(version: 1)))),
-      ],
-    );
-    addTearDown(c.dispose);
-    return c;
-  }
+  /// A scope over the test's own overrides only. A case that touches the
+  /// database passes one ([seedTestBinding] first when it reads the binding)
+  /// and, when the real pass uses the binding, [verifiedGate].
+  ProviderContainer scope({
+    AppDatabase? db,
+    ApiClient? api,
+    ServerBindingGate? gate,
+    bool verifiedGate = false,
+    SingleFlightRunner? runner,
+    TestOffline? offline,
+    AppInfo? info,
+  }) => testContainer(
+    db: db,
+    api: api ?? (db == null ? null : _noClient()),
+    gate: gate,
+    overrides: [
+      if (verifiedGate) autoVerifiedGateOverride(),
+      if (runner != null) historyRunnerProvider.overrideWithValue(runner),
+      if (offline != null) offlineModeProvider.overrideWith(() => offline),
+      appInfoProvider.overrideWith((ref) async => info ?? const AppInfo(features: FeatureBlocks(history: HistoryFeature(version: 1)))),
+    ],
+  );
 
   test('the recovery member requests a pass; edges bypass the backoff', () async {
     final runner = _RecordingRunner();
-    final c = scope(runner: runner);
+    final c = scope(
+      runner: runner,
+      gate: FixedGate(
+        const BindingVerified(token: 'token', instanceId: testInstanceId),
+        allowsToken: true,
+      ),
+    );
     final member = c
         .read(recoverablesProvider)
         .singleWhere((m) => m.recoveryPriority == RecoveryPriority.history);
@@ -137,7 +162,9 @@ void main() {
   });
 
   test('the loss line counts every unsent history event', () async {
-    final c = scope(runner: _RecordingRunner());
+    final db = testDatabase();
+    final token = await seedTestBinding(db);
+    final c = scope(db: db, runner: _RecordingRunner());
     final repo = c.read(historyRepositoryProvider);
     final reset = c.read(localResetServiceProvider);
     expect(await reset.pendingLossSummaries(), isEmpty);
@@ -147,7 +174,7 @@ void main() {
     await repo.recordFailure(token, 'b', reason: 'conflict');
     expect(await reset.pendingLossSummaries(), ['2 unsent history events'],
         reason: 'quarantined events are unsent too');
-    // Branch audit (5A M5): listens not yet saved as events are unsent too.
+    // Listens not yet saved as events are unsent too.
     await repo.checkpointDraft(token, const ListenDraft(
       listenUuid: '66666666-6666-4666-8666-666666666666',
       queueSessionId: 1, queueItemId: 1, trackUuid: 't-1',
@@ -159,21 +186,26 @@ void main() {
 
   test('offline mode suspends and resumes the foreground poll', () async {
     final offline = TestOffline(false);
-    final c = scope(runner: _RecordingRunner(), offline: offline);
-    c.read(offlineModeProvider);
-    final triggers = c.read(historySyncTriggersProvider);
-    triggers.setForeground(true);
-    expect(triggers.isPolling, isTrue);
-    offline.set(true);
-    expect(triggers.isPolling, isFalse);
-    offline.set(false);
-    expect(triggers.isPolling, isTrue);
+    final timers = ManualTimers();
+    await _withHeldTriggerTimers(timers, () async {
+      final c = scope(runner: _RecordingRunner(), offline: offline);
+      c.read(offlineModeProvider);
+      final triggers = c.read(historySyncTriggersProvider);
+      triggers.setForeground(true);
+      expect(triggers.isPolling, isTrue);
+      offline.set(true);
+      expect(triggers.isPolling, isFalse);
+      offline.set(false);
+      expect(triggers.isPolling, isTrue);
+    });
   });
 
   test('end to end: a requested pass uploads a local event and clears it',
       () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db);
     final posted = <List<String>>[];
-    api = testApiClient(
+    final api = testApiClient(
       'http://test',
       MockClient((req) async {
         if (req.method == 'POST' && req.url.path == '/history') {
@@ -194,16 +226,20 @@ void main() {
         return http.Response('not found', 404);
       }),
     );
-    final c = scope();
-    // Audit 5A(a) #1: app info is NOT pre-loaded (as on a cold start); the
-    // pass must load it rather than read "unsupported" from a loading value.
-    await c.read(serverBindingGateProvider).awaitVerified();
-    final repo = c.read(historyRepositoryProvider);
-    await repo.insertLocal(token, _event('a'));
-    final runner = c.read(historyRunnerProvider);
-    runner.request('test', bypassBackoff: true);
-    await pumpEventQueue();
-    await runner.whenIdle();
+    // The insert arms the 1 s debounce; it is held, so the one requested
+    // pass below is the only one that can run.
+    final timers = ManualTimers();
+    await _withHeldTriggerTimers(timers, () async {
+      final c = scope(db: db, api: api, verifiedGate: true);
+      // App info is NOT pre-loaded (as on a cold start); the pass must load
+      // it rather than read "unsupported" from a loading value.
+      await c.read(serverBindingGateProvider).awaitVerified();
+      final repo = c.read(historyRepositoryProvider);
+      await repo.insertLocal(token, _event('a'));
+      final runner = c.read(historyRunnerProvider);
+      runner.request('test', bypassBackoff: true);
+      await runner.whenIdle();
+    });
     expect(posted, [
       ['a'],
     ]);
@@ -211,13 +247,41 @@ void main() {
     expect(row.read<int>('pending_upload'), 0);
   });
 
+  test('a pass with nothing known about the server fails to retry; a server '
+      'answering without the block is a missing capability', () async {
+    final db = testDatabase();
+    await seedTestBinding(db);
+    final unknown = scope(
+      db: db,
+      verifiedGate: true,
+      info: const AppInfo().asBuiltInDefault(),
+    );
+    await unknown.read(serverBindingGateProvider).awaitVerified();
+    final unknownPass = await unknown
+        .read(historySyncServiceProvider)
+        .runPass({'test'});
+    expect(unknownPass, isA<PassFailed>());
+    expect((unknownPass as PassFailed).reason, BackoffReason.transient,
+        reason: 'unknown (null), not "not offered"');
+
+    final answered = scope(db: db, verifiedGate: true, info: const AppInfo());
+    await answered.read(serverBindingGateProvider).awaitVerified();
+    final answeredPass = await answered
+        .read(historySyncServiceProvider)
+        .runPass({'test'});
+    expect(answeredPass, isA<PassFailed>());
+    expect((answeredPass as PassFailed).reason, BackoffReason.capabilityMissing,
+        reason: 'false: the server answered without the block');
+  });
+
   test('a committed local insert notifies the debounce; failed inserts do not', () async {
+    final db = testDatabase();
+    final token = await seedTestBinding(db);
     final triggers = _InsertTriggers();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      historySyncTriggersProvider.overrideWithValue(triggers),
-    ]);
-    addTearDown(c.dispose);
+    final c = testContainer(
+      db: db,
+      overrides: [historySyncTriggersProvider.overrideWithValue(triggers)],
+    );
     final repo = c.read(historyRepositoryProvider);
     await repo.insertLocal(token, _event('debounced'));
     expect(triggers.inserts, 1);

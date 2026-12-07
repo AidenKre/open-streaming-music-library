@@ -1,8 +1,6 @@
-// Exit proof for 6B.1 (Phase 6 §8, review §3 fixture manifest; 6-U06,
-// 6-R01, 6-R02 unit halves). The manifest below lists every entity's
-// newest click by hand; the expected orders are literal lists written from
-// it, not computed by anything resembling the production query.
-import 'package:drift/native.dart';
+// The manifest below lists every entity's newest click by hand; the
+// expected orders are literal lists written from it, not computed by
+// anything resembling the production query.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 const _instance = 'srv-1';
@@ -150,7 +149,7 @@ void main() {
   late RecentlyPlayedRepository repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     final seed = CatalogSeed(db);
     repo = RecentlyPlayedRepository(db, BrowseRepository(db));
     await seedTestBinding(db, instanceId: _instance, reconciled: true);
@@ -193,8 +192,6 @@ void main() {
       await seed.click(type, r, at: at++);
     }
   });
-
-  tearDown(() => db.close());
 
   test('Home: exactly the first 20 of the manifest order', () async {
     final got = await repo.watchRecent().first;

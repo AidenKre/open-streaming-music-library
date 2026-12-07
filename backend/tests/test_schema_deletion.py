@@ -11,21 +11,14 @@ candidate pairs, upload rows and receipts).
 """
 
 import sqlite3
-from pathlib import Path
 
 import pytest
 
-from tests.schema_fixtures import make_two_user_database
-
-
-def _connect(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+from tests.schema_fixtures import connect, make_two_user_database
 
 
 def _seed_identity_rows(conn: sqlite3.Connection) -> None:
-    """Phase 6.5 rows: identities for every live track, one fingerprint, one
+    """Audio-identity rows: identities for every live track, one fingerprint, one
     open and one dismissed pair (one per user)."""
     for uuid in ("u-sam-1", "u-sam-2", "u-alex-1", "u-alex-2"):
         conn.execute(
@@ -58,12 +51,12 @@ SHARED_OPERATION = "00000000-0000-4000-8000-0000000000c1"
 
 
 def _seed_upload_rows(conn: sqlite3.Connection) -> None:
-    """Phase 7 rows for both users under the same client uuids (unique per
+    """Upload rows for both users under the same client uuids (unique per
     owner only): a batch, an imported item, its identity, an acknowledgement,
     a receipt, a reservation and a finished commit journal."""
     for owner, track in ((1, "u-sam-2"), (2, "u-alex-2")):
         conn.execute(
-            "INSERT INTO upload_batches VALUES (?, ?, 'upload', 800, 810)", (owner, SHARED_BATCH)
+            "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at) VALUES (?, ?, 'upload', 800, 810)", (owner, SHARED_BATCH)
         )
         conn.execute(
             "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, "
@@ -107,7 +100,7 @@ def fresh(tmp_path):
     """A fresh database holding two users' libraries (users 1 and 2)."""
     path = tmp_path / "database.db"
     make_two_user_database(path)
-    conn = _connect(path)
+    conn = connect(path)
     try:
         _seed_identity_rows(conn)
         _seed_upload_rows(conn)
@@ -138,8 +131,7 @@ def _job(conn, owner, operation=DELETION_OP, created_at=900, status="accepted"):
 
 
 def test_two_users_may_hold_a_job_under_the_same_operation_uuid(fresh):
-    """Keyed (owner_id, operation_uuid) like its receipt (DEV-7-01)."""
-    conn = _connect(fresh)
+    conn = connect(fresh)
     try:
         for owner in (1, 2):
             _receipt(conn, owner)
@@ -156,7 +148,7 @@ def test_two_users_may_hold_a_job_under_the_same_operation_uuid(fresh):
 
 
 def test_a_job_needs_its_own_owners_receipt(fresh):
-    conn = _connect(fresh)
+    conn = connect(fresh)
     try:
         with pytest.raises(sqlite3.IntegrityError):
             _job(conn, 1)  # no receipt at all
@@ -169,7 +161,7 @@ def test_a_job_needs_its_own_owners_receipt(fresh):
 
 @pytest.mark.parametrize("column,value", [("owner_id", None), ("created_at", None), ("status", None)])
 def test_a_job_requires_its_owner_time_and_status(fresh, column, value):
-    conn = _connect(fresh)
+    conn = connect(fresh)
     try:
         _receipt(conn, 1)
         row = {"owner_id": 1, "operation_uuid": DELETION_OP, "created_at": 900, "status": "accepted"}
@@ -186,7 +178,7 @@ def test_a_job_requires_its_owner_time_and_status(fresh, column, value):
 
 @pytest.mark.parametrize("status,ok", [("accepted", True), ("completed", True), ("running", False), ("", False)])
 def test_a_job_status_is_accepted_or_completed(fresh, status, ok):
-    conn = _connect(fresh)
+    conn = connect(fresh)
     try:
         _receipt(conn, 1)
         if ok:
@@ -236,7 +228,7 @@ def _item(conn, owner, uuid_id=TRACK, *, position=0, status="pending", operation
 @pytest.fixture
 def job(fresh):
     """User 1's accepted job (receipt + job row); yields an open connection."""
-    conn = _connect(fresh)
+    conn = connect(fresh)
     _receipt(conn, 1)
     _job(conn, 1)
     yield conn
@@ -338,15 +330,15 @@ def test_a_journal_row_round_trips_with_unknown_identity_fields_null(job):
 
 
 def test_the_journal_keeps_no_content_hash(job):
-    # Pre-merge B1-03: the deletion proves the file by device, inode and size
-    # (DEV-8-15); nothing ever wrote or read a digest.
+    # The deletion proves the file by device, inode and size; nothing ever
+    # wrote or read a digest.
     columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
     assert "exact_digest" not in columns
 
 
 def test_the_journal_keeps_no_modification_time(job):
-    # Pre-merge B1-03, second half: the proof is device, inode and size
-    # (DEV-8-15); the modification time was written and never read.
+    # The proof is device, inode and size; the modification time is never
+    # written or read.
     columns = {row[1] for row in job.execute("PRAGMA table_info(deletion_journal)")}
     assert "src_mtime_ns" not in columns
     assert {"src_dev", "src_ino", "src_size"} <= columns
@@ -412,7 +404,7 @@ def test_an_item_cannot_be_deleted_under_its_journal(job):
         job.execute("DELETE FROM deletion_job_items")
 
 
-# --- a journal row names one of its own owner's tracks (SC-28, "impossible by construction") --
+# --- a journal row names one of its own owner's tracks (impossible by construction) --
 
 
 def _journal_count(conn):
@@ -438,7 +430,7 @@ def test_a_journal_row_for_an_unknown_uuid_is_refused(job):
 def test_a_journal_row_for_an_already_deleted_track_is_refused(fresh):
     """The journal is written before the catalog delete; a tombstone alone
     (Alex's "Gone", u-alex-3) never gets one."""
-    conn = _connect(fresh)
+    conn = connect(fresh)
     try:
         _receipt(conn, 2)
         _job(conn, 2)
@@ -478,7 +470,7 @@ def test_a_journal_row_cannot_be_moved_to_another_track(job):
 
 
 def test_the_view_hides_a_track_with_a_journal_row(fresh):
-    conn = _connect(fresh)
+    conn = connect(fresh)
     try:
         _receipt(conn, 1)
         _job(conn, 1)

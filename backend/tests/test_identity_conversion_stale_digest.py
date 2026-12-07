@@ -1,4 +1,4 @@
-"""A stored source digest that no longer describes the master (spec §6.3).
+"""A stored source digest that no longer describes the master.
 
 The lossless check may use the stored digest when the row is ``current``. If
 that digest is stale (a file hashed while still being written, or replaced
@@ -6,7 +6,7 @@ out of band), a correct conversion would fail with "did not match" for ever.
 So on a mismatch whose source digest came from storage, the job hashes the
 source once more and fails only if the fresh digest mismatches too. When the
 fresh digest differs from the stored one, the row is marked stale so the
-worker recomputes it. Expected digests come from ffmpeg run directly.
+worker recomputes it. Expected digests come from the recorded exact-hash table.
 """
 
 from pathlib import Path
@@ -19,23 +19,23 @@ from app.services.conversion import TRACK_CHANGED_ERROR
 from app.services.audio_identity import compute_identity
 from tests.sqlite_helpers import sql_dicts
 from tests.tool_call_capture import tool_call
-from tests.identity_conversion_fixtures import _lossless_world, fixtures  # noqa: F401  (fixture)
 from tests.identity_rows import _identity
-from tests.test_identity_conversion import (
+from tests.test_identity_conversion import (  # noqa: F401  (tools is a fixture)
+    EXACT,
     MISMATCH,
+    _label_of,
     _mismatched,
-    _pcm_digest,
+    _recorded_world,
+    tools,
 )
 
 STALE = "f" * 64
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, fixtures):
-    fixture = fixtures["flac24.flac"]
-    expected = _pcm_digest(fixture.path)
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixture, "alac", stored=STALE)
+def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, tools):
+    expected = EXACT["flac24.flac"].digest
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
 
     conv._run_submitted(coordinator)
 
@@ -45,13 +45,12 @@ def test_a_correct_conversion_passes_over_a_stale_stored_digest(tmp_path, fixtur
     row = _identity(db, track.uuid_id)
     assert (row["exact_state"], row["exact_digest"]) == ("current", expected)
     master = Path(db.get_track_by_uuid(track.uuid_id).file_path)
-    assert master.suffix == ".m4a" and _pcm_digest(master) == expected
+    assert master.suffix == ".m4a" and EXACT[_label_of(master)].digest == expected
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale(tmp_path, fixtures):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale(tmp_path, tools):
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     spy.rewrite_temp = _mismatched
     original = source.read_bytes()
 
@@ -69,11 +68,9 @@ def test_a_real_mismatch_over_a_stale_digest_still_fails_and_marks_the_row_stale
     assert wakeup.seen == [(before["generation"] + 1, 0)]  # woken after the mark committed
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_path, fixtures):
-    fixture = fixtures["flac24.flac"]
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixture, "alac", stored=_pcm_digest(fixture.path))
+def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_path, tools):
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
     spy.rewrite_temp = _mismatched
 
     conv._run_submitted(coordinator)
@@ -85,12 +82,11 @@ def test_a_mismatch_over_a_correct_stored_digest_fails_and_leaves_the_row(tmp_pa
     assert wakeup.seen == []
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_track_change_during_the_re_hash_is_a_track_change_not_absorbed(tmp_path, fixtures):
+def test_a_track_change_during_the_re_hash_is_a_track_change_not_absorbed(tmp_path, tools):
     """Another writer bumps the generation while the source is hashed again: the
     job must not adopt that generation as its own."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     real = spy.__call__
 
     class BumpingSpy(type(spy)):
@@ -125,8 +121,7 @@ def _failing_source_rehash(spy, reason):
     def failing_source(path, codec_hint, **kwargs):
         if ".tagged." in Path(path).name:
             return real(path, codec_hint, **kwargs)
-        # The real source hash used to be computed here and thrown away; the
-        # call is still recorded on the spy, nothing hashes the file.
+        # The call is recorded on the spy; nothing hashes the file.
         spy.calls.append((Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs)))
         return AudioIdentity(exact=ExactUnavailable("failed", reason),
                              tool_versions=None, computed_at=1)
@@ -134,15 +129,14 @@ def _failing_source_rehash(spy, reason):
     return failing_source
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("reason", ["timeout", "decode_error", "tool_missing"])
-def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(tmp_path, fixtures, reason):
+def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(tmp_path, tools, reason):
     """The converted audio did not match the stored digest, and nothing clears
     that evidence: the job fails, the original stays, the message says the
     conversion could not be verified (not that it did not match), and the row
     is marked stale so the worker recomputes it and a retry can pass."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     orch.compute_identity = _failing_source_rehash(spy, reason)
     original = source.read_bytes()
 
@@ -159,12 +153,11 @@ def test_a_re_hash_that_cannot_run_after_a_mismatch_fails_the_job_unverified(tmp
     assert wakeup.seen == [(before["generation"] + 1, 0)]  # woken after the mark committed
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, fixtures):
+def test_a_killed_re_hash_stops_the_job_and_keeps_the_original(tmp_path, tools):
     """A re-hash killed (shutdown or cancel) after a stored-digest mismatch stops
     the job with the "check stopped" text; the master is untouched."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     orch.compute_identity = _failing_source_rehash(spy, "killed")
     original = source.read_bytes()
 
@@ -185,14 +178,12 @@ def _stale_parameters(db, uuid_id):
          (STALE, uuid_id))
 
 
-@pytest.mark.requires_ffmpeg
-def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fresh_hash(tmp_path, fixtures):
+def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fresh_hash(tmp_path, tools):
     """The stored row is not trusted for its parameters either: the source is hashed
     again, the conversion is verified against that, and the row is marked stale."""
-    fixture = fixtures["flac24.flac"]
-    expected = _pcm_digest(fixture.path)
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixture, "alac", stored=STALE)
+    expected = EXACT["flac24.flac"].digest
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     _stale_parameters(db, track.uuid_id)
 
     conv._run_submitted(coordinator)
@@ -205,10 +196,9 @@ def test_stored_parameters_that_differ_from_the_output_are_checked_against_a_fre
     assert (row["exact_state"], row["exact_digest"]) == ("current", expected)
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, fixtures):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, tools):
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     _stale_parameters(db, track.uuid_id)
     spy.rewrite_temp = _mismatched
     original = source.read_bytes()
@@ -220,10 +210,9 @@ def test_a_real_mismatch_behind_stale_stored_parameters_still_fails(tmp_path, fi
     conv._assert_track_untouched(db, track, source, original)
 
 
-@pytest.mark.requires_ffmpeg
-def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(tmp_path, fixtures):
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(tmp_path, tools):
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     _stale_parameters(db, track.uuid_id)
     orch.compute_identity = _failing_source_rehash(spy, "timeout")
     original = source.read_bytes()
@@ -235,16 +224,14 @@ def test_stale_stored_parameters_with_a_re_hash_that_cannot_run_fail_unverified(
     conv._assert_track_untouched(db, track, source, original)
 
 
-# --- each clause of the fresh-hash decision on its own (review r3, 6-5-R3-03) -------------------
+# --- each clause of the fresh-hash decision on its own -------------------
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_stale(tmp_path, fixtures):
+def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_stale(tmp_path, tools):
     """The stored digest is right but its sample rate is not: the row did not describe
     the file, so it is marked stale even though the fresh digest equals the stored one."""
-    fixture = fixtures["flac24.flac"]
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixture, "alac", stored=_pcm_digest(fixture.path))
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=EXACT["flac24.flac"].digest)
     sql_dicts(db, "UPDATE track_audio_identity SET sample_rate_hz = 8000 WHERE uuid_id = ?", (track.uuid_id,))
 
     conv._run_submitted(coordinator)
@@ -256,8 +243,7 @@ def test_a_correct_stored_digest_with_wrong_stored_parameters_is_still_marked_st
     assert wakeup.seen == [(g + 1, 0), (g + 2, 0)]  # the stale mark, then the commit
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tmp_path, fixtures, caplog):
+def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tmp_path, tools, caplog):
     """The stored digest is stale and the conversion really changes the sample rate:
     the fresh hash shows a parameter change, so the check is skipped, not failed."""
     from app.services.audio_identity import AudioIdentity, ExactAudioHash
@@ -271,8 +257,8 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tm
             tool_versions=identity.tool_versions, computed_at=identity.computed_at,
         )
 
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
     spy.rewrite_temp = other_rate
 
     conv._run_submitted(coordinator)
@@ -283,11 +269,10 @@ def test_a_real_parameter_change_behind_a_stale_stored_digest_skips_the_check(tm
     assert any("parameter change" in r.getMessage() for r in caplog.records)
 
 
-@pytest.mark.requires_ffmpeg
-def test_the_fresh_re_hash_runs_under_the_jobs_registry_and_job_id(tmp_path, fixtures):
-    """BE-TOOLS review r1 #1: a cancel during the re-hash must reach its ffmpeg."""
-    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=STALE)
+def test_the_fresh_re_hash_runs_under_the_jobs_registry_and_job_id(tmp_path, tools):
+    """A cancel during the re-hash must reach its ffmpeg."""
+    db, orch, coordinator, track, source, before, spy, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=STALE)
 
     conv._run_submitted(coordinator)
 

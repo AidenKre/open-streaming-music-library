@@ -1,4 +1,4 @@
-/// The platform's system browser (spec §7.12, plan O5: `url_launcher`
+/// The platform's system browser (`url_launcher`
 /// behind a platform adapter). This interface is the one seam tests fake,
 /// so no test ever opens a browser. Model code: nothing from `ui/`.
 library;

@@ -1,11 +1,9 @@
-// SC-16l client side: duration, sample rate and channels are nullable end to
-// end (wire DTO -> Drift -> TrackUI -> views / OS media item). Unknown is
-// shown as "—", never as 0.
+// Duration, sample rate and channels are nullable end to end (wire DTO -> Drift
+// -> TrackUI -> views / OS media item). Unknown is shown as "—", never as 0.
 import 'package:drift/drift.dart' show Value;
 import 'package:http/testing.dart';
 import 'package:http/http.dart' as http;
 import 'package:frontend/playback/audio_dependencies.dart';
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +19,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 const _knownJson = {
@@ -45,6 +44,7 @@ const _track = Track(
   filePath: null,
   createdAt: 1,
   lastUpdated: 2,
+  revision: 1,
 );
 
 const _meta = TrackmetadataData(
@@ -83,9 +83,9 @@ void main() {
       expect(dto.channels, isNull);
     });
 
-    // Review (2026-11-07): a pre-v10 server sends 0 as its "unknown"
-    // stand-in, and its later v10 upgrade bumps no revision, so the client
-    // would keep the 0 forever. None of these can really be 0.
+    // A pre-v10 server sends 0 as its "unknown" stand-in, and its later v10
+    // upgrade bumps no revision, so the client would keep the 0 forever. None
+    // of these can really be 0.
     test("a legacy server's 0 stand-in parses as unknown", () {
       final dto = TrackMetadataDto.fromJson({
         ..._knownJson,
@@ -106,8 +106,7 @@ void main() {
     });
 
     test('a synced unknown track is stored as NULL, not 0', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       final dto = ClientTrackDto.fromJson({
         'uuid_id': 'u1',
         'metadata': _unknownJson(),
@@ -132,8 +131,7 @@ void main() {
 
   group('TrackUI', () {
     test('fromQueryRow keeps unknown as null', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       await db.into(db.tracks).insert(_track.toCompanion(true));
       await db.into(db.trackmetadata).insert(
         _meta
@@ -171,8 +169,7 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [

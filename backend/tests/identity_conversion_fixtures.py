@@ -1,16 +1,11 @@
-"""Shared setup of the conversion identity tests, moved out of
-``tests/test_identity_conversion.py``: the real audio fixtures (built once per
-module), a settled identity row, a spy around the identity computer, and a
-lossless conversion job ready to run."""
+"""Shared setup of the conversion identity tests: a settled identity row, a spy
+around the identity computer, and a lossless conversion job ready to run."""
 
 import shutil
 from pathlib import Path
 
-import pytest
-
 import tests.conversion_fixtures as conv
 from app.services.audio_identity import compute_identity
-from tests.audio_fixtures import build_identity_fixtures
 from tests.identity_rows import DIGEST, _identity
 from tests.sqlite_helpers import sql_dicts
 from tests.tool_call_capture import tool_call
@@ -27,23 +22,17 @@ def _settled(db, uuid_id, *, fp_state="current"):
     return _identity(db, uuid_id)
 
 
-@pytest.fixture(scope="module")
-def fixtures(tmp_path_factory):
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("ffmpeg not available")
-    return build_identity_fixtures(tmp_path_factory.mktemp("conversion-fixtures"))
-
-
 class _ComputeSpy:
-    """Wraps the real identity computer; records (file name, codec hint, kwargs) and can
-    rewrite the result for the converted temp (the test seam for a mismatch)."""
+    """Wraps the identity computer (the real one unless ``compute`` is given); records
+    (file name, codec hint, kwargs) and can rewrite the result for the converted temp
+    (the test seam for a mismatch)."""
 
-    def __init__(self, rewrite_temp=None):
-        self.calls, self.rewrite_temp = [], rewrite_temp
+    def __init__(self, rewrite_temp=None, *, compute=compute_identity):
+        self.calls, self.rewrite_temp, self.compute = [], rewrite_temp, compute
 
     def __call__(self, path, codec_hint, **kwargs):
         self.calls.append((Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs)))
-        identity = compute_identity(path, codec_hint, **kwargs)
+        identity = self.compute(path, codec_hint, **kwargs)
         if self.rewrite_temp is not None and ".tagged." in Path(path).name:
             identity = self.rewrite_temp(identity)
         return identity
@@ -63,9 +52,10 @@ class _JobWakeup:
                           len(self.db.list_journal_entries())))
 
 
-def _lossless_world(tmp_path, fixture, target, *, stored=None):
+def _lossless_world(tmp_path, fixture, target, *, stored=None, compute=compute_identity):
     """A track whose master is a copy of ``fixture``; its identity row carries a
-    current fingerprint and either the given stored exact layer or a stale pending one."""
+    current fingerprint and either the given stored exact layer or a stale pending one.
+    The job's identity computer is a spy around ``compute``."""
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / f"song{fixture.path.suffix}"
     shutil.copyfile(fixture.path, source)
@@ -78,7 +68,7 @@ def _lossless_world(tmp_path, fixture, target, *, stored=None):
         sql_dicts(db, "UPDATE track_audio_identity SET exact_digest = ? WHERE uuid_id = ?",
              (stored, track.uuid_id))
     before = _identity(db, track.uuid_id)
-    spy = _ComputeSpy()
+    spy = _ComputeSpy(compute=compute)
     orch.compute_identity = spy
     wakeup = _JobWakeup(db, track.uuid_id)
     orch.identity_signal = wakeup

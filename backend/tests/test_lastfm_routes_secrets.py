@@ -1,27 +1,29 @@
-"""9D.1d exit proof (9-U08b, 9-U08c, plan §5): over a whole connect →
-complete → status → disconnect flow of two users, the API key and the token
-appear only inside ``connect``'s authorization URL; no other response, header
-or captured log line carries a secret; the database file holds no plaintext
-token or session key; and each user's calls touch only their own row."""
+"""Over a whole connect → complete → status → disconnect flow of two users, the
+API key and the token appear only inside ``connect``'s authorization URL; no
+other response, header or captured log line carries a secret; the database file
+holds no plaintext token or session key; and each user's calls touch only their
+own row."""
 
 import logging
 from pathlib import Path
 
-import pytest
-
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import FakeLastfm, ok_session, ok_token
-from tests.lastfm_routes import BASE, admin_id, clean_env, connection_row, open_rig, rows, second_user
+from tests.lastfm_routes import (  # noqa: F401
+    BASE,
+    admin_id,
+    clean_lastfm_env,
+    connection_row,
+    lastfm_app_client,
+    open_rig,
+    rows,
+    second_user,
+)
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal
 
 TOKEN_B = "plantedTokenOfUserB-0123456789ab"
 KEY_B = "planted-session-key-of-user-B-00"
 SECRETS = [*planted.ALL, TOKEN_B, KEY_B]
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
 
 
 def _flow(rig, headers):
@@ -31,7 +33,7 @@ def _flow(rig, headers):
     return responses
 
 
-def test_a_two_user_flow_keeps_every_secret_where_it_belongs(open_app_client, caplog):
+def test_a_two_user_flow_keeps_every_secret_where_it_belongs(lastfm_app_client, caplog):
     caplog.set_level(logging.DEBUG)
     fake = FakeLastfm(
         ok_token(planted.TOKEN),
@@ -39,7 +41,7 @@ def test_a_two_user_flow_keeps_every_secret_where_it_belongs(open_app_client, ca
         ok_token(TOKEN_B),
         ok_session("beta", KEY_B),
     )
-    with open_rig(open_app_client, fake=fake) as rig:
+    with open_rig(lastfm_app_client, fake=fake) as rig:
         a = admin_id(rig)
         b, b_headers = second_user(rig)
 
@@ -70,9 +72,9 @@ def test_a_two_user_flow_keeps_every_secret_where_it_belongs(open_app_client, ca
         assert_no_secret(caplog.text, "the captured logs", secrets=SECRETS)
 
 
-def test_the_api_key_never_appears_in_status_complete_or_disconnect(open_app_client):
+def test_the_api_key_never_appears_in_status_complete_or_disconnect(lastfm_app_client):
     fake = FakeLastfm(ok_token(planted.TOKEN), ok_session("alpha", planted.SESSION_KEY))
-    with open_rig(open_app_client, fake=fake) as rig:
+    with open_rig(lastfm_app_client, fake=fake) as rig:
         rig.client.post(f"{BASE}/connect", json={})
         others = [
             rig.client.get(BASE),
@@ -85,7 +87,7 @@ def test_the_api_key_never_appears_in_status_complete_or_disconnect(open_app_cli
             assert_no_secret(response.text, "a non-connect body", secrets=[planted.API_KEY, planted.TOKEN])
 
 
-def test_racing_connects_of_two_users_bind_each_to_their_own_token(open_app_client):
+def test_racing_connects_of_two_users_bind_each_to_their_own_token(lastfm_app_client):
     """A connects, B connects, then both complete in the other order: each
     complete sends only its caller's token and binds only its caller's row."""
     fake = FakeLastfm(
@@ -94,7 +96,7 @@ def test_racing_connects_of_two_users_bind_each_to_their_own_token(open_app_clie
         ok_session("beta", KEY_B),
         ok_session("alpha", planted.SESSION_KEY),
     )
-    with open_rig(open_app_client, fake=fake) as rig:
+    with open_rig(lastfm_app_client, fake=fake) as rig:
         a = admin_id(rig)
         b, b_headers = second_user(rig)
         rig.client.post(f"{BASE}/connect", json={})

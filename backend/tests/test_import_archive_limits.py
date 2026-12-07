@@ -1,8 +1,8 @@
-"""Sign-off DEV-7-14 point 1: an archive in an import folder gets the upload
-ZIP checks and a space reservation before anything is unpacked. The rules
-themselves are tested once, with the shared inspection
-(``test_upload_zip_inspect.py``, ``test_archive_inspect_formats.py``) and the
-unpack (``test_import_archive_unpack.py``); here only the import-folder
+"""An archive in an import folder gets the upload ZIP checks and a space
+reservation before anything is unpacked. The rules themselves are tested once,
+with the shared inspection (``test_upload_zip_inspect.py``,
+``test_archive_inspect_formats.py``) and the unpack
+(``test_import_archive_unpack.py``); here only the import-folder
 wiring: each class of refusal reaches the import-folder outcome (the archive
 stays where it is, one operator line with a fixed code and no path), an
 unchanged refused archive is not inspected or logged again, a lack of space
@@ -10,6 +10,7 @@ keeps the archive for later, the reservation is released on every exit, the
 limits are the upload settings, and a dead run's unpack is cleaned up at
 startup."""
 
+import dataclasses
 import logging
 import tarfile
 import zipfile
@@ -18,17 +19,25 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from app.services import ingestion
+from app.config import Settings
+from app.services import import_archive, upload_zip
 from app.services.import_archive import ArchiveUnpacker
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 from app.services.pipeline import make_pipeline
 from app.services.storage_ledger import IMPORT_UNPACK
+from app.services.upload_validation import ValidationFailed
+from app.services.upload_zip import ArchiveLimits, archive_limits, inspect_archive
 from tests.archive_builders import tar_info, write_tar
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.import_startup_fixtures import WATCH, _drain_imports, _tone, requires_ffmpeg
-from tests.upload_zip_fixtures import Entry, LedgerSpy, build_zip, corrupt_member_data, make_ledger, tiny_limits
+from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
+    WATCH, _drain_imports, import_marker_media, zip_of_marker,
+)
+from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
+from tests.upload_zip_fixtures import (
+    Entry, LedgerSpy, build_zip, corrupt_member_data, make_ledger, tiny_limits,
+)
 
 OPERATOR = "uvicorn.error"
 
@@ -36,8 +45,8 @@ OPERATOR = "uvicorn.error"
 def _disk_cost(*sizes):
     """What the reservation must cover for these written files: each file's
     bytes rounded up to a 4 KiB block, plus one block for its inode and one
-    for the folder it is unpacked into (round 2, review: every member gets
-    its own folder, whatever its path in the archive)."""
+    for the folder it is unpacked into (every member gets its own
+    folder, whatever its path in the archive)."""
     return sum(-(-n // 4096) * 4096 + 2 * 4096 for n in sizes)
 
 
@@ -47,11 +56,6 @@ A, B = b"A" * 300, b"B" * 200
 @pytest.fixture
 def owner(db):
     return add_test_user(db, "sam")
-
-
-@pytest.fixture(autouse=True)
-def quick_check_passes(monkeypatch):
-    monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
 
 
 def _ingestor(db, tmp_path, owner, *, free=10**12, organize=None, should_stop=None, limits=None):
@@ -94,8 +98,8 @@ def _unpack_folders(tmp_path):
 
 # --- each class of refusal reaches the import-folder outcome once ---------------
 
-def _too_many_audio(folder):
-    return _zip(folder / "album.zip", [Entry(f"{i}.mp3", b"x") for i in range(5)])
+def _too_many_members(folder):
+    return _zip(folder / "album.zip", [Entry(f"{i}.mp3", b"x") for i in range(9)])
 
 
 def _symlink_in_tar(folder):
@@ -131,7 +135,7 @@ def _traversal(folder):
 
 
 @pytest.mark.parametrize("make,code", [
-    (_too_many_audio, "too_many_audio"),      # inspection, ZIP
+    (_too_many_members, "too_many_members"),      # inspection, ZIP
     (_symlink_in_tar, "unsafe_member"),       # inspection, tar
     (_zip_named_tar, "invalid"),              # the format is not the extension's
     (_corrupt_member, "corrupt"),             # while copying
@@ -146,10 +150,10 @@ def test_a_refused_archive_stays_with_one_operator_line(db, tmp_path, owner, cap
     organize = MagicMock(return_value=ImportOutcome.IMPORTED)
 
     with caplog.at_level(logging.INFO):
-        handled = _ingestor(db, tmp_path, owner, organize=organize).ingest_file(
+        handled = _ingestor(db, tmp_path, owner, organize=organize).ingest(
             archive, imported_dir=folder / ".imported")
 
-    assert handled is False
+    assert handled is not ImportOutcome.IMPORTED
     assert archive.read_bytes() == before
     assert not (folder / ".imported").exists()
     organize.assert_not_called()
@@ -162,7 +166,7 @@ def test_a_refused_archive_stays_with_one_operator_line(db, tmp_path, owner, cap
 
 
 def test_the_outcome_of_a_refused_archive_is_refused(db, tmp_path, owner):
-    archive = _too_many_audio(_folder(tmp_path))
+    archive = _too_many_members(_folder(tmp_path))
 
     assert _ingestor(db, tmp_path, owner).ingest(
         archive, imported_dir=archive.parent / ".imported") is ImportOutcome.REFUSED
@@ -170,7 +174,7 @@ def test_the_outcome_of_a_refused_archive_is_refused(db, tmp_path, owner):
 
 def test_an_unchanged_refused_archive_is_neither_inspected_nor_logged_again(db, tmp_path, owner, caplog):
     folder = _folder(tmp_path)
-    archive = _too_many_audio(folder)
+    archive = _too_many_members(folder)
     ingestor = _ingestor(db, tmp_path, owner)
 
     with caplog.at_level(logging.INFO):
@@ -212,7 +216,7 @@ def test_two_archives_whose_reservations_exceed_the_free_space_do_not_both_unpac
 
     def should_stop():
         # Called between the copied blocks of the first ZIP: while its copy
-        # holds its reservation (round 2: released once the bytes are on disk).
+        # holds its reservation (released once the bytes are on disk).
         if not during:
             during.append(None)
             during[0] = ingestor.ingest(second, imported_dir=folder / ".imported")
@@ -238,10 +242,10 @@ def test_the_reservation_is_released_when_a_member_import_raises(db, tmp_path, o
     folder = _folder(tmp_path)
     archive = _album(folder / "album.zip")
 
-    with pytest.raises(Boom):
-        _ingestor(db, tmp_path, owner, organize=MagicMock(side_effect=Boom)).ingest(
-            archive, imported_dir=folder / ".imported")
+    outcome = _ingestor(db, tmp_path, owner, organize=MagicMock(side_effect=Boom)).ingest(
+        archive, imported_dir=folder / ".imported")
 
+    assert not outcome.belongs_to_file and outcome is not ImportOutcome.IMPORTED
     assert _rows(db) == []
     assert _unpack_folders(tmp_path) == []
     assert archive.exists()
@@ -267,7 +271,7 @@ def test_a_stop_request_between_members_releases_the_reservation(db, tmp_path, o
 
 def test_the_pipeline_unpacks_with_the_given_ledger_and_limits_for_its_owner(db, tmp_path, owner):
     ledger = LedgerSpy(make_ledger(db, tmp_path))
-    limits = {"now": tiny_limits(max_archive_members=2)}
+    limits = {"now": tiny_limits(max_archive_entries=2)}
     _, ingestor = make_pipeline(
         db.get_user(owner), database=db, cover_art_manager=MagicMock(),
         music_library_dir=tmp_path / "music", workspace_root=tmp_path / "workspace",
@@ -279,7 +283,7 @@ def test_the_pipeline_unpacks_with_the_given_ledger_and_limits_for_its_owner(db,
     assert ingestor.ingest(archive, imported_dir=folder / ".imported") is ImportOutcome.REFUSED
     assert ledger.reserves == []
 
-    limits["now"] = tiny_limits(max_archive_members=3)
+    limits["now"] = tiny_limits(max_archive_entries=3)
     assert ingestor.ingest(archive, imported_dir=folder / ".imported") is ImportOutcome.IMPORTED
     assert ledger.reserves == [
         {"owner_id": owner, "purpose": IMPORT_UNPACK, "nbytes": _disk_cost(len(A), len(B)), "subject_ref": None}
@@ -288,43 +292,33 @@ def test_the_pipeline_unpacks_with_the_given_ledger_and_limits_for_its_owner(db,
 
 # --- the running server -----------------------------------------------------------------
 
-def _zip_of_tone(path, title, tmp_path):
-    song = tmp_path / "src" / f"{title}.mp3"
-    _tone(song, title)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with zipfile.ZipFile(path, "w") as z:
-        z.write(song, f"{title}.mp3")
-        z.writestr("notes.txt", "liner notes")
-    return path
-
-
 def _boot_and_drain(configure_app, env=None):
-    with TestClient(configure_app(env={**WATCH, **(env or {})}).app) as c:
+    with TestClient(configure_app(env={**WATCH, **(env or {})}, encoders=()).app) as c:
         _drain_imports(c)
         return c.app.state.database
 
 
-@requires_ffmpeg
+@pytest.mark.usefixtures("import_marker_media")
 def test_raising_a_setting_admits_an_archive_the_lower_limit_refused(configure_app, tmp_path, caplog):
-    """Round 2: import-folder archives have no size or count limit, only the
-    count-bomb guard IMPORT_ARCHIVE_MAX_ENTRIES (and the ratio and disk
-    rules); a raised value applies at the next attempt (here the next start's
-    scan) with no code change."""
+    """Import-folder archives have no size or count limit, only the count-bomb
+    guard ARCHIVE_MAX_ENTRIES (and the ratio and disk rules); a raised value
+    applies at the next attempt (here the next start's scan) with no code
+    change."""
     from app.library import Library
 
-    with TestClient(configure_app().app) as c:
+    with TestClient(configure_app(encoders=()).app) as c:
         sam = add_test_user(c.app.state.database, "sam")
-    archive = _zip_of_tone(tmp_path / "import-users" / "sam" / "album.zip", "Lucky", tmp_path)
+    archive = zip_of_marker(tmp_path / "import-users" / "sam" / "album.zip", "Lucky", notes=True)
 
     with caplog.at_level(logging.INFO):
-        db = _boot_and_drain(configure_app, {"IMPORT_ARCHIVE_MAX_ENTRIES": "1"})
+        db = _boot_and_drain(configure_app, {"ARCHIVE_MAX_ENTRIES": "1"})
 
     assert Library(db, sam).get_tracks() == []
     assert archive.exists()
     assert (f"An archive in an import folder of user {sam} was not unpacked (too_many_members);"
             " it stays in the folder.") in _operator_lines(caplog)
 
-    db = _boot_and_drain(configure_app, {"IMPORT_ARCHIVE_MAX_ENTRIES": "2"})
+    db = _boot_and_drain(configure_app, {"ARCHIVE_MAX_ENTRIES": "2"})
 
     assert [t.metadata.title for t in Library(db, sam).get_tracks()] == ["Lucky"]
     assert not archive.exists()
@@ -336,7 +330,7 @@ def test_startup_releases_a_dead_runs_unpack_and_removes_only_its_folder(configu
         sam = add_test_user(database, "sam")
     sql(database, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
                   " created_at) VALUES (?, ?, NULL, 500, 'a-dead-boot', 0)", (sam, IMPORT_UNPACK))
-    workspace = tmp_path / "data" / "workspace" / f"u{sam}"
+    workspace = tmp_path / "music" / ".import-unpack" / f"u{sam}"
     left = workspace / ("unpack-" + "0" * 32)
     (left / "Album").mkdir(parents=True)
     (left / "Album" / "a.mp3").write_bytes(A)
@@ -350,10 +344,108 @@ def test_startup_releases_a_dead_runs_unpack_and_removes_only_its_folder(configu
     assert (workspace / "notes.txt").read_text() == "not the server's"
 
 
+def test_startup_removes_unpack_folders_an_earlier_build_left_in_the_data_folder(configure_app, tmp_path):
+    with TestClient(configure_app().app) as c:
+        sam = add_test_user(c.app.state.database, "sam")
+    earlier = tmp_path / "data" / "workspace" / f"u{sam}"
+    left = earlier / ("unpack-" + "0" * 32)
+    (left / "Album").mkdir(parents=True)
+    (left / "Album" / "a.mp3").write_bytes(A)
+    (earlier / "notes.txt").write_text("not the server's")
+
+    with TestClient(configure_app().app):
+        pass
+
+    assert not left.exists()
+    assert (earlier / "notes.txt").read_text() == "not the server's"
+
+
+def test_startup_does_not_create_the_earlier_builds_workspace_folder(configure_app, tmp_path):
+    with TestClient(configure_app().app):
+        pass
+
+    assert not (tmp_path / "data" / "workspace").exists()
+
+
 def test_the_unpack_ledger_reads_the_workspace_disk_with_the_server_floor(configure_app, tmp_path):
     with TestClient(configure_app(env={"STORAGE_FREE_SPACE_FLOOR_BYTES": "12345"}).app) as c:
         ledger = c.app.state.import_unpack_ledger
-        workspace = (tmp_path / "data" / "workspace").resolve()
+        workspace = (tmp_path / "music" / ".import-unpack").resolve()
 
     assert ledger._path.resolve() == workspace
     assert ledger._floor == 12345
+
+
+# --- one limits object for both kinds of archive ----------------------------------------
+
+def _zip_of_entries(path, count):
+    """A real ZIP of ``count`` empty non-audio entries (a ZIP64 end record past 65,535)."""
+    with zipfile.ZipFile(path, "w") as zf:
+        for i in range(count):
+            zf.writestr(f"{i}.txt", b"")
+    return path
+
+
+@pytest.fixture(scope="module")
+def limit_zips(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("limit-zips")
+    return (_zip_of_entries(folder / "over.zip", 100_001), _zip_of_entries(folder / "at.zip", 100_000))
+
+
+@pytest.mark.large_archive
+@pytest.mark.parametrize("inspect", [import_archive.inspect, inspect_archive], ids=["import-folder", "upload"])
+def test_an_import_archive_and_an_uploaded_zip_share_one_entry_limit(limit_zips, inspect):
+    """The same ArchiveLimits, read from the default settings, refuses at 100,001
+    entries and admits 100,000."""
+    over, at = limit_zips
+    limits = archive_limits(Settings.model_construct())
+    assert isinstance(limits, ArchiveLimits)
+    assert limits.max_archive_entries == 100_000
+    assert import_archive.default_limits() == limits
+
+    with pytest.raises(ValidationFailed) as refused:
+        inspect(over, limits)
+    assert refused.value.error.code == "upload_archive_too_many_members"
+
+    assert inspect(at, limits).skipped == 100_000
+
+
+@pytest.mark.parametrize("inspect", [import_archive.inspect, inspect_archive], ids=["import-folder", "upload"])
+def test_both_archives_refuse_one_entry_over_the_same_small_limit(tmp_path, inspect):
+    """The same limit at 50 entries, so the ordinary run covers it without building 100,000."""
+    limits = dataclasses.replace(archive_limits(Settings.model_construct()), max_archive_entries=50)
+    assert limits == dataclasses.replace(import_archive.default_limits(), max_archive_entries=50)
+
+    with pytest.raises(ValidationFailed) as refused:
+        inspect(_zip_of_entries(tmp_path / "over.zip", 51), limits)
+    assert refused.value.error.code == "upload_archive_too_many_members"
+
+    assert inspect(_zip_of_entries(tmp_path / "at.zip", 50), limits).skipped == 50
+
+
+def _ratio_boundary_zip(tmp_path):
+    from tests.test_import_archive_no_limits import _OVERLAP_DATA, _overlapped_zip
+    path = _overlapped_zip(tmp_path / "overlap.zip", entries=20, data=_OVERLAP_DATA)
+    return path, -(-20 * len(_OVERLAP_DATA) // path.stat().st_size)  # the smallest ratio that admits it
+
+
+@pytest.mark.parametrize("inspect", [import_archive.inspect, inspect_archive], ids=["import-folder", "upload"])
+def test_an_uploaded_zip_and_an_import_folder_archive_are_refused_at_the_same_total_ratio(tmp_path, inspect):
+    path, at = _ratio_boundary_zip(tmp_path)
+    assert at > 1
+
+    assert len(inspect(path, ArchiveLimits(1000, at)).members) == 20
+    with pytest.raises(ValidationFailed) as refused:
+        inspect(path, ArchiveLimits(1000, at - 1))
+    assert refused.value.error.code == "upload_archive_ratio_exceeded"
+
+
+@pytest.mark.parametrize("inspect", [import_archive.inspect, inspect_archive], ids=["import-folder", "upload"])
+def test_both_archives_take_the_whole_archive_budget_from_the_one_ratio_rule(tmp_path, monkeypatch, inspect):
+    """The budget is one function, not two copies of its arithmetic."""
+    path, at = _ratio_boundary_zip(tmp_path)
+    monkeypatch.setattr(upload_zip, "ratio_budget", lambda limits, size: 0)
+
+    with pytest.raises(ValidationFailed) as refused:
+        inspect(path, ArchiveLimits(1000, at))
+    assert refused.value.error.code == "upload_archive_ratio_exceeded"

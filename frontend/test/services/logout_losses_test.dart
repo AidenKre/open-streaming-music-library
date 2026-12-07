@@ -1,12 +1,11 @@
-// signoff-8-logout-warning (DEV-7-22 + DEV-8-14, user 2026-11-14: "warn
-// first"). Logging out gives the sign-in a new local token; the upload and
-// deletion work kept under the old token is never sent afterwards. Before the
-// token changes, one rule counts that work for the current sign-in:
+// Logging out gives the sign-in a new local token; the upload and deletion work
+// kept under the old token is never sent afterwards. Before the token changes,
+// one rule counts that work for the current sign-in:
 //  * uploads picked on this device whose bytes the server doesn't have yet
 //    (the Disconnect rule: allocating, allocated, transferring, receiving,
 //    needs_reselect, source_changed);
 //  * not a failed upload: the server keeps its file, and Retry works after
-//    signing in again (review R2-1);
+//    signing in again;
 //  * review tags typed but not confirmed (a draft with a touched field on a
 //    reviewable row: review_ready, duplicate_conflict);
 //  * confirmed reviews not yet answered (review_submitted);
@@ -15,15 +14,11 @@
 //    sign-in's prepared / sent / ambiguous track_deletion submissions), split
 //    into never sent (prepared: the user deletes again) and maybe received
 //    (sent / ambiguous: the server may still run them).
-// Round 3 (user 2026-11-14): short lines naming the things, no instructions.
+// The wording is short lines naming the things, no instructions.
 // A count that cannot be read is unknown, never zero.
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
@@ -32,6 +27,8 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _draft = '{"v":1,"edits":{"title":"Typed"}}';
 const _emptyDraft = '{"v":1,"edits":{}}';
@@ -88,10 +85,9 @@ void main() {
   final clock = FakeClock();
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
   });
-  tearDown(() => db.close());
 
   LogoutLossCounter counter({
     ServerBindingRepository? binding,
@@ -260,8 +256,8 @@ void main() {
       expect(losses.unsentUploads, 0);
     });
 
-    // Round 3: an ended session's records are kept on this device until the
-    // same user's login takes them over (or a removal or reset): they count.
+    // An ended session's records are kept on this device until the same user's
+    // login takes them over (or a removal or reset): they count.
     test("records kept from an ended sign-in are counted", () async {
       await intent('allocated', bindingToken: 'old-token');
       await intent('review_ready', draft: _draft, bindingToken: 'old-token');
@@ -312,13 +308,7 @@ void main() {
 
     test('the scope provider counts the scope database', () async {
       await intent('allocated');
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(clock),
-        ],
-      );
-      addTearDown(c.dispose);
+      final c = testContainer(db: db, clock: clock);
       final losses = await c.read(logoutLossCounterProvider).count();
       expect(losses.unsentUploads, 1);
     });

@@ -1,6 +1,6 @@
-"""Phase M.1a review r1 #1 (spec §5.2 "timing doesn't tell them apart"): the
-dummy hash an unknown-user login verifies against is built at startup, so the
-first unknown-user login after a restart costs the same as any other.
+"""The dummy hash an unknown-user login verifies against is built at
+startup, so the first unknown-user login after a restart costs the same as
+any other.
 """
 
 from argon2 import PasswordHasher

@@ -6,7 +6,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 String browseQueueSource(AlbumScope? album) =>
     album == null ? 'library' : 'album';
 
-/// What a library action acts on (SC-06): one album, one artist, one track,
+/// What a library action acts on: one album, one artist, one track,
 /// or an explicit list of tracks. The single source of "which tracks" for
 /// queue actions, downloads, deletes and playback availability; membership is
 /// resolved by `BrowseRepository.getTracksForScope`.

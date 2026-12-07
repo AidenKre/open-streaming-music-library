@@ -1,6 +1,5 @@
-// Phase M §7.7 / SC-13 Phase M (M-U24): the signed-out reason CLOSES the
-// binding gate, so every runner stops at `awaitVerified` without per-runner
-// 401 logic. Closed for signed-out:
+// The signed-out reason CLOSES the binding gate, so every runner stops at
+// `awaitVerified` without per-runner 401 logic. Closed for signed-out:
 //  * the verified token is dropped: awaiters (old and new) wait, never error
 //    (a wait, not a failure), until the scope's gate is disposed;
 //  * no later connection verifies again (recovery edges call
@@ -8,12 +7,12 @@
 //  * only the scope rebuild (a new gate) clears it.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -21,14 +20,10 @@ void main() {
   ServerBindingGate gate() => controlled.gate;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
     controlled = ControlledGate(db);
-  });
-
-  tearDown(() async {
-    controlled.dispose();
-    await db.close();
+    addTearDown(() => controlled.dispose());
   });
 
   Future<void> verify() async {

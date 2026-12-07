@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Writes workbook.json, the independent fixture workbook for listening stats.
 
-Phase 9 review §3: every expected value here is computed from the measurement
-contract (spec §2) by this script, which shares nothing with the repository's
-SQL. Run `python3 make_workbook.py` from this folder after changing the data;
-the Dart tests only read the JSON.
+Every expected value here is computed from the definitions below by this
+script, which shares nothing with the repository's SQL. Run
+`python3 make_workbook.py` from this folder after changing the data; the Dart
+tests only read the JSON.
 
-Definitions applied (spec §2, §3 and the 9A.1a plan):
+Definitions applied:
 - a counted listen: kind 'play', entity_type 'track', seconds positive and
   finite, local_id <= the case boundary, start inside the half-open range and
   strictly before capturedNow;
@@ -16,7 +16,7 @@ Definitions applied (spec §2, §3 and the 9A.1a plan):
   anything else is unavailable (counted in totals, absent from rankings);
 - artist group: the track's current artist_id when that artist row exists;
   album group: the track's current album_id when the album row and its album
-  artist row exist (the SC-12 projections' joins);
+  artist row exist (the display projections' joins);
 - ranks: seconds DESC, qualified DESC, id ASC; top 10;
 - future: a would-be counted listen (kind, type, seconds, boundary) whose
   start is >= capturedNow, counted whatever the range;

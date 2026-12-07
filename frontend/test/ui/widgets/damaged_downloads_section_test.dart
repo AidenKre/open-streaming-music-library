@@ -1,8 +1,7 @@
-// Phase 5 decision 6: the Downloaded page's damaged downloads section.
+// The Downloaded page's damaged downloads section.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,7 +21,9 @@ import 'package:frontend/ui/widgets/damaged_downloads_section.dart';
 
 import '../fake_downloads_controls.dart';
 import '../../helpers/no_server_api.dart';
+import '../../helpers/pump_app.dart';
 import '../../helpers/run_async_until.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 Future<void> _insertTrack(AppDatabase db, String uuid,
@@ -60,7 +61,7 @@ void main() {
   late FakeDownloadsControls controls;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('damaged-section-test');
     coverStore = await LocalCoverArtStore.create(
       directoryProvider: () async => tempDir,
@@ -74,7 +75,11 @@ void main() {
     if (await tempDir.exists()) await tempDir.delete(recursive: true);
   });
 
-  Widget wrap({bool offline = false, bool serverCheckFailed = false}) {
+  Future<void> mount(
+    WidgetTester tester, {
+    bool offline = false,
+    bool serverCheckFailed = false,
+  }) {
     final manager = DownloadManager(
       db: db,
       coverArtStore: coverStore,
@@ -83,7 +88,14 @@ void main() {
       apiClient: noServerApi(),
     );
     addTearDown(manager.dispose);
-    return ProviderScope(
+    return pumpApp(
+      tester,
+      // Like the Downloaded page: the section above an Expanded list.
+      const Column(children: [
+        DamagedDownloadsSection(),
+        Expanded(child: Placeholder(key: Key('downloaded-list'))),
+      ]),
+      scaffold: true,
       overrides: [
         databaseProvider.overrideWithValue(db),
         downloadManagerProvider.overrideWithValue(manager),
@@ -92,15 +104,6 @@ void main() {
         if (serverCheckFailed)
           streamsUnavailableNowProvider.overrideWithValue(true),
       ],
-      // Like the Downloaded page: the section above an Expanded list.
-      child: const MaterialApp(
-        home: Scaffold(
-          body: Column(children: [
-            DamagedDownloadsSection(),
-            Expanded(child: Placeholder(key: Key('downloaded-list'))),
-          ]),
-        ),
-      ),
     );
   }
 
@@ -123,7 +126,7 @@ void main() {
 
   testWidgets('hidden when there are no damaged downloads', (tester) async {
     await _insertTrack(db, 'ok', filePath: '/dl/ok');
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await settle(tester);
     expect(find.textContaining('couldn’t be played'), findsNothing);
     await flushDispose(tester);
@@ -134,7 +137,7 @@ void main() {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
     await _insertTrack(db, 'b', damagedFilePath: '/dl/b');
     await _insertTrack(db, 'ok', filePath: '/dl/ok');
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await settle(tester);
     expect(find.text(damagedDownloadsLabel(2)), findsOneWidget);
     expect(find.text('Title a'), findsOneWidget);
@@ -151,15 +154,14 @@ void main() {
     await flushDispose(tester);
   });
 
-  // D5 (owner, 2026-11-17): a re-download that could not be queued is told,
-  // in the out-of-date banner's words; a queued one says nothing (each row
-  // shows its progress).
-  // Coordinator round 2: an internal ID is never shown to a person.
+  // A re-download that could not be queued is told, in the out-of-date
+  // banner's words; a queued one says nothing (each row shows its progress).
+  // An internal ID is never shown to a person.
   testWidgets('a damaged track without a title reads "Unknown track", never '
       'its ID', (tester) async {
     const id = '3f2c9a00-0000-4000-8000-000000000001';
     await _insertTrack(db, id, damagedFilePath: '/dl/x', untitled: true);
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await settle(tester);
     expect(find.text('Unknown track'), findsOneWidget);
     expect(find.textContaining(id), findsNothing);
@@ -170,7 +172,7 @@ void main() {
     Future<void> pumpTwo(WidgetTester tester) async {
       await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
       await _insertTrack(db, 'b', damagedFilePath: '/dl/b');
-      await tester.pumpWidget(wrap());
+      await mount(tester);
       await settle(tester);
     }
 
@@ -220,7 +222,7 @@ void main() {
     for (var i = 0; i < 30; i++) {
       await _insertTrack(db, 't$i', damagedFilePath: '/dl/t$i');
     }
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await settle(tester);
     expect(tester.takeException(), isNull, reason: 'no overflow');
     expect(find.text(damagedDownloadsLabel(30)), findsOneWidget);
@@ -232,7 +234,7 @@ void main() {
   testWidgets('review: a queued re-download keeps Delete available',
       (tester) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await settle(tester);
     final manager = ProviderScope.containerOf(
             tester.element(find.byType(DamagedDownloadsSection)))
@@ -252,7 +254,7 @@ void main() {
   testWidgets('offline: re-downloading needs the server; Delete still works',
       (tester) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
-    await tester.pumpWidget(wrap(offline: true));
+    await mount(tester, offline: true);
     await settle(tester);
     expect(find.text(damagedDownloadsLabel(1)), findsOneWidget);
     expect(find.textContaining('skipped while offline'), findsOneWidget);
@@ -264,14 +266,13 @@ void main() {
     await flushDispose(tester);
   });
 
-  // Sign-off OPEN-M-11 Part N review F2: under a failed server check the
-  // damaged downloads are skipped too (streams are unavailable): the banner
-  // says what it says offline, never "They stream until you re-download
-  // them.", and re-downloading is off.
+  // Under a failed server check the damaged downloads are skipped too
+  // (streams are unavailable): the banner says what it says offline, never
+  // "They stream until you re-download them.", and re-downloading is off.
   testWidgets('the server check failed: the offline words and state',
       (tester) async {
     await _insertTrack(db, 'a', damagedFilePath: '/dl/a');
-    await tester.pumpWidget(wrap(serverCheckFailed: true));
+    await mount(tester, serverCheckFailed: true);
     await settle(tester);
     expect(find.textContaining('skipped while offline'), findsOneWidget);
     expect(find.textContaining('They stream until'), findsNothing);

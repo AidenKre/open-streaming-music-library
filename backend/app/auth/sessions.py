@@ -1,4 +1,4 @@
-"""Session tokens (spec §5.1): stored only as SHA-256 hashes, no cache."""
+"""Session tokens: stored only as SHA-256 hashes, no cache."""
 
 import hashlib
 import secrets

@@ -1,4 +1,4 @@
-// Row 31 (owner, 2026-11-17): the offline banner says "Offline".
+// The offline banner says "Offline".
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

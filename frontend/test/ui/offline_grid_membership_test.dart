@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -11,6 +10,7 @@ import 'package:frontend/ui/widgets/album_card.dart';
 import 'browse_harness.dart';
 import 'fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
 /// Page-level wiring of the model's offline grid rule, and the album card's
 /// scope through the REAL availability provider (only the network-bound
@@ -23,7 +23,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(uuid: 'k', title: 'k', artistId: 3, artist: 'Kim',
           albumId: 7, album: 'Kept', downloaded: true),
@@ -33,11 +33,7 @@ void main() {
           albumId: 9, album: 'Far'),
     ]);
     harness = await BrowseHarness.create(db);
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
   testWidgets('offline, an artist detail lists only albums with a download',

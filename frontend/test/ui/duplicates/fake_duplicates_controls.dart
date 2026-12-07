@@ -1,4 +1,4 @@
-// A fake DuplicatesControls for the page's widget tests (SC-26).
+// A fake DuplicatesControls for the page's widget tests.
 import 'package:flutter/foundation.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/playback/preview_player.dart';
@@ -75,8 +75,13 @@ class FakeDuplicatesControls extends ChangeNotifier
   @override
   Future<void> loadMore() async => calls.add('loadMore');
 
+  /// Records 'refresh', and also 'refresh resume' when the list notice's
+  /// Retry asked to resume at the page that failed.
   @override
-  Future<void> refresh() async => calls.add('refresh');
+  Future<void> refresh({bool resume = false}) async {
+    calls.add('refresh');
+    if (resume) calls.add('refresh resume');
+  }
 
   @override
   void clearMessage() => calls.add('clearMessage');

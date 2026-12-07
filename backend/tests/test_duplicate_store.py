@@ -1,5 +1,4 @@
-"""Phase 6.5A.3: the candidate store write behind the worker's matching step
-(spec §6.4 "Matching" steps 2–4, §6.1 candidates table; review 6.5-U10).
+"""The candidate store write behind the worker's matching step.
 
 ``Database.store_duplicate_candidates`` runs one transaction that:
 

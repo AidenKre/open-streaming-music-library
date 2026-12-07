@@ -16,7 +16,7 @@ typedef LastfmPlaybackSignal = ({
   String? trackUuid,
 
   /// The position is still within the first [lastfmNowPlayingDwell]: a
-  /// change from false to true on the same item is a restart (9-R1-06).
+  /// change from false to true on the same item is a restart.
   bool atStart,
 });
 
@@ -38,8 +38,7 @@ const lastfmNowPlayingDwell = Duration(seconds: 5);
 
 /// Now Playing is sent only for an enabled account that needs no reconnect,
 /// on a server whose Last.fm service is neither off nor stopped (both drop
-/// the notice). A state this app does not know is not assumed to drop it
-/// (9-R2-09).
+/// the notice). A state this app does not know is not assumed to drop it.
 bool lastfmNowPlayingAllowed(LastfmAccount? account) =>
     account is LastfmKnown &&
     account.status.state == LastfmAccountState.enabled &&
@@ -47,7 +46,7 @@ bool lastfmNowPlayingAllowed(LastfmAccount? account) =>
     account.status.service != LastfmServerState.off &&
     account.status.service != LastfmServerState.stopped;
 
-/// The app side of Last.fm Now Playing (spec §7.10). An SC-27 observer: it
+/// The app side of Last.fm Now Playing. A playback observer: it
 /// never mutates playback and records no history. Kept alive from the
 /// session-ready signal by the wiring. It learns the account state at
 /// session start (first play) and after every Integrations action through

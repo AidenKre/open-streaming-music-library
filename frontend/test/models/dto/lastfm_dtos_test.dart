@@ -1,4 +1,4 @@
-// Phase 9D.2d (spec §7.4, 9D.1d/9D.2a hand-overs): the Last.fm wire shapes.
+// The Last.fm wire shapes.
 //  * status body `{service, state, needs_reconnect, account_name,
 //    connection_id, approval_expires_at, counts, recent_problems,
 //    last_success_at}`: nulls stay null; a count that is missing or not a
@@ -9,7 +9,7 @@
 //    control/format/separator characters) are dropped, malformed problem
 //    rows are skipped, at most 20 rows are kept;
 //  * `connect`'s `{authorization_url, expires_at}` is usable only when the
-//    URL passes the §7.4 validator; `complete`'s `{connection_id,
+//    URL passes the URL validator; `complete`'s `{connection_id,
 //    account_name, state}` only when complete and plausible.
 //
 // Every value below is made up.
@@ -63,10 +63,10 @@ Map<String, dynamic> _problem({
 };
 
 void main() {
-  // signoff-9-lastfm-app-name (DEV-9-06; spec §7.5): `app_name`, the name the
-  // operator registered on last.fm. Missing (an older server), null, not a
-  // string, blank, over 100 characters or with a control, format, surrogate or
-  // separator character: not provided (null). Otherwise kept, trimmed.
+  // `app_name`, the name the operator registered on last.fm. Missing (an
+  // older server), null, not a string, blank, over 100 characters or with a
+  // control, format, surrogate or separator character: not provided (null).
+  // Otherwise kept, trimmed.
   group('status app_name', () {
     test('missing (an older server) is not provided, and nothing throws', () {
       final s = LastfmStatus.fromJson(_status());
@@ -272,8 +272,8 @@ void main() {
       }
     });
 
-    // Owner's decision 2026-11-17 (guide 6.2, R-332-09): `.` and `..` are
-    // not account names (a profile link would leave the user path).
+    // `.` and `..` are not account names (a profile link would leave the
+    // user path).
     test('"." and ".." are refused as account names; other dotted names '
         'are kept', () {
       for (final odd in ['.', '..']) {

@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 
 /// The lifecycle shared by the two "See all" pages (the statistics ranking
-/// and Recently played; SC-10): keyset pages of one history snapshot, one
+/// and Recently played): keyset pages of one history snapshot, one
 /// request at a time, a freshness watch on the snapshot, Retry for a failed
 /// request, and a new snapshot on Refresh.
 ///
@@ -14,7 +14,7 @@ import 'package:frontend/repositories/history_snapshot.dart';
 ///   before page 1 is read when the token comes first (entry; Recently
 ///   played's Refresh), or before page 1 is shown when the capture reads
 ///   both in one transaction (the ranking's Refresh). A change during the
-///   first load thus shows the notice (the owner's answer of 2026-11-17).
+///   first load thus shows the notice.
 /// * An expired page stops paging and keeps what is loaded; its notice says
 ///   history changed and no later freshness value undoes it.
 /// * A failure keeps what is loaded; [retry] repeats the failed request once.

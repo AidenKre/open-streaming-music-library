@@ -34,7 +34,7 @@ final jobsApiProvider = Provider<JobsApi>(
   (ref) => JobsApi(api: ref.read(apiClientProvider)),
 );
 
-/// The generator every queue shuffle draws from (SC-27: injected, so tests
+/// The generator every queue shuffle draws from (injected, so tests
 /// can seed it).
 final queueRandomProvider = Provider<Random>((ref) => Random());
 
@@ -67,9 +67,9 @@ final serverBindingRepositoryProvider = Provider<ServerBindingRepository>((
 });
 
 /// The scope's API client whose every response is checked against the bound
-/// server instance (SC-01 rule 6). Network work that changes server state or
+/// server instance. Network work that changes server state or
 /// applies server data uses it (edit outbox, history, single-track refetch;
-/// uploads 7B.1c/7B.1d build `UploadsApi` on it).
+/// uploads build `UploadsApi` on it).
 final boundApiClientProvider = Provider<ApiClient>(
   (ref) => ref
       .watch(apiClientProvider)

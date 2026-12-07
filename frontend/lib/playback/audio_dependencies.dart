@@ -49,8 +49,7 @@ final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
     streamMediaToken: ref.read(credentialsProvider)?.mediaToken,
     mediaTokenPermit: gate,
     // An advance onto a stream while the server check failed is handled like
-    // offline: the queue player's unavailable-advance rescue (sign-off
-    // OPEN-M-11 step D).
+    // offline: the queue player's unavailable-advance rescue.
     isOfflineFn: ref.read(streamsUnavailableProvider),
     beforePlay: () => ref.read(audioFocusProvider).beforePlay(AudioOutput.queue),
     localSources: ref.read(localSourcePolicyProvider),

@@ -1,7 +1,6 @@
-"""Sign-off s7-live-findings item 1 (live finding XF-L-01, user decision
-"skip those files"): on filesystems without extended attributes (exFAT, FAT,
-many network shares) macOS writes an AppleDouble companion ``._<name>`` next
-to every file, and a ZIP made by Finder carries them as ``__MACOSX/._<name>``.
+"""On filesystems without extended attributes (exFAT, FAT, many network
+shares) macOS writes an AppleDouble companion ``._<name>`` next to every file,
+and a ZIP made by Finder carries them as ``__MACOSX/._<name>``.
 ffprobe accepts such a 4 KB file named ``._x.flac`` as "flac, 0 Hz", so each
 became an untitled track. An import folder never imports a file whose name
 starts with ``._`` (startup scan and watcher), nor an archive entry whose base
@@ -16,11 +15,10 @@ import pytest
 from watchdog.events import FileCreatedEvent, FileModifiedEvent, FileMovedEvent
 
 from app.services import ingestion
-from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome
 from app.services.ingestion import Ingestor, IngestorContext
 
-pytestmark = pytest.mark.usefixtures("fast_stability_poll")
+pytestmark = pytest.mark.usefixtures("virtual_stability")
 
 COMPANION = b"\x00\x05\x16\x07\x00\x02\x00\x00Mac OS X        " + bytes(4096 - 24)
 
@@ -31,18 +29,12 @@ def _write(path: Path, data: bytes) -> Path:
     return path
 
 
-def _watcher(root: Path):
-    seen = []
-    watcher = FileWatcher(import_dir=root, on_file=lambda p: seen.append(p) or True)
-    return watcher, seen
-
-
-def test_the_startup_scan_skips_companions_and_leaves_them_untouched(tmp_path, caplog):
+def test_the_startup_scan_skips_companions_and_leaves_them_untouched(tmp_path, caplog, recording_scan_watcher):
     root = tmp_path / "import"
     real = [_write(root / "a.flac", b"audio"), _write(root / "Album" / "b.mp3", b"audio")]
     companions = [_write(root / "._a.flac", COMPANION), _write(root / "Album" / "._b.mp3", COMPANION),
                   _write(root / "._album.zip", COMPANION), _write(root / "Album" / "._", COMPANION)]
-    watcher, seen = _watcher(root)
+    watcher, seen = recording_scan_watcher(root)
 
     with caplog.at_level(logging.DEBUG):
         watcher.scan_existing()
@@ -59,10 +51,10 @@ def test_the_startup_scan_skips_companions_and_leaves_them_untouched(tmp_path, c
 
 @pytest.mark.parametrize("event_type", ["created", "modified", "moved"])
 @pytest.mark.parametrize("name", ["._a.flac", "._b.MP3", "._c.zip"])
-def test_the_watcher_skips_companions(tmp_path, event_type, name):
+def test_the_watcher_skips_companions(tmp_path, event_type, name, recording_scan_watcher):
     root = tmp_path / "import"
     root.mkdir()
-    watcher, seen = _watcher(root)
+    watcher, seen = recording_scan_watcher(root)
     path = _write(root / "Album" / name, COMPANION)
     event = {
         "created": lambda: FileCreatedEvent(str(path)),
@@ -78,12 +70,12 @@ def test_the_watcher_skips_companions(tmp_path, event_type, name):
     assert path.read_bytes() == COMPANION
 
 
-def test_a_name_with_a_dot_underscore_inside_is_still_imported(tmp_path):
+def test_a_name_with_a_dot_underscore_inside_is_still_imported(tmp_path, recording_scan_watcher):
     """Only a name that starts with ``._`` is a companion."""
     root = tmp_path / "import"
     kept = [_write(root / "a._b.flac", b"audio"), _write(root / "_a.flac", b"audio"),
             _write(root / "x._" / "c.flac", b"audio")]
-    watcher, seen = _watcher(root)
+    watcher, seen = recording_scan_watcher(root)
 
     watcher.scan_existing()
     watcher.executor.shutdown(wait=True)
@@ -91,7 +83,7 @@ def test_a_name_with_a_dot_underscore_inside_is_still_imported(tmp_path):
     assert sorted(seen) == sorted(kept)
 
 
-# ── archives dropped into an import folder (check (a)) ───────────────────────
+# ── archives dropped into an import folder ───────────────────────────────────
 
 
 def _finder_zip(path: Path) -> Path:
@@ -129,16 +121,16 @@ def _ingestor(tmp_path, monkeypatch, organized: list) -> Ingestor:
     workspace = _mk(tmp_path / "workspace")
     return Ingestor(IngestorContext(
         workspace_dir=workspace,
-        # the file name (round 2: each member is unpacked into a folder of its own)
+        # the file name (each member is unpacked into a folder of its own)
         organize_function=lambda p: organized.append(p.name)
         or ImportOutcome.IMPORTED))
 
 
 @pytest.mark.parametrize("make", [_finder_zip, _tar], ids=["finder-zip", "tar"])
 def test_an_archives_companions_and_macosx_folder_are_never_imported(tmp_path, monkeypatch, make):
-    """The Finder ZIP case passes before the fix on macOS only because the
-    macOS build of libarchive folds ``__MACOSX/._x`` into ``x``'s metadata
-    (a Linux build hands it over); the tar case fails before the fix anywhere."""
+    """The macOS build of libarchive folds ``__MACOSX/._x`` into ``x``'s
+    metadata (a Linux build hands it over), so on macOS only the tar case
+    reaches the rule."""
     organized = []
     ingestor = _ingestor(tmp_path, monkeypatch, organized)
     archive = make(_mk(tmp_path / "import") / f"album{'.zip' if make is _finder_zip else '.tar'}")
@@ -147,7 +139,7 @@ def test_an_archives_companions_and_macosx_folder_are_never_imported(tmp_path, m
 
     assert outcome is ImportOutcome.IMPORTED
     assert sorted(organized) == ["a.flac", "b.mp3"]
-    # Every audio file imported, the companions ignored: deleted (sign-off DEV-M-10).
+    # Every audio file imported, the companions ignored: deleted.
     assert not archive.exists() and not (tmp_path / "import" / ".imported").exists()
 
 

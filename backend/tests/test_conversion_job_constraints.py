@@ -13,6 +13,7 @@ import sqlite3
 import pytest
 
 from app.services.conversion import ConversionJobStatus
+from tests.schema_fixtures import connect
 
 INSERT = (
     "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id) "
@@ -22,8 +23,7 @@ INSERT = (
 
 @pytest.fixture
 def conn(db):
-    connection = sqlite3.connect(db.context.database_path)
-    connection.execute("PRAGMA foreign_keys=ON")
+    connection = connect(db.context.database_path)
     yield connection
     connection.close()
 

@@ -1,5 +1,4 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -7,24 +6,19 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/library_sync_status.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/stub_track_sync.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 
-class _ScriptedSync extends TrackSyncNotifier {
-  _ScriptedSync(this.initial);
-  final TrackSyncState initial;
-  @override
-  Future<TrackSyncState> build() async => initial;
-  void set(TrackSyncState s) => state = AsyncData(s);
-}
-
-/// Audit 4A(a) M2: the bounded initial-sync feedback reads one model status.
+/// The bounded initial-sync feedback reads one model status.
 void main() {
-  Future<(ProviderContainer, _ScriptedSync, TestOffline)> make(
+  Future<(ProviderContainer, RecordingTrackSync, TestOffline)> make(
     TrackSyncState initial, {
     bool offline = false,
   }) async {
-    final sync = _ScriptedSync(initial);
+    final sync = RecordingTrackSync(initial: initial);
     final off = TestOffline(offline);
     final c = ProviderContainer(
       overrides: [
@@ -45,8 +39,8 @@ void main() {
     expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
   });
 
-  // Re-audit 4A #4: the status follows LIBRARY syncs only (was any guarded
-  // run, incl. a conflict's single-track refresh).
+  // The status follows LIBRARY syncs only (not any guarded run, incl. a
+  // conflict's single-track refresh).
   test('syncing, failed, then idle after a good library sync', () async {
     final (c, sync, _) = await make(
       const TrackSyncState(isSyncing: true, librarySyncing: true),
@@ -58,7 +52,7 @@ void main() {
     expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
   });
 
-  // Other-issues decision 3 (a): a restored server is its own status.
+  // A restored server is its own status.
   test('a library sync that found the server restored: serverRestored, '
       'offline idle', () async {
     final (c, sync, off) = await make(const TrackSyncState(
@@ -91,25 +85,63 @@ void main() {
     expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
   });
 
+  // A library sync the server refused with `retryable: false` and a
+  // sentence of its own: that sentence, only while the status is failed.
+  group('the server\'s sentence for a refusal a retry cannot help', () {
+    const sentence = "This account's music folder on the server is not "
+        "usable. The server's admin needs to fix it.";
+    const refused = TrackSyncState(
+      error: 'refused',
+      libraryError: 'refused',
+      libraryRefusal: sentence,
+    );
+
+    test('the sentence for a non-retryable refusal; null for an ordinary '
+        'failure', () async {
+      final (c, sync, _) = await make(refused);
+      expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
+      expect(c.read(librarySyncRefusalProvider), sentence);
+      sync.set(const TrackSyncState(error: 'boom', libraryError: 'boom'));
+      expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.failed);
+      expect(c.read(librarySyncRefusalProvider), isNull);
+    });
+
+    test('null offline', () async {
+      final (c, _, off) = await make(refused, offline: true);
+      expect(c.read(librarySyncRefusalProvider), isNull);
+      off.set(false);
+      expect(c.read(librarySyncRefusalProvider), sentence);
+    });
+
+    test('null while a sync runs, and after a later success', () async {
+      final (c, sync, _) = await make(refused);
+      sync.set(const TrackSyncState(
+        isSyncing: true,
+        librarySyncing: true,
+        libraryRefusal: sentence,
+      ));
+      expect(c.read(librarySyncRefusalProvider), isNull);
+      sync.set(const TrackSyncState(libraryRefusal: sentence));
+      expect(c.read(librarySyncStatusProvider), LibrarySyncStatus.idle);
+      expect(c.read(librarySyncRefusalProvider), isNull);
+    });
+  });
+
   // An empty device library is an empty library only once a complete
   // library sync has finished while this device is bound to this server
   // and user (the stored marker; a log-out keeps it).
   group('a complete library sync has finished on this device', () {
     late AppDatabase db;
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
-    tearDown(() => db.close());
+    setUp(() => db = testDatabase());
 
-    Future<(ProviderContainer, _ScriptedSync)> make(
+    Future<(ProviderContainer, RecordingTrackSync)> make(
       TrackSyncState initial,
     ) async {
-      final sync = _ScriptedSync(initial);
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          trackSyncProvider.overrideWith(() => sync),
-        ],
+      final sync = RecordingTrackSync(initial: initial);
+      final c = testContainer(
+        db: db,
+        overrides: [trackSyncProvider.overrideWith(() => sync)],
       );
-      addTearDown(c.dispose);
       c.listen(libraryCatalogSyncedProvider, (_, _) {});
       await c.read(trackSyncProvider.future);
       return (c, sync);

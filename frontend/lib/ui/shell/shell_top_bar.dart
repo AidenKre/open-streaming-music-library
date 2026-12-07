@@ -30,7 +30,7 @@ class ShellTopBar extends StatelessWidget {
                   borderRadius: capsule,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    // At least 48, growing with the text (audit 4B(b) F2).
+                    // At least 48, growing with the text.
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(minHeight: 48),
                       child: Align(

@@ -1,4 +1,4 @@
-"""Sign-off DEV-8-17 item 4: the one rule that says whether a database error
+"""The one rule that says whether a database error
 means "the database was busy" (SQLite's busy/locked answers). The identity
 worker and the deletion worker share it."""
 

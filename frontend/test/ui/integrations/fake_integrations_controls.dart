@@ -1,5 +1,5 @@
-// A scripted Integrations controller for page tests (9D.2e). Records every
-// input; does no I/O.
+// A scripted Integrations controller for page tests. Records every input;
+// does no I/O.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

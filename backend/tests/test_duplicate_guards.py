@@ -1,4 +1,4 @@
-"""Phase 6.5A.3 regression guards (review 6.5-U09, U10).
+"""Regression guards for the duplicate finder and the candidate store.
 
 - Every statement ``find_duplicates`` runs is served by an index: the exact
   lookup by ``idx_tai_exact`` (never a scan of the identity table) and the

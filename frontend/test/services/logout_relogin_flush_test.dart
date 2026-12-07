@@ -1,5 +1,5 @@
-// Review r1 m-R1-37, spec 7.6 (M-U23): "Unsent plays and edits stay queued,
-// and go out at the next same-user login" and "playback restore works".
+// Unsent plays and edits stay queued and go out at the next same-user login,
+// and playback restore works.
 //
 // One database, one credential store and one request log across four scopes,
 // driven through the real model:
@@ -15,7 +15,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -25,8 +24,6 @@ import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
@@ -36,7 +33,6 @@ import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -44,7 +40,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _oldCredentials = Credentials(
   token: 'tok-old',
@@ -98,7 +95,7 @@ void main() {
     _log.clear();
     rebuilds = 0;
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     gateA = ControlledGate(db, signedInUserId: 7);
     gateC = ControlledGate(db, signedInUserId: 7);
     dir = await Directory.systemTemp.createTemp('osml-relogin-');
@@ -161,49 +158,42 @@ void main() {
 
   /// A scope with real credentials (A before logout, C after the rebuild).
   ProviderContainer signedInScope(Credentials credentials, ControlledGate gate) {
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      httpClientProvider.overrideWithValue(transport()),
-      sessionUrlProvider.overrideWithValue('http://s'),
-      credentialsProvider.overrideWithValue(credentials),
-      credentialStoreProvider.overrideWithValue(store),
-      serverBindingGateProvider.overrideWithValue(gate.gate),
-      localQuiescablesProvider.overrideWithValue(const []),
-      localResettablesProvider.overrideWithValue([_Wipe(), store]),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-      appInfoProvider
-          .overrideWith((ref) async => const AppInfo(features: FeatureBlocks(history: HistoryFeature(version: 1)))),
-      onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: db,
+      gate: gate.gate,
+      offline: false,
+      credentials: credentials,
+      sessionUrl: 'http://s',
+      overrides: [
+        httpClientProvider.overrideWithValue(transport()),
+        credentialStoreProvider.overrideWithValue(store),
+        localQuiescablesProvider.overrideWithValue(const []),
+        localResettablesProvider.overrideWithValue([_Wipe(), store]),
+        appInfoProvider
+            .overrideWith((ref) async => const AppInfo(features: FeatureBlocks(history: HistoryFeature(version: 1)))),
+        onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
+      ],
+    );
   }
 
   /// The Log in scope: a saved URL, no credentials, login through the
   /// unhooked client.
   ProviderContainer logInScope() {
     final t = transport();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      apiClientProvider.overrideWithValue(testApiClient('http://s', t)),
-      unauthenticatedApiClientProvider
-          .overrideWithValue((url) => testApiClient(url, t)),
-      serverBindingGateProvider.overrideWithValue(gateA.gate),
-      credentialStoreProvider.overrideWithValue(store),
-      downloadDirectoryProvider.overrideWithValue(() async => dir),
-      localQuiescablesProvider.overrideWithValue(const []),
-      localResettablesProvider.overrideWithValue([_Wipe(), store]),
-      onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
-    ]);
-    addTearDown(c.dispose);
-    return c;
-  }
-
-  Future<void> verify(ControlledGate gate) async {
-    final done = gate.gate.startConnection('http://s');
-    await pumpEventQueue();
-    gate.respond('inst-1');
-    await done;
+    return testContainer(
+      db: db,
+      api: testApiClient('http://s', t),
+      gate: gateA.gate,
+      overrides: [
+        unauthenticatedApiClientProvider
+            .overrideWithValue((url) => testApiClient(url, t)),
+        credentialStoreProvider.overrideWithValue(store),
+        downloadDirectoryProvider.overrideWithValue(() async => dir),
+        localQuiescablesProvider.overrideWithValue(const []),
+        localResettablesProvider.overrideWithValue([_Wipe(), store]),
+        onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
+      ],
+    );
   }
 
   Future<int> count(String sql) async =>
@@ -222,7 +212,7 @@ void main() {
         baseUrl: 'http://s', instanceId: 'inst-1', userId: 7);
     await _seedTrack(db);
     final a = signedInScope(_oldCredentials, gateA);
-    await verify(gateA);
+    await verifyGate(gateA, url: 'http://s', instanceId: 'inst-1');
     await a.read(editOutboxProvider).enqueue(
           uuidId: 'u1',
           edit: const MetadataEdit.empty().set('title', 'New'),
@@ -285,7 +275,7 @@ void main() {
     expect(stored, isNotNull);
     expect(stored!.token, 'tok-new');
     final c = signedInScope(stored, gateC);
-    await verify(gateC);
+    await verifyGate(gateC, url: 'http://s', instanceId: 'inst-1');
 
     await c.read(editOutboxProvider).flush();
     await c.read(historySyncServiceProvider).runPass({'test'});

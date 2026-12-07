@@ -24,17 +24,16 @@ The holder is a real child process running the product's own ``hold_open``.
 The state with no holder at all is what the rest of the suite runs in
 (``test_schema_refusal.py``, ``test_cli_*.py``, ``test_lastfm_purge.py``).
 
-Audit AU3-01 and AU3-05: the holder must also do what the server does while
-it holds, not only hold: write, reach a durable point, check the schema. On a
-SQLite build that locks the database file with POSIX locks (the stock build),
-a process keeps its lock only as long as it never closes a descriptor of that
-file beside SQLite; once the lock is gone, any other process that closes the
-database is taken for the last connection and checkpoints and empties or
-removes the log under the live holder. The build this Mac's Python links
-(3.51.0, with Apple's compile options) keeps its lock
-through such a close (measured 2026-11-20), so there these tests pass whatever
-the product does with descriptors of its own; on a stock build they are what
-catches it. The holder child runs the product with its real settings (no
+The holder must also do what the server does while it holds, not only hold:
+write, reach a durable point, check the schema. On a SQLite build that locks
+the database file with POSIX locks (the stock build), a process keeps its lock
+only as long as it never closes a descriptor of that file beside SQLite; once
+the lock is gone, any other process that closes the database is taken for the
+last connection and checkpoints and empties or removes the log under the live
+holder. The build this Mac's Python links (3.51.0, with Apple's compile
+options) keeps its lock through such a close (measured 2026-11-20), so there
+these tests pass whatever the product does with descriptors of its own; on a
+stock build they are what catches it. The holder child runs the product with its real settings (no
 ``tests/conftest.py`` in that process), so every file step of the product
 runs in it.
 """
@@ -47,7 +46,8 @@ from pathlib import Path
 
 import pytest
 
-from app.database.database import Database, DatabaseContext, SchemaVersionRefused
+from app.database.database import Database, DatabaseContext
+from app.database.schema import SchemaVersionRefused
 from tests.cli_fixtures import add_user, cli_settings, database_file, open_server_database, run_cli
 from tests.database_file_probes import (
     another_process_holds_the_database,
@@ -260,7 +260,7 @@ def test_after_the_holder_is_killed_the_next_start_reads_its_commit_from_the_log
     assert restarted.read_setting("probe") == "committed by the process that was killed"
 
 
-# ── the holder does what the server does while it holds (AU3-01, AU3-05) ────
+# ── the holder does what the server does while it holds ────
 
 
 @pytest.mark.real_sqlite_durability
@@ -278,11 +278,8 @@ def test_after_the_holders_own_durable_point_another_process_close_leaves_the_lo
     there even while the durable point still opened and closed the database
     file itself (measured 2026-11-20). It is the proof for a stock SQLite
     build, where the lock is a POSIX lock: there it fails as soon as the
-    holding process closes a descriptor of the file beside SQLite. It has to
-    be run once on the owner's Linux server, at the commit before the fix
-    (6f9add44: it must fail at the lock after the durable point) and at the
-    fix (3684397e: it must pass); on macOS the source guard and the
-    durable point's own test
+    holding process closes a descriptor of the file beside SQLite. On macOS
+    the source guard and the durable point's own test
     (``test_database_files_only_through_sqlite.py``,
     ``test_deletion_durable_point.py``) are what fails."""
     path = database_file(settings)

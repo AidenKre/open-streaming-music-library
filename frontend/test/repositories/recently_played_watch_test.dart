@@ -1,10 +1,8 @@
-// Phase 6 §6 / 6-U07 (readsFrom), D10: the live Home stream re-evaluates
-// on every table eligibility or hydration reads, through the app's own
-// writers, without a new click.
+// The live Home stream re-evaluates on every table eligibility or
+// hydration reads, through the app's own writers, without a new click.
 import 'dart:async';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -17,6 +15,7 @@ import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// `type:id:label:art` per card, plus a track's download state as `1/1`
@@ -81,7 +80,7 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     repo = RecentlyPlayedRepository(db, BrowseRepository(db));
     token = await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
@@ -92,8 +91,6 @@ void main() {
     await seed.click('album', 'srv-1:1', at: 300);
     await seed.click('track', 'a', at: 200);
   });
-
-  tearDown(() => db.close());
 
   const initial = ['album:1:One:5', 'track:a:Song A:5:0/1'];
 

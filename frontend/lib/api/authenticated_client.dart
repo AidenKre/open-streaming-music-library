@@ -9,12 +9,12 @@ Map<String, String> bearerAuthHeader(String token) => {
   'Authorization': 'Bearer $token',
 };
 
-/// Adds `Authorization: Bearer <token>` to a request (spec §7.2, SC-27
-/// invariant 14) only while the [TokenPermit] allows the token to go to that
-/// URL (sign-off OPEN-M-11, 2026-11-17); otherwise the request is never
-/// handed to the transport and [TokenWithheldException] is thrown. The
-/// credentials are fixed at construction, so a request created in this scope
-/// always carries this scope's token, even if it outlives a timed-out quiesce.
+/// Adds `Authorization: Bearer <token>` to a request only while the
+/// [TokenPermit] allows the token to go to that URL; otherwise the request
+/// is never handed to the transport and [TokenWithheldException] is thrown.
+/// The credentials are fixed at construction, so a request created in this
+/// scope always carries this scope's token, even if it outlives a timed-out
+/// quiesce.
 ///
 /// [onUnauthorized] is called synchronously on a 401, before the response is
 /// returned, with the answer's `X-Server-Instance-Id` stamp (null without
@@ -42,7 +42,7 @@ class AuthenticatedClient extends http.BaseClient {
     final own = bearerAuthHeader(_credentials.token);
     final existing = request.headers['Authorization'];
     if (existing != null && existing != own['Authorization']) {
-      // The scope's token always wins (invariant 14): a caller that sets
+      // The scope's token always wins: a caller that sets
       // another bearer (a revoke meant for the unhooked client) fails loudly.
       throw StateError(
         'A request carrying its own Authorization header was sent through '
@@ -71,7 +71,7 @@ class AuthenticatedClient extends http.BaseClient {
     } catch (_) {}
   }
 
-  /// The log-out/Disconnect revoke exemption (sign-off OPEN-M-11): a one-shot
+  /// The log-out/Disconnect revoke exemption: a one-shot
   /// client over the same transport and credentials that sends exactly one
   /// request, a `POST` to [logoutUrl]'s scheme, host, port and path (query
   /// ignored), with the scope's token, without consulting the permit. Every
@@ -89,14 +89,14 @@ class AuthenticatedClient extends http.BaseClient {
   void dispose() => _disposed = true;
 
   /// Deliberately leaves the shared inner client open so old-scope requests
-  /// can finish (spec §7.2).
+  /// can finish.
   @override
   void close() {}
 }
 
 /// Thrown by [AuthenticatedClient] when the permit refuses the token for a
 /// request: the server is not verified for this connection, or the app is
-/// offline (sign-off OPEN-M-11). The request was not sent. [ApiClient]
+/// offline. The request was not sent. [ApiClient]
 /// neither retries it nor reports it as a lost connection.
 class TokenWithheldException implements Exception {
   const TokenWithheldException();
@@ -143,7 +143,7 @@ class _RevokeExemptionClient extends http.BaseClient {
 
 /// For pre-session calls (health check, `/app/info`, gate probe, register,
 /// login, cancel-time revoke): forwards requests unchanged and has no 401
-/// hook (spec §7.2).
+/// hook.
 class UnauthenticatedClient extends http.BaseClient {
   UnauthenticatedClient(http.Client inner) : _inner = inner;
 

@@ -6,7 +6,6 @@ entirely.
 """
 
 import logging
-import subprocess
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,12 +13,16 @@ from typing import FrozenSet, Optional
 
 from app.core.operator_log import operator_logger
 from app.services.ffmpeg_runner import (
+    KILLED,
     NO_OPTIONS,
     FfmpegError,
+    ToolLane,
     ToolOptions,
     describe_tool_error,
+    run_capture,
     run_ffmpeg,
     scaled_timeout,
+    thread_args,
 )
 
 logger = logging.getLogger(__name__)
@@ -178,10 +181,9 @@ def transcode(
         raise ValueError(f"{target_codec} requires bitrate_kbps")
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    # Write to a temp file first so partial outputs are never visible.
     tmp_path = dest.with_suffix(dest.suffix + ".partial")
 
-    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(source)]
+    cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *thread_args(options), "-i", str(source)]
     if strip_video:
         cmd.append("-vn")
     else:
@@ -191,6 +193,7 @@ def transcode(
         cmd.extend(["-b:a", f"{bitrate_kbps}k"])
     if source_params is not None:
         cmd.extend(_source_param_flags(source_params, target_codec))
+    cmd.extend(thread_args(options))
     cmd.append(str(tmp_path))
 
     try:
@@ -200,7 +203,14 @@ def transcode(
             options=options,
         )
     except FfmpegError as e:
-        _log_failure(target_codec, e)
+        # Ended by the server's stop (its registry closed): nothing failed, and
+        # the conversion that put the job back says so.
+        stopped = (
+            options.registry is not None and options.registry.closed
+            and e.category == KILLED
+        )
+        if not stopped:
+            _log_failure(target_codec, e)
         return TranscodeResult(ok=False, stderr=e.stderr)
 
     tmp_path.replace(dest)
@@ -226,11 +236,20 @@ def transcode_to_aac_m4a(
     source_path: Path,
     destination_path: Path,
     bitrate_kbps: int,
+    options: ToolOptions = NO_OPTIONS,
 ) -> bool:
     """Transcode source to AAC m4a at target bitrate. Returns True on success."""
     return transcode(
-        source_path, destination_path, "aac", bitrate_kbps, strip_video=True
+        source_path, destination_path, "aac", bitrate_kbps, strip_video=True,
+        options=options,
     ).ok
+
+
+_NO_ENCODERS_WARNING = (
+    "ffmpeg listed none of the audio encoders the server converts with "
+    "(aac, alac, flac, mp3), or could not be run; converting tracks to "
+    "another format is off until ffmpeg works and the server is restarted."
+)
 
 
 def probe_available_encoders() -> FrozenSet[str]:
@@ -238,16 +257,24 @@ def probe_available_encoders() -> FrozenSet[str]:
 
     Used later to gate advertised conversion targets against what this build
     can actually produce (libmp3lame/alac availability is build-dependent).
-    Never raises — a probe failure just means an empty result, not a crash.
+    Never raises — a probe failure just means an empty result, not a crash;
+    an empty result is said once in the operator log.
     """
+    available = _list_available_encoders()
+    if not available:
+        operator_logger.warning(_NO_ENCODERS_WARNING)
+    return available
+
+
+def _list_available_encoders() -> FrozenSet[str]:
     try:
-        result = subprocess.run(
+        result = run_capture(
             ["ffmpeg", "-hide_banner", "-encoders"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            timeout=10,
+            timeout_s=10,
+            max_stdout_bytes=1024 * 1024,
+            options=ToolOptions(held=ToolLane.STARTUP),
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (FfmpegError, OSError):
         return frozenset()
 
     if result.returncode != 0:

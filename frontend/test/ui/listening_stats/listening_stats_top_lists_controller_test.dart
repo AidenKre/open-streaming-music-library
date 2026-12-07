@@ -1,11 +1,10 @@
-// Phase 9A.2b (spec §4 paras 2–3, §3 para 3; SC-05, SC-06, SC-10, SC-12,
-// SC-26; review 9-U03, 9-U11): the statistics controller's top lists.
+// The statistics controller's top lists.
 //
 //  * The top lists come from the one `load` the page made: cards in snapshot
 //    order, ranked 1…n, with the snapshot's listening time and qualified
 //    plays. Same-title tracks stay distinct by uuid.
-//  * The shown ids are watched once through `watchCurrent` (SC-12
-//    resolvers): a renamed entity updates in place, one that no longer
+//  * The shown ids are watched once through `watchCurrent`
+//    (resolvers): a renamed entity updates in place, one that no longer
 //    resolves is unavailable with its numbers kept. Before the watch emits,
 //    or after it fails, nothing is unavailable (unknown is not unavailable).
 //  * The snapshot token is exposed for See all (the same snapshot).
@@ -261,8 +260,8 @@ void main() {
     expect(c.state, isA<StatsReady>());
   });
 
-  // DR-332-STATS-B-01: the fake delivers only while listened to, as a real
-  // cancelled subscription does; this proves the watch is cancelled.
+  // The fake delivers only while listened to, as a real cancelled
+  // subscription does; this proves the watch is cancelled.
   test('refresh cancels the watch and clears lists and token; the cancelled '
       'watch delivers nothing', () async {
     await ready(0, withTops);

@@ -10,8 +10,8 @@ import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/services/recap_export_service.dart';
 
-/// The Year in music page's input and presentation state (spec §6; SC-10,
-/// SC-26). One recap snapshot at a time, read under one token.
+/// The Year in music page's input and presentation state. One recap
+/// snapshot at a time, read under one token.
 abstract interface class AnnualRecapControls implements Listenable {
   /// The UTC year shown; null until the first answer tells the current year.
   int? get year;

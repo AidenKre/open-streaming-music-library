@@ -1,57 +1,29 @@
-// Phase 6 §3 "Recent track tap" (6-R03 unit half): a recent track tap
-// starts a new single-track queue, records exactly one track click through
-// the single `PlaybackRequests.submit` emit site, and that click bumps the
-// track to the front of the live rail. Real `HomeController`,
+// A recent track tap starts a new single-track queue, records exactly one
+// track click through the single `PlaybackRequests.submit` emit site, and that
+// click bumps the track to the front of the live rail. Real `HomeController`,
 // `LibraryActions`, `PlaybackRequests`, `ClickRecorder` and
 // `RecentlyPlayedRepository` over in-memory Drift; only the audio player is
 // faked.
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
-import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/playback/queue_player.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/playback/playback_target_resolver.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../repositories/catalog_seed.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../../helpers/test_offline.dart';
-
-/// The audio player, faked: every activation succeeds.
-class _Player extends QueuePlayer {
-  final activated = <int>[];
-
-  @override
-  AudioState build() => const AudioState();
-
-  @override
-  Future<ActivationResult> activatePreparedSession(
-    int sessionId,
-    PlaybackTarget target, {
-    required bool autoPlay,
-    required int requestRevision,
-  }) async {
-    activated.add(sessionId);
-    return ActivationResult.accepted;
-  }
-
-  @override
-  Future<void> reportIssues(Iterable<Object?> issues,
-      {bool publish = true}) async {}
-}
+import '../../helpers/recording_queue_player.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 String _describe(HomeRecentsState s) => switch (s) {
   HomeRecentsReady(:final entities) =>
@@ -62,11 +34,11 @@ String _describe(HomeRecentsState s) => switch (s) {
 void main() {
   late AppDatabase db;
   late ProviderContainer container;
-  late _Player player;
+  late RecordingQueuePlayer player;
   late FakeClock clock;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(uuid: 'a', title: 'A', artistId: 1, artist: 'Ann',
           albumId: 1, album: 'One'),
@@ -76,19 +48,14 @@ void main() {
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     // An older click: the fake clock's "now" is far later.
     await CatalogSeed(db).click('track', 'b', at: 1000);
-    player = _Player();
+    player = RecordingQueuePlayer();
     clock = FakeClock();
-    container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      queuePlayerProvider.overrideWith(() => player),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-      clockProvider.overrideWithValue(clock),
-    ]);
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await db.close();
+    container = testContainer(
+      db: db,
+      offline: false,
+      clock: clock,
+      overrides: [queuePlayerProvider.overrideWith(() => player)],
+    );
   });
 
   HomeControls controls() {

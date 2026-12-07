@@ -1,4 +1,4 @@
-"""7A.3c S1 (spec §6 crash list, 7-U07): a crash-injection seam at every
+"""A crash-injection seam at every
 boundary of an upload commit: after the work fsync, after art registration
 (before it is journaled), before and after the prepared journal, before and
 after the move, before and after the DB commit, and during clean-up. A seam is
@@ -22,18 +22,12 @@ from tests.upload_commit_fixtures import (
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_row
 from tests.upload_recovery_fixtures import art_ids, art_manager, png
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row
+from tests.upload_test_fixtures import music  # noqa: F401
 
 WORKER_POINTS = ["after_work_fsync", "after_art_registered", "before_prepared_journal",
                  "after_prepared_journal"]
 PUBLISHER_IMPORT_POINTS = ["before_link", "after_link", "after_moved_journal", "after_work_unlink",
                            "before_insert_commit", "after_insert_commit", "after_source_removed"]
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _run(db, music, seam):
@@ -135,7 +129,7 @@ def test_a_crash_before_the_insert_commit_leaves_a_moved_journal_and_no_track(db
     assert item_row(db, commit)["state"] == "committing"
 
 
-# ── sign-off DEV-7-25 link fallback: the fallback's own boundaries ─────────
+# ── link fallback: the fallback's own boundaries ───────────────────────────
 
 @pytest.mark.parametrize("err, fallback", [
     (errno.ENOTSUP, ["after_place_record"]),

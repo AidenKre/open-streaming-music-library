@@ -1,10 +1,8 @@
-// Refactor APP-DUP (guide A.9): the rules that decide, on the Possible
-// duplicates page, when "Delete this copy" is blocked (the other copy may be
-// the last one), what a pair's deletion status says, and when an open review
-// no longer matches the pair as tapped. Table tests written against the
-// controller's public answers (deleteBlocked, deleteStatus, the dropped
-// review), before the rules move to the model; the move leaves this file
-// unchanged.
+// The rules that decide, on the Possible duplicates page, when "Delete
+// this copy" is blocked (the other copy may be the last one), what a
+// pair's deletion status says, and when an open review no longer matches
+// the pair as tapped. Table tests written against the controller's public
+// answers (deleteBlocked, deleteStatus, the dropped review).
 //
 // The jobs are the app's own job values, set directly on a stand-in for the
 // delete-jobs manager, so each row reaches exactly one branch. Rows the

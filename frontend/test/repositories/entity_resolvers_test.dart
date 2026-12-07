@@ -1,13 +1,13 @@
-// SC-12 (6-U07): the by-ID resolvers on BrowseRepository hydrate albums,
-// artists and tracks through the same projection as the browse grids, in
-// the requested order, dropping IDs that don't resolve.
-import 'package:drift/native.dart';
+// The by-ID resolvers on BrowseRepository hydrate albums, artists and
+// tracks through the same projection as the browse grids, in the requested
+// order, dropping IDs that don't resolve.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/models/ui/artist_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// Every field a card renders, so parity compares whole rows.
@@ -28,7 +28,7 @@ void main() {
   late CatalogSeed seed;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = BrowseRepository(db);
     seed = CatalogSeed(db);
     // Artist 1 "Aria": regular album 10 (art on a remote track 101 and a
@@ -63,8 +63,6 @@ void main() {
       downloaded: true,
     );
   });
-
-  tearDown(() => db.close());
 
   group('getAlbumsByIds', () {
     test('returns the requested albums in the requested order and drops '

@@ -1,5 +1,4 @@
-"""Phase 8 review r1 8-R1-05 and audit TR-DELETE-03: no deletion journal is
-kept for ever with nothing that resolves it.
+"""No deletion journal is kept for ever with nothing that resolves it.
 
 - A master absent at both the original and the quarantine path, with the
   owner's library root proven present, is not evidence the journal must
@@ -28,7 +27,6 @@ from tests.deletion_world import (
     BOOT,
     accept_job,
     add_master,
-    build_world,
     drain,
     files_under,
     item,
@@ -39,14 +37,11 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
+    world,  # noqa: F401  (fixture)
 )
 from app.services.deletion_recovery import reclaim_deletion_items
 from tests.deletion_recovery_helpers import restarted_db
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
+from tests.manual_clock import ManualClock
 
 
 def _status(world, op, uuid_id):
@@ -141,14 +136,6 @@ def test_a_master_that_vanishes_before_the_rename_is_deleted_in_the_same_boot(wo
 # ── the periodic pass resolves a journal kept for a reason that went away ──
 
 
-class _Clock:
-    def __init__(self):
-        self.now = 1000.0
-
-    def __call__(self):
-        return self.now
-
-
 def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
     world, monkeypatch
 ):
@@ -172,7 +159,7 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
             master.write_bytes(b"a stray copy")  # the put-back must not replace it
 
     executor = make_executor(world, seam=seam)
-    clock = _Clock()
+    clock = ManualClock()
     worker = DeletionWorker(
         executor, idle_poll_s=5,
         janitor=DeletionJanitor(world.db, executor=executor, music_library_dir=world.music),
@@ -183,18 +170,18 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
     assert journal(world, uuid_id) is not None and not live(world, uuid_id)
 
     master.unlink()  # the operator removes the stray file
-    clock.now += 60
+    clock.advance(60)
     assert worker.process_one() == "idle"  # the due periodic pass
 
     assert journal(world, uuid_id) is None
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
     assert master.read_bytes() == b"master A/Album/a.flac"
     assert files_under(world.music / ".deleting") == {}
-    # The item's terminal outcome is never rewritten (DEV-8A.3d-02).
+    # The item's terminal outcome is never rewritten.
     assert _status(world, op, uuid_id)[:2] == ("failed", "recovery_required")
 
 
-# ── review of the fix (r1be review #1, #2) ─────────────────────────────────
+# ── the periodic pass requeues an item left by an old boot ─────────────────
 
 
 def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot(world):

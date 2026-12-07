@@ -1,4 +1,4 @@
-"""SC-22 errors of the Last.fm routes (spec §7.4). The one home for these codes."""
+"""Typed API errors of the Last.fm routes. The one home for these codes."""
 
 from app.core.api_errors import ApiError
 

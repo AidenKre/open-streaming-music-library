@@ -1,6 +1,6 @@
-"""Rig for bug row U05-B-01 (a different track that lands on a taken library
-file name gets a numbered name). A real database and ``make_pipeline``; the
-audio identity is faked from the file's bytes: ``b"<label>|<anything>"`` has
+"""Rig for a different track that lands on a taken library file name (it
+gets a numbered name). A real database and ``make_pipeline``; the audio
+identity is faked from the file's bytes: ``b"<label>|<anything>"`` has
 the audio ``<label>`` (same label = same audio, whatever follows the bar, as a
 re-tagged copy would), and the label ``unavailable`` has no exact hash."""
 

@@ -1,5 +1,4 @@
-"""Phase 8A.3d S5 (SC-16e with DEV-7-07, plan D12 and O4): the three deletion
-steps in the startup recovery registry.
+"""The three deletion steps in the startup recovery registry.
 
 - Order: "deletion journal" right after "upload commit journal" (journals
   before job reclaim), "deletion jobs" right after "upload validation" (job
@@ -40,7 +39,7 @@ def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(configure_
     [steps] = captured
     names = named(steps)
     # The full order: tests/test_startup_recovery_order.py. Here, the three
-    # deletion steps' places next to their neighbours (SC-16e).
+    # deletion steps' places next to their neighbours.
     at = names.index(("deletion journal", False))
     assert names[at - 1 : at + 2] == [
         ("upload commit journal", False), ("deletion journal", False), ("upload receipts", False),

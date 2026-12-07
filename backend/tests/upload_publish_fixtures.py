@@ -1,4 +1,4 @@
-"""Shared setup for the 7A.3b publish-step tests: a prepared commit and exact
+"""Shared setup for the publish-step tests: a prepared commit and exact
 library tracks, all plain SQL (never the code under test)."""
 
 import json
@@ -6,8 +6,17 @@ from typing import Optional, Union
 
 from app.services.audio_identity import AudioIdentity, identity_to_columns
 from tests.identity_worker_fixtures import add_track, sql
-from tests.upload_commit_fixtures import NO_ACKS, accept, ready_item
-from tests.upload_validation_fixtures import exact_for, new_uuid, stage_item
+from tests.upload_commit_fixtures import NO_ACKS, accept, ready_item, reservations
+from tests.upload_validation_fixtures import detected, exact_for, new_uuid, stage_item
+
+
+def upload_rows(db, commit, purpose):
+    return [r for r in reservations(db, commit["owner_id"])
+            if r["purpose"] == purpose and r["subject_ref"] in (commit["op"], commit["item_uuid"])]
+
+
+def art_meta():
+    return {**detected(), "has_album_art": True}
 
 FINAL_METADATA = '{"v":1,"title":"Airbag","artist":"Radiohead"}'
 
@@ -69,7 +78,7 @@ def import_item(db, music, track_uuid: str, *, owner_id: Optional[int] = None, s
     return staged
 
 
-# ---- S2: publisher construction and observation helpers ----
+# ---- publisher construction and observation helpers ----
 
 import sqlite3  # noqa: E402
 

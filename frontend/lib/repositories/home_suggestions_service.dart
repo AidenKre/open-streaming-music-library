@@ -1,7 +1,6 @@
-/// Phase 9B Home suggestions (spec §5): one frozen snapshot per rail
-/// refresh (SC-10 token with catalog attribution + the 9B.1 pools at its
-/// boundary), the pure 9B.1 selection, and SC-12 hydration. Model: no `ui/`
-/// import, no HTTP.
+/// Home suggestions: one frozen snapshot per rail refresh (a token with
+/// catalog attribution + the suggestion pools at its boundary), the pure
+/// selection, and hydration. Model: no `ui/` import, no HTTP.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +23,7 @@ class RailPicks {
   final List<TrackUI> tracks;
 
   /// True when [tracks] is empty only because of the Downloaded filter: the
-  /// same snapshot and current track give picks without it (SC-07: the
+  /// same snapshot and current track give picks without it (the
   /// section says so instead of hiding).
   final bool emptiedByFilter;
 }
@@ -78,7 +77,7 @@ class HomeSuggestionsService {
   final SuggestionPoolsRepository _pools;
   final BrowseRepository _browse;
 
-  /// The SC-10 filter key of Home suggestion snapshots.
+  /// The filter key of Home suggestion snapshots.
   static const filterKey = 'home.suggestions';
 
   Future<SuggestionSnapshot> capture() async {

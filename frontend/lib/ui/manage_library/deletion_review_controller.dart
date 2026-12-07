@@ -1,8 +1,8 @@
-// Phase 8 spec §4 para 3, §6: the review of one selection before server
-// deletion (preview, refresh, remove, confirm). SC-26 controller: it holds
+// The review of one selection before server
+// deletion (preview, refresh, remove, confirm). A controller: it holds
 // presentation state and forwards to the delete-jobs model, which owns every
 // rule (verdicts, confirmability, the one-operation-per-preview freeze, the
-// awaiting-answer refusal). Reused by Possible duplicates (8B.3) with a
+// awaiting-answer refusal). Reused by Possible duplicates with a
 // one-track selection.
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,7 +87,7 @@ final deletionReviewControllerFactoryProvider = Provider<DeletionReviewFactory>(
       (selection) => DeletionReviewController(ref, selection),
 );
 
-/// Presentation state of one review; every rule is the model's (SC-26).
+/// Presentation state of one review; every rule is the model's.
 class DeletionReviewController extends ChangeNotifier
     implements DeletionReviewControls {
   DeletionReviewController(Ref ref, TrackSelectionControls selection)
@@ -193,7 +193,6 @@ class DeletionReviewController extends ChangeNotifier
 
   void _onSyncFinished(TrackSyncState finished) {
     if (_disposed) return;
-    // A sync that did not touch the selected tracks changes nothing here.
     if (!syncTouched(finished, [
       for (final e in _selection.selection.entries) e.uuid,
     ])) {
@@ -239,7 +238,9 @@ class DeletionReviewController extends ChangeNotifier
       if (_disposed || seq != _seq) return;
       _set(
         ReviewStage.failed,
-        message: deletionPreviewErrorText(e.statusCode, e.errorCode),
+        message:
+            e.finalRefusalMessage ??
+            deletionPreviewErrorText(e.statusCode, e.errorCode),
       );
     } on FormatException {
       if (_disposed || seq != _seq) return;

@@ -1,24 +1,23 @@
-// Plan decision O5: no new index for the recents CTE. This scale check
-// seeds 20,000 clicked rows and holds the Home read (eligibility + hydration
-// of 20) under a stated budget, printing the measured time for the record.
-import 'package:drift/native.dart';
+// No new index for the recents CTE. This scale check seeds 20,000 clicked
+// rows and holds the Home read (eligibility + hydration of 20) under a
+// stated budget, printing the measured time for the record.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// Median page read budget (in-memory SQLite). Measured medians are about
 /// 15-18 ms; 1 s only catches a gross regression (for example a per-card
-/// query) and leaves a loaded CI machine ample headroom (6-R1-11).
+/// query) and leaves a loaded CI machine ample headroom.
 const _budget = Duration(seconds: 1);
 
 void main() {
   test('20,000 clicked rows: a Home page reads within budget', () async {
-    final db = AppDatabase(NativeDatabase.memory());
-    addTearDown(db.close);
+    final db = testDatabase();
     final seed = CatalogSeed(db);
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     const albums = 100;

@@ -14,7 +14,10 @@ CREATE TABLE IF NOT EXISTS users (
     "library_folder" TEXT NOT NULL UNIQUE,
     "created_at" INTEGER NOT NULL,
     "disabled_at" INTEGER,
-    "deleting_at" INTEGER
+    "deleting_at" INTEGER,
+    "storage_limit_kind" TEXT NOT NULL DEFAULT 'default' CHECK (storage_limit_kind IN ('default','none','bytes')),
+    "storage_limit_bytes" INTEGER CHECK (storage_limit_bytes IS NULL OR storage_limit_bytes >= 1),
+    CHECK ((storage_limit_kind = 'bytes') = (storage_limit_bytes IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_master_admin ON users(is_master_admin) WHERE is_master_admin = 1;
 
@@ -81,6 +84,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     "file_path_fold" TEXT NOT NULL,
     -- The folder of file_path in the same form, written by the same statement.
     "file_folder_fold" TEXT NOT NULL,
+    -- Size in bytes of the master file; NULL = unknown (not zero).
+    file_size INTEGER CHECK (file_size IS NULL OR file_size >= 0),
     "created_at" INTEGER NOT NULL DEFAULT (unixepoch()),
     "last_updated" INTEGER NOT NULL DEFAULT (unixepoch()),
     -- Monotonic sync watermark, assigned from revision_counter on add/update.
@@ -89,6 +94,7 @@ CREATE TABLE IF NOT EXISTS tracks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_tracks_owner_revision ON tracks("owner_id", "revision");
+CREATE INDEX IF NOT EXISTS idx_tracks_owner_size ON tracks(owner_id, file_size);
 -- No two tracks name one file (stored paths are absolute and lie in their
 -- owner's library folder, so this holds across owners), and "is this path
 -- taken" (Database.track_path_in_use) is one probe of this index.
@@ -97,6 +103,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_tracks_file_path_fold ON tracks("file_path
 -- import's name choice) are one probe of this index: only those rows are read,
 -- not the folders below it.
 CREATE INDEX IF NOT EXISTS idx_tracks_file_folder_fold ON tracks("file_folder_fold");
+-- The parent key of trackmetadata's composite FK, which makes its track_id and
+-- uuid_id name the same track.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tracks_id_uuid ON tracks("id", "uuid_id");
 
 CREATE TABLE IF NOT EXISTS cover_arts (
     "id" INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -129,31 +138,23 @@ CREATE TABLE IF NOT EXISTS trackmetadata (
     "channels" INTEGER,
     "has_album_art" INTEGER NOT NULL CHECK ("has_album_art" IN (0,1)),
     "cover_art_id" INTEGER,
+    -- Set only when the art was read and proved unusable, never when a tool failed.
+    "cover_art_unusable" INTEGER NOT NULL DEFAULT 0 CHECK (cover_art_unusable IN (0,1)),
     FOREIGN KEY ("track_id") REFERENCES tracks("id"),
     FOREIGN KEY ("uuid_id") REFERENCES tracks("uuid_id"),
+    FOREIGN KEY ("track_id", "uuid_id") REFERENCES tracks("id", "uuid_id"),
     FOREIGN KEY ("artist_id") REFERENCES artists("id"),
     FOREIGN KEY ("album_id") REFERENCES albums("id"),
-    FOREIGN KEY ("cover_art_id") REFERENCES cover_arts("id") ON DELETE SET NULL
+    FOREIGN KEY ("cover_art_id") REFERENCES cover_arts("id") ON DELETE SET NULL,
+    CHECK (cover_art_unusable = 0 OR cover_art_id IS NULL)
 );
 
-CREATE INDEX IF NOT EXISTS idx_title ON trackmetadata("title");
-CREATE INDEX IF NOT EXISTS idx_artist ON trackmetadata("artist");
-CREATE INDEX IF NOT EXISTS idx_album ON trackmetadata("album");
-CREATE INDEX IF NOT EXISTS idx_album_artist ON trackmetadata("album_artist");
 CREATE INDEX IF NOT EXISTS idx_tm_artist_id ON trackmetadata("artist_id");
 CREATE INDEX IF NOT EXISTS idx_tm_album_id ON trackmetadata("album_id");
-CREATE INDEX IF NOT EXISTS idx_year ON trackmetadata("year");
-CREATE INDEX IF NOT EXISTS idx_date ON trackmetadata("date");
-CREATE INDEX IF NOT EXISTS idx_genre ON trackmetadata("genre");
-CREATE INDEX IF NOT EXISTS idx_track_number ON trackmetadata("track_number");
-CREATE INDEX IF NOT EXISTS idx_disc_number ON trackmetadata("disc_number");
-CREATE INDEX IF NOT EXISTS idx_codec ON trackmetadata("codec");
-CREATE INDEX IF NOT EXISTS idx_duration ON trackmetadata("duration");
-CREATE INDEX IF NOT EXISTS idx_bitrate_kbps ON trackmetadata("bitrate_kbps");
-CREATE INDEX IF NOT EXISTS idx_sample_rate_hz ON trackmetadata("sample_rate_hz");
-CREATE INDEX IF NOT EXISTS idx_channels ON trackmetadata("channels");
-CREATE INDEX IF NOT EXISTS idx_has_album_art ON trackmetadata("has_album_art");
 CREATE INDEX IF NOT EXISTS idx_tm_cover_art_id ON trackmetadata("cover_art_id");
+-- The cover-art backfill's read (cover_art.get_tracks_missing_cover_art): only the tracks still waiting.
+CREATE INDEX IF NOT EXISTS idx_tm_art_missing ON trackmetadata(has_album_art, cover_art_unusable, cover_art_id)
+  WHERE has_album_art = 1 AND cover_art_id IS NULL AND cover_art_unusable = 0;
 
 CREATE VIRTUAL TABLE IF NOT EXISTS fts_tracks USING fts5(
     title, artist_name, album_name,
@@ -208,7 +209,7 @@ INSERT OR IGNORE INTO revision_counter ("id", "value") VALUES (0, 0);
 -- Ids are never reused: a row's "(recovered <id>)" file name carries its id.
 CREATE TABLE IF NOT EXISTS edit_journal (
     "id"         INTEGER PRIMARY KEY AUTOINCREMENT,
-    "intent"     TEXT NOT NULL,
+    "intent"     TEXT NOT NULL CHECK (intent IN ('relocate','inplace','convert')),
     "uuid_id"    TEXT NOT NULL,
     "old_path"   TEXT,
     "new_path"   TEXT,
@@ -231,6 +232,7 @@ CREATE TABLE IF NOT EXISTS conversion_jobs (
     "status"           TEXT NOT NULL DEFAULT 'queued'
                        CHECK ("status" IN ('queued','running','done','failed','cancelled')),
     "error_text"       TEXT,
+    "retryable"        INTEGER CHECK ("retryable" IN (0, 1)), -- failed jobs: 1 when trying again can help, 0 when it cannot; NULL = unknown or not failed
     "batch_id"         TEXT, -- TODO(bulk-jobs): set by a future bulk enqueue
     "created_at"       INTEGER NOT NULL DEFAULT (unixepoch()),
     "updated_at"       INTEGER NOT NULL DEFAULT (unixepoch()),
@@ -245,6 +247,7 @@ CREATE INDEX IF NOT EXISTS idx_conversion_jobs_owner_id ON conversion_jobs("owne
 -- inside its own transaction; the index holds for every writer.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conversion_jobs_one_active
     ON conversion_jobs("uuid_id") WHERE "status" IN ('queued','running');
+CREATE INDEX IF NOT EXISTS idx_conversion_jobs_queue ON conversion_jobs(owner_id, id) WHERE status = 'queued';
 
 CREATE TABLE IF NOT EXISTS history_events (
     "event_uuid" TEXT NOT NULL PRIMARY KEY,
@@ -309,6 +312,19 @@ CREATE INDEX IF NOT EXISTS idx_taf_duration ON track_audio_fingerprint(duration_
 -- The composite FKs below need a UNIQUE parent key, so this index comes first.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_tracks_uuid_owner ON tracks(uuid_id, owner_id);
 
+-- Files the owner has already uploaded, by content; a row goes with its track.
+-- Written after idx_tracks_uuid_owner, which its foreign key needs.
+CREATE TABLE IF NOT EXISTS uploaded_files (
+  owner_id    INTEGER NOT NULL REFERENCES users(id),
+  sha256      TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+  byte_length INTEGER NOT NULL CHECK (byte_length > 0),
+  track_uuid  TEXT NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, sha256, byte_length),
+  FOREIGN KEY (track_uuid, owner_id) REFERENCES tracks(uuid_id, owner_id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_uploaded_files_track ON uploaded_files(owner_id, track_uuid);
+
 -- band_rank: 0 exact / 1 strong / 2 possible. sort_score is 1.0 for exact and never NULL (keyset-safe).
 -- The composite FKs back the per-owner rule: both partners are that owner's tracks.
 CREATE TABLE IF NOT EXISTS track_duplicate_candidates (
@@ -339,9 +355,12 @@ CREATE TABLE IF NOT EXISTS upload_batches (
   label      TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  auto_import INTEGER NOT NULL DEFAULT 0 CHECK (auto_import IN (0,1)),
   PRIMARY KEY (owner_id, batch_uuid)
 );
 CREATE INDEX IF NOT EXISTS idx_upload_batches_list ON upload_batches(owner_id, created_at, batch_uuid);
+-- idx_upload_batches_updated serves the janitor's retention list across owners (ANY_OWNER by design).
+CREATE INDEX IF NOT EXISTS idx_upload_batches_updated ON upload_batches(updated_at, owner_id, batch_uuid);
 
 -- upload_items: one row per client file or ZIP member. ZIP children name
 -- their member and never nest; terminal receipts carry the track.
@@ -371,14 +390,15 @@ CREATE TABLE IF NOT EXISTS upload_items (
   duplicate_report     TEXT,
   conflict_track_uuids TEXT,
   skipped_members      INTEGER CHECK (skipped_members >= 0),
-  reserved_track_uuid  TEXT,
-  final_path           TEXT,
   result_track_uuid    TEXT,
   result_revision      INTEGER,
   duplicate_kind       TEXT CHECK (duplicate_kind IN ('exact','fingerprint')),
   created_at           INTEGER NOT NULL,
   updated_at           INTEGER NOT NULL,
+  -- The expiry clock: set when the item moves forward or is handed back to the person.
   progress_at          INTEGER NOT NULL,
+  auto_import          INTEGER NOT NULL DEFAULT 0 CHECK (auto_import IN (0,1)),
+  hold_reason          TEXT CHECK (hold_reason IS NULL OR hold_reason IN ('needs_tags','check_incomplete','import_failed','same_audio_other_tags')),
   PRIMARY KEY (owner_id, item_uuid),
   UNIQUE (owner_id, batch_uuid, item_uuid),
   FOREIGN KEY (owner_id, batch_uuid) REFERENCES upload_batches(owner_id, batch_uuid) ON DELETE CASCADE,
@@ -391,14 +411,28 @@ CREATE TABLE IF NOT EXISTS upload_items (
   CHECK (state <> 'failed' OR error_code IS NOT NULL),
   CHECK (state NOT IN ('imported','duplicate') OR result_track_uuid IS NOT NULL),
   CHECK (state <> 'imported' OR result_revision IS NOT NULL),
-  CHECK ((duplicate_kind IS NOT NULL) = (state = 'duplicate'))
+  CHECK ((duplicate_kind IS NOT NULL) = (state = 'duplicate')),
+  CHECK (hold_reason IS NULL OR state = 'review_ready'),
+  CHECK (conflict_track_uuids IS NULL OR state = 'duplicate_conflict')
 );
 CREATE INDEX IF NOT EXISTS idx_upload_items_list ON upload_items(owner_id, batch_uuid, selection_index, member_order_key, item_uuid);
-CREATE INDEX IF NOT EXISTS idx_upload_items_parent ON upload_items(owner_id, batch_uuid, parent_item_uuid);
+CREATE INDEX IF NOT EXISTS idx_upload_items_parent ON upload_items(owner_id, batch_uuid, parent_item_uuid, state);
 -- idx_upload_items_state serves the workers and the janitor across owners (ANY_OWNER by design).
-CREATE INDEX IF NOT EXISTS idx_upload_items_state ON upload_items(state, updated_at);
+CREATE INDEX IF NOT EXISTS idx_upload_items_state ON upload_items(state, progress_at);
+-- idx_upload_items_part serves the start-up read of leftover part files: only the rows that name one.
+CREATE INDEX IF NOT EXISTS idx_upload_items_part ON upload_items(owner_id, item_uuid) WHERE part_path IS NOT NULL;
 -- idx_upload_items_result serves the acknowledgement rule.
 CREATE INDEX IF NOT EXISTS idx_upload_items_result ON upload_items(owner_id, result_track_uuid) WHERE result_track_uuid IS NOT NULL;
+-- idx_upload_items_check_queue serves the check claim. A ZIP's child is inserted
+-- 'validating' with no source_path until it is published; the second condition keeps those out.
+CREATE INDEX IF NOT EXISTS idx_upload_items_check_queue ON upload_items(owner_id, auto_import, progress_at, member_order_key, item_uuid) WHERE state = 'validating' AND source_path IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_upload_items_owner_state ON upload_items(owner_id, state, auto_import);
+-- The janitor's hourly reads of ended items. Partial: a row is in them only while it is
+-- ended (and, for the first, still names a file), so live items cost them nothing. The
+-- state list is written out as database/uploads.py writes it (ENDED_STATES, in that order).
+CREATE INDEX IF NOT EXISTS idx_upload_items_ended_staged ON upload_items(owner_id, batch_uuid, item_uuid) WHERE state IN ('imported', 'duplicate', 'expanded', 'expired', 'cancelled') AND (source_path IS NOT NULL OR part_path IS NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_upload_items_ended_updated ON upload_items(updated_at) WHERE state IN ('imported', 'duplicate', 'expanded', 'expired', 'cancelled');
+CREATE INDEX IF NOT EXISTS idx_upload_items_digest ON upload_items(owner_id, expected_sha256) WHERE expected_sha256 IS NOT NULL;
 
 -- upload_item_audio_identity: the audio-identity serializer's columns (IDENTITY_COLUMNS + FINGERPRINT_COLUMNS
 -- in services/audio_identity.py) plus fp_failure_reason. A test fails if the columns diverge from
@@ -426,10 +460,12 @@ CREATE TABLE IF NOT EXISTS upload_item_audio_identity (
   CHECK (exact_state <> 'current' OR (exact_kind IS NOT NULL AND exact_digest IS NOT NULL)),
   CHECK (fp_state NOT IN ('current','low_information') OR (fp_data IS NOT NULL AND fp_duration_s IS NOT NULL AND fp_backend IS NOT NULL AND fp_algorithm IS NOT NULL))
 );
+CREATE INDEX IF NOT EXISTS idx_upload_identity_exact ON upload_item_audio_identity(owner_id, exact_kind, exact_digest) WHERE exact_digest IS NOT NULL;
 
 -- operation_receipts: one row per idempotent operation. Canonical request hash; a replay returns result_ref; the same uuid with a
 -- different hash is 409 operation_conflict. Keyed (owner_id, operation_uuid) so another user's uuid is
--- invisible. kind is an open set (each kind of operation adds its own). Never pruned.
+-- invisible. kind is an open set (each kind of operation adds its own). Never pruned, except an upload_auto_commit receipt (a commit the server made, with an
+-- operation uuid no client ever saw), which goes with its finished journal.
 CREATE TABLE IF NOT EXISTS operation_receipts (
   owner_id       INTEGER NOT NULL REFERENCES users(id),
   operation_uuid TEXT NOT NULL,
@@ -446,13 +482,14 @@ CREATE TABLE IF NOT EXISTS operation_receipts (
 CREATE TABLE IF NOT EXISTS storage_reservations (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   owner_id      INTEGER NOT NULL REFERENCES users(id),
-  purpose       TEXT NOT NULL CHECK (purpose <> ''),
+  purpose       TEXT NOT NULL CHECK (purpose IN ('conversion','upload_receive','upload_source','upload_work_reserve','upload_work','upload_expand','import_unpack','tag_write')),
   subject_ref   TEXT,
   bytes         INTEGER NOT NULL CHECK (bytes >= 0),
   lease_boot_id TEXT,
   created_at    INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_storage_reservations_owner ON storage_reservations(owner_id, purpose, subject_ref);
+CREATE INDEX IF NOT EXISTS idx_storage_reservations_owner ON storage_reservations(owner_id, purpose, subject_ref, bytes);
+CREATE INDEX IF NOT EXISTS idx_storage_reservations_purpose ON storage_reservations(purpose, bytes);
 
 -- upload_item_acknowledgements: the frozen acknowledgements of an accepted commit. Kept as long
 -- as the item, because a later item's commit guard reads them (the symmetric rule uses
@@ -506,11 +543,14 @@ CREATE TABLE IF NOT EXISTS upload_commit_journal (
   lease_boot_id           TEXT,
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL,
+  decided_by              TEXT NOT NULL DEFAULT 'user' CHECK (decided_by IN ('user','server')),
   PRIMARY KEY (owner_id, operation_uuid),
   FOREIGN KEY (owner_id, operation_uuid) REFERENCES operation_receipts(owner_id, operation_uuid),
   FOREIGN KEY (owner_id, item_uuid) REFERENCES upload_items(owner_id, item_uuid)
 );
 CREATE INDEX IF NOT EXISTS idx_upload_journal_item ON upload_commit_journal(owner_id, item_uuid);
+CREATE INDEX IF NOT EXISTS idx_upload_journal_queue ON upload_commit_journal(owner_id, decided_by, created_at, operation_uuid) WHERE state = 'committing';
+CREATE INDEX IF NOT EXISTS idx_upload_journal_art ON upload_commit_journal(cover_art_id, owner_id) WHERE cover_art_id IS NOT NULL;
 
 -- Deletion tables: keyed (owner_id, operation_uuid) like their
 -- receipt. The aggregate job outcome is derived from the items; status here is
@@ -525,6 +565,10 @@ CREATE TABLE IF NOT EXISTS deletion_jobs (
   FOREIGN KEY (owner_id, operation_uuid) REFERENCES operation_receipts(owner_id, operation_uuid)
 );
 CREATE INDEX IF NOT EXISTS idx_deletion_jobs_list ON deletion_jobs(owner_id, created_at, operation_uuid);
+-- A job is 'accepted' exactly while one of its items is pending or running.
+CREATE INDEX IF NOT EXISTS idx_deletion_jobs_unfinished ON deletion_jobs(owner_id, created_at, operation_uuid) WHERE status = 'accepted';
+-- The worker's claim walks unfinished jobs of every owner oldest first through this, so it never sorts the pending items.
+CREATE INDEX IF NOT EXISTS idx_deletion_jobs_claim ON deletion_jobs(created_at, operation_uuid, owner_id) WHERE status = 'accepted';
 -- Items: one row per target in request order (position); status is the per-target
 -- outcome; lease_boot_id/cancel_requested are the claim columns. No cascade: a job
 -- cannot be deleted under its items, nor an item under its journal row.
@@ -540,6 +584,9 @@ CREATE TABLE IF NOT EXISTS deletion_job_items (
   detail_json        TEXT,
   lease_boot_id      TEXT,
   cancel_requested   INTEGER NOT NULL DEFAULT 0 CHECK (cancel_requested IN (0,1)),
+  title              TEXT,
+  artist             TEXT,
+  album              TEXT,
   PRIMARY KEY (owner_id, operation_uuid, uuid_id),
   UNIQUE (owner_id, operation_uuid, position),
   FOREIGN KEY (owner_id, operation_uuid) REFERENCES deletion_jobs(owner_id, operation_uuid),

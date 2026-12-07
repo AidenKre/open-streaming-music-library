@@ -3,7 +3,7 @@ import 'dart:io';
 /// Whether `chmod` really takes access away on this machine: a directory
 /// made read-only refuses a new file, and a file made unreadable refuses a
 /// read. False as root, on Windows, or where mode bits are not enforced
-/// (other-issues row 62: a probe, not a user-id check).
+/// (a probe, not a user-id check).
 final bool chmodDenies = _probe();
 
 /// `skip:` for a test that needs [chmodDenies]: skipped, never passed, where

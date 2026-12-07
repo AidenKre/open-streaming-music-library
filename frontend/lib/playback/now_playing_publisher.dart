@@ -10,9 +10,9 @@ import 'package:frontend/services/clock.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 
-/// OS media-session output (SC-27 observer): publishes now-playing and the
+/// OS media-session output (an observer): publishes now-playing and the
 /// playback state from the core's coherent published state. It never
-/// mutates playback state (invariant 10). Metadata publishes at once and
+/// mutates playback state. Metadata publishes at once and
 /// the artwork follows. Latest wins on `(sessionId, itemId)`: artwork still
 /// resolving for an item that is no longer current, or after the
 /// notification was cleared, is dropped.
@@ -79,10 +79,10 @@ class NowPlayingPublisher {
     _currentMetadata = metadata;
     final generation = ++_generation;
     _cleared = false;
-    // The metadata never waits for the art (user decision 2026-11-07): an
-    // unresolved lookup would leave the previous track's title on the lock
-    // screen. Locally stored art is known at once, so most items publish
-    // once; otherwise the art follows when its location resolves.
+    // The metadata never waits for the art: an unresolved lookup would leave
+    // the previous track's title on the lock screen. Locally stored art is
+    // known at once, so most items publish once; otherwise the art follows
+    // when its location resolves.
     final localArt = keptArt ??
         (track.hasAlbumArt && coverArtId != null
             ? _art.localArtUri(coverArtId)

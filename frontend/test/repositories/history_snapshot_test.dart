@@ -1,12 +1,11 @@
-// Phase 6B.3a (SC-10): the generic history snapshot primitives.
+// The generic history snapshot primitives.
 //
 //  * capture: one read transaction over MAX(history_events.local_id) and the
-//    SC-11 counters; capturedNowUtcMs from the SC-20 clock (never the wall
-//    clock); catalogAttributionVersion stays null until Phase 9.
+//    history counters; capturedNowUtcMs from the app clock (never the wall
+//    clock); catalogAttributionVersion stays null by default.
 //
 // Writers are the real ones (HistoryRepository) on in-memory Drift.
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/history_repository.dart';
@@ -14,6 +13,7 @@ import 'package:frontend/repositories/history_snapshot.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'history_snapshot_fixtures.dart';
 
 void main() {
@@ -24,14 +24,12 @@ void main() {
   late HistorySnapshotService service;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db);
     history = HistoryRepository(db);
     clock = FakeClock(startUtcMs: 1700000000123);
     service = HistorySnapshotService(db, clock: clock);
   });
-
-  tearDown(() => db.close());
 
   group('capture', () {
     test('an empty history captures boundary 0 and version 0', () async {
@@ -125,11 +123,11 @@ void main() {
     });
   });
 
-  // Phase 9A.1b (D4, SC-10 seam): capture can also read catalog_attribution,
-  // in the same statement as the boundary and history_content. Off by
-  // default, so every Phase 6 caller keeps a null attribution.
+  // Capture can also read catalog_attribution, in the same statement as the
+  // boundary and history_content. Off by default, so every caller keeps a
+  // null attribution.
   group('capture with attribution', () {
-    /// A catalog write the v8 trigger counts (any writer of trackmetadata
+    /// A catalog write the trigger counts (any writer of trackmetadata
     /// fires it; the writers themselves are proven in
     /// catalog_attribution_test.dart). Notifies drift like a real writer.
     Future<void> catalogWrite(String uuid) async {

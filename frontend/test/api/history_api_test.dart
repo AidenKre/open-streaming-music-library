@@ -1,4 +1,4 @@
-// PR 5A: the /history transport and the `history` capability (SC-03).
+// The /history transport and the `history` capability.
 import 'dart:convert';
 import 'dart:io';
 
@@ -65,7 +65,7 @@ void main() {
       expect(await HistoryApi(api: client).post(_batch([_event('a')])), isNull);
     });
 
-    // Other-issues row 68: the POST is idempotent by event UUID, so it is
+    // The POST is idempotent by event UUID, so it is
     // retried at transport level (and on a retryable status) with the same
     // bytes.
     test('a transport error and a 503 are retried with the same body',
@@ -174,7 +174,6 @@ void main() {
   group('AppInfo history capability (SC-03)', () {
     test('advertised version 1 is supported', () {
       final info = AppInfo.fromJson({'history': {'version': 1}});
-      expect(info.historyVersion, 1);
       expect(info.supportsHistory, isTrue);
     });
 
@@ -185,15 +184,14 @@ void main() {
         {'history': {'version': 'one'}},
       ]) {
         final info = AppInfo.fromJson(json);
-        expect(info.historyVersion, isNull, reason: '$json');
         expect(info.supportsHistory, isFalse, reason: '$json');
       }
     });
 
-    test('the cached blob round-trips the block', () {
-      final info = AppInfo.fromJson({'history': {'version': 1}});
-      expect(AppInfo.fromJson(info.toJson()).supportsHistory, isTrue);
-      expect(AppInfo.fromJson(const AppInfo().toJson()).supportsHistory, isFalse);
+    test('the cached blob carries the block', () {
+      expect(AppInfo.fromJson({'history': {'version': 1}}).supportsHistory,
+          isTrue);
+      expect(AppInfo.fromJson(<String, dynamic>{}).supportsHistory, isFalse);
     });
   });
 }

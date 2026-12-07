@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -10,10 +9,12 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/models/library_scope.dart';
 
 import 'browse_harness.dart';
+import 'browse_search_driver.dart';
 import 'fake_library_actions.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
-/// SC-26: every row tap on today's pages goes to LibraryActionControls
+/// Every row tap on today's pages goes to LibraryActionControls
 /// (never to the queue player), with the right scope, list and filter.
 void main() {
   late AppDatabase db;
@@ -24,7 +25,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'k1',
@@ -48,12 +49,8 @@ void main() {
       ),
     ]);
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     actions = FakeLibraryActions();
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Future<void> pump(WidgetTester tester, Widget page) async {
@@ -63,12 +60,6 @@ void main() {
         overrides: [libraryActionsProvider.overrideWithValue(actions)],
       ),
     );
-    await tester.pumpAndSettle();
-  }
-
-  Future<void> search(WidgetTester tester, String query) async {
-    await tester.enterText(find.byType(TextField), query);
-    await tester.pump(const Duration(milliseconds: 350));
     await tester.pumpAndSettle();
   }
 
@@ -97,7 +88,7 @@ void main() {
     tester,
   ) async {
     await pump(tester, const Scaffold(body: TracksPage(browseAll: true)));
-    await search(tester, 'kite');
+    await searchFor(tester, 'kite');
     await tester.tap(find.text('Kite Two'));
     expect(actions.calls, ['playFromList k1,k2 @1 search']);
     await teardownTree(tester);
@@ -105,7 +96,7 @@ void main() {
 
   testWidgets('global Search song tap plays the result list', (tester) async {
     await pump(tester, const SearchPage());
-    await search(tester, 'kite');
+    await searchFor(tester, 'kite');
     await tester.tap(find.text('Kite One'));
     expect(actions.calls, ['playFromList k1,k2 @0 search']);
     await teardownTree(tester);
@@ -120,8 +111,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Coordinator round 2 (owner decision 5): the Downloaded page's row tap
-  // says so when playback does not start, like every other row tap.
+  // The Downloaded page's row tap says so when playback does not start,
+  // like every other row tap.
   testWidgets('a Downloaded row tap that does not start playback says so', (
     tester,
   ) async {

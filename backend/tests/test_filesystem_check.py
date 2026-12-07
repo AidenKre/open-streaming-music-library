@@ -1,12 +1,10 @@
-"""Sign-off s7-live-findings item 2 (live findings XF-L-02, XF-L-03, user
-decision "warn as unsupported"): edits, conversions, deletions and imports
-move files with a rename, which cannot cross filesystems. At startup, next to
-the hard-link probe, the server compares the filesystem of the music library
-directory with each user's library folder and each import folder that exists,
-and logs one operator warning per mismatch (no path; the user's id where the
-probe uses it). A folder that cannot be examined gets a "could not be
-checked" line, never a false warning. The server still starts; nothing else
-changes."""
+"""Edits, conversions, deletions and imports move files with a rename, which
+cannot cross filesystems. At startup, next to the hard-link probe, the server
+compares the filesystem of the music library directory with each user's
+library folder and each import folder that exists, and logs one operator
+warning per mismatch (no path; the user's id where the probe uses it). A
+folder that cannot be examined gets a "could not be checked" line, never a
+false warning. The server still starts; nothing else changes."""
 
 import errno
 import logging

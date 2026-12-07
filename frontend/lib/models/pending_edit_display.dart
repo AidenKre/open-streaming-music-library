@@ -17,10 +17,14 @@ String pendingEditsSummary({
       if (rejected > 0) '$rejected rejected',
     ].join(' • ');
 
+/// The server's sentences of the edits that wait on its admin, each once, in
+/// the order they first appear.
+List<String> waitingEditSentences(Iterable<String?> reasons) =>
+    [...{for (final reason in reasons) if (reason != null) reason}];
+
 /// The name a person reads for the track of an unsent edit: the track on this
 /// device (`Title — Artist`, or just `Title`), else the edit's original values
-/// by the same rule, else [unknownTrackName]. Never the track's internal ID
-/// (owner, 2026-11-17).
+/// by the same rule, else [unknownTrackName]. Never the track's internal ID.
 String editTrackName({TrackUI? track, String? originalValuesJson}) {
   final title = track?.title;
   if (title != null && title.isNotEmpty) return _name(title, track?.artist);

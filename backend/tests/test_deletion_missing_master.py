@@ -1,6 +1,5 @@
-"""Phase 8A.3c (spec §5 step 1 "A missing master can still remove the catalog
-row/tombstone; report master_missing detail"; plan exit proof 3, O11; review
-8-D06): a target whose master file is gone is a catalog-only deletion.
+"""A target whose master file is gone is a catalog-only deletion: the catalog
+row/tombstone is removed and a ``master_missing`` detail is reported.
 """
 
 import pytest
@@ -8,7 +7,7 @@ import pytest
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
+    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,
@@ -17,11 +16,6 @@ from tests.deletion_world import (
     tombstone,
 )
 from tests.track_paths import set_track_path
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 @pytest.mark.parametrize("folder_exists", [True, False])

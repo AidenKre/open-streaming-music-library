@@ -1,4 +1,4 @@
-"""Review r1 7-R1-30 (SC-28; decision O2: ids are per owner): two users hold
+"""Ids are per owner: two users hold
 the same batch and item uuids, both rows in the same state. Every public
 item transition, run for one user, changes that user's row only. Dropping the
 owner predicate from the central compare-and-swap must fail here for every
@@ -15,18 +15,12 @@ from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, library_root, ready_item
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 BATCH = "c3000000-0000-4000-8000-000000000001"
 ITEM = "c3000000-0000-4000-8000-000000000002"
 NOW = 1_700_000_000
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 @pytest.fixture
@@ -68,7 +62,8 @@ def _expire(db, music, mine):
 
 def _retry(db, music, mine):
     return db.retry_upload_item(ITEM, owner_id=mine["owner_id"], expected_review_version=0,
-                                source_present=lambda _p: True, now=NOW)[0] == "validating"
+                                source_checked=(db.get_upload_item_source_path(ITEM, owner_id=mine["owner_id"]), True),
+                                now=NOW)[0] == "validating"
 
 
 def _accept_commit(db, music, mine):
@@ -87,7 +82,7 @@ def _resolve(db, music, mine):
     outcome, _row = db.resolve_upload_duplicate(
         ITEM, owner_id=mine["owner_id"],
         request_model=ResolveDuplicateOperation(item_uuid=ITEM, request=request),
-        decide=lambda row, is_live: (track, "exact"), now=NOW)
+        decide=lambda row, is_live, imported_track_of: (track, "exact"), now=NOW)
     return outcome == "resolved"
 
 

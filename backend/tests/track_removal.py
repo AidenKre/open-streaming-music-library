@@ -13,7 +13,7 @@ its own, and touches no file. The product has no such method.
 import sqlite3
 from typing import Optional
 
-from app.database.database import TrackAlreadyDeleted, TrackNotFound
+from app.database.core import TrackAlreadyDeleted, TrackNotFound
 from app.library import Library
 
 

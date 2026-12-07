@@ -104,6 +104,33 @@ def add_user(
         conn.close()
 
 
+@pytest.fixture
+def cli_test_settings(tmp_path, monkeypatch) -> Settings:
+    """CLI settings under ``tmp_path``, with the working directory moved there
+    (no ``.env`` can be picked up)."""
+    monkeypatch.chdir(tmp_path)
+    return cli_settings(tmp_path)
+
+
+@pytest.fixture
+def settings(cli_test_settings) -> Settings:
+    """The same settings instance as ``cli_test_settings``, under the name the
+    tests use."""
+    return cli_test_settings
+
+
+@pytest.fixture
+def cli_admin_db(cli_test_settings):
+    """The server-layout database under ``cli_test_settings`` (no hold), seeded
+    with the master admin; closed after the test."""
+    database = open_server_database(cli_test_settings)
+    try:
+        add_user(database, ADMIN, master=True)
+        yield database
+    finally:
+        database.close()
+
+
 def add_track(
     db: Database,
     settings: Settings,

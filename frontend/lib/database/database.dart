@@ -144,7 +144,9 @@ abstract final class PendingEditStatus {
     ActiveListens,
     DurableSubmissions,
     UploadIntents,
+    UploadRuns,
     OwnedFileCleanupEntries,
+    UploadDigestCache,
   ],
 )
 class AppDatabase extends _$AppDatabase
@@ -158,10 +160,9 @@ class AppDatabase extends _$AppDatabase
     implements LocalResettable {
   AppDatabase(super.e);
 
-  /// Schema history was reset before the first release (2026-11-17):
-  /// version 1 is the baseline, and a database stamped with any other
-  /// version is refused when it opens (see [upgradeSteps]); nothing upgrades
-  /// a database from before the reset. The next schema change is version 2.
+  /// Version 1 is the baseline, and a database stamped with any other
+  /// version is refused when it opens (see [upgradeSteps]). The next schema
+  /// change is version 2.
   ///
   /// While the schema stays at version 1 and its tables are edited directly,
   /// export the version-1 snapshot again after every edit
@@ -179,8 +180,7 @@ class AppDatabase extends _$AppDatabase
   ///     `database.steps.dart`) with one `fromXToY` step per version. Each
   ///     step only sees the generated `SchemaY` snapshot, never the
   ///     current Dart tables, so an older upgrader can't be handed a later
-  ///     table shape (an unguarded ALTER against the current shape once
-  ///     bricked every upgrading install).
+  ///     table shape.
   ///  3. Every bump ships with a test that opens a real previous-version
   ///     database file and runs the actual `onUpgrade` — never a hand-replayed
   ///     statement list — and checks the result equals a fresh install.
@@ -208,7 +208,7 @@ class AppDatabase extends _$AppDatabase
       on: TableUpdateQuery.onTableName('history_events'),
       result: [TableUpdate('local_counters')],
     ),
-    // SC-11: the catalog_attribution triggers bump a counter on every
+    // The catalog_attribution triggers bump a counter on every
     // insert, update and delete of trackmetadata; drift can't see that.
     const WritePropagation(
       on: TableUpdateQuery.onTableName('trackmetadata'),
@@ -426,7 +426,7 @@ DatabaseVersionRefused? databaseVersionRefusalIn(Object? error) {
 /// A database stamped with another schema version than this app's: refused
 /// when it opens, before anything is written ([AppDatabase.upgradeSteps]).
 /// Its text names the two versions and nothing else (no path), so a log line
-/// may carry it (pre-merge review D3-01).
+/// may carry it.
 class DatabaseVersionRefused extends UnsupportedError {
   DatabaseVersionRefused(this.found, this.expected)
       : super('No upgrade step from database version $found to $expected');

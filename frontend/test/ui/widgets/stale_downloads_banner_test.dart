@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +20,8 @@ import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/downloads_controller.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/pump_app.dart';
+import '../../helpers/test_database.dart';
 import '../fake_downloads_controls.dart';
 
 Future<void> _insertTrack(
@@ -74,7 +75,8 @@ void main() {
   late ApiClient api;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    // Closed by the teardown below, ahead of the directory's deletion.
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('stale-banner-test');
     api = testApiClient(
       'http://test:8080',
@@ -93,7 +95,8 @@ void main() {
 
   late _FlakyDownloadManager manager;
 
-  Widget wrap({
+  Future<void> mount(
+    WidgetTester tester, {
     bool notify = true,
     String downloadQuality = '320',
     Set<String> failingQualities = const {},
@@ -110,7 +113,10 @@ void main() {
       isOfflineFn: () => true,
     );
     addTearDown(manager.dispose);
-    return ProviderScope(
+    return pumpApp(
+      tester,
+      const StaleDownloadsBanner(),
+      scaffold: true,
       overrides: [
         databaseProvider.overrideWithValue(db),
         downloadManagerProvider.overrideWithValue(manager),
@@ -120,17 +126,7 @@ void main() {
         if (controls != null)
           downloadsControlsProvider.overrideWithValue(controls),
       ],
-      child: const MaterialApp(home: Scaffold(body: StaleDownloadsBanner())),
     );
-  }
-
-  // Unmounts the tree, then flushes drift's stream-close timers (scheduled
-  // during ProviderScope disposal) so flutter_test's pending-timer invariant
-  // passes -- same pattern used by pending_edits_banner_test.dart for the
-  // same reason (both watch a Drift-backed StreamProvider).
-  Future<void> flushDispose(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 1));
   }
 
   Future<void> openSheet(WidgetTester tester) async {
@@ -165,20 +161,20 @@ void main() {
   }
 
   testWidgets('hidden when there are no stale downloads', (tester) async {
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump(); // first stream emission
 
     expect(find.byType(StaleDownloadsBanner), findsOneWidget);
     expect(bannerText, findsNothing);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('shows an honest count when a download is stale',
       (tester) async {
     await _insertTrack(db, uuid: 'abc', revision: 6, downloadedAtRevision: 5);
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
 
     expect(
@@ -189,7 +185,7 @@ void main() {
       findsOneWidget,
     );
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets(
@@ -197,12 +193,12 @@ void main() {
     (tester) async {
       await _insertTrack(db, uuid: 'abc', revision: 6, downloadedAtRevision: 5);
 
-      await tester.pumpWidget(wrap(notify: false));
+      await mount(tester, notify: false);
       await tester.pump();
 
       expect(bannerText, findsNothing);
 
-      await flushDispose(tester);
+      await teardownTree(tester);
     },
   );
 
@@ -211,7 +207,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     await _insertTrack(db, uuid: 'abc', revision: 6, downloadedAtRevision: 5);
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     expect(bannerText, findsOneWidget);
 
@@ -225,7 +221,7 @@ void main() {
 
     expect(bannerText, findsNothing);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('the sheet shows the exact diff, rounding the master bitrate',
@@ -243,7 +239,7 @@ void main() {
       title: 'My Favorite Song',
     );
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
 
@@ -257,7 +253,7 @@ void main() {
     expect(find.byTooltip('Re-download'), findsOneWidget);
     expect(find.byTooltip('Dismiss'), findsOneWidget);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets(
@@ -278,7 +274,7 @@ void main() {
         fileSizeBytes: 30 * 1024 * 1024,
       );
 
-      await tester.pumpWidget(wrap());
+      await mount(tester);
       await tester.pump();
       await openSheet(tester);
 
@@ -290,7 +286,7 @@ void main() {
       expect(find.textContaining('MB'), findsNothing,
           reason: 'the short-circuit wins even with a known file size');
 
-      await flushDispose(tester);
+      await teardownTree(tester);
     },
   );
 
@@ -307,7 +303,7 @@ void main() {
       downloadedBitrateKbps: 1000,
     );
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
 
@@ -316,7 +312,7 @@ void main() {
       findsOneWidget,
     );
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   group('staleDownloadDiffLabel', () {
@@ -437,7 +433,7 @@ void main() {
       title: 'Only One',
     );
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
     expect(find.text('Only One'), findsOneWidget);
@@ -453,7 +449,7 @@ void main() {
     expect(find.text('Nothing to review'), findsOneWidget);
     expect(bannerText, findsNothing);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets(
@@ -469,7 +465,7 @@ void main() {
         filePath: stalePath,
       );
 
-      await tester.pumpWidget(wrap(downloadQuality: 'original'));
+      await mount(tester, downloadQuality: 'original');
       await tester.pump();
       await openSheet(tester);
 
@@ -487,7 +483,7 @@ void main() {
       expect(find.byTooltip('Re-download'), findsNothing,
           reason: 'no second Re-download while one is pending');
 
-      await flushDispose(tester);
+      await teardownTree(tester);
     },
   );
 
@@ -503,7 +499,7 @@ void main() {
         downloadedQuality: 'not-a-preset',
       );
 
-      await tester.pumpWidget(wrap(downloadQuality: '320'));
+      await mount(tester, downloadQuality: '320');
       await tester.pump();
       await openSheet(tester);
 
@@ -512,7 +508,7 @@ void main() {
       expect(manager.snapshot().single.quality, '320');
       expect(find.text('Re-download queued'), findsOneWidget);
 
-      await flushDispose(tester);
+      await teardownTree(tester);
     },
   );
 
@@ -528,7 +524,7 @@ void main() {
       );
     }
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
 
@@ -545,7 +541,7 @@ void main() {
     expect(lastRow.hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('Re-download all queues every stale track', (tester) async {
@@ -567,7 +563,7 @@ void main() {
       filePath: pathB,
     );
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
 
@@ -581,10 +577,10 @@ void main() {
     expect(find.text('Re-downloading…'), findsNWidgets(2));
     expect(find.text('Re-download queued'), findsOneWidget);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
-  // Coordinator round 2: an internal ID is never shown to a person.
+  // An internal ID is never shown to a person.
   testWidgets('a stale track without a title reads "Unknown track", never '
       'its ID', (tester) async {
     const id = '3f2c9a00-0000-4000-8000-000000000001';
@@ -596,12 +592,12 @@ void main() {
       title: null,
       filePath: realFile(id),
     );
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
     expect(find.text('Unknown track'), findsOneWidget);
     expect(find.textContaining(id), findsNothing);
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a failed Re-download shows the "Couldn\'t queue" snackbar',
@@ -614,20 +610,20 @@ void main() {
       filePath: realFile('abc'),
     );
 
-    await tester.pumpWidget(wrap(failingQualities: {'192'}));
+    await mount(tester, failingQualities: {'192'});
     await tester.pump();
     await openSheet(tester);
 
     await tapRedownloadAndWait(tester, find.byTooltip('Re-download'));
 
     expect(manager.snapshot(), isEmpty);
-    // D5 (owner, 2026-11-17): no "Try again.".
+    // No "Try again.".
     expect(find.text("Couldn't queue re-download."), findsOneWidget);
     expect(find.text('Re-download queued'), findsNothing);
     expect(find.byTooltip('Re-download'), findsOneWidget,
         reason: 'the row stays actionable, not stuck "Re-downloading…"');
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets(
@@ -652,7 +648,7 @@ void main() {
 
       // The first group ('192', inserted first) fails; 'original' must still
       // be queued after it.
-      await tester.pumpWidget(wrap(failingQualities: {'192'}));
+      await mount(tester, failingQualities: {'192'});
       await tester.pump();
       await openSheet(tester);
 
@@ -666,7 +662,7 @@ void main() {
       expect(find.text('Re-download queued'), findsNothing);
       expect(find.text('Re-downloading…'), findsOneWidget);
 
-      await flushDispose(tester);
+      await teardownTree(tester);
     },
   );
 
@@ -674,7 +670,7 @@ void main() {
     await _insertTrack(db, uuid: 'a', revision: 6, downloadedAtRevision: 5);
     await _insertTrack(db, uuid: 'b', revision: 9, downloadedAtRevision: 5);
 
-    await tester.pumpWidget(wrap());
+    await mount(tester);
     await tester.pump();
     await openSheet(tester);
 
@@ -689,7 +685,7 @@ void main() {
     expect(find.text('Nothing to review'), findsOneWidget);
     expect(bannerText, findsNothing);
 
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('sheet actions go through DownloadsControls (SC-26)',
@@ -697,7 +693,7 @@ void main() {
     await _insertTrack(db, uuid: 'a', revision: 6, downloadedAtRevision: 5,
         filePath: realFile('a'));
     final controls = FakeDownloadsControls();
-    await tester.pumpWidget(wrap(controls: controls));
+    await mount(tester, controls: controls);
     await tester.pump();
     await openSheet(tester);
     await tester.tap(find.byTooltip('Re-download'));
@@ -711,7 +707,7 @@ void main() {
     expect(controls.calls, [
       'redownload a', 'dismiss a', 'redownload a', 'dismissAll a',
     ]);
-    await flushDispose(tester);
+    await teardownTree(tester);
   });
 }
 

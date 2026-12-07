@@ -1,7 +1,7 @@
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/library_scope.dart';
 
-/// The one model-owned order for every library list (SC-06): a detail page's
+/// The one model-owned order for every library list: a detail page's
 /// rows, the queue a row tap builds, and the tracks a menu's Play next / Add
 /// to queue (`BrowseRepository.getTracksForScope`) acts on all come from here,
 /// so what a page shows is what plays. Views never pass order parameters.
@@ -17,7 +17,7 @@ abstract final class CollectionOrdering {
   ];
 
   /// The whole library (Tracks and Downloaded lists): artist, album, disc,
-  /// track, uuid. Unchanged from the pre-Phase-4 view order.
+  /// track, uuid. Unchanged from the earlier view order.
   static final List<OrderParameter> libraryTracks = [
     OrderParameter(column: 'artist'),
     OrderParameter(column: 'album'),

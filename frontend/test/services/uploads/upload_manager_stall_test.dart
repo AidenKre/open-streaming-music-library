@@ -1,8 +1,8 @@
-// 7B.1d S9: the transfer stall watchdog (7B.1c trap 3: `putStream` has no
-// timeout of its own). A PUT whose progress hasn't moved for the stall
-// timeout (time from the SC-20 clock, checked by an injected timer) is
-// aborted; the next try asks for the item's status first and resends under
-// the same transfer operation id (never a fresh one after a timeout).
+// The transfer stall watchdog (`putStream` has no timeout of its own). A PUT
+// whose progress hasn't moved for the stall timeout (time from the injected
+// clock, checked by an injected timer) is aborted; the next try asks for the
+// item's status first and resends under the same transfer operation id (never a
+// fresh one after a timeout).
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -17,7 +17,7 @@ void main() {
   setUp(() async {
     h = await UploadHarness.create();
     h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
+      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
       fromCache: false,
     );
     await h.verify();
@@ -56,8 +56,8 @@ void main() {
     );
   });
 
-  // A7-03 (pre-merge review): during the wait after a stall no byte moves;
-  // the row says the upload was interrupted, not "Uploading".
+  // During the wait after a stall no byte moves; the row says the upload was
+  // interrupted, not "Uploading".
   test('a stalled transfer reads interrupted, not uploading, while it waits',
       () async {
     final put = h.api.openPuts.single;
@@ -69,7 +69,7 @@ void main() {
     final intent = (await h.intents()).single;
     expect(intent['last_state'], 'allocated');
     expect(intent['last_error_code'], 'upload_interrupted');
-    final row = UploadsOverview.of(
+    final row = overviewOfIntents(
       intents: await h.store.forBinding(h.token),
       progress: h.manager.progress.value,
       availability: UploadsAvailability.available,

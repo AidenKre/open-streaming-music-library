@@ -207,7 +207,7 @@ void main() {
     });
   });
 
-  // Other-issues row 68 (U16-FE-API-B-11): the request shape of the
+  // The request shape of the
   // single-track read and the metadata edit, before the client's retry arms
   // are folded into one check.
   group('TracksApi.getTrack and patchTrack (request shape)', () {

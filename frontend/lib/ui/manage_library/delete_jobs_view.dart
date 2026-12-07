@@ -1,5 +1,5 @@
-// Phase 8 spec §6 paras 2-3: deletion history (jobs and receipts). SC-26
-// view: it renders ManageLibraryControls and forwards input; every word comes
+// Deletion history (jobs and receipts). A view: it renders
+// ManageLibraryControls and forwards input; every word comes
 // from the controller's views (an unknown title: `trackTitleOrUnknown`).
 import 'package:flutter/material.dart';
 import 'package:frontend/models/track_names.dart';

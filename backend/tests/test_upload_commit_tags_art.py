@@ -1,23 +1,25 @@
-"""7A.3a S6–S7 (spec §6 step 2: "optionally write tags using shared metadata
-writer ... Extract/register embedded artwork through existing CoverArtManager
-(`add_album_art_with_status` already reports `was_created`), persist resulting
-cover_art_id plus newly-created/shared ownership in the journal, and reference
-it in final metadata. ... Re-verify the exact audio digest (SC-25) of the
+"""The prepare step's tag write and the digest check after it. A commit may
+write tags using the shared metadata writer, and extracts and registers
+embedded artwork through the existing CoverArtManager
+(`add_album_art_with_status` reports `was_created`), persists the resulting
+cover_art_id plus newly-created/shared ownership in the journal, and references
+it in the final metadata. It re-verifies the exact audio digest of the
 prepared work file against the staged identity: a tag write must not change
-audio. On a mismatch keep the new digest, set the fingerprint to recompute and
-log an anomaly; it is not a commit failure."; §4: "`true` writes a **copy of
-the staged source** before publication ... The user's original selected file is
-never modified"; plan D10: a staged row with a malformed print never reaches
-the insert; review 7-U05, 7-U06)."""
+audio. On a mismatch it keeps the new digest, sets the fingerprint to
+recompute and logs an anomaly; this is not a commit failure. Writing tags
+works on a copy of the staged source: the user's original selected file is
+never modified. A staged row with a malformed print never reaches the
+insert."""
 
-import hashlib
 import json
-import subprocess
+from pathlib import Path
 
 import pytest
 
-from app.services.audio_identity import AudioIdentity
+from app.services import audio_identity, metadata
+from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from tests.identity_worker_fixtures import sql
+from tests.tool_call_capture import bound_to
 from tests.upload_commit_fixtures import (
     FakeArt,
     FakeCoverArt,
@@ -30,27 +32,16 @@ from tests.upload_commit_fixtures import (
     ready_item,
     sha,
 )
+from tests.upload_publish_fixtures import art_meta as _art_meta
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import DEAD_BOOT, detected
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _ready(db, music, **kwargs):
     return ready_item(db, music / ".uploads", **kwargs)
 
 
-def _art_meta():
-    meta = detected()
-    meta["has_album_art"] = True
-    return meta
-
-
-# ── S6: tag write on the work copy ──────────────────────────────────────────
+# ── tag write on the work copy ──────────────────────────────────────────────
 
 def test_write_tags_writes_the_reviewed_fields_into_the_work_copy(db, music):
     commit = accept(db, _ready(db, music, content=b"audio-A"), write_tags=True,
@@ -97,48 +88,69 @@ def test_a_tag_write_reserves_room_for_its_output(db, music):
     assert row["bytes"] > 1000 and row["lease_boot_id"] is None
 
 
-def _ffmpeg_flac(path, title):
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=1",
-         "-metadata", f"title={title}", "-metadata", "album=Orig album", "-c:a", "flac", str(path)],
-        check=True,
-    )
-
-
-def _tags(path):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_format", "-of", "json", str(path)],
-                         check=True, capture_output=True).stdout
-    return {k.lower(): v for k, v in json.loads(out)["format"].get("tags", {}).items()}
-
-
-@pytest.mark.requires_ffmpeg
-def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(db, music, tmp_path):
-    from app.services import audio_identity
-    from app.services.ffmpeg_runner import FfmpegProcessRegistry
-    from app.services.metadata import write_metadata_tags
-    from app.services.upload_validation import probe_upload
-
+def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(db, music, tmp_path, monkeypatch):
     original = tmp_path / "user" / "song.flac"  # the user's selected file, as the client read it
     original.parent.mkdir()
-    _ffmpeg_flac(original, "Orig")
-    user_hash = sha(original)
-    content = original.read_bytes()
-    meta = probe_upload(original)
-    identity = AudioIdentity(exact=audio_identity.compute_exact(original, "flac"),
-                             tool_versions="ffmpeg", computed_at=1)
+    content = b'{"audio": "tone", "tags": {"title": "Orig", "album": "Orig album"}}'
+    original.write_bytes(content)
+    exact_by_audio = {"tone": ExactAudioHash("pcm_sha256", "a" * 64, 44100, 2, 16)}
+    meta = detected(codec="flac", duration_s=1.0, title="Orig")
+    identity = AudioIdentity(exact=exact_by_audio["tone"], tool_versions="ffmpeg", computed_at=1)
     staged = _ready(db, music, content=content, meta=meta, identity=identity)
     commit = accept(db, staged, write_tags=True, edits={"title": "Tagged", "album": None})
 
-    worker = make_commit_worker(db, music, probe=probe_upload, exact=audio_identity.compute_exact,
-                                tag_writer=write_metadata_tags, registry=FfmpegProcessRegistry())
+    def read_master(path):
+        return json.loads(path.read_bytes())
+
+    commands, readbacks, exact_calls = [], [], []
+
+    @bound_to(metadata.run_ffmpeg)
+    def run_ffmpeg(cmd, output_path, timeout, *, options):
+        commands.append(cmd)
+        source = Path(cmd[cmd.index("-i") + 1])
+        assert source == commit["source"]
+        assert Path(cmd[-1]) == output_path == commit["work"]
+        master = read_master(source)
+        for index, arg in enumerate(cmd):
+            if arg == "-metadata":
+                key, value = cmd[index + 1].split("=", 1)
+                if value:
+                    master["tags"][key] = value
+                else:
+                    master["tags"].pop(key, None)
+        output_path.write_text(json.dumps(master), encoding="utf-8")
+
+    def ffprobe_readback(path, input_format=None):
+        readbacks.append(path)
+        return {
+            "streams": [{"codec_type": "audio", "codec_name": "flac"}],
+            "format": {"format_name": "flac", "duration": "1.0", "tags": read_master(path)["tags"]},
+        }
+
+    @bound_to(audio_identity.compute_exact)
+    def compute_exact(path, codec_hint, *, options):
+        exact_calls.append(path)
+        return exact_by_audio[read_master(path)["audio"]]
+
+    monkeypatch.setattr(metadata, "run_ffmpeg", run_ffmpeg)
+    monkeypatch.setattr(metadata, "ffprobe_for_metadata", ffprobe_readback)
+    worker = make_commit_worker(db, music, probe=FakeProbe(meta), exact=compute_exact,
+                                tag_writer=metadata.write_metadata_tags)
     assert worker.process_one() == "prepared"
 
-    work_tags = _tags(commit["work"])
+    [cmd] = commands
+    assert cmd[cmd.index("-map") + 1] == "0"
+    assert cmd[cmd.index("-c") + 1] == "copy"
+    assert cmd[cmd.index("-map_metadata") + 1] == "0"
+    assert [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"] == ["title=Tagged", "album="]
+    assert readbacks == [commit["work"]]
+    assert exact_calls == [commit["work"]]
+    work_tags = read_master(commit["work"])["tags"]
     assert work_tags.get("title") == "Tagged"
     assert "album" not in work_tags
-    assert _tags(commit["source"])["title"] == "Orig"
-    assert hashlib.sha256(commit["source"].read_bytes()).hexdigest() == hashlib.sha256(content).hexdigest()
-    assert sha(original) == user_hash
+    assert read_master(commit["source"])["tags"]["title"] == "Orig"
+    assert commit["source"].read_bytes() == content
+    assert original.read_bytes() == content
     row = journal(db, commit)
     assert row["digest_check"] == "verified"
     final = json.loads(row["final_metadata"])
@@ -146,7 +158,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(db, mus
     assert final["duration"] == pytest.approx(1.0, abs=0.05)
 
 
-# ── S7: artwork ─────────────────────────────────────────────────────────────
+# ── artwork ─────────────────────────────────────────────────────────────────
 
 def test_new_artwork_is_registered_and_journaled_as_created(db, music):
     commit = accept(db, _ready(db, music))
@@ -162,7 +174,7 @@ def test_new_artwork_is_registered_and_journaled_as_created(db, music):
 
 
 def test_the_commit_reads_the_staged_art_through_the_probed_demuxer_only(db, music):
-    """Review r2 7-R2-13 (guards 7-R1-18 at this site): the art extraction runs
+    """The art extraction runs
     on staged upload bytes, so it forces the demuxer the upload probe found."""
     accept(db, _ready(db, music))
     art = FakeArt(b"img")
@@ -176,7 +188,7 @@ def test_the_commit_reads_the_staged_art_through_the_probed_demuxer_only(db, mus
 def test_shared_artwork_is_journaled_as_not_created(db, music):
     commit = accept(db, _ready(db, music))
     covers = FakeCoverArt(first_id=500)
-    covers.add_album_art_with_status(b"img")  # another track's cover
+    covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
 
     make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=FakeArt(b"img"),
                        cover_art=covers).process_one()
@@ -210,11 +222,31 @@ def test_unreadable_artwork_imports_without_a_cover(db, music, data, raises):
     assert json.loads(row["final_metadata"])["cover_art_id"] is None
 
 
+def test_artwork_over_the_size_cap_imports_without_a_cover(db, music):
+    commit = accept(db, _ready(db, music))
+    covers = FakeCoverArt()
+    art = FakeArt()
+    art.raises = metadata.CoverArtTooLarge()
+
+    assert make_commit_worker(db, music, probe=FakeProbe(_art_meta()), art=art,
+                              cover_art=covers).process_one() == "prepared"
+
+    row = journal(db, commit)
+    assert row["cover_art_id"] is None
+    assert json.loads(row["final_metadata"])["cover_art_id"] is None
+    assert covers.calls == []
+
+
 class _ReleasingCoverArt(FakeCoverArt):
     """Gives a released image back, as the real manager does for art no track uses."""
 
     def release_if_unreferenced(self, cover_art_id: int) -> bool:
         super().release_if_unreferenced(cover_art_id)
+        self.ids = {image: i for image, i in self.ids.items() if i != cover_art_id}
+        return True
+
+    def release_for_commit(self, cover_art_id: int, *, owner_id: int, operation_uuid: str) -> bool:
+        super().release_for_commit(cover_art_id, owner_id=owner_id, operation_uuid=operation_uuid)
         self.ids = {image: i for image, i in self.ids.items() if i != cover_art_id}
         return True
 
@@ -230,9 +262,9 @@ def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its
     seen = []
     real_add = covers.add_album_art_with_status
 
-    def add(image):
+    def add(image, *, owner_id):
         seen.append((list(covers.released), journal(db, commit)["cover_art_id"]))
-        return real_add(image)
+        return real_add(image, owner_id=owner_id)
 
     covers.add_album_art_with_status = add
 
@@ -274,7 +306,7 @@ def test_a_rerun_never_gives_back_art_its_operation_did_not_create(db, music):
 
 def test_the_art_is_journaled_before_the_digest_check(db, music):
     """A crash after registration must find the art in the journal."""
-    commit = accept(db, _ready(db, music))
+    commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
     seen = []
     exact = FakeExact()
 

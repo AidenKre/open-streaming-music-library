@@ -113,7 +113,7 @@ class _ArtistPageState extends ConsumerState<ArtistsPage>
   }) {
     return GridView.builder(
       controller: controller,
-      // Ends above the shell's floating bottom chrome (4B).
+      // Ends above the shell's floating bottom chrome.
       padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
         maxCrossAxisExtent: 200,

@@ -1,9 +1,9 @@
-"""Phase M.1b (spec §5.4 "Lifecycle"; consumed by M.2b's CLI): a session dies
-on the very next request when its user is disabled or marked deleting, or when
-the master admin's ``.env`` password changes. There is no cache to expire.
+"""A session dies on the very next request when its user is disabled or
+marked deleting, or when the master admin's ``.env`` password changes. There
+is no cache to expire.
 
-The CLI arrives in M.2b; here the flags are written from another connection,
-exactly as an out-of-process CLI would.
+Here the flags are written from another connection, exactly as an
+out-of-process CLI would.
 """
 
 import pytest
@@ -87,7 +87,7 @@ def test_an_env_password_change_signs_the_admin_out(open_app_client):
         assert _error(stale) == (401, "invalid_credentials")
 
 
-# M.2b: the same lifecycle driven through the admin CLI against the running
+# The same lifecycle driven through the admin CLI against the running
 # app's data dir (``configure_app`` uses tmp_path/data, music, import, import-users).
 
 

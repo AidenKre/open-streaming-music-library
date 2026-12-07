@@ -1,4 +1,4 @@
-"""Fakes for the 6.5A.2d identity-worker tests: a manual clock and a stand-in
+"""Fakes for the identity-worker tests: a manual clock and a stand-in
 for ``audio_identity.compute_exact`` whose digest is the SHA-256 of the file
 bytes (an independent oracle; no ffmpeg), with an optional hook that runs a
 writer "mid-compute" (after the bytes were read, before the result returns).
@@ -8,25 +8,27 @@ import hashlib
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from app import config
 from app.services.audio_identity import KIND_PCM, ExactAudioHash, ExactUnavailable
-from app.services.identity_worker import AudioIdentityWorker
+from app.services.duplicate_detection import MatcherParams
+from app.services.identity_worker import (
+    AudioIdentityWorker,
+    IdentityWorkerShared,
+    default_matcher_version,
+)
 from app.services.identity_wakeup import IdentityWakeup
 from app.services.ffmpeg_runner import NO_OPTIONS, FfmpegProcessRegistry
+from app.services.work_pool import WorkPool
+from tests.manual_clock import ManualClock
 from tests.tool_call_capture import option_fields
 
 T0 = 1_800_000_000
 TOOLS = "ffmpeg 9.0.2"
 
 
-class FakeClock:
+class FakeClock(ManualClock):
     def __init__(self, now: float = T0):
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-    def advance(self, seconds: float) -> None:
-        self.now += seconds
+        super().__init__(now)
 
 
 def bytes_digest(path: Path) -> str:
@@ -69,19 +71,37 @@ class FakeCompute:
         return [c["path"] for c in self.calls]
 
 
-def make_worker(db, *, clock=None, compute=None, wakeup=None, registry=None, **kwargs):
+def worker_args(**kwargs) -> dict[str, Any]:
+    """The constructor's pool arguments as the app passes them: one shared state
+    object, instance 0, a real one-slot pool, and the matcher settings read now.
+    A keyword given as None keeps the default."""
+    args = {
+        "shared": IdentityWorkerShared(),
+        "instance": 0,
+        "pool": WorkPool(hard_maximum=1, base_budget=1),
+        "params": MatcherParams.from_settings(config.settings),
+        "matcher_version": default_matcher_version(),
+    }
+    args.update({k: v for k, v in kwargs.items() if v is not None})
+    return args
+
+
+def make_worker(db, *, clock=None, compute=None, wakeup=None, registry=None, shared=None,
+                instance=None, pool=None, params=None, matcher_version=None, **kwargs):
     return AudioIdentityWorker(
         db,
         wakeup=wakeup or IdentityWakeup(),
         registry=registry or FfmpegProcessRegistry(),
         clock=clock or FakeClock(),
         compute_exact=compute or FakeCompute(),
-        tool_versions=lambda: TOOLS,
+        tool_versions=lambda options: TOOLS,
+        **worker_args(shared=shared, instance=instance, pool=pool, params=params,
+                      matcher_version=matcher_version),
         **kwargs,
     )
 
 
-# --- 6.5B.1b: a scripted fingerprinter (no fpcalc) -----------------------------------------
+# --- a scripted fingerprinter (no fpcalc) -----------------------------------------------
 
 from app.services.fingerprinter import RawFingerprint  # noqa: E402
 
@@ -120,3 +140,83 @@ class FakeFingerprinter:
 
     def paths(self) -> list[str]:
         return [c["path"] for c in self.calls]
+
+
+# --- A tool run that only a registry kill ends (no process) --------------------------------
+
+import signal  # noqa: E402
+import threading  # noqa: E402
+
+from app.services import ffmpeg_runner  # noqa: E402
+from app.services.ffmpeg_runner import CaptureResult  # noqa: E402
+from tests.tool_call_capture import tool_call  # noqa: E402
+
+
+class FakeChild:
+    """What ``BlockingCapture`` registers in place of a ``Popen``: the command it
+    stands for, a return code the kill sets, and the event the kill sets."""
+
+    pid = None
+
+    def __init__(self, args: list[str]):
+        self.args = args
+        self.returncode: Optional[int] = None
+        self.killed = threading.Event()
+
+    def poll(self) -> Optional[int]:
+        return self.returncode
+
+
+class BlockingCapture:
+    """A ``run_capture`` stand-in for one identity run that never finishes by
+    itself: it registers a ``FakeChild`` on the registry of the run's own
+    options (an identity job key required), sets ``registered``, and returns
+    ``-SIGKILL`` only once that child is killed. The registry is the real one:
+    its ``register``, ``close`` and ``_kill_locked`` run unchanged; only the
+    module's ``_kill_group`` (the signal to a process group) is replaced, by a
+    recorder that kills the fake child. ``watch(worker)`` makes each kill also
+    record whether that worker had been told to stop. ``release()`` is the
+    test's clean-up for a failed run; ``released`` tells whether it was needed."""
+
+    def __init__(self, monkeypatch):
+        self.calls: list[dict[str, Any]] = []
+        self.children: list[FakeChild] = []
+        self.kills: list[Any] = []
+        self.stop_set_at_kill: list[Optional[bool]] = []
+        self.registered = threading.Event()
+        self.released = False
+        self._worker = None
+        monkeypatch.setattr(ffmpeg_runner, "_kill_group", self._kill_group)
+
+    def watch(self, worker) -> None:
+        self._worker = worker
+
+    def __call__(self, cmd, **kwargs) -> CaptureResult:
+        call = tool_call(ffmpeg_runner.run_capture, cmd, **kwargs)
+        registry, job_id = call["registry"], call["job_id"]
+        assert isinstance(registry, ffmpeg_runner.FfmpegProcessRegistry), registry
+        assert isinstance(job_id, tuple) and job_id[0] == "identity", job_id
+        self.calls.append(call)
+        child = FakeChild(list(cmd))
+        self.children.append(child)
+        try:
+            registry.register(job_id, child)
+            self.registered.set()
+            child.killed.wait()
+            return CaptureResult(-signal.SIGKILL, b"", "")
+        finally:
+            registry.discard(job_id)
+
+    def _kill_group(self, proc) -> bool:
+        self.kills.append(proc)
+        assert any(proc is child for child in self.children), proc
+        self.stop_set_at_kill.append(None if self._worker is None else self._worker._stop.is_set())
+        proc.returncode = -signal.SIGKILL
+        proc.killed.set()
+        return True
+
+    def release(self) -> None:
+        for child in self.children:
+            if not child.killed.is_set():
+                self.released = True
+                child.killed.set()

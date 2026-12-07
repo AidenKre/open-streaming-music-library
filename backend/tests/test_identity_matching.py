@@ -1,8 +1,7 @@
-"""Phase 6.5A.3: the worker's matching step (spec §6.4 "Matching"; review
-6.5-U10; live cases L12 and the SC-28 row, here at unit level).
+"""The worker's matching step, at unit level.
 
-The queue now also holds rows with ``match_state='pending'``. A step whose
-row still has a pending exact layer computes it; otherwise it matches the
+The queue also holds rows with ``match_state='pending'``. A step whose row
+still has a pending exact layer computes it; otherwise it matches the
 track against its owner's library and refreshes the candidate store. The
 digest oracle is the SHA-256 of the file bytes (``identity_worker_fakes``),
 so identical bytes are identical audio.
@@ -15,18 +14,13 @@ import pytest
 
 from app.database.database import Database
 from app.services import identity_worker
+from tests.identity_matching_test_helpers import mark_stale
 from tests.identity_worker_fakes import T0, FakeClock, make_worker
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
+from tests.upload_test_fixtures import music  # noqa: F401
 
 V1 = "matcher-v1"
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def copy(db, music, name, content=b"same-audio", owner_id=None, **identity_values):
@@ -57,15 +51,6 @@ def pairs(db, owner_id=None):
 
 def canonical(uuids):
     return {tuple(sorted(p)) for p in combinations(uuids, 2)}
-
-
-def mark_stale(db, uuid_id, reason):
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
-        conn.commit()
-    finally:
-        conn.close()
 
 
 def worker_for(db, **kwargs):
@@ -128,7 +113,7 @@ def test_a_pair_is_found_when_the_second_track_is_processed(db, music):
     assert set(pairs(db)) == canonical([x, y])
 
 
-# --- isolation between users (SC-28; DEV-6.5-02) ---------------------------------------------
+# --- isolation between users ------------------------------------------------------------------
 
 
 def test_two_users_with_identical_audio_get_no_cross_user_pair(db, music):
@@ -309,7 +294,7 @@ def test_a_match_step_does_not_count_the_librarys_coverage(db, music, monkeypatc
     def coverage(*args, **kwargs):
         raise AssertionError("a match step counted the library's coverage")
 
-    monkeypatch.setattr(duplicate_detection, "_coverage", coverage)
+    monkeypatch.setattr(duplicate_detection, "coverage", coverage)
     x, y = copy(db, music, "x"), copy(db, music, "y")
 
     outcomes = drain(worker_for(db))
@@ -318,7 +303,7 @@ def test_a_match_step_does_not_count_the_librarys_coverage(db, music, monkeypatc
     assert set(pairs(db)) == canonical([x, y])
 
 
-# --- review F1: a settled exact layer that comes back is matched again ------------------------
+# --- a settled exact layer that comes back is matched again ------------------------
 
 
 def _converge_with_b_failed(db, music, reason, tools):
@@ -355,7 +340,7 @@ def test_a_missing_master_that_is_back_is_matched_again(db, music):
     assert set(pairs(db)) == canonical([a, b])
 
 
-# --- review F3, F4: a match step that cannot finish never spins or touches the exact layer -----
+# --- a match step that cannot finish never spins or touches the exact layer -----
 
 
 def test_a_store_refused_at_an_unchanged_generation_is_set_aside(db, music, monkeypatch):

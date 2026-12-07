@@ -28,7 +28,7 @@ HistoryPage pulledPage(List<HistoryServerEvent> events) => HistoryPage(
 );
 
 /// "Keep server version" for [uuid] with its time changed to [at]: the one
-/// legal payload UPDATE, which bumps `history_content` (SC-11).
+/// legal payload UPDATE, which bumps `history_content`.
 Future<void> keepServerVersion(
   HistoryRepository history,
   String token,

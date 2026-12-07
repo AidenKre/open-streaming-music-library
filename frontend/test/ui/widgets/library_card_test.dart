@@ -85,7 +85,7 @@ void main() {
       expect(find.text('Solo'), findsOneWidget);
     });
 
-    // Audit 4A(c) #7 (phase-4 §5: keyboard activation).
+    // Keyboard activation.
     for (final key in [LogicalKeyboardKey.enter, LogicalKeyboardKey.space]) {
       testWidgets('keyboard: Tab focuses the card, ${key.keyLabel} activates '
           'it', (tester) async {
@@ -234,7 +234,7 @@ void main() {
       expect(find.text('Delete downloads'), findsNothing);
     });
 
-    // Phase 6 (O2 / DEV-6-02): partial plays its downloads offline.
+    // Partial plays its downloads offline.
     testWidgets('offline + partially downloaded: queue actions enabled', (
       tester,
     ) async {

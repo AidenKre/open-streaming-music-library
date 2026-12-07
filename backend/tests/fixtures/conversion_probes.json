@@ -1,0 +1,234 @@
+{
+  "flac": {
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "flac",
+        "codec_long_name": "FLAC (Free Lossless Audio Codec)",
+        "codec_type": "audio",
+        "sample_fmt": "s16",
+        "sample_rate": "44100",
+        "channels": 2,
+        "channel_layout": "stereo",
+        "bits_per_raw_sample": "16",
+        "duration": "0.300000",
+        "disposition": {"default": 0, "attached_pic": 0}
+      }
+    ],
+    "format": {
+      "nb_streams": 1,
+      "format_name": "flac",
+      "format_long_name": "raw FLAC",
+      "duration": "0.300000",
+      "size": "0",
+      "bit_rate": "0",
+      "tags": {}
+    }
+  },
+  "aac": {
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "aac",
+        "codec_long_name": "AAC (Advanced Audio Coding)",
+        "profile": "LC",
+        "codec_type": "audio",
+        "sample_fmt": "fltp",
+        "sample_rate": "44100",
+        "channels": 2,
+        "channel_layout": "stereo",
+        "duration": "0.300000",
+        "bit_rate": "0",
+        "disposition": {"default": 1, "attached_pic": 0}
+      }
+    ],
+    "format": {
+      "nb_streams": 1,
+      "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+      "format_long_name": "QuickTime / MOV",
+      "duration": "0.300000",
+      "size": "0",
+      "bit_rate": "0",
+      "tags": {}
+    }
+  },
+  "mp3": {
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "mp3",
+        "codec_long_name": "MP3 (MPEG audio layer 3)",
+        "codec_type": "audio",
+        "sample_fmt": "fltp",
+        "sample_rate": "44100",
+        "channels": 2,
+        "channel_layout": "stereo",
+        "duration": "0.300000",
+        "bit_rate": "0",
+        "disposition": {"default": 0, "attached_pic": 0}
+      }
+    ],
+    "format": {
+      "nb_streams": 1,
+      "format_name": "mp3",
+      "format_long_name": "MP2/3 (MPEG audio layer 2/3)",
+      "duration": "0.300000",
+      "size": "0",
+      "bit_rate": "0",
+      "tags": {}
+    }
+  },
+  "alac": {
+    "format": {
+      "bit_rate": "1160116",
+      "duration": "2.000000",
+      "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+      "nb_streams": 1,
+      "size": "290029",
+      "tags": {
+        "compatible_brands": "M4A isomiso2",
+        "encoder": "Lavf63.16.100",
+        "major_brand": "M4A ",
+        "minor_version": "512"
+      }
+    },
+    "streams": [
+      {
+        "bit_rate": "1156824",
+        "bits_per_raw_sample": "24",
+        "bits_per_sample": 0,
+        "channel_layout": "stereo",
+        "channels": 2,
+        "codec_name": "alac",
+        "codec_type": "audio",
+        "disposition": {
+          "attached_pic": 0,
+          "default": 1
+        },
+        "duration": "2.000000",
+        "index": 0,
+        "sample_fmt": "s32p",
+        "sample_rate": "44100"
+      }
+    ]
+  },
+  "flac_24": {
+    "format": {
+      "bit_rate": "832564",
+      "duration": "2.000000",
+      "format_name": "flac",
+      "nb_streams": 1,
+      "size": "208141",
+      "tags": {
+        "encoder": "Lavf63.16.100"
+      }
+    },
+    "streams": [
+      {
+        "bits_per_raw_sample": "24",
+        "bits_per_sample": 0,
+        "channel_layout": "stereo",
+        "channels": 2,
+        "codec_name": "flac",
+        "codec_type": "audio",
+        "disposition": {
+          "attached_pic": 0,
+          "default": 0
+        },
+        "duration": "2.000000",
+        "index": 0,
+        "sample_fmt": "s32",
+        "sample_rate": "44100"
+      }
+    ]
+  },
+  "pcm_s16le": {
+    "format": {
+      "bit_rate": "1411512",
+      "duration": "2.000000",
+      "format_name": "wav",
+      "nb_streams": 1,
+      "size": "352878",
+      "tags": {
+        "encoder": "Lavf63.16.100"
+      }
+    },
+    "streams": [
+      {
+        "bit_rate": "1411200",
+        "bits_per_sample": 16,
+        "channels": 2,
+        "codec_name": "pcm_s16le",
+        "codec_type": "audio",
+        "disposition": {
+          "attached_pic": 0,
+          "default": 0
+        },
+        "duration": "2.000000",
+        "index": 0,
+        "sample_fmt": "s16",
+        "sample_rate": "44100"
+      }
+    ]
+  },
+  "pcm_s24le": {
+    "format": {
+      "bit_rate": "2117208",
+      "duration": "2.000000",
+      "format_name": "wav",
+      "nb_streams": 1,
+      "size": "529302",
+      "tags": {
+        "encoder": "Lavf63.16.100"
+      }
+    },
+    "streams": [
+      {
+        "bit_rate": "2116800",
+        "bits_per_raw_sample": "24",
+        "bits_per_sample": 24,
+        "channel_layout": "stereo",
+        "channels": 2,
+        "codec_name": "pcm_s24le",
+        "codec_type": "audio",
+        "disposition": {
+          "attached_pic": 0,
+          "default": 0
+        },
+        "duration": "2.000000",
+        "index": 0,
+        "sample_fmt": "s32",
+        "sample_rate": "44100"
+      }
+    ]
+  },
+  "pcm_f32le": {
+    "format": {
+      "bit_rate": "2822768",
+      "duration": "2.000000",
+      "format_name": "wav",
+      "nb_streams": 1,
+      "size": "705692",
+      "tags": {
+        "encoder": "Lavf63.16.100"
+      }
+    },
+    "streams": [
+      {
+        "bit_rate": "2822400",
+        "bits_per_sample": 32,
+        "channels": 2,
+        "codec_name": "pcm_f32le",
+        "codec_type": "audio",
+        "disposition": {
+          "attached_pic": 0,
+          "default": 0
+        },
+        "duration": "2.000000",
+        "index": 0,
+        "sample_fmt": "flt",
+        "sample_rate": "44100"
+      }
+    ]
+  }
+}

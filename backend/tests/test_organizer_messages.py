@@ -1,7 +1,7 @@
-"""Sign-off 2026-11-17, OPEN-8-07 row 3 (live observation O-2): when moving a
-file fails, the server no longer writes the full source and destination paths
-to its output. The reason is logged through the module logger without any
-path component (an OSError's own text names both files, so it is not used)."""
+"""When moving a file fails, the server does not write the source and
+destination paths to its output. The reason is logged through the module
+logger without any path component (an OSError's own text names both files,
+so it is not used)."""
 
 import errno
 import logging
@@ -11,6 +11,7 @@ from unittest.mock import patch
 import pytest
 
 import app.services.organizer as organizer
+from app.services.file_ops import MoveResult
 from app.models.track_meta_data import TrackMetaData
 
 LOGGER = "app.services.organizer"
@@ -55,7 +56,7 @@ def test_a_move_onto_an_existing_file_logs_the_reason_without_paths(world, tmp_p
     destination.parent.mkdir()
     destination.write_bytes(b"other")
 
-    assert organizer.move_file(file_path=source, destination_path=destination) is False
+    assert organizer.move_file(file_path=source, destination_path=destination) == MoveResult(moved=False)
 
     records = _assert_no_path_in_output(capsys, caplog, tmp_path)
     assert [r.levelno for r in records] == [logging.WARNING]
@@ -70,7 +71,7 @@ def test_a_destination_parent_that_is_a_file_logs_the_reason_without_paths(
     (root / "parent-file").write_bytes(b"not a folder")
     destination = root / "parent-file" / "Hidden Song.flac"
 
-    assert organizer.move_file(file_path=source, destination_path=destination) is False
+    assert organizer.move_file(file_path=source, destination_path=destination) == MoveResult(moved=False)
 
     records = _assert_no_path_in_output(capsys, caplog, tmp_path)
     assert [r.levelno for r in records] == [logging.WARNING]
@@ -83,11 +84,11 @@ def test_a_failed_move_logs_the_reason_without_paths(world, tmp_path, capsys, ca
     destination = root / "Secret Artist" / "Secret Album" / "Hidden Song.flac"
 
     with patch.object(Path, "replace", _refusing_replace()):
-        assert organizer.move_file(file_path=source, destination_path=destination) is False
+        result = organizer.move_file(file_path=source, destination_path=destination)
+    assert not result.moved and result.refusal is not None  # a refusal by permission
 
     records = _assert_no_path_in_output(capsys, caplog, tmp_path)
-    assert [r.levelno for r in records] == [logging.WARNING]
-    assert "Permission denied" in records[0].getMessage()  # the reason is kept
+    assert records == []  # the caller names a refused path, once
     assert source.exists()
 
 
@@ -113,7 +114,7 @@ def test_an_import_onto_a_taken_destination_logs_the_refusal_without_paths(
     source, root = world
     taken = root / "Secret Artist" / "Secret Album" / "Hidden Song.flac"
     taken.parent.mkdir(parents=True)
-    # U05-B-01: a taken name refuses only the same content (here the same bytes,
+    # A taken name refuses only the same content (here the same bytes,
     # no hashes); a different track would get a numbered name.
     taken.write_bytes(b"audio bytes")
     org = organizer.Organizer(organizer.OrganizerContext(

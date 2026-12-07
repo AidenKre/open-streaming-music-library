@@ -1,10 +1,8 @@
-"""Phase 6.5A.3: the startup ``matcher_version`` re-match (spec §6.4 last
-reconcile bullet; review 6.5-U10 "dismissed survives recompute and
-re-match").
+"""The startup ``matcher_version`` re-match.
 
-"Computes ``matcher_version`` ... When it differs from the value in
-``app_settings``, it sets every row's ``match_state='pending'`` (a re-match
-with no decoding) and stores the new value."
+Startup computes ``matcher_version``. When it differs from the value in
+``app_settings``, every row's ``match_state`` is set to ``'pending'`` (a
+re-match with no decoding) and the new value is stored.
 """
 
 import sqlite3
@@ -153,7 +151,7 @@ def test_startup_stores_the_active_matcher_version(configure_app):
 
 
 def test_a_restart_with_another_stored_matcher_version_requeues_matching(configure_app, tmp_path):
-    # Review r1 R1-13: the startup wiring, not only the reconcile function.
+    # The startup wiring, not only the reconcile function.
     from fastapi.testclient import TestClient
 
     from app.services import identity_worker

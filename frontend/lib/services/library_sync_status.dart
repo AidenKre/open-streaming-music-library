@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 
-/// The library (catalog) sync as the user should see it (phase-4 §4: the
-/// session host's sync has bounded loading/error/retry feedback).
+/// The library (catalog) sync as the user should see it (the session host's
+/// sync has bounded loading/error/retry feedback).
 enum LibrarySyncStatus {
   /// Nothing to show: no result yet, the last sync succeeded, or offline
   /// (the offline banner explains, and a sync can't run).
@@ -31,6 +31,17 @@ final librarySyncStatusProvider = Provider<LibrarySyncStatus>((ref) {
   if (state.libraryServerRestored) return LibrarySyncStatus.serverRestored;
   if (state.libraryError != null) return LibrarySyncStatus.failed;
   return LibrarySyncStatus.idle;
+});
+
+/// The server's own sentence for the last library sync's refusal, when the
+/// server said a retry cannot help (`retryable: false`); null while offline,
+/// while a sync runs, and whenever the status is not
+/// [LibrarySyncStatus.failed]. The status itself stays `failed`.
+final librarySyncRefusalProvider = Provider<String?>((ref) {
+  if (ref.watch(librarySyncStatusProvider) != LibrarySyncStatus.failed) {
+    return null;
+  }
+  return ref.watch(trackSyncProvider).value?.libraryRefusal;
 });
 
 /// Whether a complete library (catalog) sync has finished since this device

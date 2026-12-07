@@ -1,11 +1,39 @@
 /// Shown in place of a track's name when this device knows none. A track's
-/// internal ID is never shown to a person (owner, 2026-11-17).
+/// internal ID is never shown to a person.
 const unknownTrackName = 'Unknown track';
 
 /// A track's title as a person reads it: [unknownTrackName] when this device
-/// has no title (null or empty), never the track's ID.
+/// has no title (null, empty or only spaces), never the track's ID.
 String trackTitleOrUnknown(String? title) =>
-    title == null || title.isEmpty ? unknownTrackName : title;
+    title == null || title.trim().isEmpty ? unknownTrackName : title;
+
+/// The names a deleted track is shown with: the first non-empty one of the
+/// name this device remembered, the local track's, and the server's copy;
+/// the title falls back to [trackTitleOrUnknown], the artist to null (no
+/// artist line). An empty string or one of only spaces counts as unknown at
+/// each place.
+({String title, String? artist}) deletedTrackNames({
+  String? rememberedTitle,
+  String? rememberedArtist,
+  String? localTitle,
+  String? localArtist,
+  String? serverTitle,
+  String? serverArtist,
+}) {
+  String? firstNonEmpty(List<String?> names) {
+    for (final n in names) {
+      if (n != null && n.trim().isNotEmpty) return n;
+    }
+    return null;
+  }
+
+  return (
+    title: trackTitleOrUnknown(
+      firstNonEmpty([rememberedTitle, localTitle, serverTitle]),
+    ),
+    artist: firstNonEmpty([rememberedArtist, localArtist, serverArtist]),
+  );
+}
 
 /// Shown in place of an artist's name when it is not known.
 const unknownArtistName = 'Unknown artist';

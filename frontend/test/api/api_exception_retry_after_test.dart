@@ -1,4 +1,4 @@
-// SC-22 envelope: a retryable answer may name how long to wait
+// Error envelope: a retryable answer may name how long to wait
 // (`retry_after_s`, e.g. 503 `upload_slots_busy`). Unknown stays null.
 import 'dart:convert';
 
@@ -34,5 +34,22 @@ void main() {
     expect(_with({'error': 'x', 'retryable': true}).retryAfter, isNull);
     expect(_with('plain string').retryAfter, isNull);
     expect(ApiException(503, 'not json').retryAfter, isNull);
+  });
+
+  test('a zero or past header wait is unknown like a zero one in the body', () {
+    expect(
+      ApiException(503, '{}', headerRetryAfter: Duration.zero).retryAfter,
+      isNull,
+    );
+    expect(
+      ApiException(503, '{}', headerRetryAfter: const Duration(seconds: -2))
+          .retryAfter,
+      isNull,
+    );
+    expect(
+      ApiException(503, '{}', headerRetryAfter: const Duration(seconds: 7))
+          .retryAfter,
+      const Duration(seconds: 7),
+    );
   });
 }

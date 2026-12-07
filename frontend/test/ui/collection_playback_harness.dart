@@ -1,6 +1,6 @@
-// Shared by the Phase 6A.2 collection tests that drive real pages through
-// the real LibraryActions, PlaybackRequests and ClickRecorder over in-memory
-// Drift, with only the audio player faked.
+// Shared by the collection tests that drive real pages through the real
+// LibraryActions, PlaybackRequests and ClickRecorder over in-memory Drift,
+// with only the audio player faked.
 import 'dart:io';
 
 import 'package:drift/drift.dart' show OrderingTerm;
@@ -106,10 +106,12 @@ Widget collectionPlaybackScope({
 }
 
 /// The clicked history rows, oldest first, as (entity type, entity ref).
+/// With [settle] it first lets pending writes run; a caller that has joined
+/// [SpyClickRecorder.writes] already passes `settle: false`.
 Future<List<(String, String)>> recordedClicks(
-    WidgetTester tester, AppDatabase db) async {
+    WidgetTester tester, AppDatabase db, {bool settle = true}) async {
   final rows = await tester.runAsync(() async {
-    await pumpEventQueue();
+    if (settle) await pumpEventQueue();
     return (db.select(db.historyEvents)
           ..where((e) => e.kind.equals('clicked'))
           ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
@@ -140,10 +142,16 @@ class SpyClickRecorder extends ClickRecorder {
 
   final submitted = <HistoryIntent>[];
 
+  /// Each submitted click's write, in order, so that a caller can await the
+  /// writes themselves instead of waiting for rows to appear.
+  final writes = <Future<void>>[];
+
   @override
   Future<void> record(HistoryIntent intent) {
     submitted.add(intent);
-    return super.record(intent);
+    final write = super.record(intent);
+    writes.add(write);
+    return write;
   }
 }
 

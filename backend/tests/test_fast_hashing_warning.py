@@ -1,10 +1,10 @@
-"""Other-issues row 36 (U02-B-09): ``OSML_INSECURE_FAST_PASSWORD_HASHING`` makes
-the server hash passwords with cheap, test-only argon2 settings. When it is on,
-start-up says so once, as a warning in the operator log (the logger uvicorn
-shows at its default level); when it is off, nothing is said about it.
+"""``OSML_INSECURE_FAST_PASSWORD_HASHING`` makes the server hash passwords with
+cheap, test-only argon2 settings. When it is on, start-up says so once, as a
+warning in the operator log (the logger uvicorn shows at its default level);
+when it is off, nothing is said about it.
 
-The sentence itself is a proposal to the owner, so these tests pin only the
-level, the logger, the count and that the line names the setting."""
+The sentence itself is not pinned, so these tests pin only the level, the
+logger, the count and that the line names the setting."""
 
 import logging
 

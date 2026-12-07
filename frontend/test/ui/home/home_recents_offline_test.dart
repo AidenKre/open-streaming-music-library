@@ -1,11 +1,9 @@
-// Phase 6 §3 "Offline chip OFF" (6-U09 card semantics, 6-R04 unit half):
-// offline with the Home chip OFF, remote-only recents stay visible; a
-// remote-only track dims and can't play or queue but keeps Get info; an
-// album or artist card stays navigable and shows the unavailable state when
-// none of its members plays offline (a partly downloaded one plays,
-// DEV-6-02). Availability is the shared `playbackAvailabilityProvider`
-// (SC-06) over real Drift download counts; the controller is faked.
-import 'package:drift/native.dart';
+// Offline chip OFF: offline with the Home chip OFF, remote-only recents stay
+// visible; a remote-only track dims and can't play or queue but keeps Get
+// info; an album or artist card stays navigable and shows the unavailable
+// state when none of its members plays offline (a partly downloaded one
+// plays). Availability is the shared `playbackAvailabilityProvider` over
+// real Drift download counts; the controller is faked.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -21,6 +19,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import '../browse_harness.dart';
 import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid, {bool downloaded = false}) => TrackUI(
   uuidId: uuid,
@@ -45,8 +44,9 @@ void main() {
   // Artist 1 "Ann": album 1 "Remote" (r1, r2: nothing downloaded).
   // Artist 2 "Bea": album 2 "Partial" (p1 downloaded, p2 not).
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     await seedLibrary(db, const [
       SeedTrack(uuid: 'r1', title: 'Song r1', artistId: 1, artist: 'Ann',
           albumId: 1, album: 'Remote'),
@@ -57,10 +57,6 @@ void main() {
       SeedTrack(uuid: 'p2', title: 'Song p2', artistId: 2, artist: 'Bea',
           albumId: 2, album: 'Partial', trackNumber: 2),
     ]);
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Future<FakeHomeControls> pumpHome(
@@ -144,7 +140,7 @@ void main() {
       ),
     ]);
     expect(opacityOf(tester, 'album:1'), lessThan(1));
-    // Partly downloaded: plays offline (DEV-6-02), not dimmed.
+    // Partly downloaded: plays offline, not dimmed.
     expect(opacityOf(tester, 'album:2'), 1);
 
     await tester.tap(find.text('Remote'));

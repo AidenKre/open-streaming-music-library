@@ -1,4 +1,4 @@
-"""Table registry (SC-28 rule 2, spec §4.6).
+"""Table registry.
 
 Every table in sqlite_master is classified here; an unclassified table fails
 ``verify``. ``REGISTRY`` is the single source for the children-first delete
@@ -68,29 +68,31 @@ REGISTRY = {
         named=("uuid_id", "uuid_id"),
     ),
     "track_duplicate_candidates": _owned("tracks"),
-    # Phase 7 (O2): keys are (owner_id, client uuid), unique per owner only.
+    # Files already uploaded, by content; a row goes with its track, so it is deleted first.
+    "uploaded_files": _owned("tracks"),
+    # Keys are (owner_id, client uuid), unique per owner only.
     "upload_batches": _owned(),
     # References itself for the ZIP parent; delete_order ignores self-references.
     "upload_items": _owned("upload_batches", "upload_items"),
-    # Own owner_id: item_uuid is unique per owner only (O2), so a named= uuid link would purge other users' rows.
+    # Own owner_id: item_uuid is unique per owner only, so a named= uuid link would purge other users' rows.
     "upload_item_audio_identity": _owned("upload_items"),
-    # SC-16c receipts: keyed (owner_id, operation_uuid), unique per owner only (O2).
+    # Receipts: keyed (owner_id, operation_uuid), unique per owner only.
     "operation_receipts": _owned(),
-    # SC-16g storage reservation ledger; owner_id is the owner_ref.
+    # Storage reservation ledger; owner_id is the owner_ref.
     "storage_reservations": _owned(),
     # Frozen acknowledgements of an accepted commit; kept as long as the item.
     "upload_item_acknowledgements": _owned("upload_items"),
-    # Spec 6 publication journal; needs its receipt and its item.
+    # Publication journal; needs its receipt and its item.
     "upload_commit_journal": _owned("upload_items", "operation_receipts"),
-    # Phase 8 deletion jobs: keyed (owner_id, operation_uuid) like their receipt.
+    # Deletion jobs: keyed (owner_id, operation_uuid) like their receipt.
     "deletion_jobs": _owned("operation_receipts"),
-    # Phase 8 deletion job items: one row per target, keyed under their job.
+    # Deletion job items: one row per target, keyed under their job.
     "deletion_job_items": _owned("deletion_jobs"),
-    # Phase 8 deletion file journal: one row per item, keyed under its item.
+    # Deletion file journal: one row per item, keyed under its item.
     "deletion_journal": _owned("deletion_job_items"),
-    # Phase 9 Last.fm connection: at most one row per user.
+    # Last.fm connection: at most one row per user.
     "lastfm_connections": _owned(),
-    # Phase 9 scrobble outbox: frozen payloads, keyed by event_uuid.
+    # Scrobble outbox: frozen payloads, keyed by event_uuid.
     "scrobble_outbox": _owned(),
     "fts_tracks": Entry(OWNED_THROUGH, parent="tracks", fts_rowid=True),
     "fts_artists": Entry(OWNED_THROUGH, parent="artists", fts_rowid=True),

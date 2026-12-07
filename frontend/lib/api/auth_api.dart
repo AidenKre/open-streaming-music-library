@@ -2,7 +2,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/services/credential_store.dart';
 
-/// The signed-in account as the server describes it (spec 5.2).
+/// The signed-in account as the server describes it.
 class AuthUser {
   const AuthUser({
     required this.id,
@@ -68,11 +68,11 @@ Future<void> revokeBestEffort(ApiClient api) async {
   } catch (_) {}
 }
 
-/// Register, login, logout and me (spec 5.2).
+/// Register, login, logout and me.
 ///
 /// Callers choose the [ApiClient]: register/login and the cancel-time revoke
-/// use the unhooked client (spec 7.2). Every call is a single attempt, and
-/// server errors stay [ApiException]s (SC-22 envelope). Nothing here logs or
+/// use the unhooked client. Every call is a single attempt, and server
+/// errors stay [ApiException]s (the error envelope). Nothing here logs or
 /// echoes a password or token.
 class AuthApi {
   AuthApi(ApiClient api) : _api = api;

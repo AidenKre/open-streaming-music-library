@@ -34,6 +34,13 @@ int? jsonIntOrNull(Map<String, dynamic> m, String key) {
   throw FormatException('$key must be an integer or null');
 }
 
+/// A count: [m]`[key]` when it is an `int` of at least 0, else null (unknown,
+/// never 0). Lenient on purpose: it never throws.
+int? jsonCountOrNull(Map m, String key) {
+  final v = m[key];
+  return v is int && v >= 0 ? v : null;
+}
+
 bool jsonBool(Map<String, dynamic> m, String key) {
   final v = m[key];
   if (v is bool) return v;
@@ -85,10 +92,9 @@ double? jsonDoubleOrNull(Map<String, dynamic> m, String key) {
   throw FormatException('$key must be a number or null');
 }
 
-/// A whole JSON number as an int, the tolerance the catalog readers always
-/// had: an int, or a float with no fractional part (`3.0` reads 3). A
-/// missing key, null, a fraction (`3.5`), a string or any other type is a
-/// [FormatException]; nothing malformed is read as 0.
+/// A whole JSON number as an int: an int, or a float with no fractional part
+/// (`3.0` reads 3). A missing key, null, a fraction (`3.5`), a string or any
+/// other type is a [FormatException]; nothing malformed is read as 0.
 int jsonWholeInt(Map<String, dynamic> m, String key) {
   final v = jsonWholeIntOrNull(m, key);
   if (v != null) return v;

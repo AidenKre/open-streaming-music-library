@@ -1,6 +1,5 @@
-// A database file of another schema version is refused when it opens (pre-
-// merge review D3-01). The reset then deletes exactly that file and its side
-// files, never anything else, and the next use opens a fresh version-1 file.
+// A database file of another schema version is refused when it opens. The reset then deletes
+// exactly that file and its side files, never anything else, and the next use opens a fresh version-1 file.
 // Both connection setups are covered: the background isolate the app uses
 // (its errors arrive wrapped) and one in this isolate.
 import 'dart:io';

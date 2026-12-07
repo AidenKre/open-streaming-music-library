@@ -1,17 +1,17 @@
-"""Refactor B.10, U08-B-01: every writer of the audio-identity rows, run over one
+"""Every writer of the audio-identity rows, run over one
 matrix of starting rows, leaves only legal combinations of the three states
 (``exact_state``, ``fp_state``, ``match_state``). Test only.
 
 The rules are spread over the identity worker and 20 ``UPDATE
-track_audio_identity`` statements in ``database.py`` (each fixed separately in
-the past); this file states them once:
+track_audio_identity`` statements in ``app/database``; this file states them
+once:
 
 - I1: an exact layer that is ``pending`` has matching ``pending``.
 - I2: with a fingerprinter, an exact layer that ``failed`` has no ``pending``
   print (the worker never fingerprints an unreadable file; it would strand).
 - I3: a ``failed`` print whose failure came with the exact hash's (exact
   ``failed`` or ``pending``) does not stay ``failed`` once a current exact hash
-  is written (DEV-6.5-12).
+  is written.
 - I4: an ``unavailable`` print becomes ``pending`` only when a fingerprinter is
   declared present (``set_fingerprint_availability``, the reconcile with one).
 
@@ -30,18 +30,23 @@ fails when a new statement appears, so it gets a row here.
 import ast
 import itertools
 import re
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from app import config
-from app.database.database import ANY_OWNER, STALE_REASONS
+from app.core.owner import ANY_OWNER
+from app.database import DatabaseContext
+from app.database.core import STALE_REASONS
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.duplicate_detection import MatcherParams
 from app.services.fingerprinter import pack_fingerprint
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fakes import FLAT_ITEMS, VARIED_ITEMS, FakeCompute, FakeFingerprinter, make_worker
-from tests.identity_worker_fixtures import DIGEST_A, add_track, sql
+from tests.identity_worker_fixtures import DIGEST_A, _insert_track, add_track, make_db, sql
+from tests.owned_database import OwnedTestDatabase
+from tests.schema_fixtures import INIT_SQL
 
 EXACT = ("pending", "current", "failed", "unsupported")
 FP_WITH = ("pending", "current", "too_short", "low_information", "failed")
@@ -76,28 +81,89 @@ def transition_violations(before: dict, after: dict, *, may_claim_fingerprinter:
 # ── the matrix of starting rows ─────────────────────────────────────────────
 
 def seed(db, folder: Path, *, fingerprinter: bool, attempts: int = 0) -> list[str]:
+    """Every legal starting row, written on one connection in one transaction
+    that is closed before the caller reads or copies the database."""
     folder.mkdir(parents=True, exist_ok=True)
     uuids = []
     fps = FP_WITH if fingerprinter else FP_WITHOUT
-    for n, (exact, fp, match, reason) in enumerate(itertools.product(EXACT, fps, MATCH, REASONS)):
-        row = {"exact_state": exact, "fp_state": fp, "match_state": match}
-        if violations(row, fingerprinter=fingerprinter):
-            continue  # only legal rows are a starting point
-        path = folder / f"{n}.flac"
-        path.write_bytes(f"audio {n}".encode())
-        tools = NEW_FINGERPRINTER_ONLY if reason == "duration_unknown" else OLD_TOOLS
-        identity = {**row, "failure_reason": reason, "attempts": attempts, "tool_versions": tools,
-                    "fp_algorithm": None if fp in ("pending", "unavailable") else ALG}
-        if exact in ("current", "pending"):
-            identity.update(exact_kind="pcm_sha256", exact_digest=DIGEST_A, sample_rate_hz=44100,
-                            channels=2, bits_per_sample=16)
-        uuid_id = add_track(db, path, identity=identity)
-        if fp in ("current", "low_information"):
-            items = VARIED_ITEMS if fp == "current" else FLAT_ITEMS
-            sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count,"
-                    " data) VALUES (?, 'fakeprint', ?, 30.0, ?, ?)", (uuid_id, ALG, len(items), pack_fingerprint(items)))
-        uuids.append(uuid_id)
+    conn = sqlite3.connect(db.context.database_path)
+    try:
+        for n, (exact, fp, match, reason) in enumerate(itertools.product(EXACT, fps, MATCH, REASONS)):
+            row = {"exact_state": exact, "fp_state": fp, "match_state": match}
+            if violations(row, fingerprinter=fingerprinter):
+                continue  # only legal rows are a starting point
+            path = folder / f"{n}.flac"
+            path.write_bytes(f"audio {n}".encode())
+            tools = NEW_FINGERPRINTER_ONLY if reason == "duration_unknown" else OLD_TOOLS
+            identity = {**row, "failure_reason": reason, "attempts": attempts, "tool_versions": tools,
+                        "fp_algorithm": None if fp in ("pending", "unavailable") else ALG}
+            if exact in ("current", "pending"):
+                identity.update(exact_kind="pcm_sha256", exact_digest=DIGEST_A, sample_rate_hz=44100,
+                                channels=2, bits_per_sample=16)
+            uuid_id = _insert_track(conn, db.owner_id, path, identity=identity)
+            if fp in ("current", "low_information"):
+                items = VARIED_ITEMS if fp == "current" else FLAT_ITEMS
+                conn.execute("INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s,"
+                             " item_count, data) VALUES (?, 'fakeprint', ?, 30.0, ?, ?)",
+                             (uuid_id, ALG, len(items), pack_fingerprint(items)))
+            uuids.append(uuid_id)
+        conn.commit()
+    finally:
+        conn.close()
     return uuids
+
+
+# Built once per module: the four starting databases as closed images, each with
+# its own music folder (read only by convention), the owner it was seeded for and
+# its track UUIDs in seed order. Worker failures seed three spent attempts in both worlds.
+IMAGE_KEYS = ((True, 0), (False, 0), (True, 3), (False, 3))
+
+
+@pytest.fixture(scope="module")
+def matrix_images(tmp_path_factory):
+    images = {}
+    for fingerprinter, attempts in IMAGE_KEYS:
+        folder = tmp_path_factory.mktemp(f"matrix-{'with' if fingerprinter else 'without'}-{attempts}")
+        source = make_db(folder)
+        uuids = seed(source, folder / "music", fingerprinter=fingerprinter, attempts=attempts)
+        path = source.context.database_path
+        log = Path(str(path) + "-wal")
+        assert not log.exists() or log.stat().st_size == 0  # a closed image has no log to carry
+        images[(fingerprinter, attempts)] = (path.read_bytes(), source.owner_id, uuids)
+    return images
+
+
+@pytest.fixture
+def matrix_db(matrix_images, tmp_path):
+    """``open(fingerprinter=..., attempts=...)`` -> (database, uuids): a copy of the
+    recorded image under this case's own ``tmp_path``, held open; closed after the case."""
+    opened = []
+
+    def open_copy(*, fingerprinter: bool, attempts: int = 0):
+        image, owner_id, uuids = matrix_images[(fingerprinter, attempts)]
+        target = tmp_path / f"matrix-{len(opened)}.sqlite"
+        target.write_bytes(image)
+        database = OwnedTestDatabase(DatabaseContext(database_path=target, init_sql_path=INIT_SQL))
+        database.owner_id = owner_id
+        database.hold_open()
+        opened.append(database)
+        return database, list(uuids)
+
+    try:
+        yield open_copy
+    finally:
+        for database in opened:
+            database.close()
+
+
+@pytest.mark.parametrize("fingerprinter, expected", [(True, 99), (False, 126)], ids=["with", "without"])
+def test_the_image_of_each_world_holds_every_legal_starting_row(matrix_db, fingerprinter, expected):
+    db, uuids = matrix_db(fingerprinter=fingerprinter)
+    assert len(uuids) == len(set(uuids)) == expected
+    assert sorted(states(db)) == sorted(uuids)
+    assert [r["n"] for r in sql(db, "SELECT count(*) AS n FROM tracks")] == [expected]
+    assert [r["n"] for r in sql(db, "SELECT count(*) AS n FROM track_audio_fingerprint")] == [
+        sum(1 for u in uuids if states(db)[u]["fp_state"] in ("current", "low_information"))]
 
 
 def states(db) -> dict[str, dict]:
@@ -225,9 +291,9 @@ WRITERS = [
 
 
 @pytest.mark.parametrize("name, start_with, end_with, writer, may_claim", WRITERS, ids=[w[0] for w in WRITERS])
-def test_a_writer_leaves_every_starting_row_legal(db, tmp_path, caplog, name, start_with, end_with, writer,
+def test_a_writer_leaves_every_starting_row_legal(matrix_db, caplog, name, start_with, end_with, writer,
                                                   may_claim):
-    uuids = seed(db, tmp_path / "music", fingerprinter=start_with)
+    db, uuids = matrix_db(fingerprinter=start_with)
     before = states(db)
 
     with caplog.at_level("WARNING"):
@@ -262,11 +328,10 @@ WORKER_RESULTS = {
 
 @pytest.mark.parametrize("with_fingerprinter", [True, False], ids=["with fingerprinter", "without"])
 @pytest.mark.parametrize("results", sorted(WORKER_RESULTS))
-def test_every_worker_step_leaves_every_row_legal(db, tmp_path, results, with_fingerprinter):
+def test_every_worker_step_leaves_every_row_legal(matrix_db, results, with_fingerprinter):
     exact_result, fp_error = WORKER_RESULTS[results]
     # Three attempts already spent: a failure now is the final one.
-    uuids = seed(db, tmp_path / "music", fingerprinter=with_fingerprinter,
-                 attempts=3 if results == "fails for good" else 0)
+    db, uuids = matrix_db(fingerprinter=with_fingerprinter, attempts=3 if results == "fails for good" else 0)
     compute = FakeCompute()
     if exact_result is not None:
         compute.results = _Always(exact_result)

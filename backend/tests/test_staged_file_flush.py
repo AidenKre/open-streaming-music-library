@@ -1,15 +1,15 @@
 """A staged file's contents reach the disk before they can replace a master.
 
-Sign-off OPEN-A-03 follow-up (reviews F1 / flush#1). Recovery accepts a regular
-file at the database's path as proof that a move landed, and redoes a pending
-in-place replace from the staged copy. Both trust the staged file's *contents*.
-So every writer that produces a staged copy (tag edit, conversion) forces its
-data to stable storage (``durable_fs.fsync_file``: ``F_FULLFSYNC`` on macOS,
-``fsync`` elsewhere) before the first step that can later make the old copy
-deletable: the database commit or the journal row, whichever comes first. A
-flush that fails fails the operation: nothing is replaced, the original stays.
-Recovery's redo flushes the staged copy before the replace, and only replays a
-staged copy that is a regular file (F5).
+Recovery accepts a regular file at the database's path as proof that a move
+landed, and redoes a pending in-place replace from the staged copy. Both trust
+the staged file's *contents*. So every writer that produces a staged copy (tag
+edit, conversion) forces its data to stable storage
+(``durable_fs.fsync_file``: ``F_FULLFSYNC`` on macOS, ``fsync`` elsewhere)
+before the first step that can later make the old copy deletable: the database
+commit or the journal row, whichever comes first. A flush that fails fails the
+operation: nothing is replaced, the original stays. Recovery's redo flushes the
+staged copy before the replace, and only replays a staged copy that is a
+regular file.
 """
 
 import errno
@@ -224,7 +224,7 @@ def test_recovery_never_replays_a_staged_copy_it_cannot_flush(tmp_path, monkeypa
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
 def test_recovery_never_replays_a_staged_copy_that_is_not_a_regular_file(tmp_path, intent):
-    """Review F5: a symlink at the staged path would put another file in place (one
+    """A symlink at the staged path would put another file in place (one
     pointing outside staging is already refused by the containment check; this one
     points at another staged file)."""
     db, target, temp = _inplace_row(tmp_path, intent)
@@ -237,7 +237,7 @@ def test_recovery_never_replays_a_staged_copy_that_is_not_a_regular_file(tmp_pat
 
     assert target.read_bytes() == b"stale"
     assert elsewhere.read_bytes() == b"another file"
-    # Since OPEN-6.5-05 (2026-11-16, state-table I7): the link is never followed or
-    # replayed; startup removes the link name itself and the row goes.
+    # The link is never followed or replayed; startup removes the link name
+    # itself and the row goes.
     assert not temp.is_symlink() and not temp.exists()
     assert db.list_journal_entries() == []

@@ -1,4 +1,4 @@
-"""Phase 6.5A.2d: one step of the audio-identity worker (spec §6.4; review 6.5-U06).
+"""One step of the audio-identity worker.
 
 ``process_one()`` takes the next queued row (priority, then rowid), stat()s
 the master, computes the pending exact layer and writes it with a CAS on the
@@ -37,13 +37,8 @@ from tests.identity_worker_fixtures import (
     set_identity,
     sql,
 )
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+from app.database.tracks import SIZE_UNCHANGED
+from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _file(music, name, content=b"audio-1"):
@@ -86,7 +81,8 @@ def test_a_pending_exact_layer_is_computed_and_written_current(db, music):
         "tool_versions": TOOLS, "generation": 4,
     }
     assert {k: row[k] for k in ("stat_size", "stat_mtime_ns", "stat_inode")} == _stat(path)
-    # match_state stays pending until 6.5A.3; the fingerprint is not touched.
+    # match_state stays pending until the matching step; the fingerprint is not
+    # touched.
     assert (row["match_state"], row["fp_state"]) == ("pending", "unavailable")
     [call] = compute.calls
     assert (call["path"], call["codec_hint"], call["low_priority"]) == (str(path), "flac", True)
@@ -99,7 +95,7 @@ def test_new_and_changed_tracks_are_computed_before_the_backfill(db, music):
     compute = FakeCompute()
     worker = make_worker(db, compute=compute)
 
-    # 6.5A.3: each track takes an exact step, then its match step.
+    # Each track takes an exact step, then its match step.
     for _ in range(4):
         worker.process_one()
 
@@ -144,7 +140,7 @@ def test_a_lossy_hash_has_no_bit_depth(db, music):
     assert (row["exact_kind"], row["exact_digest"], row["bits_per_sample"]) == (KIND_PACKETS, DIGEST_A, None)
 
 
-# --- the fingerprint rule and the tag-write anomaly (spec §6.4 "Computation") ----------------
+# --- the fingerprint rule and the tag-write anomaly -------------------------------------------
 
 
 def test_an_unchanged_digest_after_a_tag_write_keeps_the_fingerprint(db, music, caplog):
@@ -190,9 +186,8 @@ def test_a_first_digest_leaves_a_pending_fingerprint_pending(db, music):
 
 @pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
 def test_every_stale_mark_is_recomputed(db, music, reason):
-    """DEV-6.5-03 and the tag-write / conversion / recovery marks: whatever made
-    the layer stale, the worker brings it back to current for the bytes now
-    at the master path."""
+    """Whatever made the layer stale (a tag write, a conversion, a recovery mark),
+    the worker brings it back to current for the bytes now at the master path."""
     path = _file(music, "a.flac", b"old")
     uuid_id = add_track(db, path, identity={
         "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
@@ -209,7 +204,7 @@ def test_every_stale_mark_is_recomputed(db, music, reason):
     assert row["fp_state"] == "pending"
 
 
-# --- the CAS: a writer racing the compute (spec §6.4 "Write (CAS)"; 6.5-U06) ----------------
+# --- the CAS: a writer racing the compute ----------------------------------------------------
 
 
 def test_a_relocation_mid_compute_discards_the_result_and_recomputes(db, music):
@@ -222,7 +217,7 @@ def test_a_relocation_mid_compute_discards_the_result_and_recomputes(db, music):
         journal = db.insert_journal_entry("relocate", uuid_id, old_path=str(old), new_path=str(new))
         new.write_bytes(b"after the tag write")
         db.apply_track_metadata_edit(uuid_id, {"title": "New"}, _revision(db, uuid_id),
-                                     new_file_path=str(new), master_rewritten=True)
+                                     new_file_path=str(new), master_rewritten=True, file_size=None)
         old.unlink()
         db.delete_journal_entry(journal)
 
@@ -245,7 +240,7 @@ def test_an_in_place_tag_write_mid_compute_discards_the_result_and_recomputes(db
     compute = FakeCompute()
 
     def inplace():  # TrackEditor._inplace: commit -> journal -> os.replace -> mark -> journal delete
-        db.apply_track_metadata_edit(uuid_id, {"title": "New"}, _revision(db, uuid_id))
+        db.apply_track_metadata_edit(uuid_id, {"title": "New"}, _revision(db, uuid_id), file_size=SIZE_UNCHANGED)
         journal = db.insert_journal_entry("inplace", uuid_id, old_path=str(path))
         staged = music / "staged.tmp"
         staged.write_bytes(b"after the in-place tag write")
@@ -342,7 +337,7 @@ def test_bytes_replaced_before_any_db_change_discard_the_result(db, music):
 
     worker.process_one()
     assert identity(db, uuid_id)["exact_state"] == "pending"
-    # Review F5: set aside for the first backoff (no back-to-back re-decode of
+    # Set aside for the first backoff (no back-to-back re-decode of
     # a file that changes outside OSML); a writer's mark would lift it at once.
     clock.advance(60)
     worker.process_one()
@@ -363,3 +358,31 @@ def test_a_track_deleted_mid_compute_is_dropped_quietly(db, music):
 
     assert identity(db, uuid_id) is None
     assert identity(db, other)["exact_state"] == "current"
+
+
+class _ReconcileDatabase:
+    """A database stand-in: the insert of missing rows raises, every other call answers 0."""
+
+    def insert_missing_identity_rows(self, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    def set_fingerprint_availability(self, *args, **kwargs):
+        return 0
+
+    def list_master_missing_identity(self, **kwargs):
+        return []
+
+
+def test_the_reconcile_line_says_failed_or_not_run_instead_of_zero(caplog):
+    from app.services.identity_worker import reconcile_audio_identity
+
+    with caplog.at_level(logging.INFO, logger="uvicorn.error"):
+        reconcile_audio_identity(
+            _ReconcileDatabase(), tool_versions=None, fingerprinter_present=False, matcher_version=None)
+
+    [line] = [r.getMessage() for r in caplog.records
+              if r.name == "uvicorn.error" and r.getMessage().startswith("identity reconcile")]
+    assert "rows inserted: failed" in line
+    assert "rows re-queued for matching: not run" in line
+    assert "0 rows inserted" not in line
+    assert "0 fingerprint availability changes" in line

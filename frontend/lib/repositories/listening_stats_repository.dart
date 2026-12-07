@@ -11,7 +11,7 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/table_watch.dart';
 
-/// Phase 9 listening statistics (spec §2, §3): every aggregate of one range
+/// Listening statistics: every aggregate of one range
 /// read from local history in SQL, bounded by an insertion boundary.
 class ListeningStatsRepository {
   /// [downloadedArtOnly] says whether covers must come from usable downloads
@@ -114,7 +114,6 @@ class ListeningStatsRepository {
     final window = range.resolve(capturedNowUtcMs);
     final vars = _vars(range, boundaryLocalId, capturedNowUtcMs);
     final totals = await _totals(vars);
-    final overlong = await _overlongCount(vars);
     final plan = window.bucketPlan(
       earliestListenUtcMs: totals.read<int?>('earliest'),
     );
@@ -146,7 +145,6 @@ class ListeningStatsRepository {
         qualifiedPlays: totals.read<int>('u_q'),
       ),
       futureTimestampCount: totals.read<int>('future'),
-      overlongListenCount: overlong,
       buckets: buckets,
       chartCapped: plan.capped,
       topTracks: _entries(_ranked<TrackUI, String>(
@@ -197,24 +195,6 @@ class ListeningStatsRepository {
         readsFrom: {_db.historyEvents, _db.tracks, _db.trackmetadata},
       )
       .getSingle();
-
-  /// Finite play rows above [maxListenSeconds] (any track) that started in
-  /// the counted window or at/after the captured now: excluded from every
-  /// statistic, counted here whatever their date. An overlong row is never in
-  /// the future count.
-  Future<int> _overlongCount(List<Variable> vars) async {
-    final row = await _db
-        .customSelect(
-          'SELECT COUNT(*) AS n FROM history_events '
-          'WHERE $_playRows '
-          'AND seconds_played > $maxListenSeconds AND seconds_played <= ?2 '
-          'AND ($_inRange OR occurred_at >= ?5)',
-          variables: vars,
-          readsFrom: {_db.historyEvents},
-        )
-        .getSingle();
-    return row.read<int>('n');
-  }
 
   /// The zero-filled chart: one grouped sum, then a walk over the plan.
   Future<List<ListeningBucket>> _buckets(
@@ -305,7 +285,7 @@ class ListeningStatsRepository {
   }
 
   /// The shown [trackUuids], [artistIds] and [albumIds] as they resolve now
-  /// through the SC-12 resolvers: emitted on listen and again whenever the
+  /// through the by-ID resolvers: emitted on listen and again whenever the
   /// catalog tables change, one read at a time ([watchTables]). Ids that no
   /// longer resolve are absent.
   Stream<CurrentStatsEntities> watchCurrent({
@@ -342,7 +322,7 @@ class ListeningStatsRepository {
   }
 
   /// One keyset page of the track ranking inside [range]'s window, hydrated
-  /// (one SC-12 call) and in rank order. Each entry carries the cursor built
+  /// (one resolver call) and in rank order. Each entry carries the cursor built
   /// from the row's exact integer microseconds, qualified plays and uuid.
   /// Plain reads: callers run it inside the snapshot service's page
   /// transaction.
@@ -457,8 +437,7 @@ const _topLimit = 10;
 
 /// The most seconds one listen row may carry and still count: seven days of
 /// played audio, which no real listen of a single track reaches. Rows above
-/// it are excluded from every statistic (reported through
-/// `ListeningStats.overlongListenCount`), which keeps the integer-microsecond
+/// it are excluded from every statistic, which keeps the integer-microsecond
 /// ranking sum far from SQLite's 64-bit overflow (it would take more than 15
 /// million rows of this length).
 const maxListenSeconds = 7 * 24 * 3600.0;
@@ -473,7 +452,7 @@ const _artistKey =
     'JOIN artists ar ON ar.id = tm.artist_id WHERE t.uuid_id = entity_ref)';
 
 /// The played track's current album, only when the album and its album
-/// artist rows exist (the SC-12 album projection's join).
+/// artist rows exist (the album projection's join).
 const _albumKey =
     '(SELECT tm.album_id FROM tracks t '
     'JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id '
@@ -506,7 +485,7 @@ const _baseFilter =
     'AND seconds_played <= $maxListenSeconds AND seconds_played <= ?2';
 
 /// Listening time summed as integer microseconds, so equal recorded time
-/// ties exactly whatever the split (the 9A.1a ranking rule).
+/// ties exactly whatever the split.
 const _listeningMicros =
     'SUM(CAST(ROUND(seconds_played * 1000000) AS INTEGER))';
 
@@ -536,7 +515,7 @@ final listeningStatsRepositoryProvider = Provider<ListeningStatsRepository>(
   ),
 );
 
-// Public aliases of the fragments above for other history readers (Phase 9B
+// Public aliases of the fragments above for other history readers (the
 // suggestion pools). Positional-variable contract: bind ?1 = boundary
 // local_id (Variable.withInt) and ?2 = double.maxFinite (Variable.withReal);
 // any further variables of the caller start at ?3.

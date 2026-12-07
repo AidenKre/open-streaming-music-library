@@ -21,6 +21,7 @@ from pathlib import Path
 
 from app.database.core import DatabaseCore
 from app.database.database import Database
+from tests.app_source import clear_source_cache, source_and_tree
 
 APP = Path(__file__).resolve().parents[1] / "app"
 
@@ -41,7 +42,7 @@ def _outside_functions(node):
 def _imports(path: Path, *, top_level_only: bool) -> set[str]:
     """The modules ``path`` imports, as absolute names (``from .x import y`` in
     ``app/database`` reads ``app.database.x`` and ``app.database.x.y``)."""
-    tree = ast.parse(path.read_text())
+    tree = source_and_tree(path)[1]
     package = ".".join(path.relative_to(APP.parent).with_suffix("").parts[:-1])
     nodes = _outside_functions(tree) if top_level_only else ast.walk(tree)
     found = set()
@@ -56,8 +57,31 @@ def _imports(path: Path, *, top_level_only: bool) -> set[str]:
     return found
 
 
-def test_database_is_composed_from_eleven_parts_over_the_core():
-    assert len(PART_CLASSES) == 11
+# The parts of ``Database``, in the order of its bases.
+EXPECTED_PARTS = [
+    "SchemaPart",
+    "UsersPart",
+    "LastfmPart",
+    "StoragePart",
+    "StorageUsagePart",
+    "HistoryPart",
+    "UploadsPart",
+    "UploadPagePart",
+    "KnownFilesPart",
+    "UploadQueuePart",
+    "ImportQueuePart",
+    "IdentityPart",
+    "CoverArtPart",
+    "TracksPart",
+    "ConversionQueuePart",
+    "SizePassQueriesPart",
+    "DeletionPart",
+    "BrowsePart",
+]
+
+
+def test_database_is_composed_from_its_parts_over_the_core():
+    assert [cls.__name__ for cls in PART_CLASSES] == EXPECTED_PARTS
     assert all(issubclass(cls, DatabaseCore) for cls in PART_CLASSES)
     assert all(cls.__bases__ == (DatabaseCore,) for cls in PART_CLASSES)
     assert all(module.startswith("app.database.") for module in PART_MODULES)
@@ -114,7 +138,7 @@ def _members_used(path: Path, class_name: str) -> tuple[set[str], set[str]]:
     """In the body of ``class_name`` in ``path``: every attribute read on
     ``self``, ``cls``, the class's own name or ``DatabaseCore``, and every
     other part's class name the body mentions."""
-    tree = ast.parse(path.read_text())
+    tree = source_and_tree(path)[1]
     [body] = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name]
     owners = {"self", "cls", class_name, "DatabaseCore"}
     other_parts = {cls.__name__ for cls in PART_CLASSES} - {class_name}
@@ -128,9 +152,6 @@ def _members_used(path: Path, class_name: str) -> tuple[set[str], set[str]]:
 
 
 def test_a_part_uses_only_its_own_members_and_the_cores():
-    """A part reaching into another part's member would still work, because
-    they are composed into one class, and would bring back the hidden
-    dependency the split removed."""
     core = set(dir(DatabaseCore)) | _CORE_INSTANCE_ATTRIBUTES
     for cls in PART_CLASSES:
         path = APP / "database" / (cls.__module__.rsplit(".", 1)[1] + ".py")
@@ -148,12 +169,24 @@ def test_the_core_uses_only_its_own_members():
 
 
 
+def test_no_code_outside_the_database_layer_calls_its_private_connection():
+    """Callers use the database's public methods only: ``_connection(`` is the
+    layer's own way to open the file."""
+    callers = []
+    for path in sorted(APP.rglob("*.py")):
+        if "database" in path.relative_to(APP).parts[:1]:
+            continue
+        for node in ast.walk(source_and_tree(path)[1]):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "_connection"):
+                callers.append(f"{path.relative_to(APP)}:{node.lineno}")
+
+    assert callers == []
+
+
 def test_the_log_names_are_the_ones_from_before_the_split():
-    """An operator filters on these names; the split kept them on purpose.
-    The core logs nothing since the durable point's own flush went (audit
-    AU3-01: its one line was that flush's warning), so it has no logger; one
-    added there takes the name ``app.database.database``, as the identity
-    part's has."""
+    """An operator filters on these names. The core has no logger; one added
+    there takes the name ``app.database.database``, as the identity part's has."""
     import app.core.job_runtime
     import app.database.core
     import app.database.identity
@@ -161,3 +194,17 @@ def test_the_log_names_are_the_ones_from_before_the_split():
     assert not hasattr(app.database.core, "logger")
     assert app.database.identity.logger.name == "app.database.database"
     assert app.core.job_runtime.logger.name == "app.services.job_runtime"
+
+
+def test_a_forbidden_import_planted_in_a_database_part_is_seen_from_its_tree(tmp_path, monkeypatch):
+    planted = tmp_path / "app" / "database"
+    planted.mkdir(parents=True)
+    part = planted / "planted_part.py"
+    part.write_text("from .users import UsersPart\n", encoding="utf-8")
+    clear_source_cache(part)
+    monkeypatch.setattr(f"{__name__}.APP", tmp_path / "app")
+
+    imported = _imports(part, top_level_only=False)
+
+    assert imported & PART_MODULES == {"app.database.users"}
+    clear_source_cache(part)

@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The session-ready signal (SC-27): set when a live session is entered
+/// The session-ready signal: set when a live session is entered
 /// with the offline state already determined (the health probe ran). The
 /// playback model waits for it before restoring the saved queue or doing
 /// any network-backed playback work, so an offline cold start never

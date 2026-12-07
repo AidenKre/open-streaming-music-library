@@ -16,9 +16,9 @@ import 'fake_secure_backend.dart';
 import 'server_binding.dart';
 import 'test_credentials.dart';
 
-/// A Phase M server that revoked this device's token (Phase M §7.7): the
-/// public paths answer, every other request is 401 `invalid_token` in the
-/// SC-22 envelope with `WWW-Authenticate: Bearer`.
+/// A server that revoked this device's token: the public paths answer, every
+/// other request is 401 `invalid_token` in the error envelope with
+/// `WWW-Authenticate: Bearer`.
 class RevokedServer extends http.BaseClient {
   /// Every request's method and path, in order.
   final requests = <String>[];

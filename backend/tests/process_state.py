@@ -1,15 +1,26 @@
 """Is a process still running? For the tests that check a killed process group
-is gone (pre-merge D2-02).
+is gone.
 
 ``os.kill(pid, 0)`` succeeds on a zombie: a process that has exited but that
 its parent has not reaped yet. A child orphaned by a group kill is re-parented
 to PID 1; where PID 1 does not reap (a container started without an init),
 the zombie stays for good. A zombie runs nothing, so it counts as gone here.
+
+``expired_capture`` is a fixture for a ``run_capture`` whose deadline passes
+while it waits on the tool, with no process started.
 """
 
 import os
+import signal
 import subprocess
 import sys
+import types
+
+import pytest
+
+from app.services import ffmpeg_runner
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
+from tests.manual_clock import ManualClock
 
 
 def process_state(pid: int) -> str | None:
@@ -39,3 +50,117 @@ def pid_alive(pid: int) -> bool:
         pass  # it exists, owned by someone else
     state = process_state(pid)
     return state is not None and not state.startswith("Z")
+
+
+class _ScriptedPipe:
+    def __init__(self, fd):
+        self.fd = fd
+        self.closed = False
+
+    def fileno(self):
+        return self.fd
+
+    def close(self):
+        self.closed = True
+
+
+class _ScriptedChild:
+    """A started tool that never writes and never exits by itself: only the
+    group kill ends it, and each wait on it is recorded."""
+
+    pid = 4247
+
+    def __init__(self, killed):
+        self._killed = killed
+        self.stdout = _ScriptedPipe(901)
+        self.stderr = _ScriptedPipe(902)
+        self.returncode = None
+        self.waits = []
+
+    def poll(self):
+        return -signal.SIGKILL if self._killed else None
+
+    def wait(self, timeout=None):
+        self.waits.append(timeout)
+        if not self._killed:
+            raise AssertionError("the tool was waited on before it was killed")
+        self.returncode = -signal.SIGKILL
+        return self.returncode
+
+
+class _OverdueSelector:
+    """Moves the clock past any deadline once both pipes are registered; a
+    select after that fails at once, before anything later could hide it."""
+
+    def __init__(self, clock):
+        self._clock = clock
+        self.registered = []
+        self.selects = []
+        self.closed = False
+
+    def register(self, fileobj, events):
+        self.registered.append(fileobj)
+        if len(self.registered) == 2:
+            self._clock.advance(3600.0)
+
+    def unregister(self, fileobj):
+        self.registered.remove(fileobj)
+
+    def get_map(self):
+        return {pipe.fileno(): pipe for pipe in self.registered}
+
+    def select(self, timeout=None):
+        self.selects.append(timeout)
+        raise AssertionError("the selector was asked to wait after the deadline")
+
+    def close(self):
+        self.closed = True
+
+
+class _RecordingRegistry(FfmpegProcessRegistry):
+    def __init__(self):
+        super().__init__()
+        self.discarded = []
+
+    def discard(self, job_id):
+        self.discarded.append(job_id)
+        super().discard(job_id)
+
+
+@pytest.fixture
+def expired_capture(monkeypatch):
+    """``run_capture`` with a scripted tool, its two pipes, a selector and the
+    runner's monotonic clock: the run starts before its deadline, which passes
+    once both pipes are registered. Records the started commands, the group
+    kills, the child's waits, the selector and the pipes, and (through
+    ``registry``) each discard. Every boundary is restored after the case."""
+    clock = ManualClock()
+    killed = []
+    rig = types.SimpleNamespace(
+        clock=clock, started=[], killed=killed, children=[], selectors=[],
+        nonblocking=[], registry=_RecordingRegistry(),
+    )
+
+    def popen(argv, **kwargs):
+        rig.started.append((list(argv), kwargs))
+        child = _ScriptedChild(killed)
+        rig.children.append(child)
+        return child
+
+    def selector():
+        made = _OverdueSelector(clock)
+        rig.selectors.append(made)
+        return made
+
+    def killpg(pid, sig):
+        killed.append((pid, sig))
+
+    def set_blocking(fd, blocking):
+        rig.nonblocking.append((fd, blocking))
+
+    monkeypatch.setattr(ffmpeg_runner.subprocess, "Popen", popen)
+    monkeypatch.setattr(ffmpeg_runner.selectors, "DefaultSelector", selector)
+    monkeypatch.setattr(ffmpeg_runner.os, "set_blocking", set_blocking)
+    monkeypatch.setattr(ffmpeg_runner.os, "killpg", killpg)
+    monkeypatch.setattr(ffmpeg_runner, "time", types.SimpleNamespace(monotonic=clock.monotonic))
+    return rig

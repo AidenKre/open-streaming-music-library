@@ -1,7 +1,7 @@
 // Loads and seeds the independent suggestion fixture
-// (test/fixtures/suggestions/suggestions.json, written by
-// make_suggestions.py from spec §2 and §5; phase 9 review §3). The expected
-// values are read from the JSON, never computed here.
+// (test/fixtures/suggestions/suggestions.json, written by make_suggestions.py
+// from the suggestion rules). The expected values are read from the JSON,
+// never computed here.
 import 'dart:convert';
 import 'dart:io';
 

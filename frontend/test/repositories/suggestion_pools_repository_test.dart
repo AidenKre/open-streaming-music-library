@@ -1,17 +1,15 @@
-// Phase 9B.1 (spec §2, §5 items 1–2; review §3 suggestion fixture, 9-U05):
-// the suggestion pools against the independent fixture. Every expected value
-// comes from suggestions.json (make_suggestions.py, written from the spec's
-// rules), never from the repository's SQL.
-import 'dart:async';
-
+// The suggestion pools against the independent fixture. Every expected value
+// comes from suggestions.json (make_suggestions.py, written from the
+// suggestion rules), never from the repository's SQL.
 import 'package:drift/drift.dart' hide isNotNull, isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/suggestions.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
+import '../helpers/query_probes.dart';
+import '../helpers/test_database.dart';
 import 'suggestion_fixture.dart';
 
 const _day = 86400000;
@@ -22,12 +20,10 @@ void main() {
   late SuggestionPoolsRepository repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await fixture.seed(db);
     repo = SuggestionPoolsRepository(db);
   });
-
-  tearDown(() => db.close());
 
   Map<String, (int, int, int, bool)> rediscoverOf(SuggestionPools p) => {
     for (final r in p.rediscover)
@@ -238,74 +234,56 @@ void main() {
 
   group('one snapshot', () {
     late AppDatabase gated;
-    late _GatedSelects gate;
+    late GatedSelects gate;
     late SuggestionPoolsRepository gatedRepo;
 
     setUp(() async {
-      gate = _GatedSelects();
-      gated = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+      gate = GatedSelects();
+      gated = testDatabase(interceptor: gate);
+      addTearDown(gate.release);
       await fixture.seed(gated);
       gatedRepo = SuggestionPoolsRepository(gated);
     });
-
-    tearDown(() => gated.close());
 
     for (var at = 2; at <= 3; at++) {
       test('writers during load cannot change the pools (paused at SELECT '
           '$at)', () async {
         gate.armAt(gate.selects + at);
         final loading = gatedRepo.load(fixture.boundary, fixture.capturedNowMs);
-        await Future.any([gate.reached.future, loading]);
-        final writing = () async {
-          // A tombstone of a Rediscover track and of a candidate, and a
-          // qualified listen of a candidate, all inside the boundary's
-          // reach (local ids are below none of them: the boundary is fixed,
-          // so only the catalog writes could leak).
-          for (final uuid in ['rd01', 'u02-a']) {
+        Future<void>? writing;
+        try {
+          await Future.any([gate.reached, loading]);
+          writing = () async {
+            // A tombstone of a Rediscover track and of a candidate, and a
+            // qualified listen of a candidate, all inside the boundary's
+            // reach (local ids are below none of them: the boundary is fixed,
+            // so only the catalog writes could leak).
+            for (final uuid in ['rd01', 'u02-a']) {
+              await gated.customUpdate(
+                "DELETE FROM trackmetadata WHERE uuid_id = '$uuid'",
+                updates: {gated.trackmetadata},
+                updateKind: UpdateKind.delete,
+              );
+            }
             await gated.customUpdate(
-              "DELETE FROM trackmetadata WHERE uuid_id = '$uuid'",
-              updates: {gated.trackmetadata},
-              updateKind: UpdateKind.delete,
+              "UPDATE tracks SET file_path = NULL WHERE uuid_id = 'rd03'",
+              updates: {gated.tracks},
+              updateKind: UpdateKind.update,
             );
-          }
-          await gated.customUpdate(
-            "UPDATE tracks SET file_path = NULL WHERE uuid_id = 'rd03'",
-            updates: {gated.tracks},
-            updateKind: UpdateKind.update,
-          );
-        }();
-        gate.release();
-        final p = await loading;
-        await writing;
-        expect(rediscoverOf(p), fixture.rediscover);
-        expect(comparable(artistsOf(p)), comparable(fixture.artists));
+          }();
+          gate.release();
+          final p = await loading;
+          await writing;
+          expect(rediscoverOf(p), fixture.rediscover);
+          expect(comparable(artistsOf(p)), comparable(fixture.artists));
+        } finally {
+          // An assertion that fails after the pause must not leave the
+          // paused read or the writers running into the database's close.
+          gate.release();
+          await loading.then<void>((_) {}, onError: (_) {});
+          await writing?.then<void>((_) {}, onError: (_) {});
+        }
       });
     }
   });
-}
-
-/// Pauses the [armAt]-th SELECT reaching SQLite until [release] (the 9A.1a
-/// listening-stats test's gate).
-class _GatedSelects extends QueryInterceptor {
-  int selects = 0;
-  int? _at;
-  final reached = Completer<void>();
-  final _release = Completer<void>();
-
-  void armAt(int n) => _at = n;
-  void release() => _release.complete();
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    selects++;
-    if (selects == _at) {
-      reached.complete();
-      await _release.future;
-    }
-    return super.runSelect(executor, statement, args);
-  }
 }

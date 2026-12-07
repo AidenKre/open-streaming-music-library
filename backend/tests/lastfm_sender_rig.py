@@ -1,4 +1,4 @@
-"""A rig for the Last.fm sender tests (9D.2b): a real database, the server
+"""A rig for the Last.fm sender tests: a real database, the server
 state, the in-process fake of Last.fm (MockTransport, never a socket), the
 gate on a fake monotonic clock and a fixed wall clock, and the sender built on
 them. Tests call ``rig.sender.run_pass()`` directly; nothing waits in real time.
@@ -11,6 +11,8 @@ import uuid
 from concurrent.futures import Future
 from dataclasses import dataclass
 from urllib.parse import parse_qsl
+
+import pytest
 
 from app.models import Track, TrackMetaData
 from app.services.lastfm_client import LastfmClient
@@ -75,10 +77,31 @@ def make_rig(tmp_path, *, settle_delay_s: int = SETTLE_S, db=None) -> SenderRig:
     gate = LastfmGate(state, gap_s=GAP_S, clock=gate_clock, wait=gate_clock.wait)
     sender = ScrobbleSender(
         db, state, client=client, gate=gate,
-        notices=NowPlayingNotices(clock=gate_clock),  # 9D.2c: a notice's age is on the gate's clock
+        notices=NowPlayingNotices(clock=gate_clock),  # a notice's age is on the gate's clock
         settle_delay_s=settle_delay_s, now_ms=wall,
     )
     return SenderRig(db, state, fake, gate_clock, wall, client, gate, sender)
+
+
+@pytest.fixture
+def rig(tmp_path):
+    """A rig over its own database and fake transport; the rig's HTTP client is
+    closed after the test. A test that runs the sender on a thread builds its
+    own rig and keeps its own stop/join."""
+    rig = make_rig(tmp_path)
+    yield rig
+    rig.client.close()
+
+
+@pytest.fixture
+def ana(rig):
+    return connect_user(rig, "ana")
+
+
+def during_the_gate_wait(rig, action):
+    """Run ``action`` inside the gate's wait, in the order registered: the moment
+    the sender has decided to send and has not yet re-read anything."""
+    rig.gate_clock.on_wait.append(lambda timeout: action())
 
 
 # --- database seeding and reading -------------------------------------------------------
@@ -105,6 +128,13 @@ def query(rig: SenderRig, sql: str, params=()) -> list[dict]:
 def session_key_for(name: str) -> str:
     """A distinct made-up session key per user (not hex)."""
     return f"{planted.SESSION_KEY}-{name}"
+
+
+def echo_secrets(text: str, *, name: str = "ana") -> str:
+    """A hostile reply message quoting every secret the server holds."""
+    return text + " ".join(
+        [planted.API_KEY, planted.API_SECRET, planted.CREDENTIAL_KEY, session_key_for(name)]
+    )
 
 
 def connect_user(
@@ -263,7 +293,7 @@ class FakeSender:
         self.done: Future = Future()
         self.alive = False
         self.join_ends_thread = True
-        # 9-R1-11: the sender is handed the accounts' Now Playing notices and listens to them.
+        # The sender is handed the accounts' Now Playing notices and listens to them.
         self.notices = notices
         notices.attach(self.wake)
         FakeSender.instances.append(self)

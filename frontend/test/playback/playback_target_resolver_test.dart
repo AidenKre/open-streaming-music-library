@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/codec_support.dart';
@@ -9,6 +8,7 @@ import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
 
 QueuePlaybackEntry entry(int id, {String? path}) => QueuePlaybackEntry(
@@ -41,12 +41,11 @@ void main() {
   late PlaybackTargetResolver resolver;
   final existing = <String>{};
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     queue = _Queue(db);
     existing.clear();
     resolver = PlaybackTargetResolver(queue, fileExists: (path) async => existing.contains(path));
   });
-  tearDown(() => db.close());
 
   Future<PlaybackTargetResolution> start(int item, {bool offline = true}) =>
       resolver.resolveStart(sessionId: 1, preferredItemId: item,
@@ -174,9 +173,9 @@ void main() {
     expect(result.issues, isEmpty);
   });
 
-  // Review major 1: the resolver uses the playback policy, so a download in a
-  // codec this device can't decode, or one suspected after a failure, is not
-  // a local target (offline it is skipped, never retried as a file).
+  // The resolver uses the playback policy, so a download in a codec this device
+  // can't decode, or one suspected after a failure, is not a local target
+  // (offline it is skipped, never retried as a file).
   test('offline, an undecodable or suspected download is skipped', () async {
     final policy = LocalSourcePolicy(
         codecs: const CodecSupport({AudioCodecFamily.mp3}));
@@ -197,9 +196,9 @@ void main() {
     expect(result.target?.entry.itemId, 3);
     expect(result.issues, isEmpty, reason: 'neither file is missing');
   });
-  // 6A.2 (R1-1, amends DEV-6-02): offline, an Enqueue into an active queue
-  // keeps only the members that play from a local file, by the same rule a
-  // landing target uses (usable download, decodable codec, the file on disk).
+  // Offline, an Enqueue into an active queue keeps only the members that play
+  // from a local file, by the same rule a landing target uses (usable download,
+  // decodable codec, the file on disk).
   group('filterPlayableOffline', () {
     late AppDatabase library;
     late PlaybackTargetResolver filter;
@@ -219,7 +218,7 @@ void main() {
     }
 
     setUp(() async {
-      library = AppDatabase(NativeDatabase.memory());
+      library = testDatabase();
       await seedLibrary(library, [
         for (final u in ['p1', 'p2', 'x1', 'm1', 'r1', 'd1', 'n1'])
           SeedTrack(uuid: u, title: u, artistId: 1, artist: 'Ann',
@@ -231,7 +230,6 @@ void main() {
           localSources: LocalSourcePolicy(
               codecs: const CodecSupport({AudioCodecFamily.mp3})));
     });
-    tearDown(() => library.close());
 
     test('keeps decodable downloads on disk, in order, and drops the rest',
         () async {
@@ -282,6 +280,73 @@ void main() {
       policy.suspect('p1', '/dl/p1.mp3');
       final result = await suspicious.filterPlayableOffline(['p1', 'p2']);
       expect(result.playable, ['p2']);
+    });
+
+    test('checks the files together and keeps the order of the answer',
+        () async {
+      await download('p1', 'mp3');
+      await download('m1', 'mp3');
+      await download('n1', 'mp3');
+      final asked = <String>[];
+      final answers = <String, Completer<bool>>{};
+      final together = PlaybackTargetResolver(QueueRepository(library),
+          fileExists: (path) {
+            asked.add(path);
+            return (answers[path] = Completer<bool>()).future;
+          },
+          localSources: LocalSourcePolicy(
+              codecs: const CodecSupport({AudioCodecFamily.mp3})));
+      final pending = together.filterPlayableOffline(['n1', 'p1', 'm1', 'p1']);
+      await pumpEventQueue();
+      expect(asked, hasLength(3),
+          reason: 'all three checks are in flight before any completes');
+      for (final path in asked.reversed) {
+        answers[path]!.complete(path == '/dl/p1.mp3');
+      }
+      final result = await pending;
+      expect(result.playable, ['p1', 'p1']);
+      expect([for (final i in result.issues.cast<LocalFileMissing>()) i.path],
+          [for (final path in asked) if (path != '/dl/p1.mp3') path]);
+    });
+
+    test('never has more than 64 file checks in flight, and keeps the order',
+        () async {
+      final uuids = [for (var i = 0; i < 1000; i++) 'bulk$i'];
+      await seedLibrary(library, [
+        for (final u in uuids)
+          SeedTrack(uuid: u, title: u, artistId: 1, artist: 'Ann',
+              albumId: 1, album: 'A'),
+      ]);
+      await library.customStatement(
+          "UPDATE tracks SET file_path = '/dl/' || uuid_id || '.mp3', "
+          "downloaded_at_revision = 1, downloaded_codec = 'mp3' "
+          "WHERE uuid_id LIKE 'bulk%'");
+      var inFlight = 0;
+      var peak = 0;
+      final bounded = PlaybackTargetResolver(QueueRepository(library),
+          fileExists: (path) async {
+            inFlight++;
+            if (inFlight > peak) peak = inFlight;
+            // Completes on a later microtask, as a real stat would later.
+            await Future<void>.microtask(() {});
+            inFlight--;
+            // Every third file is missing from the disk.
+            return !path.endsWith('0.mp3') && !path.endsWith('3.mp3');
+          },
+          localSources: LocalSourcePolicy(
+              codecs: const CodecSupport({AudioCodecFamily.mp3})));
+      final result = await bounded.filterPlayableOffline(uuids);
+      expect(peak, lessThanOrEqualTo(64));
+      expect(result.playable, [
+        for (final u in uuids)
+          if (!u.endsWith('0') && !u.endsWith('3')) u
+      ]);
+      expect(result.issues, hasLength(uuids.length - result.playable.length));
+      expect([for (final i in result.issues.cast<LocalFileMissing>()) i.path],
+          unorderedEquals([
+        for (final u in uuids)
+          if (u.endsWith('0') || u.endsWith('3')) '/dl/$u.mp3'
+      ]));
     });
   });
 }

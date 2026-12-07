@@ -1,4 +1,4 @@
-"""Choosing a user's library folder (spec §4.5)."""
+"""Choosing a user's library folder."""
 
 import logging
 from dataclasses import dataclass

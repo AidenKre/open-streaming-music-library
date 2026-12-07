@@ -1,5 +1,5 @@
-// Phase 8 spec §4, §6 para 4: the local view of one delete job, built from
-// the durable submission and the server's receipts. In memory only (O8).
+// The local view of one delete job, built from
+// the durable submission and the server's receipts. In memory only.
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 
 /// Where a job stands, as the user sees it.
@@ -61,6 +61,9 @@ class DeleteJobItem {
     required this.errorCode,
     required this.tombstoneRevision,
     required this.details,
+    this.serverTitle,
+    this.serverArtist,
+    this.serverAlbum,
   });
 
   factory DeleteJobItem.fromDto(DeletionJobItemDto dto) => DeleteJobItem(
@@ -80,6 +83,9 @@ class DeleteJobItem {
     errorCode: dto.error,
     tombstoneRevision: dto.tombstoneRevision,
     details: List.unmodifiable(dto.details),
+    serverTitle: dto.title,
+    serverArtist: dto.artist,
+    serverAlbum: dto.album,
   );
 
   final String uuid;
@@ -93,6 +99,10 @@ class DeleteJobItem {
   final String? errorCode;
   final int? tombstoneRevision;
   final List<String> details;
+
+  /// The names the server copied when it accepted the job (null: it had
+  /// none, or the server did not send them).
+  final String? serverTitle, serverArtist, serverAlbum;
 
   /// Deleted, or already deleted.
   bool get isGone =>
@@ -112,6 +122,7 @@ class DeleteJob {
     required this.targets,
     this.items = const [],
     this.rejectionCode,
+    this.rejectionMessage,
     this.createdAt,
     this.submittedAtMs,
   });
@@ -127,6 +138,10 @@ class DeleteJob {
   /// The server's per-target outcomes (empty until accepted).
   final List<DeleteJobItem> items;
   final String? rejectionCode;
+
+  /// The server's own sentence for a refusal it called final with a server
+  /// error (`retryable: false`); null for any other refusal.
+  final String? rejectionMessage;
 
   /// Unix seconds, from the server's receipt.
   final int? createdAt;

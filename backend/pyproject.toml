@@ -33,10 +33,14 @@ dev = [
 # One worker per CPU by default; pin `-n 2` for like-for-like timings,
 # `-n 0` runs serially (focused runs).
 addopts = "-n auto"
+# Keep a test's temp folder only when the test failed (a full suite used to leave 5.6 GB behind).
+tmp_path_retention_policy = "failed"
+tmp_path_retention_count = 1
 markers = [
     # The next two: process-backed tests; tests/conftest.py skips them when the tool is absent.
     "requires_ffmpeg: needs ffmpeg and ffprobe on PATH",
     "requires_fpcalc: needs fpcalc on PATH",
     "integration: needs a real external tool (ffmpeg/ffprobe/fpcalc) or a real child process or OS signal",
+    "large_archive: builds an archive of 100,000 entries; left out of the ordinary run (set OSML_LARGE_ARCHIVE=1)",
     "real_sqlite_durability: use the unwrapped sqlite3.connect (tests run with PRAGMA synchronous=OFF otherwise; see tests/conftest.py)",
 ]

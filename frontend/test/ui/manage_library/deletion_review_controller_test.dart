@@ -1,16 +1,17 @@
-// 8B.1c S4/S5: the deletion review controller over the real delete-jobs
-// model (DeleteJobsHarness: in-memory database, fake server).
-//  * Spec §4 para 3: the preview distinguishes unknown / tombstone / missing
-//    master / conflict / busy, "refresh/remove before confirming"; "Cancel
-//    sends no job"; "Freeze request body/operation UUID before submitting;
-//    disable repeated submission while response is ambiguous".
-//  * Spec §6 para 3: "Do not silently update selected base revisions after
-//    sync; preview shows those conflicts for refresh."
+// The deletion review controller over the real delete-jobs model
+// (DeleteJobsHarness: in-memory database, fake server).
+//  * The preview distinguishes unknown / tombstone / missing master /
+//    conflict / busy, with refresh or remove before confirming; Cancel
+//    sends no job; the request body and operation UUID are frozen before
+//    submitting, and repeated submission is disabled while the response is
+//    ambiguous.
+//  * Selected base revisions are not silently updated after a sync; the
+//    preview shows those conflicts for refresh.
 //  * A preview is confirmable only while it is the preview of exactly the
 //    current selection: a selection change or a finished sync makes it
 //    stale. What is sent is exactly what the confirmation showed.
-//  * 8-V01: the switch turned off between preview and confirm is refused
-//    cleanly and explained.
+//  * The switch turned off between preview and confirm is refused cleanly
+//    and explained.
 import 'dart:async';
 import 'dart:convert';
 
@@ -20,6 +21,7 @@ import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart' show TokenWithheldException;
 import 'package:frontend/api/library_tools_api.dart' show LibraryToolsRequestAborted;
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
@@ -182,7 +184,7 @@ void main() {
       expect(review.canConfirm, isFalse);
     });
 
-    // U33-B-01: only a sync that touched the selection makes the preview
+    // Only a sync that touched the selection makes the preview
     // stale; a no-op sync (every resume, every macOS refocus) or one that
     // touched other tracks changes nothing on screen.
     test('a sync that changed nothing keeps the ready preview and its '
@@ -223,14 +225,23 @@ void main() {
     });
 
     test('a 403 because the switch was turned off explains itself', () async {
-      h.api.onPreview = (_) async =>
-          throw apiError(403, 'library_delete_disabled', retryable: false);
+      const serverSentence = 'Server deletion is turned off on this server.';
+      h.api.onPreview = (_) async => throw ApiException(
+        403,
+        jsonEncode({
+          'detail': {
+            'error': 'library_delete_disabled',
+            'message': serverSentence,
+            'retryable': false,
+          },
+        }),
+      );
       select('a', 1);
       await review.requestPreview();
       await h.pump();
       expect(review.stage, ReviewStage.failed);
       expect(review.preview, isNull);
-      expect(review.message, deletionErrorText('library_delete_disabled'));
+      expect(review.message, serverSentence);
     });
 
     test('the switch known to be off: nothing sent, the reason shown',
@@ -312,6 +323,24 @@ void main() {
         );
       });
 
+      test('a final refusal answer shows the server\'s own sentence', () async {
+        expect(
+          await messageWhen(
+            ApiException(
+              503,
+              jsonEncode({
+                'detail': {
+                  'error': 'library_folder_unusable',
+                  'message': libraryPermissionText,
+                  'retryable': false,
+                },
+              }),
+            ),
+          ),
+          libraryPermissionText,
+        );
+      });
+
       test('a server failure with a known code keeps its words', () async {
         expect(
           await messageWhen(apiError(500, 'track_pending_deletion')),
@@ -348,8 +377,8 @@ void main() {
       });
 
       // Not an answer from the server: the session closed while the preview
-      // was waiting, so "unexpected answer" would be untrue; it keeps
-      // today's words (reported to the coordinator).
+      // was waiting, so "unexpected answer" would be untrue; it keeps the
+      // generic words.
       test('a request stopped as the session closed keeps today\'s words',
           () async {
         expect(await messageWhen(const LibraryToolsRequestAborted()), reach);
@@ -556,9 +585,9 @@ void main() {
       expect(h.api.callsOf('createJob'), ['createJob op-1']);
     });
 
-    // Sign-off s7-app-texts, Phase 8 tail: handing a deletion over fails
-    // only on a local fault (its database rows), of unknown cause, so the
-    // text says what happened and offers no "Try again."
+    // Handing a deletion over fails only on a local fault (its database
+    // rows), of unknown cause, so the text says what happened and offers no
+    // "Try again."
     test('a local fault while handing the deletion over: nothing sent, the '
         'review stays ready, and the text says so', () async {
       select('a', 1);

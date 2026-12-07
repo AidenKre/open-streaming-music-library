@@ -2,9 +2,7 @@ import 'package:drift/drift.dart' show InsertMode, Value;
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/client_track_dto.dart';
 
-// Library seeders for tests against a real in-memory drift DB. Moved from
-// test/ui/browse_harness.dart (U29-A-12), which re-exports them so its
-// importers keep working.
+// Library seeders for tests against a real in-memory drift DB.
 
 /// One track to seed. Artists/albums are derived (and de-duplicated) from it.
 class SeedTrack {
@@ -49,6 +47,8 @@ Future<void> seedLibrary(AppDatabase db, List<SeedTrack> tracks) async {
     artists[t.artistId] = t.artist;
     if (t.albumId != null) albums.putIfAbsent(t.albumId!, () => t);
   }
+  // One batch for the parents, the tracks, their metadata and the download
+  // markers, then one rebuild of the search index.
   await db.batch((batch) {
     for (final e in artists.entries) {
       batch.insert(
@@ -70,42 +70,54 @@ Future<void> seedLibrary(AppDatabase db, List<SeedTrack> tracks) async {
         mode: InsertMode.insertOrIgnore,
       );
     }
+    for (final t in tracks) {
+      final dto = ClientTrackDto.fromJson({
+        'uuid_id': t.uuid,
+        'created_at': 1000,
+        'last_updated': 1000,
+        'revision': t.revision,
+        'metadata': {
+          'title': t.title,
+          'artist': t.artist,
+          'album': t.album,
+          'album_artist': t.artist,
+          'artist_id': t.artistId,
+          'album_id': t.albumId,
+          'track_number': t.trackNumber,
+          'disc_number': t.discNumber,
+          'codec': 'flac',
+          'duration': 60.0,
+          'bitrate_kbps': 900.0,
+          'sample_rate_hz': 44100,
+          'channels': 2,
+          'has_album_art': false,
+        },
+      });
+      batch.insert(db.tracks, tracksCompanionFromDto(dto));
+      batch.insert(db.trackmetadata, trackmetadataCompanionFromDto(dto));
+    }
+    for (final t in tracks) {
+      if (t.downloaded) {
+        batch.update(
+          db.tracks,
+          _downloadedCompanion(t.uuid),
+          where: (row) => row.uuidId.equals(t.uuid),
+        );
+      }
+    }
   });
-  for (final t in tracks) {
-    final dto = ClientTrackDto.fromJson({
-      'uuid_id': t.uuid,
-      'created_at': 1000,
-      'last_updated': 1000,
-      'revision': t.revision,
-      'metadata': {
-        'title': t.title,
-        'artist': t.artist,
-        'album': t.album,
-        'album_artist': t.artist,
-        'artist_id': t.artistId,
-        'album_id': t.albumId,
-        'track_number': t.trackNumber,
-        'disc_number': t.discNumber,
-        'codec': 'flac',
-        'duration': 60.0,
-        'bitrate_kbps': 900.0,
-        'sample_rate_hz': 44100,
-        'channels': 2,
-        'has_album_art': false,
-      },
-    });
-    await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
-    await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
-    if (t.downloaded) await markDownloaded(db, t.uuid);
-  }
   await db.rebuildFtsIndexes();
 }
 
-Future<void> markDownloaded(AppDatabase db, String uuid) async {
-  await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
-    TracksCompanion(
-      filePath: Value('/downloads/$uuid.flac'),
-      downloadedAtRevision: const Value(1),
-    ),
-  );
-}
+/// The file path and revision a downloaded track is seeded with: the default
+/// path `/downloads/<uuid>.flac` at revision 1, whatever revision the track
+/// itself was seeded at.
+TracksCompanion _downloadedCompanion(String uuid) => TracksCompanion(
+  filePath: Value('/downloads/$uuid.flac'),
+  downloadedAtRevision: const Value(1),
+);
+
+Future<void> markDownloaded(AppDatabase db, String uuid) =>
+    (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+      _downloadedCompanion(uuid),
+    );

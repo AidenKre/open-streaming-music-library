@@ -1,6 +1,6 @@
-"""Phase 6.5B.2a (6.5-U08): the pure fingerprint comparator, on synthetic
-uint32 arrays. Every expected value is computed here from how the arrays
-were built (seeded randomness only), not by re-running the comparator."""
+"""The pure fingerprint comparator, on synthetic uint32 arrays. Every expected
+value is computed here from how the arrays were built (seeded randomness only),
+not by re-running the comparator."""
 
 import ast
 import random
@@ -35,7 +35,7 @@ def keyed(keys, seed: int) -> list[int]:
     return [(k << KEY_SHIFT) | rng.getrandbits(KEY_SHIFT) for k in keys]
 
 
-# --- coarse diversity (spec §4.2) -------------------------------------------
+# --- coarse diversity -------------------------------------------------------
 
 
 def test_all_distinct_coarse_keys_give_full_diversity():
@@ -64,7 +64,7 @@ def test_empty_fingerprint_has_unknown_diversity():
     assert coarse_diversity([]) is None
 
 
-# --- alignment and bit error rate (spec §5) ---------------------------------
+# --- alignment and bit error rate -------------------------------------------
 
 N = 900  # about 112 s of fpcalc items at about 8.08 items/s
 
@@ -215,7 +215,7 @@ def test_the_comparator_does_not_import_numpy():
     assert "numpy" not in imported
 
 
-# --- diversity penalty (spec §4.2, as in pg_acoustid compare2) ---------------
+# --- diversity penalty (as in pg_acoustid compare2) --------------------------
 # compare2 maps each side's unique coarse-key count u over n items to
 # min(1, (u + 10) / n + 0.5), takes the lower side, and raises the score to
 # the power 8 - 7 * diversity. Ordinary prints (u/n >= 0.5) are unpenalized.
@@ -281,7 +281,7 @@ def test_one_coarse_key_short_of_half_is_penalized():
     assert result.score < raw
 
 
-# --- bands (spec §5) ----------------------------------------------------------
+# --- bands --------------------------------------------------------------------
 # 128 diverse items = 4096 bits; with strong 0.875 and possible 0.75 the
 # edges are exactly 512 and 1024 flipped bits (binary-exact arithmetic).
 
@@ -321,8 +321,7 @@ def test_bands_follow_the_configured_thresholds():
 
 
 def test_default_bands():
-    # s7-fingerprint-search: possible 0.85 -> 0.80 (round 1), -> 0.70 (round 2, after
-    # the Jamendo validation; owner, 2026-11-17). Strong stays 0.90.
+    # Possible is 0.70, set after the Jamendo validation. Strong stays 0.90.
     params = MatcherParams.from_settings(Settings(_env_file=None))
 
     assert band_for(0.90, params) == "strong"
@@ -341,14 +340,13 @@ def test_unrelated_fingerprints_get_no_band_at_the_defaults():
     assert band_for(result.score, params) is None
 
 
-# --- the search around the length difference (s7-fingerprint-search) ----------------
-# Report temp/audits/fingerprint-threshold-research.md §1 option 1: besides
-# +-max_offset around 0, the comparator also searches +-max_offset around the
-# offset the two measured durations imply: an extra lead-in of d seconds on b
-# puts a[i] at b[i + d * rate]. fpcalc emits one item per 1365 samples at
-# 11025 Hz (Chromaprint's frame hop), so ``seconds(k)`` is exactly k items.
-# Overlapping ranges are searched once. An unknown duration on either side
-# leaves today's single range. ``alignments`` counts the offsets whose
+# --- the search around the length difference ----------------------------------
+# Besides +-max_offset around 0, the comparator also searches +-max_offset
+# around the offset the two measured durations imply: an extra lead-in of d
+# seconds on b puts a[i] at b[i + d * rate]. fpcalc emits one item per 1365
+# samples at 11025 Hz (Chromaprint's frame hop), so ``seconds(k)`` is exactly k
+# items. Overlapping ranges are searched once. An unknown duration on either
+# side leaves today's single range. ``alignments`` counts the offsets whose
 # overlap was compared and ``items_compared`` the items XORed over them: the
 # comparison work, counted, not timed.
 
@@ -464,7 +462,7 @@ def test_disjoint_ranges_cost_twice_todays_work_at_most():
 
 
 def test_at_the_widest_default_floor_of_7_s_the_work_bound_holds():
-    # Round 2: lengths up to 7 s apart are compared; 7 s implies round(7 * 8.077) = 57
+    # Lengths up to 7 s apart are compared; 7 s implies round(7 * 8.077) = 57
     # items, so the ranges are [-24, 24] and [33, 81]: disjoint, at most twice today.
     a, b = rand_items(73, N), rand_items(74, N)
 

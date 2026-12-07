@@ -1,6 +1,7 @@
-// Phase 5 §5: "After local insert schedule a bounded debounce flush (1
-// second); while foreground/online poll history every 30 seconds for other
-// devices. … while offline suspend network timers without deleting data."
+// After a local insert a bounded debounce flush is scheduled (1 second);
+// while foreground/online history is polled every 30 seconds for other
+// devices; while offline the network timers are suspended without deleting
+// data.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';

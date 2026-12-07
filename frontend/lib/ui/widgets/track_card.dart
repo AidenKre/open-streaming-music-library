@@ -10,9 +10,9 @@ import 'package:frontend/ui/widgets/library_action_menu.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 
 /// A track as a card (rails): a thin [LibraryCard] wrapper with square art,
-/// title and artist, download counts of 1, and the one SC-06 menu (with Get
+/// title and artist, download counts of 1, and the one menu (with Get
 /// info). It does not decide queue semantics: the surface supplies [onTap]
-/// (Search plays its capped result list; Phase 6 recents play one track).
+/// (Search plays its capped result list; recents play one track).
 /// Offline and not playable, it is dimmed and its tap is blocked, while the
 /// menu's Get info stays available.
 class TrackCard extends ConsumerWidget {

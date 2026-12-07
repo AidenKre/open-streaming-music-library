@@ -1,4 +1,4 @@
-"""SC-22 errors of Phase 8 deletion. The one home for deletion error codes (O9, O12).
+"""Typed API errors of deletion. The one home for deletion error codes.
 The item code lists of the job read model are in ``app/core/deletion_states.py``."""
 
 from fastapi import HTTPException

@@ -1,10 +1,10 @@
-"""7A.3b S2 (spec §6 steps 4-6, happy path): the publisher moves the prepared
-work file to its final path (no-replace link under the organizer lock, journal
-``moved``, work link removed), then inserts track, metadata, identity and FTS in
-one transaction that also marks the item and journal ``imported``; the identity
-worker is woken only after that commit. Prepared state comes from the real
-7A.3a worker."""
+"""The publisher moves the prepared work file to its final path (no-replace
+link under the organizer lock, journal ``moved``, work link removed), then
+inserts track, metadata, identity and FTS in one transaction that also marks
+the item and journal ``imported``; the identity worker is woken only after that
+commit. Prepared state comes from the real commit worker."""
 
+import errno
 import json
 import os
 
@@ -33,14 +33,8 @@ from tests.upload_publish_fixtures import (
     meta_row,
     track_row,
 )
-from tests.upload_validation_fixtures import exact_for, item_row, print_of
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
+from tests.upload_test_fixtures import music  # noqa: F401
+from tests.upload_validation_fixtures import exact_for, item_row, print_of, stage_item
 
 
 def _publish(db, music, *, edits=None, write_tags=False, ready=None, publisher=None, worker=None,
@@ -67,7 +61,7 @@ def test_happy_path_publishes_the_track(db, music):
     assert final.startswith(str(library_root(db, music, commit["owner_id"])) + os.sep)
     assert open(final, "rb").read() == b"audio-A"
     assert not commit["work"].exists()
-    assert not commit["source"].exists()  # S6: given back after the import
+    assert not commit["source"].exists()  # given back after the import
 
     track = track_row(db, commit["track"])
     assert track["file_path"] == final
@@ -84,7 +78,6 @@ def test_happy_path_publishes_the_track(db, music):
     assert item["state"] == "imported"
     assert item["result_track_uuid"] == commit["track"]
     assert item["result_revision"] == track["revision"]
-    assert item["final_path"] == final
     assert item["error_code"] is None
     assert row["state"] == "imported"
     assert [r for r in reservations(db, commit["owner_id"]) if r["subject_ref"] == commit["op"]] == []
@@ -108,7 +101,7 @@ def test_an_unverified_digest_is_stored_pending_with_the_digest_kept(db, music):
     exact = FakeExact()
     exact.result = ExactUnavailable("failed", "decode_error")
 
-    commit, outcome = _publish(db, music, worker={"exact": exact})
+    commit, outcome = _publish(db, music, edits={"title": "T"}, write_tags=True, worker={"exact": exact})
 
     assert journal(db, commit)["digest_check"] == "unverified"
     assert outcome == "imported"
@@ -163,7 +156,6 @@ def test_the_seams_fire_in_order(db, music):
     _commit, outcome = _publish(db, music, seam=seam)
 
     assert outcome == "imported"
-    # 7A.3c S1 added before_link / before_insert_commit around these.
     assert [p for p in seam.points if p.startswith("after_")][:4] == [
         "after_link", "after_moved_journal", "after_work_unlink", "after_insert_commit"]
     assert set(seam.points) <= set(SEAM_POINTS)
@@ -243,10 +235,9 @@ def test_write_tags_publishes_the_tagged_work_copy(db, music):
 
 
 def test_the_final_name_is_made_durable_before_the_journal_says_moved(db, music, monkeypatch):
-    """Review r1 7-R1-12 (spec §6 step 6: the source goes only after the receipt
-    is durable): the new directory entry of the final file is synced (its
-    parent directory fsynced) after the link and before the journal says
-    ``moved``, so the row, the source unlink and the name cannot outlive it."""
+    """The new directory entry of the final file is synced (its parent directory
+    fsynced) after the link and before the journal says ``moved``, so the row,
+    the source unlink and the name cannot outlive it."""
     from app.services.upload_receipt import ReceiptFiles
 
     events = []
@@ -278,3 +269,110 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(db, music,
     synced = [i for i, e in enumerate(events) if e == ("sync", parent) and i > linked]
     assert synced, events
     assert synced[0] < events.index(("moved",)), events
+
+
+def _remembered_files(db):
+    return sql(db, "SELECT owner_id, sha256, byte_length, track_uuid FROM uploaded_files")
+
+
+def test_an_imported_selected_file_is_remembered_with_the_new_track(db, music):
+    commit, outcome = _publish(db, music)
+
+    assert outcome == "imported"
+    item = item_row(db, commit)
+    assert _remembered_files(db) == [{
+        "owner_id": commit["owner_id"], "sha256": item["expected_sha256"],
+        "byte_length": item["expected_bytes"], "track_uuid": commit["track"]}]
+
+
+def test_the_remembered_file_is_written_in_the_transaction_of_the_track(db, music, monkeypatch):
+    from app.database.core import DatabaseCore
+
+    original = DatabaseCore._record_uploaded_file_in
+
+    def record_then_fail(conn, **values):
+        original(conn, **values)
+        raise RuntimeError("injected after the track insert")
+
+    monkeypatch.setattr(DatabaseCore, "_record_uploaded_file_in", staticmethod(record_then_fail))
+    staged = ready_item(db, music / ".uploads")
+    commit = accept(db, staged)
+    publisher = make_publisher(db, music)
+
+    outcome = make_commit_worker(db, music, after_prepared=publisher).process_one()
+
+    assert outcome != "imported"
+    assert track_row(db, commit["track"]) is None
+    assert _remembered_files(db) == []
+    assert item_row(db, commit)["state"] != "imported"
+
+
+def test_deleting_the_track_removes_the_remembered_file(db, music):
+    commit, outcome = _publish(db, music)
+    assert outcome == "imported" and len(_remembered_files(db)) == 1
+
+    with db._connection(commit=True) as conn:
+        db._delete_track_in(conn, commit["track"], owner_id=commit["owner_id"])
+
+    assert _remembered_files(db) == []
+
+
+def test_an_imported_zip_member_is_not_remembered(db, music):
+    root = music / ".uploads"
+    parent = stage_item(db, root, state="validating", content=b"zip-bytes")
+    sql(db, "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+        (parent["owner_id"], parent["item_uuid"]))
+    member = ready_item(db, root, batch_uuid=parent["batch_uuid"])
+    sql(db, "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a.flac'"
+            " WHERE owner_id = ? AND item_uuid = ?",
+        (parent["item_uuid"], member["owner_id"], member["item_uuid"]))
+    commit = accept(db, member)
+
+    outcome = make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one()
+
+    assert outcome == "imported"
+    assert track_row(db, commit["track"]) is not None
+    assert _remembered_files(db) == []
+
+
+def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse):
+    """A moved journal whose art row vanished; the image is made again from the
+    file and the journal write for it is refused by ``refuse``."""
+    from app.services.cover_art_manager import CoverArtContext, CoverArtManager
+    from tests.upload_commit_fixtures import FakeArt, FakeProbe
+    from tests.upload_recovery_fixtures import png
+    from tests.upload_validation_fixtures import detected
+
+    manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
+    image = png()
+    publisher = make_publisher(db, music, cover_art=manager,
+                               extract_art=lambda path, **kwargs: image)
+    commit = accept(db, ready_item(db, music / ".uploads"))
+    monkeypatch.setattr(db, "record_upload_publish_art", refuse)
+
+    def after_prepared(prepared):
+        sql(db, "DELETE FROM cover_arts WHERE id = ?", (journal(db, commit)["cover_art_id"],))
+        return publisher(prepared)
+
+    meta = {**detected(), "has_album_art": True}
+    outcome = make_commit_worker(db, music, cover_art=manager, after_prepared=after_prepared,
+                                 probe=FakeProbe(meta), art=FakeArt(image)).process_one()
+    return outcome
+
+
+def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(db, music, tmp_path, monkeypatch):
+    outcome = _art_gone_then_journal_refused(
+        db, music, tmp_path, monkeypatch, lambda **kwargs: False)
+
+    assert outcome == "failed"
+    assert sql(db, "SELECT id FROM cover_arts") == []
+
+
+def test_art_made_again_is_released_when_the_journal_write_raises(db, music, tmp_path, monkeypatch):
+    def refuse(**kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    outcome = _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse)
+
+    assert outcome == "failed"
+    assert sql(db, "SELECT id FROM cover_arts") == []

@@ -18,7 +18,7 @@ import 'package:frontend/database/database.dart' show OrderParameter;
 import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 
-/// Where a queue came from (SC-05: typed, not a free string). Its
+/// Where a queue came from (typed, not a free string). Its
 /// [sourceType] is what the queue session row records.
 sealed class QueueSource {
   const QueueSource();
@@ -76,7 +76,7 @@ final class CollectionSource extends QueueSource {
 
 enum EnqueuePosition { next, end }
 
-/// SC-05 `PlaybackRequest`.
+/// A request to the playback model.
 sealed class PlaybackRequest {
   const PlaybackRequest({this.intent});
   final HistoryIntent? intent;
@@ -122,7 +122,7 @@ final class PlayCollection extends PlaybackRequest {
 
 /// Play next / add to queue. With no session it starts one (a replacement).
 /// Offline, into an active queue, only the members that play from a local
-/// file are enqueued (R1-1); none playable is [RejectedUnplayableOffline].
+/// file are enqueued; none playable is [RejectedUnplayableOffline].
 final class Enqueue extends PlaybackRequest {
   const Enqueue(this.uuids, this.position, {super.intent});
   final List<String> uuids;
@@ -138,7 +138,7 @@ enum EnqueueResult { applied, superseded }
 /// failed activation throws (the request ends Failed).
 enum ActivationResult { accepted, superseded, stale }
 
-/// SC-05 `PlaybackOutcome`.
+/// How a playback request ended.
 sealed class PlaybackOutcome {
   const PlaybackOutcome();
 }
@@ -175,7 +175,7 @@ final class Failed extends PlaybackOutcome {
   String toString() => 'Failed($error)';
 }
 
-/// The one playback entry point (SC-05/SC-27).
+/// The one playback entry point.
 ///
 /// A replacement request (PlayList, PlayQuery, the no-session Enqueue) is
 /// admitted with a new request revision (the newest wins), prepares an
@@ -189,16 +189,16 @@ final class Failed extends PlaybackOutcome {
 /// a replacement (or stop) admitted after it supersedes it, including one
 /// admitted while its offline file checks run. Offline, into an active
 /// queue, an Enqueue keeps only the members that play from a local file
-/// (the resolver's rule, R1-1); when none is playable it ends
+/// (the resolver's rule); when none is playable it ends
 /// [RejectedUnplayableOffline] with nothing queued and no click.
 ///
-/// SC-27 invariants held here: 5 (newest request wins, via the core's
-/// request revision), 8 (it publishes the issues its resolution found, as
-/// an applier) and 9 (one emit site: [submit] records exactly one click
-/// per accepted request with an intent, outside the playback lane, never
-/// awaited by playback).
+/// Held here: the newest request wins (via the core's request revision),
+/// the issues its resolution found are published (as an applier), and
+/// there is one emit site: [submit] records exactly one click per
+/// accepted request with an intent, outside the playback lane, never
+/// awaited by playback.
 ///
-/// [PlayCollection] (album or artist, SC-05/SC-06) is a replacement through
+/// [PlayCollection] (album or artist) is a replacement through
 /// [_replace] that ignores sticky shuffle: it follows its own [ShuffleStart]
 /// (canonical, or a full random permutation from the injected generator
 /// written before activation) and keeps the current repeat mode. The caller
@@ -215,7 +215,7 @@ class PlaybackRequests {
     final outcome = await _submit(request);
     final intent = request.intent;
     if (outcome is Accepted && intent != null) {
-      // The one click emit site (SC-05): once per accepted request, outside
+      // The one click emit site: once per accepted request, outside
       // the playback lane, never awaited by playback.
       unawaited(_ref.read(clickRecorderProvider).record(intent).catchError(
           (Object error) => developer.log('Click not recorded',
@@ -287,7 +287,7 @@ class PlaybackRequests {
   }
 
   Future<PlaybackOutcome> _enqueue(Enqueue request) async {
-    // The add is timed from its submission (OPEN-6-04 grace after the end).
+    // The add is timed from its submission (the grace after the end).
     final sinceSubmitted = _ref.read(clockProvider).stopwatch();
     if (request.uuids.isEmpty) return const RejectedEmpty();
     final admittedAt = _player.requestRevision;
@@ -332,7 +332,7 @@ class PlaybackRequests {
         _ref.read(queuePlayerProvider).queue.sessionId != null;
     if (_ref.read(streamsUnavailableProvider)()) {
       // Offline, with or without an active queue: only what plays from a
-      // local file (R1-1, amends DEV-6-02 and 6-R1-03), by the resolver's
+      // local file, by the resolver's
       // own rule, before any queue is started.
       final filtered = await _ref
           .read(playbackTargetResolverProvider)
@@ -431,7 +431,7 @@ class PlaybackRequests {
         await _discard(sessionId);
         return const Superseded();
       }
-      // O4: a prepared session that vanished is unavailable, not superseded.
+      // A prepared session that vanished is unavailable, not superseded.
       await _discard(sessionId);
       return const RejectedEmpty();
     } catch (error) {

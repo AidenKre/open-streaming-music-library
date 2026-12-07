@@ -1,4 +1,4 @@
-"""7A.2d S9 (app wiring): the app built by ``main`` gives its validation
+"""App wiring: the app built by ``main`` gives its validation
 worker a ZipExpander, so a received ZIP expands instead of failing
 ``upload_archive_unsupported``. No sleeps: the test waits on an event set
 after the worker's expansion write, and snapshots the result there (before
@@ -47,7 +47,7 @@ def test_a_received_zip_is_expanded_by_the_apps_worker(configure_app, tmp_path):
             assert put(c, parent, [data]).status == 200
             assert done.wait(WAIT_S)
         finally:
-            c.app.state.upload_validation_worker.stop(timeout=WAIT_S)
+            c.app.state.upload_validation_worker[0].stop(timeout=WAIT_S)
 
     rows = {r["item_uuid"]: r for r in snapshot["rows"]}
     assert (rows[parent]["state"], rows[parent]["kind"], rows[parent]["skipped_members"]) == ("expanded", "zip", 1)

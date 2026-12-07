@@ -1,5 +1,4 @@
-// Phase 6 §7 / SC-10 / 6-U08, 6-G01, 6-G02, 6-G04, 6-G05 (unit halves):
-// See all's RecentsSnapshotPager over 6B.1's keyset `page`.
+// See all's RecentsSnapshotPager over the recents keyset `page`.
 //
 //  * The snapshot boundary (MAX local_id at capture) is applied BEFORE the
 //    dedupe: a later click on an existing entity keeps its old representative
@@ -12,7 +11,6 @@
 // Expected order comes from the manifest below, built newest-first by hand,
 // never from the production query.
 import 'package:drift/drift.dart' show Variable;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/history_event.dart';
@@ -27,6 +25,7 @@ import 'package:frontend/repositories/recents_snapshot_pager.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'history_snapshot_fixtures.dart' show pulledPage, serverEvent;
 
@@ -109,7 +108,7 @@ void main() {
   late RecentsSnapshotPager pager;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     binding = await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     history = HistoryRepository(db);
@@ -150,8 +149,6 @@ void main() {
       }
     }
   });
-
-  tearDown(() => db.close());
 
   SnapshotPage<ResolvedRecent, RecentRef> pageOf(
     SnapshotPageResult<ResolvedRecent, RecentRef> r,
@@ -292,7 +289,7 @@ void main() {
     final first = pageOf(await pager.page(token, null, 50));
     expect(first.hasMore, isTrue);
 
-    // Rewrite entity 80's newest event to an old time (a Phase 5 conflict).
+    // Rewrite entity 80's newest event to an old time (a sync conflict).
     final changed = manifest[80];
     await history.keepServerVersion(
       binding,

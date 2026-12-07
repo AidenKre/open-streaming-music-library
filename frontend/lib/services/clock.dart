@@ -6,9 +6,9 @@ abstract interface class MonotonicStopwatch {
   Duration get elapsed;
 }
 
-/// SC-20: the one clock. Playback (cursor-save throttle, listen
-/// accounting, click acceptance times), Phase 6 snapshot capture and
-/// Phase 9 `capturedNow` read it, so controlled-clock tests override one
+/// The one clock. Playback (cursor-save throttle, listen
+/// accounting, click acceptance times), snapshot capture and
+/// `capturedNow` read it, so controlled-clock tests override one
 /// provider.
 abstract interface class Clock {
   /// Wall-clock now, Unix milliseconds UTC.

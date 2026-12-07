@@ -1,4 +1,4 @@
-// U34-B-09: the Android side of the codec probe (MainActivity.kt) is plain
+// The Android side of the codec probe (MainActivity.kt) is plain
 // text to Dart, so a renamed channel, method or codec key there would only
 // show on a device as "codecs unknown". This reads the Kotlin file and holds
 // it to what CodecSupport.probe sends and understands.

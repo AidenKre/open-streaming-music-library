@@ -1,4 +1,4 @@
-// The one error home of the Last.fm model (SC-22): every failure becomes a
+// The one error home of the Last.fm model: every failure becomes a
 // typed [LastfmException]; the user reads OSML's own words for it, never the
 // server's text or code.
 import 'dart:async';
@@ -43,6 +43,12 @@ class LastfmException implements Exception {
   final bool retryable;
   final String? storedAccount;
   final String? approvedAccount;
+
+  /// Asking again can help. A different server or a missing sign-in fails
+  /// the same way on the next ask, so a screen offers no Retry for them.
+  bool get retryCanHelp =>
+      problem != LastfmProblem.differentServer &&
+      problem != LastfmProblem.signedOut;
 
   static LastfmException from(Object error) {
     if (error is LastfmException) return error;
@@ -92,7 +98,7 @@ class LastfmException implements Exception {
       return const LastfmException(LastfmProblem.serverChanged);
     }
     // A request the token client withheld (not verified, or offline) needs a
-    // connection (sign-off OPEN-M-11, E9).
+    // connection.
     if (error is TokenWithheldException) {
       return const LastfmException(LastfmProblem.needsConnection);
     }
@@ -105,9 +111,8 @@ class LastfmException implements Exception {
 
 /// What Finish connecting says when the server answers that it came too
 /// soon: its own per-user cooldown of one Last.fm gate gap
-/// (`LASTFM_MIN_REQUEST_GAP_S`, default 5 s; sign-off OPEN-9-03), apart from
-/// Connect's 30 s one; the two share only the error code
-/// (`lastfm_too_soon`). The owner's words (2026-11-17); Connect keeps
+/// (`LASTFM_MIN_REQUEST_GAP_S`, default 5 s), apart from Connect's 30 s one;
+/// the two share only the error code (`lastfm_too_soon`). Connect keeps
 /// [lastfmProblemText]'s.
 const lastfmFinishTooSoonText = 'Waiting on Last.fm.';
 
@@ -143,3 +148,8 @@ String lastfmProblemText(LastfmProblem problem) => switch (problem) {
   LastfmProblem.badAnswer => "The server sent an answer the app can't use.",
   LastfmProblem.failed => 'Something went wrong. Try again.',
 };
+
+/// Shown on the Integrations page while online when the server's feature
+/// answer is known only from the cache: the app cannot confirm Last.fm now.
+const lastfmCannotConfirmText =
+    "Can't confirm that your server offers Last.fm right now.";

@@ -1,5 +1,4 @@
-"""Phase 6.5B.1b: the startup reconcile's fingerprint transitions (spec §6.4
-"Startup reconcile step", §4.2; review 6.5-U06).
+"""The startup reconcile's fingerprint transitions.
 
 - With a fingerprinter, ``unavailable`` becomes ``pending``; without one,
   ``pending`` becomes ``unavailable``. Stored prints (``current`` etc.) are
@@ -21,18 +20,12 @@ import pytest
 from app.database import ANY_OWNER
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
+from tests.upload_test_fixtures import music  # noqa: F401
 
 TOOLS = "ffmpeg 9.0.2; fpcalc 1.6.2"
 ALG = "chromaprint-2"
 EXACT_CURRENT = {"exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
                  "match_state": "current", "tool_versions": TOOLS}
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
 
 
 def _reconcile(db, *, present, algorithm=ALG, tools=TOOLS, **kwargs):
@@ -281,11 +274,11 @@ def test_a_fingerprinter_appearing_fails_a_pending_print_stranded_behind_a_faile
     assert _cols(db, uuid_id, "fp_state", "fp_algorithm", "attempts") == ("failed", ALG, 3)
 
 
-# --- review r1 -------------------------------------------------------------------------------------------
+# --- a failed print and tool availability -------------------------------------------------------------------------------------------
 
 
 def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
-    # F1: the availability transition that fails a print removes its stored blob too.
+    # The availability transition that fails a print removes its stored blob too.
     uuid_id = add_track(db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "unavailable"})
     sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
             "VALUES (?, 'fpcalc', 'chromaprint-2', 9.0, 1, x'00000000')", (uuid_id,))
@@ -300,7 +293,7 @@ def test_a_print_failed_with_its_unreadable_file_keeps_no_blob(db):
     ("ffmpeg 9.0.2; fpcalc 1.5.0", "ffmpeg 9.0.2; fpcalc 1.6.2"),  # fpcalc upgraded
 ])
 def test_a_failed_exact_layer_is_retried_only_when_ffmpeg_changed(db, stored, current):
-    # F2: fpcalc coming and going between starts never re-decodes exact failures.
+    # fpcalc coming and going between starts never re-decodes exact failures.
     uuid_id = add_track(db, "/m/a.flac", identity={**UNREADABLE, "fp_state": "failed", "fp_algorithm": ALG,
                                                    "tool_versions": stored})
     _twice(db, present="fpcalc" in current, tools=current)

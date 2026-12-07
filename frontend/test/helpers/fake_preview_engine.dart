@@ -2,6 +2,29 @@ import 'dart:async';
 
 import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/preview_engine.dart';
+import 'package:frontend/ui/preview_controller.dart';
+
+/// Records every preview input.
+class RecordingPreviewControls implements PreviewControls {
+  final calls = <String>[];
+
+  @override
+  Future<void> playStaged(String itemUuid) async =>
+      calls.add('playStaged $itemUuid');
+
+  @override
+  Future<void> playLibraryTrack(String trackUuid) async =>
+      calls.add('playLibraryTrack $trackUuid');
+
+  @override
+  Future<void> pause() async => calls.add('pause');
+
+  @override
+  Future<void> resume() async => calls.add('resume');
+
+  @override
+  Future<void> close() async => calls.add('close');
+}
 
 /// A preview engine whose loads the test completes, recording commands.
 class FakePreviewEngine implements PreviewEngine {
@@ -41,7 +64,7 @@ class FakePreviewEngine implements PreviewEngine {
   @override
   Future<void> pause() async => pauses++;
 
-  /// Like just_audio 0.10.5 (U19-A-06): stopping a finished player reports
+  /// Like just_audio 0.10.5: stopping a finished player reports
   /// `(false, completed)` before it goes idle.
   @override
   Future<void> stop() async {

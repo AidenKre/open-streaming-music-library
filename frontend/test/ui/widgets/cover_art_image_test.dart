@@ -165,8 +165,8 @@ void main() {
     });
   });
 
-  // Other-issues row 73: a tile whose load failed loads again when the
-  // connection returns; a tile that did not fail keeps its image.
+  // A tile whose load failed loads again when the connection returns; a
+  // tile that did not fail keeps its image.
   group('reconnecting', () {
     Widget tile(_FlakyDiskCache cache, TestOffline offline) => ProviderScope(
           overrides: [
@@ -214,8 +214,8 @@ void main() {
       imageCache.clear();
     });
 
-    // Review F2: the retried load is pending; the old error must not mark
-    // the tile failed again, or every later reconnect would load it again.
+    // The retried load is pending; the old error must not mark the tile
+    // failed again, or every later reconnect would load it again.
     testWidgets('a retried tile still loading is not loaded again at the next '
         'reconnect', (tester) async {
       final cache = _FlakyDiskCache(fail: true, failFirstOnly: true);

@@ -1,6 +1,5 @@
-// Fix 9-fix-r4-fe (live defect 9-L-03): the rewritten "More from your
-// artists" pool statement returns exactly what the shipped one returned
-// (suggestion_pools_legacy.dart), row for row, on a
+// The rewritten "More from your artists" pool statement returns exactly what
+// the shipped one returned (suggestion_pools_legacy.dart), row for row, on a
 // seeded history built to sit on the edges: listens exactly at, 1 ms before
 // and 1 ms after the 14- and 30-day lines and the captured now, rows beyond
 // the insertion boundary, future, unqualified, zero, negative, null, infinite
@@ -11,13 +10,13 @@
 // artist cap, the current track left out before the top 10 is taken, the
 // Downloaded filter before the caps) is compared too.
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/suggestions.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 import 'suggestion_pools_legacy.dart';
 
@@ -190,16 +189,16 @@ void main() {
   late SuggestionPoolsRepository repo;
 
   setUpAll(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await _seed(db);
     repo = SuggestionPoolsRepository(db);
   });
 
   tearDownAll(() => db.close());
 
-  // Artist 44's candidates, derived by hand from _edgeRows (spec §5: a
-  // catalog track with no qualified counted listen started before now within
-  // the boundary); null: artist 44 is not a recent artist.
+  // Artist 44's candidates, derived by hand from _edgeRows (a catalog
+  // track with no qualified counted listen started before now within the
+  // boundary); null: artist 44 is not a recent artist.
   const always = {
     'eq-a44-unq', 'eq-a44-halfm', 'eq-a44-nolen', 'eq-a44-fut',
     'eq-a44-album', 'eq-a44-click', 'eq-a44-zero', 'eq-a44-null',

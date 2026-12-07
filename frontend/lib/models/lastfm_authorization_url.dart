@@ -1,5 +1,5 @@
-/// The Last.fm authorization URL `connect` returned, accepted only in the
-/// shape spec §7.4 "Approve" allows: scheme `https`, host exactly
+/// The Last.fm authorization URL `connect` returned, accepted only in this
+/// shape: scheme `https`, host exactly
 /// `www.last.fm`, no user-info or port, path exactly `/api/auth/`, only
 /// `api_key` and `token` in the query, and no fragment.
 ///

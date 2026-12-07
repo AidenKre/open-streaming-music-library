@@ -1,19 +1,16 @@
-// 8B.3 S8: how Possible duplicates is reached, and what Play and leaving the
-// page do with the real preview stack.
-//  * Spec §6: "Possible duplicates is its own Library tools destination
-//    (SessionDestination.duplicates, SC-08), opened from a row contributed
-//    to Library tools through the SC-21 registry and available when
-//    library_tools.duplicate_review is true."
-//  * Spec §6 Play: "through the shared preview/audition player ... It uses
-//    the normal stream URL, never AudioCoordinator, so the user's queue is
-//    untouched and no history click or play is recorded." Exit proof: Play
-//    never touches PlaybackRequests, the queue or the history recorder
-//    (spies).
-//  * Brief (Phase 7 live gate 7-L-10): leaving a page whose dispose closed
-//    the preview raised "Tried to modify a provider while the widget tree was
-//    building": test leaving with the REAL preview controller over fakes
-//    below it.
-import 'package:drift/native.dart';
+// How Possible duplicates is reached, and what Play and leaving the page do
+// with the real preview stack.
+//  * Possible duplicates is its own Library tools destination
+//    (SessionDestination.duplicates), opened from a row contributed to
+//    Library tools through the registry and available when
+//    library_tools.duplicate_review is true.
+//  * Play goes through the shared preview/audition player. It uses the
+//    normal stream URL, never AudioCoordinator, so the user's queue is
+//    untouched and no history click or play is recorded: Play never touches
+//    PlaybackRequests, the queue or the history recorder (spies).
+//  * Leaving a page whose dispose closed the preview raised "Tried to
+//    modify a provider while the widget tree was building": test leaving
+//    with the REAL preview controller over fakes below it.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +34,7 @@ import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/fake_library_tools_api.dart';
 import '../../helpers/fake_audio_focus.dart' show RelinquishingOwner, FakeTimers;
 import '../../helpers/fake_preview_engine.dart' show FakePreviewEngine;
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import 'fake_duplicates_controls.dart';
@@ -57,7 +55,7 @@ void main() {
   late AppDatabase db;
   late BrowseHarness h;
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
   });
   tearDown(() async {
@@ -219,8 +217,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Pre-merge R3-L-01: this page closes the preview at the pop (the upload
-    // review page did not). Pinned here for the audition that still loads.
+    // This page closes the preview at the pop. Pinned here for the audition
+    // that still loads.
     testWidgets('leaving the page while an audition still loads gives the '
         'output back at the pop, before the page is gone', (tester) async {
       final library = RelinquishingOwner('queue');

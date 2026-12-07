@@ -1,5 +1,5 @@
-// Phase M §7.1: SessionControls maps the model's launch result onto the
-// screens (presentation state only; the rules are SessionService's).
+// SessionControls maps the model's launch result onto the screens
+// (presentation state only; the rules are SessionService's).
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,8 +36,8 @@ void main() {
     expect(session().serverUrl, 'http://s');
   });
 
-  // Review r1 m-R1-07: the notice that the stored sign-in could not be
-  // removed is shown on Log in.
+  // The notice that the stored sign-in could not be removed is shown on
+  // Log in.
   test("Log in shows the model's launch notice", () async {
     service.start = const SessionStart(SessionStartKind.logIn,
         serverUrl: 'http://s', error: 'could not remove');
@@ -97,8 +97,8 @@ void signInGroup() {
       expect(session().phase, SessionPhase.logIn);
     });
 
-    // Pre-merge review A5-03: a sign-in that throws ends the attempt with
-    // a sentence; the next attempt runs.
+    // A sign-in that throws ends the attempt with a sentence; the next
+    // attempt runs.
     for (final register in [false, true]) {
       test('a ${register ? 'register' : 'login'} that throws ends the attempt '
           'with a sentence; the next attempt runs', () async {
@@ -208,7 +208,7 @@ void signInGroup() {
       });
     });
 
-    // Review F5: one sign-in at a time; the screen can't change under it.
+    // One sign-in at a time; the screen can't change under it.
     test('a second Log in while one runs is ignored, and so is Change '
         'server', () async {
       service.signInGate = Completer<void>();
@@ -226,9 +226,8 @@ void signInGroup() {
           reason: 'allowed again once the sign-in finished');
     });
 
-    // Review F4: a second Log out tap while one runs does nothing.
-    // signoff-8-logout-warning round 3: the banner's Log in keeps the unsent
-    // uploads and deletions; the controller only passes that on.
+    // The banner's Log in keeps the unsent uploads and deletions; the
+    // controller only passes that on.
     test('a log-out that keeps the unsent changes says so to the model',
         () async {
       await session().logOutKeepingUnsent();
@@ -245,8 +244,8 @@ void signInGroup() {
       expect(service.calls, ['logout']);
     });
 
-    // Review r1 m-R1-07: a logout the model could not finish never throws
-    // out of the controller, and a later Log out still reaches the model.
+    // A logout the model could not finish never throws out of the
+    // controller, and a later Log out still reaches the model.
     test('a failed logout is swallowed and does not block the next one',
         () async {
       service.logoutError = StateError('could not clear');
@@ -255,7 +254,7 @@ void signInGroup() {
       expect(service.calls, ['logout', 'logout']);
     });
 
-    // Review r1 m-R1-05: "Log in again" is the model's forget, then Log in.
+    // "Log in again" is the model's forget, then Log in.
     test('"Log in again" asks the model to forget the sign-in, then shows '
         'Log in', () async {
       await session().logInAgain();
@@ -263,9 +262,8 @@ void signInGroup() {
       expect(session().phase, SessionPhase.logIn);
     });
 
-    // Review r1 m-R1-16: logout can take seconds (quiesce, a 10 s revoke):
-    // it shows progress, and no reset may start while it runs (nor it while
-    // a reset runs).
+    // Logout can take seconds (quiesce, a 10 s revoke): it shows progress,
+    // and no reset may start while it runs (nor it while a reset runs).
     test('logout shows progress and blocks Disconnect meanwhile', () async {
       service.logoutGate = Completer<void>();
       final first = session().logout();

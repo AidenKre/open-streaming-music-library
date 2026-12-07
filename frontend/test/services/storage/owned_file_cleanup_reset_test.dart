@@ -1,12 +1,10 @@
-// Phase 8B.2a / SC-15 / 8-C04 (unit half): the owned-file cleanup is a reset
-// quiesce participant (after uploads, before submissions). A reset is never
-// blocked by pending cleanup rows or by a stalled cleanup task: the fence
-// makes the stalled task's write a no-op, the wipe empties the table, and no
-// old task writes into the new store.
+// The owned-file cleanup is a reset quiesce participant (after uploads, before
+// submissions). A reset is never blocked by pending cleanup rows or by a
+// stalled cleanup task: the fence makes the stalled task's write a no-op, the
+// wipe empties the table, and no old task writes into the new store.
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -22,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
+import '../../helpers/test_database.dart';
 
 Future<int> _pending(AppDatabase db) => pendingOwnedFileCleanups(db);
 
@@ -35,7 +34,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     token = await seedTestBinding(db);
     docs = await Directory.systemTemp.createTemp('owned_cleanup_reset');
     tracks = Directory(p.join(docs.path, 'tracks'))..createSync();

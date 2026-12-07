@@ -1,4 +1,4 @@
-"""The auth boundary (spec §5.3): a pure ASGI middleware, registered outermost."""
+"""The auth boundary: a pure ASGI middleware, registered outermost."""
 
 from urllib.parse import parse_qs
 
@@ -12,6 +12,8 @@ from app.auth.sessions import (
     lookup_media_session,
     lookup_session,
 )
+from app.core.api_errors import database_busy_error
+from app.core.sqlite_busy import is_sqlite_busy
 
 MEDIA_ROUTE_NAMES = frozenset({"stream_track", "preview_upload_item"})
 INSTANCE_HEADER = b"x-server-instance-id"
@@ -101,7 +103,7 @@ class AuthMiddleware:
         await self._dispatch(scope, receive, send)
 
     async def _call_stamped(self, scope, receive, send):
-        """Stamp the server instance id on every HTTP response (SC-01 rule 6)."""
+        """Stamp the server instance id on every HTTP response."""
         instance_id = getattr(scope["app"].state, "server_instance_id", None)
         started = False
 
@@ -131,7 +133,16 @@ class AuthMiddleware:
             await self.app(scope, receive, send)
             return
 
-        session, error = await _authenticate(scope)
+        try:
+            session, error = await _authenticate(scope)
+        except Exception as exc:
+            if not is_sqlite_busy(exc):
+                raise
+            busy = database_busy_error()
+            await JSONResponse(
+                {"detail": busy.detail}, status_code=503, headers=busy.headers
+            )(scope, receive, send)
+            return
         if error is not None:
             await _reject(error, scope, receive, send)
             return

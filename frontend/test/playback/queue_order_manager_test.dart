@@ -1,13 +1,14 @@
 import 'dart:math';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import '../helpers/first_pick_random.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   test('shuffleItems produces a permutation of the input', () {
@@ -40,15 +41,11 @@ void main() {
     late LibraryFixture fixture;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
-      await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+      db = testDatabase();
+      await seedTestBinding(db); // queue/outbox writes are fenced
       repo = QueueRepository(db);
       orderManager = QueueOrderManager(repo);
       fixture = LibraryFixture(db);
-    });
-
-    tearDown(() async {
-      await db.close();
     });
 
     test('with shuffle off preserves canonical order', () async {
@@ -89,8 +86,8 @@ void main() {
       final snapshot = await repo.getSessionSnapshot(sessionId);
       final currentItemId = snapshot!.currentItem!.itemId;
 
-      // U17-FE-PB-CORE-A-10: a seeded generator, so "randomizes" can be
-      // asserted: a shuffle that leaves the order as it was fails.
+      // A seeded generator, so "randomizes" can be asserted: a shuffle that
+      // leaves the order as it was fails.
       await QueueOrderManager(repo, Random(7)).rebuildEffectiveOrder(
         sessionId,
         currentItemId: currentItemId,
@@ -111,15 +108,14 @@ void main() {
 
   group('6A.1b initializeShuffled (spec §5 Shuffle, SC-27)', () {
     late AppDatabase db;
-    setUp(() => db = AppDatabase(NativeDatabase.memory()));
-    tearDown(() => db.close());
+    setUp(() => db = testDatabase());
     QueueOrderManager managerWith(Random random) =>
         QueueOrderManager(QueueRepository(db), random);
 
     test('the first draw picks the first item: forced to the last canonical '
         'index', () {
       final canonical = List.generate(9, (i) => i);
-      final random = _FirstPickRandom((max) => max - 1, Random(5));
+      final random = FirstPickRandom((max) => max - 1, Random(5));
       final order = managerWith(random).initializeShuffled(canonical);
 
       expect(order.first, 8, reason: 'the last canonical item starts');
@@ -150,7 +146,7 @@ void main() {
 
     test('the rest is shuffled too, not left in canonical order', () {
       final canonical = List.generate(12, (i) => i);
-      final random = _FirstPickRandom((max) => 0, Random(9));
+      final random = FirstPickRandom((max) => 0, Random(9));
       final order = managerWith(random).initializeShuffled(canonical);
       expect(order.first, 0);
       expect(order.skip(1), isNot(orderedEquals(canonical.skip(1))));
@@ -173,12 +169,11 @@ void main() {
     late LibraryFixture fixture;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       await seedTestBinding(db);
       repo = QueueRepository(db);
       fixture = LibraryFixture(db);
     });
-    tearDown(() => db.close());
 
     /// A session over [uuids] whose play order is [order] (uuids; a uuid
     /// listed twice in [uuids] is addressed as `uuid#canonicalPosition`),
@@ -280,10 +275,9 @@ void main() {
       expect(await orderOf(s, ids), ['a#2', 'c', 'a#0', 'b']);
     });
 
-    // Sign-off DEV-6-01 (owner, 2026-11-17): turning shuffle off puts the
-    // whole queue back in its original order, behind and ahead of the
-    // current track; each queued item stays right after the track it
-    // followed (coordinator Q1).
+    // Turning shuffle off puts the whole queue back in its original order,
+    // behind and ahead of the current track; each queued item stays right
+    // after the track it followed.
     group('restoreCanonicalOrder (DEV-6-01, shuffle off)', () {
       Future<bool> restart(int sessionId) =>
           QueueOrderManager(repo, Random(0)).restoreCanonicalOrder(sessionId);
@@ -371,28 +365,4 @@ void main() {
       });
     });
   });
-}
-
-/// A generator whose first `nextInt` answer is scripted (the first pick of a
-/// collection shuffle); every later draw comes from [_rest].
-class _FirstPickRandom implements Random {
-  _FirstPickRandom(this._first, this._rest);
-  final int Function(int max) _first;
-  final Random _rest;
-  int? firstMax;
-
-  @override
-  int nextInt(int max) {
-    if (firstMax == null) {
-      firstMax = max;
-      return _first(max);
-    }
-    return _rest.nextInt(max);
-  }
-
-  @override
-  double nextDouble() => _rest.nextDouble();
-
-  @override
-  bool nextBool() => _rest.nextBool();
 }

@@ -38,15 +38,21 @@ class AppSettings {
 
   final String downloadQuality;
 
-  /// Global "don't notify" pref for the stale-download warning (Phase 2).
+  /// Global "don't notify" pref for the stale-download warning.
   /// Pure-prefs mutator, same shape as `downloadQuality` -- no backend
   /// reconcile.
   final bool notifyStaleDownloads;
+
+  /// Device setting "Import without review" (uploads): copied into each new
+  /// upload run when the selection is made. Pure-prefs, like
+  /// [notifyStaleDownloads].
+  final bool importWithoutReview;
 
   const AppSettings({
     required this.persistedStreamQuality,
     required this.downloadQuality,
     this.notifyStaleDownloads = true,
+    this.importWithoutReview = false,
     this.temporaryStreamQuality,
     this.streamQualityChangeKind,
   });
@@ -58,6 +64,7 @@ class AppSettings {
     String? persistedStreamQuality,
     String? downloadQuality,
     bool? notifyStaleDownloads,
+    bool? importWithoutReview,
     String? temporaryStreamQuality,
     QualityChangeKind? streamQualityChangeKind,
     bool clearTemporary = false,
@@ -68,6 +75,7 @@ class AppSettings {
           persistedStreamQuality ?? this.persistedStreamQuality,
       downloadQuality: downloadQuality ?? this.downloadQuality,
       notifyStaleDownloads: notifyStaleDownloads ?? this.notifyStaleDownloads,
+      importWithoutReview: importWithoutReview ?? this.importWithoutReview,
       temporaryStreamQuality:
           clearTemporary ? null : (temporaryStreamQuality ?? this.temporaryStreamQuality),
       streamQualityChangeKind: clearStreamQualityChangeKind
@@ -83,6 +91,7 @@ class AppSettings {
       other.temporaryStreamQuality == temporaryStreamQuality &&
       other.downloadQuality == downloadQuality &&
       other.notifyStaleDownloads == notifyStaleDownloads &&
+      other.importWithoutReview == importWithoutReview &&
       other.streamQualityChangeKind == streamQualityChangeKind;
 
   @override
@@ -91,6 +100,7 @@ class AppSettings {
         temporaryStreamQuality,
         downloadQuality,
         notifyStaleDownloads,
+        importWithoutReview,
         streamQualityChangeKind,
       );
 }
@@ -99,12 +109,13 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   static const _streamQualityKey = 'settings.streamQuality';
   static const _downloadQualityKey = 'settings.downloadQuality';
   static const _notifyStaleDownloadsKey = 'settings.notifyStaleDownloads';
+  static const _importWithoutReviewKey = 'uploads.import_without_review';
   static const _defaultQuality = originalQuality;
 
   /// Hard cap on a single backend-sync attempt. The reconciliation runs
-  /// asynchronously after [build] returns, so this no longer gates first
-  /// paint — it just bounds how long any one network attempt blocks the
-  /// follow-up state update before we fall back to the cached pref.
+  /// asynchronously after [build] returns, so this bounds only how long one
+  /// network attempt delays the follow-up state update before we fall back
+  /// to the cached pref.
   @visibleForTesting
   static Duration backendSyncTimeout = const Duration(seconds: 3);
 
@@ -123,7 +134,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       prefs = await ref.read(sharedPreferencesProvider.future);
       local = _read(prefs);
     } catch (e) {
-      // The screen shows a fixed sentence (other-issues row 66).
+      // The screen shows a fixed sentence.
       developer.log('settings not loaded: ${e.runtimeType}',
           name: 'SettingsNotifier');
       rethrow;
@@ -143,7 +154,10 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     AppSettings initial,
   ) async {
     try {
+      // The container may be gone before this microtask runs.
+      if (!ref.mounted) return;
       final reconciled = await _syncQualityFromBackend(initial, prefs);
+      if (!ref.mounted) return;
       if (identical(reconciled, initial) || reconciled == initial) return;
       // If the user changed stream quality while the sync was in flight,
       // their choice wins — drop the late backend value.
@@ -175,14 +189,15 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       downloadQuality: isValidQuality(download) ? download! : _defaultQuality,
       notifyStaleDownloads:
           prefs.getBool(_notifyStaleDownloadsKey) ?? true,
+      importWithoutReview: prefs.getBool(_importWithoutReviewKey) ?? false,
     );
   }
 
   /// Fetches the authoritative stream quality from the backend and folds it
   /// into [local], returning the merged settings. Like every network runner
-  /// it first awaits a verified connection (SC-01 rule 1), so it never asks
-  /// (or adopts a setting from) a server the binding hasn't verified; only
-  /// this background reconcile waits, `build()` already returned [local].
+  /// it first awaits a verified connection, so it never asks (or adopts a
+  /// setting from) a server the binding hasn't verified; only this
+  /// background reconcile waits, `build()` already returned [local].
   /// On any failure (no URL, offline, gate closed, timeout, network error,
   /// invalid response), returns [local] unchanged. Persists the fetched
   /// value so offline restarts use it.
@@ -212,7 +227,6 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       );
       final quality = data['quality'];
       if (!isValidQuality(quality)) return local;
-      // Cache locally so offline restarts use the last known backend value.
       if (!ref.mounted ||
           ref.read(localResetServiceProvider).generation != generation ||
           prefs.getString(_streamQualityKey) != storedBefore) {
@@ -233,7 +247,6 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   }
 
   /// Current settings, or the default fallback when state hasn't loaded yet.
-  /// Shared by the mutators so the fallback construction lives in one place.
   AppSettings get _current =>
       state.value ??
       const AppSettings(
@@ -245,7 +258,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   /// default. On success, persists to SharedPreferences and updates state.
   /// On PUT failure, leaves state and prefs unchanged (the old default stays
   /// the default) and rethrows: a refused default is not shown as the
-  /// default (owner, 2026-11-17, amending D29).
+  /// default.
   Future<void> setStreamQualityFull(String quality) async {
     if (!isValidQuality(quality)) {
       throw ArgumentError('invalid stream quality: $quality');
@@ -253,8 +266,8 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
 
     // PUT first; only persist on success. A failed PUT must not leave prefs
     // ahead of the backend — that breaks cross-device sync.
-    // A reset or a log-out during the PUT must win over its late answer
-    // (pre-merge review A5-04, as the reconcile does).
+    // A reset or a log-out during the PUT must win over its late answer (as
+    // the reconcile does).
     final generation = ref.read(localResetServiceProvider).generation;
     try {
       await ref.read(apiClientProvider).putJson(
@@ -315,6 +328,14 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     await prefs.setBool(_notifyStaleDownloadsKey, notify);
     state = AsyncData(_current.copyWith(notifyStaleDownloads: notify));
   }
+
+  /// Pure-prefs mutator (no backend reconcile), mirroring
+  /// [setNotifyStaleDownloads]. Kept as last set.
+  Future<void> setImportWithoutReview(bool value) async {
+    final prefs = await ref.read(sharedPreferencesProvider.future);
+    await prefs.setBool(_importWithoutReviewKey, value);
+    state = AsyncData(_current.copyWith(importWithoutReview: value));
+  }
 }
 
 final settingsProvider =
@@ -324,8 +345,8 @@ final settingsProvider =
 /// whose change calls the server (its PUT pre-transcodes); offline the PUT
 /// would retry and fail. Download quality is saved on this device only, and
 /// the session-only stream quality is kept in memory only, so both stay
-/// usable offline. The rule lives here (D29, amended 2026-11-17); the stream
-/// choice sheet only shows it.
+/// usable offline. The rule lives here; the stream choice sheet only shows
+/// it.
 final canChangeServerQualityProvider = Provider<bool>(
   (ref) => !ref.watch(offlineModeProvider),
 );
@@ -350,7 +371,7 @@ final downloadQualityProvider = Provider<String>((ref) {
   return settings?.downloadQuality ?? originalQuality;
 });
 
-/// Which Home sections the user hid (SC-07), stored on this device. Holds
+/// Which Home sections the user hid, stored on this device. Holds
 /// [HomeSectionSpec.hidePreferenceKey] values; a key not in [hidden] shows.
 class HomeLayoutPreferences {
   const HomeLayoutPreferences({this.hidden = const {}});

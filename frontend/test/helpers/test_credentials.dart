@@ -7,7 +7,7 @@ import 'package:frontend/services/credential_store.dart';
 import 'fake_secure_backend.dart';
 
 /// A signed-in session for tests whose work runs only with stored
-/// credentials (`hasSessionProvider`, Phase M §7.2).
+/// credentials (`hasSessionProvider`).
 const testCredentials = Credentials(
   token: 'test-api-token',
   mediaToken: 'test-media-token',

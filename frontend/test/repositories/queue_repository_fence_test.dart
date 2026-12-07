@@ -1,11 +1,10 @@
-// SC-01 rule 4 / SC-27 5A.0: binding checks for every queue writer.
+// Binding checks for every queue writer.
 //
 // A QueueRepository belongs to one session scope. It captures the binding
 // token (`local_binding_id`) on its first write and every write after that
-// runs in a transaction that asserts the row still carries it (D16). A reset
-// deletes the row (SC-15 fence), so queue work that outlives the reset is a
-// no-op instead of resurrecting a queue in the wiped (or re-bound) store.
-import 'package:drift/native.dart';
+// runs in a transaction that asserts the row still carries it. A reset
+// deletes the row, so queue work that outlives the reset is a no-op
+// instead of resurrecting a queue in the wiped (or re-bound) store.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -15,12 +14,13 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'a',
@@ -49,8 +49,6 @@ void main() {
     ]);
   });
 
-  tearDown(() => db.close());
-
   /// Every queue table's rows, to prove a refused write changed nothing.
   Future<String> queueTables() async {
     final out = StringBuffer();
@@ -78,7 +76,7 @@ void main() {
   ) async {
     final items = await repo.getCanonicalItemIds(sessionId);
     // A prepared (inactive) session of this repository, for the writers
-    // that act on one (SC-27 prepare / activate / discard).
+    // that act on one (prepare / activate / discard).
     final prepared = await repo.createSessionFromExplicitList(
       sourceType: 'tracks',
       trackUuids: ['a', 'b'],
@@ -182,9 +180,9 @@ void main() {
     expect(await db.select(db.queueSessions).get(), isEmpty);
   });
 
-  // Audit 5A.0(a) #5: a lane step that outlives the reset must not pin the
-  // NEXT session's token on its first write: the scope's repository refuses
-  // every write once its scope is disposed.
+  // A lane step that outlives the reset must not pin the NEXT session's
+  // token on its first write: the scope's repository refuses every write
+  // once its scope is disposed.
   test('a disposed scope\'s repository refuses writes', () async {
     await seedTestBinding(db);
     final scope = ProviderContainer(

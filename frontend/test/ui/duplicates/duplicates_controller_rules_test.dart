@@ -1,24 +1,21 @@
-// 8B.3 review r1 (`phase-8/8B.3-review.md`): regression tests for the
-// confirmed findings in the controller.
-//  * #1 (major): the review's Refresh adopts the server's newer revision, but
-//    the copy's lines (format, bitrate, ...) are the row's: a review whose
+// The controller's rules.
+//  * The review's Refresh adopts the server's newer revision, but the
+//    copy's lines (format, bitrate, ...) are the row's: a review whose
 //    selection no longer matches the row as tapped must not be confirmable.
-//  * #2 (major): spec §4 "The job UI must show partial success and each
-//    reason": the page shows the outcome of a copy's deletion job.
-//  * #3: while one copy's deletion is pending or done, the other copy of the
+//  * The page shows the outcome of a copy's deletion job (partial success
+//    and each reason).
+//  * While one copy's deletion is pending or done, the other copy of the
 //    same pair cannot be deleted too (it may be the last copy).
-//  * #4: a finished sync while a review is open drops it (the list is about
-//    to change; the review must be started again from the new list).
-//  * #5: setAside says whether it acted (the page shows Undo only then).
-//  * #7: a failed Undo after a chip change leaves the other chip's list
-//    alone.
-//  * #8: a pair set aside is not brought back by a page that was asked for
+//  * A finished sync while a review is open drops it (the list is about to
+//    change; the review must be started again from the new list).
+//  * setAside says whether it acted (the page shows Undo only then).
+//  * A failed Undo after a chip change leaves the other chip's list alone.
+//  * A pair set aside is not brought back by a page that was asked for
 //    before the server answered.
-//  * #9: the confirmation told two copies apart by a short id; no track
-//    ID is shown any more (owner, 2026-11-17).
-//  * #10: a second Delete tap while a review is open starts nothing (it
-//    must not dispose the review an open sheet is showing).
-//  * nit: Play on the paused copy resumes it.
+//  * The confirmation tells two copies apart without showing any track ID.
+//  * A second Delete tap while a review is open starts nothing (it must not
+//    dispose the review an open sheet is showing).
+//  * Play on the paused copy resumes it.
 import 'dart:async';
 
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -32,14 +29,6 @@ import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import '../../helpers/delete_jobs_harness.dart';
 import '../../helpers/duplicate_fixtures.dart';
 import 'duplicates_test_support.dart';
-
-class _PreviewModel extends PreviewPlayer {
-  @override
-  PreviewState build() => const PreviewState();
-
-  void show(PreviewSource? source, PreviewStatus status) =>
-      state = PreviewState(source: source, status: status);
-}
 
 void main() {
   late DupHarness h;
@@ -104,7 +93,7 @@ void main() {
       h.dup.endDeleteCopy(review);
     });
 
-    // U33-B-01: a sync that changed nothing (every resume, every macOS
+    // A sync that changed nothing (every resume, every macOS
     // window refocus) leaves an open review exactly as it was.
     test('#4 a sync that changed nothing keeps the open review', () async {
       await h.open(extra: manager());
@@ -256,7 +245,6 @@ void main() {
       expect(h.dup.deleteBlocked(h.row('a1|b1')), isTrue);
     });
 
-    // The owner, 2026-11-17: "We should never reveal track ids to users."
     // The "Delete this copy" review names a copy by its known fields only.
     test('#9 no copy is named by an ID', () async {
       h.pages['open']![null] = dupPage([
@@ -320,9 +308,11 @@ void main() {
   });
 
   test('nit: Play on the paused copy resumes it', () async {
-    late _PreviewModel model;
+    late DuplicatesPreviewModel model;
     await h.open(
-      extra: [previewPlayerProvider.overrideWith(() => model = _PreviewModel())],
+      extra: [
+        previewPlayerProvider.overrideWith(() => model = DuplicatesPreviewModel()),
+      ],
     );
     h.container.listen(previewPlayerProvider, (_, _) {});
     model.show(const LibraryTrackPreview('a1'), PreviewStatus.paused);

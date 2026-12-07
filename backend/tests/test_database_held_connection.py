@@ -29,6 +29,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import uuid
 
 import pytest
 
@@ -39,7 +40,8 @@ from tests.database_file_probes import (
     setting_in_a_copy_of_the_files,
     setting_in_the_main_file_alone,
 )
-from tests.database_fixtures import plain_database
+from tests.database_fixtures import make_db, plain_database
+from tests.owned_database import OwnedTestDatabase, TEST_OWNER_USERNAME
 
 DURABLE = {"journal_mode": "wal", "synchronous": 2, "fullfsync": 1}
 
@@ -296,3 +298,69 @@ def test_it_can_be_closed_from_another_thread(db):
 
     assert errors == []
     assert open_in_this_process(files) == []
+
+
+# ── the closed template ordinary test databases are copied from ─────────────
+
+
+def _owner_row(database):
+    with database._connection() as conn:
+        return [tuple(row) for row in conn.execute("SELECT id, username FROM users")]
+
+
+def test_template_copies_have_the_schema_and_owner_and_share_no_rows_or_instance_id(
+    tmp_path, monkeypatch
+):
+    for folder in ("warm", "one", "two"):
+        (tmp_path / folder).mkdir()
+    make_db(tmp_path / "warm").close()  # the worker's template exists from here on
+    initializations = []
+    real_initialize = OwnedTestDatabase.initialize
+    monkeypatch.setattr(
+        OwnedTestDatabase,
+        "initialize",
+        lambda self: initializations.append(self) or real_initialize(self),
+    )
+
+    first = make_db(tmp_path / "one")
+    second = make_db(tmp_path / "two")
+
+    assert initializations == []  # a copy of the image, not another initialization
+    for copy in (first, second):
+        assert copy._existing_schema_version() == copy.LATEST_SCHEMA_VERSION
+        assert _owner_row(copy) == [(copy.owner_id, TEST_OWNER_USERNAME)]
+    first.set_setting("probe", "written")
+    assert second.read_setting("probe") is None
+    ids = [first.get_server_instance_id(), second.get_server_instance_id()]
+    assert ids[0] != ids[1]
+    assert [uuid.UUID(i).version for i in ids] == [4, 4]
+
+
+def test_a_copy_is_not_made_over_an_existing_file_or_for_fresh_or_another_class(tmp_path):
+    (tmp_path / "present").mkdir()
+    (tmp_path / "present" / "db.sqlite").write_bytes(b"")
+    plain = make_db(tmp_path / "present")  # an existing target takes the ordinary path
+    assert plain.owner_id is not None
+    assert plain._existing_schema_version() == plain.LATEST_SCHEMA_VERSION
+
+    (tmp_path / "fresh").mkdir()
+    fresh = make_db(tmp_path / "fresh", fresh=True)
+    assert _owner_row(fresh) == [(fresh.owner_id, TEST_OWNER_USERNAME)]
+
+    (tmp_path / "other").mkdir()
+    other = make_db(tmp_path / "other", cls=type("Subclass", (OwnedTestDatabase,), {}))
+    assert _owner_row(other) == [(other.owner_id, TEST_OWNER_USERNAME)]
+
+
+def test_a_copy_asked_to_hold_keeps_the_log_until_close_checkpoints_it(tmp_path):
+    database = make_db(tmp_path, held=True)
+    database.set_setting("probe", "written")
+    files = file_identities(database.context.database_path)
+    assert log_bytes(database.context.database_path) > 0
+    assert set(open_in_this_process(files)) == {"db.sqlite", "db.sqlite-shm", "db.sqlite-wal"}
+
+    database.close()
+
+    assert open_in_this_process(files) == []
+    assert log_bytes(database.context.database_path) == 0
+    assert setting_in_the_main_file_alone(database.context.database_path, tmp_path) == "written"

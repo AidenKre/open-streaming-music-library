@@ -8,7 +8,7 @@ import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_controller.dart';
 
-/// History sync's "Sync & storage" contribution (SC-21).
+/// History sync's "Sync & storage" contribution.
 const historyDiagnosticsRow = DiagnosticsRow(
   id: 'history',
   order: 0,
@@ -74,7 +74,7 @@ String _seconds(double? value) {
   return '${_secondsText(value)} s played';
 }
 
-/// Never the track's reference (pre-merge review A5-06): its name from
+/// Never the track's reference: its name from
 /// [names], else [unknownTrackName].
 String _describe(HistoryEventPayload p, Map<String, String> names) =>
     '${p.kind} · ${p.entityType} · ${names[p.entityRef] ?? unknownTrackName}\n'
@@ -99,7 +99,7 @@ class _HistorySyncDetail extends ConsumerWidget {
           const SizedBox(height: 8),
           Text('Waiting to upload: ${d.pending}'),
           Text('Held back: ${d.quarantined}'),
-          // The row's own sentences, never the raw error (A5-06).
+          // The row's own sentences, never the raw error.
           if (d.lastError != null) const Text('Last sync failed'),
           if (d.frozenListens > 0)
             Text('Listens waiting to be saved: ${d.frozenListens}'),

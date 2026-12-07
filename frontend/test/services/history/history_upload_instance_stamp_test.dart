@@ -1,24 +1,19 @@
-// Phase 7B.1a-f1 (SC-01 rule 6 for writes; 7B.1a review #1, exit proof b):
-// a history upload whose response (the acknowledgement) is stamped by
+// A history upload whose response (the acknowledgement) is stamped by
 // another server instance treats the batch as not delivered:
 //  * no listen is marked uploaded, quarantined or failed, whatever the
 //    status (200 ACK, 409, 413, 422, 503): every history row stays exactly
 //    as before the send;
 //  * no further batch is sent and the pull of the same pass does not run;
-//  * rule 1's different-server flow runs through the scope's gate;
+//  * the different-server flow runs through the scope's gate;
 //  * nothing is re-sent while the binding is blocked;
 //  * the bound instance and a legacy server (no stamp) upload as today.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/history_event.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/single_flight_runner.dart';
@@ -28,7 +23,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart';
-import '../../helpers/test_offline.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 HistoryEventPayload _event(int i) => HistoryEventPayload(
   eventUuid: 'e${i.toString().padLeft(4, '0')}',
@@ -50,7 +46,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     final token = await seedTestBinding(
       db,
       baseUrl: 'http://s',
@@ -59,17 +55,20 @@ void main() {
     );
     controlled = ControlledGate(db);
     server = StampedServer();
-    c = ProviderContainer(
+    c = testContainer(
+      db: db,
+      api: server.client,
+      gate: controlled.gate,
+      offline: false,
       overrides: [
-        databaseProvider.overrideWithValue(db),
-        apiClientProvider.overrideWithValue(server.client),
         appInfoProvider.overrideWith(
           (ref) async => AppInfo.fromJson({'history': {'version': 1}}),
         ),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
       ],
     );
+    // Teardowns run in reverse: the gate first, then the scope, then the
+    // database.
+    addTearDown(controlled.dispose);
     final repo = HistoryRepository(db);
     for (var i = 0; i < events; i++) {
       await repo.insertLocal(token, _event(i));
@@ -79,12 +78,6 @@ void main() {
     controlled.respond(boundInstance);
     await pumpEventQueue();
     expect(controlled.gate.state, isA<BindingVerified>());
-  });
-
-  tearDown(() async {
-    controlled.dispose();
-    c.dispose();
-    await db.close();
   });
 
   Future<List<Object>> historySnapshot() async => [

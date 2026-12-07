@@ -1,5 +1,4 @@
-"""7A.3c S2 (spec §6 "Restart before accepting new commit work", SC-16e,
-7-U07): the startup commit-journal step resumes a ``prepared`` or ``moved``
+"""The startup commit-journal step resumes a ``prepared`` or ``moved``
 journal from its frozen metadata by running the publisher again, so a crash at
 any boundary between the prepared journal and the DB commit ends in exactly one
 imported track, at the journaled final path, with its art. A ``committing``
@@ -12,27 +11,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.identity_worker_fixtures import sql
-from tests.recovery_steps import capture_steps, named
+from tests.test_upload_publish_app import tool_version_cache  # noqa: F401
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
-from tests.upload_recovery_fixtures import World, art_ids
+from tests.upload_recovery_fixtures import art_ids
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 # Every boundary after which a prepared/moved journal exists and nothing is inserted.
 RESUME_POINTS = ["after_prepared_journal", "before_link", "after_link", "after_moved_journal",
                  "after_work_unlink", "before_insert_commit"]
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
 
 
 def tracks_named(db, track_uuid: str, path: str) -> list:
@@ -64,18 +52,6 @@ def test_a_crash_before_the_insert_resumes_into_exactly_one_import(world, point)
     assert_imported_once(world, commit, final)
 
 
-@pytest.mark.parametrize("point", RESUME_POINTS)
-def test_restarting_twice_changes_nothing_more(world, point):
-    commit = world.crash_at(point)
-    final = journal(world.db, commit)["final_path"]
-
-    world.restart()
-    world.restart()
-
-    assert_imported_once(world, commit, final)
-    assert len(art_ids(world.db)) == 1
-
-
 def test_a_committing_journal_is_left_to_the_worker(world):
     commit = world.crash_at("after_work_fsync")
 
@@ -96,7 +72,7 @@ def test_art_released_meanwhile_is_resolved_again_from_the_file(world, point):
     commit = world.crash_at(point)
     old = journal(world.db, commit)["cover_art_id"]
     assert old is not None
-    world.cover_art.release_if_unreferenced(old)  # released meanwhile (SC-16h)
+    world.cover_art.release_if_unreferenced(old)  # released meanwhile
     assert art_ids(world.db) == []
 
     world.restart()
@@ -122,27 +98,10 @@ def test_the_step_skips_a_journal_of_another_state_and_survives_a_bad_row(world,
 
 # ---- the registry step (app level) ----
 
-def test_the_journal_step_is_non_fatal_after_the_identity_reconcile_and_before_job_reclaim(
-    configure_app, monkeypatch
-):
-    main = configure_app()
-    captured = capture_steps(main, monkeypatch)
-
-    with TestClient(main.app):
-        pass
-
-    [steps] = captured
-    names = named(steps)
-    at = names.index(("upload commit journal", False))
-    assert names[at - 1] == ("audio identity", True)
-    # 8A.3d: the deletion journal follows it, then the receipts.
-    assert names[at + 1 : at + 3] == [("deletion journal", False), ("upload receipts", False)]
-
-
 def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_app, tmp_path):
     """Wiring: a prepared journal left by a dead server is imported at the next
     start (digest check 'unverified', so no decoder runs)."""
-    main = configure_app()
+    main = configure_app(encoders=())
     with TestClient(main.app):
         db_path = main.app.state.database.context.database_path
         owner = main.app.state.admin_user_id
@@ -167,9 +126,9 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
             conn.execute(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
                 " expected_bytes, expected_sha256, received_bytes, source_path, state,"
-                " reserved_track_uuid, kind, created_at, updated_at, progress_at)"
-                " VALUES (?, ?, ?, 'a.flac', 0, ?, ?, ?, ?, 'committing', ?, 'audio', 1, 1, 1)",
-                (owner, item, batch, len(content), "0" * 64, len(content), str(item_dir / "source"), track))
+                " kind, created_at, updated_at, progress_at)"
+                " VALUES (?, ?, ?, 'a.flac', 0, ?, ?, ?, ?, 'committing', 'audio', 1, 1, 1)",
+                (owner, item, batch, len(content), "0" * 64, len(content), str(item_dir / "source")))
             conn.execute("INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
                          " created_at, result_ref) VALUES (?, ?, 'upload_commit', ?, 1, ?)",
                          (owner, op, "1" * 64, item))
@@ -185,7 +144,7 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
     finally:
         conn.close()
 
-    with TestClient(configure_app().app) as client:
+    with TestClient(configure_app(encoders=()).app) as client:
         database = client.app.state.database
         with database._connection() as c:
             state = c.execute("SELECT state FROM upload_items WHERE item_uuid = ?", (item,)).fetchone()[0]

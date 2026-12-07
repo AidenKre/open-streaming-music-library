@@ -1,8 +1,7 @@
-// 6-R2-11c (6-R07 injected repository failure, then Retry): the real
-// HomeController and the real Home view together, over a recents
-// repository whose first query fails. The error section is shown, Retry
-// re-subscribes through the controller, and the rail appears.
-import 'package:drift/native.dart';
+// An injected repository failure, then Retry: the real HomeController and
+// the real Home view together, over a recents repository whose first query
+// fails. The error section is shown, Retry re-subscribes through the
+// controller, and the rail appears.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
@@ -12,6 +11,7 @@ import 'package:frontend/ui/home/home_page.dart';
 
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import '../../repositories/catalog_seed.dart';
 import '../browse_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
@@ -38,7 +38,7 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(uuid: 'a', title: 'Alpha Song', artistId: 1, artist: 'Ann',
           albumId: 1, album: 'One'),
@@ -46,11 +46,7 @@ void main() {
     await seedTestBinding(db, instanceId: 'srv-1', reconciled: true);
     await CatalogSeed(db).click('track', 'a', at: 1000);
     harness = await BrowseHarness.create(db);
-  });
-
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
   testWidgets('a failed recents query shows Retry; Retry shows the rail',

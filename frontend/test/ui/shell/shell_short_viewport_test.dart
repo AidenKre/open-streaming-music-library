@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,20 +13,21 @@ import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
-/// 4B.1 short viewport (phase-4 §8): the banner region is capped at 30% of
-/// the body, scrolls, and says how many notifications it holds; the player
-/// and navigation stay reachable; tiny windows scroll instead of overflow.
+/// Short viewport: the banner region is capped at 30% of the body, scrolls,
+/// and says how many notifications it holds; the player and navigation stay
+/// reachable; tiny windows scroll instead of overflow.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'd1',
@@ -181,8 +181,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4B(b) F1: the stack's limit and the 30% cap use the AVAILABLE
-  // body height, so the top bar stays reachable even with every surface up.
+  // The stack's limit and the 30% cap use the AVAILABLE body height, so the
+  // top bar stays reachable even with every surface up.
   testWidgets('tiny window, all banners + player: the top bar stays '
       'reachable', (tester) async {
     await pumpShell(tester, size: const Size(800, 260), textScale: 2);
@@ -196,8 +196,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Re-audit 4B #1: with a route pushed, its own AppBar (and back button)
-  // stays reachable on a tiny window with every surface up.
+  // With a route pushed, its own AppBar (and back button) stays reachable
+  // on a tiny window with every surface up.
   testWidgets('tiny window, route pushed: its back button stays reachable', (
     tester,
   ) async {

@@ -1,7 +1,6 @@
-// Phase 9C.1 S1: the annual recap snapshot (spec §6 paragraph 1; review
-// 9-U06 tie/empty/year-so-far, 9-U02 "no busiest month for an all-zero
-// year"). Inputs are hand-built statistics; every expected value is written
-// out here from the spec, not computed.
+// The annual recap snapshot: ties, empty and year-so-far cases, and no
+// busiest month for an all-zero year. Inputs are hand-built statistics; every
+// expected value is written out here, not computed.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/models/listening_stats.dart';

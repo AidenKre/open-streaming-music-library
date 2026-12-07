@@ -1,9 +1,8 @@
-// Phase 9 §6 (9C.2): a recap export goes through an owned temporary file to
-// the place the user chose, or to the share sheet. Only the platform (save
-// panel, share sheet, temporary directory) is faked; the files are real.
-// Cases: exit proof (cancel leaves no file, an existing name is not
-// overwritten, the temporary file is removed on every path), 9-U06 export
-// cancellation / overwrite / temporary clean-up, 9-Y03 unit half.
+// A recap export goes through an owned temporary file to the place the user
+// chose, or to the share sheet. Only the platform (save panel, share sheet,
+// temporary directory) is faked; the files are real. Cases: cancel leaves no
+// file, an existing name is not overwritten, the temporary file is removed on
+// every path.
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -196,10 +195,10 @@ void main() {
       expect(Directory(owned).listSync(), isEmpty);
     });
 
-    // Review r1 F4: under the macOS sandbox (or across volumes) the move
-    // from the temporary folder can fail; the bytes are then written in
-    // place. Here the move fails because the export's own folder is made
-    // read-only while the panel is open.
+    // Under the macOS sandbox (or across volumes) the move from the temporary
+    // folder can fail; the bytes are then written in place. Here the move fails
+    // because the export's own folder is made read-only while the panel is
+    // open.
     for (final existing in [false, true]) {
       test('when the move fails the bytes are written in place '
           '(${existing ? 'confirmed replace' : 'new file'})',
@@ -423,10 +422,9 @@ void main() {
     });
   });
 
-  // Pre-merge review C2-03: a local reset (Disconnect, a user switch)
-  // removes the owned folder, so the previous person's shared recap does not
-  // stay on the device until the next export. Only that folder; never what a
-  // link points to.
+  // A local reset (Disconnect, a user switch) removes the owned folder, so the
+  // previous person's shared recap does not stay on the device until the next
+  // export. Only that folder; never what a link points to.
   group('a local reset', () {
     String owned() => p.join(tempRoot.path, RecapExportFiles.folderName);
     Future<RecapShareOutcome> share() =>
@@ -474,9 +472,9 @@ void main() {
           FileSystemEntityType.notFound);
     });
 
-    // Pre-merge review r1 R-1: a folder that cannot be removed is logged and
-    // left for the next export's sweep; it never fails the reset (which
-    // would keep the reset marker and refuse every connect).
+    // A folder that cannot be removed is logged and left for the next export's
+    // sweep; it never fails the reset (which would keep the reset marker and
+    // refuse every connect).
     test('a folder that cannot be removed is logged, not a reset failure',
         skip: skipUnlessChmodDenies, () async {
       final leftover = Directory(p.join(owned(), 'export-crashed'))
@@ -501,8 +499,8 @@ void main() {
     });
   });
 
-  // Other-issues row 75: a failed save or share writes one log line with the
-  // step and the error's type, never its message or a path.
+  // A failed save or share writes one log line with the step and the error's
+  // type, never its message or a path.
   group('failures are logged with the step and the error type only', () {
     void expectOneLine(String step, String type, List<String> secrets) {
       expect(logs, hasLength(1), reason: '$logs');

@@ -1,10 +1,11 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
+import 'package:frontend/ui/artist_page.dart' show ArtistsPage;
 import 'package:frontend/ui/downloaded_tracks_page.dart';
+import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/get_info_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/session/session_host.dart';
@@ -15,19 +16,20 @@ import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
-/// 4B.1 (phase-4 §8): every surface inside the shell pads its end by the
-/// MEASURED bottom chrome, so its last item is reachable above the glass.
+/// Every surface inside the shell pads its end by the MEASURED bottom
+/// chrome, so its last item is reachable above the glass.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, [
       // Artist 1: 20 single-track albums (artist detail grid).
       for (var i = 1; i <= 20; i++)
@@ -83,20 +85,38 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Page to the true end (growing windows), then check the last item.
+  /// Page to the true end (growing windows), then check the last item. Each
+  /// jump to the end is followed by a settle and a fresh read of the extent:
+  /// the scroll goes on while the extent grows, and ends only after a jump at
+  /// the settled extent with nothing pending. [pager] is the paged page whose
+  /// mounted state says whether its window still has more, is loading or has
+  /// failed; without it (search results, a list shorter than a page) the
+  /// settled extent alone says the end was reached.
   Future<void> expectLastAboveChrome(
     WidgetTester tester,
     Finder within,
-    Finder items,
-  ) async {
+    Finder items, {
+    Finder? pager,
+  }) async {
     final scrollable = find
         .descendant(of: within, matching: find.byType(Scrollable))
         .last;
-    for (var i = 0; i < 8; i++) {
-      final pos = tester.state<ScrollableState>(scrollable).position;
-      pos.jumpTo(pos.maxScrollExtent);
-      await tester.pumpAndSettle();
+    bool pending() {
+      if (pager == null) return false;
+      final page = tester.state(pager) as CursorPaginationMixin<Object?>;
+      return page.hasMore || page.isLoading || page.paginationFailed;
     }
+
+    var atEnd = false;
+    for (var jumps = 0; jumps < 8 && !atEnd; jumps++) {
+      final pos = tester.state<ScrollableState>(scrollable).position;
+      final extent = pos.maxScrollExtent;
+      pos.jumpTo(extent);
+      await tester.pumpAndSettle();
+      final settled = tester.state<ScrollableState>(scrollable).position;
+      atEnd = settled.maxScrollExtent == extent && !pending();
+    }
+    expect(atEnd, isTrue, reason: 'the list never reached its terminal rows');
     final last = tester.getRect(
       find.descendant(of: within, matching: items).last,
     );
@@ -121,6 +141,7 @@ void main() {
       tester,
       find.byType(ArtistsBrowsePage),
       find.byType(LibraryCard),
+      pager: find.byType(ArtistsPage),
     );
     await teardownTree(tester);
   });
@@ -132,6 +153,7 @@ void main() {
       tester,
       find.byType(AlbumsBrowsePage),
       find.byType(LibraryCard),
+      pager: find.byType(AlbumsPage),
     );
     await teardownTree(tester);
   });
@@ -143,6 +165,7 @@ void main() {
       tester,
       find.byType(TracksBrowsePage),
       find.byType(TrackTile),
+      pager: find.byType(TracksPage),
     );
     await tester.enterText(
       find.widgetWithText(TextField, 'Search tracks'),
@@ -178,6 +201,7 @@ void main() {
       tester,
       find.byType(AlbumsPage).last,
       find.byType(LibraryCard),
+      pager: find.byType(AlbumsPage).last,
     );
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -198,6 +222,7 @@ void main() {
       tester,
       find.byType(TracksPage).last,
       find.byType(TrackTile),
+      pager: find.byType(TracksPage).last,
     );
     await teardownTree(tester);
   });

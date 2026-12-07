@@ -18,7 +18,6 @@ mixin _BrowseQueries on _$AppDatabase {
     final vars = <Variable>[];
     final whereClauses = <String>[];
 
-    // Search parameters
     for (final param in searchParams) {
       final alias = aliasMap(param.column);
       if (param.value == null) {
@@ -29,7 +28,6 @@ mixin _BrowseQueries on _$AppDatabase {
       }
     }
 
-    // Artist/album ID filters
     if (artistId != null) {
       whereClauses.add('tm."artist_id" = ?');
       vars.add(Variable.withInt(artistId));
@@ -135,7 +133,7 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
-  /// SC-12 by-ID album resolver: one query over the shared album projection,
+  /// By-ID album resolver: one query over the shared album projection,
   /// returned in the order of [ids] with missing ids dropped.
   /// [downloadedArtOnly] picks the cover from usable downloads only (the
   /// offline local-art variant, the same subquery the Downloaded grids use);
@@ -159,7 +157,7 @@ mixin _BrowseQueries on _$AppDatabase {
     ];
   }
 
-  /// SC-12 by-ID artist resolver; same contract as [getAlbumsByIds].
+  /// By-ID artist resolver; same contract as [getAlbumsByIds].
   Future<List<QueryRow>> getArtistsByIds(
     List<int> ids, {
     bool downloadedArtOnly = false,
@@ -179,31 +177,40 @@ mixin _BrowseQueries on _$AppDatabase {
     ];
   }
 
-  Future<List<QueryRow>> getTracksByUuids(List<String> uuids) {
-    if (uuids.isEmpty) return Future.value([]);
+  /// The uuids one statement asks about: well under SQLite's limit on
+  /// variables, which a long list would pass.
+  static const _uuidsPerRead = 500;
 
-    final placeholders = List.filled(uuids.length, '?').join(', ');
-    final vars = uuids.map((u) => Variable.withString(u)).toList();
+  Future<List<QueryRow>> getTracksByUuids(List<String> uuids) async {
+    if (uuids.isEmpty) return [];
 
-    final sql =
-        'SELECT $trackSelectColumns '
-        'FROM trackmetadata AS tm '
-        'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
-        'WHERE tm.uuid_id IN ($placeholders)';
-
-    return customSelect(
-      sql,
-      variables: vars,
-      readsFrom: {trackmetadata, tracks},
-    ).get().then((rows) {
-      final rowsByUuid = {
-        for (final row in rows) row.read<String>('uuid_id'): row,
-      };
-      return [
-        for (final uuid in uuids)
-          if (rowsByUuid.containsKey(uuid)) rowsByUuid[uuid]!,
-      ];
-    });
+    final rowsByUuid = <String, QueryRow>{};
+    for (var start = 0; start < uuids.length; start += _uuidsPerRead) {
+      final chunk = uuids.sublist(
+        start,
+        start + _uuidsPerRead < uuids.length
+            ? start + _uuidsPerRead
+            : uuids.length,
+      );
+      final placeholders = List.filled(chunk.length, '?').join(', ');
+      final sql =
+          'SELECT $trackSelectColumns '
+          'FROM trackmetadata AS tm '
+          'INNER JOIN tracks AS t ON tm.uuid_id = t.uuid_id '
+          'WHERE tm.uuid_id IN ($placeholders)';
+      final rows = await customSelect(
+        sql,
+        variables: [for (final u in chunk) Variable.withString(u)],
+        readsFrom: {trackmetadata, tracks},
+      ).get();
+      for (final row in rows) {
+        rowsByUuid[row.read<String>('uuid_id')] = row;
+      }
+    }
+    return [
+      for (final uuid in uuids)
+        if (rowsByUuid.containsKey(uuid)) rowsByUuid[uuid]!,
+    ];
   }
 
   // ── Artist queries ────────────────────────────────────────────────────
@@ -248,7 +255,6 @@ mixin _BrowseQueries on _$AppDatabase {
       query += ' WHERE ${whereClauses.join(' AND ')}';
     }
 
-    // ORDER BY
     if (orderBy.isNotEmpty) {
       final orderParts = <String>[];
       for (final o in orderBy) {
@@ -299,7 +305,6 @@ mixin _BrowseQueries on _$AppDatabase {
       sql += ' WHERE ${whereClauses.join(' AND ')}';
     }
 
-    // ORDER BY
     if (orderBy.isNotEmpty) {
       final orderParts = <String>[];
       for (final o in orderBy) {
@@ -363,8 +368,19 @@ mixin _BrowseQueries on _$AppDatabase {
     ).watch();
   }
 
+  /// The best [limitPerType] matches per requested kind, in FTS rank order.
+  /// Each ranked query reads ONE row beyond the limit: the extra row is never
+  /// returned, it only sets that kind's `more…` flag (more matches exist than
+  /// are returned).
   Future<
-    ({List<QueryRow> tracks, List<QueryRow> artists, List<QueryRow> albums})
+    ({
+      List<QueryRow> tracks,
+      List<QueryRow> artists,
+      List<QueryRow> albums,
+      bool moreTracks,
+      bool moreArtists,
+      bool moreAlbums,
+    })
   >
   getSearchResults(
     String query, {
@@ -380,12 +396,18 @@ mixin _BrowseQueries on _$AppDatabase {
         tracks: <QueryRow>[],
         artists: <QueryRow>[],
         albums: <QueryRow>[],
+        moreTracks: false,
+        moreArtists: false,
+        moreAlbums: false,
       );
     }
 
     final resultTracks = <QueryRow>[];
     final resultArtists = <QueryRow>[];
     final resultAlbums = <QueryRow>[];
+    var moreTracks = false;
+    var moreArtists = false;
+    var moreAlbums = false;
 
     // When downloadedOnly, the filter is applied INSIDE the FTS query, before
     // LIMIT — otherwise a downloaded match ranked below limitPerType would be
@@ -406,12 +428,14 @@ mixin _BrowseQueries on _$AppDatabase {
         '$trackDownloadedFilter ORDER BY rank, rowid LIMIT ?',
         variables: [
           Variable.withString(ftsQuery),
-          Variable.withInt(limitPerType),
+          Variable.withInt(limitPerType + 1),
         ],
         readsFrom: {},
       ).get();
-      if (ftsRows.isNotEmpty) {
-        final trackIds = ftsRows.map((r) => r.read<int>('rowid')).toList();
+      moreTracks = ftsRows.length > limitPerType;
+      final shownRows = ftsRows.take(limitPerType).toList();
+      if (shownRows.isNotEmpty) {
+        final trackIds = shownRows.map((r) => r.read<int>('rowid')).toList();
         final placeholders = List.filled(trackIds.length, '?').join(', ');
         final vars = trackIds.map((id) => Variable.withInt(id)).toList();
         final fullRows = await customSelect(
@@ -441,12 +465,14 @@ mixin _BrowseQueries on _$AppDatabase {
         '$artistDownloadedFilter ORDER BY rank, rowid LIMIT ?',
         variables: [
           Variable.withString(ftsQuery),
-          Variable.withInt(limitPerType),
+          Variable.withInt(limitPerType + 1),
         ],
         readsFrom: {},
       ).get();
-      if (ftsRows.isNotEmpty) {
-        final artistIds = ftsRows.map((r) => r.read<int>('rowid')).toList();
+      moreArtists = ftsRows.length > limitPerType;
+      final shownRows = ftsRows.take(limitPerType).toList();
+      if (shownRows.isNotEmpty) {
+        final artistIds = shownRows.map((r) => r.read<int>('rowid')).toList();
         resultArtists.addAll(
           await getArtistsByIds(artistIds, downloadedArtOnly: downloadedOnly),
         );
@@ -459,18 +485,27 @@ mixin _BrowseQueries on _$AppDatabase {
         '$albumDownloadedFilter ORDER BY rank, rowid LIMIT ?',
         variables: [
           Variable.withString(ftsQuery),
-          Variable.withInt(limitPerType),
+          Variable.withInt(limitPerType + 1),
         ],
         readsFrom: {},
       ).get();
-      if (ftsRows.isNotEmpty) {
-        final albumIds = ftsRows.map((r) => r.read<int>('rowid')).toList();
+      moreAlbums = ftsRows.length > limitPerType;
+      final shownRows = ftsRows.take(limitPerType).toList();
+      if (shownRows.isNotEmpty) {
+        final albumIds = shownRows.map((r) => r.read<int>('rowid')).toList();
         resultAlbums.addAll(
           await getAlbumsByIds(albumIds, downloadedArtOnly: downloadedOnly),
         );
       }
     }
 
-    return (tracks: resultTracks, artists: resultArtists, albums: resultAlbums);
+    return (
+      tracks: resultTracks,
+      artists: resultArtists,
+      albums: resultAlbums,
+      moreTracks: moreTracks,
+      moreArtists: moreArtists,
+      moreAlbums: moreAlbums,
+    );
   }
 }

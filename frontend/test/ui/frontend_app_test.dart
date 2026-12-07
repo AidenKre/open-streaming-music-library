@@ -1,13 +1,11 @@
-// Phase M §7.2 "Credentials enter the scope before it is built" (M-U19
-// scope): FrontendApp loads the session URL asynchronously BEFORE each keyed
-// scope build, and `onSessionChanged()` re-reads it, then bumps the
-// generation, so every scope's client is built from its own immutable URL.
-// M.3b: the stored credentials are loaded the same way, before each scope
-// build, so the scope's client carries that scope's immutable credentials.
+// FrontendApp loads the session URL asynchronously BEFORE each keyed scope
+// build, and `onSessionChanged()` re-reads it, then bumps the generation,
+// so every scope's client is built from its own immutable URL. The stored
+// credentials are loaded the same way, before each scope build, so the
+// scope's client carries that scope's immutable credentials.
 import 'dart:async';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -32,6 +30,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 import 'fake_player_controls.dart';
 import 'fake_session_controls.dart';
 import 'browse_harness.dart' show teardownTree;
@@ -52,7 +51,7 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     dir = await Directory.systemTemp.createTemp('frontend_app_test_');
     loads = [];
     secure = FakeSecureBackend();
@@ -61,7 +60,6 @@ void main() {
   });
 
   tearDown(() async {
-    await db.close();
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
@@ -148,9 +146,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Sign-off s7-app-texts item 2 (review r1 #7): the process's one session
-  // log file reaches every scope, also after a rebuild, so its writes stay
-  // in one serialized chain.
+  // The process's one session log file reaches every scope, also after a
+  // rebuild, so its writes stay in one serialized chain.
   testWidgets('every scope gets the app\'s session log file', (tester) async {
     final log = SessionEventLogFile(dir);
     await tester.pumpWidget(app(sessionEventLog: log));
@@ -258,8 +255,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 finding 5: overlapping onSessionChanged calls apply only the
-  // newest result, and a failing credentials read still builds a scope.
+  // Overlapping onSessionChanged calls apply only the newest result, and a
+  // failing credentials read still builds a scope.
   testWidgets('an older load finishing last never replaces a newer one',
       (tester) async {
     final credentialLoads = <Completer<Credentials?>>[];
@@ -307,8 +304,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // M.3b review 2 (UI side, M.3c): unknown is not absent. The scope learns
-  // the read failed, so launch shows a retry state instead of Log in.
+  // Unknown is not absent: the scope learns the read failed, so launch shows
+  // a retry state instead of Log in.
   testWidgets('a failed credentials read is marked unavailable in the scope',
       (tester) async {
     await tester.pumpWidget(app(
@@ -322,8 +319,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 m-R1-46: a prefs failure while loading the saved URL must not
-  // leave the splash up forever: the scope is built with no URL.
+  // A prefs failure while loading the saved URL must not leave the splash
+  // up forever: the scope is built with no URL.
   testWidgets('a session-URL load that throws still builds a scope',
       (tester) async {
     await tester.pumpWidget(app());
@@ -347,8 +344,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Phase M §7.2/§7.7 (M-U24): the scope's 401 hook is the session's
-  // signed-out reason, once the bound server's identity is read again.
+  // The scope's 401 hook is the session's signed-out reason, once the bound
+  // server's identity is read again.
   testWidgets("the scope's 401 hook sets the session's signed-out reason",
       (tester) async {
     await tester.runAsync(() async {

@@ -1,9 +1,8 @@
-// Phase 7 §7 ("Leaving Uploads does not cancel active transfer; explicit
-// cancel does") and the 7B.1d visibility seam: the page drives polling —
-// visible while it is open and the app is in the foreground, not visible
-// when it is left or the app goes to the background. Leaving the route
-// cancels and quiesces nothing.
-import 'package:drift/native.dart';
+// Leaving Uploads does not cancel an active transfer; explicit cancel does.
+// The page drives polling through a visibility seam: visible while it is
+// open and the app is in the foreground, not visible when it is left or the
+// app goes to the background. Leaving the route cancels and quiesces
+// nothing.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,6 +13,8 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
+import '../../helpers/server_binding.dart';
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
@@ -32,12 +33,10 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    // Before the database closes.
+    addTearDown(harness.dispose);
   });
 
   /// A root page with a button that pushes the Uploads page.
@@ -119,10 +118,27 @@ void main() {
     final manager = _RecordingManager();
     final visibility = NotifierUploadsVisibility();
     addTearDown(visibility.dispose);
+    // The list's rows come from the intents themselves.
+    final token = await seedTestBinding(db);
+    await db
+        .into(db.uploadIntents)
+        .insert(
+          UploadIntentsCompanion.insert(
+            itemUuid: 'a',
+            batchUuid: 'b-1',
+            selectionIndex: 0,
+            displayName: 'a.flac',
+            lastState: 'allocated',
+            localBindingId: token,
+            createdAt: 1,
+            updatedAt: 1,
+          ),
+        );
     await tester.pumpWidget(
       app([
         uploadManagerProvider.overrideWithValue(manager),
         uploadsVisibilityProvider.overrideWithValue(visibility),
+        uploadUsageProvider.overrideWith(NoUploadUsage.new),
         uploadsOverviewProvider.overrideWith(
           (ref) => fakeUploadsOverview([fakeUploadRow('a', cancel: true)]),
         ),

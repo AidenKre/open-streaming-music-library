@@ -1,11 +1,9 @@
-// 8B.3 S7: the Possible duplicates page renders DuplicatesControls and
-// forwards every input to it (SC-26).
-//  * Spec §6 Header / List / Row actions / Rules (quoted in the controller
-//    and model tests). Exit proof: the header's wording for each coverage
-//    state; the order of the bands; Undo restores; Delete is hidden when the
-//    switch is off.
-//  * Brief: a null field is unknown, shown as unknown, never highlighted;
-//    "Delete this copy" opens 8B.1c's single-track review naming the copy;
+// The Possible duplicates page renders DuplicatesControls and forwards
+// every input to it.
+//  * The header's wording for each coverage state; the order of the bands;
+//    Undo restores; Delete is hidden when the switch is off.
+//  * A null field is unknown, shown as unknown, never highlighted;
+//    "Delete this copy" opens the single-track review naming the copy;
 //    no bulk action, no suggested winner; leaving stops the preview from the
 //    pop event.
 import 'package:flutter/material.dart';
@@ -475,9 +473,9 @@ void main() {
     });
   });
 
-  // Refactor APP-DUP (SP-UX-01(b), guide B.14): the page's "Couldn't load"
-  // notices are the shared LoadFailureNotice (its look: spacing and text
-  // style), with the page's own words and Retry.
+  // The page's "Couldn't load" notices are the shared LoadFailureNotice
+  // (its look: spacing and text style), with the page's own words and
+  // Retry.
   group('the shared load-failure notice', () {
     Finder notice(String text) => find.ancestor(
       of: find.text(text),
@@ -527,7 +525,7 @@ void main() {
     });
   });
 
-  // U33-B-02: "needs a connection" (offline, or the binding unverified)
+  // "Needs a connection" (offline, or the binding unverified)
   // offers one Retry, which refreshes, and never spins.
   testWidgets('needs a connection offers Retry, which refreshes',
       (tester) async {
@@ -543,8 +541,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Refactor APP-DUP (section 6 #11): the page says the controller's reason
-  // at both sites, the header and the list.
+  // The page says the controller's reason at both sites, the header and
+  // the list.
   testWidgets('needs a connection says the controller\'s reason at both sites',
       (tester) async {
     fake.unreachableText = 'Reason words.';
@@ -589,7 +587,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 R6: an empty loaded page with more pages to come is not "no
+  // An empty loaded page with more pages to come is not "no
   // pairs" (the rest are unknown until loaded).
   testWidgets('no rows but more pages: no empty claim, Load more offered',
       (tester) async {
@@ -612,5 +610,48 @@ void main() {
     await open(tester, size: const Size(320, 640));
     expect(tester.takeException(), isNull);
     await teardownTree(tester);
+  });
+
+  // The list notice's Retry resumes at the page that failed; the header's
+  // Retry reads everything again.
+  group('which refresh each Retry calls', () {
+    testWidgets('the failed list notice resumes', (tester) async {
+      fake.listLoad = DuplicatesLoad.failed;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('retry-list')));
+      expect(fake.calls, contains('refresh resume'));
+      await teardownTree(tester);
+    });
+
+    testWidgets('the list notice that needs a connection resumes',
+        (tester) async {
+      fake.summaryLoad = DuplicatesLoad.loaded;
+      fake.listLoad = DuplicatesLoad.needsConnection;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('retry-connection')));
+      expect(fake.calls, contains('refresh resume'));
+      await teardownTree(tester);
+    });
+
+    testWidgets('the failed scan status in the header reads everything again',
+        (tester) async {
+      fake.summaryLoad = DuplicatesLoad.failed;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('retry-summary')));
+      expect(fake.calls, contains('refresh'));
+      expect(fake.calls, isNot(contains('refresh resume')));
+      await teardownTree(tester);
+    });
+
+    testWidgets('the header that needs a connection reads everything again',
+        (tester) async {
+      fake.summaryLoad = DuplicatesLoad.needsConnection;
+      fake.listLoad = DuplicatesLoad.loaded;
+      await open(tester);
+      await tester.tap(find.byKey(const Key('retry-connection')));
+      expect(fake.calls, contains('refresh'));
+      expect(fake.calls, isNot(contains('refresh resume')));
+      await teardownTree(tester);
+    });
   });
 }

@@ -1,9 +1,9 @@
-"""Phase 6.5A.2b, plan D13 / DEV-6.5-03: the settle check is an identity writer.
+"""The settle check is an identity writer.
 
-When a file changed after import (Phase M's settle check, DEV-M-15), the exact
-digest taken before the move and any fingerprint taken since came from a
-partial file. The refresh marks every identity layer stale (``'settle'``) in
-its own transaction and signals the worker after the commit.
+When a file changed after import (the settle check), the exact digest taken
+before the move and any fingerprint taken since came from a partial file. The
+refresh marks every identity layer stale (``'settle'``) in its own transaction
+and signals the worker after the commit.
 """
 
 import sqlite3
@@ -13,9 +13,13 @@ import pytest
 
 from app.database.database import Database
 from app.models.track_meta_data import TrackMetaData
-from app.services.settle_check import make_settle_refresh
+from app.services import audio_identity, metadata
+from app.services.ffmpeg_runner import CaptureTimeout
+from app.services.settle_check import Refresh, make_settle_refresh
 from app.services.track_locks import TrackLocks
 from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sql_rows
+from tests.tool_stand_ins import CaptureRunner
 from tests.identity_editor_fixtures import SpyWakeup, _identity, _settle
 from tests.track_editor_fixtures import _add_track, _db
 
@@ -24,8 +28,8 @@ WHOLE = TrackMetaData(title="Lucky", artist="Radiohead", codec="flac", duration=
 
 
 def _settle_marked(row, fp_state="pending"):
-    # Pre-merge A3-01: the file changed, so the old digest is cleared (unknown
-    # until the worker hashes it again), never left to match as an exact copy.
+    # The file changed, so the old digest is cleared (unknown until the worker
+    # hashes it again), never left to match as an exact copy.
     return (row["generation"], row["exact_state"], row["exact_kind"], row["exact_digest"],
             row["fp_state"], row["match_state"], row["priority"]) \
         == (4, "pending", None, None, fp_state, "pending", 0)
@@ -43,16 +47,12 @@ def _world(tmp_path):
 def _refresh(db, path, track, owner_id=None):
     return db.refresh_track_audio_properties(
         track.uuid_id, codec="flac", bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-        duration=4.0, owner_id=owner_id or db.owner_id,
+        duration=4.0, owner_id=owner_id or db.owner_id, file_size=None,
     )
 
 
 def _duration(db, uuid_id):
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        return conn.execute("SELECT duration FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)).fetchone()[0]
-    finally:
-        conn.close()
+    return sql_rows(db, "SELECT duration FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))[0][0]
 
 
 # --- the DB refresh marks every layer stale in its own transaction -----------------
@@ -117,7 +117,7 @@ def test_the_settle_refresh_signals_after_its_commit(tmp_path):
     wakeup = SpyWakeup(db, track.uuid_id)
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE):
-        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is True
+        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
 
     assert wakeup.seen == [4]
 
@@ -128,44 +128,44 @@ def test_a_skipped_settle_refresh_never_signals(tmp_path):
     moved = tmp_path / "elsewhere.flac"
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE):
-        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, moved) is False
+        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, moved) is Refresh.DONE
 
     assert wakeup.seen == []
     assert _identity(db, track.uuid_id) == before
 
 
 def test_a_changed_file_that_cannot_be_read_yet_is_still_marked_stale(tmp_path):
-    """Review F2: the file changed after import but cannot be probed right now.
+    """The file changed after import but cannot be probed right now.
     The identity taken from the old bytes is stale whether or not the next
     check can read the file, so the refresh marks it (and signals) now."""
     db, path, track, _ = _world(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
     with patch("app.services.settle_check.get_track_metadata", return_value=None):
-        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is True
+        assert _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path) is Refresh.KEEP_CHECKING
 
     assert _settle_marked(_identity(db, track.uuid_id))
     assert wakeup.seen == [4]
 
 
-# --- U05-A-06: the settle check's probe is bounded ---------------------------------
+# --- the settle check's probe is bounded ---------------------------------
 
 
-@pytest.mark.integration
 def test_a_hung_probe_in_the_settle_refresh_ends_within_the_bound(tmp_path, monkeypatch):
     """The settle check probes under the track lock: a probe that never
     answers must not hold it. Unreadable for now: the identity is still marked
     stale and the check keeps going."""
-    from tests import hanging_ffprobe
-
-    hanging_ffprobe.install(monkeypatch, tmp_path)
-    hanging_ffprobe.shorten_bound(monkeypatch)
+    monkeypatch.setattr(audio_identity, "PROBE_TIMEOUT_S", 0.3)
+    runner = CaptureRunner({"ffprobe": CaptureTimeout("settle probe timeout")})
+    monkeypatch.setattr(metadata, "run_capture", runner)
     db, path, track, _ = _world(tmp_path)
     wakeup = SpyWakeup(db, track.uuid_id)
 
-    with hanging_ffprobe.timed() as elapsed:
-        kept_checking = _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path)
+    kept_checking = _settle_refresh(db, wakeup)(track.uuid_id, db.owner_id, path)
 
-    assert elapsed() < hanging_ffprobe.WITHIN_S
-    assert kept_checking is True
+    assert [(cmd[0], cmd[-1], bound["timeout_s"], bound["max_stdout_bytes"])
+            for cmd, bound in runner.calls] \
+        == [("ffprobe", str(path), 0.3, metadata.METADATA_PROBE_MAX_STDOUT_BYTES)]
+    assert kept_checking is Refresh.KEEP_CHECKING
     assert _settle_marked(_identity(db, track.uuid_id))
+    assert wakeup.seen == [4]

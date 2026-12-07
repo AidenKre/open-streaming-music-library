@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 
-/// Settings as a session destination (SC-08): renders only the SC-21
+/// Settings as a session destination: renders only the Settings
 /// registry — ordered sections, each with its available rows; a section
 /// with no available row is hidden. No section is special-cased here. Opening
 /// it tells the controller once (what Settings shows from the server is read

@@ -1,8 +1,7 @@
-"""9D.2b (spec §7.9 kind 5, review 9-U09b): a rejected request of several rows
-marks them ``alone`` and each is sent once more on its own; a row rejected on
-its own is ``failed`` and never resent; ten rejected ``track.scrobble`` requests
-in a row stop the server. Only a rejected scrobble adds to that count and only
-an "ok" scrobble resets it."""
+"""A rejected request of several rows marks them ``alone`` and each is sent once
+more on its own; a row rejected on its own is ``failed`` and never resent; ten
+rejected ``track.scrobble`` requests in a row stop the server. Only a rejected
+scrobble adds to that count and only an "ok" scrobble resets it."""
 
 import pytest
 
@@ -15,9 +14,10 @@ from tests.lastfm_fake import failed, ok_scrobbles, ok_token, scrobble_result
 from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
+    ana,  # noqa: F401  (the fixture)
     connect_user,
-    make_rig,
     queue_row,
+    rig,  # noqa: F401  (the fixture)
     row,
     rows,
     sent,
@@ -29,16 +29,6 @@ T1, T2, T3 = NOW_S - 300, NOW_S - 200, NOW_S - 100
 
 def ok_one(t):
     return ok_scrobbles(1, 0, [scrobble_result(t)])
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
-
-
-@pytest.fixture
-def ana(rig):
-    return connect_user(rig, "ana")
 
 
 def test_a_rejected_batch_is_resent_one_row_per_request(rig, ana):

@@ -1,5 +1,4 @@
-"""Phase 8A.3b (spec §5 step 4, SC-16a, plan D8/D9; review 8-U04): the
-extracted in-transaction track delete.
+"""The in-transaction track delete.
 
 ``Database._delete_track_in(conn, uuid_id, *, owner_id) -> int`` runs inside
 the caller's ``BEGIN IMMEDIATE``: it allocates the tombstone through
@@ -16,7 +15,8 @@ import sqlite3
 import pytest
 
 from app.database import ANY_OWNER
-from app.database.database import Database, TrackAlreadyDeleted, TrackNotFound
+from app.database.core import TrackAlreadyDeleted, TrackNotFound
+from app.database.database import Database
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from tests.pending_deletion import mark_pending_deletion
@@ -27,13 +27,14 @@ class Boom(Exception):
     pass
 
 
-def add(db, tmp_path, uuid_id, title, artist, album, owner_id=None):
+def add(db, tmp_path, uuid_id, title, artist, album, owner_id=None, year=None):
     metadata = TrackMetaData(
         codec="flac", duration=2.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
     )
     metadata.title = title
     metadata.artist = artist
     metadata.album = album
+    metadata.year = year
     track = Track(file_path=tmp_path / f"{uuid_id}.flac", metadata=metadata)
     track.uuid_id = uuid_id
     kwargs = {} if owner_id is None else {"owner_id": owner_id}
@@ -145,6 +146,31 @@ def test_a_shared_artist_and_album_stay_while_another_track_uses_them(library):
     assert fts(db, "fts_albums", "togetheralbum") == 0
 
 
+def test_deleting_the_newest_member_lowers_the_named_albums_year(db, tmp_path):
+    add(db, tmp_path, "older", "Oldsong", "Yearband", "Yearalbum", year=2019)
+    add(db, tmp_path, "newer", "Newsong", "Yearband", "Yearalbum", year=2023)
+    assert one(db, "SELECT year FROM albums WHERE name = 'Yearalbum'") == (2023,)
+
+    delete_in(db, "newer")
+
+    assert one(db, "SELECT year FROM albums WHERE name = 'Yearalbum'") == (2019,)
+
+    delete_in(db, "older")
+
+    assert count(db, "SELECT count(*) FROM albums WHERE name = 'Yearalbum'") == 0
+
+
+def test_deleting_the_last_dated_member_leaves_the_named_albums_year_unknown(db, tmp_path):
+    add(db, tmp_path, "dated", "Datedsong", "Gapband", "Gapalbum", year=2021)
+    add(db, tmp_path, "undated", "Undatedsong", "Gapband", "Gapalbum", year=None)
+    assert one(db, "SELECT year FROM albums WHERE name = 'Gapalbum'") == (2021,)
+
+    delete_in(db, "dated")
+
+    assert count(db, "SELECT count(*) FROM albums WHERE name = 'Gapalbum'") == 1
+    assert one(db, "SELECT year FROM albums WHERE name = 'Gapalbum'") == (None,)
+
+
 # --- transaction ownership --------------------------------------------------------
 
 
@@ -200,7 +226,7 @@ def test_it_never_commits_on_its_own(library):
     assert tombstone(db, "lonely") is None
 
 
-# --- not found and already deleted (SC-28, D9) ------------------------------------
+# --- not found and already deleted ------------------------------------------------
 
 
 def test_an_unknown_uuid_raises_not_found_and_writes_nothing(library):

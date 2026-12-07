@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +33,10 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
+import '../helpers/pump_app.dart';
+import '../helpers/spy_inner_client.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 /// Stands in for the real flush + `/changes` pull. [bumpRevisionTo] writes a
@@ -58,6 +60,9 @@ class _StubTrackSync extends TrackSyncNotifier {
   final Completer<void>? gate;
   int syncFreshCalls = 0;
 
+  /// Completes when [syncFresh] is entered, before it waits on [gate].
+  final Completer<void> entered = Completer<void>();
+
   @override
   Future<TrackSyncState> build() async => const TrackSyncState();
 
@@ -67,6 +72,7 @@ class _StubTrackSync extends TrackSyncNotifier {
   @override
   Future<bool> syncFresh() async {
     syncFreshCalls++;
+    if (!entered.isCompleted) entered.complete();
     if (gate != null) await gate!.future;
     if (db != null && bumpUuid != null && bumpRevisionTo != null) {
       await db!.updateTrackRevision(bumpUuid!, bumpRevisionTo!);
@@ -128,15 +134,15 @@ const _capabilities = AppInfo(
   ),
 );
 
-Future<void> _insertTrack(
-  AppDatabase db, {
+/// The track and metadata rows [_insertTrack] writes, for a case that batches
+/// several tracks.
+({TracksCompanion track, TrackmetadataCompanion metadata}) _trackRows({
   required String uuid,
   String codec = 'flac',
   double bitrateKbps = 1000.0,
   int revision = 1,
-  String? filePath,
   String title = 'T',
-}) async {
+}) {
   final dto = ClientTrackDto.fromJson({
     'uuid_id': uuid,
     'created_at': 1000,
@@ -153,8 +159,30 @@ Future<void> _insertTrack(
       'has_album_art': false,
     },
   });
-  await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
-  await db.into(db.trackmetadata).insert(trackmetadataCompanionFromDto(dto));
+  return (
+    track: tracksCompanionFromDto(dto),
+    metadata: trackmetadataCompanionFromDto(dto),
+  );
+}
+
+Future<void> _insertTrack(
+  AppDatabase db, {
+  required String uuid,
+  String codec = 'flac',
+  double bitrateKbps = 1000.0,
+  int revision = 1,
+  String? filePath,
+  String title = 'T',
+}) async {
+  final rows = _trackRows(
+    uuid: uuid,
+    codec: codec,
+    bitrateKbps: bitrateKbps,
+    revision: revision,
+    title: title,
+  );
+  await db.into(db.tracks).insert(rows.track);
+  await db.into(db.trackmetadata).insert(rows.metadata);
   if (filePath != null) {
     await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid)))
         .write(TracksCompanion(filePath: Value(filePath)));
@@ -189,21 +217,11 @@ TrackUI _loadedTrack(String uuid) => TrackUI(
 ApiException _apiError(int status, Object detail) =>
     ApiException(status, jsonEncode({'detail': detail}));
 
-/// A transport whose delegate each test swaps after the scope exists. The
-/// default models an unreachable server.
-class _SwapClient extends http.BaseClient {
-  http.Client inner =
-      MockClient((_) async => throw const SocketException('down'));
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      inner.send(request);
-}
-
 void main() {
   late AppDatabase db;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
   });
 
   tearDown(() async {
@@ -622,11 +640,15 @@ void main() {
   group('TracksPage Convert… entry', () {
     late Directory tempDir;
     late LocalCoverArtStore coverStore;
-    late _SwapClient transport;
+    late SwapClient transport;
     late ApiClient api;
 
     setUp(() async {
-      transport = _SwapClient();
+      // Each test swaps the delegate after the scope exists; the first one
+      // models an unreachable server.
+      transport = SwapClient(
+        MockClient((_) async => throw const SocketException('down')),
+      );
       api = testApiClient('http://localhost:8000', transport);
       tempDir = await Directory.systemTemp.createTemp('convert-entry-test');
       coverStore = await LocalCoverArtStore.create(
@@ -652,7 +674,10 @@ void main() {
         coverArtStore: coverStore,
         directoryProvider: () async => tempDir,
       );
-      await tester.pumpWidget(ProviderScope(
+      await pumpApp(
+        tester,
+        const TracksPage(),
+        scaffold: true,
         overrides: [
           apiClientProvider.overrideWithValue(api),
           ...signedInOverrides,
@@ -665,19 +690,10 @@ void main() {
           conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
           offlineModeProvider.overrideWith(() => TestOffline(offline)),
         ],
-        child: const MaterialApp(home: Scaffold(body: TracksPage())),
-      ));
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.more_vert));
       await tester.pumpAndSettle();
-    }
-
-    // Unmounting TracksPage cancels a drift stream subscription, which
-    // schedules a zero-duration timer; flush it inside the test body so the
-    // binding's pending-timer invariant passes.
-    Future<void> teardownTree(WidgetTester tester) async {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump(const Duration(milliseconds: 1));
     }
 
     testWidgets('is shown when online, advertised, and a target is allowed',
@@ -735,14 +751,20 @@ void main() {
           );
         });
       // 'aaa' sorts first (equal artist/album/disc/track; uuid tiebreak).
-      await _insertTrack(db, uuid: 'aaa', title: 'Target', revision: 4);
-      for (var i = 0; i < 40; i++) {
-        await _insertTrack(
-          db,
-          uuid: 'u${i.toString().padLeft(2, '0')}',
-          title: 'Other $i',
-        );
-      }
+      final rows = [
+        _trackRows(uuid: 'aaa', title: 'Target', revision: 4),
+        for (var i = 0; i < 20; i++)
+          _trackRows(
+            uuid: 'u${i.toString().padLeft(2, '0')}',
+            title: 'Other $i',
+          ),
+      ];
+      await db.batch((batch) {
+        for (final r in rows) {
+          batch.insert(db.tracks, r.track);
+          batch.insert(db.trackmetadata, r.metadata);
+        }
+      });
       final manager = DownloadManager(
         apiClient: api,
         db: db,
@@ -750,6 +772,7 @@ void main() {
         directoryProvider: () async => tempDir,
       );
       final gate = Completer<void>();
+      final sync = _StubTrackSync(gate: gate);
       await tester.pumpWidget(ProviderScope(
         overrides: [
           apiClientProvider.overrideWithValue(api),
@@ -758,7 +781,7 @@ void main() {
           coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
           currentTrackProvider.overrideWithValue(null),
           downloadManagerProvider.overrideWithValue(manager),
-          trackSyncProvider.overrideWith(() => _StubTrackSync(gate: gate)),
+          trackSyncProvider.overrideWith(() => sync),
           appInfoProvider.overrideWith((ref) async => _capabilities),
           // The REAL jobs notifier, so the flow ends in an actual POST.
           offlineModeProvider.overrideWith(() => TestOffline(false)),
@@ -777,10 +800,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Convert…'));
       await tester.pump(); // flow starts; syncFresh is held on the gate
+      await sync.entered.future;
 
-      // Scroll the row far away so ListView.builder disposes it.
-      await tester.drag(find.byType(ListView), const Offset(0, -2800));
-      await tester.pumpAndSettle();
+      // Jump the list to its bottom so ListView.builder disposes the row.
+      final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await tester.pump();
       expect(find.text('Target', skipOffstage: false), findsNothing,
           reason: 'the row that started the flow is unmounted');
 
@@ -814,6 +839,13 @@ void main() {
             if (deleteStatus != 200) return http.Response('boom', deleteStatus);
             status = 'cancelled';
             return http.Response(jsonEncode({'cancelled': true}), 200);
+          }
+          if (req.url.queryParameters['status'] == failedJobStatus) {
+            return http.Response(
+              jsonEncode({'data': [], 'nextCursor': null}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
           }
           final wantsActive =
               req.url.queryParameters['status'] == activeJobStatuses;

@@ -1,7 +1,7 @@
-"""9D.2b (spec §7.6, §7.9 last paragraph, review 9-U08b): whatever Last.fm
-answers, no secret reaches a log, an exception or the database file. A failed
-request is logged with its HTTP status, the error code and at most 4 KiB of the
-reply, through the one redaction helper. Made-up values only."""
+"""Whatever Last.fm answers, no secret reaches a log, an exception or the
+database file. A failed request is logged with its HTTP status, the error code
+and at most 4 KiB of the reply, through the one redaction helper. Made-up
+values only."""
 
 import logging
 
@@ -10,14 +10,9 @@ import pytest
 
 from tests import lastfm_secrets as planted
 from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result, xml_reply
-from tests.lastfm_sender_rig import NOW_S, connect_user, make_rig, queue_row, session_key_for
-
-
-def _echo(text: str) -> str:
-    """A hostile reply message quoting every secret the server holds."""
-    return text + " ".join(
-        [planted.API_KEY, planted.API_SECRET, planted.CREDENTIAL_KEY, session_key_for("ana")]
-    )
+from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row, session_key_for
+from tests.lastfm_sender_rig import echo_secrets as _echo
+from tests.lastfm_sender_rig import rig  # noqa: F401  (the fixture)
 
 
 ANSWERS = {
@@ -34,9 +29,8 @@ ANSWERS = {
 
 
 @pytest.mark.parametrize("answer", ANSWERS.values(), ids=ANSWERS.keys())
-def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(tmp_path, caplog, capsys, answer):
+def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(tmp_path, rig, caplog, capsys, answer):
     caplog.set_level(logging.DEBUG)
-    rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)
     queue_row(rig, ana, listened_at_s=NOW_S - 50)
@@ -56,9 +50,8 @@ def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(tmp_path, caplog,
                 assert secret.encode() not in data, f"secret #{index} is in the database file"
 
 
-def test_an_undecryptable_key_leaks_nothing(tmp_path, caplog):
+def test_an_undecryptable_key_leaks_nothing(rig, caplog):
     caplog.set_level(logging.DEBUG)
-    rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana", session_key_enc="gAAAAA-garbage-" + planted.SESSION_KEY)
     queue_row(rig, ana)
 
@@ -68,9 +61,8 @@ def test_an_undecryptable_key_leaks_nothing(tmp_path, caplog):
     assert rig.fake.requests == []
 
 
-def test_a_failed_request_logs_status_code_and_at_most_4_kib_of_the_reply(tmp_path, caplog):
+def test_a_failed_request_logs_status_code_and_at_most_4_kib_of_the_reply(rig, caplog):
     caplog.set_level(logging.DEBUG)
-    rig = make_rig(tmp_path)
     ana = connect_user(rig, "ana")
     queue_row(rig, ana)
     rig.fake.queue(failed(13, message="x" * 20_000))

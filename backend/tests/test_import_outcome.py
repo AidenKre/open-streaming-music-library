@@ -1,4 +1,4 @@
-"""Review r2 m-R2-01: the organizer says why a file was not imported.
+"""The organizer says why a file was not imported.
 
 ``Organizer.organize(path)`` returns an ``ImportOutcome``. A duplicate, a file
 without usable metadata or with an unusable name is refused for a reason of
@@ -24,13 +24,14 @@ from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
 
-FILES_OWN = {ImportOutcome.DUPLICATE, ImportOutcome.NOT_AUDIO, ImportOutcome.FAILS_CHECK}
+FILES_OWN = {ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN, ImportOutcome.NOT_AUDIO,
+             ImportOutcome.FAILS_CHECK}
 ENVIRONMENTAL = {
     ImportOutcome.TOOL_UNAVAILABLE,
     ImportOutcome.DATABASE_ERROR,
     ImportOutcome.MOVE_FAILED,
-    # Sign-off DEV-7-14 point 1: an archive not unpacked for lack of space or
-    # a failed write is retried later.
+    # An archive not unpacked for lack of space or a failed write is
+    # retried later.
     ImportOutcome.NO_SPACE,
     ImportOutcome.UNPACK_FAILED,
 }
@@ -104,7 +105,7 @@ def test_a_duplicate_destination_is_the_files_own_refusal(env):
     with _tags():
         assert organizer.organize(_source(tmp)) is ImportOutcome.IMPORTED
         again = _source(tmp)
-        assert organizer.organize(again) is ImportOutcome.DUPLICATE
+        assert organizer.organize(again) is ImportOutcome.ALREADY_IN
     assert again.read_bytes() == b"audio"
     assert len(db.get_tracks(owner_id=sam)) == 1
 
@@ -161,9 +162,9 @@ def test_a_rename_refused_across_mounts_is_environmental(env, monkeypatch):
 
 
 def test_a_file_that_changes_after_it_was_read_is_left_untouched(tmp_path):
-    """Review r2 m-R2-02 (DEV-M-14): size and modification time are re-checked
-    right before the move. A file a writer is still appending to is abandoned
-    without being touched: no row, no pre-warm, or anything in the library."""
+    """Size and modification time are re-checked right before the move. A file a
+    writer is still appending to is abandoned without being touched: no row, no
+    pre-warm, or anything in the library."""
     db = OwnedTestDatabase(
         DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
     )

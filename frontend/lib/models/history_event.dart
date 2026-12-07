@@ -4,7 +4,7 @@ import 'package:flutter/foundation.dart';
 /// (`history_events.kind`, the wire `kind`). Strings, not an enum: a kind
 /// from a newer server stays a valid event.
 abstract final class HistoryKind {
-  /// A listen (Phase 5): the listening statistics and suggestions read it.
+  /// A listen: the listening statistics and suggestions read it.
   static const play = 'play';
 
   /// An accepted play request for a track, album or artist (the click
@@ -24,8 +24,8 @@ abstract final class HistoryFailureReason {
   static const oversized = 'oversized';
 }
 
-/// The immutable history event payload (Phase 5 §3). `occurredAt` is Unix
-/// milliseconds UTC; measures are seconds, null when unknown (never 0).
+/// The immutable history event payload. `occurredAt` is Unix milliseconds
+/// UTC; measures are seconds, null when unknown (never 0).
 @immutable
 class HistoryEventPayload {
   const HistoryEventPayload({
@@ -167,8 +167,8 @@ class HistoryPage {
   final int? nextCursor;
   final int latestRevision;
 
-  /// The server instance that served this page (SC-01 rule 6); null when
-  /// the response carried no stamp.
+  /// The server instance that served this page; null when the response
+  /// carried no stamp.
   final String? servedBy;
 }
 

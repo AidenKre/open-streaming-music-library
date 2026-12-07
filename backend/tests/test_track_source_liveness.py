@@ -1,5 +1,4 @@
-"""Piece 8A.3a (spec §5 "Reader and mutation coordination", O3, O9):
-``Database.is_pending_deletion`` tells "the owner's track exists but is not
+"""``Database.is_pending_deletion`` tells "the owner's track exists but is not
 live" (a pending deletion) apart from live, tombstoned, unknown and foreign
 tracks, through ``live_tracks`` alone."""
 

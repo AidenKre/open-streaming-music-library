@@ -1,10 +1,8 @@
-import 'package:drift/native.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -15,6 +13,7 @@ import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 
 import '../fake_player_controls.dart';
+import '../../helpers/test_database.dart';
 
 TrackUI _track({bool hasAlbumArt = false, int? coverArtId}) {
   return TrackUI(
@@ -41,7 +40,7 @@ AudioState _audioStateWith(
     playback: PlaybackSlice(
       currentTrack: track,
       status: status,
-      // A playing status means play is desired (SC-27 desired transport).
+      // A playing status means play is desired (desired transport).
       playWhenReady: playWhenReady ?? status == PlayerStatus.playing,
       catalogDuration: const Duration(minutes: 3),
     ),
@@ -65,8 +64,7 @@ Future<void> _pumpMiniPlayer(
   FakePlayerControls? controls,
   bool inColumn = false,
 }) async {
-  final db = AppDatabase(NativeDatabase.memory());
-  addTearDown(db.close);
+  final db = testDatabase();
 
   final container = ProviderContainer(
     overrides: [
@@ -167,8 +165,8 @@ void main() {
     });
   });
 
-  // 4A live C03 (narrow window, text scale 2): the mini player grows with
-  // the text instead of overflowing a fixed 64-pt height.
+  // Narrow window, text scale 2: the mini player grows with the text instead
+  // of overflowing a fixed 64-pt height.
   group('MiniPlayer text scale', () {
     for (final scale in [1.0, 2.0]) {
       testWidgets('360 pt wide at text scale $scale: no overflow', (

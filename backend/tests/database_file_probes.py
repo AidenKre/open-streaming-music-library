@@ -7,7 +7,7 @@ process still holds the database.
 
 Every probe that reads a file here opens and closes a descriptor of its own in
 the test process. Closing any descriptor of a file drops every POSIX lock the
-process holds on that file (audit AU3-01). A stock SQLite build locks the
+process holds on that file. A stock SQLite build locks the
 database file with POSIX locks, so there the process's connections lose their
 lock; the build this Mac's Python links (3.51.0, with Apple's compile
 options) keeps it (measured 2026-11-20). So these probes

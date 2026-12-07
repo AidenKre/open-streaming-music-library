@@ -1,14 +1,13 @@
-// Other-issues row 72 as decided on 2026-11-18: the two page reads of the
-// upload item pages ("Files in this archive"; the review page's read of a
-// batch) wait for a server check like a person's own action: within the
-// gate's one bound (`ServerBindingGate.tokenWaitBound`), never longer.
+// The two page reads of the upload item pages ("Files in this archive"; the
+// review page's read of a batch) wait for a server check like a person's own
+// action: within the gate's one bound (`ServerBindingGate.tokenWaitBound`),
+// never longer.
 //
 // Fake time: one millisecond before the bound the read still waits; at the
 // bound it fails as "not verified" and nothing was sent, not even when the
 // check passes later. The gate's own retry timers never fire here.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/gated_send.dart';
@@ -23,6 +22,8 @@ import 'package:http/http.dart' as http;
 
 import '../../helpers/server_binding.dart';
 import '../../helpers/stamped_server.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/zip_children_load_all.dart';
 
 const _bound = ServerBindingGate.tokenWaitBound;
 const _tick = Duration(milliseconds: 1);
@@ -49,7 +50,7 @@ void main() {
 
   /// Real async (the database): call inside `tester.runAsync`.
   Future<void> openRig() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s', instanceId: boundInstance);
     probes = [];
     gate = ServerBindingGate(
@@ -89,7 +90,7 @@ void main() {
 
   final reads = <String, Future<Object?> Function()>{
     'Files in this archive': () =>
-        UploadZipChildren(api).load(_batch, 'zip'),
+        UploadZipChildren(api).loadAll(_batch, 'zip'),
     "the review page's read (listItems as a person's own action)": () =>
         api.listItems(_batch, wait: BindingWait.forPendingVerdict),
   };

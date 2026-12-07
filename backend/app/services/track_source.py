@@ -1,6 +1,7 @@
-"""The single way to open a track's audio (Phase 8 spec §5, SC-16i, SC-16j)."""
+"""The single way to open a track's audio."""
 
 import logging
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO, Optional
@@ -8,17 +9,53 @@ from typing import BinaryIO, Optional
 from fastapi import HTTPException
 
 from app.database import ANY_OWNER
+from app.core.operator_log import operator_logger
+from app.core.permission_refusal import (
+    ENTER_FOLDER,
+    OPEN_FOR_READING,
+    PERMISSION_REFUSED_MESSAGE,
+    READ_DETAILS,
+    permission_refused_error,
+    report_permission_refusal,
+)
+from app.library import folder_entry_refusal, permission_folder_error
 from app.models import Track
 from app.services.deletion_errors import track_pending_deletion_error
-from app.services.encoder_coordinator import EncodeResult, SourceUnavailable
+from app.services.encoder_coordinator import (
+    EncodeCause,
+    EncodeResult,
+    SourceRefused,
+    SourceUnavailable,
+)
+from app.services.ffmpeg_runner import ToolLane
 
 logger = logging.getLogger(__name__)
+
+_FILE_NOT_OPENED = "The track's file could not be opened right now"
+
+# The users for whom a track file the server cannot examine, for a fault that
+# is not a refusal of access, was already reported: a player retries a refused
+# stream, the operator needs the line once per server start.
+_reported_unreadable_files: set[int] = set()
+_reported_lock = threading.Lock()
+
+
+def _report_unreadable_file(owner_id: int, exc: OSError) -> None:
+    with _reported_lock:
+        if owner_id in _reported_unreadable_files:
+            return
+        _reported_unreadable_files.add(owner_id)
+    operator_logger.warning(
+        "A track file of user %s cannot be read by the server (%s). Streaming it is"
+        " refused until its permissions are fixed.",
+        owner_id, type(exc).__name__,
+    )
 
 
 class TrackSourceError(Exception):
     """A refusal to open a track; ``http()`` is what the route raises.
 
-    No message carries a filesystem path (SC-22)."""
+    No message carries a filesystem path."""
 
     def __init__(self, status: int, detail: str):
         super().__init__(detail)
@@ -42,6 +79,26 @@ class StreamTrackPendingDeletion(TrackSourceError):
 
     def http(self) -> HTTPException:
         return track_pending_deletion_error(self.status)
+
+
+class StreamFolderUnusable(TrackSourceError):
+    """The library folder cannot be entered: the folder's own refusal."""
+
+    def __init__(self):
+        super().__init__(503, "The library folder is not usable")
+
+    def http(self) -> HTTPException:
+        return permission_folder_error()
+
+
+class StreamFileRefused(TrackSourceError):
+    """A look at or an open of the track's own file refused by permission."""
+
+    def __init__(self):
+        super().__init__(503, PERMISSION_REFUSED_MESSAGE)
+
+    def http(self) -> HTTPException:
+        return permission_refused_error(503, "track_file_unreadable")
 
 
 @dataclass(frozen=True)
@@ -77,11 +134,48 @@ def _changed(library, uuid_id: str, track: Track, token) -> bool:
     return current.file_path != track.file_path or token.moved()
 
 
+def _report_refusal(library, path, attempt: str, exc: PermissionError) -> None:
+    """The operator's line for a refusal under the library root; none without a root."""
+    if library.root is not None:
+        report_permission_refusal(
+            user_id=library.owner_id, root=library.root, path=path, attempt=attempt, exc=exc,
+        )
+
+
+def _error_after_refused_look(library, track: Track, exc: OSError) -> TrackSourceError:
+    """The answer when the first look at the master failed. Raises
+    ``StreamFolderUnusable`` when it is the library folder that cannot be entered."""
+    folder = folder_entry_refusal(library.root) if library.root is not None else None
+    if folder is not None:
+        _report_refusal(library, library.root, ENTER_FOLDER, folder)
+        raise StreamFolderUnusable() from exc
+    if isinstance(exc, PermissionError) and library.root is not None:
+        _report_refusal(library, track.file_path, READ_DETAILS, exc)
+        return StreamFileRefused()
+    _report_unreadable_file(library.owner_id, exc)
+    return TrackSourceError(503, _FILE_NOT_OPENED)
+
+
+def _error_after_failed_open(
+    library, track: Track, result: EncodeResult, exc: OSError
+) -> TrackSourceError:
+    """The answer when the file to serve could not be opened. Only proof of
+    absence of the master itself is "gone": a missing encoded cache file is just
+    a prune, and any other open error may pass. Never logs the path."""
+    if isinstance(exc, PermissionError) and not result.transcoded and library.root is not None:
+        _report_refusal(library, track.file_path, OPEN_FOR_READING, exc)
+        return StreamFileRefused()
+    logger.warning("track file could not be opened: %s", type(exc).__name__)
+    if isinstance(exc, (FileNotFoundError, NotADirectoryError)) and not result.transcoded:
+        return TrackSourceError(404, "The track's file is no longer available")
+    return TrackSourceError(503, _FILE_NOT_OPENED)
+
+
 def _attempt(
     library, uuid_id: str, quality: str, coordinator, *, final: bool
 ) -> Optional[OpenedTrackSource]:
     """One full open. None means the master changed underneath it: retry."""
-    # Captured before the row is read (SC-16j): an eviction after this point
+    # Captured before the row is read: an eviction after this point
     # makes the encode's insert drop instead of caching a replaced master.
     token = coordinator.capture_generation(uuid_id, quality, owner_id=library.owner_id)
     track = _read_live_row(library, uuid_id)
@@ -99,6 +193,12 @@ def _attempt(
         raise error
 
     try:
+        # The encoder's own first look at the master: only a refused look at the source is answered here.
+        Path(track.file_path).is_symlink()
+    except OSError as exc:
+        return failed(_error_after_refused_look(library, track, exc))
+
+    try:
         result = coordinator.encode_for_stream(
             uuid_id,
             quality,
@@ -106,7 +206,12 @@ def _attempt(
             source_path=track.file_path,
             owner_id=track.owner_id,
             generation=token,
+            cause=EncodeCause.STREAM,
+            held=ToolLane.PLAYBACK,
         )
+    except SourceRefused as exc:
+        _report_refusal(library, track.file_path, OPEN_FOR_READING, exc.error)
+        return failed(StreamFileRefused())
     except SourceUnavailable:
         # Row exists but its source file is not at its path: 404 says the file
         # is gone, not a passing failure (clients keep the track).
@@ -126,13 +231,7 @@ def _attempt(
     try:
         f = _open_source(result.path)
     except OSError as exc:
-        # Never the path (SC-22): only the exception type. Only proof of
-        # absence of the master itself is "gone"; a missing encoded cache file
-        # is just a prune, and any other open error may be transient.
-        logger.warning("track file could not be opened: %s", type(exc).__name__)
-        if isinstance(exc, (FileNotFoundError, NotADirectoryError)) and not result.transcoded:
-            return failed(TrackSourceError(404, "The track's file is no longer available"))
-        return failed(TrackSourceError(503, "The track's file could not be opened right now"))
+        return failed(_error_after_failed_open(library, track, result, exc))
 
     try:
         changed = _changed(library, uuid_id, track, token)
@@ -142,7 +241,11 @@ def _attempt(
     if changed:
         f.close()
         if final:
-            raise TrackSourceError(404, "The track's file is no longer available")
+            # The row still exists (the re-read raised for a gone or pending one):
+            # a passing state, not absence.
+            raise TrackSourceError(
+                503, "The track's file changed while it was being opened. Try again."
+            )
         return None
     return OpenedTrackSource(file=f, encode=result, track=track)
 
@@ -167,7 +270,7 @@ def live_track_owner(database, uuid_id: str) -> Optional[int]:
     """Background encoder owner lookup, answered only for a live track.
 
     Queued prefetch / warm work skips a uuid that is no longer live at task
-    start (plan D11 / O7); there is no cancel API."""
+    start; there is no cancel API."""
     track = _live_track_any_owner(database, uuid_id)
     return track.owner_id if track is not None else None
 

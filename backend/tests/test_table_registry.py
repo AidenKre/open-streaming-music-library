@@ -1,27 +1,16 @@
-"""Phase M.0c (SC-28 rule 2, spec §4.6 "Table registry test", review M-U07).
+"""The table registry test.
 
 Every table in ``sqlite_master`` is classified; an unclassified table fails.
 "Owned through" entries are verified against ``PRAGMA foreign_key_list`` or
 their named link. The registry yields the children-first delete order that
-hard delete (M.2b) follows.
+hard delete follows.
 """
-
-import sqlite3
 
 import pytest
 
 from app.database import table_registry as registry
-from tests.schema_fixtures import INIT_SQL
-
-
-@pytest.fixture
-def conn():
-    connection = sqlite3.connect(":memory:")
-    connection.executescript(INIT_SQL.read_text())
-    try:
-        yield connection
-    finally:
-        connection.close()
+from tests.schema_fixtures import schema_conn as conn
+from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
 
 
 def _tables(conn):
@@ -46,7 +35,7 @@ def test_every_table_in_the_schema_has_a_class(conn):
         ("users", registry.OWNER_TABLE),
         ("user_settings", registry.OWNED_BY_USER_ID),
         ("auth_sessions", registry.OWNED_BY_USER_ID),
-        # Decision O5 (DEV-M-05): the CLI delete's art capture is owned by user_id.
+        # The CLI delete's art capture is owned by user_id.
         ("user_delete_art_capture", registry.OWNED_BY_USER_ID),
         ("artists", registry.OWNED),
         ("tracks", registry.OWNED),
@@ -57,26 +46,28 @@ def test_every_table_in_the_schema_has_a_class(conn):
         ("trackmetadata", registry.OWNED_THROUGH),
         ("albums", registry.OWNED_THROUGH),
         ("history_hook_failures", registry.OWNED_THROUGH),
-        # Phase 6.5 (plan D15, DEV-6.5-02): per-track identity rows.
+        # Per-track identity rows.
         ("track_audio_identity", registry.OWNED_THROUGH),
         ("track_audio_fingerprint", registry.OWNED_THROUGH),
-        # Plan O2: the candidate store carries its own owner.
+        # The candidate store carries its own owner.
         ("track_duplicate_candidates", registry.OWNED),
-        # Phase 7A.1c (decision O2): upload rows carry their own owner, because
+        # The files an owner has uploaded, kept through the track they became.
+        ("uploaded_files", registry.OWNED),
+        # Upload rows carry their own owner, because
         # client uuids are unique per owner only.
         ("upload_batches", registry.OWNED),
         ("upload_items", registry.OWNED),
         ("upload_item_audio_identity", registry.OWNED),
-        # SC-16c receipts (keyed by owner, O2) and the SC-16g ledger.
+        # Receipts (keyed by owner) and the storage ledger.
         ("operation_receipts", registry.OWNED),
         ("storage_reservations", registry.OWNED),
         ("upload_item_acknowledgements", registry.OWNED),
         ("upload_commit_journal", registry.OWNED),
-        # Phase 8A.2a: deletion jobs are keyed (owner_id, operation_uuid) like their receipt.
+        # Deletion jobs are keyed (owner_id, operation_uuid) like their receipt.
         ("deletion_jobs", registry.OWNED),
         ("deletion_job_items", registry.OWNED),
         ("deletion_journal", registry.OWNED),
-        # Phase 9D.1b: one Last.fm connection per user (spec §7.3).
+        # One Last.fm connection per user.
         ("lastfm_connections", registry.OWNED),
         ("scrobble_outbox", registry.OWNED),
         ("fts_tracks", registry.OWNED_THROUGH),
@@ -186,7 +177,7 @@ def test_a_user_id_table_without_its_fk_to_users_fails(conn):
     assert any("user_delete_art_capture" in p for p in problems)
 
 
-# Review r1 #3: server-wide tables must stay free of per-user links.
+# Server-wide tables must stay free of per-user links.
 def test_a_server_wide_table_with_an_owner_column_fails(conn):
     conn.execute("ALTER TABLE app_settings ADD COLUMN owner_id INTEGER")
 
@@ -246,13 +237,14 @@ def test_the_delete_order_is_children_first_and_ends_with_users(conn):
         "trackmetadata",
         "albums",
         "artists",
-        "tracks",
         "upload_commit_journal",
         "operation_receipts",
         "upload_item_acknowledgements",
         "upload_item_audio_identity",
         "upload_items",
         "upload_batches",
+        "uploaded_files",
+        "tracks",
         "user_delete_art_capture",
         "user_settings",
         "users",
@@ -302,7 +294,7 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
         INSERT INTO trackmetadata (track_id, uuid_id, artist_id, album_id, has_album_art)
             VALUES (1, 'u', 1, 1, 0);
         INSERT INTO track_tombstones VALUES ('v', 0, 1, 1);
-        INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('x', 'u', 0, 1);
+        INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', 'u', 0, 1);
         INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, owner_id)
             VALUES ('u', 'aac', 'm4a', 1);
         INSERT INTO history_events VALUES ('e', 1, 'listen', 'track', 'u', 0, 1, 2, 0, 1);
@@ -311,6 +303,8 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
         INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state)
             VALUES ('u', 'pending', 'pending');
         INSERT INTO track_audio_fingerprint VALUES ('u', 'fpcalc', 'chromaprint-2', 1.5, 1, X'00');
+        INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)
+            VALUES (1, '0000000000000000000000000000000000000000000000000000000000000000', 1, 'u', 0);
         INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id)
             VALUES (2, 'w', '/m/sam/b', '/m/sam/b', '/m/sam', 1);
         INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,
@@ -353,7 +347,7 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
 
     for table in registry.delete_order():
         if table.startswith("fts_"):
-            continue  # contentless FTS rows are deleted by derivation (M.2b)
+            continue  # contentless FTS rows are deleted by derivation
         conn.execute(f'DELETE FROM "{table}"')
 
     for table in registry.delete_order():

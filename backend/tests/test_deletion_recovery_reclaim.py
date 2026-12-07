@@ -1,5 +1,4 @@
-"""Phase 8A.3d S1 (spec §5 "Durable worker claiming"; SC-16d/e; review 8-D09):
-the "deletion jobs" startup step.
+"""The "deletion jobs" startup step.
 
 - A ``running`` item leased by a dead boot with **no** journal row goes back
   to ``pending`` (lease cleared): a crash right after the claim never strands
@@ -14,15 +13,12 @@ States are made by the real executor stopped at its crash seams
 (``SimulatedCrash``), or written with plain SQL where noted.
 """
 
-import pytest
-
 from app.services import deletion_recovery
 from tests.deletion_recovery_helpers import NEW_BOOT, run_until_crash
 from tests.deletion_world import (
     BOOT,
     accept_job,
     add_master,
-    build_world,
     drain,
     item,
     journal,
@@ -31,12 +27,8 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-)
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
+    world,
+)  # noqa: F401  (``world`` is the fixture)
 
 
 def job_status(world, op, owner=None):

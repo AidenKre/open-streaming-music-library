@@ -1,13 +1,16 @@
-// Phase 8B.1b: the deletion DTOs mirror the server as built (8A.2b,
-// backend/app/models/deletions.py; snake_case, unix-second times) and spec
-// §4. Parsing tolerates unknown fields; a required field missing or of the
-// wrong type is a FormatException; a nullable field keeps null as unknown
-// (never 0, never false); status and code strings are kept as sent (the
-// model maps them; a value this client doesn't know is never coerced).
+// The deletion DTOs mirror the server (backend/app/models/deletions.py;
+// snake_case, unix-second times). Parsing tolerates unknown fields; a
+// required field missing or of the wrong type is a FormatException; a
+// nullable field keeps null as unknown (never 0, never false); status and
+// code strings are kept as sent (the model maps them; a value this client
+// doesn't know is never coerced).
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/dto/upload_dtos.dart';
+
+import '../../helpers/answer_keys.dart';
 
 const _a = '11111111-1111-4111-8111-111111111111';
 const _b = '22222222-2222-4222-8222-222222222222';
@@ -48,6 +51,9 @@ Map<String, dynamic> _item({
   Object? error,
   Object? tombstoneRevision,
   List<Object?> details = const [],
+  Object? title,
+  Object? artist,
+  Object? album,
 }) => {
   'uuid_id': uuid,
   'base_revision': 7,
@@ -55,6 +61,9 @@ Map<String, dynamic> _item({
   'error': error,
   'tombstone_revision': tombstoneRevision,
   'details': details,
+  'title': title,
+  'artist': artist,
+  'album': album,
 };
 
 Map<String, dynamic> _job({
@@ -242,6 +251,41 @@ void main() {
       expect(second.details, isEmpty);
     });
 
+    test('the names the server copied are read; null and a missing key are null',
+        () {
+      final job = DeletionJobDto.fromJson(_wire(_job(
+        items: [
+          _item(title: 'Song', artist: 'Artist', album: 'Album'),
+          _item(uuid: _b),
+          {..._item(uuid: _op)}
+            ..remove('title')
+            ..remove('artist')
+            ..remove('album'),
+        ],
+      )));
+      final named = job.items[0];
+      expect(named.title, 'Song');
+      expect(named.artist, 'Artist');
+      expect(named.album, 'Album');
+      for (final unnamed in [job.items[1], job.items[2]]) {
+        expect(unnamed.title, isNull);
+        expect(unnamed.artist, isNull);
+        expect(unnamed.album, isNull);
+      }
+      expect(
+        () => DeletionJobDto.fromJson(
+          _wire(_job(items: [{..._item(), 'title': 5}])),
+        ),
+        throwsFormatException,
+      );
+    });
+
+    test('an item has the keys the server lists for DeletionJobItemOut', () {
+      final json = _item(title: 'Song', artist: 'Artist', album: 'Album');
+      expectAnswerKeys('DeletionJobItemOut', json);
+      DeletionJobItemDto.fromJson(_wire(json));
+    });
+
     test('a status or code this client does not know is kept as sent', () {
       final job = DeletionJobDto.fromJson(_wire(_job(
         status: 'archived',
@@ -337,6 +381,31 @@ void main() {
           reason: '$bad',
         );
       }
+    });
+  });
+
+  group('a count that cannot be true is unknown', () {
+    test('the duplicates summary reads a negative count as null', () {
+      final c = DuplicateBandCountsDto.fromJson({'open': -1, 'dismissed': 2});
+      expect(c.open, isNull);
+      expect(c.dismissed, 2);
+    });
+
+    test('the exact coverage reads a negative count as null', () {
+      final c = ExactCoverageDto.fromJson({'pending': -1, 'current': 0});
+      expect(c.pending, isNull);
+      expect(c.current, 0);
+    });
+
+    test('a layer coverage reads a negative count as null', () {
+      final c = LayerCoverage.fromJson({
+        'library_pending': -1,
+        'library_failed': 0,
+        'library_not_comparable': -5,
+      });
+      expect(c.libraryPending, isNull);
+      expect(c.libraryFailed, 0);
+      expect(c.libraryNotComparable, isNull);
     });
   });
 }

@@ -1,7 +1,6 @@
-// Phase 8B.1b S7: a lost answer (SC-14; spec §6 para 4 "On timeout, GET by
-// operation UUID before deciding to retry"; review 8-U07 response loss;
-// plan exit "timeout → ambiguous → GET → accepted with no second POST";
-// SC-13 Phase M "401 = wait"; SC-01 rule 6).
+// A lost answer: on timeout the status is asked by operation UUID before
+// deciding to retry (timeout → ambiguous → GET → accepted with no second
+// POST); a 401 is a wait.
 //  * A timeout or a dropped connection leaves the operation unconfirmed;
 //    the next pass asks the server by the SAME operation UUID first. Found:
 //    accepted, nothing sent again. Definitely absent (404
@@ -89,9 +88,9 @@ void main() {
     expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
   });
 
-  // Sign-off OPEN-M-11 (E8): a withheld token means nothing was sent. The
-  // row stays as it was (no "the answer was lost"), and the next pass sends
-  // it, with no status query first.
+  // A withheld token means nothing was sent. The row stays as it was (no
+  // "the answer was lost"), and the next pass sends it, with no status
+  // query first.
   test('the token withheld on the send: nothing was sent, the row stays as '
       'it was, and the next pass sends the same body', () async {
     var first = true;

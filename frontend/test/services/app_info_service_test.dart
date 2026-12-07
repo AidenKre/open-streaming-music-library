@@ -9,11 +9,9 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
 
 Map<String, dynamic> _appInfoJson(List<String> fieldKeys) => {
       'entities': {
@@ -41,15 +39,8 @@ class _Resets extends LocalResetService {
 ProviderContainer _container({
   required bool offline,
   List<Override> extra = const [],
-}) {
-  final c = ProviderContainer(overrides: [
-    apiClientProvider.overrideWithValue(api),
-    offlineModeProvider.overrideWith(() => TestOffline(offline)),
-    ...extra,
-  ]);
-  addTearDown(c.dispose);
-  return c;
-}
+}) =>
+    testContainer(api: api, offline: offline, overrides: extra);
 
 void main() {
   test('online: refreshes from the server and caches the blob', () async {
@@ -76,9 +67,13 @@ void main() {
   test('an answer that arrives after a reset began is not cached', () async {
     SharedPreferences.setMockInitialValues({});
     final response = Completer<http.Response>();
+    final entered = Completer<void>();
     api = testApiClient(
       'http://localhost:8000',
-      MockClient((req) => response.future),
+      MockClient((req) {
+        entered.complete();
+        return response.future;
+      }),
     );
     late _Resets resets;
     final container = _container(offline: false, extra: [
@@ -88,7 +83,7 @@ void main() {
     final sub = container.listen(appInfoProvider.future, (_, _) {});
     addTearDown(sub.close);
     final loaded = sub.read();
-    await pumpEventQueue(); // the GET is in flight
+    await entered.future; // the GET is in flight
 
     resets.gen++; // a reset begins and wipes the prefs
     final prefs = await SharedPreferences.getInstance();
@@ -115,9 +110,10 @@ void main() {
     expect(info.entity('track')!.fields.map((f) => f.key), ['title']);
   });
 
-  // U22-FE-LIFECYCLE-B-02: one malformed answer must not replace the good
-  // cached copy (offline would then fall back to the built-in defaults).
-  test('a malformed answer keeps the good cache', () async {
+  // One malformed answer must not replace the good cached copy (offline
+  // would then fall back to the built-in defaults).
+  test('a malformed answer is used for this session and keeps the good cache',
+      () async {
     final good = jsonEncode(_appInfoJson(['title']));
     SharedPreferences.setMockInitialValues({'appInfo.cache': good});
     api = testApiClient(
@@ -138,8 +134,110 @@ void main() {
     );
 
     final info = await _container(offline: false).read(appInfoProvider.future);
-    expect(info.entity('track')!.fields.map((f) => f.key), ['title'],
-        reason: 'falls back to the cached copy');
+    expect(info.fromCache, isFalse);
+    expect(info.entity('track'), isNull,
+        reason: 'the only entity was malformed and is left out');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), good);
+  });
+
+  // Which answers keep the good cache and which take the defaults: a
+  // malformed part of a live answer is a failed refresh; an absent part is
+  // not malformed.
+  test(
+      'a malformed conversion target is left out of a live answer, and the good cache stays',
+      () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient((req) async => http.Response(
+            jsonEncode({
+              ..._appInfoJson(['artist']),
+              'conversion': {
+                'targets': [
+                  {'codec': 'mp3', 'is_lossless': 'no'},
+                ],
+              },
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          )),
+    );
+
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entity('track')!.fields.map((f) => f.key), ['artist']);
+    expect(info.conversion.targets, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), good);
+  });
+
+  test(
+      'an answer with an unreadable part is used live with its readable parts and is not saved',
+      () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient((req) async => http.Response(
+            jsonEncode({
+              ..._appInfoJson(['artist']),
+              'conversion': {
+                'targets': [
+                  {'codec': 'mp3', 'is_lossless': 'no'},
+                ],
+              },
+              'history': {'version': 1},
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          )),
+    );
+
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entity('track')!.fields.map((f) => f.key), ['artist']);
+    expect(info.conversion.targets, isEmpty);
+    expect(info.features.history, isNotNull);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), good);
+  });
+
+  test('an answer with no entities and no conversion is accepted and cached',
+      () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient((req) async => http.Response(jsonEncode({}), 200,
+          headers: {'content-type': 'application/json'})),
+    );
+
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entities, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('appInfo.cache'), jsonEncode({}));
+  });
+
+  test(
+      'entities that are not an object read as none, live, and the good cache stays',
+      () async {
+    final good = jsonEncode(_appInfoJson(['title']));
+    SharedPreferences.setMockInitialValues({'appInfo.cache': good});
+    api = testApiClient(
+      'http://localhost:8000',
+      MockClient((req) async => http.Response(
+            jsonEncode({'entities': 'nope'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          )),
+    );
+
+    final info = await _container(offline: false).read(appInfoProvider.future);
+    expect(info.fromCache, isFalse);
+    expect(info.entities, isEmpty);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('appInfo.cache'), good);
   });

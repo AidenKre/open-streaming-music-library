@@ -1,7 +1,7 @@
-// Phase 9 §6 (9C.2): the native recap export platform maps the save panel
-// (`file_selector`) and the share sheet (`share_plus`, decision O5) onto
-// RecapExportPlatform. The plugin calls are injected; nothing native runs.
-// "Record unavailable share targets as platform limitations" (9-Y03).
+// The native recap export platform maps the save panel (`file_selector`) and
+// the share sheet (`share_plus`) onto RecapExportPlatform. The plugin calls are
+// injected; nothing native runs. Unavailable share targets are recorded as
+// platform limitations.
 import 'dart:io';
 import 'dart:ui' show Rect;
 
@@ -17,8 +17,8 @@ void main() {
     for (final (target, web, save, share, replace) in [
       (TargetPlatform.macOS, false, true, true, true),
       (TargetPlatform.windows, false, true, true, true),
-      // Review r1 F1: GTK's save panel (file_selector_linux) does not ask
-      // before replacing a file, so Linux never counts as confirming.
+      // GTK's save panel (file_selector_linux) does not ask before replacing a
+      // file, so Linux never counts as confirming.
       (TargetPlatform.linux, false, true, false, false),
       (TargetPlatform.iOS, false, false, true, false),
       (TargetPlatform.android, false, false, true, false),

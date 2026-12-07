@@ -1,17 +1,16 @@
-// Section 6 #9 (U20-FE-QUEUE-A-12): the mini and full player show track
-// times as the track list does: "1:30:00" from one hour, "m:ss" below.
-import 'package:drift/native.dart';
+// The mini and full player show track times as the track list does:
+// "1:30:00" from one hour, "m:ss" below.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import 'package:frontend/ui/widgets/full_player.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 
@@ -46,14 +45,11 @@ AudioState _state(Duration position, Duration duration) => AudioState(
     );
 
 Future<void> _pump(WidgetTester tester, Widget child, AudioState state) async {
-  final db = AppDatabase(NativeDatabase.memory());
-  addTearDown(db.close);
-  final container = ProviderContainer(overrides: [
-    databaseProvider.overrideWithValue(db),
+  final db = testDatabase();
+  final container = testContainer(db: db, overrides: [
     coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
     queuePlayerProvider.overrideWith(() => _StateQueuePlayer(state)),
   ]);
-  addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
     child: MaterialApp(

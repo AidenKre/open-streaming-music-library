@@ -1,7 +1,6 @@
 import 'dart:math' show Random;
 
 import 'package:drift/drift.dart' hide isNotNull, isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,8 +8,10 @@ import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import '../helpers/queue_fixtures.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -18,14 +19,10 @@ void main() {
   late LibraryFixture fixture;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+    db = testDatabase();
+    await seedTestBinding(db); // queue/outbox writes are fenced
     repo = QueueRepository(db);
     fixture = LibraryFixture(db);
-  });
-
-  tearDown(() async {
-    await db.close();
   });
 
   test(
@@ -54,7 +51,7 @@ void main() {
       expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'c', 'd', 'e']);
       expect(entries.map((entry) => entry.playPosition), [0, 1, 2, 3, 4]);
       expect(entries.map((entry) => entry.canonicalPosition), [0, 1, 2, 3, 4]);
-      expect(await _playOrderCount(db, sessionId), 5);
+      expect(await playOrderCount(db, sessionId), 5);
     },
   );
 
@@ -104,9 +101,9 @@ void main() {
   test(
     'getSessionSnapshot recovers when current_item_id points at a deleted track',
     () async {
-      // 8-fix-r1 U20-B-01 (deliberately strengthened, was: current at index
-      // 0, where the first and the next survivor are the same entry): the
-      // current item is in the middle, so the landing tells them apart.
+      // The current item is in the middle (not at index 0, where the first
+      // and the next survivor are the same entry), so the landing tells them
+      // apart.
       await fixture.insertSingles(['a', 'b', 'c']);
       final sessionId = await repo.createSessionFromExplicitList(
         sourceType: 'search',
@@ -129,12 +126,11 @@ void main() {
     },
   );
 
-  // 8-fix-r1 U20-B-01 (coordinator decision, logged major deviation): a sync
-  // removal of a session's current item lands on the next surviving entry in
-  // play order (shuffle order when shuffled; a run of removed entries is
-  // skipped); only repeat-all wraps to the first survivor; at the end
-  // otherwise the session rests on the last survivor and is reported ended,
-  // so the player stops there instead of restarting the queue.
+  // A sync removal of a session's current item lands on the next surviving
+  // entry in play order (shuffle order when shuffled; a run of removed
+  // entries is skipped); only repeat-all wraps to the first survivor; at the
+  // end otherwise the session rests on the last survivor and is reported
+  // ended, so the player stops there instead of restarting the queue.
   group('U20-B-01: a removed current item lands on the next survivor', () {
     Future<String?> currentUuid(int sessionId) async {
       final row = await db.customSelect(
@@ -292,8 +288,8 @@ void main() {
       expect(result.endedSessionIds, isEmpty);
     });
 
-    // Review r1-fe-a #1: until the player's reconcile runs it still holds
-    // the removed item; a cursor save of it must not overwrite the landing.
+    // Until the player's reconcile runs it still holds the removed item; a
+    // cursor save of it must not overwrite the landing.
     test('a cursor save of a removed item keeps the landing', () async {
       await fixture.insertSingles(['a', 'b', 'c']);
       final id = await session(['a', 'b', 'c'], 'b');
@@ -309,8 +305,8 @@ void main() {
       expect(await positionMsOf(id), 0);
     });
 
-    // Review r1-fe-a #3: a current item without a play-order row is still
-    // cleared (as before), not left pointing at a deleted item.
+    // A current item without a play-order row is still cleared, not left
+    // pointing at a deleted item.
     test('a removed current without a play-order row is cleared', () async {
       await fixture.insertSingles(['a', 'b']);
       final id = await session(['a', 'b'], 'b');
@@ -332,7 +328,8 @@ void main() {
     test('each affected session lands by its own order', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'x', 'y']);
       // An earlier session, inactive once the next one activates (not a
-      // prepared one: those keep their refusal, see the 6A.1b group).
+      // prepared one: those keep their refusal, see the prepared-session
+      // group).
       final second = await repo.createSessionFromExplicitList(
           sourceType: 'search',
           trackUuids: const ['x', 'b', 'y', 'a'],
@@ -443,7 +440,7 @@ void main() {
 
     final restored = await repo.getSessionTracksInPlayOrder(sessionId);
     expect(restored.map((entry) => entry.uuidId), ['a', 'b', 'x', 'c', 'd']);
-    expect(await _playOrderCount(db, sessionId), 5);
+    expect(await playOrderCount(db, sessionId), 5);
   });
 
   test('prependManualItems inserts ahead of the main future', () async {
@@ -538,12 +535,12 @@ void main() {
       currentIndex: 0,
     );
 
-    final beforeCount = await _playOrderCount(db, sessionId);
+    final beforeCount = await playOrderCount(db, sessionId);
     expect(beforeCount, 3);
 
     await repo.appendManualItems(sessionId, const ['x', 'y']);
 
-    final afterCount = await _playOrderCount(db, sessionId);
+    final afterCount = await playOrderCount(db, sessionId);
     expect(afterCount, 5);
 
     final manualIds = await repo.getQueueTypeItemIds(
@@ -564,7 +561,7 @@ void main() {
 
     await repo.prependManualItems(sessionId, const ['x']);
 
-    final afterCount = await _playOrderCount(db, sessionId);
+    final afterCount = await playOrderCount(db, sessionId);
     expect(afterCount, 3);
   });
 
@@ -603,8 +600,7 @@ void main() {
     },
   );
 
-  // Phase 5 decision 6 (2026-11-09): a damaged download keeps file_path,
-  // but it is not a usable download.
+  // A damaged download keeps file_path, but it is not a usable download.
   test('a damaged download is no local source and no Downloaded-only track',
       () async {
     await fixture.insertSingles(['dl', 'damaged']);
@@ -643,7 +639,7 @@ void main() {
         ['dl']);
   });
 
-  // Review major 1: entries carry the codecs the playback policy checks.
+  // Entries carry the codecs the playback policy checks.
   test('playback entries carry the download and source codecs', () async {
     await fixture.insertSingles(['a', 'b']);
     await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
@@ -956,7 +952,7 @@ void main() {
           sourceType: 'search', trackUuids: const ['b'], activate: false);
       expect(await repo.discardSession(prepared), isTrue);
       expect(await repo.getSessionSnapshot(prepared), isNull);
-      expect(await _playOrderCount(db, prepared), 0);
+      expect(await playOrderCount(db, prepared), 0);
       expect(await repo.discardSession(current), isFalse);
       expect((await active())?.id, current);
     });
@@ -1002,8 +998,6 @@ void main() {
         final snapshot = (await repo.getSessionSnapshot(sessionId))!;
         expect(snapshot.currentItem?.uuidId, 'e');
         expect(snapshot.currentItem?.playPosition, 0);
-        // 6-R1-10: resume_main_item_id is never written.
-        expect(snapshot.session.resumeMainItemId, isNull);
         expect(snapshot.session.shuffleEnabled, isTrue);
         expect(snapshot.session.repeatMode, 'all');
         expect(snapshot.session.isActive, isFalse);
@@ -1141,8 +1135,7 @@ void main() {
     // The bundled SQLite's limit (32,766 since 3.32; 999 before) is not the
     // test host's, so the bound variables are counted instead.
     final recorder = _VariableCountRecorder();
-    final counted = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
-    addTearDown(counted.close);
+    final counted = testDatabase(interceptor: recorder);
     await seedTestBinding(counted);
     final countedRepo = QueueRepository(counted);
     await LibraryFixture(counted).insertSingles(['a', 'x']);
@@ -1171,7 +1164,7 @@ void main() {
 
     expect(recorder.maxArgs, lessThan(100),
         reason: 'no statement binds the played part item by item');
-    expect(await _playOrderCount(counted, sessionId), extra + 2);
+    expect(await playOrderCount(counted, sessionId), extra + 2);
     final tail = await countedRepo.getPlaybackEntries(sessionId,
         startPlayPosition: extra, limit: 5);
     expect(tail, hasLength(2));
@@ -1218,9 +1211,8 @@ void main() {
     });
   });
 
-  // Guide 6.4 missing test (U20-FE-QUEUE-A-06): the five position-shift
-  // statements keep every session's positions dense and leave other
-  // sessions alone, with queued items and a shuffled order.
+  // The five position-shift statements keep every session's positions dense
+  // and leave other sessions alone, with queued items and a shuffled order.
   test('queue position shifts: two sessions, queued items, a shuffled order',
       () async {
     await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'w', 'x', 'y', 'z']);
@@ -1359,9 +1351,8 @@ void main() {
         (7, QueueItemTypes.manual, 3, 5, 'u', 'flac', 'alac'));
   });
 
-  // Characterization before the two creation paths share their ending
-  // (refactor U20-FE-QUEUE-A-02): the current item, the sticky-shuffle
-  // block and the "prepared" registration behave the same on both.
+  // The current item, the sticky-shuffle block and the "prepared"
+  // registration behave the same on both creation paths.
   group('the two session-creation paths end the same way', () {
     const uuids = ['a', 'b', 'c', 'd', 'e', 'f'];
     final paths = <String,
@@ -1527,16 +1518,6 @@ class _VariableCountRecorder extends QueryInterceptor {
     }
     return super.runBatched(executor, statements);
   }
-}
-
-Future<int> _playOrderCount(AppDatabase db, int sessionId) async {
-  final row = await db
-      .customSelect(
-        'SELECT COUNT(*) AS c FROM queue_session_play_order WHERE session_id = ?',
-        variables: [Variable.withInt(sessionId)],
-      )
-      .getSingle();
-  return row.read<int>('c');
 }
 
 /// Every play-order row of a session: (play position, canonical position,

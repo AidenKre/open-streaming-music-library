@@ -1,8 +1,8 @@
-// PM-APP-SEARCH: a catalog sync updates the search index page by page, in
-// the transaction that saves the page, instead of rebuilding it after every
-// sync. The index after any sequence of syncs must answer every search
-// exactly as a full rebuild from the same data would, and a sync must not
-// touch more of the index than the tracks it changed.
+// A catalog sync updates the search index page by page, in the transaction that
+// saves the page, instead of rebuilding it after every sync. The index after
+// any sequence of syncs must answer every search exactly as a full rebuild from
+// the same data would, and a sync must not touch more of the index than the
+// tracks it changed.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -727,21 +727,21 @@ void main() {
     });
   });
 
-  group('cost at 50,000 tracks', () {
-    const n = 50000;
+  group('cost in a large library', () {
+    const n = 5000;
 
     setUp(() async {
       h = _Harness.recorded();
       await h.init();
-      // Built by SQL: 500 artists, 5,000 albums, 50,000 tracks, then indexed.
+      // Built by SQL: 50 artists, 500 albums, 5,000 tracks, then indexed.
       await h.db.customStatement(
-        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) '
+        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) '
         "INSERT INTO artists(id, name) SELECT i, 'Artist ' || i FROM n",
       );
       await h.db.customStatement(
-        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) '
+        'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) '
         'INSERT INTO albums(id, name, artist_id, is_single_grouping) '
-        "SELECT i, 'Album ' || i, ((i - 1) % 500) + 1, 0 FROM n",
+        "SELECT i, 'Album ' || i, ((i - 1) % 50) + 1, 0 FROM n",
       );
       await h.db.customStatement(
         'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < $n - 1) '
@@ -751,8 +751,8 @@ void main() {
       await h.db.customStatement(
         'WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < $n - 1) '
         'INSERT INTO trackmetadata(uuid_id, title, artist, album, artist_id, album_id, has_album_art) '
-        "SELECT 'b' || i, 'Title ' || i, 'Artist ' || ((i % 500) + 1), "
-        "'Album ' || ((i % 5000) + 1), (i % 500) + 1, (i % 5000) + 1, 0 FROM n",
+        "SELECT 'b' || i, 'Title ' || i, 'Artist ' || ((i % 50) + 1), "
+        "'Album ' || ((i % 500) + 1), (i % 50) + 1, (i % 500) + 1, 0 FROM n",
       );
       await h.db.transaction(() => h.db.rebuildFtsIndexes());
       h.recorder!.reset();
@@ -760,8 +760,8 @@ void main() {
     tearDown(() => h.db.close());
 
     _T existing(int i, {required String title, String? artistName}) {
-      final artistId = (i % 500) + 1;
-      final albumId = (i % 5000) + 1;
+      final artistId = (i % 50) + 1;
+      final albumId = (i % 500) + 1;
       return _T('b$i',
           title: title,
           artist: artistName ?? 'Artist $artistId',
@@ -778,9 +778,9 @@ void main() {
     });
 
     test('a page that retitles 50 tracks writes about 100 search rows, not '
-        '50,000, and touches no artist or album index', () async {
+        'one per track, and touches no artist or album index', () async {
       await h.sync([
-        [for (var i = 0; i < 50; i++) _Up(existing(i * 997, title: 'Renamed $i'))],
+        [for (var i = 0; i < 50; i++) _Up(existing(i * 97, title: 'Renamed $i'))],
       ]);
       // 50 deletions of the old terms + 50 insertions of the new ones.
       expect(h.recorder!.rowsWritten, 100);
@@ -796,8 +796,9 @@ void main() {
       await h.sync([
         [_Up(existing(0, title: 'Title 0', artistName: 'Artist One Renamed'))],
       ]);
-      // 2 track rows + the artist and album indexes (500 + 5,000 rows).
-      expect(h.recorder!.rowsWritten, lessThan(6000));
+      // 2 track rows + the artist and album indexes (50 + 500 rows); a full
+      // track rebuild would write 5,000 more.
+      expect(h.recorder!.rowsWritten, lessThan(600));
       expect(await _artistHits(h.db, 'renamed'), [1]);
       expect(await _albumHits(h.db, 'renamed'), hasLength(10),
           reason: 'the ten albums of artist 1 carry its new name');

@@ -1,5 +1,4 @@
-"""Phase 6.5B.2b: ``backend/scripts/identity_benchmark.py`` (spec §5 "Cost", §6.1
-storage note, §8 6.5B.2 row; review 6.5-U12 performance half).
+"""``backend/scripts/identity_benchmark.py``.
 
 The script builds a fresh database in an empty work directory (production
 schema), fills it with N synthetic tracks with stored prints (seeded), plants

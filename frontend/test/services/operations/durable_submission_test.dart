@@ -1,26 +1,24 @@
-// SC-14 durable client submissions (Phase 7B.1b; 7-U01, 7-U08, 7-U11):
-// persist before send, `prepared → sent → accepted | rejected | ambiguous`,
-// status-first recovery, no new operation id on a timeout, a duplicate-tap
-// guard, every write fenced by the row's `local_binding_id` (SC-01 rule 4)
-// and an SC-15 quiesce. Rows are asserted through raw SQL, independently of
-// the helper's own read path.
+// Durable client submissions: persist before send, `prepared → sent → accepted
+// | rejected | ambiguous`, status-first recovery, no new operation id on a
+// timeout, a duplicate-tap guard, every write fenced by the row's
+// `local_binding_id` and a reset quiesce. Rows are asserted through raw SQL,
+// independently of the helper's own read path.
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 /// A frozen body with deliberate whitespace, key order and a float written
 /// as `1.0`: a re-encode of the decoded map would not reproduce it.
@@ -49,13 +47,24 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     binding = ServerBindingRepository(db);
     clock = FakeClock(startUtcMs: 5000);
-    token = await seedTestBinding(db, reconciled: true);
+    // The verified, reconciled binding row of a live session, written once.
+    token = 'binding-of-this-case';
+    await db.into(db.serverBinding).insert(
+          ServerBindingCompanion.insert(
+            id: const Value(1),
+            localBindingId: token,
+            instanceId: const Value(testInstanceId),
+            lastBaseUrl: 'http://test',
+            userId: const Value(testUserId),
+            catalogReconciledAtBinding: const Value(true),
+            boundAt: clock.nowUtcMs(),
+          ),
+        );
     submissions = DurableSubmission(db: db, binding: binding, clock: clock);
   });
-  tearDown(() => db.close());
 
   group('prepare', () {
     test('persists a prepared row under the captured binding, with the '
@@ -497,7 +506,7 @@ void main() {
       expect((await _rows(db)).single['state'], 'ambiguous');
     });
 
-    // 7-R1-29 (D2): only a send can be refused; a status query that answers
+    // Only a send can be refused; a status query that answers
     // a definitive 4xx never proves the operation was refused.
     test('a definitive 4xx on the status query, with no hook, keeps it '
         'ambiguous and sends nothing', () async {
@@ -603,7 +612,7 @@ void main() {
       );
       await sent.future;
 
-      await binding.fence(); // SC-15 reset step 1: the binding row is gone
+      await binding.fence(); // the reset's first step: the binding row is gone
       response.complete({'state': 'imported'});
 
       expect(await outcome, isA<SubmissionFenced>());
@@ -733,11 +742,16 @@ void main() {
     test('two submits of the same operation at once send it once', () async {
       await prepared();
       final response = Completer<Map<String, dynamic>>();
+      addTearDown(() {
+        if (!response.isCompleted) response.complete({'n': 1});
+      });
+      final sent = Completer<void>();
       var sends = 0;
       Future<SubmissionOutcome> tap() => submissions.submit(
         'op-1',
         send: (_) {
           sends++;
+          if (!sent.isCompleted) sent.complete();
           return response.future;
         },
         status: _noStatus,
@@ -745,7 +759,7 @@ void main() {
 
       final first = tap();
       final second = tap();
-      await pumpEventQueue();
+      await withinTime(sent.future, reason: "the first tap's request is sent");
       response.complete({'n': 1});
 
       final outcomes = await Future.wait([first, second]);
@@ -764,6 +778,9 @@ void main() {
         'instead of a second send', () async {
       await prepared();
       final response = Completer<Map<String, dynamic>>();
+      addTearDown(() {
+        if (!response.isCompleted) response.complete(const {});
+      });
       final sent = Completer<void>();
       var sends = 0;
       Future<SubmissionOutcome> tap() => submissions.submit(
@@ -777,8 +794,7 @@ void main() {
       );
 
       final first = tap();
-      await withinTurns(sent.future,
-          reason: "the first tap's request is sent");
+      await sent.future;
       final second = tap();
       response.completeError(NetworkException('lost', attemptsMade: 1));
 
@@ -842,6 +858,74 @@ void main() {
       expect((await _rows(db)).single['state'], 'ambiguous');
     });
 
+    test('a finished send or status read keeps no abort signal open; a '
+        'running one is aborted by the quiesce', () async {
+      final finishedSignals = <Future<void>>[];
+      for (var i = 0; i < 100; i++) {
+        await prepared('op-$i');
+        expect(
+          await submissions.submit(
+            'op-$i',
+            send: (request) async {
+              if (finishedSignals.length < 2) {
+                finishedSignals.add(request.abortSignal);
+              }
+              return const {'ok': true};
+            },
+            status: _noStatus,
+          ),
+          isA<SubmissionAccepted>(),
+        );
+      }
+      expect(submissions.openAbortSignals, 0,
+          reason: 'a completed send leaves nothing waiting on the quiesce');
+      expect(identical(finishedSignals[0], finishedSignals[1]), isFalse,
+          reason: 'each send gets a signal of its own');
+      var finishedAborted = false;
+      unawaited(finishedSignals[0].then((_) => finishedAborted = true));
+
+      await prepared('op-status');
+      await submissions.submit(
+        'op-status',
+        send: (_) async => throw NetworkException('down', attemptsMade: 1),
+        status: _noStatus,
+      );
+      expect(
+        await submissions.submit(
+          'op-status',
+          send: (_) async => const {},
+          status: (_) async => const StatusAccepted({'state': 'imported'}),
+        ),
+        isA<SubmissionAccepted>(),
+      );
+      expect(submissions.openAbortSignals, 0,
+          reason: 'a completed status read leaves nothing waiting either');
+
+      await prepared('op-running');
+      final sent = Completer<Future<void>>();
+      final outcome = submissions.submit(
+        'op-running',
+        send: (request) async {
+          sent.complete(request.abortSignal);
+          await request.abortSignal;
+          throw NetworkException('aborted', attemptsMade: 1);
+        },
+        status: _noStatus,
+      );
+      final signal = await sent.future;
+      expect(submissions.openAbortSignals, 1);
+      var aborted = false;
+      unawaited(signal.then((_) => aborted = true));
+
+      await submissions.quiesce();
+
+      expect(aborted, isTrue);
+      expect(finishedAborted, isFalse,
+          reason: 'a finished send\'s signal is not completed by a later quiesce');
+      expect(await outcome, isA<SubmissionAmbiguous>());
+      expect(submissions.openAbortSignals, 0);
+    });
+
     test('closes admission: nothing is prepared or sent afterwards',
         () async {
       await prepared();
@@ -876,12 +960,8 @@ void main() {
 
     test('the scope provider is quiesced when its scope is disposed',
         () async {
-      final container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(clock),
-        ],
-      );
+      final container =
+          testContainer(db: db, clock: clock, disposeAtEnd: false);
       final scoped = container.read(durableSubmissionProvider);
       await scoped.prepare(
         kind: 'test.op',
@@ -904,13 +984,7 @@ void main() {
 
     test('a reset quiesces submissions after history, without building '
         'them', () async {
-      final container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(clock),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer(db: db, clock: clock);
       final participants = container.read(localQuiescablesProvider);
       final names = [for (final q in participants) q.quiesceName];
       expect(names.indexOf('submissions'), greaterThan(names.indexOf('history')));
@@ -1041,6 +1115,11 @@ void main() {
         status: _noStatus,
       );
       final queried = Completer<void>();
+      // Held for the whole case: answered only by the clean-up.
+      final answer = Completer<SubmissionStatus>();
+      addTearDown(() {
+        if (!answer.isCompleted) answer.complete(const StatusAbsent());
+      });
       var sends = 0;
       final outcome = submissions.submit(
         'op-1',
@@ -1050,21 +1129,23 @@ void main() {
         },
         status: (_) {
           queried.complete();
-          return Completer<SubmissionStatus>().future; // never answers
+          return answer.future;
         },
       );
-      await withinTurns(queried.future,
-          reason: 'the retry asks the server for the status');
+      await queried.future;
       final rowBefore = (await _rows(db)).single;
 
+      final closed = expectLater(outcome, throwsA(isA<SubmissionClosed>()));
       var quiesced = false;
-      unawaited(submissions.quiesce().then((_) => quiesced = true));
-      await pumpEventQueue();
+      final quiesce = submissions.quiesce().then((_) => quiesced = true);
+      await withinTime(
+        Future.wait([quiesce, closed]),
+        reason: 'the quiesce ends the submission waiting on the status',
+      );
 
       expect(quiesced, isTrue,
           reason: 'a sign-out or reset must not wait for a hung status read');
-      await withinTurns(expectLater(outcome, throwsA(isA<SubmissionClosed>())),
-          reason: 'the quiesce ends the submission waiting on the status');
+      expect(answer.isCompleted, isFalse);
       expect(sends, 0);
       expect((await _rows(db)).single, rowBefore);
     });
@@ -1158,4 +1239,90 @@ void main() {
     });
   });
 
+  group('pruneOlderThan', () {
+    Future<void> row(
+      String uuid, {
+      required String kind,
+      required int updatedAt,
+      String? bindingId,
+      String state = 'accepted',
+    }) => db.customStatement(
+      'INSERT INTO durable_submissions (operation_uuid, kind, '
+      'local_binding_id, state, created_at, updated_at) '
+      'VALUES (?, ?, ?, ?, ?, ?)',
+      [uuid, kind, bindingId ?? token, state, updatedAt, updatedAt],
+    );
+
+    test('deletes only the kinds given, only older than the cutoff, only '
+        'where keep is false, and only of the binding', () async {
+      await row('old-a', kind: 'kind.a', updatedAt: 100);
+      await row('old-b', kind: 'kind.b', updatedAt: 100);
+      await row('old-kept', kind: 'kind.a', updatedAt: 100);
+      await row('at-cutoff', kind: 'kind.a', updatedAt: 1000);
+      await row('new-a', kind: 'kind.a', updatedAt: 2000);
+      await row('old-other-kind', kind: 'kind.c', updatedAt: 100);
+      await row(
+        'old-other-binding',
+        kind: 'kind.a',
+        updatedAt: 100,
+        bindingId: 'other-binding',
+      );
+
+      final deleted = await submissions.pruneOlderThan(
+        bindingToken: token,
+        kinds: {'kind.a', 'kind.b'},
+        updatedBeforeMs: 1000,
+        keep: (uuid) => uuid == 'old-kept',
+      );
+
+      expect(deleted, 2);
+      expect([for (final r in await _rows(db)) r['operation_uuid']], [
+        'at-cutoff',
+        'new-a',
+        'old-kept',
+        'old-other-binding',
+        'old-other-kind',
+      ]);
+    });
+
+    test('a prepared or ambiguous record is kept at any age, with or without '
+        'keep; an accepted and a rejected one are pruned', () async {
+      const dayMs = 24 * 60 * 60 * 1000;
+      const now = 100 * dayMs;
+      const old = now - 31 * dayMs;
+      await row('prepared', kind: 'kind.a', updatedAt: old, state: 'prepared');
+      await row(
+        'ambiguous',
+        kind: 'kind.a',
+        updatedAt: old,
+        state: 'ambiguous',
+      );
+      await row('accepted', kind: 'kind.a', updatedAt: old, state: 'accepted');
+      await row('rejected', kind: 'kind.a', updatedAt: old, state: 'rejected');
+
+      final keptNone = await submissions.pruneOlderThan(
+        bindingToken: token,
+        kinds: {'kind.a'},
+        updatedBeforeMs: now - 30 * dayMs,
+        keep: (_) => false,
+      );
+      expect(keptNone, 2);
+      expect([for (final r in await _rows(db)) r['operation_uuid']], [
+        'ambiguous',
+        'prepared',
+      ]);
+
+      final keptSome = await submissions.pruneOlderThan(
+        bindingToken: token,
+        kinds: {'kind.a'},
+        updatedBeforeMs: now - 30 * dayMs,
+        keep: (uuid) => uuid == 'prepared',
+      );
+      expect(keptSome, 0);
+      expect([for (final r in await _rows(db)) r['operation_uuid']], [
+        'ambiguous',
+        'prepared',
+      ]);
+    });
+  });
 }

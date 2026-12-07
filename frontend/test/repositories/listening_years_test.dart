@@ -1,13 +1,12 @@
-// Phase 9C.1 S2 (spec §6 "choose any UTC year with data or current year"):
-// the UTC years that hold a counted listen. Expected years come from the
+// The UTC years that hold a counted listen. Expected years come from the
 // recap fixture (make_recap_fixture.py) or are written out by hand.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'listening_stats_workbook.dart';
 
 const _fixture = 'test/fixtures/annual_recap/recap_fixture.json';
@@ -20,11 +19,9 @@ void main() {
   late ListeningStatsRepository repo;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = ListeningStatsRepository(db, BrowseRepository(db));
   });
-
-  tearDown(() => db.close());
 
   group('recap fixture', () {
     final fixture = Workbook.load(_fixture);

@@ -1,5 +1,5 @@
-// Phase 6 §6 / 6-U06, 6-U07: hydrated recents pages. `page` is the keyset
-// read 6B.3b's pager calls inside HistorySnapshotService.readPage.
+// Hydrated recents pages. `page` is the keyset read the pager calls inside
+// HistorySnapshotService.readPage.
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';

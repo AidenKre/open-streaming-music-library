@@ -1,4 +1,4 @@
-// Phase 8 spec §6 "Possible duplicates"; SC-25; SC-16l. The rules of the
+// The rules of the
 // Possible duplicates page: what a pair is called, which fields differ, how
 // a value reads, the list order and the scan-status header. Model code:
 // nothing from ui/.
@@ -32,7 +32,7 @@ String duplicateBadgeText(DuplicatePairDto pair) =>
 bool isExactPair(DuplicatePairDto p) =>
     duplicateBandOf(p.band) == DuplicateBand.exact && p.kind == 'exact';
 
-/// The fields a pair row compares (spec §6: format, bitrate, sample rate,
+/// The fields a pair row compares (format, bitrate, sample rate,
 /// duration, album, added date).
 enum DuplicateField { format, bitrate, sampleRate, duration, album, addedDate }
 
@@ -76,7 +76,7 @@ String? _knownFieldText(DuplicatePairTrackDto t, DuplicateField field) {
 }
 
 /// The fields whose shown values differ. A value unknown on either side is
-/// never a difference (SC-16l).
+/// never a difference.
 Set<DuplicateField> differingFields(
   DuplicatePairTrackDto a,
   DuplicatePairTrackDto b,

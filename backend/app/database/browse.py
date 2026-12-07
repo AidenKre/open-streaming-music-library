@@ -166,8 +166,8 @@ def alias_map(column: str) -> str:
         return "t"
 
 
-# Sort-key cursor pagination logic. The app no longer keeps a copy of it
-# (its own was deleted as unused, U15-FE-DB-B-02), so nothing there must match.
+# Sort-key cursor pagination logic. The app keeps no copy of it, so
+# nothing there must match.
 def filter_for_cursor(
     row_filter_list: List[RowFilterParameter],
     order_parameters: List[OrderParameter],
@@ -215,7 +215,6 @@ def filter_for_cursor(
             if order_parameters[depth].isAscending:
                 final_part = f'{alias}."{col}" IS NOT NULL'
             else:
-                # Skip this depth entirely — no rows can be "less than" NULL
                 continue
             all_parts = equality_parts + [final_part]
             all_values = equality_values
@@ -244,11 +243,9 @@ def _album_col_ref(col: str) -> str:
     ``ar.name AS artist``.  Using a bare ``"name"`` would be ambiguous, so
     columns that live on the albums table are prefixed with ``a.``.
     """
-    # "artist" maps to ar."name" — the actual column on the joined artists
-    # table.  A SELECT alias cannot be used in WHERE clauses.
+    # A SELECT alias cannot be used in WHERE, so "artist" names ar."name".
     if col == "artist":
         return 'ar."name"'
-    # Everything else lives on the albums table.
     return f'a."{col}"'
 
 
@@ -515,17 +512,10 @@ class BrowsePart(DatabaseCore):
 
         search_query += " LIMIT " + str(limit) + " OFFSET " + str(offset)
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                rows = (
-                    conn.cursor().execute(search_query, tuple(search_values)).fetchall()
-                )
-        except Exception as e:
-            operator_logger.error(
-                "Failed to search database. search_parameters: %s. Exception: %s",
-                search_parameters, e,
+        with self._connection(timeout=timeout) as conn:
+            rows = (
+                conn.cursor().execute(search_query, tuple(search_values)).fetchall()
             )
-            return []
 
         tracks: List[Track] = [_row_to_track(row) for row in rows]
 
@@ -536,13 +526,11 @@ class BrowsePart(DatabaseCore):
     ) -> tuple[List[TrackChange], int, Optional[int]]:
         """Return up to ``limit`` change entries with ``revision >
         after_revision`` (ascending), the current latest revision, and the
-        next cursor (the highest revision consumed when the raw stream filled
-        the page, else ``None``).
+        next cursor (the highest revision consumed, or ``None`` once caught up).
 
         Upserts (live ``tracks``) and deletes (``track_tombstones``) share one
         revision space and interleave by revision, so a single ordered stream
-        carries both — deletes are no longer a first-page side channel and
-        surface on whichever page their revision lands on.
+        carries both.
 
         ``next_cursor`` is derived from the *raw* stream length, not the
         returned ``changes``: an upsert whose track was concurrently deleted
@@ -555,93 +543,84 @@ class BrowsePart(DatabaseCore):
         Only the owner's rows stream, and ``latest`` is the owner's highest
         revision (the revision counter itself stays global)."""
         _require_owner(owner_id)
-        try:
-            with self._connection(timeout=timeout) as conn:
-                # Two single-table MAX subqueries, so each is one seek on its
-                # (owner_id, revision) index; a MAX over a UNION ALL reads every
-                # one of the owner's rows.
-                latest = conn.execute(
-                    "SELECT max("
-                    "COALESCE((SELECT MAX(revision) FROM tracks WHERE owner_id = ?), 0), "
-                    "COALESCE((SELECT MAX(revision) FROM track_tombstones WHERE owner_id = ?), 0))",
-                    (owner_id, owner_id),
-                ).fetchone()[0]
-                stream = conn.execute(
-                    "SELECT 'upsert' AS change_type, revision, uuid_id FROM tracks "
-                    "WHERE revision > ? AND owner_id = ? "
-                    "UNION ALL "
-                    "SELECT 'delete' AS change_type, revision, uuid_id "
-                    "FROM track_tombstones WHERE revision > ? AND owner_id = ? "
-                    "ORDER BY revision ASC LIMIT ?",
-                    (after_revision, owner_id, after_revision, owner_id, limit),
+        with self._connection(timeout=timeout) as conn:
+            # Two single-table MAX subqueries, so each is one seek on its
+            # (owner_id, revision) index; a MAX over a UNION ALL reads every
+            # one of the owner's rows.
+            latest = conn.execute(
+                "SELECT max("
+                "COALESCE((SELECT MAX(revision) FROM tracks WHERE owner_id = ?), 0), "
+                "COALESCE((SELECT MAX(revision) FROM track_tombstones WHERE owner_id = ?), 0))",
+                (owner_id, owner_id),
+            ).fetchone()[0]
+            stream = conn.execute(
+                "SELECT 'upsert' AS change_type, revision, uuid_id FROM tracks "
+                "WHERE revision > ? AND owner_id = ? "
+                "UNION ALL "
+                "SELECT 'delete' AS change_type, revision, uuid_id "
+                "FROM track_tombstones WHERE revision > ? AND owner_id = ? "
+                "ORDER BY revision ASC LIMIT ?",
+                (after_revision, owner_id, after_revision, owner_id, limit),
+            ).fetchall()
+
+            upsert_uuids = [
+                r["uuid_id"] for r in stream if r["change_type"] == "upsert"
+            ]
+            track_by_uuid: dict[str, Track] = {}
+            if upsert_uuids:
+                placeholders = ",".join("?" * len(upsert_uuids))
+                hydrated = conn.execute(
+                    f"SELECT {_track_select_columns()} "
+                    "FROM trackmetadata AS tm "
+                    "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
+                    f"WHERE t.uuid_id IN ({placeholders}) AND t.owner_id = ?",
+                    (*upsert_uuids, owner_id),
                 ).fetchall()
+                track_by_uuid = {
+                    row["uuid_id"]: _row_to_track(row) for row in hydrated
+                }
 
-                upsert_uuids = [
-                    r["uuid_id"] for r in stream if r["change_type"] == "upsert"
-                ]
-                track_by_uuid: dict[str, Track] = {}
-                if upsert_uuids:
-                    placeholders = ",".join("?" * len(upsert_uuids))
-                    hydrated = conn.execute(
-                        f"SELECT {_track_select_columns()} "
-                        "FROM trackmetadata AS tm "
-                        "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
-                        f"WHERE t.uuid_id IN ({placeholders}) AND t.owner_id = ?",
-                        (*upsert_uuids, owner_id),
-                    ).fetchall()
-                    track_by_uuid = {
-                        row["uuid_id"]: _row_to_track(row) for row in hydrated
-                    }
-
-                changes: List[TrackChange] = []
-                for r in stream:
-                    if r["change_type"] == "upsert":
-                        track = track_by_uuid.get(r["uuid_id"])
-                        if track is None:
-                            # Raced with a concurrent delete; the delete entry
-                            # carries a higher revision and will be streamed.
-                            continue
-                        changes.append(
-                            TrackChange(
-                                type="upsert",
-                                revision=r["revision"],
-                                uuid_id=r["uuid_id"],
-                                track=track,
-                            )
+            changes: List[TrackChange] = []
+            for r in stream:
+                if r["change_type"] == "upsert":
+                    track = track_by_uuid.get(r["uuid_id"])
+                    if track is None:
+                        continue
+                    changes.append(
+                        TrackChange(
+                            type="upsert",
+                            revision=r["revision"],
+                            uuid_id=r["uuid_id"],
+                            track=track,
                         )
-                    else:
-                        changes.append(
-                            TrackChange(
-                                type="delete",
-                                revision=r["revision"],
-                                uuid_id=r["uuid_id"],
-                            )
+                    )
+                else:
+                    changes.append(
+                        TrackChange(
+                            type="delete",
+                            revision=r["revision"],
+                            uuid_id=r["uuid_id"],
                         )
+                    )
 
-                # Normally, a cursor is needed only when the raw stream hit
-                # the page limit. If hydration dropped raw upsert rows, return
-                # a cursor even on a short final page so clients can advance
-                # past the consumed revision instead of requesting it forever.
-                last_consumed_revision = stream[-1]["revision"] if stream else None
-                last_returned_revision = (
-                    changes[-1].revision if changes else after_revision
-                )
-                should_advance_past_dropped_rows = (
-                    last_consumed_revision is not None
-                    and last_consumed_revision > last_returned_revision
-                )
-                next_cursor = (
-                    last_consumed_revision
-                    if len(stream) == limit or should_advance_past_dropped_rows
-                    else None
-                )
-                return changes, latest, next_cursor
-        except Exception as e:
-            # Re-raise so the endpoint surfaces a 5xx. Swallowing here would
-            # return an empty page, which the client reads as "caught up" and
-            # silently stops syncing — masking a transient DB failure.
-            operator_logger.error("Failed to get changes after revision %s: %s", after_revision, e)
-            raise
+            # Normally, a cursor is needed only when the raw stream hit
+            # the page limit. If hydration dropped raw upsert rows, return
+            # a cursor even on a short final page so clients can advance
+            # past the consumed revision instead of requesting it forever.
+            last_consumed_revision = stream[-1]["revision"] if stream else None
+            last_returned_revision = (
+                changes[-1].revision if changes else after_revision
+            )
+            should_advance_past_dropped_rows = (
+                last_consumed_revision is not None
+                and last_consumed_revision > last_returned_revision
+            )
+            next_cursor = (
+                last_consumed_revision
+                if len(stream) == limit or should_advance_past_dropped_rows
+                else None
+            )
+            return changes, latest, next_cursor
 
     def get_tracks_count(
         self,
@@ -706,17 +685,13 @@ class BrowsePart(DatabaseCore):
         if search_clauses:
             search_query += " WHERE " + " AND ".join(search_clauses)
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                count = int(
-                    conn.cursor()
-                    .execute(search_query, tuple(search_values))
-                    .fetchone()[0]
-                )
-            return count
-        except Exception as e:
-            operator_logger.error("Failed to get count from database while executing query: %s", e)
-            return None
+        with self._connection(timeout=timeout) as conn:
+            count = int(
+                conn.cursor()
+                .execute(search_query, tuple(search_values))
+                .fetchone()[0]
+            )
+        return count
 
     def get_artists(
         self,
@@ -746,7 +721,6 @@ class BrowsePart(DatabaseCore):
         where_clauses: list[str] = [owner_clause] if owner_clause else []
         parameters.extend(owner_values)
 
-        # Cursor filter
         cursor_clause, cursor_values = filter_for_artist_cursor(
             row_filter_parameters, order_parameters
         )
@@ -756,7 +730,6 @@ class BrowsePart(DatabaseCore):
         if where_clauses:
             query += "WHERE " + " AND ".join(where_clauses) + " "
 
-        # ORDER BY
         order_parts: list[str] = []
         for param in order_parameters:
             col = param.column
@@ -772,13 +745,9 @@ class BrowsePart(DatabaseCore):
         query += "LIMIT ? OFFSET ?"
         parameters.extend([limit, offset])
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                rows = conn.cursor().execute(query, tuple(parameters)).fetchall()
-            return [Artist(id=row["id"], name=row["name"]) for row in rows]
-        except Exception as e:
-            operator_logger.error("Error executing artist query: %s", e)
-            return None
+        with self._connection(timeout=timeout) as conn:
+            rows = conn.cursor().execute(query, tuple(parameters)).fetchall()
+        return [Artist(id=row["id"], name=row["name"]) for row in rows]
 
     def get_artists_count(
         self,
@@ -809,15 +778,11 @@ class BrowsePart(DatabaseCore):
         if where_clauses:
             query += "WHERE " + " AND ".join(where_clauses) + " "
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                artist_count = int(
-                    conn.cursor().execute(query, tuple(parameters)).fetchone()[0]
-                )
-            return artist_count
-        except Exception as e:
-            operator_logger.error("Unable to fetch artist counts. %s", e)
-            return None
+        with self._connection(timeout=timeout) as conn:
+            artist_count = int(
+                conn.cursor().execute(query, tuple(parameters)).fetchone()[0]
+            )
+        return artist_count
 
     def get_albums(
         self,
@@ -858,7 +823,6 @@ class BrowsePart(DatabaseCore):
             where_clauses.append("a.artist_id = ?")
             parameters.append(artist_id)
 
-        # Cursor filter
         cursor_clause, cursor_values = filter_for_album_cursor(
             row_filter_parameters, order_parameters
         )
@@ -869,7 +833,6 @@ class BrowsePart(DatabaseCore):
         if where_clauses:
             query += " WHERE " + " AND ".join(where_clauses)
 
-        # ORDER BY
         order_parts: list[str] = []
         for param in order_parameters:
             col = param.column
@@ -886,14 +849,10 @@ class BrowsePart(DatabaseCore):
         query += " LIMIT ? OFFSET ?"
         parameters.extend([limit, offset])
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                album_rows = (
-                    conn.cursor().execute(query, tuple(parameters)).fetchall()
-                )
-        except Exception as e:
-            operator_logger.error("Failed to retrieve albums: %s", e)
-            return None
+        with self._connection(timeout=timeout) as conn:
+            album_rows = (
+                conn.cursor().execute(query, tuple(parameters)).fetchall()
+            )
 
         return [
             Album(
@@ -946,15 +905,11 @@ class BrowsePart(DatabaseCore):
         if where_clauses:
             query += " WHERE " + " AND ".join(where_clauses)
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                album_count = int(
-                    conn.cursor().execute(query, tuple(parameters)).fetchone()[0]
-                )
-            return album_count
-        except Exception as e:
-            operator_logger.error("Failed to retrieve album counts: %s", e)
-            return None
+        with self._connection(timeout=timeout) as conn:
+            album_count = int(
+                conn.cursor().execute(query, tuple(parameters)).fetchone()[0]
+            )
+        return album_count
 
     def get_search_results(
         self,
@@ -974,99 +929,95 @@ class BrowsePart(DatabaseCore):
         result_artists: List[Artist] = []
         result_albums: List[Album] = []
 
-        try:
-            with self._connection(timeout=timeout) as conn:
-                if SearchEntityType.TRACKS in return_types:
-                    track_rows = conn.execute(
-                        "SELECT f.rowid FROM fts_tracks f "
-                        "JOIN trackmetadata tm ON tm.track_id = f.rowid "
-                        "JOIN tracks t ON t.uuid_id = tm.uuid_id "
-                        "WHERE fts_tracks MATCH ? AND t.owner_id = ? "
-                        "ORDER BY f.rank LIMIT ?",
-                        (fts_query, owner_id, limit_per_type),
+        with self._connection(timeout=timeout) as conn:
+            if SearchEntityType.TRACKS in return_types:
+                track_rows = conn.execute(
+                    "SELECT f.rowid FROM fts_tracks f "
+                    "JOIN trackmetadata tm ON tm.track_id = f.rowid "
+                    "JOIN tracks t ON t.uuid_id = tm.uuid_id "
+                    "WHERE fts_tracks MATCH ? AND t.owner_id = ? "
+                    "ORDER BY f.rank LIMIT ?",
+                    (fts_query, owner_id, limit_per_type),
+                ).fetchall()
+                if track_rows:
+                    track_ids = [r["rowid"] for r in track_rows]
+                    placeholders = ", ".join("?" for _ in track_ids)
+                    full_rows = conn.execute(
+                        f"SELECT {_track_select_columns('tm.track_id')} "
+                        "FROM trackmetadata AS tm "
+                        "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
+                        f"WHERE tm.track_id IN ({placeholders}) AND t.owner_id = ?",
+                        (*track_ids, owner_id),
                     ).fetchall()
-                    if track_rows:
-                        track_ids = [r["rowid"] for r in track_rows]
-                        placeholders = ", ".join("?" for _ in track_ids)
-                        full_rows = conn.execute(
-                            f"SELECT {_track_select_columns('tm.track_id')} "
-                            "FROM trackmetadata AS tm "
-                            "JOIN tracks AS t ON tm.uuid_id = t.uuid_id "
-                            f"WHERE tm.track_id IN ({placeholders}) AND t.owner_id = ?",
-                            (*track_ids, owner_id),
-                        ).fetchall()
-                        # Preserve FTS rank order
-                        id_order = {tid: i for i, tid in enumerate(track_ids)}
-                        full_rows_sorted = sorted(
-                            full_rows,
-                            key=lambda r: id_order.get(r["track_id"], 999),
-                        )
-                        for row in full_rows_sorted:
-                            result_tracks.append(_row_to_track(row))
+                    # Preserve FTS rank order
+                    id_order = {tid: i for i, tid in enumerate(track_ids)}
+                    full_rows_sorted = sorted(
+                        full_rows,
+                        key=lambda r: id_order.get(r["track_id"], 999),
+                    )
+                    for row in full_rows_sorted:
+                        result_tracks.append(_row_to_track(row))
 
-                if SearchEntityType.ARTISTS in return_types:
-                    artist_rows = conn.execute(
-                        "SELECT f.rowid FROM fts_artists f "
-                        "JOIN artists a ON a.id = f.rowid "
-                        "WHERE fts_artists MATCH ? AND a.owner_id = ? "
-                        "ORDER BY f.rank LIMIT ?",
-                        (fts_query, owner_id, limit_per_type),
+            if SearchEntityType.ARTISTS in return_types:
+                artist_rows = conn.execute(
+                    "SELECT f.rowid FROM fts_artists f "
+                    "JOIN artists a ON a.id = f.rowid "
+                    "WHERE fts_artists MATCH ? AND a.owner_id = ? "
+                    "ORDER BY f.rank LIMIT ?",
+                    (fts_query, owner_id, limit_per_type),
+                ).fetchall()
+                if artist_rows:
+                    artist_ids = [r["rowid"] for r in artist_rows]
+                    placeholders = ", ".join("?" for _ in artist_ids)
+                    full_rows = conn.execute(
+                        f"SELECT id, name FROM artists WHERE id IN ({placeholders}) "
+                        "AND owner_id = ?",
+                        (*artist_ids, owner_id),
                     ).fetchall()
-                    if artist_rows:
-                        artist_ids = [r["rowid"] for r in artist_rows]
-                        placeholders = ", ".join("?" for _ in artist_ids)
-                        full_rows = conn.execute(
-                            f"SELECT id, name FROM artists WHERE id IN ({placeholders}) "
-                            "AND owner_id = ?",
-                            (*artist_ids, owner_id),
-                        ).fetchall()
-                        id_order = {aid: i for i, aid in enumerate(artist_ids)}
-                        full_rows_sorted = sorted(
-                            full_rows, key=lambda r: id_order.get(r["id"], 999)
-                        )
-                        result_artists = [
-                            Artist(id=r["id"], name=r["name"])
-                            for r in full_rows_sorted
-                        ]
+                    id_order = {aid: i for i, aid in enumerate(artist_ids)}
+                    full_rows_sorted = sorted(
+                        full_rows, key=lambda r: id_order.get(r["id"], 999)
+                    )
+                    result_artists = [
+                        Artist(id=r["id"], name=r["name"])
+                        for r in full_rows_sorted
+                    ]
 
-                if SearchEntityType.ALBUMS in return_types:
-                    album_rows = conn.execute(
-                        "SELECT f.rowid FROM fts_albums f "
-                        "JOIN albums al ON al.id = f.rowid "
-                        "JOIN artists ar ON ar.id = al.artist_id "
-                        "WHERE fts_albums MATCH ? AND ar.owner_id = ? "
-                        "ORDER BY f.rank LIMIT ?",
-                        (fts_query, owner_id, limit_per_type),
+            if SearchEntityType.ALBUMS in return_types:
+                album_rows = conn.execute(
+                    "SELECT f.rowid FROM fts_albums f "
+                    "JOIN albums al ON al.id = f.rowid "
+                    "JOIN artists ar ON ar.id = al.artist_id "
+                    "WHERE fts_albums MATCH ? AND ar.owner_id = ? "
+                    "ORDER BY f.rank LIMIT ?",
+                    (fts_query, owner_id, limit_per_type),
+                ).fetchall()
+                if album_rows:
+                    album_ids = [r["rowid"] for r in album_rows]
+                    placeholders = ", ".join("?" for _ in album_ids)
+                    full_rows = conn.execute(
+                        "SELECT a.id, a.name, ar.name AS artist, a.artist_id, "
+                        'a."year", a.is_single_grouping '
+                        "FROM albums a "
+                        "JOIN artists ar ON a.artist_id = ar.id "
+                        f"WHERE a.id IN ({placeholders}) AND ar.owner_id = ?",
+                        (*album_ids, owner_id),
                     ).fetchall()
-                    if album_rows:
-                        album_ids = [r["rowid"] for r in album_rows]
-                        placeholders = ", ".join("?" for _ in album_ids)
-                        full_rows = conn.execute(
-                            "SELECT a.id, a.name, ar.name AS artist, a.artist_id, "
-                            'a."year", a.is_single_grouping '
-                            "FROM albums a "
-                            "JOIN artists ar ON a.artist_id = ar.id "
-                            f"WHERE a.id IN ({placeholders}) AND ar.owner_id = ?",
-                            (*album_ids, owner_id),
-                        ).fetchall()
-                        id_order = {aid: i for i, aid in enumerate(album_ids)}
-                        full_rows_sorted = sorted(
-                            full_rows, key=lambda r: id_order.get(r["id"], 999)
+                    id_order = {aid: i for i, aid in enumerate(album_ids)}
+                    full_rows_sorted = sorted(
+                        full_rows, key=lambda r: id_order.get(r["id"], 999)
+                    )
+                    result_albums = [
+                        Album(
+                            id=r["id"],
+                            name=r["name"],
+                            artist=r["artist"],
+                            artist_id=r["artist_id"],
+                            year=r["year"],
+                            is_single_grouping=bool(r["is_single_grouping"]),
                         )
-                        result_albums = [
-                            Album(
-                                id=r["id"],
-                                name=r["name"],
-                                artist=r["artist"],
-                                artist_id=r["artist_id"],
-                                year=r["year"],
-                                is_single_grouping=bool(r["is_single_grouping"]),
-                            )
-                            for r in full_rows_sorted
-                        ]
-
-        except Exception as e:
-            operator_logger.error("Search failed: %s", e)
+                        for r in full_rows_sorted
+                    ]
 
         return SearchResults(
             tracks=result_tracks, artists=result_artists, albums=result_albums

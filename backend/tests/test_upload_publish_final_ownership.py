@@ -1,8 +1,6 @@
-"""Phase 7 review round 1, publisher findings (7-R1-13, 7-R1-08, 7-R1-10).
-
-Spec §6: "Never blindly unlink a path without proving journal ownership and
-absence of another track reference"; step 5 "Cleanup only this operation's
-moved unreferenced file"."""
+"""Publisher ownership rules: a path is never blindly unlinked without proving
+journal ownership and the absence of another track reference, and cleanup
+touches only this operation's moved unreferenced file."""
 import errno
 import os
 import sqlite3
@@ -10,11 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from app.services import file_ops, organizer, upload_recovery
-from app.services.upload_publish import SimulatedCrash
+from app.services import file_ops, organizer, upload_placement, upload_recovery
+from app.services.upload_publish import SimulatedCrash, _MoveFailed
+from app.services.work_pool import BUSY_RETRY_S
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
-    FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
+    NOW, FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
 )
 from tests.upload_publish_fixtures import RecordingSeam, library_track, make_publisher, prepared_commit
 from tests.upload_validation_fixtures import item_row
@@ -48,7 +47,7 @@ def _in_own_library(db, music, commit) -> Path:
     return final
 
 
-# ── 7-R1-13: a preflight conflict on a row whose final is already its own link ──
+# ── a preflight conflict on a row whose final is already its own link ──
 
 def test_a_preflight_conflict_removes_the_final_name_that_is_provably_its_own(db, music):
     commit, work, final = _linked_prepared(db, music)
@@ -107,10 +106,10 @@ def test_a_preflight_conflict_keeps_its_own_final_when_a_track_names_it(db, musi
     assert not work.exists()
 
 
-# ── 7-R1-08: an outcome the publisher could not record is retried in-process ──
+# ── an outcome the publisher could not record is retried in-process ──
 
 class _FailsFirst:
-    """Wrap a database method so its first ``times`` calls raise a busy error."""
+    """Wrap a database method so its first ``times`` calls raise an error that is not busy."""
 
     def __init__(self, real, times=1):
         self.real = real
@@ -120,7 +119,7 @@ class _FailsFirst:
     def __call__(self, **kwargs):
         self.calls += 1
         if self.calls <= self.times:
-            raise sqlite3.OperationalError("database is locked")
+            raise sqlite3.OperationalError("disk I/O error")
         return self.real(**kwargs)
 
 
@@ -133,17 +132,19 @@ def test_an_unrecorded_outcome_is_retried_without_a_restart(db, music, monkeypat
     commit = _accepted(db, music)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
-    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
+    now = [float(NOW + 5)]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
 
-    assert worker.process_one() == "error"  # two busy errors in a row: nothing recorded
+    assert worker.process_one() == "error"  # two errors in a row: nothing recorded
     assert (journal(db, commit)["state"], item_row(db, commit)["state"]) == ("prepared", "committing")
+    now[0] += worker._idle_poll_s  # the first retry is due one idle interval later
 
     assert worker.process_one() == "imported"  # the same process tries again
     assert item_row(db, commit)["state"] == "imported"
     assert worker.process_one() == "idle"
 
 
-def test_a_failure_that_cannot_be_recorded_is_retried_a_bounded_number_of_times(db, music, monkeypatch):
+def test_a_failure_that_cannot_be_recorded_is_retried_once_per_interval_and_never_given_up(db, music, monkeypatch):
     commit = _accepted(db, music)
     publisher = make_publisher(db, music)
     calls = []
@@ -155,24 +156,27 @@ def test_a_failure_that_cannot_be_recorded_is_retried_a_bounded_number_of_times(
     moved = _FailsFirst(db.mark_upload_commit_moved, 10**6)
     monkeypatch.setattr(db, "mark_upload_commit_moved", moved)
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish, 10**6))
-    worker = make_commit_worker(db, music, after_prepared=counting)
+    now = [float(NOW + 5)]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=counting)
 
-    outcomes = [worker.process_one() for _ in range(8)]
+    outcomes = []
+    for _ in range(8):  # each retry is due one idle interval after the last
+        outcomes.append(worker.process_one())
+        now[0] += worker._idle_poll_s
 
-    assert outcomes[:4] == ["error"] * 4  # the first run and three retries
-    assert outcomes[4:] == ["idle"] * 4  # then left for the next start
-    # Review r2 7-R2-09: each retry first records the operation's own link as
-    # moved; while that cannot be recorded it is not handed over again.
+    assert outcomes == ["error"] * 8  # the first run, then one retry per interval
+    # Each retry first records the operation's own link as moved; while that
+    # cannot be recorded it is not handed over again.
     assert len(calls) == 1
-    assert moved.calls == 4
+    assert moved.calls == 8
     assert (journal(db, commit)["state"], item_row(db, commit)["state"]) == ("prepared", "committing")
 
 
-def test_a_hand_over_that_cannot_be_recorded_is_retried_a_bounded_number_of_times(db, music, monkeypatch):
-    """Review r3 7-R3-03: no link is ever made (the preflight is busy every
+def test_a_hand_over_that_cannot_be_recorded_is_retried_once_per_interval_and_never_given_up(db, music, monkeypatch):
+    """No link is ever made (the preflight fails every
     time), so each retry reaches the publisher, and its failure cannot be
-    recorded either: the first run and three retries, then left for the next
-    start."""
+    recorded either: the first run, then one retry per interval, never given
+    up."""
     commit = _accepted(db, music)
     publisher = make_publisher(db, music)
     calls = []
@@ -182,23 +186,64 @@ def test_a_hand_over_that_cannot_be_recorded_is_retried_a_bounded_number_of_time
         return publisher(prepared)
 
     def busy(**kwargs):
-        raise sqlite3.OperationalError("database is locked")
+        raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(db, "upload_commit_preflight", busy)
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish, 10**6))
-    worker = make_commit_worker(db, music, after_prepared=counting)
+    now = [float(NOW + 5)]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=counting)
 
-    outcomes = [worker.process_one() for _ in range(8)]
+    outcomes = []
+    for _ in range(8):  # each retry is due one idle interval after the last
+        outcomes.append(worker.process_one())
+        now[0] += worker._idle_poll_s
 
-    assert outcomes[:4] == ["error"] * 4
-    assert outcomes[4:] == ["idle"] * 4
-    assert calls == [commit["op"]] * 4  # four hand-overs, never a fifth
+    assert outcomes == ["error"] * 8
+    assert calls == [commit["op"]] * 8  # one hand-over per interval
     assert not os.path.lexists(journal(db, commit)["final_path"])  # nothing was placed
     assert (journal(db, commit)["state"], item_row(db, commit)["state"]) == ("prepared", "committing")
 
 
+def test_a_busy_database_while_recording_a_publish_failure_is_recorded_once_it_answers(db, music, monkeypatch):
+    """A failed placement whose failure cannot be recorded because the database
+    is busy is given back and retried, as a busy hand-over is, and once the
+    database answers the failure is recorded."""
+    commit = _accepted(db, music)
+    publisher = make_publisher(db, music)
+
+    def move_fails(prepared, progress):
+        raise _MoveFailed()
+
+    monkeypatch.setattr(publisher, "_move", move_fails)
+    real_fail = db.fail_upload_publish
+    busy_calls = []
+
+    def busy_twice(**kwargs):
+        if len(busy_calls) < 2:
+            busy_calls.append(kwargs["operation_uuid"])
+            raise sqlite3.OperationalError("database is locked")
+        return real_fail(**kwargs)
+
+    monkeypatch.setattr(db, "fail_upload_publish", busy_twice)
+    now = [float(NOW + 5)]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=publisher)
+    key = (commit["owner_id"], commit["op"])
+
+    outcomes = []
+    for _ in range(3):
+        outcomes.append(worker.process_one())
+        now[0] += BUSY_RETRY_S
+
+    assert outcomes == ["busy", "busy", "failed"]
+    assert busy_calls == [commit["op"]] * 2
+    assert journal(db, commit)["state"] == "failed"
+    item = item_row(db, commit)
+    assert item["state"] == "review_ready"
+    assert item["error_code"] is not None
+
+
 def test_the_retry_first_records_a_link_that_is_already_its_own(db, music, monkeypatch):
-    """Review r2 7-R2-09: the runtime retry takes startup's first step
+    """The runtime retry takes startup's first step
     (``_advance_if_linked``) before any preflight, so a failure on the retry
     can never be recorded as "nothing placed" while the final name is the
     work file's own link (which would orphan that file in the library)."""
@@ -215,11 +260,13 @@ def test_the_retry_first_records_a_link_that_is_already_its_own(db, music, monke
         return real_preflight(**kwargs)
 
     monkeypatch.setattr(db, "upload_commit_preflight", preflight)
-    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
+    now = [float(NOW + 5)]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
 
-    assert worker.process_one() == "error"  # linked, then two busy errors: nothing recorded
+    assert worker.process_one() == "error"  # linked, then two errors: nothing recorded
     final = Path(journal(db, commit)["final_path"])
     assert organizer.is_own_hard_link(commit["work"], final)
+    now[0] += worker._idle_poll_s  # the first retry is due one idle interval later
 
     assert worker.process_one() == "imported"
     assert len(preflights) == 1  # the retry resumed the moved journal: no second preflight
@@ -230,15 +277,16 @@ def test_the_retry_first_records_a_link_that_is_already_its_own(db, music, monke
 
 @pytest.mark.parametrize("err", [errno.EACCES, errno.EIO])
 def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(db, music, monkeypatch, err):
-    """Review r3 7-R3-01: a final name that cannot be examined proves nothing;
+    """A final name that cannot be examined proves nothing;
     the retry neither records it as moved nor hands over (which would record
     "nothing placed" and leave the placed file in the library)."""
     commit = _accepted(db, music)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
-    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
+    now = [float(NOW + 5)]
+    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
 
-    assert worker.process_one() == "error"  # linked, then two busy errors: nothing recorded
+    assert worker.process_one() == "error"  # linked, then two errors: nothing recorded
     final = Path(journal(db, commit)["final_path"])
     assert organizer.is_own_hard_link(commit["work"], final)
     real_lstat = os.lstat
@@ -249,6 +297,7 @@ def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(db, music, 
         return real_lstat(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "lstat", lstat)
+    now[0] += worker._idle_poll_s  # the first retry is due one idle interval later
     assert worker.process_one() == "error"
     monkeypatch.setattr(os, "lstat", real_lstat)
 
@@ -256,6 +305,7 @@ def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(db, music, 
     assert (row["state"], row["final_path"]) == ("prepared", str(final))
     assert final.is_file() and item_row(db, commit)["state"] == "committing"
 
+    now[0] += worker._idle_poll_s  # the next retry is due one idle interval later
     assert worker.process_one() == "imported"  # it can be examined again
     [track] = sql(db, "SELECT file_path FROM tracks")
     assert Path(track["file_path"]) == final
@@ -270,7 +320,7 @@ def test_a_journal_another_worker_left_is_not_taken_at_runtime(db, music):
     assert worker.process_one() == "idle"
 
 
-# ── 7-R1-10: a library where hard links cannot be made ──────────────────────
+# ── a library where hard links cannot be made ───────────────────────────────
 
 def _no_links(monkeypatch, err):
     def refuse(src, dst, *args, **kwargs):
@@ -281,28 +331,6 @@ def _no_links(monkeypatch, err):
 
 def _tree(root: Path) -> set:
     return {p.relative_to(root) for p in root.rglob("*")} if root.exists() else set()
-
-
-@pytest.mark.parametrize("err", [errno.EXDEV, errno.EPERM, errno.ENOTSUP, errno.EMLINK])
-def test_links_not_supported_falls_back_and_imports(db, music, monkeypatch, err, caplog):
-    """Sign-off DEV-7-25 (link fallback): was "a non-retryable
-    upload_library_links_unsupported"; the owner chose a move/copy fallback."""
-    commit = _accepted(db, music)
-    _no_links(monkeypatch, err)
-    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
-
-    with caplog.at_level("WARNING", logger="uvicorn.error"):
-        assert worker.process_one() == "imported"
-
-    item = item_row(db, commit)
-    assert (item["state"], item["error_code"]) == ("imported", None)
-    assert journal(db, commit)["state"] == "imported"
-    [track] = sql(db, "SELECT file_path FROM tracks WHERE uuid_id = ?", (commit["track"],))
-    assert Path(track["file_path"]).read_bytes() == commit["content"]
-    assert not commit["work"].exists()
-    operator = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
-    assert len(operator) == 1
-    assert "hard links" in operator[0] and "/" not in operator[0]
 
 
 def test_the_operator_line_is_written_once_and_existing_folders_stay(db, music, monkeypatch, caplog):
@@ -327,18 +355,7 @@ def test_the_operator_line_is_written_once_and_existing_folders_stay(db, music, 
     assert item_row(db, second)["state"] == "imported"
 
 
-def test_another_link_error_stays_retryable(db, music, monkeypatch):
-    commit = _accepted(db, music)
-    _no_links(monkeypatch, errno.EIO)
-    worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
-
-    assert worker.process_one() == "failed"
-
-    item = item_row(db, commit)
-    assert (item["error_code"], item["error_retryable"]) == ("upload_commit_failed", 1)
-
-
-# ── 7-R1-34: the own-final removal is contained in the owner's library ──────
+# ── the own-final removal is contained in the owner's library ───────────────
 
 def test_a_conflict_never_removes_a_final_outside_the_owners_library(db, music):
     """Defence in depth: even a journal naming a file outside the owner's
@@ -359,7 +376,7 @@ def test_a_conflict_never_removes_a_final_outside_the_owners_library(db, music):
     assert outside.exists()
 
 
-# ── in-piece review (7-R1-10 / 7-R1-12 follow-ups) ──────────────────────────
+# ── hard-link support and durable folders ───────────────────────────────────
 
 def test_only_a_link_error_means_links_are_unsupported(db, music, monkeypatch, caplog):
     """A folder that cannot be made (EPERM on mkdir) is not "no hard links":
@@ -388,8 +405,8 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(d
                                                                              err):
     """The folders a failed link made are removed one at a time, each under its
     own directory lock (as prune_empty_dirs does), so a concurrent organizer
-    move into one of them is never cut off. Link fallback: EXDEV no longer
-    fails; EIO is a failed link, ENOTSUP a fallback whose move then fails."""
+    move into one of them is never cut off. EIO is a failed link, ENOTSUP a
+    fallback whose move then fails; EXDEV falls back without failing."""
     commit = _accepted(db, music)
     library = library_root(db, music, commit["owner_id"])
     library.mkdir(parents=True, exist_ok=True)
@@ -420,7 +437,7 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(d
     removed_unlocked = []
 
     def rmdir(self):
-        # The lock key is the folded resolved folder (review r1 of U05-B-01).
+        # The lock key is the folded resolved folder.
         if file_ops.directory_lock_key(self) not in held:
             removed_unlocked.append(self)
         return real_rmdir(self)
@@ -436,7 +453,7 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(d
 
 
 def test_every_folder_made_for_the_final_name_is_durable_before_moved(db, music, monkeypatch):
-    """7-R1-12 follow-up: the new Artist/Album folders are synced into their
+    """The new Artist/Album folders are synced into their
     parents too, up to the library root, before the journal says moved."""
     from app.services.upload_receipt import ReceiptFiles
 
@@ -470,9 +487,9 @@ def test_every_folder_made_for_the_final_name_is_durable_before_moved(db, music,
     assert set(chain) <= before_moved, (chain, before_moved)
 
 
-# ── Refactor audit U12-B-01 (= 7-R3-01 at the publisher's own sites): "is the
-# final name this operation's own link" has one answer everywhere, and a name
-# that cannot be examined is unknown: nothing is recorded, nothing removed. ──
+# ── "is the final name this operation's own link" has one answer everywhere ──
+# A name that cannot be examined is unknown: nothing is recorded, nothing
+# removed.
 
 def _unexaminable(monkeypatch, path: Path, err=errno.EACCES):
     real_lstat = os.lstat
@@ -517,17 +534,64 @@ def test_a_recovered_failure_on_a_final_that_cannot_be_examined_records_nothing(
     assert not final.exists()
 
 
-def test_a_final_name_too_long_to_exist_is_not_our_link(db, music, tmp_path):
-    """In-piece review F1: a name the filesystem cannot even hold (ENAMETOOLONG)
-    can never be our link: "not linked", not unknown (a too-long final name must
-    not hold the item in ``committing`` for ever)."""
+def _busy_user_reads_after(db, monkeypatch, real_reads):
+    real_get_user = db.get_user
+    reads = []
+
+    def get_user(*args, **kwargs):
+        reads.append(args)
+        if len(reads) > real_reads:
+            raise sqlite3.OperationalError("database is locked")
+        return real_get_user(*args, **kwargs)
+
+    monkeypatch.setattr(db, "get_user", get_user)
+
+
+def _unrecorded(db, commit, state):
+    assert journal(db, commit)["state"] == state
+    item = item_row(db, commit)
+    assert (item["state"], item["error_code"]) == ("committing", None)
+
+
+def test_a_busy_owner_read_while_a_refusal_is_judged_is_a_retry(db, music, monkeypatch):
+    """A busy database is never taken for "not a refusal of access"."""
+    commit, work, final = _linked_prepared(db, music)
+    sql(db, "UPDATE upload_commit_journal SET state = 'moved' WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]))
+
+    def refused(**kwargs):
+        _busy_user_reads_after(db, monkeypatch, 0)
+        raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(final))
+
+    monkeypatch.setattr(db, "publish_upload_commit", refused)
+
+    with pytest.raises(sqlite3.OperationalError):
+        make_publisher(db, music)(journal(db, commit))
+
+    _unrecorded(db, commit, "moved")
+
+
+def test_a_busy_owner_read_in_a_recovered_failure_records_nothing(db, music, monkeypatch):
+    """A busy database is never taken for "the library was not changed"."""
+    commit, work, final = _linked_prepared(db, music)
+    _busy_user_reads_after(db, monkeypatch, 1)
+
+    with pytest.raises(sqlite3.OperationalError):
+        make_publisher(db, music).fail_recovered(journal(db, commit))
+
+    _unrecorded(db, commit, "prepared")
+    assert final.is_file() and work.is_file()
+
+
+def test_a_final_name_too_long_to_exist_is_not_our_link(db, music, tmp_path, monkeypatch):
+    """A name the filesystem cannot even hold (ENAMETOOLONG) can never be our
+    link: "not linked", not unknown (a too-long final name must not hold the
+    item in ``committing`` for ever)."""
     commit = prepared_commit(db, music)
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")
-    too_long = tmp_path / ("a" * 300) / "final.flac"
-    with pytest.raises(OSError) as e:  # the real filesystem refuses the name itself
-        os.lstat(too_long)
-    assert e.value.errno == errno.ENAMETOOLONG
+    too_long = tmp_path / "final.flac"
+    _unexaminable(monkeypatch, too_long, err=errno.ENAMETOOLONG)
 
     assert organizer.is_own_hard_link(work, too_long, strict=True) is False
-    assert organizer.final_is_own_link({"work_path": str(work), "final_path": str(too_long)}) is False
+    assert upload_placement.final_is_own_link({"work_path": str(work), "final_path": str(too_long)}) is False

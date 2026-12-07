@@ -2,7 +2,7 @@
 write ``tracks`` rows with plain SQL.
 
 The product writes ``file_path``, ``file_path_fold`` and ``file_folder_fold``
-in one statement (``app.database.database.track_path_values``); a test that
+in one statement (``app.database.core.track_path_values``); a test that
 writes a row by hand does the same through these helpers, so its database is
 one the product could have made. ``stale_path_rows`` is the check over a whole
 database: every row's stored folds are the folds of its path.
@@ -10,7 +10,7 @@ database: every row's stored folds are the folds of its path.
 
 import sqlite3
 
-from app.database.database import track_path_values
+from app.database.core import track_path_values
 from tests.sqlite_helpers import database_path
 
 # The columns every write of a track's path sets together, in the order of
@@ -38,9 +38,21 @@ def set_track_path(target, uuid_id: str, path) -> None:
         conn.close()
 
 
+def set_track_paths(target, paths_by_uuid) -> None:
+    """Point several tracks' rows at their paths (``{uuid_id: path}``) with plain
+    SQL, in one statement run per row and one commit, on its own connection."""
+    conn = sqlite3.connect(database_path(target))
+    try:
+        conn.executemany(f"UPDATE tracks SET {SET_PATH} WHERE uuid_id = ?",
+                         [(*path_values(path), uuid_id) for uuid_id, path in paths_by_uuid.items()])
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def allow_two_tracks_on_one_path(target) -> None:
     """Drop the unique index on the folded path, so a test can plant the state
-    the database now refuses (two rows naming one file) and show what the code
+    the database refuses (two rows naming one file) and show what the code
     that meets it does."""
     conn = sqlite3.connect(database_path(target))
     try:

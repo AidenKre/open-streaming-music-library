@@ -1,14 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 
-/// What the history sync state means for a statistics snapshot (spec §4
-/// "sync freshness/pending-upload indicator"). A model rule: the view only
+/// What the history sync state means for a statistics snapshot (the sync
+/// freshness and pending-upload indicator). A model rule: the view only
 /// renders it.
 @immutable
 final class ListeningSyncNote {
   const ListeningSyncNote({
     required this.serverWithoutSync,
     required this.syncProblem,
+    this.refusal,
     required this.pendingListens,
     required this.allUploaded,
   });
@@ -30,6 +31,7 @@ final class ListeningSyncNote {
     return ListeningSyncNote(
       serverWithoutSync: serverWithoutSync,
       syncProblem: syncProblem,
+      refusal: syncProblem ? diagnostics.syncRefusal : null,
       pendingListens: pendingListens,
       allUploaded:
           diagnostics != null &&
@@ -45,6 +47,9 @@ final class ListeningSyncNote {
   /// Sync or listen recording is failing: other devices' listens (or some
   /// of this device's) may be missing.
   final bool syncProblem;
+
+  /// The server's own sentence when the sync problem is a final refusal.
+  final String? refusal;
 
   /// Counted listens in the snapshot not uploaded yet.
   final int pendingListens;

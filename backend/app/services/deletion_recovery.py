@@ -1,5 +1,4 @@
-"""Phase 8 deletion startup recovery, job reclaim and quarantine janitor
-(spec §5 "Startup recovery before serving consumers", SC-16e; piece 8A.3d)."""
+"""Deletion startup recovery, job reclaim and quarantine janitor."""
 
 import logging
 import os
@@ -14,6 +13,7 @@ from app.services import file_ops
 from app.services.startup_recovery import StartupStep
 from app.services.deletion_worker import _EXTENSION, DeletionExecutor
 from app.services.master_paths import (
+    MasterState,
     check_master_path,
     is_journaled_file,
     put_back_file,
@@ -99,10 +99,10 @@ def _verdict(database, row, user, music_library_dir) -> str:
         return _CLEAR
     identity = (row["src_dev"], row["src_ino"], row["src_size"])
     original = Path(row["original_path"])
-    kind, _st = check_master_path(music_library_dir, user, row["original_path"])
-    if kind == "rejected":
+    master = check_master_path(music_library_dir, user, row["original_path"]).state
+    if master is MasterState.REJECTED:
         return _KEEP
-    if kind == "ok":
+    if master is MasterState.OK:
         o_state = "ours" if is_journaled_file(original, identity) else "other"
     else:
         o_state = "free"
@@ -222,7 +222,7 @@ def put_back_unrecorded(
     database, path, *, music_library_dir, track_locks, journaled_uuids
 ) -> bool:
     """Put a holding file that no journal row names back at its track's place
-    (OPEN-8-01 part A). True only when it was put back; any doubt returns False
+    True only when it was put back; any doubt returns False
     and touches nothing."""
     try:
         parts = Path(path).relative_to(quarantine_base(music_library_dir)).parts
@@ -265,7 +265,7 @@ def put_back_unrecorded(
         again = database.read_deletion_target(uuid_id, owner_id=owner)
         if again["state"] != "live" or again["file_path"] != facts["file_path"]:
             return False
-        if check_master_path(music_library_dir, user, facts["file_path"])[0] != "missing":
+        if check_master_path(music_library_dir, user, facts["file_path"]).state is not MasterState.MISSING:
             return False
         st = os.lstat(path)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
@@ -312,7 +312,7 @@ class DeletionJanitor:
                 return is_journaled_file(quarantine, identity)
             if state != "free":
                 return False
-            # Unknown presence is never "gone" (review r2 #1): an unmounted
+            # Unknown presence is never "gone": an unmounted
             # library or quarantine reads as free, so prove both roots are there.
             try:
                 roots = (
@@ -346,7 +346,7 @@ class DeletionJanitor:
             except Exception as exc:
                 kept += 1
                 logger.warning("deletion cleanup retry failed: %s", type(exc).__name__)
-        # One durable point for the whole pass (OPEN-8-01 part B).
+        # One durable point for the whole pass.
         if ready and not self._executor.durable_point():
             kept += len(ready)
             ready = []

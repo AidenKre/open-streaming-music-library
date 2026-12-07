@@ -1,5 +1,4 @@
-"""Phase 9D.1b (spec §7.11, SC-16d note, drift D20, review 9-U08c): the
-operator purge, ``python -m app.cli lastfm purge``.
+"""The operator purge, ``python -m app.cli lastfm purge``.
 
 Built like ``users delete``: it checks the schema, takes the instance lock
 (flock) and refuses while the server runs. It deletes every row of both
@@ -177,7 +176,7 @@ def test_the_cli_purge_refuses_while_the_server_holds_the_flock(world, tmp_path)
     ids=["no_settings", "broken_settings", "valid_settings"],
 )
 def test_the_cli_purge_works_with_or_without_lastfm_settings(world, tmp_path, lastfm, monkeypatch):
-    # 9-R1-17: "without settings" must mean none, also from the shell's environment.
+    # "Without settings" must mean none, also from the shell's environment.
     for name in list(os.environ):
         if name.startswith(("LASTFM_", "OSML_INSECURE_LASTFM_")):
             monkeypatch.delenv(name)
@@ -207,7 +206,7 @@ def reader(world, monkeypatch):
 
     from app.database import lastfm as lastfm_module
 
-    monkeypatch.setattr(lastfm_module, "PURGE_BUSY_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(lastfm_module, "PURGE_BUSY_TIMEOUT_S", 0)
     conn = sqlite3.connect(world.db.context.database_path)
     conn.execute("BEGIN")
     conn.execute("SELECT count(*) FROM tracks").fetchone()
@@ -216,7 +215,7 @@ def reader(world, monkeypatch):
 
 
 def test_a_purge_that_cannot_compact_the_files_says_so(world, reader):
-    from app.database.database import LastfmPurgeIncomplete
+    from app.database.lastfm import LastfmPurgeIncomplete
 
     with pytest.raises(LastfmPurgeIncomplete) as raised:
         world.db.purge_lastfm_data()
@@ -269,7 +268,7 @@ def writer(world, monkeypatch):
 
     from app.database import lastfm as lastfm_module
 
-    monkeypatch.setattr(lastfm_module, "PURGE_BUSY_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(lastfm_module, "PURGE_BUSY_TIMEOUT_S", 0)
     conn = sqlite3.connect(world.db.context.database_path)
     conn.execute("BEGIN IMMEDIATE")
     yield conn
@@ -278,7 +277,7 @@ def writer(world, monkeypatch):
 
 
 def test_review_r1_f3_a_purge_blocked_by_a_writer_deletes_nothing_and_says_so(world, writer):
-    from app.database.database import LastfmPurgeBusy
+    from app.database.lastfm import LastfmPurgeBusy
 
     with pytest.raises(LastfmPurgeBusy):
         world.db.purge_lastfm_data()
@@ -288,8 +287,11 @@ def test_review_r1_f3_a_purge_blocked_by_a_writer_deletes_nothing_and_says_so(wo
 
 
 def test_review_r1_f3_the_cli_reports_a_blocked_purge_without_a_traceback(world, tmp_path, writer):
+    before = dump(world.db)
+
     result = _purge(world, tmp_path)
 
     assert result.code == 1
     assert "nothing was deleted" in result.err.lower() and "again" in result.err
+    assert dump(world.db) == before
     assert _lock_is_free(world)

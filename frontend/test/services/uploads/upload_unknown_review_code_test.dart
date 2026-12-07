@@ -12,6 +12,7 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart' show itemJson;
 import '../../helpers/upload_intent_record.dart';
+import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
 
 const _codes = ['upload_library_links_unsupported', 'a_refusal_from_later'];
 const _generic = "The import couldn't be finished. Try again.";
@@ -37,7 +38,6 @@ UploadIntentRecord _intent({String? code}) => intentRecord(
   displayName: 'song.flac',
   state: 'review_ready',
   lastErrorCode: code,
-  lastErrorMessage: 'raw server text',
   localBindingId: 'bind-1',
   expectedLength: 3,
 );
@@ -52,7 +52,7 @@ void main() {
       });
 
       test('the Uploads row offers review and counts as ready', () {
-        final overview = UploadsOverview.of(
+        final overview = overviewOfIntents(
           intents: [_intent(code: code)],
           progress: const {},
           availability: UploadsAvailability.available,
@@ -83,7 +83,7 @@ void main() {
         expect(
           moreItemsReady(
             snapshot: const {},
-            batchUuid: 'b-1',
+            batchUuids: {'b-1'},
             intents: [_intent(code: code)],
           ),
           isTrue,

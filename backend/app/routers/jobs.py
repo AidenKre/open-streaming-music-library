@@ -1,29 +1,32 @@
 """``/jobs``: master conversions, the one job type."""
 
-import sqlite3
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from app.core.api_errors import api_error
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 from app.database import (
     ConversionJobActive,
     RevisionConflict,
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.library import Library, current_library
+from app.core.permission_refusal import permission_refused_error
+from app.library import Library, current_library, permission_folder_error
 from app.models import DeleteJobResponse, GetJobsResponse, JobResponse
 from app.services.conversion import (
     ConversionJobStatus,
     ConversionOrchestrator,
     ConversionRequestInvalid,
     InsufficientDiskSpace,
+    LibraryFolderUnusable,
     MasterNotFound,
     NoOpConversion,
     PendingRecovery,
     TargetPathTaken,
+    TrackFileUnreadable,
 )
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.job_request import PostJobRequest
@@ -40,6 +43,7 @@ def _job_to_response(job: dict) -> JobResponse:
         target_bitrate=job["target_bitrate"],
         status=job["status"],
         error_text=job["error_text"],
+        retryable=None if job["retryable"] is None else bool(job["retryable"]),
         created_at=job["created_at"],
         updated_at=job["updated_at"],
     )
@@ -52,9 +56,9 @@ def post_job(
     request: PostJobRequest = Depends(json_body(PostJobRequest, JSON_BODY_LIMIT)),
 ):
     """Create an async job. Only ``type="conversion"`` exists today (the
-    generic ``/jobs`` resource is forward-looking per the doc so future
+    generic ``/jobs`` resource is forward-looking so future
     bulk job types add zero endpoints). Upload work is not a ``/jobs`` type:
-    since Phase 7 it lives under ``/tracks/uploads/...`` on the shared job
+    it lives under ``/tracks/uploads/...`` on the shared job
     runtime. Non-idempotent (mints a job)
     -> single-attempt; an orphaned job from a timed-out-but-succeeded POST is
     recovered via ``GET /jobs``."""
@@ -74,6 +78,16 @@ def post_job(
         raise track_pending_deletion_error(409)
     except MasterNotFound:
         raise HTTPException(status_code=404, detail="Master file not found")
+    except LibraryFolderUnusable:
+        raise permission_folder_error()
+    except TrackFileUnreadable as e:
+        if e.refused:
+            raise permission_refused_error(503, "track_file_unreadable")
+        raise api_error(
+            503, "track_file_unreadable",
+            "The server can't read this track's file. The server's admin needs to fix it.",
+            retryable=False,
+        )
     except RevisionConflict as e:
         raise HTTPException(
             status_code=409,
@@ -108,10 +122,6 @@ def post_job(
         raise api_error(
             507, e.code, e.message, retryable=True, needed=e.needed
         )
-    except sqlite3.OperationalError as e:
-        if "locked" in str(e).lower():
-            raise HTTPException(status_code=503, detail="Database busy, retry")
-        raise
 
     job = library.get_conversion_job(job_id)
     return _job_to_response(job)
@@ -123,7 +133,7 @@ def get_jobs(
     status: Optional[str] = None,
     type: Optional[str] = None,
     batch_id: Optional[str] = None,
-    cursor: int = Query(0, ge=0),
+    cursor: int = Query(0, ge=0, le=SQLITE_INTEGER_MAX),
     limit: int = Query(50, ge=1, le=200),
     library: Library = Depends(current_library),
 ):
@@ -134,7 +144,7 @@ def get_jobs(
     comma-separated list (``queued,running``). ``type`` only accepts
     ``"conversion"`` today (the only job type that exists)."""
     # TODO(bulk-jobs): a grouped-by-batch_id list shape for bulk conversion
-    # progress. Uploads never appear here (they are /tracks/uploads, Phase 7).
+    # progress. Uploads never appear here (they are /tracks/uploads).
     if type is not None and type != "conversion":
         raise HTTPException(status_code=422, detail=f"unsupported job type: {type}")
     statuses: Optional[List[str]] = None
@@ -147,15 +157,10 @@ def get_jobs(
                 status_code=422, detail=f"unsupported job status: {status}"
             )
 
-    try:
-        jobs, next_cursor = library.list_conversion_jobs(
-            uuid_id=uuid_id, statuses=statuses, batch_id=batch_id,
-            after_id=cursor, limit=limit,
-        )
-    except sqlite3.OperationalError as e:
-        if "locked" in str(e).lower():
-            raise HTTPException(status_code=503, detail="Database busy, retry")
-        raise
+    jobs, next_cursor = library.list_conversion_jobs(
+        uuid_id=uuid_id, statuses=statuses, batch_id=batch_id,
+        after_id=cursor, limit=limit,
+    )
     return GetJobsResponse(
         data=[_job_to_response(job) for job in jobs], nextCursor=next_cursor
     )
@@ -166,6 +171,8 @@ def delete_job(job_id: int, request: Request, library: Library = Depends(current
     """Cancel a queued or running job. Idempotent: a no-op (``cancelled:
     false``) for an already-terminal or unknown job_id, never a 404 -- the
     doc frames DELETE as remove-pending-work, not resource deletion."""
+    if not SQLITE_INTEGER_MIN <= job_id <= SQLITE_INTEGER_MAX:
+        return DeleteJobResponse(cancelled=False)  # no such job; SQLite cannot hold it
     orchestrator: ConversionOrchestrator = request.app.state.conversion_orchestrator
     cancelled = orchestrator.cancel(library, job_id)
     return DeleteJobResponse(cancelled=cancelled)

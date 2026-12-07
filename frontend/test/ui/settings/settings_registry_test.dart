@@ -1,7 +1,6 @@
-// U22-FE-LIFECYCLE-A-10 (SC-21): the Settings page shows a row only under
-// the section its `sectionId` names, so a row naming a section that is not
-// registered would be dropped without a word. Every default row names a
-// registered section.
+// The Settings page shows a row only under the section its `sectionId`
+// names, so a row naming a section that is not registered would be dropped
+// without a word. Every default row names a registered section.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/ui/settings/settings_registry.dart';

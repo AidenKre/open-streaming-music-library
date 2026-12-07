@@ -1,9 +1,9 @@
 """Every connection the server opens commits durably.
 
-The owner's decision of 2026-11-20, after measuring what a flush costs:
-"hold one idle connection open and flush every commit". Before it, a commit only wrote to the
-write-ahead log and asked the disk for nothing (``synchronous`` at SQLite's
-default for WAL mode); the write reached the disk at a later checkpoint.
+The server holds one idle connection open and flushes every commit (chosen after
+measuring what a flush costs). Before, a commit only wrote to the write-ahead log
+and asked the disk for nothing (``synchronous`` at SQLite's default for WAL
+mode); the write reached the disk at a later checkpoint.
 
 What these tests show: the two settings SQLite needs for a commit that is on
 disk when it returns are in force on every connection the product opens, at

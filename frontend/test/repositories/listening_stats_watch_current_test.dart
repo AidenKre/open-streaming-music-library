@@ -1,9 +1,7 @@
-// Phase 9 spec §3 "Metadata/download status may update cards in place;
-// deleted cards become unavailable and prompt refresh" (9A.2b): the
-// statistics screens re-resolve the entities they show through the SC-12
-// resolvers whenever the catalog changes. A shown id that no longer
+// The statistics screens re-resolve the entities they show through the
+// by-ID resolvers whenever the catalog changes. A shown id that no longer
 // resolves is absent (unavailable); same-title tracks stay distinct by
-// uuid (9-U03). Real in-memory Drift; ids and names are the test's own.
+// uuid. Real in-memory Drift; ids and names are the test's own.
 import 'dart:async';
 
 import 'package:drift/drift.dart' hide isNull;
@@ -87,11 +85,11 @@ void main() {
       (db.update(db.trackmetadata)..where((t) => t.uuidId.equals(uuid)))
           .write(TrackmetadataCompanion(title: Value(title)));
 
-  // DR-332-STATS-B-02: the read pump. A watch cancelled while its read runs
-  // emits nothing more (no value, no error); a read that fails reaches the
-  // stream as an error and the next catalog change reads again. A writer
-  // cannot commit while the read's transaction is open, so changes during a
-  // read are announced with `notifyUpdates`, as a commit would.
+  // The read pump. A watch cancelled while its read runs emits nothing more
+  // (no value, no error); a read that fails reaches the stream as an error
+  // and the next catalog change reads again. A writer cannot commit while
+  // the read's transaction is open, so changes during a read are announced
+  // with `notifyUpdates`, as a commit would.
   test('changes that arrive during a read lead to exactly one more read',
       () async {
     final events = <Map<String, String?>>[];
@@ -152,7 +150,7 @@ void main() {
     expect(titles(await q.next), {'t-a': 'Second'});
   });
 
-  // R-332-16: the statistics watch and the Recently played watch share one
+  // The statistics watch and the Recently played watch share one
   // helper; these two edge cases follow Recently played's behaviour.
   test('while paused, changes run no read; resume reads once', () async {
     final events = <Map<String, String?>>[];

@@ -59,7 +59,7 @@ def test_the_excluded_track_is_excluded_under_every_spelling(tmp_path):
     assert not db.track_path_in_use(variant, owner_id=ANY_OWNER, exclude_uuid=track.uuid_id)
 
 
-# --- 6-5-R3-04: the owner clause --------------------------------------------------------------
+# --- the owner clause --------------------------------------------------------------
 
 
 def test_a_named_owner_sees_only_its_own_tracks(tmp_path):

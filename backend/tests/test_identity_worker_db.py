@@ -1,10 +1,9 @@
-"""Phase 6.5A.2d: the identity worker's database reads and its CAS write
-(spec §6.4 "Queue", "Pre-check", "Write (CAS)"; SC-28 rule 3; review 6.5-U06).
+"""The identity worker's database reads and its CAS write.
 
-The queue is the table itself: no job table, no lease. In this piece the
-worker computes only the exact layer, so a row is work only while
-``exact_state = 'pending'`` (6.5A.3 adds ``match_state``, 6.5B.1b the
-fingerprint). Background reads span owners, so they take ``ANY_OWNER`` only.
+The queue is the table itself: no job table, no lease. A row is work while
+``exact_state = 'pending'`` (``match_state`` and the fingerprint add more
+work, tested elsewhere). Background reads span owners, so they take
+``ANY_OWNER`` only.
 """
 
 import sqlite3
@@ -21,6 +20,7 @@ from tests.identity_worker_fixtures import (
     sql,
 )
 from tests.owned_database import add_test_user
+from tests.pending_deletion import mark_pending_deletion
 
 NOW = 1_800_000_000
 
@@ -73,7 +73,7 @@ def test_a_pending_fingerprint_alone_is_not_work_without_a_fingerprinter(db, sta
 
 @pytest.mark.parametrize("state", ["current", "failed", "unsupported"])
 def test_a_pending_match_is_work_once_the_exact_layer_is_settled(db, state):
-    # 6.5A.3: the matching step makes match_state='pending' queue work.
+    # The matching step makes match_state='pending' queue work.
     uuid_id = add_track(db, "/m/1.flac", identity={
         "exact_state": state, "fp_state": "pending", "match_state": "pending",
     })
@@ -95,6 +95,123 @@ def test_a_deferred_row_is_skipped_until_its_generation_moves(db):
     assert _next(db, skip={first: 5}) == first
 
 
+def test_a_track_another_worker_has_in_flight_is_skipped_whatever_its_generation(db):
+    first = add_track(db, "/m/1.flac", identity={"priority": 0, "generation": 5})
+    second = add_track(db, "/m/2.flac", identity={"priority": 1})
+    assert db.next_identity_work(
+        NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset({first})
+    ) == second
+    set_identity(db, first, generation=6)
+    assert db.next_identity_work(
+        NOW, skip={first: 5}, owner_id=ANY_OWNER, in_flight=frozenset({first})
+    ) == second
+    assert db.next_identity_work(
+        NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset()
+    ) == first
+
+
+def test_a_pending_hash_goes_before_a_pending_print_and_a_pending_match_of_the_same_priority(db):
+    match_row = add_track(
+        db, "/m/1.flac", identity={"priority": 0, "exact_state": "current", "match_state": "pending"}
+    )
+    add_track(
+        db, "/m/2.flac", identity={"priority": 0, "exact_state": "current", "fp_state": "pending"}
+    )
+    hash_row = add_track(db, "/m/3.flac", identity={"priority": 0, "exact_state": "pending"})
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == hash_row
+    set_identity(db, hash_row, exact_state="current", match_state="current")
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == match_row
+
+
+def test_a_higher_priority_match_goes_before_a_lower_priority_hash(db):
+    mine = add_track(db, "/m/1.flac", identity={
+        "priority": 0, "exact_state": "current", "fp_state": "current", "match_state": "pending",
+    })
+    backlog = add_track(db, "/m/2.flac", identity={"priority": 1, "exact_state": "pending"})
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == mine
+    assert db.next_identity_work(
+        NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, in_flight=frozenset({mine})
+    ) == backlog
+    set_identity(db, mine, match_state="current")
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == backlog
+
+
+def test_with_no_pending_hash_the_order_is_by_priority_then_row(db):
+    later = add_track(
+        db, "/m/1.flac", identity={"priority": 1, "exact_state": "current", "match_state": "pending"}
+    )
+    first = add_track(
+        db, "/m/2.flac", identity={"priority": 0, "exact_state": "current", "fp_state": "pending"}
+    )
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == first
+    set_identity(db, first, fp_state="current", match_state="current")
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == later
+
+
+def test_a_caller_that_cannot_match_does_not_get_a_row_whose_only_pending_layer_is_the_match(db):
+    add_track(db, "/m/1.flac", identity={
+        "priority": 0, "exact_state": "current", "fp_state": "current", "match_state": "pending",
+    })
+    both = add_track(db, "/m/2.flac", identity={
+        "priority": 1, "exact_state": "current", "fp_state": "pending", "match_state": "pending",
+    })
+    layers = ("exact", "fingerprint")
+    assert db.next_identity_work(
+        NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, layers=layers
+    ) == both
+    set_identity(db, both, fp_state="current")
+    assert db.next_identity_work(
+        NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, layers=layers
+    ) is None
+
+
+def test_the_default_layers_return_a_hash_a_print_and_a_match(db):
+    hash_row = add_track(db, "/m/1.flac", identity={"priority": 0, "exact_state": "pending"})
+    print_row = add_track(db, "/m/2.flac", identity={
+        "priority": 0, "exact_state": "current", "fp_state": "pending", "match_state": "current",
+    })
+    match_row = add_track(db, "/m/3.flac", identity={
+        "priority": 0, "exact_state": "current", "fp_state": "current", "match_state": "pending",
+    })
+    seen = []
+    for _ in range(3):
+        uuid_id = db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True)
+        seen.append(uuid_id)
+        set_identity(
+            db, uuid_id, exact_state="current", fp_state="current", match_state="current"
+        )
+    assert seen == [hash_row, print_row, match_row]
+
+
+def test_both_queries_skip_a_journaled_track_and_one_pending_deletion(db):
+    journaled = add_track(db, "/m/1.flac", identity={"priority": 0})
+    deleting = add_track(db, "/m/2.flac", identity={"priority": 0})
+    add_journal(db, journaled, intent="convert")
+    mark_pending_deletion(db.context.database_path, deleting)
+    assert _next(db) is None  # the hash query finds nothing, and neither does the other
+    ready = add_track(
+        db, "/m/3.flac", identity={"priority": 1, "exact_state": "current", "match_state": "pending"}
+    )
+    set_identity(db, journaled, exact_state="current", match_state="pending")
+    set_identity(db, deleting, exact_state="current", match_state="pending")
+    assert _next(db) == ready
+
+
+@pytest.mark.parametrize("name, params", [
+    ("_IDENTITY_QUEUE_EXACT_SQL", (NOW, 0)),
+    ("_IDENTITY_QUEUE_SQL", (NOW,)),
+])
+def test_both_queue_queries_read_through_the_work_index(db, name, params):
+    add_track(db, "/m/1.flac", identity={"priority": 0})
+    conn = sqlite3.connect(db.context.database_path)
+    try:
+        plan = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + getattr(db, name), params)]
+    finally:
+        conn.close()
+    assert any("idx_tai_work" in line for line in plan), plan
+    assert not any("TEMP B-TREE" in line for line in plan), plan
+
+
 def test_the_queue_spans_owners(db):
     other_owner = add_test_user(db, "alex")
     theirs = add_track(db, "/m/alex.flac", owner_id=other_owner, identity={"priority": 0})
@@ -103,7 +220,7 @@ def test_the_queue_spans_owners(db):
 
 
 def test_worker_reads_take_any_owner_only(db):
-    # SC-28 rule 3: a background worker reads by uuid with ANY_OWNER and takes
+    # A background worker reads by uuid with ANY_OWNER and takes
     # the owner from the row.
     uuid_id = add_track(db, "/m/1.flac")
     with pytest.raises(TypeError):

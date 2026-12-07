@@ -1,4 +1,4 @@
-"""Upload commit recovery (Phase 7 spec §6 restart rules, SC-16e)."""
+"""Upload commit recovery at restart."""
 import errno
 import json
 import logging
@@ -8,15 +8,40 @@ import time
 from pathlib import Path
 
 from app.core.operator_log import operator_logger
-from app.database.database import ANY_OWNER
+from app.core.owner import ANY_OWNER
 from app.services import audio_identity, metadata, organizer, upload_placement
-from app.services.ffmpeg_runner import ToolOptions
+from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.identity_reasons import is_content_failure, is_stored_data_failure
 from app.services.media_input import item_demuxer
-from app.services.path_sanitize import assert_within
-from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_then_release, remove_verified
+from app.services.path_sanitize import PathEscapesRoot, assert_within
+from app.services.upload_receipt import ReceiptFiles, owner_dir, release_staged_source, remove_verified
 
 log = logging.getLogger(__name__)
+
+# What the publisher's answer means for the user's file, in the operator's words.
+_OUTCOME_WORDS = {
+    "imported": "imported",
+    "duplicate_conflict": "held for the user's choice as a possible duplicate",
+    "duplicate": "skipped, the same audio is already in the library",
+    "failed": "not imported; the user sees why in the upload",
+    "error": "not finished; it is checked again at the next start",
+}
+_ERRNO_BY_NAME = {name: code for code, name in errno.errorcode.items()}
+
+
+def _errno_words(reason):
+    """An errno name (``EACCES``) as the system's own text, ``file_changed`` in words; any other reason as it is."""
+    if reason == "file_changed":
+        return "its library file changed during the check"
+    code = _ERRNO_BY_NAME.get(reason)
+    return os.strerror(code) if code is not None else reason
+
+
+def _failure_words(e: Exception) -> str:
+    """Why a check did not finish: the system's error text for an OSError, else a fixed phrase."""
+    if isinstance(e, OSError) and e.errno:
+        return os.strerror(e.errno)
+    return "the check did not finish"
 
 
 def reconcile_upload_commits(database, *, publisher, uploads_root, music_library_dir, cover_art,
@@ -42,7 +67,7 @@ def reconcile_upload_commits(database, *, publisher, uploads_root, music_library
             try:
                 audio = _AudioProof.for_row(database, row, compute)
             except Exception as e:  # e.g. the item's demuxer could not be read: unknown
-                audio, valid, why = None, None, type(e).__name__
+                audio, valid, why = None, None, _failure_words(e)
             else:
                 try:
                     row = advance_if_placed(database, row, uploads_root=uploads_root,
@@ -53,8 +78,8 @@ def reconcile_upload_commits(database, *, publisher, uploads_root, music_library
                         audio = None
                         valid, why = _valid(database, row, compute)
                 except OSError as e:  # the placement proof could not examine the final name
-                    valid, why = None, (getattr(e, "reason", None)
-                                        or errno.errorcode.get(e.errno) or type(e).__name__)
+                    valid, why = None, (_errno_words(getattr(e, "reason", None))
+                                        or _failure_words(e))
             if valid is None:
                 # Unknown (the tool or the run failed) is never "different": the
                 # journal and every file stay as they are for the next start.
@@ -66,9 +91,9 @@ def reconcile_upload_commits(database, *, publisher, uploads_root, music_library
                 outcome = publisher(row)
                 if audio is not None:
                     operator_logger.warning(
-                        "An upload commit interrupted by a crash (operation %s, item %s) was"
-                        " recognised at startup by its library file's name and audio: %s.",
-                        row["operation_uuid"], row["item_uuid"], outcome)
+                        "An upload of user %s interrupted by a crash was recognised at"
+                        " start-up by its library file's name and audio: %s.",
+                        row["owner_id"], _OUTCOME_WORDS.get(outcome, outcome))
             else:
                 publisher.fail_recovered(row)
         except Exception as e:
@@ -94,7 +119,6 @@ def clean_finished_journal(database, row: dict, *, uploads_root, music_library_d
     state = row["state"]
     if state not in ("imported", "duplicate_conflict", "failed"):
         return False
-    root = upload_placement.owner_library_root(music_library_dir, database.get_user(owner))
     stage = owner_dir(uploads_root, owner)
     files = ReceiptFiles()
     clean = True
@@ -115,7 +139,13 @@ def clean_finished_journal(database, row: dict, *, uploads_root, music_library_d
         if clean and row["cover_art_created"] == 1 and row["cover_art_id"] is not None:
             # Art the published track uses is refused; a rerun that found none leaks it.
             cover_art.release_if_unreferenced(row["cover_art_id"])
-    else:
+    # What is left lies in the library: a folder the server refuses keeps the row.
+    try:
+        root = upload_placement.owner_library_root(music_library_dir, database.get_user(owner))
+    except PathEscapesRoot as e:
+        log.warning("finished upload journal kept: %s", type(e).__name__)
+        return False
+    if state != "imported":
         clean = _remove_placed_final(database, row, root, files)
         if row["cover_art_created"] == 1 and row["cover_art_id"] is not None:
             cover_art.release_if_unreferenced(row["cover_art_id"])  # refusing is final
@@ -135,12 +165,9 @@ def _release_source(database, row: dict, stage: Path, files, clock) -> bool:
     if recorded is None or recorded != row["source_path"] or item is None \
             or item["state"] != "imported":
         return True  # not ours any more
-    released = remove_then_release(
-        files, Path(recorded),
-        lambda: database.release_removed_upload_source(
-            row["item_uuid"], owner_id=owner, source_path=recorded, now=int(clock()),
-            from_states=("imported",)),
-        within=stage, remove=remove_verified)
+    released = release_staged_source(
+        database, item_uuid=row["item_uuid"], path=Path(recorded), files=files, within=stage,
+        now=int(clock()), from_states=("imported",), owner_id=owner, remove=remove_verified)
     return released is not None  # None: the file is still there
 
 
@@ -168,7 +195,7 @@ def _valid(database, row: dict, compute_exact) -> tuple[bool | None, str | None]
     already read: ``is_stored_data_failure``). None:
     the check did not finish (an exception, or the tool or the run failed):
     unknown, not different; the caller leaves everything untouched. ``reason``
-    says why for None (a fixed reason or an exception type name), never a path."""
+    says why for None (a fixed reason or the system's error text), never a path."""
     try:
         path = Path(row["work_path"] if row["state"] == "prepared" else row["final_path"])
         st = os.lstat(path)
@@ -194,7 +221,7 @@ def _valid(database, row: dict, compute_exact) -> tuple[bool | None, str | None]
     except Exception as e:
         # A check that did not finish proves nothing: unknown, never invalid.
         log.warning("upload commit validation failed: %s", type(e).__name__)
-        return None, type(e).__name__
+        return None, _failure_words(e)
 
 
 def _stored_facts(row: dict, checked: bool):
@@ -213,7 +240,9 @@ def _digest_verdict(compute_exact, path, codec, expected, demuxer) -> tuple[bool
     compare with the stored exact hash: ``(verdict, reason)`` as in ``_valid``.
     ``unsupported`` (answered from the codec hint alone) and a content failure
     are False; any other failure is unknown (None) with its reason."""
-    computed = compute_exact(path, codec, options=ToolOptions(low_priority=True, input_format=demuxer))
+    computed = compute_exact(path, codec, options=ToolOptions(
+        low_priority=True, input_format=demuxer, held=ToolLane.STARTUP,
+    ))
     if isinstance(computed, audio_identity.ExactUnavailable):
         if computed.state == "unsupported" or is_content_failure(computed.reason):
             return False, None
@@ -239,7 +268,7 @@ class _AudioProof:
             return None
         try:
             codec, expected = _stored_facts(row, True)
-        except Exception:  # unusable stored data: as before (``_valid`` decides)
+        except Exception:  # unusable stored data: ``_valid`` decides
             return None
         demuxer = item_demuxer(database, row["owner_id"], row["item_uuid"])
         if expected is None or demuxer is None:
@@ -251,7 +280,7 @@ class _AudioProof:
         try:
             verdict, why = _digest_verdict(self._compute_exact, final, codec, expected, demuxer)
         except Exception as e:  # a check that did not finish proves nothing
-            raise upload_placement.AudioUnknown(type(e).__name__) from e
+            raise upload_placement.AudioUnknown(_failure_words(e)) from e
         if verdict is None:
             raise upload_placement.AudioUnknown(why)
         self.matched = verdict
@@ -269,16 +298,29 @@ def _adopt_art(database, row: dict, uploads_root, cover_art, extract_art) -> Non
     if os.path.islink(work) or not os.path.isfile(work):  # none yet: nothing registered
         return
     demuxer = item_demuxer(database, row["owner_id"], row["item_uuid"])
-    data = extract_art(work, **({} if demuxer is None else {"input_format": demuxer}))
+    try:
+        data = extract_art(work, **({} if demuxer is None else {"input_format": demuxer}))
+    except metadata.CoverArtTooLarge:
+        return
     if not data:
         return
     try:
-        result = cover_art.add_album_art_with_status(data)
+        result = cover_art.add_album_art_with_status(data, owner_id=row["owner_id"])
     except ValueError:
         return
-    database.adopt_upload_commit_art(
-        owner_id=row["owner_id"], operation_uuid=row["operation_uuid"],
-        cover_art_id=result.cover_art_id, now=int(time.time()))
+    try:
+        database.adopt_upload_commit_art(
+            owner_id=row["owner_id"], operation_uuid=row["operation_uuid"],
+            cover_art_id=result.cover_art_id, now=int(time.time()))
+    except Exception:
+        if result.was_created:  # nothing names the image this step made: give it back
+            try:
+                cover_art.release_for_commit(
+                    result.cover_art_id, owner_id=row["owner_id"],
+                    operation_uuid=row["operation_uuid"])
+            except Exception as e:
+                log.warning("upload commit art release failed: %s", type(e).__name__)
+        raise
 
 
 def advance_if_placed(database, row: dict, *, uploads_root, music_library_dir, audio=None) -> dict:

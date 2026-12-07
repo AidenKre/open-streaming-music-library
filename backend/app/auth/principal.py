@@ -1,4 +1,4 @@
-"""The request principal (spec §5.3 "What handlers see")."""
+"""The request principal: what handlers see."""
 
 from dataclasses import dataclass
 

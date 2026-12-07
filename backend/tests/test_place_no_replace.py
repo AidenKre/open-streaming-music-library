@@ -1,6 +1,5 @@
-"""Sign-off DEV-7-25 / DEV-7-15 point 3, link fallback (A1): the one primitive
-"put a file at a library name without ever replacing anything, hard link
-first". Where the filesystem refuses the hard link it moves the file (same
+"""Link fallback: the one primitive "put a file at a library name without
+ever replacing anything, hard link first". Where the filesystem refuses the hard link it moves the file (same
 filesystem) or copies it through a temporary name in the destination folder
 (EXDEV), calling the caller's record hook before anything moves."""
 
@@ -84,7 +83,7 @@ class Recorder:
 
 
 def test_the_temp_name_is_hidden_next_to_the_final_name_and_bounded(tmp_path):
-    """Review T-1: a fixed-length name, so a final name near the filesystem's
+    """A fixed-length name, so a final name near the filesystem's
     255-byte limit still has a temp name that fits."""
     final = tmp_path / "Artist" / "song-1234.flac"
     long_final = tmp_path / "Artist" / (("é" * 120) + "-1234.flac")  # 255 bytes in UTF-8
@@ -345,7 +344,7 @@ def test_a_temp_that_cannot_be_removed_after_its_link_still_counts_as_placed(pat
     assert final.read_bytes() == source.read_bytes()
 
 
-# ── the free-space floor before a copy (Q1) ────────────────────────────────
+# ── the free-space floor before a copy ─────────────────────────────────────
 
 def test_a_copy_that_would_go_below_the_floor_is_refused_with_nothing_made(paths, monkeypatch):
     source, library, final = paths
@@ -362,6 +361,23 @@ def test_a_copy_that_would_go_below_the_floor_is_refused_with_nothing_made(paths
     assert not isinstance(e.value, organizer.HardLinkError)
     assert _tree(library) == set()
     assert source.exists()
+
+
+def test_the_free_space_is_read_before_the_source_so_its_error_wins_when_both_fail(paths, monkeypatch):
+    source, library, final = paths
+    _refuse(monkeypatch, errno.EXDEV)
+    source.unlink()  # the source is gone, and the free space cannot be read either
+
+    def unreadable(p):
+        raise OSError(errno.EIO, "unreadable")
+
+    monkeypatch.setattr(shutil, "disk_usage", unreadable)
+
+    with pytest.raises(OSError) as e:
+        organizer.place_no_replace(source, final, in_use=_never, copy_floor_bytes=1000)
+
+    assert e.value.errno == errno.EIO
+    assert _tree(library) == set()
 
 
 def test_a_copy_that_stays_above_the_floor_goes_ahead(paths, monkeypatch):
@@ -393,11 +409,11 @@ def test_without_copies_allowed_a_link_across_filesystems_fails_with_nothing_pla
     assert source.exists()
 
 
-# ── without copies (the deletion put-back, Part B): was link_no_replace ────
+# ── without copies (the deletion put-back) ─────────────────────────────────
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EPERM])
 def test_without_copies_a_refused_link_on_one_filesystem_still_renames(paths, monkeypatch, err):
-    """Part B replaced ``link_no_replace`` (which raised here) with this mode."""
+    """With copies off, a refused link renames the file instead of raising."""
     source, _library, final = paths
     data = source.read_bytes()
     _refuse(monkeypatch, err)
@@ -407,10 +423,10 @@ def test_without_copies_a_refused_link_on_one_filesystem_still_renames(paths, mo
     assert final.read_bytes() == data and not source.exists()
 
 
-# ── review fixes (link-fallback review D-1 and nits) ────────────────────────
+# ── the record hook of the copy fallback ────────────────────────────────────
 
 def test_in_copy_mode_the_hook_runs_only_once_the_temp_is_this_calls(paths, monkeypatch):
-    """D-1: the record (written by the hook) proves the temp ours only when the
+    """The record (written by the hook) proves the temp ours only when the
     temp was created first, with O_EXCL."""
     source, _library, final = paths
     _refuse(monkeypatch, errno.EXDEV)
@@ -452,6 +468,27 @@ def test_a_taken_name_is_a_collision_even_on_a_nearly_full_disk(paths, monkeypat
     assert final.read_bytes() == b"someone else's file"
 
 
+def test_unreadable_free_space_raises_the_readers_error_out_of_the_copy(paths, monkeypatch):
+    source, library, final = paths
+    _refuse(monkeypatch, errno.EXDEV)
+    failure = OSError(errno.EIO, "I/O error")
+
+    def usage(_p):
+        raise failure
+
+    monkeypatch.setattr(shutil, "disk_usage", usage)
+    modes = []
+
+    with pytest.raises(OSError) as e:
+        organizer.place_no_replace(source, final, in_use=_never, before_fallback=modes.append,
+                                   copy_floor_bytes=1000)
+
+    assert e.value is failure
+    assert modes == []
+    assert _tree(library) == set()
+    assert source.exists()
+
+
 def test_after_renaming_the_temp_its_name_is_not_ours_any_more(paths, monkeypatch):
     """A file another program puts at the temp name right after our rename is
     never removed (the temp is unlinked only after a link placement)."""
@@ -469,3 +506,19 @@ def test_after_renaming_the_temp_its_name_is_not_ours_any_more(paths, monkeypatc
     assert organizer.place_no_replace(source, final, in_use=_never) == "copied"
 
     assert temp.read_bytes() == b"someone else's"
+
+
+def test_a_copy_whose_destination_folder_is_missing_raises_what_the_free_space_read_raised(paths):
+    """The free-space floor's read was always the first to fail here: the copy
+    raises exactly its error (the reader is asked for the missing folder)."""
+    source, library, _final = paths
+    destination = library / "missing" / "c.flac"
+    with pytest.raises(OSError) as before:
+        shutil.disk_usage(destination.parent)
+
+    with pytest.raises(OSError) as e:
+        file_ops._copy_through_temp(source, destination, None, 1000, None)
+
+    assert (type(e.value), e.value.errno, e.value.strerror, e.value.filename) == (
+        type(before.value), before.value.errno, before.value.strerror, before.value.filename)
+    assert source.exists()

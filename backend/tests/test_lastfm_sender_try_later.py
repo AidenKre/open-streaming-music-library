@@ -1,7 +1,7 @@
-"""9D.2b (spec §7.9 kind 2, review 9-U09b): a try-later answer keeps the rows
-pending with one more attempt (a failure to connect at all costs none), the
-tenth attempt drops a row as ``too_many_tries``, and the gate's wait holds the
-next request: 1 minute, then 5, reset by an answer that is not try-later."""
+"""A try-later answer keeps the rows pending with one more attempt (a failure
+to connect at all costs none), the tenth attempt drops a row as
+``too_many_tries``, and the gate's wait holds the next request: 1 minute, then
+5, reset by an answer that is not try-later."""
 
 import httpx
 import pytest
@@ -11,9 +11,9 @@ from tests.lastfm_sender_rig import (
     GAP_S,
     NOW_S,
     WALL_MS,
-    connect_user,
-    make_rig,
+    ana,  # noqa: F401  (the fixture)
     queue_row,
+    rig,  # noqa: F401  (the fixture)
     row,
     rows,
 )
@@ -30,16 +30,6 @@ TRY_LATER = {
     "unreadable 200": lambda: xml_reply("not xml at all <"),
     "read timeout": lambda: httpx.ReadTimeout("timed out"),
 }
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
-
-
-@pytest.fixture
-def ana(rig):
-    return connect_user(rig, "ana")
 
 
 @pytest.mark.parametrize("answer", TRY_LATER.values(), ids=TRY_LATER.keys())

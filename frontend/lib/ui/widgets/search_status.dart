@@ -17,8 +17,8 @@ String noSearchResultsMessage({
 /// Copy for a search that threw, so a failure never reads as "no matches".
 const searchFailedMessage = "Couldn't search your library. Try again.";
 
-/// A search failed: [searchFailedMessage] with a Retry (SC-19; shared by the
-/// global Search, the in-page searches and Phase 8's Manage library). The
+/// A search failed: [searchFailedMessage] with a Retry (shared by the
+/// global Search, the in-page searches and Manage library). The
 /// query and filters stay as they were; Retry re-runs them.
 ///
 /// [compact] is the one-line form shown above results kept from before the
@@ -70,8 +70,8 @@ class SearchFailedNotice extends StatelessWidget {
 }
 
 /// Shown with capped search results: search mode has no infinite scroll, so
-/// a full page of one type means there may be more of it. Per type (SC-19):
-/// the global Search shows one per capped rail; in-page and Phase 8's
+/// a full page of one type means there may be more of it. Per type:
+/// the global Search shows one per capped rail; in-page and
 /// Manage library searches show one for their single type.
 class SearchCappedHint extends StatelessWidget {
   const SearchCappedHint({super.key, required this.cap, required this.noun});

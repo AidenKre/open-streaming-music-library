@@ -1,10 +1,13 @@
-"""SC-22 typed API error envelope, and the error carrier the services raise."""
+"""Typed API error envelope, and the error carrier the services raise."""
 
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler
+
+from app.core.sqlite_busy import is_sqlite_busy
 
 
 def api_error(status: int, code: str, message: str, *, retryable: bool, **extra) -> HTTPException:
@@ -19,7 +22,7 @@ def api_error(status: int, code: str, message: str, *, retryable: bool, **extra)
 
 
 class ApiError(Exception):
-    """An SC-22 error a service raises. Each feature has its own subclass
+    """A typed API error a service raises. Each feature has its own subclass
     (UploadError, DeletionError, LastfmError) and its own codes; a route turns
     it into its HTTP answer with ``to_http()``, usually through ``answer_errors``."""
 
@@ -47,7 +50,7 @@ class ApiError(Exception):
 
 @contextmanager
 def answer_errors(kind: type[ApiError], *, keep_cause: bool = True) -> Iterator[None]:
-    """Run a route's service call: an error of ``kind`` leaves as its SC-22 HTTP
+    """Run a route's service call: an error of ``kind`` leaves as its typed HTTP
     answer. With ``keep_cause=False`` the service error is not chained to it."""
     try:
         yield
@@ -55,3 +58,24 @@ def answer_errors(kind: type[ApiError], *, keep_cause: bool = True) -> Iterator[
         if keep_cause:
             raise exc.to_http() from exc
         raise exc.to_http() from None
+
+
+def database_busy_error() -> HTTPException:
+    """The one answer for a database that stayed locked past the busy timeout."""
+    exc = api_error(
+        503,
+        "database_busy",
+        "The server is busy. Try again in a moment.",
+        retryable=True,
+        retry_after_s=1,
+    )
+    exc.headers = {"Retry-After": "1"}
+    return exc
+
+
+async def database_busy_handler(request: Request, exc: Exception) -> Response:
+    """Answer a busy database; any other database fault is raised again, so the
+    server logs it and answers its plain 500."""
+    if not is_sqlite_busy(exc):
+        raise exc
+    return await http_exception_handler(request, database_busy_error())

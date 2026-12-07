@@ -9,7 +9,7 @@ int utc(int y, [int m = 1, int d = 1, int h = 0]) =>
 
 /// One [ListeningStats] for the statistics and recap tests: every field has
 /// a neutral default, so a test names only what it is about and a new field
-/// of the model is one edit here (U27-A-03).
+/// of the model is one edit here.
 ListeningStats listeningStatsOf({
   required StatsRange range,
   required StatsWindow window,
@@ -21,7 +21,6 @@ ListeningStats listeningStatsOf({
   double unavailableSeconds = 0,
   int unavailablePlays = 0,
   int futureTimestampCount = 0,
-  int overlongListenCount = 0,
   List<ListeningBucket> buckets = const [],
   bool chartCapped = false,
   List<RankedEntry<TrackUI>> topTracks = const [],
@@ -42,7 +41,6 @@ ListeningStats listeningStatsOf({
     qualifiedPlays: unavailablePlays,
   ),
   futureTimestampCount: futureTimestampCount,
-  overlongListenCount: overlongListenCount,
   buckets: buckets,
   chartCapped: chartCapped,
   topTracks: topTracks,

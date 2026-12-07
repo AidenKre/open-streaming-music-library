@@ -1,16 +1,15 @@
 """The identity worker's retry rules: what it records when a step fails, how it
-backs off and how it stops. The tests of each rule below start with its label
-(``test_f1_…`` for F1).
+backs off and how it stops:
 
-F1 a failure the worker records carries the tool versions, so an unchanged
-   tool never revives a failed row at the next start.
-F2 a row that cannot even be stat()ed backs off in the database, and a row
-   set aside in memory makes the loop wait, never spin.
-F3 a thread that could not start can still be stopped.
-F5 a master whose bytes keep changing outside OSML is not re-decoded back
-   to back.
-F6 a busy database while recording a failure is the busy pause, not a
-   set-aside.
+- a failure the worker records carries the tool versions, so an unchanged
+  tool never revives a failed row at the next start;
+- a row that cannot even be stat()ed backs off in the database, and a row
+  set aside in memory makes the loop wait, never spin;
+- a thread that could not start can still be stopped;
+- a master whose bytes keep changing outside OSML is not re-decoded back
+  to back;
+- a busy database while recording a failure is the busy pause, not a
+  set-aside.
 """
 
 import sqlite3
@@ -23,13 +22,7 @@ from app.services import identity_worker as identity_worker_mod
 from app.services.identity_worker import BACKOFF_S, BUSY_RETRY_S, MAX_ATTEMPTS, reconcile_audio_identity
 from tests.identity_worker_fakes import T0, TOOLS, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 
 
 def _file(music, name, content=b"audio"):
@@ -97,7 +90,7 @@ def test_f2_rows_set_aside_in_memory_never_make_the_loop_spin(db, music, monkeyp
 
 
 def test_f2_a_row_set_aside_in_memory_comes_back_after_one_minute(db, music, monkeypatch):
-    # Review r1 N16: the set-aside lasts the first backoff step (one minute),
+    # The set-aside lasts the first backoff step (one minute),
     # no shorter (a spin) and no longer (a stuck row).
     uuid_id = add_track(db, _file(music, "a.flac"))
     clock = FakeClock()
@@ -197,10 +190,10 @@ def test_f6_a_busy_database_while_recording_a_failure_is_the_busy_pause(db, musi
 
 
 def test_more_rows_set_aside_than_the_bound_drops_the_oldest_first(db, music, monkeypatch):
-    # Pre-merge A3-07: the set-aside is held in memory, so it is bounded; above the
-    # bound the oldest entry is the one dropped (it is decoded again), never the
-    # newest (that row would be taken again at once, every step). A small bound
-    # stands in for _MAX_DEFERRED (256) so the test stays fast.
+    # The set-aside is held in memory, so it is bounded; above the bound the
+    # oldest entry is the one dropped (it is decoded again), never the newest
+    # (that row would be taken again at once, every step). A small bound stands
+    # in for _MAX_DEFERRED (256) so the test stays fast.
     monkeypatch.setattr(identity_worker_mod, "_MAX_DEFERRED", 4)
     uuids = [add_track(db, _file(music, f"{i}.flac")) for i in range(5)]
     compute = FakeCompute()

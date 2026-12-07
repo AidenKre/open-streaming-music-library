@@ -24,7 +24,7 @@ class QueueWindowProposal {
   final Object? context;
 }
 
-/// The engine window (SC-27 invariant 7): one contiguous interval of play
+/// The engine window: one contiguous interval of play
 /// positions `[windowStartPlayPosition, nextForwardHydrationPlayPosition)`
 /// around the current item. A distant jump replaces it (the core rebases);
 /// forward hydration extends its end. Every replacement bumps

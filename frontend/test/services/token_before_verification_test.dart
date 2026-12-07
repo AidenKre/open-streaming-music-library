@@ -1,12 +1,11 @@
-// Live gate m-L-11 (M-U19, spec §7.2): no request may carry the token before
-// this scope's verification of the server stands, and none after it is lost.
+// No request may carry the token before this scope's verification of the
+// server stands, and none after it is lost.
 //
-// Run 3 stopped the server, launched the app with a stored sign-in and
-// logged out: the launch health check and the offline health poll sent
-// `GET /` with `Authorization: Bearer <token>` to the saved URL, which was
-// never verified in that run. The health probe is a public path, and the
-// gate's identity probe is how the server gets verified: both go through a
-// client that carries no token.
+// The launch health check and the offline health poll must not send
+// `GET /` with `Authorization: Bearer <token>` to a saved URL that was
+// never verified. The health probe is a public path, and the gate's
+// identity probe is how the server gets verified: both go through a client
+// that carries no token.
 //
 // These tests use the real apiClientProvider (it adds the bearer header with
 // credentials) and the real binding gate over one recording transport.
@@ -14,7 +13,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:file/file.dart' show File;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -28,7 +26,6 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -40,15 +37,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
-
-class _Quiesce implements Quiescable {
-  _Quiesce(this.quiesceName);
-  @override
-  final String quiesceName;
-  @override
-  Future<void> quiesce() async {}
-}
+import '../helpers/test_database.dart';
 
 /// One request as the transport saw it.
 class _Seen {
@@ -127,7 +119,7 @@ void main() {
     addTearDown(() => OfflineModeNotifier.pollInterval = originalPoll);
     OfflineModeNotifier.pollInterval = Duration.zero;
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     dir = await Directory.systemTemp.createTemp('osml-token-verify-');
     store = CredentialStore(secure: FakeSecureBackend(), directory: dir);
     await store.save(testCredentials);
@@ -146,23 +138,24 @@ void main() {
       seen.add(_Seen(req.method, req.url, req.headers['Authorization']));
       return server(req);
     });
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      httpClientProvider.overrideWithValue(transport),
-      sessionUrlProvider.overrideWithValue('http://s'),
-      credentialsProvider.overrideWithValue(testCredentials),
-      credentialStoreProvider.overrideWithValue(store),
-      localQuiescablesProvider.overrideWithValue([
-        _Quiesce('playback'),
-        _Quiesce('listens'),
-        _Quiesce('history'),
-      ]),
-      localResettablesProvider.overrideWithValue(<LocalResettable>[store]),
-      onSessionChangedProvider.overrideWithValue(() async {}),
-      ...extra,
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    final quiesceLog = <String>[];
+    return testContainer(
+      db: db,
+      sessionUrl: 'http://s',
+      credentials: testCredentials,
+      overrides: [
+        httpClientProvider.overrideWithValue(transport),
+        credentialStoreProvider.overrideWithValue(store),
+        localQuiescablesProvider.overrideWithValue([
+          RecordingQuiescable('playback', quiesceLog),
+          RecordingQuiescable('listens', quiesceLog),
+          RecordingQuiescable('history', quiesceLog),
+        ]),
+        localResettablesProvider.overrideWithValue(<LocalResettable>[store]),
+        onSessionChangedProvider.overrideWithValue(() async {}),
+        ...extra,
+      ],
+    );
   }
 
   /// Launch as the app does: resume the saved session, then the gate's
@@ -209,7 +202,7 @@ void main() {
   });
 
   // Covers the session, gate and logout requests only; cover art and app
-  // info have their own tests below (review r3 m-R3-14).
+  // info have their own tests below.
   test('a foreign host answering at the saved URL: the launch, the identity '
       'probe and logout send it no token', () async {
     server = _serverWith('inst-OTHER');
@@ -241,10 +234,9 @@ void main() {
     expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
   });
 
-  // Pre-merge review A5-02 (owner, 2026-11-18): a Wi-Fi sign-in page
-  // answering at the saved address at launch is "can't reach your server":
-  // offline, the sign-in kept, and the page gets no token. Once the real
-  // server answers, the session goes on without a new sign-in.
+  // A Wi-Fi sign-in page answering at the saved address at launch is "can't
+  // reach your server": offline, the sign-in kept, and the page gets no token.
+  // Once the real server answers, the session goes on without a new sign-in.
   test('a Wi-Fi sign-in page at launch: offline, no token sent to it; the '
       'real server later: the session continues with the kept sign-in',
       () async {
@@ -274,10 +266,9 @@ void main() {
     expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
   });
 
-  // Review r3 m-R3-01 (spec §7.2 "auth is per call", §7.4): cover art goes
-  // through the cache manager, not the token client. It attaches the token
-  // only while the gate allows it for the session URL: during the first
-  // verification it waits (bounded), otherwise it fails like any failed
+  // Cover art goes through the cache manager, not the token client. It attaches
+  // the token only while the gate allows it for the session URL: during the
+  // first verification it waits (bounded), otherwise it fails like any failed
   // artwork fetch.
   group('cover art', () {
     late _SpyArtCache art;
@@ -334,8 +325,8 @@ void main() {
       expect(art.withToken(), isEmpty, reason: '${art.calls}');
     });
 
-    // Sign-off OPEN-M-11: the wait is for a verdict that is pending (the
-    // check has started); an unstarted gate answers no at once.
+    // The wait is for a verdict that is pending (the check has started); an
+    // unstarted gate answers no at once.
     test('control: a request made before the verdict waits, then goes with '
         'the token once the bound server is verified', () async {
       final probe = Completer<void>();
@@ -358,8 +349,8 @@ void main() {
     });
   });
 
-  // Sign-off OPEN-M-11 (2026-11-17): the scope's token client attaches the
-  // token only while this connection is verified and the app is online.
+  // The scope's token client attaches the token only while this connection is
+  // verified and the app is online.
   group('the token client (sign-off OPEN-M-11)', () {
     test('resume, then a request at once: it waits for that probe, the probe '
         'passes, the request goes with the token', () async {
@@ -440,9 +431,9 @@ void main() {
     });
   });
 
-  // Review r3 m-R3-11: /app/info is a public, user-independent path, so the
-  // capabilities read never carries the token: not before the verdict, and
-  // not while the connection stays unverified.
+  // /app/info is a public, user-independent path, so the capabilities read
+  // never carries the token: not before the verdict, and not while the
+  // connection stays unverified.
   test('app info is read without the token, before the verdict and while '
       'unverified', () async {
     server = (req) async => req.url.path == '/app/info'

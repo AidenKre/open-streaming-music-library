@@ -1,4 +1,4 @@
-"""Keep media tokens out of uvicorn's access log (spec §5.3 "Access log")."""
+"""Keep media tokens out of uvicorn's access log."""
 
 import logging
 import re

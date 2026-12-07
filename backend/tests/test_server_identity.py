@@ -1,8 +1,8 @@
-"""SC-01 backend / SC-03 `server` block (5-T19 backend side, 5-T17 oracle).
+"""The `server` block of the app info.
 
 The server persists a random UUID v4 ``server_instance_id`` in
-``app_settings``, created for fresh databases and by the Phase 5 migration for
-existing ones, never regenerated (restart, migration, settings change), and
+``app_settings``, created for fresh databases and by the migration for existing
+ones, never regenerated (restart, migration, settings change), and
 advertises it as ``/app/info`` -> ``server: {instance_id}``.
 """
 

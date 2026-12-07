@@ -9,20 +9,21 @@ import 'package:frontend/repositories/history_repository.dart';
 import 'package:frontend/services/history/history_providers.dart';
 import 'package:frontend/providers/providers.dart';
 
-/// One blocked conflict: this device's payload and the server's (Phase 5
-/// §4 "Keep server version" shows both).
+/// One blocked conflict: this device's payload and the server's (the
+/// "Keep server version" action shows both).
 typedef HistoryConflictPair = ({
   HistoryEventPayload local,
   HistoryServerEvent server,
 });
 
-/// What the history diagnostics row and page show (SC-21). Model state.
+/// What the history diagnostics row and page show. Model state.
 @immutable
 class HistoryDiagnostics {
   const HistoryDiagnostics({
     this.pending = 0,
     this.quarantined = 0,
     this.lastError,
+    this.syncRefusal,
     this.waitingForServerSupport = false,
     this.serverRegressed = false,
     this.conflicts = const [],
@@ -38,19 +39,22 @@ class HistoryDiagnostics {
   /// oversized).
   final int quarantined;
   final String? lastError;
+
+  /// The server's sentence when the last sync failure was a final refusal.
+  final String? syncRefusal;
   final bool waitingForServerSupport;
   final bool serverRegressed;
   final List<HistoryConflictPair> conflicts;
 
   /// Listens whose finalization failed, kept with their final payload and
-  /// retried (Phase 5 §7).
+  /// retried.
   final int frozenListens;
 
-  /// The last listen recording failure this run (§7 "visible error").
+  /// The last listen recording failure this run.
   final String? listenError;
 
   /// The name a person reads for each conflict's track, by the event's
-  /// track reference (pre-merge review A5-06). A reference missing here is
+  /// track reference. A reference missing here is
   /// shown as `unknownTrackName`, never as the reference itself.
   final Map<String, String> trackNames;
 }
@@ -101,6 +105,7 @@ final historyDiagnosticsProvider = StreamProvider<HistoryDiagnostics>((ref) {
         pending: c.pending,
         quarantined: c.quarantined,
         lastError: s.lastError,
+        syncRefusal: s.syncRefusal,
         waitingForServerSupport: s.waitingForServerSupport,
         serverRegressed: s.serverRegressed,
         conflicts: conflicts,

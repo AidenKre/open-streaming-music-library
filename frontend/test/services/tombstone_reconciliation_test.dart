@@ -1,22 +1,16 @@
-// Phase 8B.2b / 8-U08, 8-C03 and 8-C05 (unit halves), spec §6 last
-// paragraph: what a sync tombstone does to the local state that still holds
+// What a sync tombstone does to the local state that still holds
 // the deleted track's UUID, over real Drift (in-memory SQLite) and the real
 // `SyncService`.
 //
-// - D26: "Resolve pending metadata outbox entries as deleted/rejected with
-//   user-visible status, never PATCH-recreate." A pending or conflicted edit
-//   of a tombstoned track becomes `rejected` in the tombstone's own fenced
-//   transaction; no PATCH is sent for it.
-// - "History play finalization for a deleted current track follows Phase 5;
-//   recents skips unresolved refs, stats retains time." The tombstone never
-//   touches the listening history or a listen draft; Recently Played omits
-//   the deleted track.
+// - A pending or conflicted edit of a tombstoned track becomes `rejected` in
+//   the tombstone's own fenced transaction; no PATCH is sent for it.
+// - The tombstone never touches the listening history or a listen draft;
+//   Recently Played omits the deleted track.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
@@ -33,6 +27,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_database.dart';
 import '../repositories/catalog_seed.dart';
 
 Map<String, Object?> _delete(String uuid, int rev) =>
@@ -54,7 +49,7 @@ void main() {
   Completer<void>? requestArrived;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     seed = CatalogSeed(db);
     token = (await ServerBindingRepository(db)
             .ensureProvisional('http://test:8080'))
@@ -67,7 +62,6 @@ void main() {
     await seed.album(1, artistId: 1, name: 'One');
   });
 
-  tearDown(() => db.close());
 
   Future<SyncService> service() async {
     SharedPreferences.setMockInitialValues({});
@@ -120,8 +114,8 @@ void main() {
       for (final u in ['u1', 'u2', 'u3', 'u4']) {
         await seed.track(u, artistId: 1, albumId: 1);
       }
-      // The sync updates the search index per track (PM-APP-SEARCH): index
-      // the seeded rows, as every app write path does.
+      // The sync updates the search index per track: index the seeded rows,
+      // as every app write path does.
       await db.rebuildFtsIndexes();
     });
 
@@ -178,8 +172,8 @@ void main() {
       for (final u in ['t1', 't2']) {
         await seed.track(u, artistId: 1, albumId: 1);
       }
-      // The sync updates the search index per track (PM-APP-SEARCH): index
-      // the seeded rows, as every app write path does.
+      // The sync updates the search index per track: index the seeded rows,
+      // as every app write path does.
       await db.rebuildFtsIndexes();
     });
 

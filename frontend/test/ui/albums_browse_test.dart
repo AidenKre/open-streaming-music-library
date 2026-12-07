@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,9 +13,10 @@ import 'package:frontend/ui/widgets/search_status.dart';
 
 import 'browse_harness.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
-/// 4A.4: the new all-Albums browse (phase-4 §6): watchAlbums(artistId:
-/// null), the Downloaded chip (filter before limit), album-only search.
+/// The all-Albums browse: watchAlbums(artistId: null), the Downloaded chip
+/// (filter before limit), album-only search.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
@@ -25,7 +25,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       // Same album title under two artists.
       SeedTrack(
@@ -134,8 +134,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c) #6: renamed (2 results never reach the cap; filter-before-
-  // LIMIT for albums is pinned by browse_repository_test).
+  // Two results never reach the cap; filter-before-LIMIT for albums is
+  // pinned by browse_repository_test.
   testWidgets('album-only search, then the chip narrows the results', (
     tester,
   ) async {
@@ -170,7 +170,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Audit 4A(c) #5: paging and search suspension on the all-Albums browse.
+  // Paging and search suspension on the all-Albums browse.
   group('paging (more than one window)', () {
     setUp(() async {
       await seedLibrary(db, [
@@ -247,8 +247,7 @@ void main() {
     });
   });
 
-  // 6-R1-05 / DEV-6-05: the shared card's one availability rule applies in
-  // the browse grid too.
+  // The shared card's one availability rule applies in the browse grid too.
   testWidgets('offline with the chip off: albums with nothing playable dim, '
       'a partly downloaded one does not, and a dimmed one still opens', (
     tester,

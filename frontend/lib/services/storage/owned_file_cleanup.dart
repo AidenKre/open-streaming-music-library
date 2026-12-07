@@ -137,7 +137,7 @@ class OwnedFileCleanup {
 
   /// Runs [body] in a transaction unless the binding no longer matches
   /// [token], in which case it returns null and writes nothing. A non-null
-  /// token goes through the shared SC-01 [ServerBindingRepository.runFenced];
+  /// token goes through the shared [ServerBindingRepository.runFenced];
   /// a null token requires that no binding row exists (immediate attempts in
   /// a store without a binding).
   Future<({T value})?> _fenced<T>(
@@ -169,11 +169,24 @@ class OwnedFileCleanup {
   Future<Map<int, OwnedCleanupOutcome>> cleanRows(
     Iterable<int> ids, {
     required String? bindingToken,
-  }) async {
+  }) => _cleanRows(ids, bindingToken, _rootOnce());
+
+  /// A root reader that asks the platform the first time and then answers
+  /// from memory; a failed ask is not remembered, so the next row asks again.
+  Future<String> Function() _rootOnce() {
+    String? root;
+    return () async => root ??= await _root();
+  }
+
+  Future<Map<int, OwnedCleanupOutcome>> _cleanRows(
+    Iterable<int> ids,
+    String? bindingToken,
+    Future<String> Function() root,
+  ) async {
     final out = <int, OwnedCleanupOutcome>{};
     for (final id in ids) {
       try {
-        out[id] = await _cleanOne(id, bindingToken);
+        out[id] = await _cleanOne(id, bindingToken, root);
       } on Object catch (e) {
         // Never throws: the row stays (attempts are not bumped, the DB may
         // be what is failing) and the caller requests the runner.
@@ -191,11 +204,15 @@ class OwnedFileCleanup {
     _db.ownedFileCleanupEntries,
   )..where((r) => r.id.equals(id))).getSingleOrNull();
 
-  Future<OwnedCleanupOutcome> _cleanOne(int id, String? token) async {
+  Future<OwnedCleanupOutcome> _cleanOne(
+    int id,
+    String? token,
+    Future<String> Function() rootOnce,
+  ) async {
     final row = await _readRow(id);
     if (row == null) return OwnedCleanupOutcome.missing;
     final path = row.path;
-    final root = await _root();
+    final root = await rootOnce();
 
     // Lexical check, then the resolved (symlink-aware) check.
     var absentPrecheck = false;
@@ -256,9 +273,6 @@ class OwnedFileCleanup {
           } else if (cur.size == null || cur.mtime == null) {
             decision = _Decision.retire;
             retireReason = 'identity unknown';
-          } else if (cur.dev != null || cur.ino != null) {
-            decision = _Decision.retire;
-            retireReason = 'device/inode cannot be verified';
           } else {
             final stat = await File(path).stat();
             if (stat.size != cur.size ||
@@ -356,11 +370,13 @@ class OwnedFileCleanup {
         .map((r) => r.read(_db.ownedFileCleanupEntries.id)!)
         .get();
     final failed = <int>[];
+    final rootOnce = _rootOnce();
     for (var i = 0; i < ids.length; i += _batchSize) {
       if (i > 0) await Future<void>.delayed(Duration.zero);
-      final outcomes = await cleanRows(
+      final outcomes = await _cleanRows(
         ids.skip(i).take(_batchSize),
-        bindingToken: token,
+        token,
+        rootOnce,
       );
       outcomes.forEach((id, o) {
         if (o == OwnedCleanupOutcome.failed) failed.add(id);

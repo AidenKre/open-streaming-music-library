@@ -29,11 +29,10 @@ import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 
-/// Coordinates a full local reset of frontend-owned state in three steps
-/// (SC-15):
+/// Coordinates a full local reset of frontend-owned state in three steps:
 ///
 ///  1. **Fence** (first, awaited): bump the in-memory [generation]
-///     synchronously, then delete the SC-01 binding row so every in-flight
+///     synchronously, then delete the binding row so every in-flight
 ///     durable write becomes a no-op. If the delete fails, the reset aborts
 ///     with [LocalResetAbortedException] before quiesce or wipe.
 ///  2. **Quiesce** (best effort, bounded by [quiesceTimeout] each): the
@@ -45,11 +44,11 @@ import 'package:frontend/services/uploads/upload_manager.dart';
 ///     so a failure in one subsystem cannot strand the rest in a
 ///     half-reset state.
 ///
-/// A durable `resetPending` flag (review major 2, user 2026-11-09) is saved
-/// before the fence and cleared only once every wipe step succeeded. A reset
-/// the app was killed in, or whose wipe failed, is finished by
-/// [completePendingReset] at the next launch or login, before anything
-/// binds or syncs, so the next server can never adopt the old store.
+/// A durable `resetPending` flag is saved before the fence and cleared only
+/// once every wipe step succeeded. A reset the app was killed in, or whose
+/// wipe failed, is finished by [completePendingReset] at the next launch or
+/// login, before anything binds or syncs, so the next server can never adopt
+/// the old store.
 ///
 /// Quiesce and wipe failures are aggregated into one [LocalResetException].
 /// New subsystems join by implementing [Quiescable] / [LocalResettable]
@@ -64,7 +63,7 @@ class LocalResetService {
   final Ref _ref;
   final Duration quiesceTimeout;
 
-  /// The in-memory session generation (SC-15 step 1), bumped synchronously
+  /// The in-memory session generation, bumped synchronously
   /// when a reset starts. In-memory work started before a reset compares it
   /// to drop its result (durable writes are fenced by the binding row
   /// instead); the scope rebuild discards everything else. Bumped by [reset],
@@ -87,8 +86,8 @@ class LocalResetService {
     try {
       reporters = _ref.read(lossReportersProvider);
     } catch (_) {
-      // Reporters that cannot even be built are unknown too (pre-merge
-      // review D4-06): the sheet still opens, saying so.
+      // Reporters that cannot even be built are unknown too: the sheet
+      // still opens, saying so.
       return const [uncountedLossSummary];
     }
     final summaries = <String>[];
@@ -124,7 +123,7 @@ class LocalResetService {
 
   /// Whether the session token may be sent to the revoke target: the app is
   /// not offline (after an outage the host at the saved address is in doubt,
-  /// a network switch can put another host there; review F1), and the gate
+  /// a network switch can put another host there), and the gate
   /// verified the bound instance at the revoke client's base URL in this
   /// scope and no check failed since (a re-probe in flight doesn't forget
   /// it). Read before the gate is stopped or closed.
@@ -134,7 +133,7 @@ class LocalResetService {
           .read(serverBindingGateProvider)
           .maySendTokenTo(_ref.read(apiClientProvider).baseUrl);
 
-  /// The one-shot revoke client (sign-off OPEN-M-11), taken at the same
+  /// The one-shot revoke client, taken at the same
   /// entry point as [_gateVerified] while the lenient revoke rule holds; null
   /// when it does not.
   ApiClient? _takeRevoker(bool verified) =>
@@ -184,7 +183,7 @@ class LocalResetService {
     }
   }
 
-  /// Logout (spec 7.6): not a reset, so no marker and no wipe. Bumps the
+  /// Logout: not a reset, so no marker and no wipe. Bumps the
   /// generation, quiesces (playback admission first, then listens and
   /// history, so the last checkpoint lands), rotates the binding token so
   /// late writes from the old scope are no-ops, stops the gate, revokes the
@@ -248,7 +247,7 @@ class LocalResetService {
     if (result.wipeFailed) throw result;
   }
 
-  /// Finishes a reset that never completed its wipe (review major 2): the
+  /// Finishes a reset that never completed its wipe: the
   /// app was killed during it, or a wipe step failed. Fence and wipe again,
   /// without quiescing: no signed-in work runs yet. The cold-start recovery
   /// may already run in this scope and is not stopped: its two local members
@@ -276,7 +275,7 @@ class LocalResetService {
   /// version cannot be written, so its file is deleted instead
   /// ([AppDatabase.discardRefusedFile], after the reset marker was saved)
   /// and the fence runs on the fresh database that replaces it; the wipe
-  /// then goes on as usual (pre-merge review D3-01).
+  /// then goes on as usual.
   Future<void> _fence() async {
     final binding = _ref.read(serverBindingRepositoryProvider);
     try {
@@ -291,7 +290,7 @@ class LocalResetService {
   /// Closes the scope's binding gate for good (not just stopped): no
   /// recovery edge may restart it and hand the scope's token to old-scope
   /// runners. Log-out uses it, and a launch that deleted the stored sign-in
-  /// while the scope still holds it (pre-merge review A5-01).
+  /// while the scope still holds it.
   void closeGateForGood() {
     final gate = _ref.read(serverBindingGateProvider);
     gate.stop(); // back to idle: a closed gate keeps its last state
@@ -418,8 +417,8 @@ class LocalResetAbortedException implements Exception {
   String toString() => 'LocalResetAbortedException: fence failed ($cause)';
 }
 
-/// SC-15 quiesce participants, run in THIS order (no priority sort) after
-/// the fence and before the wipe. Playback goes first; later phases' runners
+/// Quiesce participants, run in THIS order (no priority sort) after the
+/// fence and before the wipe. Playback goes first; the other runners
 /// register after it.
 final localQuiescablesProvider = Provider<List<Quiescable>>((ref) {
   return <Quiescable>[
@@ -460,7 +459,7 @@ final localResetServiceProvider = Provider<LocalResetService>((ref) {
 /// either a class that implements [LocalResettable] directly (e.g.
 /// [DownloadManager]) or a small adapter for stateless / third-party
 /// reset steps (offline polling stop, SharedPreferences clear). The
-/// [CredentialStore] is a participant too (Phase M, SC-15).
+/// [CredentialStore] is a participant too.
 /// Playback is not wiped here: it is quiesced first
 /// ([localQuiescablesProvider]).
 ///
@@ -489,7 +488,7 @@ final localResettablesProvider = Provider<List<LocalResettable>>((ref) {
 // Direct implementors live on the subsystem class itself.
 
 /// The playback runtime as one ordered quiesce participant: closes playback
-/// admission synchronously, then stops audio (SC-15, SC-27).
+/// admission synchronously, then stops audio.
 class _PlaybackQuiescable implements Quiescable {
   _PlaybackQuiescable(this._ref);
   final Ref _ref;
@@ -501,7 +500,7 @@ class _PlaybackQuiescable implements Quiescable {
   Future<void> quiesce() => _ref.read(queuePlayerProvider.notifier).quiesce();
 }
 
-/// The queue warm-up, right after playback (SC-15, other-issues row 71):
+/// The queue warm-up, right after playback:
 /// cancels its two debounce timers and starts none until the scope is
 /// rebuilt, so no warm-up request leaves during the wipe. Never builds the
 /// service.
@@ -520,7 +519,7 @@ class _QueueWarmQuiescable implements Quiescable {
   }
 }
 
-/// Listen recording, after playback (SC-15): stops taking observations
+/// Listen recording, after playback: stops taking observations
 /// and waits out its write in flight. Never builds a recorder.
 class _ListenQuiescable implements Quiescable {
   _ListenQuiescable(this._ref);
@@ -537,7 +536,7 @@ class _ListenQuiescable implements Quiescable {
   }
 }
 
-/// The preview player, after listens (SC-15): cancels pending loads, stops
+/// The preview player, after listens: cancels pending loads, stops
 /// and releases the output. Never builds the player.
 class _PreviewQuiescable implements Quiescable {
   _PreviewQuiescable(this._ref);
@@ -554,7 +553,7 @@ class _PreviewQuiescable implements Quiescable {
   }
 }
 
-/// The upload manager, after history (SC-15): ends the transfers in flight,
+/// The upload manager, after history: ends the transfers in flight,
 /// stops its status poll and closes admission. Never builds the manager.
 class _UploadsQuiescable implements Quiescable {
   _UploadsQuiescable(this._ref);
@@ -571,10 +570,10 @@ class _UploadsQuiescable implements Quiescable {
   }
 }
 
-/// The owned-file cleanup worker, after uploads and before submissions
-/// (SC-15): stops the runner. The SC-01 fence makes any in-flight cleanup
-/// write a no-op and the wipe empties the table, so no gate is needed. Never
-/// builds the runner.
+/// The owned-file cleanup worker, after uploads and before submissions:
+/// stops the runner. The binding fence makes any in-flight cleanup write a
+/// no-op and the wipe empties the table, so no gate is needed. Never builds
+/// the runner.
 class _OwnedCleanupQuiescable implements Quiescable {
   _OwnedCleanupQuiescable(this._ref);
   final Ref _ref;
@@ -590,7 +589,7 @@ class _OwnedCleanupQuiescable implements Quiescable {
   }
 }
 
-/// Durable submissions, last (SC-15): aborts sends in flight and closes
+/// Durable submissions, last: aborts sends in flight and closes
 /// admission. Never builds the helper.
 class _SubmissionsQuiescable implements Quiescable {
   _SubmissionsQuiescable(this._ref);

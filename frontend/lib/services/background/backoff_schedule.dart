@@ -17,7 +17,7 @@ enum BackoffReason {
   permanent,
 }
 
-/// Paces repeated background passes (SC-13). Transient failures walk an
+/// Paces repeated background passes. Transient failures walk an
 /// exponential ladder with symmetric jitter, capped at its last step; a
 /// success [reset]s it. A server `Retry-After` is a floor, never shortened.
 /// Offline, capability-missing and permanent failures get their own fixed
@@ -48,7 +48,7 @@ class BackoffSchedule {
     }
   }
 
-  /// The Phase 5 transient ladder: 1, 2, 4, 8, 16, 30 s (then 30 s).
+  /// The transient ladder: 1, 2, 4, 8, 16, 30 s (then 30 s).
   static const defaultSteps = [
     Duration(seconds: 1),
     Duration(seconds: 2),

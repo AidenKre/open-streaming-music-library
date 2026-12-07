@@ -1,16 +1,15 @@
-// Phase 7B.1a exit proof (SC-01 rule 6, catalog stream): each `/changes`
-// page is compared with the bound instance before it commits.
+// Catalog stream: each `/changes` page is compared with the bound instance
+// before it commits.
 //  * a page from a different instance on page 2 leaves exactly page 1's
 //    rows and cursor (nothing of page 2: no rows, no cursor, no reconciled
 //    flag) and fails the sync with ServerInstanceChangedException;
-//  * the check comes before SC-01 rule 5: another instance's low
+//  * the check comes before the restore detection: another instance's low
 //    latestRevision is not taken for a restored server (the reconciled flag
 //    stays, the error is the instance change);
 //  * a legacy server (no header) syncs exactly as before;
 //  * the bound instance's stamps (any case) sync normally.
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
@@ -24,6 +23,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 const _bound = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const _other = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -96,13 +96,12 @@ void main() {
   ];
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     binding = ServerBindingRepository(db);
     cursors = SyncCursorStore(db);
     token = await seedTestBinding(db, instanceId: _bound);
     pages = {};
   });
-  tearDown(() => db.close());
 
   test('a different instance on page 2 leaves page 1 only', () async {
     pages[0] = (_page([_upsert('u1', 3)], next: 5, latest: 9), _bound);

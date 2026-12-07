@@ -5,10 +5,10 @@ import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 
-/// What logging out would drop (DEV-7-22, DEV-8-14: the new local token
-/// orphans the unsent uploads and deletions on this device, kept ones of an
-/// ended sign-in included). Each count
-/// is null when it could not be read: unknown is not zero.
+/// What logging out would drop (the new local token orphans the unsent
+/// uploads and deletions on this device, kept ones of an ended sign-in
+/// included). Each count is null when it could not be read: unknown is not
+/// zero.
 class LogoutLosses {
   const LogoutLosses({
     required this.unsentUploads,

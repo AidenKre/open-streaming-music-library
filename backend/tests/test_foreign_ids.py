@@ -1,7 +1,6 @@
-"""Phase M.0b (SC-28 rule 4, spec §4.2 "Cross-owner answers are 404"): another
-user's IDs look absent through every route.
+"""Another user's IDs look absent through every route.
 
-M.0 has no login: every request acts as the master admin (``current_library``).
+These tests send no credentials: every request acts as the master admin (``current_library``).
 The other user exists only as rows a test creates, which is enough to prove
 that each route reads through the caller's ``Library``.
 """
@@ -13,24 +12,11 @@ import uuid
 import pytest
 
 from app.library import Library
-from app.models import Track, TrackMetaData
 from app.models.history import HistoryEvent
 from app.services.encoder_coordinator import PrefetchOutcome
 from tests.owned_database import add_test_user
+from tests.rows import MARKER, library_track
 from tests.sqlite_helpers import sql_rows
-
-
-def _track(source, title, artist="Radiohead", album="OK Computer"):
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_bytes(b"not really flac")
-    return Track(
-        file_path=source,
-        metadata=TrackMetaData(
-            title=title, artist=artist, album=album, codec="flac", duration=1.0,
-            bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            track_number=1, disc_number=1,
-        ),
-    )
 
 
 @pytest.fixture
@@ -38,10 +24,12 @@ def two_users(app_client, tmp_path):
     """The admin and sam both own "Radiohead / OK Computer"."""
     db = app_client.app.state.database
     sam = Library(db, add_test_user(db, "sam"))
-    mine = _track(tmp_path / "music" / "admin" / "Airbag.flac", "Airbag")
-    theirs = _track(tmp_path / "music" / "sam" / "Lucky.flac", "Lucky")
-    assert app_client.app.state.admin_library.add_track(mine)
-    assert sam.add_track(theirs)
+    mine = library_track(
+        app_client.app.state.admin_library, tmp_path / "music" / "admin" / "Airbag.flac",
+        title="Airbag", artist="Radiohead", album="OK Computer", write=MARKER)
+    theirs = library_track(
+        sam, tmp_path / "music" / "sam" / "Lucky.flac",
+        title="Lucky", artist="Radiohead", album="OK Computer", write=MARKER)
     return app_client, mine, theirs
 
 

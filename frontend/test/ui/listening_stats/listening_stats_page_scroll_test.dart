@@ -1,7 +1,6 @@
-// Phase 9A.2a review r1 F1 (shell insets) and spec §3 para 3 ("Range
-// changes … reset page scroll"): the page is pushed on a shell tab's
-// navigator, so its last item must end above the bottom chrome, and a new
-// range starts at the top.
+// Shell insets, and range changes reset page scroll: the page is pushed on
+// a shell tab's navigator, so its last item must end above the bottom
+// chrome, and a new range starts at the top.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/listening_stats.dart';

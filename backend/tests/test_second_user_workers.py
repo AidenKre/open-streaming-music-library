@@ -1,12 +1,12 @@
-"""Phase M.2a (M-U15, spec §6.2): ``.staging`` stays flat, so
-``reconcile_conversion_jobs`` (top level only) still finds a second user's
-staged files: a temp owned by sam's journal row is kept, sam's orphaned
-conversion temps are swept, and no per-owner subdirectory is ever needed.
+"""``.staging`` stays flat, so ``reconcile_conversion_jobs`` (top level only)
+still finds a second user's staged files: a temp owned by sam's journal row is
+kept, sam's orphaned conversion temps are swept, and no per-owner
+subdirectory is ever needed.
 
 Rows carrying the owner, recovery against the owner's root, pruning no higher
-than that root and workers reading the owner from the row are covered by M.0c
-(test_owner_isolation, test_track_editor, test_conversion); this file adds the
-staging cases for a non-admin owner.
+than that root and workers reading the owner from the row are covered by
+test_owner_isolation, test_track_editor and test_conversion; this file adds
+the staging cases for a non-admin owner.
 """
 
 from app.library import Library

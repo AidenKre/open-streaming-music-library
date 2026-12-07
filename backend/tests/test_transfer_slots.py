@@ -1,102 +1,108 @@
-"""Phase 7A.2b S3 (spec §3 "two receiving transfers globally per server"):
-the in-process transfer slots. Taking a slot never waits: a full server
-answers at once. A slot is given back exactly once, however many times its
+"""The in-process transfer count: four places for one sign-in, counted by its
+session hash and nothing else. Taking a place never waits: a full sign-in is
+answered at once. A place is given back exactly once, however many times its
 holder's exit paths try."""
 
 import threading
 
-from app.services.upload_receipt import TransferSlots
+from app.services.transfer_count import TransferCount
 
-ALEX, SAM = 1, 2
-
-
-def test_up_to_the_server_wide_count_slots_are_handed_out_then_none():
-    slots = TransferSlots(total=2)
-
-    first = slots.try_acquire(ALEX)
-    second = slots.try_acquire(SAM)
-
-    assert first is not None and second is not None
-    assert slots.try_acquire(SAM) is None
-    assert slots.in_use() == 2
+ONE, OTHER = "a" * 64, "b" * 64
 
 
-def test_a_released_slot_can_be_taken_again():
-    slots = TransferSlots(total=1)
-    slot = slots.try_acquire(ALEX)
+def places_held(count, session_hash=None):
+    """How many places the count has handed out, for one sign-in or all. The
+    product only ever takes and gives back a place, so a test that needs the
+    number reads the count's own table."""
+    held = count._by_sign_in
+    if session_hash is None:
+        return sum(held.values())
+    return held.get(session_hash, 0)
 
-    assert slot.release() is True
 
-    assert slots.in_use() == 0
-    assert slots.try_acquire(SAM) is not None
+def test_one_sign_in_gets_four_places_then_none():
+    count = TransferCount(per_sign_in=4)
+
+    places = [count.try_acquire(ONE) for _ in range(4)]
+
+    assert None not in places
+    assert count.try_acquire(ONE) is None
+    assert places_held(count, ONE) == 4
 
 
-def test_a_slot_is_given_back_exactly_once():
-    slots = TransferSlots(total=2)
-    slot = slots.try_acquire(ALEX)
-    other = slots.try_acquire(SAM)
+def test_another_sign_in_still_gets_its_own_four():
+    count = TransferCount(per_sign_in=4)
+    for _ in range(4):
+        assert count.try_acquire(ONE) is not None
 
-    assert slot.release() is True
-    assert slot.release() is False
-    assert slot.release() is False
+    others = [count.try_acquire(OTHER) for _ in range(4)]
 
-    # A second release of the same slot never frees someone else's.
-    assert slots.in_use() == 1
-    assert slots.try_acquire(ALEX) is not None
-    assert slots.try_acquire(ALEX) is None
+    assert None not in others
+    assert count.try_acquire(OTHER) is None
+    assert count.try_acquire(ONE) is None
+
+
+def test_a_released_place_can_be_taken_again():
+    count = TransferCount(per_sign_in=1)
+    place = count.try_acquire(ONE)
+
+    assert place.release() is True
+
+    assert places_held(count, ONE) == 0
+    assert count.try_acquire(ONE) is not None
+
+
+def test_a_place_is_given_back_exactly_once():
+    count = TransferCount(per_sign_in=2)
+    place = count.try_acquire(ONE)
+    other = count.try_acquire(ONE)
+
+    assert place.release() is True
+    assert place.release() is False
+    assert place.release() is False
+
+    # A second release of the same place never frees someone else's.
+    assert places_held(count, ONE) == 1
+    assert count.try_acquire(ONE) is not None
+    assert count.try_acquire(ONE) is None
     assert other.release() is True
 
 
-def test_concurrent_takers_never_get_more_than_the_count():
-    slots = TransferSlots(total=2)
+def test_a_place_knows_its_session_hash():
+    count = TransferCount(per_sign_in=1)
+
+    assert count.try_acquire(ONE).session_hash == ONE
+
+
+def test_concurrent_takers_never_get_more_than_four_for_one_sign_in():
+    count = TransferCount(per_sign_in=4)
     start = threading.Barrier(16, timeout=10)
     got = []
 
-    def take(owner):
+    def take():
         start.wait()
-        slot = slots.try_acquire(owner)
-        if slot is not None:
-            got.append(slot)
+        place = count.try_acquire(ONE)
+        if place is not None:
+            got.append(place)
 
-    threads = [threading.Thread(target=take, args=(n % 3,)) for n in range(16)]
+    threads = [threading.Thread(target=take) for _ in range(16)]
     for thread in threads:
         thread.start()
     for thread in threads:
         thread.join(timeout=10)
 
     assert not any(thread.is_alive() for thread in threads)
-    assert len(got) == 2
-    assert slots.in_use() == 2
+    assert len(got) == 4
+    assert places_held(count, ONE) == 4
 
 
-# ── O4 / DEV-7-02: a per-user cap inside the server-wide one ───────────────
+def test_in_use_counts_one_sign_in_or_all_of_them():
+    count = TransferCount(per_sign_in=4)
+    count.try_acquire(ONE)
+    count.try_acquire(ONE)
+    count.try_acquire(OTHER)
 
-def test_a_user_at_their_cap_gets_no_slot_while_another_user_still_does():
-    slots = TransferSlots(total=2, per_user=1)
-
-    mine = slots.try_acquire(ALEX)
-
-    assert mine is not None
-    assert slots.try_acquire(ALEX) is None
-    assert slots.try_acquire(SAM) is not None
-    assert slots.try_acquire(3) is None  # the server-wide count still holds
-
-
-def test_a_released_slot_frees_its_users_share():
-    slots = TransferSlots(total=2, per_user=1)
-    mine = slots.try_acquire(ALEX)
-
-    mine.release()
-    mine.release()  # a second release frees nothing more
-
-    again = slots.try_acquire(ALEX)
-    assert again is not None
-    assert slots.try_acquire(ALEX) is None
-
-
-def test_without_a_per_user_cap_one_user_may_take_every_slot():
-    slots = TransferSlots(total=2)
-
-    assert slots.try_acquire(ALEX) is not None
-    assert slots.try_acquire(ALEX) is not None
-    assert slots.try_acquire(SAM) is None
+    assert places_held(count, ONE) == 2
+    assert places_held(count, OTHER) == 1
+    assert places_held(count, "c" * 64) == 0
+    assert places_held(count) == 3

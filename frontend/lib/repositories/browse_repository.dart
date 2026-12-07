@@ -8,16 +8,25 @@ import 'package:frontend/models/ui/track_ui.dart';
 /// Entity kinds a [BrowseRepository.search] can be asked for.
 enum SearchType { artists, albums, tracks }
 
+/// What a search answers: at most the requested number of rows per kind, and
+/// per kind whether MORE matches exist than the rows returned (the
+/// `more…` flags). The flags travel with the rows they describe.
 typedef LibrarySearchResults = ({
   List<ArtistUI> artists,
   List<AlbumUI> albums,
   List<TrackUI> tracks,
+  bool moreArtists,
+  bool moreAlbums,
+  bool moreTracks,
 });
 
 const LibrarySearchResults emptySearchResults = (
   artists: <ArtistUI>[],
   albums: <AlbumUI>[],
   tracks: <TrackUI>[],
+  moreArtists: false,
+  moreAlbums: false,
+  moreTracks: false,
 );
 
 class BrowseRepository {
@@ -29,10 +38,10 @@ class BrowseRepository {
   /// (a chip, which owns its own offline provenance). [offline] is the
   /// observed connectivity of a grid WITHOUT a chip (an artist's albums):
   /// offline such a grid shows only entries with something downloaded. Views
-  /// pass observed state; this decides membership (SC-06/SC-26).
+  /// pass observed state; this decides membership.
   ///
   /// A page WITH a chip must pass `offline: false`: the chip already applies
-  /// offline auto-selection and must stay user-overridable (Phase 3 D12);
+  /// offline auto-selection and must stay user-overridable;
   /// passing connectivity too would lock it on while offline.
   static bool _gridDownloadedOnly(bool downloadedOnly, bool offline) =>
       downloadedOnly || offline;
@@ -98,8 +107,7 @@ class BrowseRepository {
     );
   }
 
-  /// Live list of downloads that failed to play although their file exists
-  /// (Phase 5 decision 6).
+  /// Live list of downloads that failed to play although their file exists.
   Stream<List<TrackUI>> watchDamagedDownloads() {
     return _db.watchDamagedDownloads().map(
       (rows) => rows.map(TrackUI.fromQueryRow).toList(growable: false),
@@ -125,7 +133,7 @@ class BrowseRepository {
     );
   }
 
-  /// The one membership query for library actions (SC-06): which tracks a
+  /// The one membership query for library actions: which tracks a
   /// Play next / Add to queue / Download / Delete on [scope] acts on, in the
   /// same [CollectionOrdering] the scope's page shows.
   ///
@@ -200,8 +208,7 @@ class BrowseRepository {
   /// [tracks] read again whole from the DB (one query, bounded by the list's
   /// length), for lists that are snapshots rather than live queries (search
   /// results), so download state and tags are current. Order and length are
-  /// kept; a row whose track has vanished is left as is. The name is kept for
-  /// the search controller.
+  /// kept; a row whose track has vanished is left as is.
   Future<List<TrackUI>> withFreshDownloadState(List<TrackUI> tracks) async {
     if (tracks.isEmpty) return tracks;
     final fresh = await getTracksByUuids(
@@ -213,9 +220,9 @@ class BrowseRepository {
         .toList(growable: false);
   }
 
-  // ── By-ID resolvers (SC-12) ─────────────────────────────────────────────
+  // ── By-ID resolvers ─────────────────────────────────────────────────────
 
-  /// SC-12: albums for [ids] in one query, in the order requested; ids with
+  /// Albums for [ids] in one query, in the order requested; ids with
   /// no row are dropped. [downloadedArtOnly] only changes which cover is
   /// picked (usable downloads), never which albums come back.
   Future<List<AlbumUI>> getAlbumsByIds(
@@ -229,7 +236,7 @@ class BrowseRepository {
     return rows.map(AlbumUI.fromQueryRow).toList(growable: false);
   }
 
-  /// SC-12: artists for [ids]; same contract as [getAlbumsByIds].
+  /// Artists for [ids]; same contract as [getAlbumsByIds].
   Future<List<ArtistUI>> getArtistsByIds(
     List<int> ids, {
     bool downloadedArtOnly = false,
@@ -241,7 +248,7 @@ class BrowseRepository {
     return rows.map(ArtistUI.fromQueryRow).toList(growable: false);
   }
 
-  /// SC-12: tracks for [uuids], order preserved, missing dropped.
+  /// Tracks for [uuids], order preserved, missing dropped.
   Future<List<TrackUI>> getTracksByUuids(List<String> uuids) async {
     final rows = await _db.getTracksByUuids(uuids);
     return rows.map(TrackUI.fromQueryRow).toList(growable: false);
@@ -251,7 +258,7 @@ class BrowseRepository {
 
   /// The one FTS search used by every search surface: the global Search page
   /// asks for all [types], an in-page browse search for just its own, and
-  /// Phase 4's Home reuses the same call. [downloadedOnly] is applied inside
+  /// Home reuses the same call. [downloadedOnly] is applied inside
   /// the FTS query (before the per-type LIMIT), so a low-ranked downloaded
   /// match is never cut off. Keep [limitPerType] well under 999: hydration
   /// binds one SQL variable per hit.
@@ -289,6 +296,9 @@ class BrowseRepository {
       tracks: results.tracks
           .map(TrackUI.fromQueryRow)
           .toList(growable: false),
+      moreArtists: results.moreArtists,
+      moreAlbums: results.moreAlbums,
+      moreTracks: results.moreTracks,
     );
   }
 }

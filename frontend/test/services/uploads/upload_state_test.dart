@@ -1,30 +1,35 @@
-// 7B.1d S15: the state the Uploads page (7B.2b) observes (SC-26: views
-// observe model state). The scope's upload intents as a stream for the
-// current binding (rows of an earlier sign-in are not shown as pending
-// work), and a file held back by a busy server reads as "waiting for the
-// server", never as an error (O13 / DEV-7-02).
+// The state the Uploads page observes (views observe model state). The
+// scope's upload intents as a stream for the current binding (rows of an
+// earlier sign-in are not shown as pending work), and a file held back by a
+// busy server reads as "waiting for the server", never as an error.
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
 
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 Future<void> _insert(AppDatabase db, String item, String state,
-        {required String token, String? error}) =>
+        {required String token,
+        String? error,
+        String batch = 'b',
+        int selectionIndex = 0,
+        int createdAt = 1}) =>
     db.into(db.uploadIntents).insert(
       UploadIntentsCompanion.insert(
         itemUuid: item,
-        batchUuid: 'b',
-        selectionIndex: 0,
+        batchUuid: batch,
+        selectionIndex: selectionIndex,
         displayName: '$item.flac',
         lastState: state,
         lastErrorCode: Value(error),
         localBindingId: token,
-        createdAt: 1,
+        createdAt: createdAt,
         updatedAt: 1,
       ),
     );
@@ -35,30 +40,43 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db, reconciled: true);
-    c = ProviderContainer(overrides: [databaseProvider.overrideWithValue(db)]);
-  });
-  tearDown(() async {
-    c.dispose();
-    await db.close();
+    c = testContainer(db: db);
   });
 
-  test('the intents of this binding, following writes', () async {
-    await _insert(db, 'a', 'allocated', token: token);
+  test('the intents of one batch of this binding, following writes', () async {
+    // `a` was created before `b` but has the later selection index: the
+    // order is by creation first. `old` is of an earlier sign-in and
+    // `other` of another batch: neither is shown.
+    await _insert(db, 'a', 'allocated',
+        token: token, selectionIndex: 5, createdAt: 1);
     await _insert(db, 'old', 'allocated', token: 'earlier-token');
-    final seen = <List<String>>[];
-    final sub = c.listen(uploadIntentsProvider, (_, next) {
-      final v = next.value;
-      if (v != null) seen.add([for (final i in v) i.itemUuid]);
+    await _insert(db, 'other', 'allocated', token: token, batch: 'other');
+    // One listener; its data and errors are buffered, so no emission is
+    // skipped and none is waited for by turns of the event loop.
+    final emissions = StreamController<List<String>>();
+    final sub = c.listen(uploadBatchIntentsProvider('b'), (_, next) {
+      if (next.hasError) {
+        emissions.addError(next.error!, next.stackTrace);
+      } else if (next.hasValue) {
+        emissions.add([for (final i in next.value!) i.itemUuid]);
+      }
     }, fireImmediately: true);
+    addTearDown(emissions.close);
     addTearDown(sub.close);
-    await pumpEventQueue();
-    expect(seen.last, ['a']);
+    final seen = StreamIterator(emissions.stream);
+    addTearDown(seen.cancel);
 
-    await _insert(db, 'b', 'allocating', token: token);
-    await pumpEventQueue();
-    expect(seen.last, ['a', 'b']);
+    var next = seen.moveNext();
+    expect(await next, isTrue);
+    expect(seen.current, ['a']);
+
+    next = seen.moveNext(); // armed before the write
+    await _insert(db, 'b', 'allocating',
+        token: token, selectionIndex: 0, createdAt: 2);
+    expect(await next, isTrue);
+    expect(seen.current, ['a', 'b']);
   });
 
   test('a busy server reads as waiting for the server, not as an error',

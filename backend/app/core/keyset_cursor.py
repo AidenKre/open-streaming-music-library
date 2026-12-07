@@ -1,8 +1,8 @@
 """Opaque keyset cursors shared by every keyset list.
 
 A cursor is a base64url-encoded JSON array holding the last row's sort key.
-Keys must hold only bounded values (ints, finite floats, UUIDs, bounded strings); see review
-7-R1-03. Malformed cursors are a 422 invalid_cursor (SC-22 envelope).
+Keys must hold only bounded values (ints, finite floats, UUIDs, bounded strings).
+Malformed cursors are a 422 invalid_cursor.
 """
 
 import base64
@@ -14,6 +14,7 @@ from uuid import UUID
 from fastapi import HTTPException
 
 from app.core.api_errors import api_error
+from app.core.sqlite_limits import SQLITE_INTEGER_MAX, SQLITE_INTEGER_MIN
 
 
 def invalid_cursor() -> HTTPException:
@@ -49,7 +50,7 @@ def decode_cursor(text: str, kinds: tuple[str, ...]) -> tuple:
         raise invalid_cursor()
     out = []
     for value, kind in zip(key, kinds):
-        if kind == "int" and type(value) is int and -(2**63) <= value < 2**63:
+        if kind == "int" and type(value) is int and SQLITE_INTEGER_MIN <= value <= SQLITE_INTEGER_MAX:
             out.append(value)
         elif kind == "float" and type(value) is float and math.isfinite(value):
             out.append(value)

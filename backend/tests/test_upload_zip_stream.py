@@ -1,7 +1,7 @@
-"""7A.2d S2 (spec §5 "ZIP"): "Use stream counters for actual expanded limits
-and compression ratio, fail on CRC/corruption, and cancel safely. ...
-Advertised sizes cannot bypass actual counters." ``copy_member`` counts the
-bytes it actually reads, never a declared size."""
+"""Stream counters enforce the actual expanded limits and compression ratio,
+fail on CRC/corruption, and cancel safely; advertised sizes cannot bypass
+actual counters. ``copy_member`` counts the bytes it actually reads, never a
+declared size."""
 
 import hashlib
 import zlib
@@ -79,8 +79,8 @@ def test_empty_member():
 
 
 @pytest.mark.parametrize("kw,code,cap", [
-    (dict(member_cap=20), "upload_archive_member_too_large", 20),
-    (dict(budget_left=20), "upload_archive_expanded_too_large", 20),
+    (dict(member_cap=20), "upload_archive_corrupt", 20),
+    (dict(budget_left=20), "upload_archive_corrupt", 20),
     (dict(compressed_bytes=2, ratio=10), "upload_archive_ratio_exceeded", 20),
     (dict(compressed_bytes=0, ratio=20), "upload_archive_ratio_exceeded", 20),
 ])

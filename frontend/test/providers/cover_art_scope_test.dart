@@ -1,7 +1,6 @@
-// Phase M §7.2 "Process-lifetime artwork objects stay global, but auth is per
-// call" (M-U19 art): the disk cache is process-wide; the cover-art wrappers
-// (CoverArtCacheManager, LocalCoverArtStore) are built per provider scope
-// over that scope's client, and views read the scope-bound provider.
+// The disk cache is process-wide; the cover-art wrappers (CoverArtCacheManager,
+// LocalCoverArtStore) are built per provider scope over that scope's client,
+// and views read the scope-bound provider.
 import 'dart:io';
 
 import 'package:file/file.dart' as fs;

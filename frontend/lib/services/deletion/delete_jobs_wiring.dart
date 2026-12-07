@@ -1,5 +1,5 @@
-// The delete-jobs model in the app's shared lifecycles (8B.1b S10): recovery
-// (SC-13), quiesce (SC-15) and the Disconnect loss copy.
+// The delete-jobs model in the app's shared lifecycles: recovery,
+// quiesce and the Disconnect loss copy.
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +8,7 @@ import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/local_resettable.dart';
@@ -16,24 +17,21 @@ import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
 /// One manager per scope, on the scope's [DurableSubmission]; quiesced when
-/// the scope is disposed and by a reset (SC-15).
+/// the scope is disposed and by a reset.
 final deleteJobsManagerProvider = Provider<DeleteJobsManager>((ref) {
   final manager = DeleteJobsManager(
     api: ref.read(libraryToolsApiProvider),
     submissions: ref.read(durableSubmissionProvider),
     binding: ref.read(serverBindingRepositoryProvider),
     gate: ref.read(serverBindingGateProvider),
-    feature: () async {
-      try {
-        return await ref
-            .read(libraryToolsFeatureProvider.future)
-            .timeout(const Duration(seconds: 10));
-      } catch (_) {
-        return null;
-      }
-    },
+    // An unread capability reaches the manager as FeatureUnread: it is not
+    // the same as a live answer without the block.
+    feature: () => readFeature(ref, libraryToolsFeatureProvider),
     isOffline: () => ref.read(offlineModeProvider),
     requestSync: () => ref.read(trackSyncProvider.notifier).syncFresh(),
+    refreshCapabilities: () async {
+      if (ref.mounted) ref.invalidate(appInfoProvider);
+    },
   );
   ref.onDispose(manager.quiesce);
   return manager;
@@ -68,7 +66,7 @@ class DeleteJobsRecoverable implements RecoverableService {
   }
 }
 
-/// Quiesces the manager on reset or logout (SC-15); never builds it.
+/// Quiesces the manager on reset or logout; never builds it.
 class DeleteJobsQuiescable implements Quiescable {
   DeleteJobsQuiescable(this._ref);
   final Ref _ref;

@@ -1,4 +1,4 @@
-"""Owner checks (SC-28): whose rows a database read or write is for.
+"""Owner checks: whose rows a database read or write is for.
 
 A leaf: it imports nothing from the app, so the database and the services can
 both import it. ``app.database`` re-exports ``ANY_OWNER``, so

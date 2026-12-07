@@ -1,15 +1,14 @@
-// 8B.3 S1: the pair rules of Possible duplicates.
-//  * Spec §6 "List": "Each row shows the pair side by side with the differing
-//    fields highlighted (a NULL/unknown value is shown as unknown and never
-//    counts as a difference, SC-16l; format, bitrate, sample rate, duration,
-//    album, added date) and a badge: Exact copy, Very likely same recording
-//    or Possibly same song."
-//  * Brief: fingerprint matches are advisory; only an exact pair is called an
-//    exact copy, never "duplicate" as a fact.
-//  * 8A.4 hand-over: order is band exact -> strong -> possible, then score
-//    descending, then uuid_a, uuid_b; score is null for an exact pair.
-//  * Spec §6: the row is "available when library_tools.duplicate_review is
-//    true".
+// The pair rules of Possible duplicates.
+//  * Each row shows the pair side by side with the differing fields
+//    highlighted (a NULL/unknown value is shown as unknown and never counts
+//    as a difference; format, bitrate, sample rate, duration, album, added
+//    date) and a badge: Exact copy, Very likely same recording or Possibly
+//    same song.
+//  * Fingerprint matches are advisory; only an exact pair is called an exact
+//    copy, never "duplicate" as a fact.
+//  * Order is band exact -> strong -> possible, then score descending, then
+//    uuid_a, uuid_b; score is null for an exact pair.
+//  * The row is available when library_tools.duplicate_review is true.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';

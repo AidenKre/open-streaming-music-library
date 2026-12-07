@@ -1,4 +1,4 @@
-"""7A.3c exit proof (spec §6 crash list, 7-U07; 7-U06 invariant): every crash
+"""Every crash
 boundary of an upload commit, on each publication path, followed by two
 restarts, converges: no lost stage, no dangling row, no duplicate track, no
 unrelated deletion; art recovers on an import and is released on a conflict
@@ -12,7 +12,7 @@ Paths:
 - collision: an unrelated file appears at the final path (written by the seam
   at ``before_link``).
 
-Placement modes (sign-off DEV-7-25 link fallback): every path runs with hard
+Placement modes: every path runs with hard
 links (``link``), on a library that refuses them on one filesystem
 (``rename``), across filesystems where the destination takes links
 (``copy``), and across filesystems onto a library without links
@@ -33,13 +33,14 @@ from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import library_track, track_row
-from tests.upload_recovery_fixtures import World, art_ids
+from tests.upload_recovery_fixtures import art_ids
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row, stage_item
 
 WORKER = list(upload_commit.SEAM_POINTS)
 IMPORT_POINTS = WORKER + ["before_link", "after_link", "after_moved_journal", "after_work_unlink",
                           "before_insert_commit", "after_insert_commit", "after_source_removed"]
-# after_art_registered: the art adopted at restart (7A.3a review #2, test_upload_recovery_art.py).
+# after_art_registered: the art adopted at restart (test_upload_recovery_art.py).
 PREFLIGHT_CONFLICT_POINTS = WORKER + ["after_conflict_journal", "after_conflict_cleanup"]
 TXN_CONFLICT_POINTS = ["after_conflict_journal", "after_conflict_cleanup"]
 COLLISION_POINTS = ["after_failure_journal"]
@@ -67,18 +68,6 @@ class Seam:
             self.effect()
         if name == self.crash_at:
             raise SimulatedCrash(name)
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
 
 
 @pytest.fixture(params=MODES)
@@ -141,6 +130,7 @@ def assert_imported(world, commit):
     db = world.db
     item = item_row(db, commit)
     assert item["state"] == "imported"
+    assert item["result_track_uuid"] == commit["track"]
     tracks = sql(db, "SELECT uuid_id, file_path FROM tracks WHERE uuid_id = ?", (commit["track"],))
     assert len(tracks) == 1
     with open(tracks[0]["file_path"], "rb") as f:
@@ -149,7 +139,8 @@ def assert_imported(world, commit):
     assert staged_files(world, commit) == []  # no stage (or placement record) left behind
     assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == []
     [meta] = sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))
-    assert meta["cover_art_id"] is not None and meta["cover_art_id"] in art_ids(db)
+    assert meta["cover_art_id"] is not None
+    assert art_ids(db) == [meta["cover_art_id"]]  # the bystander's master has no cover art
 
 
 def assert_retained_review(world, commit, state):
@@ -172,10 +163,18 @@ def _import_cases():
 def test_import_path(world, bystanders, mode, point):
     commit = world.commit()
     crash(world, commit, Seam(point))
+    expected_final = None
+    if mode == "link" and point in {
+        "after_prepared_journal", "before_link", "after_link",
+        "after_moved_journal", "after_work_unlink", "before_insert_commit",
+    }:
+        expected_final = journal(world.db, commit)["final_path"]
 
     converge(world, commit, bystanders)
 
     assert_imported(world, commit)
+    if expected_final is not None:
+        assert track_row(world.db, commit["track"])["file_path"] == expected_final
 
 
 @pytest.mark.parametrize("point", PREFLIGHT_CONFLICT_POINTS)
@@ -239,7 +238,7 @@ def test_collision_path(world, bystanders, mode, point):
 
 @pytest.mark.parametrize("point", ["after_work_unlink", "before_insert_commit"])
 def test_a_lost_moved_commit_path(world, bystanders, mode, point):
-    """Row HP (sign-off s7-live-findings item 3): a power cut loses the
+    """A power cut loses the
     ``moved`` commit but keeps the work file's removal. Restart finds the
     journal ``prepared``, no work file and the file at the final name: on the
     link path its name and audio prove it this import's (no placement record

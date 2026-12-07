@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -19,11 +20,15 @@ class WorkerPool {
     required bool Function() isOffline,
     required void Function() onCompleted,
     Duration resetWorkerWait = resetWorkerWaitBound,
+    Timer Function(Duration, void Function()) timer = Timer.new,
+    void Function(String uuid)? onWorkerFinished,
   }) : _queue = queue,
        _downloader = downloader,
        _isOffline = isOffline,
        _onCompleted = onCompleted,
-       _resetWorkerWait = resetWorkerWait;
+       _resetWorkerWait = resetWorkerWait,
+       _timer = timer,
+       _onWorkerFinished = onWorkerFinished;
 
   static const int maxConcurrent = 4;
 
@@ -32,6 +37,16 @@ class WorkerPool {
   /// or server switch forever). Delete fences are not bounded.
   static const Duration resetWorkerWaitBound = Duration(seconds: 5);
   final Duration _resetWorkerWait;
+
+  /// Arms [reset]'s bound on the wait for cancelled workers. Test seam:
+  /// `Timer.new` in the app.
+  final Timer Function(Duration, void Function()) _timer;
+
+  /// Test seam (null in the app): told when any worker for the uuid
+  /// finishes, an abandoned one (one that ends after a [reset]) included,
+  /// after the pool's own clean-up for that worker. An error it throws is
+  /// logged and goes no further.
+  final void Function(String uuid)? _onWorkerFinished;
 
   final DownloadQueue _queue;
   final TrackDownloader _downloader;
@@ -44,7 +59,7 @@ class WorkerPool {
   int _resetGeneration = 0;
   final Map<String, Future<void> Function()> _activeCancellers = {};
   final Map<String, Future<void>> _activeWorkers = {};
-  // Per active job: marks it cancelled by the person (row 74). Its
+  // Per active job: marks it cancelled by the person. Its
   // generation check then fails for that job alone.
   final Map<String, void Function()> _cancelRequests = {};
   // Per-uuid tombstones held only for the duration of a [fenceUuid] call so
@@ -62,8 +77,8 @@ class WorkerPool {
 
   bool _authPaused = false;
 
-  /// Set when a request was withheld because the server is not verified
-  /// (sign-off OPEN-M-11): [pump] schedules nothing until [resumeAfterVerified].
+  /// Set when a request was withheld because the server is not verified:
+  /// [pump] schedules nothing until [resumeAfterVerified].
   bool get verifyPaused => _verifyPaused;
   bool _verifyPaused = false;
 
@@ -109,6 +124,12 @@ class WorkerPool {
           if (identical(_activeWorkers[uuidId], worker)) {
             _activeWorkers.remove(uuidId);
           }
+          try {
+            _onWorkerFinished?.call(uuidId);
+          } catch (error, stack) {
+            developer.log('onWorkerFinished failed',
+                name: 'WorkerPool', error: error, stackTrace: stack);
+          }
         }),
       );
     }
@@ -131,12 +152,12 @@ class WorkerPool {
     }
   }
 
-  /// The person cancelled the download of [uuidId] in progress (other-issues
-  /// row 74). The downloader stops at its next check up to the row swap, so
+  /// The person cancelled the download of [uuidId] in progress. The
+  /// downloader stops at its next check up to the row swap, so
   /// it records nothing and drops its partial file, and its response stream
   /// is cancelled. The job's outcome decides the row: any outcome but success
   /// removes it (as a cancelled queued row) and the slot goes to the next
-  /// job; a commit whose row swap had already happened wins (review F1), and
+  /// job; a commit whose row swap had already happened wins, and
   /// the row is Completed.
   /// Completes when the worker has finished. No-op when [uuidId] is not
   /// downloading.
@@ -247,7 +268,7 @@ class WorkerPool {
     // Bounded: stop waiting after [bound]; the timer is cancelled as soon as
     // the workers finish first so none outlives the call.
     final done = Completer<void>();
-    final timer = Timer(bound, () {
+    final timer = _timer(bound, () {
       if (!done.isCompleted) done.complete();
     });
     unawaited(
@@ -348,7 +369,10 @@ class WorkerPool {
           _queue.markJobByUuid(
             uuidId,
             (j) => j.withStatus(
-              Failed(message: outcome.errorMessage ?? 'unknown error'),
+              Failed(
+                message: outcome.errorMessage ?? 'unknown error',
+                serverSentence: outcome.serverSentence,
+              ),
             ),
             where: (j) => j.isActive,
           );

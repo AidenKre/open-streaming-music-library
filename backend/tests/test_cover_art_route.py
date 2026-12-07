@@ -1,58 +1,60 @@
-"""Phase M.0c (spec §4.2 "Cover art", SC-28 rule 6, review M-U06 art).
-
-Cover art is a shared server resource behind an ownership check on every read:
+"""Cover art is a shared server resource behind an ownership check on every read:
 ``GET /cover_art/{id}`` serves only when one of the caller's tracks references
 the art, otherwise 404; the response is ``Cache-Control: private``.
 """
 
 import sqlite3
 from contextlib import contextmanager
-from io import BytesIO
 
 import pytest
-from PIL import Image
 
+from app.core.api_errors import database_busy_error
 from app.library import Library
-from app.models import Track, TrackMetaData
 from tests.owned_database import add_test_user
+from tests.rows import track_of
+from tests.upload_recovery_fixtures import png
 
 
-def _png(color) -> bytes:
-    buf = BytesIO()
-    Image.new("RGB", (8, 8), color).save(buf, format="PNG")
-    return buf.getvalue()
+@pytest.fixture(scope="module")
+def art_ids():
+    """The seeded art ids by name, filled in once by ``module_app_seed``."""
+    return {}
 
 
-def _track(path, title, cover_art_id):
-    return Track(
-        file_path=path,
-        metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, has_album_art=True, cover_art_id=cover_art_id,
-        ),
-    )
+@pytest.fixture(scope="module")
+def module_app_seed(art_ids):
+    """mine: the admin's track; theirs: only sam's; shared: both; loose: none."""
+
+    def seed(client):
+        state = client.app.state
+        art_dir = state.cover_art_manager.ctx.cover_art_dir
+        music = art_dir.parent.parent / "music"
+        sam = Library(state.database, add_test_user(state.database, "sam"))
+        # Distinct rows inserted directly: solid-colour images would phash-dedupe
+        # into one shared row through add_album_art.
+        ids = {}
+        for i, name in enumerate(("mine", "theirs", "shared", "loose")):
+            path = art_dir / f"{name}.png"
+            path.write_bytes(png((60 * i, 0, 0)))
+            ids[name] = state.database.insert_cover_art(
+                sha256=name, phash=f"{i:016x}", phash_prefix=f"{i:02x}", file_path=str(path)
+            )
+
+        def track(path, title, cover_art_id):
+            return track_of(path, title, has_album_art=True, cover_art_id=cover_art_id)
+
+        assert state.admin_library.add_track(track(music / "admin" / "a.flac", "A", ids["mine"]))
+        assert state.admin_library.add_track(track(music / "admin" / "b.flac", "B", ids["shared"]))
+        assert sam.add_track(track(music / "sam" / "c.flac", "C", ids["theirs"]))
+        assert sam.add_track(track(music / "sam" / "d.flac", "D", ids["shared"]))
+        art_ids.update(ids)
+
+    return seed
 
 
 @pytest.fixture
-def art(app_client, tmp_path):
-    """mine: the admin's track; theirs: only sam's; shared: both; loose: none."""
-    state = app_client.app.state
-    sam = Library(state.database, add_test_user(state.database, "sam"))
-    # Distinct rows inserted directly: solid-colour images would phash-dedupe
-    # into one shared row through add_album_art.
-    ids = {}
-    for i, name in enumerate(("mine", "theirs", "shared", "loose")):
-        path = tmp_path / "data" / "cover_art" / f"{name}.png"
-        path.write_bytes(_png((60 * i, 0, 0)))
-        ids[name] = state.database.insert_cover_art(
-            sha256=name, phash=f"{i:016x}", phash_prefix=f"{i:02x}", file_path=str(path)
-        )
-    music = tmp_path / "music"
-    assert state.admin_library.add_track(_track(music / "admin" / "a.flac", "A", ids["mine"]))
-    assert state.admin_library.add_track(_track(music / "admin" / "b.flac", "B", ids["shared"]))
-    assert sam.add_track(_track(music / "sam" / "c.flac", "C", ids["theirs"]))
-    assert sam.add_track(_track(music / "sam" / "d.flac", "D", ids["shared"]))
-    return app_client, ids
+def art(module_app_client, art_ids):
+    return module_app_client, art_ids
 
 
 @pytest.mark.parametrize("name", ["mine", "shared"])
@@ -90,8 +92,11 @@ def test_owns_cover_art_is_per_owner(art):
     assert admin.owns_cover_art(ids["loose"]) is False
 
 
-# U04-B-03: a busy database is a retryable 503 ("Database busy, retry", the
-# shape PATCH /tracks uses today), never a 404 the app would take as "no art".
+BUSY = {"detail": database_busy_error().detail}
+
+
+# A busy database is the retryable 503 ``database_busy``, never a 404 the app
+# would take as "no art".
 
 
 class _BusyOn:
@@ -136,7 +141,7 @@ def test_a_busy_database_answers_503_not_404(art, monkeypatch, fragment):
     r = client.get(f"/cover_art/{ids['mine']}")
 
     assert r.status_code == 503, r.text
-    assert r.json() == {"detail": "Database busy, retry"}
+    assert r.json() == BUSY
 
 
 @pytest.mark.parametrize("name", ["mine", "theirs", "loose", "unknown"])
@@ -149,7 +154,7 @@ def test_a_busy_database_answers_every_id_alike(art, monkeypatch, name):
 
     r = client.get(f"/cover_art/{cover_art_id}")
 
-    assert (r.status_code, r.json()) == (503, {"detail": "Database busy, retry"})
+    assert (r.status_code, r.json()) == (503, BUSY)
 
 
 @pytest.mark.parametrize("name", ["theirs", "loose"])

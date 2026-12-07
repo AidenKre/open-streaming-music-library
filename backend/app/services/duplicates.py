@@ -1,4 +1,4 @@
-"""Duplicate review rules (Phase 8 spec §4)."""
+"""Duplicate review rules."""
 
 from app.core.keyset_cursor import decode_cursor, page_rows
 from app.models.duplicates import (
@@ -10,7 +10,7 @@ from app.models.duplicates import (
     PairStatusOut,
 )
 from app.services.deletion_errors import pair_not_found
-from app.services.master_paths import master_exists_in_root
+from app.services.master_paths import check_master_in_root
 from app.services.duplicate_detection import BAND_RANK
 
 _BAND_OF_RANK = {rank: band for band, rank in BAND_RANK.items()}
@@ -18,7 +18,7 @@ _BAND_OF_RANK = {rank: band for band, rank in BAND_RANK.items()}
 
 def _track_out(t: dict, root) -> DuplicatePairTrack:
     fields = {k: v for k, v in t.items() if k != "file_path"}
-    present, _ = master_exists_in_root(root, t["file_path"])
+    present = check_master_in_root(root, t["file_path"]).exists
     return DuplicatePairTrack(**fields, master_present=present)
 
 

@@ -1,8 +1,8 @@
-// Refactor APP-DUP (section 6 #11; the owner, 2026-11-17): while Deletion
-// history cannot read from the server it says the real reason. A different
-// server or a 401 sign-out turns the app offline (the session's block); a
-// read refused while online carries its own reason. Plain offline, or a
-// connection not verified yet, still "needs a connection".
+// While Deletion history cannot read from the server it says the real
+// reason. A different server or a 401 sign-out turns the app offline (the
+// session's block); a read refused while online carries its own reason.
+// Plain offline, or a connection not verified yet, still "needs a
+// connection".
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -13,8 +13,6 @@ import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:frontend/services/deletion/delete_job.dart';
-import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/library_tools_pages.dart';
@@ -30,15 +28,6 @@ import '../../helpers/test_offline.dart';
 class _HeldWaits extends FakeLibraryToolsApi {
   @override
   Future<void> whenVerified() => Completer<void>().future;
-}
-
-/// Only the manager's job map (no job here).
-class _NoJobs implements DeleteJobsManager {
-  @override
-  final ValueListenable<Map<String, DeleteJob>> jobs = ValueNotifier(const {});
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 const _needs = 'Deletion history needs a connection.';
@@ -57,18 +46,20 @@ void main() {
   setUp(() {
     api = _HeldWaits();
     blocked = ValueNotifier(ServerBlockedReason.none);
+    // Registered first, so it runs last: the provider that listens to it is
+    // disposed with the container before this.
+    addTearDown(blocked.dispose);
   });
 
-  tearDown(() {
-    m.dispose();
-    c.dispose();
-  });
-
+  /// Teardowns run in reverse: the controller goes first, then the container,
+  /// then the jobs fake they read.
   Future<void> open({bool offline = false}) async {
+    final jobs = NoDeleteJobs();
+    addTearDown(jobs.dispose);
     c = ProviderContainer(
       overrides: [
         libraryToolsApiProvider.overrideWithValue(api),
-        deleteJobsManagerProvider.overrideWithValue(_NoJobs()),
+        deleteJobsManagerProvider.overrideWithValue(jobs),
         offlineModeProvider.overrideWith(
           () => offlineNotifier = TestOffline(offline),
         ),
@@ -93,8 +84,10 @@ void main() {
         }),
       ],
     );
+    addTearDown(c.dispose);
     c.listen(offlineModeProvider, (_, _) {});
     m = c.read(manageLibraryControllerFactoryProvider)();
+    addTearDown(m.dispose);
     await m.loadReceipts();
     await pumpEventQueue();
   }

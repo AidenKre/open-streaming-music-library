@@ -1,18 +1,17 @@
-// SC-01 rule 4/5 + SC-02 for the catalog stream:
+// Cursor and page for the catalog stream:
 //  * page application and the `sync_cursors.catalog` advance commit in ONE
 //    Drift transaction, fenced by the binding token captured when the sync
 //    started (a late page after a reset writes nothing);
-//  * cursor semantics are unchanged: advance to the server's validated
-//    nextCursor (even on an empty page), final page -> last entry revision,
-//    empty final page -> unchanged;
-//  * a leftover pre-SC-02 `lastRevision` pref is ignored;
+//  * cursor semantics: advance to the server's validated nextCursor (even on
+//    an empty page), final page -> last entry revision, empty final page ->
+//    unchanged;
+//  * a leftover `lastRevision` pref is ignored;
 //  * best-effort restore detection compares latestRevision with the `after`
 //    the client REQUESTED.
 //  * refetchAndApplyTrack (take-server) is fenced too.
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/tracks_api.dart';
@@ -24,6 +23,8 @@ import 'package:frontend/services/sync_service.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../helpers/test_database.dart';
 
 Map<String, Object?> _track(
   String uuid,
@@ -87,7 +88,7 @@ void main() {
   }
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     binding = ServerBindingRepository(db);
     cursors = SyncCursorStore(db);
     token = (await binding.ensureProvisional('http://test:8080')).localBindingId;
@@ -119,8 +120,6 @@ void main() {
       }),
     );
   });
-
-  tearDown(() => db.close());
 
   Future<List<String>> trackUuids() async => [
     for (final r in await db
@@ -156,9 +155,8 @@ void main() {
       expect(await cursors.read(SyncStream.catalog), 7);
     });
 
-    // Section 6 #2 (owner, 2026-11-17: no data from before Phase M is ever
-    // opened again): the pre-SC-02 `lastRevision` pref is neither read nor
-    // removed; the catalog cursor lives only in `sync_cursors`.
+    // A leftover `lastRevision` pref is neither read nor removed; the catalog
+    // cursor lives only in `sync_cursors`.
     test('a leftover lastRevision pref is not read: the sync starts from '
         'sync_cursors', () async {
       pages[0] = _page([_upsert('u1', 6)], latest: 6);
@@ -253,10 +251,10 @@ void main() {
     });
   });
 
-  // SC-04 / Phase 5 §3a: after binding, the first successful COMPLETE catalog
-  // sync (caught up: no more pages) sets catalog_reconciled_at_binding, in the
-  // same fenced transaction as its last page. Collection refs (Phase 6) are
-  // resolved only once it is set.
+  // After binding, the first successful COMPLETE catalog sync (caught up: no
+  // more pages) sets catalog_reconciled_at_binding, in the same fenced
+  // transaction as its last page. Collection refs are resolved only once it is
+  // set.
   group('catalog_reconciled_at_binding', () {
     Future<bool> reconciled() async {
       final rows = await db
@@ -331,9 +329,9 @@ void main() {
     });
   });
 
-  // Audit 5A.0(c) #1 (SC-02): the page and its cursor commit TOGETHER. A
-  // cursor write that fails must roll the page back, and so must a failed
-  // reconciled-flag write on the final page.
+  // The page and its cursor commit TOGETHER. A cursor write that fails must
+  // roll the page back, and so must a failed reconciled-flag write on the final
+  // page.
   Future<int> trackCount() async =>
       (await db.customSelect('SELECT count(*) AS n FROM tracks').getSingle())
           .read<int>('n');

@@ -6,7 +6,7 @@ import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/ui/library_actions.dart';
 
-/// The collection detail page's input (SC-26, Phase 6 §5): Play and Shuffle
+/// The collection detail page's input: Play and Shuffle
 /// for one album or artist, with the busy state that blocks duplicate
 /// submits and the short explanation of an action that didn't start.
 abstract interface class CollectionDetailControls implements Listenable {
@@ -32,8 +32,8 @@ abstract interface class CollectionDetailControls implements Listenable {
 
 /// Busy state lives in the collection detail page's controller; it prevents
 /// accidental duplicate submits, failures clear busy in `finally`, and a
-/// message keeps an actionable retry (Phase 6 §5). It only maps outcomes to
-/// short text and holds no availability rule (SC-26).
+/// message keeps an actionable retry. It only maps outcomes to
+/// short text and holds no availability rule.
 class CollectionDetailController extends ChangeNotifier
     implements CollectionDetailControls {
   CollectionDetailController(Ref ref, this._scope)

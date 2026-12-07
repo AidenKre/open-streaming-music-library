@@ -1,7 +1,6 @@
-"""Shared setup of the conversion tests, moved out of ``tests/test_conversion.py``:
-a tiny real audio file made by ffmpeg, a test database with a catalog row, and
-a conversion orchestrator on a fake encoder coordinator whose submitted job a
-test runs itself (synchronously)."""
+"""Shared setup of the conversion tests: a tiny real audio file made by ffmpeg, a
+test database with a catalog row, and a conversion orchestrator on a fake
+encoder coordinator whose submitted job a test runs itself (synchronously)."""
 
 from __future__ import annotations
 
@@ -74,16 +73,21 @@ def _lib(orch: ConversionOrchestrator) -> Library:
     return Library(orch.database, orch.database.owner_id, root=_root(orch.music_library_dir))
 
 
+class _FakeSlot:
+    """Stands in for the work pool's one slot a granted conversion call runs under."""
+
+
 class _FakeCoordinator:
     """Records submit_conversion calls instead of running them, so tests can
     drive the worker function themselves (synchronously, deterministically,
-    with real or faked internals as each test needs)."""
+    with real or faked internals as each test needs). Each call names no job
+    and is recorded with the fake slot it is run with."""
 
     def __init__(self):
         self.submitted = []
 
-    def submit_conversion(self, fn, *args, **kwargs):
-        self.submitted.append((fn, args, kwargs))
+    def submit_conversion(self, fn):
+        self.submitted.append((fn, (_FakeSlot(),), {}))
 
 
 def _make_orchestrator(tmp_path: Path, available_encoders=None, default_cache=_DEFAULT):
@@ -106,9 +110,10 @@ def _make_orchestrator(tmp_path: Path, available_encoders=None, default_cache=_D
         cache=cache,
         default_cache=default_cache,
         available_encoders=available_encoders or _ALL_CODECS,
-        # 7A.2a check seam: the shared storage ledger replaces the old
+        # Check seam: the shared storage ledger does the
         # free-space check (real disk, no floor, a fixed boot id).
-        storage_ledger=StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id="test-boot"),
+        storage_ledger=StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id="test-boot",
+                                     default_limit_bytes=None),
     )
     return db, orchestrator, coordinator
 

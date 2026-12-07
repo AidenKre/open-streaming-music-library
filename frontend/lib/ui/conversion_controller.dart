@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/services/conversion/conversion_service.dart';
 
-/// Conversion input (SC-26 `ConversionControls`): the per-track Convert…
+/// Conversion input (`ConversionControls`): the per-track Convert…
 /// flow, the Conversions page's Retry and Cancel. Holds only presentation
 /// state (which tracks have a flow running); every rule lives in the model
 /// [ConversionService].
@@ -30,6 +30,9 @@ abstract interface class ConversionControls {
 
   /// Cancel [jobId]. Null when cancelled, else the message.
   Future<String?> cancel(int jobId);
+
+  /// Hide a failed job from the Conversions page, also after a restart.
+  Future<void> dismiss(int jobId);
 }
 
 final conversionControlsProvider = Provider<ConversionControls>(
@@ -81,4 +84,7 @@ class ConversionController implements ConversionControls {
 
   @override
   Future<String?> cancel(int jobId) => _service.cancel(jobId);
+
+  @override
+  Future<void> dismiss(int jobId) => _service.dismiss(jobId);
 }

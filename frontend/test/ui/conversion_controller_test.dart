@@ -1,5 +1,5 @@
-// SC-26: ConversionControls turns conversion input into model calls and
-// holds only presentation state: at most one flow per track at a time.
+// ConversionControls turns conversion input into model calls and holds
+// only presentation state: at most one flow per track at a time.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
@@ -109,7 +109,7 @@ void main() {
     expect(await controls().begin('u1', isAlive: alive), isNotNull);
   });
 
-  // Audit 5A.0(a) #8: a prepare that throws must not block the track.
+  // A prepare that throws must not block the track.
   test('a failed prepare does not block the track', () async {
     service.prepareError = StateError('db locked');
     await expectLater(

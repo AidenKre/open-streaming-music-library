@@ -1,8 +1,6 @@
-// Phase 8B.1b S9: the binding fence, reset quiesce and relaunch recovery
-// (SC-01 rule 4, SC-15, SC-14 "status-first recovery"; plan exit "a late
-// response after a reset is a no-op"; review 8-A03 unit half: "No old job
-// crosses to the new server; SC-01 fence makes the late write a no-op";
-// plan §4 check "reset and user switch mid-poll produce a fenced no-op").
+// The binding fence, reset quiesce and relaunch recovery (status-first
+// recovery; a late response after a reset is a no-op; no old job crosses to
+// the new server; a reset or user switch mid-poll produces a fenced no-op).
 //  * A response that arrives after the reset's fence changes nothing: no
 //    row, no job state, no sync request, no further request.
 //  * A user switch (the binding token rotates) in the middle of a poll is
@@ -51,11 +49,11 @@ void main() {
     }
   }
 
-  // signoff-8-logout-warning round 3: after a log-out that kept the unsent
-  // records and the same user's login took them over, a deletion continues
-  // under the new token: one never sent is sent once, as frozen (its base
-  // revisions let the server refuse a stale one); one the server may have
-  // received is resolved by its own operation id first, never sent twice.
+  // After a log-out that kept the unsent records and the same user's login
+  // took them over, a deletion continues under the new token: one never
+  // sent is sent once, as frozen (its base revisions let the server refuse
+  // a stale one); one the server may have received is resolved by its own
+  // operation id first, never sent twice.
   group('taken over after the same user signs in again', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -102,7 +100,7 @@ void main() {
       await h.pump();
       final rowBefore = (await h.submissions()).single;
 
-      await h.binding.fence(); // SC-15 step 1
+      await h.binding.fence(); // step 1
       hold.complete(DeletionJobDto.fromJson(deletionJobJson('op-1', [
         deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
       ], status: 'succeeded')));

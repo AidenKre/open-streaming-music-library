@@ -1,25 +1,22 @@
-// Phase 9 §5 para 3 (user decision 2026-10-31): the rails re-snapshot when
-// Home becomes visible — tab activation, popping back to the Home root, app
-// resume. The shell (a view) knows which tab and route are showing and
-// forwards "Home's root is / is not what the user sees" to the suggestions
-// controller (SC-26); the controller decides what that means.
+// The rails re-snapshot when Home becomes visible — tab activation, popping
+// back to the Home root, app resume. The shell (a view) knows which tab and
+// route are showing and forwards "Home's root is / is not what the user
+// sees" to the suggestions controller; the controller decides what that
+// means.
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/playback_requests.dart';
-import 'package:frontend/repositories/home_suggestions_service.dart';
 import 'package:frontend/ui/browse/browse_pages.dart';
 import 'package:frontend/ui/browse_controller.dart';
-import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/shell/app_shell.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
+import '../fake_home_suggestions_controls.dart';
 import '../fake_session_controls.dart';
 
 class _NoBrowse implements BrowseControls {
@@ -27,42 +24,18 @@ class _NoBrowse implements BrowseControls {
   Future<void> refreshLibrary() async {}
 }
 
-class _VisibilityLog extends ChangeNotifier implements HomeSuggestionsControls {
-  final visible = <bool>[];
-
-  @override
-  void setHomeVisible(bool v) => visible.add(v);
-  @override
-  SuggestionRailState stateOf(SuggestionRail rail) =>
-      const SuggestionRailReady(
-        tracks: [],
-        emptiedByFilter: false,
-        resetToken: 0,
-        showNotice: false,
-      );
-  @override
-  void setRailEngagement(SuggestionRail rail, RailEngagement e) {}
-  @override
-  void refreshRail(SuggestionRail rail) {}
-  @override
-  void retry(SuggestionRail rail) {}
-  @override
-  Future<PlaybackOutcome> playTrack(TrackUI track) async => const Accepted(1);
-}
-
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
-  late _VisibilityLog log;
+  late FakeHomeSuggestionsControls log;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     h = await BrowseHarness.create(db);
-    log = _VisibilityLog();
+    log = FakeHomeSuggestionsControls();
   });
   tearDown(() async {
     await h.dispose();
-    await db.close();
   });
 
   Future<void> pumpShell(WidgetTester tester) async {
@@ -72,7 +45,10 @@ void main() {
         overrides: [
           browseControlsProvider.overrideWithValue(_NoBrowse()),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-          homeSuggestionsControlsProvider.overrideWithValue(log),
+          homeSuggestionsControlsProvider.overrideWith((ref) {
+            ref.onDispose(log.dispose);
+            return log;
+          }),
         ],
       ),
     );
@@ -166,7 +142,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 F8: an app that starts in the background shows Home on resume.
   testWidgets('an app launched in the background shows Home when resumed', (
     tester,
   ) async {

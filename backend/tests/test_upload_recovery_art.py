@@ -1,7 +1,7 @@
-"""7A.3c S12 (7A.3a review #2, SC-16h; exit proof "art recovers and shared art
-survives"): a crash between registering a commit's embedded art and
-journaling it leaves an art row nothing records. The re-run dedupes onto it
-as "not created", so a later conflict or failure never released it (a leak).
+"""Art recovers and shared art survives: a crash between registering a commit's
+embedded art and journaling it leaves an art row nothing records. The re-run
+dedupes onto it as "not created", so a later conflict or failure never released
+it (a leak).
 
 At startup, for a ``committing`` journal that records no art but whose work
 copy has embedded art, the journal step resolves that art again. When the
@@ -11,25 +11,12 @@ art back and registers the image again as its own (a new id), so a crash at
 any point leaves no image named by nothing. Art a track already uses is never
 adopted, so it survives."""
 
-import pytest
-
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import library_track
-from tests.upload_recovery_fixtures import World, art_ids
+from tests.upload_recovery_fixtures import art_ids
+from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
-
-
-@pytest.fixture
-def world(db, music):
-    return World(db, music)
 
 
 def test_unjournaled_art_is_adopted_by_its_committing_journal(world):
@@ -69,7 +56,7 @@ def test_an_import_after_the_crash_keeps_one_art_row(world):
 
 
 def test_art_a_track_already_uses_is_never_adopted_and_survives(world):
-    shared = world.cover_art.add_album_art_with_status(world.image).cover_art_id
+    shared = world.cover_art.add_album_art_with_status(world.image, owner_id=world.db.owner_id).cover_art_id
     winner = library_track(world.db, world.music, b"audio-A")
     sql(world.db, "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?", (shared, winner))
     commit = world.crash_at("after_art_registered")
@@ -95,6 +82,28 @@ def test_art_another_operation_holds_is_never_adopted(world):
     assert (journal(world.db, first)["cover_art_id"], journal(world.db, first)["cover_art_created"]) == (art, 1)
 
 
+def test_art_over_the_size_cap_is_not_adopted_and_is_no_failure(world, caplog):
+    from app.services.metadata import CoverArtTooLarge
+    from app.services.upload_recovery import reconcile_upload_commits
+    from tests.upload_commit_fixtures import FakeArt, FakeExact
+
+    commit = world.crash_at("after_art_registered")
+    before = art_ids(world.db)
+    too_large = FakeArt()
+    too_large.raises = CoverArtTooLarge()
+
+    reconcile_upload_commits(
+        world.db, publisher=world.publisher(), uploads_root=world.music / ".uploads",
+        music_library_dir=world.music, cover_art=world.cover_art,
+        compute_exact=FakeExact(), extract_art=too_large)
+
+    assert too_large.calls
+    assert "art recovery failed" not in caplog.text  # no picture, not a failed step
+    row = journal(world.db, commit)
+    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == ("committing", None, None)
+    assert art_ids(world.db) == before
+
+
 def test_a_committing_journal_without_a_work_file_or_art_is_left_alone(world):
     commit = world.crash_at("after_work_fsync")  # before any art step
     commit["work"].unlink()
@@ -107,8 +116,7 @@ def test_a_committing_journal_without_a_work_file_or_art_is_left_alone(world):
 
 
 def test_the_adoption_reads_the_work_copy_with_the_probed_demuxer_forced(world):
-    """Review r1 7-R1-18 (in-piece review #1): the work copy is staged upload
-    bytes; its art is read opening only that file."""
+    """The work copy is staged upload bytes; its art is read opening only that file."""
     from app.services.upload_recovery import reconcile_upload_commits
     from tests.upload_commit_fixtures import FakeExact
 
@@ -125,3 +133,30 @@ def test_the_adoption_reads_the_work_copy_with_the_probed_demuxer_forced(world):
         extract_art=extract)
 
     assert calls and all(c.get("input_format") == "flac" for c in calls)
+
+
+def test_art_made_at_start_up_is_given_back_when_its_journaling_fails(world, monkeypatch):
+    """The image this step created has nothing naming it once the write that
+    would journal it fails: it is released, so a later claim does not take it
+    for art that already existed."""
+    import errno
+
+    from app.services.upload_recovery import reconcile_upload_commits
+    from tests.upload_commit_fixtures import FakeExact
+
+    commit = world.crash_at("after_work_fsync")  # a work copy, no art registered yet
+    assert art_ids(world.db) == []
+
+    def full(**kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(world.db, "adopt_upload_commit_art", full)
+
+    reconcile_upload_commits(
+        world.db, publisher=world.publisher(), uploads_root=world.music / ".uploads",
+        music_library_dir=world.music, cover_art=world.cover_art, compute_exact=FakeExact(),
+        extract_art=lambda path, **kwargs: world.image)
+
+    assert art_ids(world.db) == []
+    row = journal(world.db, commit)
+    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == ("committing", None, None)

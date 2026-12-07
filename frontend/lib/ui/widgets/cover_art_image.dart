@@ -6,7 +6,7 @@ import 'package:frontend/providers/cover_art_cache_manager.dart';
 /// Displays cover art from the backend when [hasAlbumArt] is true and
 /// [coverArtId] is non-null. Falls back to [fallback] while loading, on error,
 /// or when either condition is not met. A tile whose load failed loads again
-/// when the connection returns (other-issues row 73); one that did not fail
+/// when the connection returns; one that did not fail
 /// keeps its image.
 class CoverArtImage extends ConsumerStatefulWidget {
   static const int _maxDecodeDimension = 2048;
@@ -78,7 +78,7 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
           borderRadius: widget.borderRadius,
           child: Image(
             // A new state per retry: the old load's error must not mark the
-            // retried load failed (review F2).
+            // retried load failed.
             key: ValueKey(_retry),
             image: ref.watch(coverArtCacheProvider).imageProvider(
               coverArtId,

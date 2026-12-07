@@ -1,9 +1,8 @@
-// Phase M §7.7 / SC-13 Phase M (M-U24 "every runner waits on 401"): the
-// runners not covered by their own 401 tests (downloads, history, sync,
-// edit outbox) against a server that revoked the session, with the scope's
-// hook wired as in the app. Each one's first 401 signs the session out; it
-// fails no item, keeps local state, and sends nothing more while signed out
-// (it waits for the scope rebuild after the next login):
+// Every runner waits on 401: the runners not covered by their own 401 tests
+// (downloads, history, sync, edit outbox) against a server that revoked the
+// session, with the scope's hook wired as in the app. Each one's first 401
+// signs the session out; it fails no item, keeps local state, and sends nothing
+// more while signed out (it waits for the scope rebuild after the next login):
 //  * the settings quality reconcile;
 //  * `LocalCoverArtStore.download`;
 //  * conversion polls;
@@ -87,11 +86,9 @@ void main() {
         reason: 'signed out: the next art download waits');
   });
 
-  // Review finding 2 said plain offline still tries. Sign-off OPEN-M-11
-  // (2026-11-17, offline counts as not verified, confirmed by the
-  // coordinator): while offline the token client withholds the request, so
-  // the art is not fetched; the same result as a fetch that fails in a real
-  // outage. Nothing is sent with the token.
+  // Offline counts as not verified: while offline the token client withholds
+  // the request, so the art is not fetched; the same result as a fetch that
+  // fails in a real outage. Nothing is sent with the token.
   test('cover art download: while offline the fetch is withheld', () async {
     s.container.read(offlineModeProvider.notifier).enterOffline();
     expect(await s.container.read(cover).download(3), isFalse);
@@ -100,9 +97,9 @@ void main() {
 
   test('conversion polls stop: one 401, then no poll while signed out',
       () async {
-    // Review r1 m-R1-34: no wall clock. A zero interval makes every
-    // reschedule a zero-delay timer, which pumpEventQueue runs in order, so
-    // a reschedule that should not happen deterministically shows up.
+    // No wall clock. A zero interval makes every reschedule a zero-delay timer,
+    // which pumpEventQueue runs in order, so a reschedule that should not
+    // happen deterministically shows up.
     final interval = ConversionJobsNotifier.pollInterval;
     addTearDown(() => ConversionJobsNotifier.pollInterval = interval);
     ConversionJobsNotifier.pollInterval = Duration.zero;
@@ -122,7 +119,7 @@ void main() {
         reason: 'no job is invented or failed');
   });
 
-  // Review r1 m-R1-33: the helper cleans up its credential-store directory.
+  // The helper cleans up its credential-store directory.
   test('a disposed session leaves no temp directory behind', () async {
     final other = await RevokedSession.create();
     final storeDir = other.storeDirectory;

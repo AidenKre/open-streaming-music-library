@@ -3,13 +3,15 @@ import logging
 import math
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import fields, replace
 from pathlib import Path
 from typing import Optional
 
-from app.core.operator_log import operator_logger
+from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
+from app.services.import_outcome import tell_operator
 from app.services.media_input import ffmpeg_input_args
 from app.services.ffmpeg_runner import (
     CaptureOverflow,
@@ -22,6 +24,7 @@ from app.services.ffmpeg_runner import (
     run_capture,
     run_ffmpeg,
     scaled_timeout,
+    thread_args,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,6 +35,7 @@ METADATA_PROBE_MAX_STDOUT_BYTES = 16 * 1024 * 1024
 SHORT_PROBE_MAX_STDOUT_BYTES = 64 * 1024
 # One embedded picture; more than this is not a cover.
 COVER_ART_MAX_BYTES = 16 * 1024 * 1024
+COVER_ART_MAX_PIXELS = 36_000_000
 
 # DB column -> ffmpeg metadata key, for the columns whose tag name differs —
 # derived from the single field-spec table.
@@ -45,13 +49,18 @@ class TagWriteError(Exception):
     timeout, or the re-probe verification did not confirm the change)."""
 
 
+class TagReadbackError(TagWriteError):
+    """The tags were written, but the written copy could not be read back (the
+    re-probe found nothing). It says nothing about whether the tags are in it."""
+
+
 def build_ffmpeg_tags(fields: dict) -> dict[str, Optional[str]]:
     """Map DB columns to ffmpeg metadata keys for the columns present in
     ``fields``: a present ``None`` clears the tag, an absent column leaves the
     file's tag untouched (the caller decides which columns to reconcile).
     ``year``/``date`` both target the file's ``date`` tag — an explicit
     ``date`` wins, else ``year``. Shared by the PATCH tag-reconcile path and
-    Phase 2's conversion tag-baking (which reconciles every editable column,
+    the conversion tag-baking (which reconciles every editable column,
     not just the ones a PATCH touched)."""
     tags: dict[str, Optional[str]] = {}
     for col in ("title", "artist", "album", "album_artist", "genre"):
@@ -70,7 +79,7 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, Optional[str]]:
 
 
 def is_wav(file_path: Path) -> bool:
-    """WAV master tagging is out of scope in Phase 1 (RIFF tag support is too
+    """WAV master tagging is out of scope (RIFF tag support is too
     lossy), so the orchestration degrades a ``db_and_master`` WAV edit to
     DB-only. Keyed off the extension — cheap and good enough for the gate."""
     return file_path.suffix.lower() == ".wav"
@@ -90,7 +99,8 @@ def write_metadata_tags(
     attached-pic cover-art stream — and all unedited tags are preserved; only
     the named tags are overwritten. Because the audio bytes are unchanged, the
     ``(uuid, quality)``-keyed encoded cache stays valid across an edit. Verifies
-    by re-probing ``dest`` and raises ``TagWriteError`` on any failure.
+    by re-probing ``dest`` and raises ``TagWriteError`` on any failure; ``dest``
+    is removed then, so a failed write leaves nothing behind.
     ``options.registry``/``options.job_id`` (both required together) allow a
     conversion job's tag-baking pass to be cancelled — see
     ``FfmpegProcessRegistry``; ``options.input_format`` forces an upload's demuxer.
@@ -100,6 +110,7 @@ def write_metadata_tags(
         "-hide_banner",
         "-loglevel", "error",
         "-y",
+        *thread_args(options),
         *ffmpeg_input_args(options.input_format),
         "-i", str(source),
         "-map", "0",
@@ -108,6 +119,7 @@ def write_metadata_tags(
     ]
     for key, value in tags.items():
         cmd += ["-metadata", f"{key}={value if value is not None else ''}"]
+    cmd += thread_args(options)
     cmd.append(str(dest))
 
     try:
@@ -123,9 +135,11 @@ def write_metadata_tags(
     # Verify the output is still a probe-able audio file (catches a silently
     # corrupt remux). Field-level verification is intentionally light — ffmpeg
     # normalizes some tag spellings, so we confirm probe-ability, not equality.
-    if ffprobe_for_metadata(dest, options.input_format) is None:
+    with tool_options(options):
+        reprobed = ffprobe_for_metadata(dest, options.input_format)
+    if reprobed is None:
         dest.unlink(missing_ok=True)
-        raise TagWriteError("re-probe of written file failed")
+        raise TagReadbackError("re-probe of written file failed")
 
 # TODO: Handle non printable characters in metadata (remember the UniBe@t thingy where there were windows /r/n invisible characters...)
 # TODO: possible search database to see if artist/album already exists? and match capitalization? might be confusing...
@@ -151,35 +165,50 @@ def probe_unavailable_raises():
         _raise_if_unavailable.reset(token)
 
 
-_probe_registry: ContextVar[Optional[FfmpegProcessRegistry]] = ContextVar("probe_registry", default=None)
+_tool_options: ContextVar[ToolOptions] = ContextVar("tool_options", default=NO_OPTIONS)
+
+
+def _merged(outer: ToolOptions, inner: ToolOptions) -> ToolOptions:
+    """``inner`` over ``outer``, field by field: a field ``inner`` leaves at its
+    ``ToolOptions()`` default keeps the outer value."""
+    given = {
+        f.name: getattr(inner, f.name)
+        for f in fields(ToolOptions)
+        if getattr(inner, f.name) != getattr(NO_OPTIONS, f.name)
+    }
+    return replace(outer, **given)
 
 
 @contextmanager
-def probes_killed_by(registry: Optional[FfmpegProcessRegistry]):
-    """Within this block ffprobe_for_metadata and the ingest quick check run
-    their process registered in ``registry`` (None: none), so closing it at
-    shutdown ends a probe without waiting out the bound."""
-    token = _probe_registry.set(registry)
+def tool_options(options: ToolOptions):
+    """Within this block the probes below (ffprobe_for_metadata, the ingest
+    quick check, extract_cover_art_bytes) run with ``options``: their ``held``,
+    their kill registry (closing it at shutdown ends a probe without waiting
+    out the bound) and ``low_priority``. Nested blocks merge: a field the inner
+    value leaves at its default keeps the outer one. A context variable does not
+    cross a thread start: a thread gets its options as a parameter."""
+    token = _tool_options.set(_merged(_tool_options.get(), options))
     try:
         yield
     finally:
-        _probe_registry.reset(token)
+        _tool_options.reset(token)
 
 
 @contextmanager
 def probe_registration():
-    """The ``ToolOptions`` for one probe's ``run_capture``: the registry set by
-    ``probes_killed_by`` under a fresh job id, forgotten afterwards; no
-    options outside such a block."""
-    registry = _probe_registry.get()
-    if registry is None:
+    """The ``ToolOptions`` for one probe's ``run_capture``: the value set by
+    ``tool_options`` under a fresh job id, forgotten afterwards; ``NO_OPTIONS``
+    outside such a block."""
+    current = _tool_options.get()
+    if current == NO_OPTIONS:
         yield NO_OPTIONS
         return
     job_id = object()  # unique per call: concurrent probes never share a kill flag
     try:
-        yield ToolOptions(registry=registry, job_id=job_id)
+        yield replace(current, job_id=job_id)
     finally:
-        registry.forget(job_id)
+        if current.registry is not None:
+            current.registry.forget(job_id)
 
 
 def probe_timeout(timeout: Optional[float]) -> float:
@@ -208,7 +237,9 @@ def get_track_metadata(file_path: Path, timeout: Optional[float] = None) -> Trac
     return metadata
 
 
-def get_audio_bitrate_kbps(path: Path, timeout: Optional[float] = None) -> int | None:
+def get_audio_bitrate_kbps(
+    path: Path, timeout: Optional[float] = None, *, options: ToolOptions = NO_OPTIONS
+) -> int | None:
     """Return the audio stream's bitrate in kbps, or None on failure.
 
     Issues a targeted ffprobe query for only the bit_rate field — lighter than
@@ -229,6 +260,7 @@ def get_audio_bitrate_kbps(path: Path, timeout: Optional[float] = None) -> int |
             ],
             timeout_s=probe_timeout(timeout),
             max_stdout_bytes=SHORT_PROBE_MAX_STDOUT_BYTES,
+            options=options,
         )
     except (FfmpegError, OSError):
         return None
@@ -279,14 +311,14 @@ def ffprobe_for_metadata(
         return _probe_unavailable("ffprobe timed out", e)
     except FfmpegError as e:  # not found, or cannot start
         if isinstance(e.__cause__, FileNotFoundError):
-            operator_logger.warning("ffprobe not found")
+            tell_operator("ffprobe not found")
         return _probe_unavailable(str(e), e)
     except OSError as e:  # setting up the pipes failed (e.g. EMFILE): cannot run now
         return _probe_unavailable(f"ffprobe cannot run: {e.strerror or type(e).__name__}", e)
 
     if completed_process.returncode < 0:
         # Killed by a signal (a stop, the OOM killer, a crash): says nothing
-        # about the file. Startup recovery's content rule (D1) deletes a
+        # about the file. Startup recovery's content rule deletes a
         # leftover only on a refusal, so this must read as unknown there.
         return _probe_unavailable("ffprobe was killed")
     if completed_process.returncode != 0:
@@ -351,7 +383,7 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
     metadata.album_artist = format_tags.get("album_artist")
     date_val = format_tags.get("date") if "date" in format_tags else None
     metadata.date = date_val
-    metadata.year = _parse_year(date_val)
+    metadata.year = year_from_date(date_val)
 
     metadata.genre = format_tags.get("genre")
     metadata.track_number = (
@@ -366,18 +398,31 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
     return metadata
 
 
-def extract_cover_art_bytes(file_path: Path, input_format: str | None = None) -> bytes | None:
-    """Extract embedded cover art from an audio file using ffmpeg."""
+class CoverArtTooLarge(Exception):
+    """The embedded picture is larger than COVER_ART_MAX_BYTES: it was read and
+    proved unusable, unlike a tool failure or a time-out (which answer None)."""
+
+
+def extract_cover_art_bytes(
+    file_path: Path, input_format: str | None = None
+) -> bytes | None:
+    """Extract embedded cover art from an audio file using ffmpeg.
+
+    The picture's bytes; ``b""`` when ffmpeg ran cleanly and the file holds no
+    picture; None when nobody could look (ffmpeg missing, failed or timed out,
+    or the file could not be read)."""
     try:
         with probe_registration() as registration:
             result = run_capture(
                 [
                     "ffmpeg",
+                    *thread_args(registration),
                     *ffmpeg_input_args(input_format),
                     "-i", str(file_path),
                     "-an",
                     "-vcodec", "copy",
                     "-frames:v", "1",
+                    *thread_args(registration),
                     "-f", "image2pipe",
                     "-",
                 ],
@@ -389,13 +434,12 @@ def extract_cover_art_bytes(file_path: Path, input_format: str | None = None) ->
         logger.warning(
             "embedded cover art not used: the picture is larger than %d bytes", COVER_ART_MAX_BYTES
         )
-        return None
+        raise CoverArtTooLarge() from None
     except (FfmpegError, OSError):
         return None
 
-    if result.returncode != 0 or not result.stdout:
+    if result.returncode != 0:
         return None
-
     return result.stdout
 
 
@@ -422,25 +466,6 @@ def _bitrate_kbps(bit_rate: object) -> float | None:
     except (TypeError, ValueError):
         return None
     return value / 1000.0 if value >= 0 else None
-
-
-def _parse_year(date_val: object) -> int | None:
-    """
-    Best-effort year extraction from ffprobe date tags.
-    Common values: "2021", "2021-06-01", sometimes numeric.
-    """
-    if date_val is None:
-        return None
-    if isinstance(date_val, int):
-        return date_val
-    if not isinstance(date_val, str):
-        return None
-    if not date_val.strip():
-        return None
-    try:
-        return int(date_val.split("-")[0])
-    except (ValueError, TypeError):
-        return None
 
 
 def _parse_track_number(track_val: object) -> int | None:

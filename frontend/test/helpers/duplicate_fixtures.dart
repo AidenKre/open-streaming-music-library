@@ -1,4 +1,4 @@
-// Possible duplicates fixtures (8B.3): DTOs as the 8A.4 server answers them.
+// Possible duplicates fixtures: DTOs as the server answers them.
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 
 DuplicatePairTrackDto dupTrack(

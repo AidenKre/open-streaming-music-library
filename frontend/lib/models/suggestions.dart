@@ -1,6 +1,6 @@
-/// Phase 9B rediscovery suggestions (spec §5 items 1–2, para 3): the
-/// snapshot pools the repository reads and the pure selection over them.
-/// Pure model: no I/O, no clock, no randomness, nothing from `ui/`.
+/// Rediscovery suggestions: the snapshot pools the repository reads and the
+/// pure selection over them. Pure model: no I/O, no clock, no randomness,
+/// nothing from `ui/`.
 library;
 
 import 'package:frontend/models/browse_filters.dart';
@@ -68,7 +68,7 @@ class RediscoverCandidate {
 
   final SuggestionCandidate track;
 
-  /// All-time listening time in integer microseconds (exact ties, as 9A).
+  /// All-time listening time in integer microseconds (exact ties).
   final int listeningMicros;
 
   /// All-time qualified plays (>= 2).
@@ -128,7 +128,7 @@ class Suggestions {
 }
 
 /// Picks both rails from [pools] for the current track [currentUuid] and the
-/// Home chip's [filter] (SC-09).
+/// Home chip's [filter].
 Suggestions selectSuggestions(
   SuggestionPools pools, {
   String? currentUuid,

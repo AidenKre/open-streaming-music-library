@@ -1,17 +1,16 @@
-"""Review r1 static guards for Phase 6.5's boundaries.
+"""Static guards for the identity and duplicate-detection boundaries.
 
-- N09 (review 6.5-U03): identity and fingerprint code starts processes only
-  through ``run_capture``: it never imports ``subprocess``, never calls
-  ``run_ffmpeg`` and never uses the ``os`` process calls.
-- N10 (review 6.5-U11): Phase 6.5 adds no endpoint and no ``/app/info``
-  block; the identity API is in-process (SC-25) until a later phase exposes
-  it. That phase updates the second and third tests on purpose.
-- 7A.2c (plan D36), the planned exception, deliberately narrow: the upload
-  item DTO carries ``duplicate_check`` (spec §4 `GET item`). Still no route
-  *path* names identity or duplicates and ``/app/info`` gets no identity
-  block; the response-schema guard below lists exactly what is exposed, so
-  any other field or model fails it. The upload validation module joins the
-  process guard (exit proof: no ``subprocess`` outside ``run_capture``).
+- Identity and fingerprint code starts processes only through
+  ``run_capture``: it never imports ``subprocess``, never calls ``run_ffmpeg``
+  and never uses the ``os`` process calls.
+- Identity detection adds no endpoint and no ``/app/info`` block of its own;
+  the identity API is in-process.
+- The one deliberately narrow exception: the upload item DTO carries
+  ``duplicate_check``. Still no route *path* names identity or duplicates and
+  ``/app/info`` gets no identity block; the response-schema guard below lists
+  exactly what is exposed, so any other field or model fails it. The upload
+  validation module joins the process guard (no ``subprocess`` outside
+  ``run_capture``).
 """
 
 import ast
@@ -28,7 +27,7 @@ IDENTITY_MODULES = [
     "identity_reasons.py",
     "identity_wakeup.py",
     "identity_worker.py",
-    # 7A.2c: the upload probe and validation worker.
+    # The upload probe and validation worker.
     "upload_validation.py",
 ]
 OS_PROCESS_CALLS = re.compile(r"^(system|popen|spawn\w*|exec\w*|fork\w*|posix_spawn\w*)$")
@@ -75,10 +74,10 @@ def test_the_tool_running_modules_use_run_capture():
 def test_no_route_serves_identity_or_duplicates(configure_app):
     paths = [getattr(route, "path", "") for route in configure_app().app.routes]
     assert paths  # the app has routes, so an empty match below means something
-    # 7A.3b: the spec names the one upload route that resolves a duplicate.
+    # The one upload route that resolves a duplicate.
     allowed = {
         "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate",
-        # 8A.1 / 8A.4 (plan D18, spec §4): Phase 8's duplicates routes, by name.
+        # The duplicates routes, by name.
         "/tracks/duplicates",
         "/tracks/duplicates/summary",
         "/tracks/duplicates/dismiss",
@@ -102,19 +101,18 @@ def test_app_info_has_no_identity_block(app_client):
     assert response.status_code == 200
     keys = list(_keys(response.json()))
     assert keys
-    # 8A.1 (plan D18, spec §3, SC-03): the one allowed key is Phase 8's
-    # ``library_tools.duplicate_review`` capability flag. It is a boolean that
-    # says whether the duplicates review endpoints exist; it carries no
-    # identity data. Still no identity block.
+    # The one allowed key is the ``library_tools.duplicate_review``
+    # capability flag. It is a boolean that says whether the duplicates review
+    # endpoints exist; it carries no identity data. Still no identity block.
     allowed = {"library_tools.duplicate_review"}
     assert [k for k in keys if IDENTITY_WORDS.search(k) and k not in allowed] == []
 
 
-# 7A.2c (D36): the only response schema that exposes duplicate data is the
-# upload item's ``duplicate_check`` and the models it is built from.
+# The only response schema that exposes duplicate data is the upload item's
+# ``duplicate_check`` and the models it is built from.
 EXPOSED_DUPLICATE_SCHEMA = {
     "UploadItemOut.duplicate_check",
-    "UploadItemOut.duplicate_kind",  # 7A.3b: a duplicate receipt names exact or fingerprint (spec 3)
+    "UploadItemOut.duplicate_kind",  # a duplicate receipt names exact or fingerprint
     "DuplicateCheckOut",
     "DuplicateCheckOut.no_duplicates_found",
     "DuplicateCheckOut.fingerprint",  # the fingerprint layer's coverage
@@ -122,14 +120,14 @@ EXPOSED_DUPLICATE_SCHEMA = {
     "DuplicateMatchOut",
     "DuplicateStagedSummary",
     "DuplicateTrackSummary",
-    # 8A.1 (plan D18): the library_tools capability flag, a boolean, no data.
+    # The library_tools capability flag, a boolean, no data.
     "LibraryToolsCapabilities.duplicate_review",
-    # 8A.4 (plan D18, spec §4): the Possible duplicates list, on purpose.
+    # The Possible duplicates list, on purpose.
     "DuplicatePairPage",
     "DuplicatePairOut",
     "DuplicatePairTrack",
-    # 8A.4 (spec §4 summary, plan D17): per-band counts, the coverage counts
-    # and the active fingerprinter's name, on purpose.
+    # Per-band counts, the coverage counts and the active fingerprinter's
+    # name, on purpose.
     "DuplicateSummaryOut",
     "DuplicateSummaryOut.fingerprinter",
     "DuplicateBands",

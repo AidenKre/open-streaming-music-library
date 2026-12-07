@@ -10,19 +10,23 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/background/backoff_schedule.dart';
+import 'package:frontend/services/background/single_flight_runner.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import '../helpers/run_async_until.dart';
+import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/test_offline.dart';
+import '../helpers/stamped_server.dart' show seedTrackRow;
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 /// Counts calls to the (small, cheap, but redundant-when-batched)
 /// parent-FTS rebuild so a test can assert it runs once per batch, not
@@ -39,6 +43,9 @@ class _CountingDb extends AppDatabase {
 }
 
 final _patchCalls = <({String method, Map<String, dynamic> body})>[];
+
+/// The track each single-track GET asked for, in order.
+final _getCalls = <String>[];
 
 Future<void> _seedTrack(
   AppDatabase db, {
@@ -71,10 +78,10 @@ Future<void> _seedTrack(
   );
 }
 
-/// An in-memory database with a live session binding (SC-01): the outbox's
+/// An in-memory database with a live session binding: the outbox's
 /// take-server refetch is a fenced write and no-ops without one.
 Future<AppDatabase> _boundDb() async {
-  final db = AppDatabase(NativeDatabase.memory());
+  final db = testDatabase();
   await seedTestBinding(db);
   return db;
 }
@@ -82,44 +89,110 @@ Future<AppDatabase> _boundDb() async {
 ProviderContainer _container(
   AppDatabase db, {
   bool offline = false,
-  required Future<http.Response> Function(Map<String, dynamic> body) onPatch,
+  Future<http.Response> Function(Map<String, dynamic> body)? onPatch,
   Future<http.Response> Function(String uuidId)? onGetTrack,
   ServerBindingGate? gate,
+  http.Client? transport,
+  List<Override> overrides = const [],
 }) {
+  assert((onPatch == null) != (transport == null));
   _patchCalls.clear();
+  _getCalls.clear();
   final api = testApiClient(
     'http://localhost:8000',
-    MockClient((req) async {
-      if (req.method == 'PATCH') {
-        final body = jsonDecode(req.body) as Map<String, dynamic>;
-        _patchCalls.add((method: req.method, body: body));
-        return onPatch(body);
-      }
-      // GET /tracks/{uuid} — single-track refetch (resolveTakeServer / gone).
-      final segs = req.url.pathSegments;
-      if (req.method == 'GET' && segs.length == 2 && segs.first == 'tracks') {
-        return onGetTrack?.call(segs[1]) ?? http.Response('', 404);
-      }
-      // GET /changes (legacy fallback) → empty page.
-      return http.Response(
-        jsonEncode({'changes': [], 'latestRevision': 0, 'nextCursor': null}),
-        200,
-        headers: {'content-type': 'application/json'},
-      );
-    }),
+    transport ??
+        MockClient((req) async {
+          if (req.method == 'PATCH') {
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            _patchCalls.add((method: req.method, body: body));
+            return onPatch!(body);
+          }
+          // GET /tracks/{uuid} — single-track refetch (resolveTakeServer / gone).
+          final segs = req.url.pathSegments;
+          if (req.method == 'GET' && segs.length == 2 && segs.first == 'tracks') {
+            _getCalls.add(segs[1]);
+            return onGetTrack?.call(segs[1]) ?? http.Response('', 404);
+          }
+          // GET /changes (legacy fallback) → empty page.
+          return http.Response(
+            jsonEncode({'changes': [], 'latestRevision': 0, 'nextCursor': null}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
   );
-  final c = ProviderContainer(overrides: [
-    apiClientProvider.overrideWithValue(api),
-    databaseProvider.overrideWithValue(db),
-    if (gate != null)
-      serverBindingGateProvider.overrideWithValue(gate)
-    else
-      autoVerifiedGateOverride(),
-    tracksApiProvider.overrideWithValue(TracksApi(api: api)),
-    offlineModeProvider.overrideWith(() => TestOffline(offline)),
-  ]);
-  addTearDown(c.dispose);
-  return c;
+  return testContainer(
+    db: db,
+    api: api,
+    gate: gate,
+    offline: offline,
+    overrides: [
+      if (gate == null) autoVerifiedGateOverride(),
+      tracksApiProvider.overrideWithValue(TracksApi(api: api)),
+      ...overrides,
+    ],
+  );
+}
+
+/// A transport that sends nothing: each request is recorded in [sent], then
+/// fails.
+MockClient _failOnSend(List<String> sent) => MockClient((req) async {
+  sent.add('${req.method} ${req.url.path}');
+  throw StateError('nothing may be sent here: ${req.method} ${req.url}');
+});
+
+/// The owned-file cleanup runner, recording each request and running no
+/// pass.
+class _RecordingCleanupRunner extends SingleFlightRunner {
+  _RecordingCleanupRunner()
+    : super(
+        name: 'owned-file-cleanup',
+        pass: (_) async => const PassDone(),
+        backoff: BackoffSchedule(jitter: 0),
+      );
+  final requests = <String>[];
+
+  @override
+  void request(String reason, {bool bypassBackoff = false}) =>
+      requests.add(reason);
+}
+
+/// A real binding gate whose probe records its entry and holds its answer
+/// until the test gives it, and which signals each wait for a verified
+/// connection as it begins.
+class _HeldGate extends ServerBindingGate {
+  factory _HeldGate(AppDatabase db) =>
+      _HeldGate._(db, Completer<void>(), Completer<ServerIdentity>());
+
+  _HeldGate._(AppDatabase db, this.probeEntered, this.probeAnswer)
+    : super(
+        repository: ServerBindingRepository(db),
+        signedInUserId: testUserId,
+        probe: ({required String baseUrl, required bool reportOffline}) {
+          if (!probeEntered.isCompleted) probeEntered.complete();
+          return probeAnswer.future;
+        },
+        backoff: BackoffSchedule(jitter: 0),
+        timer: (d, f) => Timer(const Duration(days: 1), f),
+      );
+
+  final Completer<void> probeEntered;
+  final Completer<ServerIdentity> probeAnswer;
+  final awaitEntered = Completer<void>();
+
+  @override
+  Future<String> awaitVerified() {
+    if (!awaitEntered.isCompleted) awaitEntered.complete();
+    return super.awaitVerified();
+  }
+
+  /// Disposes the gate, then releases a probe still held.
+  void release() {
+    dispose();
+    if (probeEntered.isCompleted && !probeAnswer.isCompleted) {
+      probeAnswer.completeError(StateError('the test ended'));
+    }
+  }
 }
 
 http.Response _ok() => http.Response(
@@ -167,9 +240,10 @@ void main() {
 
   test('enqueue coalesces values, escalates write mode, keeps first base', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
-    final outbox = _container(db, onPatch: (_) async => _ok()).read(editOutboxProvider);
+    await seedTrackRow(db, 'u1', revision: 5);
+    final sent = <String>[];
+    final outbox = _container(db, transport: _failOnSend(sent))
+        .read(editOutboxProvider);
 
     await outbox.enqueue(
       uuidId: 'u1',
@@ -196,12 +270,12 @@ void main() {
         .getSingle();
     expect(meta.read<String>('title'), 'A');
     expect(meta.read<String>('artist'), 'B');
+    expect(sent, isEmpty, reason: 'an enqueue sends nothing');
   });
 
   test('flush 200 sends base_revision + write_mode then deletes the row', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox = _container(db, onPatch: (_) async => _ok()).read(editOutboxProvider);
 
     await outbox.enqueue(
@@ -221,8 +295,7 @@ void main() {
 
   test('flush 409 marks the row conflicted with the server revision', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox =
         _container(db, onPatch: (_) async => _conflict(9)).read(editOutboxProvider);
 
@@ -241,8 +314,7 @@ void main() {
 
   test('flush 404 marks the row rejected until dismissed (track gone)', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox = _container(db, onPatch: (_) async => http.Response('', 404))
         .read(editOutboxProvider);
 
@@ -266,19 +338,16 @@ void main() {
     expect(await db.select(db.pendingEdits).get(), isEmpty);
   });
 
-  // Phase M §7.7 (M-U24): "Edit outbox: already rethrows; unchanged." A 401
-  // fails no edit: the rows stay pending (not rejected) and go out at the
-  // next same-user login. The 401 hook closes the gate synchronously (here:
-  // the handler does what the session's hook does), so the flush STOPS at the
-  // first 401: the second row is not sent (other-issues row 76: with one row
-  // the test could not tell "stopped" from "skipped"). The flush itself
-  // returns normally.
+  // A 401 fails no edit: the rows stay pending (not rejected) and go out at
+  // the next same-user login. The 401 hook closes the gate synchronously
+  // (here: the handler does what the session's hook does), so the flush STOPS
+  // at the first 401: the second row is not sent (with one row the test could
+  // not tell "stopped" from "skipped"). The flush itself returns normally.
   test('flush 401 keeps every row pending, not rejected, and sends no '
       'further row', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
-    await _seedTrack(db, uuid: 'u2', revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
+    await seedTrackRow(db, 'u2', revision: 5);
     late final ProviderContainer container;
     container = _container(
       db,
@@ -314,8 +383,7 @@ void main() {
 
   test('keep-mine rebases onto the server revision and re-flushes', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     // First flush conflicts (server at 9); then the retry succeeds.
     var conflict = true;
     final outbox = _container(
@@ -340,8 +408,7 @@ void main() {
   test('resolveKeepMine is idempotent — a stale second call is a no-op',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 9);
+    await seedTrackRow(db, 'u1', revision: 9);
     // Seed an already-conflicted row directly (rather than via enqueue+flush)
     // so the container can run fully offline — resolveKeepMine's own internal
     // flush() then no-ops, leaving the row exactly as resolveKeepMine's
@@ -366,8 +433,7 @@ void main() {
   test('re-editing a conflicted row rebases base onto the server revision',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox =
         _container(db, onPatch: (_) async => _conflict(9)).read(editOutboxProvider);
 
@@ -395,8 +461,7 @@ void main() {
 
   test('a failing row does not block the rest of the outbox flush', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, uuid: 'u1', revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     await _seedTrack(db,
         uuid: 'u2', title: 'T2', artist: 'A2', album: 'Alb2', revision: 5);
 
@@ -429,8 +494,7 @@ void main() {
   test('master-write toggle with no field edits queues an empty-field re-tag',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox =
         _container(db, onPatch: (_) async => _ok()).read(editOutboxProvider);
 
@@ -452,17 +516,19 @@ void main() {
   test('take-server lands on current server truth via single-track refetch',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', artist: 'OldA', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     // The server moved on to "Server" (revision 9) — exactly the value the
     // refetch must converge to, NOT the pre-edit snapshot. This is robust even
     // if a prior `/changes` pull had already advanced the watermark past 9,
     // because the refetch ignores the watermark.
+    // The refetch asks the owned-file cleanup for a pass: recorded, not run.
+    final cleanup = _RecordingCleanupRunner();
     final outbox = _container(
       db,
       onPatch: (_) async => _conflict(9),
       onGetTrack: (_) async =>
           _trackResponse(title: 'Server', artist: 'ServerA', revision: 9),
+      overrides: [ownedFileCleanupRunnerProvider.overrideWithValue(cleanup)],
     ).read(editOutboxProvider);
 
     await outbox.enqueue(
@@ -472,8 +538,19 @@ void main() {
       baseRevision: 5,
     );
     await outbox.flush(); // -> conflicted
+    expect((await db.select(db.pendingEdits).getSingle()).status, 'conflicted');
+    expect(_getCalls, ['u1'], reason: 'the 409 compares against the server');
+    // The optimistic edit is searchable until the resolution.
+    expect(
+      await db
+          .customSelect(
+              "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH 'New'")
+          .get(),
+      hasLength(1),
+    );
 
     await outbox.resolveTakeServer('u1');
+    expect(_getCalls, ['u1', 'u1'], reason: 'the take-server refetch');
 
     // Converged to the server's current value (not 'Old', not 'New'); the
     // pending row is gone and the local revision matches the server.
@@ -503,8 +580,7 @@ void main() {
   test('flush 200 records the returned revision so the next edit rebases',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     // Tiny server model: an edit succeeds only when base_revision matches, and
     // bumps the revision it returns. A stale base would 409 here.
     var serverRev = 5;
@@ -566,8 +642,7 @@ void main() {
     test('a successful flush on a current download does not make it stale',
         () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
+      await seedTrackRow(db, 'u1', revision: 5);
       await markDownloaded(db, 5);
       final outbox = _container(db, onPatch: (_) async => _ok())
           .read(editOutboxProvider);
@@ -589,8 +664,7 @@ void main() {
     test('a successful flush on an already-stale download keeps it stale',
         () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
+      await seedTrackRow(db, 'u1', revision: 5);
       // Downloaded at 4; a server-side change (e.g. conversion) took it to 5.
       await markDownloaded(db, 4);
       final outbox = _container(db, onPatch: (_) async => _ok())
@@ -616,8 +690,7 @@ void main() {
       () async {
         for (final serverCodec in [null, 'aac']) {
           final db = await _boundDb();
-          addTearDown(db.close);
-          await _seedTrack(db, revision: 5);
+          await seedTrackRow(db, 'u1', revision: 5);
           await markDownloaded(db, 5);
           final outbox = _container(
             db,
@@ -663,8 +736,7 @@ void main() {
       'applied a server change (e.g. a conversion) to the local row',
       () async {
         final db = await _boundDb();
-        addTearDown(db.close);
-        await _seedTrack(db, revision: 5);
+        await seedTrackRow(db, 'u1', revision: 5);
         await markDownloaded(db, 5);
         final outbox = _container(
           db,
@@ -713,8 +785,7 @@ void main() {
   test('flush 422 reverts the optimistic write and surfaces a rejection',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     // FastAPI-style string detail (e.g. the empty-track guard) — it becomes
     // the user-visible reason.
     final outbox = _container(
@@ -758,15 +829,13 @@ void main() {
     expect(await db.select(db.pendingEdits).get(), isEmpty);
   });
 
-  // U23-FE-SYNC-B-09: the person saves a new edit on a track whose earlier
-  // edit was rejected, and a Dismiss of that rejection (tapped in a sheet
-  // opened before the save) lands after the save. The Dismiss deleted the
-  // row whatever its state, so the new edit was lost without a word.
+  // The person saves a new edit on a track whose earlier edit was rejected, and
+  // a Dismiss of that rejection (tapped in a sheet opened before the save)
+  // lands after the save.
   test('a Dismiss landing after a new save keeps the edit, which is sent',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     var patches = 0;
     final outbox = _container(
       db,
@@ -808,15 +877,13 @@ void main() {
     expect(await db.select(db.pendingEdits).get(), isEmpty);
   });
 
-  // U23-FE-SYNC-B-08: a new edit joining a rejected row kept that row's old
-  // "before" snapshot. A pull that landed between the first edit and its
-  // rejection made it stale, so rejecting the new edit reverted the field
-  // to a value the server no longer has.
+  // A pull that lands between an edit and its rejection makes the rejected
+  // row's "before" snapshot stale: a new edit joining that row must not
+  // revert to it.
   test('a rejected re-edit reverts to the values from before it, not older',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     final outbox = _container(
       db,
       onPatch: (_) async => http.Response(
@@ -859,8 +926,7 @@ void main() {
   test('flush 422 with a validation-list detail shows the generic reason',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     // Pydantic's list detail is developer text, not a user-facing reason.
     final outbox = _container(
       db,
@@ -888,15 +954,134 @@ void main() {
     expect(row.rejectionReason, 'Rejected by the server (invalid or locked field)');
   });
 
+  test('flush 409 name_in_use is a refused edit, not a revision conflict',
+      () async {
+    final db = await _boundDb();
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+    const sentence = 'Another track in your library already has this file name.';
+    var trackReads = 0;
+    final outbox = _container(
+      db,
+      onPatch: (_) async => http.Response(
+        jsonEncode({
+          'detail': {
+            'error': 'name_in_use',
+            'message': sentence,
+            'retryable': false,
+          },
+        }),
+        409,
+        headers: {'content-type': 'application/json'},
+      ),
+      onGetTrack: (uuid) async {
+        trackReads++;
+        return _trackResponse(uuid: uuid, title: 'Rejected');
+      },
+    ).read(editOutboxProvider);
+
+    await outbox.enqueue(
+      uuidId: 'u1',
+      edit: const MetadataEdit.empty().set('artist', 'Rejected'),
+      writeMode: EditWriteMode.dbAndMaster,
+      baseRevision: 5,
+    );
+    await outbox.flush(); // -> 409 name_in_use
+    final sent = _patchCalls.length;
+
+    final meta = await db
+        .customSelect("SELECT artist FROM trackmetadata WHERE uuid_id='u1'")
+        .getSingle();
+    expect(meta.read<String>('artist'), isNot('Rejected'),
+        reason: 'the optimistic write is reverted');
+    final row = await db.select(db.pendingEdits).getSingle();
+    expect(row.status, 'rejected');
+    expect(row.rejectionReason, sentence);
+    expect(row.serverRevision, isNull);
+    expect(trackReads, 0, reason: 'not a conflict: nothing to compare');
+
+    await outbox.flush();
+    expect(_patchCalls.length, sent, reason: 'a rejected edit is not resent');
+  });
+
+  test('a name_in_use 409 without a message never shows the error code',
+      () async {
+    final db = await _boundDb();
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+    final outbox = _container(
+      db,
+      onPatch: (_) async => http.Response(
+        jsonEncode({
+          'detail': {'error': 'name_in_use', 'retryable': false},
+        }),
+        409,
+        headers: {'content-type': 'application/json'},
+      ),
+    ).read(editOutboxProvider);
+
+    await outbox.enqueue(
+      uuidId: 'u1',
+      edit: const MetadataEdit.empty().set('artist', 'Rejected'),
+      writeMode: EditWriteMode.dbAndMaster,
+      baseRevision: 5,
+    );
+    await outbox.flush();
+
+    final row = await db.select(db.pendingEdits).getSingle();
+    expect(row.status, 'rejected');
+    expect(row.rejectionReason,
+        'Another track in your library already has this file name.');
+  });
+
+  test('a 507 edit stays pending and is sent again at the next flush',
+      () async {
+    final db = await _boundDb();
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+    var answer = http.Response(
+      jsonEncode({
+        'detail': {
+          'error': 'insufficient_storage',
+          'message': "The server's disk is full. The tags were not changed.",
+          'retryable': true,
+        }
+      }),
+      507,
+      headers: {'content-type': 'application/json'},
+    );
+    final outbox = _container(db, onPatch: (_) async => answer)
+        .read(editOutboxProvider);
+    await outbox.enqueue(
+      uuidId: 'u1',
+      edit: const MetadataEdit.empty().set('title', 'A'),
+      writeMode: EditWriteMode.dbAndMaster,
+      baseRevision: 5,
+    );
+
+    await outbox.flush();
+
+    final sentFirst = _patchCalls.length;
+    final row = await db.select(db.pendingEdits).getSingle();
+    expect((row.status, row.baseRevision, row.serverRevision),
+        ('pending', 5, null));
+    expect(jsonDecode(row.valuesJson), {'title': 'A'});
+    final title = await db
+        .customSelect("SELECT title FROM trackmetadata WHERE uuid_id='u1'")
+        .getSingle();
+    expect(title.read<String>('title'), 'A', reason: 'the edit is kept');
+
+    answer = _ok(); // the disk has room again
+    await outbox.flush();
+    expect(_patchCalls.length, sentFirst + 1);
+    expect(await db.select(db.pendingEdits).get(), isEmpty);
+  });
+
   // The server refuses a body over its size cap with 413, and answers the
-  // same body the same way every time. Left pending, the edit was sent on
-  // every flush and later edits of the track merged into it, so none of
-  // them reached the server.
+  // same body the same way every time. Kept pending, it would be resent on
+  // every flush, and the track's later edits merged into it would never
+  // reach the server.
   test('flush 413 (too large) reverts the optimistic write and is a '
       'rejection that is not sent again', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     final outbox = _container(
       db,
       onPatch: (_) async => http.Response(
@@ -934,11 +1119,347 @@ void main() {
     expect(_patchCalls.length, sent, reason: 'a rejected edit is not resent');
   });
 
+  // The server refuses some edits with a 5xx it marks `retryable: false`: a
+  // track's file it may not read (500), a library folder it may not enter
+  // (503). That is a state of the server its admin can put right, so the
+  // person's edit is kept as they made it, waits with the server's sentence,
+  // and is sent again at the next flush.
+  test('a server error marked not retryable keeps the edit pending with the '
+      "server's sentence and sends it again", () async {
+    const sentence = "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    for (final (status, code) in [
+      (500, 'track_file_unreadable'),
+      (503, 'library_folder_unusable'),
+    ]) {
+      final db = await _boundDb();
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+      var refuse = true;
+      final outbox = _container(
+        db,
+        onPatch: (_) async => refuse
+            ? http.Response(
+                jsonEncode({
+                  'detail': {
+                    'error': code,
+                    'message': sentence,
+                    'retryable': false,
+                  },
+                }),
+                status,
+                headers: {'content-type': 'application/json'},
+              )
+            : _ok(),
+      ).read(editOutboxProvider);
+
+      await outbox.enqueue(
+        uuidId: 'u1',
+        edit: const MetadataEdit.empty().set('title', 'A'),
+        writeMode: EditWriteMode.dbAndMaster,
+        baseRevision: 5,
+      );
+      await outbox.flush();
+      expect(_patchCalls.length, 1, reason: '$status: sent once');
+
+      final meta = await db
+          .customSelect("SELECT title FROM trackmetadata WHERE uuid_id='u1'")
+          .getSingle();
+      expect(meta.read<String>('title'), 'A',
+          reason: "$status: the person's edit is kept");
+      final row = await db.select(db.pendingEdits).getSingle();
+      expect(row.status, 'pending', reason: '$status');
+      expect(row.rejectionReason, sentence, reason: '$status');
+      expect(row.rejectionReason, isNot(contains(code)), reason: '$status');
+
+      refuse = false;
+      await outbox.flush();
+      expect(_patchCalls.length, 2,
+          reason: '$status: the waiting edit is sent again once');
+      expect(await db.select(db.pendingEdits).get(), isEmpty,
+          reason: '$status: accepted, the row and its sentence are gone');
+    }
+  });
+
+  test('a folder refusal keeps every waiting edit pending and none is '
+      'reverted', () async {
+    const sentence = "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    final db = await _boundDb();
+    for (var i = 0; i < 50; i++) {
+      await seedTrackRow(db, 'u$i', title: 'Old', revision: 5);
+    }
+    final outbox = _container(
+      db,
+      onPatch: (_) async => http.Response(
+        jsonEncode({
+          'detail': {
+            'error': 'library_folder_unusable',
+            'message': sentence,
+            'retryable': false,
+          },
+        }),
+        503,
+        headers: {'content-type': 'application/json'},
+      ),
+    ).read(editOutboxProvider);
+    for (var i = 0; i < 50; i++) {
+      await outbox.enqueue(
+        uuidId: 'u$i',
+        edit: const MetadataEdit.empty().set('title', 'A$i'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 5,
+      );
+    }
+    await outbox.flush();
+    expect(_patchCalls.length, 50, reason: 'each edit is sent once');
+
+    final rows = await db.select(db.pendingEdits).get();
+    expect(rows, hasLength(50));
+    expect(rows.map((r) => (r.status, r.rejectionReason)).toSet(),
+        {('pending', sentence)});
+    final titles = await db
+        .customSelect('SELECT uuid_id, title FROM trackmetadata')
+        .get();
+    expect(
+      {for (final t in titles) t.read<String>('uuid_id'): t.read<String>('title')},
+      {for (var i = 0; i < 50; i++) 'u$i': 'A$i'},
+    );
+  });
+
+  test("a waiting edit answered otherwise loses the server's sentence",
+      () async {
+    const sentence = "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    final db = await _boundDb();
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+    var refuse = true;
+    final outbox = _container(
+      db,
+      onPatch: (_) async => refuse
+          ? http.Response(
+              jsonEncode({
+                'detail': {
+                  'error': 'library_folder_unusable',
+                  'message': sentence,
+                  'retryable': false,
+                },
+              }),
+              503,
+              headers: {'content-type': 'application/json'},
+            )
+          : _conflict(7),
+    ).read(editOutboxProvider);
+    await outbox.enqueue(
+      uuidId: 'u1',
+      edit: const MetadataEdit.empty().set('title', 'A'),
+      writeMode: EditWriteMode.dbOnly,
+      baseRevision: 5,
+    );
+    await outbox.flush();
+    expect((await db.select(db.pendingEdits).getSingle()).rejectionReason,
+        sentence);
+
+    refuse = false;
+    await outbox.flush();
+    final row = await db.select(db.pendingEdits).getSingle();
+    expect((row.status, row.serverRevision, row.rejectionReason),
+        ('conflicted', 7, null));
+  });
+
+  // A master-file edit the server refused waits; another device then makes
+  // the same value change in the database only, at a newer revision. The
+  // equal title does not show that the file was written, so the waiting
+  // master write is kept for the person to resolve, not dropped.
+  test('a refused master-file edit is not taken as applied by an equal '
+      'database value', () async {
+    const sentence = "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    final db = await _boundDb();
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+    var refuse = true;
+    final outbox = _container(
+      db,
+      onPatch: (_) async => refuse
+          ? http.Response(
+              jsonEncode({
+                'detail': {
+                  'error': 'track_file_unreadable',
+                  'message': sentence,
+                  'retryable': false,
+                },
+              }),
+              500,
+              headers: {'content-type': 'application/json'},
+            )
+          : _conflict(7),
+      onGetTrack: (_) async => _trackResponse(
+        title: 'A',
+        artist: 'OldA',
+        album: 'OldAlb',
+        revision: 7,
+      ),
+    ).read(editOutboxProvider);
+    await outbox.enqueue(
+      uuidId: 'u1',
+      edit: const MetadataEdit.empty().set('title', 'A'),
+      writeMode: EditWriteMode.dbAndMaster,
+      baseRevision: 5,
+    );
+    await outbox.flush();
+    expect((await db.select(db.pendingEdits).getSingle()).rejectionReason,
+        sentence);
+
+    refuse = false;
+    await outbox.flush();
+    final rows = await db.select(db.pendingEdits).get();
+    expect(rows, hasLength(1), reason: 'the master write is kept');
+    final row = rows.single;
+    expect((row.status, row.serverRevision, row.writeMode),
+        ('conflicted', 7, 'db_and_master'));
+  });
+
+  // An answer between the refusal and the equal-value conflict that settles
+  // nothing (a retryable 409 while the track is being deleted) leaves the
+  // edit pending and must not make it lose the sentence it waited with:
+  // that sentence is what keeps the master write from being taken as applied.
+  group('a waiting master-file edit across an answer that settles nothing', () {
+    const sentence = "The server doesn't have permission to read this music. "
+        "The server's admin needs to fix it.";
+    http.Response refusal() => http.Response(
+        jsonEncode({
+          'detail': {
+            'error': 'track_file_unreadable',
+            'message': sentence,
+            'retryable': false,
+          },
+        }),
+        500,
+        headers: {'content-type': 'application/json'});
+    http.Response pendingDeletion() => http.Response(
+        jsonEncode({
+          'detail': {
+            'error': 'track_pending_deletion',
+            'message': 'This track is being deleted.',
+            'retryable': true,
+          },
+        }),
+        409,
+        headers: {'content-type': 'application/json'});
+
+    Future<(AppDatabase, EditOutbox, void Function(http.Response))>
+        start() async {
+      final db = await _boundDb();
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+      var answer = refusal();
+      final outbox = _container(
+        db,
+        onPatch: (_) async => answer,
+        onGetTrack: (_) async => _trackResponse(
+          title: 'A',
+          artist: 'OldA',
+          album: 'OldAlb',
+          revision: 7,
+        ),
+      ).read(editOutboxProvider);
+      await outbox.enqueue(
+        uuidId: 'u1',
+        edit: const MetadataEdit.empty().set('title', 'A'),
+        writeMode: EditWriteMode.dbAndMaster,
+        baseRevision: 5,
+      );
+      await outbox.flush();
+      expect((await db.select(db.pendingEdits).getSingle()).rejectionReason,
+          sentence);
+      return (db, outbox, (http.Response r) => answer = r);
+    }
+
+    test('a retryable 409 keeps the sentence, so an equal database value is '
+        'still not taken as applied', () async {
+      final (db, outbox, answerWith) = await start();
+
+      answerWith(pendingDeletion());
+      await outbox.flush();
+      final waiting = await db.select(db.pendingEdits).getSingle();
+      expect((waiting.status, waiting.rejectionReason), ('pending', sentence));
+
+      answerWith(_conflict(7));
+      await outbox.flush();
+      final rows = await db.select(db.pendingEdits).get();
+      expect(rows, hasLength(1), reason: 'the master write is kept');
+      expect((rows.single.status, rows.single.serverRevision),
+          ('conflicted', 7));
+    });
+
+    test('a later 200 removes the row and its sentence', () async {
+      final (db, outbox, answerWith) = await start();
+
+      answerWith(pendingDeletion());
+      await outbox.flush();
+      expect((await db.select(db.pendingEdits).getSingle()).rejectionReason,
+          sentence);
+
+      answerWith(_ok());
+      await outbox.flush();
+      expect(await db.select(db.pendingEdits).get(), isEmpty);
+    });
+  });
+
+  // A 5xx that does not say it is final (a string detail, as the master
+  // swap's 503 answers, or a body without `retryable: false`) keeps the
+  // edit pending and sends it again at the next flush.
+  test('a server error not marked final keeps the edit pending and sends it '
+      'again', () async {
+    for (final (status, detail) in <(int, Object)>[
+      (503, 'The track is being replaced. Try again shortly.'),
+      (500, 'Master file write failed'),
+      (
+        503,
+        {
+          'error': 'library_folder_unusable',
+          'message': 'Busy.',
+          'retryable': true,
+        },
+      ),
+    ]) {
+      final db = await _boundDb();
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+      final outbox = _container(
+        db,
+        onPatch: (_) async => http.Response(
+          jsonEncode({'detail': detail}),
+          status,
+          headers: {'content-type': 'application/json'},
+        ),
+      ).read(editOutboxProvider);
+
+      await outbox.enqueue(
+        uuidId: 'u1',
+        edit: const MetadataEdit.empty().set('title', 'A'),
+        writeMode: EditWriteMode.dbAndMaster,
+        baseRevision: 5,
+      );
+      await outbox.flush();
+      final sent = _patchCalls.length;
+
+      final row = await db.select(db.pendingEdits).getSingle();
+      expect((row.status, row.rejectionReason), ('pending', null),
+          reason: '$status $detail');
+      final meta = await db
+          .customSelect("SELECT title FROM trackmetadata WHERE uuid_id='u1'")
+          .getSingle();
+      expect(meta.read<String>('title'), 'A',
+          reason: '$status $detail: the edit is kept');
+
+      await outbox.flush();
+      expect(_patchCalls.length, greaterThan(sent),
+          reason: '$status $detail: the edit is sent again');
+    }
+  });
+
   test('flush 422 must not revert over newer server truth pulled while pending',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     final outbox = _container(db, onPatch: (_) async => http.Response('', 422))
         .read(editOutboxProvider);
 
@@ -974,8 +1495,7 @@ void main() {
   test('a committed PATCH whose response was lost must not conflict with itself',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     // Tiny server model: attempt 1 COMMITS (revision 5 -> 6) but the
     // response is lost at transport level — the documented Future.timeout
     // caveat: the server may finish although the client saw an error.
@@ -1044,8 +1564,7 @@ void main() {
       'empty-edit master-retag batch that 409s must not be silently dropped',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox = _container(
       db,
       onPatch: (_) async => _conflict(9),
@@ -1075,8 +1594,7 @@ void main() {
   test('NFD edit applied server-side as NFC must not conflict with itself',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     const decomposed = 'Café'; // e + combining acute accent (NFD)
     const composed = 'Café'; // single precomposed é (NFC)
     var serverRev = 5;
@@ -1124,8 +1642,7 @@ void main() {
   test('take-server while offline must not permanently lose server truth',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Old', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
     // Simulate the state after a prior ONLINE session: the flush 409ed (row
     // conflicted, server at revision 9) and the same session's `/changes`
     // pull already upserted the server truth locally and advanced the
@@ -1184,8 +1701,7 @@ void main() {
   test('re-editing a track with an outstanding take-server marker starts fresh',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Mine', revision: 5); // optimistic value lingers
+    await seedTrackRow(db, 'u1', title: 'Mine', revision: 5); // optimistic value lingers
     // A take-server resolution made offline: the refetch couldn't run, so the
     // marker survives. Its values/base belong to the batch the user DISCARDED.
     await db.customStatement(
@@ -1221,8 +1737,7 @@ void main() {
 
   test('re-editing a track with a rejected edit starts fresh', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Mine', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
     // A permanently-rejected batch: the optimistic write was already
     // reverted, but the row itself (with its stale, refused values) is left
     // around as a visible rejection until dismissed.
@@ -1259,8 +1774,7 @@ void main() {
       'resolveTakeServer marker write cannot be raced by a concurrent enqueue',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Mine', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
       'base_revision, status, server_revision, original_values_json, '
@@ -1276,9 +1790,9 @@ void main() {
 
     // Fire both without awaiting between them: resolveTakeServer's marker
     // write and enqueue's read-modify-write both go through the shared
-    // mutex now, so — with the fix — enqueue's mutex.run() call (issued
-    // second, in this synchronous order) is guaranteed to be queued behind
-    // resolveTakeServer's, and so must observe the marker already written.
+    // mutex, so enqueue's mutex.run() call (issued second, in this
+    // synchronous order) is queued behind resolveTakeServer's, and so must
+    // observe the marker already written.
     final resolve = outbox.resolveTakeServer('u1');
     final enqueueFuture = outbox.enqueue(
       uuidId: 'u1',
@@ -1304,8 +1818,8 @@ void main() {
     final db = _CountingDb();
     addTearDown(db.close);
     await seedTestBinding(db);
-    await _seedTrack(db, uuid: 'u1', title: 'Mine', revision: 5);
-    await _seedTrack(db, uuid: 'u2', title: 'Yours', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
+    await seedTrackRow(db, 'u2', title: 'Yours', revision: 5);
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
       'base_revision, status, original_values_json, updated_at) VALUES '
@@ -1335,8 +1849,7 @@ void main() {
   test('take-server marker reaping must not race a concurrent re-edit',
       () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, title: 'Mine', revision: 5);
+    await seedTrackRow(db, 'u1', title: 'Mine', revision: 5);
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
       'base_revision, status, original_values_json, updated_at) VALUES '
@@ -1387,8 +1900,7 @@ void main() {
 
   test('flush is a no-op while offline', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox = _container(db, offline: true, onPatch: (_) async => _ok())
         .read(editOutboxProvider);
 
@@ -1404,19 +1916,21 @@ void main() {
     expect(await db.select(db.pendingEdits).get(), hasLength(1));
   });
 
-  // SC-01 rules 1 and 4: the outbox's network flush waits for a verified
-  // connection, and every state write is fenced by the session binding, so an
-  // answer or edit that outlives a reset (or a re-bind) changes nothing in
-  // the new store and is never sent to another server.
+  // The outbox's network flush waits for a verified connection, and every state
+  // write is fenced by the session binding, so an answer or edit that outlives
+  // a reset (or a re-bind) changes nothing in the new store and is never sent
+  // to another server.
   group('fenced by the session binding (SC-01)', () {
     Future<({AppDatabase db, Completer<http.Response> answer, Future<void> flush})>
         flushInFlight() async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, title: 'Old', revision: 5);
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+      final patchEntered = Completer<void>();
       final answer = Completer<http.Response>();
-      final outbox = _container(db, onPatch: (_) => answer.future)
-          .read(editOutboxProvider);
+      final outbox = _container(db, onPatch: (_) {
+        patchEntered.complete(); // the request is recorded by now
+        return answer.future;
+      }).read(editOutboxProvider);
       await outbox.enqueue(
         uuidId: 'u1',
         edit: const MetadataEdit.empty().set('title', 'Mine'),
@@ -1424,9 +1938,7 @@ void main() {
         baseRevision: 5,
       );
       final flush = outbox.flush();
-      for (var i = 0; i < 100 && _patchCalls.isEmpty; i++) {
-        await Future<void>.delayed(Duration.zero);
-      }
+      await patchEntered.future;
       expect(_patchCalls, hasLength(1), reason: 'the PATCH is in flight');
       return (db: db, answer: answer, flush: flush);
     }
@@ -1467,30 +1979,33 @@ void main() {
       test('a ${entry.key} that lands after the reset fence changes nothing',
           () async {
         final f = await flushInFlight();
-        final before = await state(f.db);
-        await ServerBindingRepository(f.db).fence();
-        f.answer.complete(entry.value());
-        await f.flush;
+        late final ({String status, int revision, String title}) before;
+        try {
+          before = await state(f.db);
+          await ServerBindingRepository(f.db).fence();
+        } finally {
+          f.answer.complete(entry.value());
+          await f.flush;
+        }
         expect(await state(f.db), before);
       });
     }
 
     test('review: a flush holding a pre-fence token sends nothing', () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, title: 'Old', revision: 5);
-      final token =
-          (await ServerBindingRepository(db).current())!.localBindingId;
-      final outbox =
-          _container(db, onPatch: (_) async => _ok()).read(editOutboxProvider);
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+      final container = _container(db, onPatch: (_) async => _ok());
+      final outbox = container.read(editOutboxProvider);
       await outbox.enqueue(
         uuidId: 'u1',
         edit: const MetadataEdit.empty().set('title', 'Mine'),
         writeMode: EditWriteMode.dbOnly,
         baseRevision: 5,
       );
-      await pumpEventQueue();
-      _patchCalls.clear();
+      // The token the flush takes: the real gate's verified one.
+      final token =
+          await container.read(serverBindingGateProvider).awaitVerified();
+      expect(_patchCalls, isEmpty);
       // The flush took its token, then waited on the edit mutex while the
       // reset fence committed (the sheet said these edits will be lost).
       await ServerBindingRepository(db).fence();
@@ -1501,23 +2016,25 @@ void main() {
 
     test('a 200 that lands after a re-bind changes nothing', () async {
       final f = await flushInFlight();
-      final before = await state(f.db);
-      await ServerBindingRepository(f.db).fence();
-      await seedTestBinding(f.db); // the rebuilt scope's provisional row
-      f.answer.complete(_ok());
-      await f.flush;
+      late final ({String status, int revision, String title}) before;
+      try {
+        before = await state(f.db);
+        await ServerBindingRepository(f.db).fence();
+        await seedTestBinding(f.db); // the rebuilt scope's provisional row
+      } finally {
+        f.answer.complete(_ok());
+        await f.flush;
+      }
       expect(await state(f.db), before);
     });
 
     test('flush waits for a verified connection before its first request',
         () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
-      final controlled = ControlledGate(db);
-      addTearDown(controlled.dispose);
-      final outbox = _container(db,
-              gate: controlled.gate, onPatch: (_) async => _ok())
+      await seedTrackRow(db, 'u1', revision: 5);
+      final gate = _HeldGate(db);
+      addTearDown(gate.release);
+      final outbox = _container(db, gate: gate, onPatch: (_) async => _ok())
           .read(editOutboxProvider);
       await outbox.enqueue(
         uuidId: 'u1',
@@ -1526,32 +2043,36 @@ void main() {
         baseRevision: 5,
       );
       final flush = outbox.flush();
-      await pumpEventQueue();
+      await Future.any([gate.awaitEntered.future, flush]);
+      expect(gate.awaitEntered.isCompleted, isTrue,
+          reason: 'the flush waits for a verified connection');
       expect(_patchCalls, isEmpty, reason: 'no connection verified yet');
 
-      unawaited(controlled.gate.startConnection('http://localhost:8000'));
-      for (var i = 0; i < 100 && controlled.pendingProbes == 0; i++) {
-        await pumpEventQueue(times: 1);
-      }
-      expect(controlled.pendingProbes, 1, reason: 'the server is probed');
-      controlled.respond('inst-1');
+      final connection = gate.startConnection('http://localhost:8000');
+      await gate.probeEntered.future;
+      expect(_patchCalls, isEmpty, reason: 'the server is being probed');
+      gate.probeAnswer.complete(const ServerIdentity('inst-1'));
+      await connection;
       await flush;
       expect(_patchCalls, hasLength(1));
       expect(await db.select(db.pendingEdits).get(), isEmpty);
     });
 
-    // Audit 5A.0(c) #5: the 409 "already applied" resolution (the server
-    // holds the user's own values) is fenced too.
+    // The 409 "already applied" resolution (the server holds the user's own
+    // values) is fenced too.
     test('a 409 resolved as already applied after the fence changes nothing',
         () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, title: 'Old', revision: 5);
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
+      final getEntered = Completer<void>();
       final serverTruth = Completer<http.Response>();
       final outbox = _container(
         db,
         onPatch: (_) async => _conflict(9),
-        onGetTrack: (_) => serverTruth.future,
+        onGetTrack: (_) {
+          getEntered.complete(); // the comparison read has begun
+          return serverTruth.future;
+        },
       ).read(editOutboxProvider);
       await outbox.enqueue(
         uuidId: 'u1',
@@ -1560,48 +2081,50 @@ void main() {
         baseRevision: 5,
       );
       final flush = outbox.flush();
-      for (var i = 0; i < 100 && _patchCalls.isEmpty; i++) {
-        await Future<void>.delayed(Duration.zero);
+      await getEntered.future;
+      expect(_patchCalls, hasLength(1), reason: 'the 409 came first');
+      late final ({String status, int revision, String title}) before;
+      try {
+        before = await state(db);
+        await ServerBindingRepository(db).fence();
+      } finally {
+        serverTruth.complete(_trackResponse(title: 'Mine', revision: 9));
+        await flush;
       }
-      await pumpEventQueue();
-      final before = await state(db);
-      await ServerBindingRepository(db).fence();
-      serverTruth.complete(_trackResponse(title: 'Mine', revision: 9));
-      await flush;
       expect(await state(db), before);
     });
 
-    // Audit 5A.0(c) #4 (D16): a flush waiting for a verified connection
-    // never holds the edit mutex, so editing keeps working meanwhile.
+    // A flush waiting for a verified connection never holds the edit mutex, so
+    // editing keeps working meanwhile.
     test('editing is not blocked while a flush waits for verification',
         () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
-      final controlled = ControlledGate(db);
-      addTearDown(controlled.dispose);
-      final outbox = _container(db,
-              gate: controlled.gate, onPatch: (_) async => _ok())
+      await seedTrackRow(db, 'u1', revision: 5);
+      final gate = _HeldGate(db);
+      addTearDown(gate.release);
+      final outbox = _container(db, gate: gate, onPatch: (_) async => _ok())
           .read(editOutboxProvider);
-      unawaited(outbox.flush()); // waits on the unverified gate
-      await pumpEventQueue();
+      final flush = outbox.flush(); // waits on the unverified gate
+      await Future.any([gate.awaitEntered.future, flush]);
+      expect(gate.awaitEntered.isCompleted, isTrue,
+          reason: 'the flush waits for a verified connection');
       // The gate never verifies here: an edit that waited for it would
       // never finish.
-      await withinTurns(
-          outbox.enqueue(
-            uuidId: 'u1',
-            edit: const MetadataEdit.empty().set('title', 'Mine'),
-            writeMode: EditWriteMode.dbOnly,
-            baseRevision: 5,
-          ),
-          reason: 'the edit is saved while the flush waits for the gate');
+      await outbox.enqueue(
+        uuidId: 'u1',
+        edit: const MetadataEdit.empty().set('title', 'Mine'),
+        writeMode: EditWriteMode.dbOnly,
+        baseRevision: 5,
+      );
       expect(await db.select(db.pendingEdits).get(), hasLength(1));
+      expect(_patchCalls, isEmpty);
+      gate.dispose();
+      await flush;
     });
 
     test('an edit made once the binding is gone writes nothing', () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, title: 'Old', revision: 5);
+      await seedTrackRow(db, 'u1', title: 'Old', revision: 5);
       final outbox = _container(db, onPatch: (_) async => _ok())
           .read(editOutboxProvider);
       await ServerBindingRepository(db).fence();
@@ -1625,8 +2148,7 @@ void main() {
 
     test('resolutions made once the binding is gone change nothing', () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
+      await seedTrackRow(db, 'u1', revision: 5);
       await db.customStatement(
         'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
         'base_revision, status, server_revision, updated_at) VALUES '
@@ -1647,12 +2169,11 @@ void main() {
       expect(_patchCalls, isEmpty);
     });
   });
-  // 8B.2b S8 (U23-FE-SYNC-B-01, DEV-8-02): the server answers a PATCH of a
-  // track whose deletion is pending with a retryable 409
-  // `track_pending_deletion` (no `current_revision`). That is "wait a
-  // moment", not a revision conflict: the edit stays pending and is sent
-  // again at the next flush, no conflict prompt, no self-resolve read. Once
-  // the tombstone syncs, the tombstone rule rejects it without a PATCH.
+  // The server answers a PATCH of a track whose deletion is pending with a
+  // retryable 409 `track_pending_deletion` (no `current_revision`). That is
+  // "wait a moment", not a revision conflict: the edit stays pending and is
+  // sent again at the next flush, no conflict prompt, no self-resolve read.
+  // Once the tombstone syncs, the tombstone rule rejects it without a PATCH.
   group('8B.2b: a 409 for a track being deleted', () {
     http.Response pendingDeletion() => http.Response(
         jsonEncode({
@@ -1668,8 +2189,7 @@ void main() {
     test('leaves the edit pending with its base and values; the next flush '
         'sends it again', () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
+      await seedTrackRow(db, 'u1', revision: 5);
       var answer = pendingDeletion();
       var trackReads = 0;
       final outbox = _container(db,
@@ -1708,8 +2228,7 @@ void main() {
 
     test('a revision conflict still becomes a conflict', () async {
       final db = await _boundDb();
-      addTearDown(db.close);
-      await _seedTrack(db, revision: 5);
+      await seedTrackRow(db, 'u1', revision: 5);
       final outbox = _container(db,
           onPatch: (_) async => _conflict(9),
           onGetTrack: (uuid) async =>
@@ -1725,14 +2244,13 @@ void main() {
       expect((row.status, row.serverRevision), ('conflicted', 9));
     });
   });
-  // 8B.2b review r1 #1: a tombstone can turn a conflicted row into
-  // `rejected` while the conflict sheet is open; a later "Take server" must
-  // not overwrite that rejection (only a conflicted row can be resolved).
+  // A tombstone can turn a conflicted row into `rejected` while the conflict
+  // sheet is open; a later "Take server" must not overwrite that rejection
+  // (only a conflicted row can be resolved).
   test('8B.2b review: Take server on a row a tombstone already rejected '
       'keeps the rejection', () async {
     final db = await _boundDb();
-    addTearDown(db.close);
-    await _seedTrack(db, revision: 5);
+    await seedTrackRow(db, 'u1', revision: 5);
     final outbox = _container(db, onPatch: (_) async => _ok())
         .read(editOutboxProvider);
     await db.customStatement(
@@ -1747,5 +2265,58 @@ void main() {
     final row = await db.select(db.pendingEdits).getSingleOrNull();
     expect((row?.status, row?.rejectionReason),
         ('rejected', 'Track no longer exists on the server'));
+  });
+
+  test('a database_busy edit stays pending after the client retries and is '
+      'sent again at the next flush', () async {
+    final db = await _boundDb();
+    await seedTrackRow(db, 'u1', revision: 5);
+    var answer = http.Response(
+      jsonEncode({
+        'detail': {
+          'error': databaseBusyCode,
+          'message': 'The server is busy. Try again in a moment.',
+          'retryable': true,
+          'retry_after_s': 1,
+        }
+      }),
+      503,
+      headers: {'content-type': 'application/json', 'retry-after': '1'},
+    );
+    var trackReads = 0;
+    final outbox = _container(db,
+        onPatch: (_) async => answer,
+        onGetTrack: (uuid) async {
+          trackReads++;
+          return _trackResponse(uuid: uuid);
+        }).read(editOutboxProvider);
+    await outbox.enqueue(
+      uuidId: 'u1',
+      edit: const MetadataEdit.empty().set('title', 'A'),
+      writeMode: EditWriteMode.dbOnly,
+      baseRevision: 5,
+    );
+
+    await outbox.flush();
+
+    expect(_patchCalls.length, greaterThan(1),
+        reason: 'the client retried the 503 before giving up');
+    final sentFirst = _patchCalls.length;
+    final row = await db.select(db.pendingEdits).getSingle();
+    expect((row.status, row.baseRevision, row.serverRevision),
+        ('pending', 5, null));
+    expect(jsonDecode(row.valuesJson), {'title': 'A'});
+    expect(trackReads, 0, reason: 'not a conflict: nothing to compare');
+    final title = await db
+        .customSelect("SELECT title FROM trackmetadata WHERE uuid_id='u1'")
+        .getSingle();
+    expect(title.read<String>('title'), 'A', reason: 'the edit is kept');
+
+    answer = _ok(); // the database is free again
+    await outbox.flush();
+    expect(_patchCalls.length, sentFirst + 1);
+    expect(_patchCalls.last.body['base_revision'], 5);
+    expect(_patchCalls.last.body['title'], 'A');
+    expect(await db.select(db.pendingEdits).get(), isEmpty);
   });
 }

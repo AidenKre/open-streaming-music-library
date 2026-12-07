@@ -1,4 +1,4 @@
-"""Fingerprint finder benchmark and storage measurement (Phase 6.5 spec §5, §6.1, §8).
+"""Fingerprint finder benchmark and storage measurement.
 
     uv run python scripts/identity_benchmark.py --workdir DIR [--tracks 50000] [--queries 200]
 
@@ -44,8 +44,9 @@ def _timed(fn) -> float:
 
 
 def _build(db_path: Path, n: int, items: int, seed: int):
-    """Insert n tracks (all identity layers current). Returns (uuids, planted {copy: source})."""
-    from app.database.database import Database, DatabaseContext, track_path_values
+    """Insert n tracks (all identity layers current); planted is {copy: source}."""
+    from app.database.core import track_path_values
+    from app.database.database import Database, DatabaseContext
     from app.services.fingerprinter import pack_fingerprint
 
     Database(DatabaseContext(database_path=db_path, init_sql_path=BACKEND / "app/database/init.sql")).initialize()
@@ -68,9 +69,9 @@ def _build(db_path: Path, n: int, items: int, seed: int):
         for lo in range(0, n, step):
             rows = range(lo, min(n, lo + step))
             conn.executemany(
-                "INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id)"
-                " VALUES (?, ?, ?, ?, ?, ?)",
-                [(i + 1, uuids[i], *track_path_values(f"/bench/{i}.flac"), owner) for i in rows])
+                "INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                [(i + 1, uuids[i], *track_path_values(f"/bench/{i}.flac"), owner, None) for i in rows])
             conn.executemany("INSERT INTO trackmetadata (track_id, uuid_id, has_album_art) VALUES (?, ?, 0)",
                              [(i + 1, uuids[i]) for i in rows])
             conn.executemany(

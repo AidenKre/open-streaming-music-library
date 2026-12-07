@@ -8,7 +8,8 @@ import pytest
 
 COMMANDS = [
     ("users", "list"), ("users", "reset-password"), ("users", "disable"),
-    ("users", "enable"), ("users", "delete"), ("lastfm", "purge"), ("library", "check"),
+    ("users", "enable"), ("users", "delete"), ("users", "set-storage-limit"),
+    ("lastfm", "purge"), ("library", "check"),
 ]
 
 
@@ -40,3 +41,76 @@ def test_a_commands_help_says_what_it_does(capsys, group, command):
 
 def test_the_checks_help_says_what_it_does_not_write(capsys):
     assert "writes no library file and no database row" in _help(capsys, "library", "check")
+
+
+def _fresh_cli(monkeypatch, tmp_path, **env):
+    """``app.cli`` imported afresh from an empty folder with the given settings in
+    the environment, as an operator's shell with a bad ``.env`` would meet it."""
+    import importlib
+    import sys
+
+    monkeypatch.chdir(tmp_path)  # no .env here
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    # Removed through monkeypatch with the package's attributes, which the fresh
+    # imports overwrite: after the test every later one reads the original modules
+    # again, not this test's settings that refuse every read.
+    import app as app_package
+
+    for name in ("config", "cli"):
+        monkeypatch.setitem(sys.modules, f"app.{name}", sys.modules.get(f"app.{name}"))
+        monkeypatch.setattr(app_package, name, getattr(app_package, name, None), raising=False)
+        del sys.modules[f"app.{name}"]
+    return importlib.import_module("app.cli")
+
+
+@pytest.mark.parametrize(
+    "env",
+    [{"STORAGE_LIMIT_DEFAULT_BYTES": "0"}, {"WORK_POOL_SLOTS": ""}],
+)
+def test_help_works_and_a_bad_setting_gives_one_line(monkeypatch, tmp_path, capsys, env):
+    import io
+
+    cli = _fresh_cli(monkeypatch, tmp_path, **env)
+    assert cli.main(["--help"]) == 0
+    assert "users" in capsys.readouterr().out
+
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["users", "list"], out=out, err=err) == 2
+    lines = err.getvalue().strip().splitlines()
+    assert len(lines) == 1, lines
+    assert next(iter(env)) in lines[0]
+    assert "Traceback" not in err.getvalue()
+    assert out.getvalue() == ""
+
+
+def test_a_refused_rule_over_several_settings_names_them_and_no_empty_name(
+        monkeypatch, tmp_path):
+    import io
+
+    cli = _fresh_cli(monkeypatch, tmp_path, FP_POSSIBLE="0.95", FP_STRONG="0.9")
+    out, err = io.StringIO(), io.StringIO()
+    assert cli.main(["users", "list"], out=out, err=err) == 2
+    lines = err.getvalue().strip().splitlines()
+    assert len(lines) == 1, lines
+    assert ". :" not in lines[0]
+    assert "fp_possible" in lines[0]
+    assert out.getvalue() == ""
+
+
+def test_a_bad_setting_still_refuses_the_server(monkeypatch, tmp_path):
+    from pydantic import ValidationError
+
+    _fresh_cli(monkeypatch, tmp_path, STORAGE_LIMIT_DEFAULT_BYTES="0")
+    import app.config
+
+    with pytest.raises(ValidationError):
+        app.config.settings.app_data_dir
+
+
+@pytest.mark.parametrize("group,command", [("users", "list"), ("users", "set-storage-limit")])
+def test_the_help_of_a_command_that_shows_the_default_limit_says_a_change_needs_a_restart(
+    capsys, group, command
+):
+    text = " ".join(_help(capsys, group, command).split())
+    assert "STORAGE_LIMIT_DEFAULT_BYTES" in text and "restart" in text, text

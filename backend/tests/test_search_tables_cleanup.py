@@ -1,7 +1,6 @@
-"""Refactor BE-TIDY row 10 (U05-A-09), written before the change: the three
-search tables (``fts_tracks``, ``fts_artists``, ``fts_albums``) are left with
-exactly the terms of the tracks that remain, whatever was inserted, edited and
-deleted on the way.
+"""The three search tables (``fts_tracks``, ``fts_artists``, ``fts_albums``)
+are left with exactly the terms of the tracks that remain, whatever was
+inserted, edited and deleted on the way.
 
 The tables are contentless FTS5 tables: a row is removed by repeating the
 terms it was filled with. A delete that carries other terms removes the row id
@@ -20,6 +19,7 @@ import unicodedata
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from tests.database_fixtures import make_db
+from app.database.tracks import SIZE_UNCHANGED
 
 TABLES = ("fts_tracks", "fts_artists", "fts_albums")
 
@@ -66,7 +66,7 @@ def _add(db, tmp_path, uuid_id, title, artist, album, album_artist, year):
 
 def _edit(db, uuid_id, fields):
     revision = _read(db, "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,))[0][0]
-    db.apply_track_metadata_edit(uuid_id, fields, revision)
+    db.apply_track_metadata_edit(uuid_id, fields, revision, file_size=SIZE_UNCHANGED)
 
 
 def _read(db, query, params=()):

@@ -1,4 +1,4 @@
-// SC-01: the local server binding row and the durable write fence.
+// The local server binding row and the durable write fence.
 //
 // One row whenever a session URL exists: instance_id NULL until verified
 // (provisional/legacy), a local_binding_id minted when the row is created,
@@ -8,10 +8,11 @@
 // re-bind (new row, new id) is a no-op.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -20,7 +21,7 @@ void main() {
   var now = 1000;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     ids = 0;
     now = 1000;
     repo = ServerBindingRepository(
@@ -29,8 +30,6 @@ void main() {
       nowMs: () => now,
     );
   });
-
-  tearDown(() => db.close());
 
   Future<List<Map<String, Object?>>> rows() async => [
     for (final r in await db.customSelect('SELECT * FROM server_binding').get())
@@ -242,9 +241,9 @@ void main() {
     });
   });
 
-  // Phase M §7.4 / SC-01 Phase M amendment (M-U21): the library identity is
-  // (instance_id, user_id). Login (M.3c) creates the row with both IDs; a
-  // row without a user (NULL) is an unknown user, never user 0.
+  // The library identity is (instance_id, user_id). Login creates the row
+  // with both IDs; a row without a user (NULL) is an unknown user, never user
+  // 0.
   group('Phase M: the binding carries the user', () {
     test('ensureProvisional with both ids stores them in the row', () async {
       final b = await repo.ensureProvisional(
@@ -298,10 +297,9 @@ void main() {
     });
   });
 
-  // Phase M §7.6 / SC-15 amendment: logout is not a reset. rotate() mints a
-  // new local_binding_id and keeps the identity and the reconciled flag, so
-  // a late durable write from the old scope is a no-op while every local
-  // store stays.
+  // Logout is not a reset. rotate() mints a new local_binding_id and keeps
+  // the identity and the reconciled flag, so a late durable write from the
+  // old scope is a no-op while every local store stays.
   group('rotate (logout fence)', () {
     test('mints a new token and keeps instance, user, URL and reconciled',
         () async {

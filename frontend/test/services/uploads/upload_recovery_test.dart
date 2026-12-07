@@ -1,17 +1,13 @@
-// 7B.1d S12b: unfinished uploads resume without visiting the Uploads page
-// (spec §7 para 3: "Reopening/restarting reconstructs server work"). The
-// upload runner is a recovery member like history's (SC-13: recovery
-// adapters call `request()`, never the pass body): a cold start, a network
-// recovery or an app resume requests a pass, after capabilities are fresh.
-import 'package:drift/native.dart';
+// Unfinished uploads resume without visiting the Uploads page. The upload
+// runner is a recovery member like history's (recovery adapters call
+// `request()`, never the pass body): a cold start, a network recovery or an app
+// resume requests a pass, after capabilities are fresh.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/uploads_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
@@ -22,7 +18,10 @@ import 'package:frontend/services/uploads/upload_source.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -31,13 +30,13 @@ void main() {
   late String token;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     token = await seedTestBinding(db, reconciled: true);
     api = FakeUploadsApi();
-    c = ProviderContainer(
+    c = testContainer(
+      db: db,
+      clock: FakeClock(),
       overrides: [
-        databaseProvider.overrideWithValue(db),
-        clockProvider.overrideWithValue(FakeClock()),
         autoVerifiedGateOverride(),
         uploadsApiProvider.overrideWithValue(api),
         uploadsFeatureProvider.overrideWith(
@@ -48,10 +47,6 @@ void main() {
         ),
       ],
     );
-  });
-  tearDown(() async {
-    c.dispose();
-    await db.close();
   });
 
   RecoverableService member() => c
@@ -82,15 +77,17 @@ void main() {
           length: 3,
           sha256:
               'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+          mtimeMs: null,
         ),
       ),
     ], state: UploadIntentState.allocating);
 
     await member().recover(RecoveryTrigger.coldStart);
-    for (var i = 0; i < 10; i++) {
-      await pumpEventQueue();
-      await c.read(uploadManagerProvider).idle();
-    }
+    await turnsUntil(
+      () => api.calls.isNotEmpty,
+      reason: 'the recovered allocation reaches the server',
+    );
+    await c.read(uploadManagerProvider).idle();
 
     expect(api.calls.first, 'allocate b-1');
   });

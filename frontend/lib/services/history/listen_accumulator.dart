@@ -1,6 +1,6 @@
 import 'dart:math';
 
-/// Pure listen credit arithmetic (Phase 5 §7), in integer microseconds.
+/// Pure listen credit arithmetic, in integer microseconds.
 ///
 /// Credit is media time actually traversed while playing and ready. An
 /// interval is anchored at a (position, monotonic time) pair; its budget is

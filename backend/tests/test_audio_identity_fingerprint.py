@@ -1,5 +1,4 @@
-"""Phase 6.5B.1b: the fingerprint layer of the audio identity model (spec §4.1,
-§4.2; review 6.5-U07; coordinator decision DEV-6.5-08 on an unknown duration).
+"""The fingerprint layer of the audio identity model.
 
 ``compute_fingerprint`` is the one function that turns a ``Fingerprinter``
 result into a stored-or-not fingerprint layer: the worker and
@@ -57,7 +56,7 @@ def _compute(result, **kwargs):
     return compute_fingerprint(Path("/m/a.flac"), fp, params=PARAMS, **kwargs)
 
 
-# --- classification (spec §4.2) ------------------------------------------------------------
+# --- classification ------------------------------------------------------------------------
 
 
 def test_a_varied_print_is_current_with_its_items_duration_backend_and_algorithm():
@@ -81,7 +80,7 @@ def test_a_print_under_the_minimum_is_too_short_and_keeps_nothing():
 
 
 def test_an_empty_fingerprint_failure_is_too_short_not_a_failure():
-    # Coordinator decision: fpcalc exits 2 with "Empty fingerprint" on clips
+    # fpcalc exits 2 with "Empty fingerprint" on clips
     # under about 2.5 s; that is a final too_short, never retried.
     assert _compute(FingerprintFailure("empty_fingerprint")) == FingerprintIdentity(
         state="too_short", backend="fakeprint", algorithm="chromaprint-2", duration_s=None, items=(),
@@ -101,7 +100,7 @@ def test_a_fingerprinter_that_raises_is_an_internal_error():
     assert result == FingerprintUnavailable("internal_error")
 
 
-# --- an unknown duration (DEV-6.5-08) -----------------------------------------------------------
+# --- an unknown duration ------------------------------------------------------------------------
 
 
 def test_the_tools_duration_wins_over_the_known_one():
@@ -117,7 +116,7 @@ def test_an_unknown_tool_duration_falls_back_to_the_tracks_known_duration(state_
 @pytest.mark.parametrize("known", [None, 0.0, -1.0, float("nan")])
 def test_with_no_known_duration_anywhere_the_print_is_not_stored(known, measured):
     # The stored row needs duration_s > 0; unknown is never written as 0.
-    # 6-5-L-03: "anywhere" now includes the decoded duration, unknown here too.
+    # "Anywhere" includes the decoded duration, unknown here too.
     measured.value = None
     assert _compute(RawFingerprint(VARIED, None), known_duration_s=known) == FingerprintUnavailable(
         "duration_unknown"
@@ -125,7 +124,7 @@ def test_with_no_known_duration_anywhere_the_print_is_not_stored(known, measured
     assert len(measured.calls) == 1
 
 
-# --- 6-5-L-03: the decoded duration when the tool and the track both lack one --------------------
+# --- the decoded duration when the tool and the track both lack one ------------------------------
 
 
 class FakeMeasure:
@@ -224,13 +223,12 @@ def test_the_model_module_still_imports_without_the_fingerprinter_first():
     assert done.returncode == 0, done.stderr
 
 
-# --- compute_identity gains the fingerprint (S2) ---------------------------------------------
+# --- compute_identity gains the fingerprint --------------------------------------------------
 
 import struct  # noqa: E402
 
+from app.database.core import FINGERPRINT_COLUMNS, IDENTITY_COLUMNS  # noqa: E402
 from app.services.audio_identity import (  # noqa: E402
-    FINGERPRINT_COLUMNS,
-    IDENTITY_COLUMNS,
     KIND_PCM,
     AudioIdentity,
     ExactAudioHash,
@@ -313,7 +311,7 @@ class TestToolVersionsWithAFingerprinter:
 
 # --- the serializer pair carries the fingerprint layer --------------------------------------------
 
-SC25_FP_COLUMNS = {"fp_state", "fp_algorithm"}  # identity-table columns, from the spec
+SC25_FP_COLUMNS = {"fp_state", "fp_algorithm"}  # identity-table columns, written out here
 SC25_FINGERPRINT_TABLE = {"backend", "algorithm", "duration_s", "item_count", "data"}
 
 

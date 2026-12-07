@@ -1,7 +1,7 @@
-"""9D.2b (spec §7.8, plan D19 and 9D.1d's hand-over): startup builds the one
-sender only while Last.fm is ``running``, on the holder's own gate and client
-(never a second of either); shutdown stops it before the client closes, and
-the instance lock is kept while it is still alive."""
+"""Startup builds the one sender only while Last.fm is ``running``, on the
+holder's own gate and client (never a second of either); shutdown stops it
+before the client closes, and the instance lock is kept while it is still
+alive."""
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,7 +30,7 @@ def test_a_running_server_starts_one_sender_on_the_holders_gate_and_client(confi
         assert sender.events == ["start"]
         assert sender.gate is state.lastfm_accounts.gate
         assert sender.client is state.lastfm_accounts.client
-        assert sender.notices is state.lastfm_accounts.notices  # 9-R1-11: one holder, built first
+        assert sender.notices is state.lastfm_accounts.notices  # one holder, built first
         assert sender.state is state.lastfm
         assert sender.database is state.database
         assert sender.settle_delay_s == 42

@@ -1,0 +1,64 @@
+"""A ZIP's central directory is parsed once per run of the expander, for the
+inspection and for the unpacking together."""
+
+import sqlite3
+import zipfile
+
+from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
+from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
+
+
+def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(db, root, tmp_path, monkeypatch):
+    staged = stage_zip(db, root, tmp_path, [Entry("disc1/01.flac", b"A" * 30), Entry("disc1/02.flac", b"B" * 30)])
+    worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path))
+    constructed = []
+    real_init = zipfile.ZipFile.__init__
+
+    def counting_init(self, *args, **kwargs):
+        constructed.append(args[0])
+        real_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "__init__", counting_init)
+
+    assert worker.process_one() == "expanded"
+
+    assert len(constructed) == 1
+    assert len(children_of(db, staged)) == 2
+
+
+def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_path, monkeypatch):
+    """Three archives meet a busy database: the oldest kept entry gives way, and its
+    files go with it, since a cancel would no longer find them."""
+    from types import SimpleNamespace
+
+    import pytest
+
+    from app.services import upload_zip
+    from tests.identity_worker_fixtures import make_db
+    from tests.upload_validation_fixtures import BOOT, item_row
+    from tests.upload_zip_fixtures import files_under
+
+    monkeypatch.setattr(upload_zip, "kept_members", upload_zip.KeptMembers())
+    db = make_db(tmp_path)
+    root = tmp_path / "music" / ".uploads"
+    root.mkdir(parents=True)
+    archives = [stage_zip(db, root, tmp_path, [Entry("a.flac", bytes(range(40)))], lease=BOOT) for _ in range(3)]
+
+    def always_busy(**kw):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db, "finish_upload_expansion", always_busy)
+    expander = make_expander(db, root, tmp_path)
+    token = SimpleNamespace(cancelled=False)
+    staged_by_archive = []
+    for archive in archives:
+        before = files_under(root)
+        with pytest.raises(sqlite3.OperationalError, match="database is locked"):
+            expander(item_row(db, archive), token=token, stopping=lambda: False)
+        staged_by_archive.append(files_under(root) - before)
+    first, second, third = staged_by_archive
+
+    assert all(len(files) == 1 for files in staged_by_archive)
+    assert {key.item_uuid for key in upload_zip.kept_members._archives} == {archives[1]["item_uuid"], archives[2]["item_uuid"]}
+    assert not any(path.exists() for path in first)
+    assert all(path.exists() for path in second | third)

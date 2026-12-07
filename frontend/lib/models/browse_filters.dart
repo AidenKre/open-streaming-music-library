@@ -1,17 +1,17 @@
 import 'package:flutter/foundation.dart';
 
-/// How a surface's Downloaded filter reacts to connectivity (SC-09).
+/// How a surface's Downloaded filter reacts to connectivity.
 enum OfflineFilterPolicy {
   /// Offline switches Downloaded on; reconnecting undoes only that ON.
-  /// Every Phase 3/4 surface.
+  /// The root browse tabs and Search.
   autoApply,
 
-  /// Never touched by connectivity (Phase 6's Home chip and See all).
+  /// Never touched by connectivity (Home's chip and See all).
   manual,
 }
 
-/// The filter-chip selection for one browse surface (a root browse tab or
-/// Search today, Home in Phase 6). Session-only: the surface's
+/// The filter-chip selection for one browse surface (a root browse tab,
+/// Search or Home). Session-only: the surface's
 /// `BrowseFilterControls` holds it; it is never global or persisted.
 ///
 /// Minimal on purpose — a new filter is a new field + `copyWith` arg, a chip in

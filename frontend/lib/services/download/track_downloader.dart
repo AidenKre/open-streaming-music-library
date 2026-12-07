@@ -28,7 +28,16 @@ class DownloadOutcome {
   final DownloadOutcomeKind kind;
   final int sizeBytes;
   final String? errorMessage;
-  const DownloadOutcome._(this.kind, {this.sizeBytes = 0, this.errorMessage});
+
+  /// The server's own sentence for a refusal it says is final
+  /// (`retryable: false`), shown to the person as it is; null otherwise.
+  final String? serverSentence;
+  const DownloadOutcome._(
+    this.kind, {
+    this.sizeBytes = 0,
+    this.errorMessage,
+    this.serverSentence,
+  });
 
   static const cancelled = DownloadOutcome._(DownloadOutcomeKind.cancelled);
   static const networkFailure = DownloadOutcome._(
@@ -42,9 +51,13 @@ class DownloadOutcome {
   );
   static DownloadOutcome success(int sizeBytes) =>
       DownloadOutcome._(DownloadOutcomeKind.success, sizeBytes: sizeBytes);
-  static DownloadOutcome otherFailure(String message) => DownloadOutcome._(
+  static DownloadOutcome otherFailure(
+    String message, {
+    String? serverSentence,
+  }) => DownloadOutcome._(
     DownloadOutcomeKind.otherFailure,
     errorMessage: message,
+    serverSentence: serverSentence,
   );
 }
 
@@ -58,7 +71,7 @@ enum DownloadOutcomeKind {
   cancelled,
 
   /// The token client withheld the request because the server is not
-  /// verified (sign-off OPEN-M-11); nothing was sent. A wait, not a failure.
+  /// verified; nothing was sent. A wait, not a failure.
   notVerified,
 }
 
@@ -84,6 +97,8 @@ class TrackDownloader {
     OwnedFileCleanup? ownedFileCleanup,
     void Function()? onOwnedCleanupPending,
     void Function()? onNetworkFailure,
+    Future<void> Function(FileSystemEntity entity)? removeEntity,
+    Future<IOSink> Function(File partial)? openPartial,
   }) : _db = db,
        _ownedCleanup =
            ownedFileCleanup ??
@@ -92,7 +107,9 @@ class TrackDownloader {
        _coverArtStore = coverArtStore,
        _directoryProvider = directoryProvider,
        _apiClient = apiClient,
-       _onNetworkFailure = onNetworkFailure;
+       _onNetworkFailure = onNetworkFailure,
+       _removeEntity = removeEntity,
+       _openPartial = openPartial;
 
   final AppDatabase _db;
   final LocalCoverArtStore _coverArtStore;
@@ -102,15 +119,23 @@ class TrackDownloader {
   final OwnedFileCleanup _ownedCleanup;
   final void Function()? _onOwnedCleanupPending;
 
+  /// Test seam (null in the app): removes the downloads folder or the link
+  /// in its place, instead of the recursive directory delete or the link
+  /// delete (a test's refusal). Used only by [deleteDownloadDirectory].
+  final Future<void> Function(FileSystemEntity entity)? _removeEntity;
+
+  /// Test seam (null in the app): opens a job's partial file for writing,
+  /// instead of `openWrite`.
+  final Future<IOSink> Function(File partial)? _openPartial;
+
   Directory? _downloadDir;
 
   /// An `X-Audio-Extension` value this downloader puts in a file name.
   static final RegExp _usableExtension = RegExp(r'^[A-Za-z0-9]{1,16}$');
 
   /// Test seam fired immediately before the partial→destination rename. Lets
-  /// a test deterministically interleave a reset with the commit step so the
-  /// rename-race fix can be regressed. Surface via
-  /// [DownloadManager.testHookBeforeRename] which wraps this with
+  /// a test deterministically interleave a reset with the commit step.
+  /// Surface via [DownloadManager.testHookBeforeRename] which wraps this with
   /// `@visibleForTesting`.
   Future<void> Function(String uuidId)? testHookBeforeRename;
 
@@ -148,7 +173,7 @@ class TrackDownloader {
     bool Function()? isCancelled,
   }) async {
     // Still wanted: no reset or fence, and not cancelled by the person
-    // ([isCancelled], other-issues row 74). Only the commit's last check,
+    // ([isCancelled]). Only the commit's last check,
     // after the row swap, ignores a person's cancel ([_commitDownload]).
     bool live() => generationCheck() && !(isCancelled?.call() ?? false);
     // Guarded: an escaped exception would leave the job stuck `active`.
@@ -168,8 +193,6 @@ class TrackDownloader {
     // (a `/changes` upsert landing mid-download must not get credited to an
     // old-master file), and the codec must be the one current at attempt time
     // rather than at enqueue time (a conversion can land in between).
-    // Guarded like the request below: an escaped exception would leave the
-    // worker pool's job stuck `active` forever.
     final ({int? revision, String? codec}) preRequest;
     try {
       preRequest = await _readTrackState(job.uuidId);
@@ -187,7 +210,10 @@ class TrackDownloader {
       );
     } on ApiException catch (e) {
       if (e.statusCode == 401) return DownloadOutcome.authRequired;
-      return DownloadOutcome.otherFailure('HTTP ${e.statusCode}');
+      return DownloadOutcome.otherFailure(
+        'HTTP ${e.statusCode}',
+        serverSentence: e.finalRefusalMessage,
+      );
     } on NetworkException {
       // ApiClient already fired its onNetworkFailure hook for the exhausted
       // handshake; report defensively too in case it wasn't wired.
@@ -239,7 +265,10 @@ class TrackDownloader {
 
       final total = response.contentLength ?? 0;
       var received = 0;
-      final sink = partial.openWrite();
+      final openPartial = _openPartial;
+      final sink = openPartial == null
+          ? partial.openWrite()
+          : await openPartial(partial);
       StreamSubscription<List<int>>? subscription;
       final streamDone = Completer<void>();
       registerCanceller(() async {
@@ -291,8 +320,8 @@ class TrackDownloader {
       }
 
       // A body that ended early (or ran long) is never committed: a
-      // truncated file would only fail later at playback, looking damaged
-      // (review major 1). Unknown length (chunked, compressed) can't be
+      // truncated file would only fail later at playback, looking damaged.
+      // Unknown length (chunked, compressed) can't be
       // checked.
       final expected = response.contentLength;
       if (expected != null && expected >= 0 && received != expected) {
@@ -428,8 +457,8 @@ class TrackDownloader {
       }
 
       // One transaction swaps the row and enqueues the files it stops
-      // referencing: the replaced file and a superseded damaged copy
-      // (decision 6), whose mark this write clears. Nothing is deleted here;
+      // referencing: the replaced file and a superseded damaged copy,
+      // whose mark this write clears. Nothing is deleted here;
       // the rows are cleaned after the lock is released.
       final swapToken = (await ServerBindingRepository(_db).current())
           ?.localBindingId;
@@ -491,7 +520,7 @@ class TrackDownloader {
       final afterRecord = testHookAfterRecord;
       if (afterRecord != null) await afterRecord(uuidId);
       // After the swap only a reset or a delete fence undoes the download: a
-      // person's cancel landing now loses (review F1), so a re-download never
+      // person's cancel landing now loses, so a re-download never
       // ends with neither the old nor the new file.
       if (!fenceCheck()) {
         // The same transaction drops the reference and enqueues the file.
@@ -729,8 +758,8 @@ class TrackDownloader {
     }
   }
 
-  /// The reset's delete of the downloads (the owner, 2026-11-17: "route the
-  /// reset through the same checks"). One transaction clears every track's
+  /// The reset's delete of the downloads, through the same checks as any
+  /// other clean-up. One transaction clears every track's
   /// download columns and queues each recorded file and kept damaged copy
   /// for the owned-file clean-up, which deletes only what it can prove is
   /// the app's own: inside the downloads folder (by path and after
@@ -928,11 +957,14 @@ class TrackDownloader {
     _dirPreparation = null;
     try {
       final type = await FileSystemEntity.type(path, followLinks: false);
+      final remove = _removeEntity;
       if (type == FileSystemEntityType.directory) {
         // Links inside are removed as links, never followed.
-        await Directory(path).delete(recursive: true);
+        final dir = Directory(path);
+        remove == null ? await dir.delete(recursive: true) : await remove(dir);
       } else if (type == FileSystemEntityType.link) {
-        await Link(path).delete();
+        final link = Link(path);
+        remove == null ? await link.delete() : await remove(link);
       }
     } catch (_) {}
   }

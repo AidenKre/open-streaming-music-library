@@ -1,7 +1,7 @@
-"""Phase M.2b (spec §6.4 ``delete``, review M-U17): the offline hard delete.
+"""The offline hard delete.
 
 Steps (each idempotent; a rerun starts again from step 1):
-1. mark (``deleting_at``, sessions, art capture — decision O5 / DEV-M-05);
+1. mark (``deleting_at``, sessions, art capture);
 2. remove the user's files; 3. delete the rows (FTS by the shared derivations,
 registry order, captured unreferenced art); 4. sweep orphaned art files;
 5. delete the ``users`` row and the capture.
@@ -27,25 +27,17 @@ from tests.user_delete_world import (
     FTS_TABLES,
     SERVER_WIDE_TABLES,
     USER_ROWS,
+    bare_user,  # noqa: F401  (the fixture)
     build_world,
     dump,
     exists,
     fts_snapshot,
     owned_ids,
+    paths,  # noqa: F401  (the fixture)
     table_names,
     user_rows,
+    world,  # noqa: F401  (the fixture)
 )
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
-
-
-@pytest.fixture
-def paths(world):
-    return DeletePaths.from_settings(world.settings)
 
 
 def _crash_after(monkeypatch, step_number):
@@ -88,7 +80,7 @@ def test_the_world_covers_every_table(world):
 
 
 def test_each_registry_owner_predicate_selects_exactly_that_users_rows(world):
-    """Plan D15: the purge deletes each table by its registry predicate. A
+    """The purge deletes each table by its registry predicate. A
     uuid-keyed child whose predicate matched on ``tracks.id`` would select
     nothing (FK cascades would hide that in the purge itself), so check the
     predicate directly against the independent ``USER_ROWS``."""
@@ -107,22 +99,32 @@ def test_there_are_exactly_five_steps():
 # --- guards (before anything changes) -----------------------------------------------
 
 
-def test_guards_pass_for_an_ordinary_user(world, paths):
-    check_delete_guards(_sam(world), paths)
+def _bare_sam(bare):
+    return bare.db.get_user(bare.sam)
 
 
-def test_guards_pass_when_the_user_has_no_folders_yet(world, paths):
-    shutil.rmtree(world.files["sam_music"])
-    shutil.rmtree(world.settings.user_import_dir / "Sam")
-    check_delete_guards(_sam(world), paths)
+def test_guards_pass_for_an_ordinary_user(bare_user):
+    settings = bare_user.settings
+    (settings.music_library_dir / "Sam").mkdir(parents=True)
+    (settings.user_import_dir / "Sam").mkdir(parents=True)
+    (settings.music_library_dir / ".import-unpack" / f"u{bare_user.sam}").mkdir(parents=True)
+
+    check_delete_guards(_bare_sam(bare_user), bare_user.paths)
+
+
+def test_guards_pass_when_the_user_has_no_folders_yet(bare_user):
+    assert not (bare_user.settings.music_library_dir / "Sam").exists()
+    assert not (bare_user.settings.user_import_dir / "Sam").exists()
+
+    check_delete_guards(_bare_sam(bare_user), bare_user.paths)
 
 
 @pytest.mark.parametrize("folder", ["", ".", "..", "a/b", "..\\x", ".staging", "/tmp"])
-def test_guards_refuse_a_folder_that_is_not_one_plain_component(world, paths, folder):
-    sql(world.db, "UPDATE users SET library_folder = ? WHERE id = ?", (folder, world.sam))
+def test_guards_refuse_a_folder_that_is_not_one_plain_component(bare_user, folder):
+    sql(bare_user.db, "UPDATE users SET library_folder = ? WHERE id = ?", (folder, bare_user.sam))
 
     with pytest.raises(DeleteRefused):
-        check_delete_guards(_sam(world), paths)
+        check_delete_guards(_bare_sam(bare_user), bare_user.paths)
 
 
 def _replace_with_symlink(path, target):
@@ -135,7 +137,7 @@ def test_guards_refuse_a_symlinked_user_root(world, paths, root):
     target = {
         "music": world.files["sam_music"],
         "import": world.settings.user_import_dir / "Sam",
-        "workspace": world.settings.app_data_dir / "workspace" / f"u{world.sam}",
+        "workspace": world.settings.music_library_dir / ".import-unpack" / f"u{world.sam}",
     }[root]
     _replace_with_symlink(target, world.files["alex_music"])
     before = dump(world.db)
@@ -194,7 +196,7 @@ def test_step_2_removes_only_the_users_files_and_follows_no_symlink(world, paths
 
     assert not exists(world.files["sam_music"])
     assert not exists(world.settings.user_import_dir / "Sam")
-    assert not exists(world.settings.app_data_dir / "workspace" / f"u{world.sam}")
+    assert not exists(world.settings.music_library_dir / ".import-unpack" / f"u{world.sam}")
     for path in _sam_files(world):
         assert not exists(path), path
     for path in _alex_files(world):
@@ -248,7 +250,7 @@ def test_step_3_leaves_no_fts_ghost_of_the_user(world, paths, monkeypatch):
     zebra = sql(world.db, "SELECT id FROM tracks WHERE uuid_id = ?", (world.sam_uuids[1],))[0][0]
     assert before[("fts_tracks", "renamedtitle")] == {zebra}
     assert before[("fts_tracks", "zebrafish")] == set()  # edited away
-    # Zebrafish has album artist " Samvarious " (m-R1-04): it names the
+    # Zebrafish has album artist " Samvarious ": it names the
     # artist row and the track's FTS artist.
     assert before[("fts_artists", "samvarious")] and before[("fts_albums", "samonly")]
     assert before[("fts_tracks", "samvarious")] == {zebra}
@@ -371,11 +373,11 @@ def test_a_failure_inside_step_3_rolls_the_whole_transaction_back(world, paths, 
     assert before["tracks"] == marked["tracks"]
 
 
-# --- review round (M.2b-review.md) ------------------------------------------------------
+# --- the art sweep and misconfigured directories ----------------------------------------
 
 
 def test_the_art_sweep_matches_by_name_not_by_stored_directory(world, paths, baseline):
-    """#1: a data dir reached by another spelling (APFS case, a moved or restored
+    """A data dir reached by another spelling (APFS case, a moved or restored
     backup) must not make every referenced art file look orphaned."""
     for name in ("a", "c", "d"):
         art_id, path = world.art[name]
@@ -391,7 +393,7 @@ def test_the_art_sweep_matches_by_name_not_by_stored_directory(world, paths, bas
 
 
 def test_the_art_sweep_removes_only_art_named_files(world, paths):
-    """#2: anything in cover_art/ that is not ``<sha256>.<ext>`` is not ours."""
+    """Anything in cover_art/ that is not ``<sha256>.<ext>`` is not ours."""
     run_user_delete(world.db, world.sam, paths)
 
     assert world.files["not_art_photo"].exists()
@@ -422,7 +424,7 @@ def _overlapping_world(tmp_path, monkeypatch, **overrides):
 
 @pytest.mark.parametrize("folder", ["music", "data", "import"])
 def test_a_user_root_that_is_a_configured_directory_is_refused(tmp_path, monkeypatch, folder):
-    """#3: USER_IMPORT_DIR misconfigured as the parent of the other dirs: a user
+    """USER_IMPORT_DIR misconfigured as the parent of the other dirs: a user
     whose folder is named like one of them must not take it down."""
     world, paths = _overlapping_world(tmp_path, monkeypatch, user_import_dir=tmp_path)
     victim = add_user(world.db, folder)
@@ -438,10 +440,13 @@ def test_a_user_root_that_is_a_configured_directory_is_refused(tmp_path, monkeyp
 
 
 def test_a_user_root_containing_another_users_root_is_refused(tmp_path, monkeypatch):
-    """#3: with USER_IMPORT_DIR = APP_DATA_DIR (misconfigured), user "workspace"
-    has an import root that holds every other user's workspace."""
-    world, paths = _overlapping_world(tmp_path, monkeypatch, user_import_dir=tmp_path / "data")
-    victim = add_user(world.db, "workspace")
+    """With USER_IMPORT_DIR = MUSIC_LIBRARY_DIR/.import-unpack (misconfigured),
+    a user whose folder is named u<alex's id> has an import root that is Alex's
+    unpack folder."""
+    world, paths = _overlapping_world(
+        tmp_path, monkeypatch, user_import_dir=tmp_path / "music" / ".import-unpack"
+    )
+    victim = add_user(world.db, f"u{world.alex}")
     before = dump(world.db)
 
     with pytest.raises(DeleteRefused):
@@ -451,7 +456,7 @@ def test_a_user_root_containing_another_users_root_is_refused(tmp_path, monkeypa
     assert world.files["alex_workspace"].exists()
 
 
-# --- Phase 8A.3c: the user's deletion quarantine (.deleting/<id>, decision O2) ---------
+# --- the user's deletion quarantine (.deleting/<id>) ----------------------------------
 
 
 def _quarantine(world, uid):
@@ -488,7 +493,7 @@ def test_a_symlinked_quarantine_folder_is_refused(world, paths):
     assert alex_q.read_bytes() == b"quarantined master"
 
 
-# --- sign-off DEV-7-14 point 1: import-folder archive unpacks ---------------------------
+# --- import-folder archive unpacks ------------------------------------------------------
 
 
 def test_a_users_import_unpack_reservations_and_unpack_folders_go_with_the_user(world, paths):
@@ -497,7 +502,7 @@ def test_a_users_import_unpack_reservations_and_unpack_folders_go_with_the_user(
     ``import_unpack``: both go with the user, the other user's stay."""
     from app.services.storage_ledger import IMPORT_UNPACK
 
-    workspace = world.settings.app_data_dir / "workspace"
+    workspace = world.settings.music_library_dir / ".import-unpack"
     for uid in (world.sam, world.alex):
         sql(world.db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
                       "lease_boot_id, created_at) VALUES (?, ?, NULL, 500, 'boot', 0)", (uid, IMPORT_UNPACK))

@@ -1,6 +1,6 @@
-// SC-13 (5-U05): SingleFlightRunner — one pass at a time across triggers,
-// coalesced reruns, budgeted passes that yield, backoff-paced retries that
-// recovery edges may bypass, failures that never escape, and quiesce.
+// SingleFlightRunner — one pass at a time across triggers, coalesced reruns,
+// budgeted passes that yield, backoff-paced retries that recovery edges may
+// bypass, failures that never escape, and quiesce.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -167,8 +167,7 @@ void main() {
     expect(timers.scheduled.single.active(), isFalse, reason: 'retry cancelled');
   });
 
-  // Audit 5A(a) #3: a "sync now" made while a pass runs must survive that
-  // pass failing.
+  // A "sync now" made while a pass runs must survive that pass failing.
   test('a bypass request during a pass that then fails reruns at once',
       () async {
     runner.request('poll');
@@ -235,9 +234,79 @@ void main() {
     expect(timers.scheduled.single.active(), isFalse);
   });
 
-  // Phase M §7.7 / SC-13 Phase M (M-U24): a pass that hit a 401 parks the
-  // runner until the scope rebuild (a new runner): no backoff retry, and
-  // later requests start no pass, instead of retrying every 30 s.
+  test('a pass done with rerunAfter arms one timer of that time and resets '
+      'the backoff', () async {
+    runner.request('timer');
+    await settle();
+    pending[0].complete(const PassFailed(BackoffReason.transient));
+    await settle();
+    timers.fireLast();
+    await settle();
+    pending[1].complete(const PassFailed(BackoffReason.transient));
+    await settle();
+    expect(timers.scheduled.last.delay, const Duration(seconds: 2));
+    timers.fireLast();
+    await settle();
+    pending[2].complete(const PassDone(rerunAfter: Duration(seconds: 2)));
+    await settle();
+    expect(timers.scheduled, hasLength(3));
+    expect(timers.scheduled.last.delay, const Duration(seconds: 2));
+    expect(timers.scheduled.last.active(), isTrue);
+    expect(passes, hasLength(3));
+
+    timers.fireLast();
+    await settle();
+    expect(passes, hasLength(4), reason: 'the timer runs one more pass');
+    pending[3].complete(const PassFailed(BackoffReason.transient));
+    await settle();
+    expect(
+      timers.scheduled.last.delay,
+      const Duration(seconds: 1),
+      reason: 'the ladder starts again at its first step',
+    );
+  });
+
+  test('a request before the rerun timer runs a pass at once, and the timer '
+      'does not start a second one', () async {
+    runner.request('timer');
+    await settle();
+    pending[0].complete(const PassDone(rerunAfter: Duration(seconds: 2)));
+    await settle();
+    final rerun = timers.scheduled.single;
+    expect(rerun.active(), isTrue);
+
+    runner.request('now');
+    await settle();
+    expect(passes, hasLength(2));
+    expect(passes.last, {'now'});
+    expect(rerun.active(), isFalse, reason: 'the pass replaced the timer');
+
+    rerun.fire();
+    await settle();
+    expect(passes, hasLength(2), reason: 'the pass running is not doubled');
+    pending[1].complete(const PassDone());
+    await settle();
+    expect(passes, hasLength(2));
+    expect(timers.scheduled, hasLength(1));
+  });
+
+  test('quiesce cancels the pending rerun timer', () async {
+    runner.request('timer');
+    await settle();
+    pending[0].complete(const PassDone(rerunAfter: Duration(seconds: 2)));
+    await settle();
+    final rerun = timers.scheduled.single;
+    expect(rerun.active(), isTrue);
+    await runner.quiesce();
+    expect(rerun.active(), isFalse);
+    rerun.fire();
+    await settle();
+    expect(passes, hasLength(1));
+  });
+
+  // A pass that hit a 401 parks the runner until the scope rebuild (a
+  // new runner): no backoff retry, and later requests start no pass,
+  // instead of retrying every 30 s.
   test('a parked pass schedules no retry and later requests run nothing',
       () async {
     runner.request('timer');

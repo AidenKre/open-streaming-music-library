@@ -1,4 +1,4 @@
-"""SC-16d POSIX single-instance guard."""
+"""POSIX single-instance guard."""
 
 import errno
 import fcntl
@@ -34,8 +34,6 @@ def acquire_instance_lock(app_data_dir: Path) -> InstanceLock:
         os.close(fd)
         if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
             # The caller says it once: the server logs it, the admin tool prints its own line.
-            raise InstanceLockHeld(
-                f"Another instance holds {lock_path}; run with --workers 1"
-            ) from exc
+            raise InstanceLockHeld("Another OSML process holds the data folder's lock.") from exc
         raise
     return InstanceLock(fd)

@@ -1,6 +1,4 @@
-"""Phase 8A.4: the duplicates API (spec §3 "Possible duplicates needs no
-switch", §4 duplicates rows; SC-25 with DEV-6.5-02; SC-16l; SC-22; review
-8-U10).
+"""The duplicates API.
 
 Pairs are planted with plain SQL for the app's master admin (the client's
 user); expected orders and shapes are written out here, never derived from
@@ -34,8 +32,8 @@ class Lib:
 
     def track(self, *, on_disk=False, owner=None):
         self.count += 1
-        # Fix round 1 (8-R1-29): masters live under the owner's root, as in
-        # production; master_present now uses the worker's path check.
+        # Masters live under the owner's root, as in production;
+        # master_present uses the worker's path check.
         folder = self.db.get_user(owner or self.owner)["library_folder"]
         path = self.tmp_path / "music" / folder / f"t{self.count}.flac"
         if on_disk:
@@ -56,6 +54,30 @@ class Lib:
 @pytest.fixture
 def lib(app_client, tmp_path):
     return Lib(app_client, tmp_path)
+
+
+@pytest.fixture(scope="module")
+def seeded():
+    return {}
+
+
+@pytest.fixture(scope="module")
+def module_app_seed(seeded, tmp_path_factory):
+    def seed(client):
+        lib = Lib(client, tmp_path_factory.mktemp("duplicates-seed"))
+        seeded["lib"] = lib
+        seeded["tiers"] = planted_tiers(lib)
+        a, b = lib.track(), lib.track()
+        # The pair is listed too, so its key is part of everything the list holds.
+        seeded["tiers"].append(lib.plant(a, b))
+        seeded["pair"] = (a, b)
+    return seed
+
+
+@pytest.fixture
+def shared(module_app_client, seeded):
+    """The module's seeded app, for tests that only read it or are refused."""
+    return seeded["lib"]
 
 
 def all_pairs(uuids):
@@ -115,10 +137,10 @@ def planted_tiers(lib):
 
 
 @pytest.mark.parametrize("limit", [7, 25, 100])
-def test_tied_pairs_are_traversed_completely_over_http(lib, limit):
-    keys = planted_tiers(lib)
+def test_tied_pairs_are_traversed_completely_over_http(shared, seeded, limit):
+    keys = seeded["tiers"]
 
-    pages = traverse(lib.client, limit)
+    pages = traverse(shared.client, limit)
 
     seen = [wire_key(p) for page in pages for p in page]
     assert seen == expected_order(keys)
@@ -126,10 +148,10 @@ def test_tied_pairs_are_traversed_completely_over_http(lib, limit):
     assert len(pages[-1]) <= limit
 
 
-def test_the_default_page_is_25_open_pairs_with_a_next_cursor_of_the_keyset_only(lib):
-    keys = expected_order(planted_tiers(lib))
+def test_the_default_page_is_25_open_pairs_with_a_next_cursor_of_the_keyset_only(shared, seeded):
+    keys = expected_order(seeded["tiers"])
 
-    body = lib.client.get("/tracks/duplicates").json()
+    body = shared.client.get("/tracks/duplicates").json()
 
     assert [wire_key(p) for p in body["pairs"]] == keys[:25]
     band, score, a, b = decode(body["next_after"])
@@ -181,7 +203,6 @@ def test_a_pair_carries_both_track_summaries_with_unknowns_null_and_no_path(lib)
     assert str(lib.tmp_path) not in r.text and "file_path" not in r.text
 
 
-# Sign-off OPEN-A-11 alternative 1 (with OPEN-8-07 row 2, DEV-8-17 item 18):
 # ``master_present`` is three-valued. A path the server refuses to judge (a
 # symlink on the way, a folder where the file should be, a path outside the
 # owner's root, a library root that is not there) is unknown (null), never
@@ -194,7 +215,7 @@ def _copies(lib):
 
 
 def test_a_symlinked_master_is_unknown(lib):
-    """8-R1-29 / U13 B-02: one master check for the preview, this list and the
+    """One master check for the preview, this list and the
     worker: a symlink to a file outside the root is not judged."""
     outside = lib.tmp_path / "elsewhere" / "real.flac"
     outside.parent.mkdir(parents=True)
@@ -217,7 +238,7 @@ def _root(lib):
 
 
 def test_a_master_under_a_symlinked_folder_is_unknown(lib):
-    """Review r2 8-R2-05(b): a symlink in a parent folder counts too."""
+    """A symlink in a parent folder counts too."""
     outside = lib.tmp_path / "elsewhere"
     outside.mkdir()
     (outside / "real.flac").write_bytes(b"real bytes")
@@ -262,7 +283,7 @@ def test_a_master_outside_the_owners_root_is_unknown(lib):
 
 def test_a_library_root_that_is_not_there_makes_every_copy_unknown(lib):
     """An unmounted library volume: the files may be intact, so no copy is
-    reported missing (the case the audit found: every pair said missing)."""
+    reported missing."""
     a, b = lib.track(), lib.track()
     lib.plant(a, b)
     assert not _root(lib).exists()
@@ -325,8 +346,8 @@ def test_the_list_works_with_the_delete_switch_off(lib):
     assert [wire_key(p) for p in r.json()["pairs"]] == [key]
 
 
-def test_the_largest_cursor_is_accepted(lib):
-    lib.plant(lib.track(), lib.track(), kind="fingerprint", band_rank=2, score=0.7)
+def test_the_largest_cursor_is_accepted(shared):
+    lib = shared
     largest = cursor(2, -1.7976931348623157e308, "ffffffff-ffff-ffff-ffff-ffffffffffff",
                      "ffffffff-ffff-ffff-ffff-ffffffffffff")
 
@@ -349,7 +370,8 @@ def test_the_largest_cursor_is_accepted(lib):
                              b'"00000000-0000-4000-8000-000000000002"]').decode(),
     cursor(0, 1.0, "00000000-0000-4000-8000-000000000001", "x" * 600),
 ])
-def test_a_malformed_cursor_is_422_invalid_cursor(lib, after):
+def test_a_malformed_cursor_is_422_invalid_cursor(shared, after):
+    lib = shared
     r = lib.client.get("/tracks/duplicates", params={"after": after})
 
     assert r.status_code == 422, r.text
@@ -357,7 +379,8 @@ def test_a_malformed_cursor_is_422_invalid_cursor(lib, after):
 
 
 @pytest.mark.parametrize("params", [{"status": "deleted"}, {"limit": 0}, {"limit": 101}])
-def test_a_bad_status_or_limit_is_422(lib, params):
+def test_a_bad_status_or_limit_is_422(shared, params):
+    lib = shared
     assert lib.client.get("/tracks/duplicates", params=params).status_code == 422
 
 
@@ -482,7 +505,7 @@ def test_restore_reopens_a_dismissed_pair_and_is_idempotent(lib):
         assert stored(lib, a, b)["status"] == "open"
 
 
-# --- sign-off OPEN-8-02: Restore re-checks the pair ---------------------------------------------
+# --- Restore re-checks the pair ---------------------------------------------
 # A pair marked "Not duplicates" is never matched again. Restore sends both of
 # its tracks back to matching in the same transaction and wakes the identity
 # worker, so a pair whose tracks no longer match leaves the list (or takes its
@@ -568,9 +591,9 @@ def test_a_restored_pair_that_still_matches_keeps_its_type_after_the_worker_has_
     ("fingerprint", 2, {"fp_state": "low_information"}),
 ], ids=["exact unsupported", "print too short", "print low information"])
 def test_a_restored_pair_whose_track_is_no_longer_comparable_is_removed(lib, kind, band_rank, layer):
-    """Review r1: the not-comparable rule never touches a dismissed pair, so a
-    track that became not comparable while its pair was dismissed must lose
-    the restored pair at its next match run."""
+    """The not-comparable rule never touches a dismissed pair, so a track
+    that became not comparable while its pair was dismissed must lose the
+    restored pair at its next match run."""
     a = settled(lib, "a", b"the same audio")
     # A print pair is between two different encodings; an exact pair between equal audio.
     b = settled(lib, "b", b"the same audio" if kind == "exact" else b"another encoding")
@@ -651,9 +674,9 @@ def test_a_missing_unknown_foreign_or_pending_pair_answers_one_404(lib, action):
     {"uuid_a": UNKNOWN_A, "uuid_b": UNKNOWN_B, "status": "open"},
     [UNKNOWN_A, UNKNOWN_B],
 ])
-def test_a_malformed_body_is_422(lib, body):
-    a, b = lib.track(), lib.track()
-    lib.plant(a, b)
+def test_a_malformed_body_is_422(shared, seeded, body):
+    lib = shared
+    a, b = seeded["pair"]
 
     r = lib.client.post("/tracks/duplicates/dismiss", json=body)
 
@@ -670,12 +693,17 @@ def test_dismiss_and_restore_work_with_the_delete_switch_off(lib):
     assert post(lib, "restore", a, b).status_code == 200
 
 
-# ── review r1 8-R1-11: the 64 KiB body cap and no declared body (U02d, U02e) ─
+# ── the 64 KiB body cap and no declared body ─
 
 
 def _pair_body(lib, size: int) -> bytes:
     a, b = lib.track(), lib.track()
     lib.plant(a, b)
+    return _sized_body((a, b), size)
+
+
+def _sized_body(pair, size: int) -> bytes:
+    a, b = pair
     body = json.dumps({"uuid_a": a, "uuid_b": b}).encode()
     return body[:-1] + b" " * (size - len(body)) + body[-1:]
 
@@ -691,8 +719,9 @@ def test_a_body_of_exactly_64_kib_is_read(lib, route):
 
 
 @pytest.mark.parametrize("route", ["/tracks/duplicates/dismiss", "/tracks/duplicates/restore"])
-def test_a_body_over_64_kib_without_content_length_is_413_and_changes_nothing(lib, route):
-    raw = _pair_body(lib, 64 * 1024 + 1)
+def test_a_body_over_64_kib_without_content_length_is_413_and_changes_nothing(shared, seeded, route):
+    lib = shared
+    raw = _sized_body(seeded["pair"], 64 * 1024 + 1)
     before = sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
 
     r = lib.client.post(route, content=iter([raw[:1000], raw[1000:]]),
@@ -702,7 +731,7 @@ def test_a_body_over_64_kib_without_content_length_is_413_and_changes_nothing(li
     assert sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates") == before
 
 
-# Review r2 8-R2-05(c): the other two pairings of size and framing.
+# The other two pairings of size and framing.
 
 
 @pytest.mark.parametrize("route", ["/tracks/duplicates/dismiss", "/tracks/duplicates/restore"])
@@ -716,8 +745,9 @@ def test_a_chunked_body_of_exactly_64_kib_is_read(lib, route):
 
 
 @pytest.mark.parametrize("route", ["/tracks/duplicates/dismiss", "/tracks/duplicates/restore"])
-def test_a_declared_length_over_64_kib_is_413_and_changes_nothing(lib, route):
-    raw = _pair_body(lib, 64 * 1024 + 1)
+def test_a_declared_length_over_64_kib_is_413_and_changes_nothing(shared, seeded, route):
+    lib = shared
+    raw = _sized_body(seeded["pair"], 64 * 1024 + 1)
     before = sql(lib.db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
 
     r = lib.client.post(route, content=raw, headers={"Content-Type": "application/json"})
@@ -730,7 +760,8 @@ def test_a_declared_length_over_64_kib_is_413_and_changes_nothing(lib, route):
     "/tracks/duplicates/dismiss", "/tracks/duplicates/restore",
     "/tracks/deletions/preview", "/tracks/deletions",
 ])
-def test_the_phase_8_posts_declare_no_pydantic_body_parameter(lib, path):
+def test_the_phase_8_posts_declare_no_pydantic_body_parameter(shared, path):
+    lib = shared
     [route] = [r for r in lib.client.app.routes
                if getattr(r, "path", None) == path and "POST" in getattr(r, "methods", ())]
     assert route.dependant.body_params == []

@@ -1,6 +1,5 @@
-"""Phase 8A.3d S3 (spec §5 "Startup recovery before serving consumers", cases
-2 and 5, "No unrelated path may be overwritten during recovery"; review
-8-U06, 8-D09): the "deletion journal" step where a file sits in quarantine.
+"""The "deletion journal" step where a file sits in quarantine. No unrelated path
+may be overwritten during recovery.
 
 - Journal + own live track at the journaled revision + the journaled file in
   quarantine + nothing at the original path: the master is put back (a
@@ -28,20 +27,15 @@ import pytest
 from tests.deletion_recovery_helpers import crashed_at, disk, recover, restarted_db
 from tests.deletion_world import (
     add_master,
-    build_world,
     item,
     journal,
     live,
     path_of,
     revision,
     sql,
-)
+    world,
+)  # noqa: F401  (``world`` is the fixture)
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def quarantine_of(world, uuid_id):
@@ -61,7 +55,7 @@ def snapshot(world, uuid_id):
     return {"journal": journal(world, uuid_id), "disk": disk(world)}
 
 
-# ── case 2: restore an uncommitted deletion ─────────────────────────────────
+# ── restore an uncommitted deletion ─────────────────────────────────────────
 
 
 @pytest.mark.parametrize("point", ["after_rename", "after_moved"])
@@ -121,11 +115,10 @@ def test_a_foreign_file_at_the_quarantine_path_is_kept_and_the_journal_cleared(w
 
 
 def test_original_and_quarantine_both_missing_clears_the_journal_and_touches_no_file(world):
-    # Changed by fix round 1 (8-R1-05, TR-DELETE-03): with the owner's root
-    # proven present, a master gone from both places is no longer a journal
-    # kept for ever; the journal is cleared (no file exists to protect) and the
-    # rerun deletes the track as a catalog-only deletion
-    # (test_deletion_kept_journals.py). Was: kept, item recovery_required.
+    # With the owner's root proven present, a master gone from both places is
+    # not a journal kept for ever; the journal is cleared (no file exists to
+    # protect) and the rerun deletes the track as a catalog-only deletion
+    # (test_deletion_kept_journals.py).
     uuid_id, rev, op = crashed_at(world, "after_rename")
     os.unlink(quarantine_of(world, uuid_id))
     before = snapshot(world, uuid_id)
@@ -177,7 +170,7 @@ def test_an_original_path_another_track_names_is_never_restored_to(world):
     uuid_id, rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     other = add_master(world, "Other/x.flac")
-    # Two rows naming one file: the state the unique index now refuses.
+    # Two rows naming one file: the state the unique index refuses.
     allow_two_tracks_on_one_path(world.db)
     set_track_path(world.db, other, master)
     before = snapshot(world, uuid_id)
@@ -333,8 +326,8 @@ def test_a_journal_whose_track_points_into_another_owners_root_touches_nothing(w
 
 
 def test_a_kept_journal_is_resolved_once_the_original_path_is_free_again(world):
-    """End state N1: a journal kept because the original path was taken is
-    put back on a later start once the path is free."""
+    """A journal kept because the original path was taken is put back on a
+    later start once the path is free."""
     uuid_id, rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     master.write_bytes(b"in the way")
@@ -351,8 +344,7 @@ def test_a_kept_journal_is_resolved_once_the_original_path_is_free_again(world):
 @pytest.mark.requires_chmod_denial
 def test_an_unreadable_quarantine_beside_an_intact_original_keeps_the_journal(world):
     """Unknown is never "free": with the original intact and the quarantine
-    path unreadable, the journal is not cleared (the mutation spot-check that
-    read an unreadable quarantine as free survived without this test)."""
+    path unreadable, the journal is not cleared."""
     uuid_id, rev, op = crashed_at(world, "after_journal")
     op_dir = os.path.dirname(quarantine_of(world, uuid_id))
     os.makedirs(op_dir)

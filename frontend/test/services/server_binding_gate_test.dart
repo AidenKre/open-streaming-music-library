@@ -1,4 +1,4 @@
-// SC-01 rule 1: binding verification is a GATE, not a step.
+// Binding verification is a GATE, not a step.
 //
 // Each connection (session activation, networkRecovered, appResume) starts a
 // verification that fetches /app/info DIRECTLY (never the prefs-cached blob).
@@ -11,14 +11,12 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -26,7 +24,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 class _FakeTimers {
   final scheduled = <({Duration delay, void Function() fire})>[];
@@ -130,7 +130,7 @@ void main() {
     );
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase(closeAtEnd: false);
       repo = ServerBindingRepository(db);
       timers = _FakeTimers();
       probes = [];
@@ -303,8 +303,8 @@ void main() {
       expect(released, isTrue);
     });
 
-    // Audit 5A.0(c) #2: each connection has its own verdict; an older
-    // connection's late answer never overwrites a newer one's.
+    // Each connection has its own verdict; an older connection's late answer
+    // never overwrites a newer one's.
     test('a late answer from an older connection is ignored', () async {
       await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
       unawaited(gate.startConnection('http://a')); // connection 1
@@ -333,8 +333,8 @@ void main() {
       expect((await repo.current())!.lastBaseUrl, 'http://a');
     });
 
-    // Audit 5A.0(c) #3, D11: a bound row answered by a server WITHOUT an
-    // instance id can't prove it's the same server: unverified, retrying.
+    // A bound row answered by a server WITHOUT an instance id can't prove it's
+    // the same server: unverified, retrying.
     test('a bound row and a server without an instance id stay unverified',
         () async {
       await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
@@ -392,10 +392,10 @@ void main() {
       expect(seen, [BindingVerifying, BindingVerified]);
     });
 
-    // Review r3 m-R3-01 (spec §7.2, §7.4): a request that does not go through
-    // the token client (cover art) asks the gate whether the token may go
-    // with it. Before the first verdict it waits, for a bounded time; after a
-    // verdict it answers at once, and only a verified URL gets a yes.
+    // A request that does not go through the token client (cover art) asks the
+    // gate whether the token may go with it. Before the first verdict it waits,
+    // for a bounded time; after a verdict it answers at once, and only a
+    // verified URL gets a yes.
     group('whenMaySendTokenTo', () {
       bool? answer;
       void ask(String url) {
@@ -475,8 +475,8 @@ void main() {
         expect(answer, isFalse);
       });
 
-      // Sign-off OPEN-M-11: an unstarted gate has no verdict coming (an
-      // offline launch never starts it, m-R3c-01), so it answers at once.
+      // An unstarted gate has no verdict coming (an offline launch never
+      // starts it), so it answers at once.
       test('before any connection: no at once, without waiting', () async {
         ask('http://a');
         await settle();
@@ -539,8 +539,8 @@ void main() {
         expect(boundTimers(), isEmpty);
       });
 
-      // Sign-off OPEN-M-11: a re-probe (appResume, networkRecovered) is not
-      // verified: the request waits for that probe's verdict.
+      // A re-probe (appResume, networkRecovered) is not verified: the request
+      // waits for that probe's verdict.
       test('a re-probe of the verified URL waits for its verdict, then yes',
           () async {
         unawaited(gate.startConnection('http://a'));
@@ -574,9 +574,9 @@ void main() {
       });
     });
 
-    // Sign-off OPEN-M-11 (2026-11-17): the transport attaches the session
-    // token only while this connection is verified (allowsTokenTo), and a
-    // request waits only for a verdict that is pending (verdictSettled).
+    // The transport attaches the session token only while this connection is
+    // verified (allowsTokenTo), and a request waits only for a verdict that is
+    // pending (verdictSettled).
     group('token permit (sign-off OPEN-M-11)', () {
       Future<void> verify() async {
         unawaited(gate.startConnection('http://a'));
@@ -754,9 +754,9 @@ void main() {
         expect(await settledNow(), isTrue);
       });
 
-      // Part N review F1: a retry of a failed check (or a new connection
-      // after one) is not a fresh start: until a verdict other than a
-      // failed check, the last settled verdict is still "failed".
+      // A retry of a failed check (or a new connection after one) is not a
+      // fresh start: until a verdict other than a failed check, the last
+      // settled verdict is still "failed".
       test('lastVerdictFailed: set by a failed check, kept through its '
           'retries and a new connection, cleared by any other verdict',
           () async {
@@ -799,9 +799,9 @@ void main() {
         expect(gate.allowsTokenTo(Uri.parse('http://a/tracks')), isFalse);
       });
 
-      // U21-FE-SESSION-A-07: stopping and a different-instance report forget
-      // the verified URL, so the revoke rule does not count the re-probe
-      // that follows as a re-probe of a verified server.
+      // Stopping and a different-instance report forget the verified URL, so
+      // the revoke rule does not count the re-probe that follows as a re-probe
+      // of a verified server.
       test('after a stop or a different-instance report, a new probe of the '
           'same URL is not a verified re-probe', () async {
         await repo.recordVerified(token, instanceId: 'inst-1', baseUrl: 'http://a');
@@ -828,9 +828,9 @@ void main() {
     });
   });
 
-  // Audit 5A.0(c) #9: the production wiring (real provider, real direct
-  // /app/info probe) — a failed probe is unverified, never "legacy", and
-  // the prefs-cached app info is never consulted.
+  // The production wiring (real provider, real direct /app/info probe) — a
+  // failed probe is unverified, never "legacy", and the prefs-cached app info
+  // is never consulted.
   group('serverBindingGateProvider (production probe)', () {
     late AppDatabase db;
     late ProviderContainer c;
@@ -842,11 +842,10 @@ void main() {
         }),
       });
       final api = testApiClient('http://srv', MockClient((req) async => appInfo));
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase(closeAtEnd: false);
       await ServerBindingRepository(db)
           .ensureProvisional('http://srv', userId: 1, instanceId: 'inst-7');
-      c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
+      c = testContainer(db: db, disposeAtEnd: false, overrides: [
         apiClientProvider.overrideWithValue(api),
         credentialsProvider.overrideWithValue(testCredentials),
       ]);

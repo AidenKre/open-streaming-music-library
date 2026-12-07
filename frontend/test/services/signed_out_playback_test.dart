@@ -1,8 +1,8 @@
-// Phase M §7.7 (M-U24, unit level): a 401 is not a logout. Local,
-// downloaded and already-buffered audio keeps playing: signing out by a 401
-// quiesces no participant (playback admission stays open, listens and
-// history are not closed), rotates and wipes nothing, and does not rebuild
-// the scope. Only the banner's Log in (a logout) does that.
+// A 401 is not a logout. Local, downloaded and already-buffered audio keeps
+// playing: signing out by a 401 quiesces no participant (playback admission
+// stays open, listens and history are not closed), rotates and wipes nothing,
+// and does not rebuild the scope. Only the banner's Log in (a logout) does
+// that.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
@@ -13,23 +13,16 @@ import 'package:frontend/services/session_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/revoked_session.dart';
+import '../helpers/session_parts.dart';
 
 final _events = <String>[];
 
-class _Quiesce implements Quiescable {
-  _Quiesce(this.quiesceName);
-  @override
-  final String quiesceName;
-  @override
-  Future<void> quiesce() async => _events.add('quiesce $quiesceName');
-}
-
-class _Wipe implements LocalResettable {
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
-  Future<void> resetLocalState() async => _events.add('wipe');
-}
+/// A stopping participant that adds `quiesce <name>` to [_events].
+RecordingQuiescable _quiesce(String name) => RecordingQuiescable(
+  name,
+  <String>[],
+  onQuiesce: () async => _events.add('quiesce $name'),
+);
 
 void main() {
   late RevokedSession s;
@@ -39,11 +32,18 @@ void main() {
     s = await RevokedSession.create(
       overrides: [
         localQuiescablesProvider.overrideWithValue([
-          _Quiesce('playback'),
-          _Quiesce('listens'),
-          _Quiesce('history'),
+          _quiesce('playback'),
+          _quiesce('listens'),
+          _quiesce('history'),
         ]),
-        localResettablesProvider.overrideWithValue([_Wipe()]),
+        localResettablesProvider.overrideWithValue([
+          RecordingWipe(
+            'prefs',
+            <String>[],
+            onReset: () async => _events.add('wipe'),
+            priority: ResetPriority.clearPreferences,
+          ),
+        ]),
         onSessionChangedProvider.overrideWithValue(
           () async => _events.add('onSessionChanged'),
         ),
@@ -78,10 +78,10 @@ void main() {
     expect(await s.store.read(), isNotNull);
   });
 
-  // §7.7/§7.8: "the banner's Log in performs logout" — from the signed-out
-  // state the logout still completes: participants quiesced, credentials
-  // deleted, URL kept, the scope rebuilt (it then opens at Log in), and no
-  // request carries the revoked token (the gate is not verified).
+  // The banner's Log in performs logout: from the signed-out state the logout
+  // still completes: participants quiesced, credentials deleted, URL kept, the
+  // scope rebuilt (it then opens at Log in), and no request carries the revoked
+  // token (the gate is not verified).
   test("the banner's Log in: logout completes from the signed-out state",
       () async {
     await s.session.resumeSavedSession();

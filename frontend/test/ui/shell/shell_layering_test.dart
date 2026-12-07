@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -26,21 +25,22 @@ import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/pending_edits_banner.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
-/// Audit 4B(c): keyboard reserve and state, every tab-content sheet above
-/// the chrome, Home/Search feeds' ends, the notifications count and its
-/// transitions, a strict stack order, the full player above the chrome,
-/// the opaque reduced-effects tint, the Downloaded empty state.
+/// Keyboard reserve and state, every tab-content sheet above the chrome,
+/// Home/Search feeds' ends, the notifications count and its transitions, a
+/// strict stack order, the full player above the chrome, the opaque
+/// reduced-effects tint, the Downloaded empty state.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, [
       const SeedTrack(
         uuid: 'd1',

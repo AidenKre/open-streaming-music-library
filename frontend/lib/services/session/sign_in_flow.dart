@@ -10,11 +10,11 @@ class _SignInFlow {
   final Ref _ref;
   final _PendingResetCheck _resetCheck;
 
-  /// Log in to the saved server (spec 7.5). See [_signIn].
+  /// Log in to the saved server. See [_signIn].
   Future<SignInOutcome> login(String username, String password) =>
       _signIn((api) => api.login(username, password));
 
-  /// Create an account on the saved server and sign in (spec 7.5).
+  /// Create an account on the saved server and sign in.
   Future<SignInOutcome> register(String username, String password) =>
       _signIn((api) => api.register(username, password));
 
@@ -46,7 +46,7 @@ class _SignInFlow {
     if (held != null) unawaited(revokeSignIn(held));
   }
 
-  /// The shared login/register flow, in the spec 7.5 order: the saved URL,
+  /// The shared login/register flow, in this order: the saved URL,
   /// any pending reset finished first, authentication through the unhooked
   /// client, then the (instance, user) pair compared with the binding row
   /// BEFORE the credentials are stored or any scope uses them.
@@ -91,8 +91,8 @@ class _SignInFlow {
       row = await _ref.read(serverBindingRepositoryProvider).current();
     } catch (e) {
       // The server issued a session this device cannot use: revoke it, so it
-      // does not stay valid unused; nothing was stored (pre-merge review
-      // A5-03). Revoked first: the revoke reads no `ref`.
+      // does not stay valid unused; nothing was stored. Revoked first: the
+      // revoke reads no `ref`.
       await revokeSignIn(held);
       developer.log(
         'Sign-in not finished: the binding row could not be read '
@@ -100,7 +100,7 @@ class _SignInFlow {
         name: 'SessionService',
       );
       _logDatabaseRefusal(_ref, e);
-      // A database of another version is its own screen (D3-01).
+      // A database of another version is its own screen.
       if (isDatabaseRefusal(e)) rethrow;
       return const SignInFailed(SignInNotSavedFailure.message);
     }
@@ -111,8 +111,8 @@ class _SignInFlow {
     }
     // The same (instance, user) pair as the binding row, or no row. Every
     // row carries both ids ([persistSignIn], its one writer, stores them), so
-    // a row lacking one is never the same pair. Exact on purpose (SC-01):
-    // this decides a reset, and both ids come from the server's own answers.
+    // a row lacking one is never the same pair. Exact on purpose: this
+    // decides a reset, and both ids come from the server's own answers.
     // Only the header stamp is compared leniently.
     final sameInstance = row?.instanceId == session.serverInstanceId;
     if (row == null || (sameInstance && row.userId == session.user.id)) {

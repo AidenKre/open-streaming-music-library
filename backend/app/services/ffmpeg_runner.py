@@ -1,15 +1,9 @@
 """Shared ffmpeg invocation: one place for timeout, validation, and cleanup.
 
-Both the tag writer and the transcoder used to hand-roll the same
-run/validate/unlink-on-failure block — and had already diverged (the
-transcoder had no timeout at all, so a hung ffmpeg wedged a transcode
-forever, and it discarded stderr). Fixes here land for every caller.
-
 Runs via ``Popen`` (not the simpler blocking ``subprocess.run``) so a caller
 whose ``ToolOptions`` name a ``registry`` and a ``job_id`` can cancel a running
-invocation from another thread — this is what Phase 2's conversion
-cancellation is built on. A caller whose options name no registry sees
-identical externally-observable behavior to before.
+invocation from another thread — this is what conversion cancellation is
+built on.
 
 The per-run options travel as one frozen ``ToolOptions`` value, from the code
 that starts the work down to the runner: never as loose keywords.
@@ -31,9 +25,11 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from typing import Any, Optional
 
+from app.core.disk_full import DISK_FULL_CATEGORY, output_says_disk_full
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +43,7 @@ class FfmpegError(Exception):
     and ``stderr`` can name files and tags: they are for the caller, never
     for a log line. ``category`` says what happened without either, for logs:
     "not found", "could not start", "timed out", "killed", "exit <code>",
-    "no output", "too much output" (None when the raiser gave none)."""
+    "no output", "too much output", "disk full" (None when the raiser gave none)."""
 
     category: Optional[str] = None
 
@@ -78,22 +74,12 @@ def describe_tool_error(error: BaseException) -> str:
     return f"{name} ({category})" if category else name
 
 
-def _kill_whole_group(proc: subprocess.Popen) -> None:
-    """SIGKILL the process group of a run that ended abnormally: the tool and
-    any process it started. Signalled even when the leader has already exited
-    and been reaped: the group id cannot be reused while a member exists."""
-    try:
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-
 def _kill_group(proc: subprocess.Popen) -> bool:
-    # A process already reaped (whose pid may have been reused) is never
-    # signalled. pgid == pid because the child is started with
-    # start_new_session=True.
-    if proc.poll() is not None:
-        return False
+    """SIGKILL the process group: the tool and any process it started. Signalled
+    even when the leader has exited: a child that outlived it may still hold the
+    pipe, and the group id cannot be reused while a member exists. Returns
+    whether the signal was sent."""
+    # pgid == pid: the child is started with start_new_session=True.
     try:
         os.killpg(proc.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
@@ -150,10 +136,6 @@ class FfmpegProcessRegistry:
                 return False
             return self._kill_locked(proc)
 
-    def kill_all(self) -> None:
-        with self._guard:
-            self._kill_all_locked()
-
     def close(self) -> None:
         """Kill everything registered and any process registered afterwards."""
         with self._guard:
@@ -177,21 +159,77 @@ class ToolOptions:
 
     The runners read ``registry`` and ``job_id`` (both given: the process is
     registered so ``registry.kill(job_id)`` ends it) and ``low_priority``
-    (``run_capture`` only). The command builders read ``input_format`` (the
+    (``run_capture`` and ``run_ffmpeg``). The command builders read ``input_format`` (the
     demuxer forced for staged upload bytes: ``media_input.ffmpeg_input_args``
     and ``fpcalc_input_args``); the runners never add it to a command.
 
-    Phase 10 (P1) adds the tool's thread count here, as one more field read
-    by the command builders.
+    ``held`` is what the start runs under: a pool slot, or a ``ToolLane``. With
+    the switch on (``require_held``) a start without one is refused.
     """
 
     registry: Optional[FfmpegProcessRegistry] = None
     job_id: Optional[Any] = None
     low_priority: bool = False
     input_format: Optional[str] = None
+    held: Any = None
 
 
 NO_OPTIONS = ToolOptions()
+
+
+class ToolLane(Enum):
+    PLAYBACK = "playback"
+    STARTUP = "startup"
+
+
+class ToolNotHeld(ValueError):
+    """A tool start was refused: no slot or lane, with the switch on."""
+
+
+_REQUIRE_HELD = False
+_STARTUP_LANE_OPEN = True
+
+
+def require_held(on: bool) -> None:
+    """Switch the rule on or off, process-wide: with it on, a tool starts only
+    under a live slot or an open lane."""
+    global _REQUIRE_HELD
+    _REQUIRE_HELD = bool(on)
+
+
+def close_startup_lane() -> None:
+    global _STARTUP_LANE_OPEN
+    _STARTUP_LANE_OPEN = False
+
+
+def open_startup_lane() -> None:
+    global _STARTUP_LANE_OPEN
+    _STARTUP_LANE_OPEN = True
+
+
+def _check_held(options: ToolOptions) -> None:
+    """Refuse a start without a slot or lane when the switch is on."""
+    if not _REQUIRE_HELD:
+        return
+    held = options.held
+    if held is None:
+        raise ToolNotHeld("tool started without a slot or lane")
+    if isinstance(held, ToolLane):
+        if held is ToolLane.STARTUP and not _STARTUP_LANE_OPEN:
+            raise ToolNotHeld("tool started without a slot or lane")
+        return
+    if getattr(held, "released", False):
+        raise ToolNotHeld("tool started without a slot or lane")
+
+
+def thread_args(options: ToolOptions) -> list[str]:
+    """``-threads 1`` for an ffmpeg command run under a pool slot, else nothing
+    (a lane, or no ``held``). Every ffmpeg command builder with an input puts it
+    before each ``-i`` and before the output path; ffprobe and fpcalc never get it."""
+    held = options.held
+    if held is None or isinstance(held, ToolLane):
+        return []
+    return ["-threads", "1"]
 
 
 def kill_orphaned_ffmpeg(*work_dirs: Path) -> list[int]:
@@ -237,9 +275,16 @@ def kill_orphaned_ffmpeg(*work_dirs: Path) -> list[int]:
     return killed
 
 
+# Where Linux keeps its processes; a test points it elsewhere to take the ``ps`` branch.
+_PROC_ROOT = Path("/proc")
+_PS_TIMEOUT_S = 10
+_PS_MAX_STDOUT_BYTES = 8 * 1024 * 1024
+
+
 def _list_processes() -> list[tuple[int, str, str]]:
-    """``(pid, argv[0], full command line)`` for every visible process."""
-    proc_root = Path("/proc")
+    """``(pid, argv[0], full command line)`` for every visible process. Runs at
+    start-up only, so ``ps`` runs under the start-up lane."""
+    proc_root = _PROC_ROOT
     if proc_root.is_dir():  # Linux: no external tools needed (slim images lack ps)
         procs = []
         for entry in proc_root.iterdir():
@@ -254,14 +299,16 @@ def _list_processes() -> list[tuple[int, str, str]]:
                 procs.append((int(entry.name), args[0], " ".join(args)))
         return procs
     try:
-        result = subprocess.run(
+        result = run_capture(
             ["ps", "-axww", "-o", "pid=,args="],
-            capture_output=True, text=True, timeout=10, check=False,
+            timeout_s=_PS_TIMEOUT_S,
+            max_stdout_bytes=_PS_MAX_STDOUT_BYTES,
+            options=ToolOptions(held=ToolLane.STARTUP),
         )
-    except (OSError, subprocess.SubprocessError):
+    except (FfmpegError, OSError):
         return []
     procs = []
-    for line in result.stdout.splitlines():
+    for line in result.stdout.decode("utf-8", errors="replace").splitlines():
         pid_str, _, cmdline = line.strip().partition(" ")
         cmdline = cmdline.strip()
         if pid_str.isdigit() and cmdline:
@@ -297,18 +344,19 @@ def run_ffmpeg(
     When ``options`` name both a ``registry`` and a ``job_id``, the process
     is registered for the duration of the call so ``registry.kill(job_id)``
     from another thread can interrupt it — a killed process surfaces as a
-    non-zero exit here, same code path as any other ffmpeg failure. It runs at
-    normal priority: ``low_priority`` is refused (``ValueError``), never ignored.
+    non-zero exit here, same code path as any other ffmpeg failure.
+    ``options.low_priority`` prefixes the command as in ``run_capture``.
     """
-    if options.low_priority:
-        raise ValueError("run_ffmpeg does not run at low priority")
+    _check_held(options)
     registry, job_id = options.registry, options.job_id
+    argv = _prioritised_argv(cmd, options)
     try:
         # start_new_session=True makes this process its own process-group
         # leader, so a cancel can kill the whole group, not just ffmpeg
         # itself (relevant if ffmpeg forks helpers).
         proc = subprocess.Popen(
-            cmd,
+            argv,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             start_new_session=True,
@@ -329,12 +377,12 @@ def run_ffmpeg(
             # the process leaks and the temp file may still be mid-write. The
             # whole group: a process the tool started would outlive the
             # leader and hold the stderr pipe open.
-            _kill_whole_group(proc)
+            _kill_group(proc)
             proc.communicate()
             output_path.unlink(missing_ok=True)
             raise FfmpegError(f"ffmpeg failed: {e}", category=TIMED_OUT) from e
         except BaseException:
-            _kill_whole_group(proc)
+            _kill_group(proc)
             proc.wait()
             output_path.unlink(missing_ok=True)
             raise
@@ -345,7 +393,10 @@ def run_ffmpeg(
     if proc.returncode != 0 or not output_path.exists() or output_path.stat().st_size == 0:
         output_path.unlink(missing_ok=True)
         stderr = (stderr_bytes or b"").decode("utf-8", errors="replace").strip()
-        category = _exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
+        if output_says_disk_full(stderr):
+            category = DISK_FULL_CATEGORY
+        else:
+            category = _exit_category(proc.returncode) if proc.returncode != 0 else NO_OUTPUT
         raise FfmpegError(f"ffmpeg exited {proc.returncode}: {stderr}", stderr, category=category)
 
 
@@ -377,15 +428,10 @@ _READ_CHUNK = 64 * 1024
 
 # Path of ionice -> whether ``ionice -c3`` can start a command here. Where the
 # system refuses the I/O priority (some containers), ionice exits 1 without
-# starting the command, which a caller would read as the tool failing. Only a
-# definite answer is kept: ionice ran and exited 0 (usable), ionice ran and
-# exited non-zero, or the program cannot be executed at all (both unusable).
-# A check that gave no answer (it timed out, or the system was short of
-# processes, files or memory) is not kept, but the next check waits a minute:
-# the check can take up to 10 seconds on a busy disk, and a busy server must
-# not wait for it on every tool start. _IONICE_RECHECK_AT holds, per path, the
-# monotonic time before which no new check is made; until then tools run
-# without ionice. Both dicts are guarded by _IONICE_LOCK.
+# starting the command, which a caller would read as the tool failing.
+# _IONICE_RECHECK_AT holds, per path, the monotonic time before which no new
+# check is made; until then tools run without ionice. Both dicts are guarded by
+# _IONICE_LOCK.
 _IONICE_USABLE: dict[str, bool] = {}
 _IONICE_RECHECK_AT: dict[str, float] = {}
 _IONICE_RECHECK_S = 60.0
@@ -454,6 +500,20 @@ def _low_priority_prefix() -> list[str]:
     return prefix
 
 
+def _prioritised_argv(cmd: list[str], options: ToolOptions) -> list[str]:
+    """``cmd`` behind the low-priority prefix when ``options.low_priority`` asks
+    for it and a prefix exists. The tool is resolved first, so a missing tool
+    reads "not found" and not as ``nice`` exiting 127."""
+    if not options.low_priority:
+        return cmd
+    prefix = _low_priority_prefix()
+    if not prefix:
+        return cmd
+    if shutil.which(cmd[0]) is None:
+        raise FfmpegError(f"{os.path.basename(cmd[0])} not found", category=NOT_FOUND)
+    return prefix + cmd
+
+
 def run_capture(
     cmd: list[str],
     *,
@@ -480,14 +540,9 @@ def run_capture(
     resolved first, so a missing tool is reported as "not found" rather than
     as ``nice`` exiting 127.
     """
+    _check_held(options)
     registry, job_id = options.registry, options.job_id
-    argv = cmd
-    if options.low_priority:
-        prefix = _low_priority_prefix()
-        if prefix:
-            if shutil.which(cmd[0]) is None:
-                raise FfmpegError(f"{os.path.basename(cmd[0])} not found", category=NOT_FOUND)
-            argv = prefix + cmd
+    argv = _prioritised_argv(cmd, options)
     try:
         proc = subprocess.Popen(
             argv,
@@ -510,9 +565,12 @@ def run_capture(
     out_total = 0
     err_chunks: list[bytes] = []
     err_kept = 0
-    sel = selectors.DefaultSelector()
+    sel: selectors.BaseSelector | None = None
     finished = False
     try:
+        # Made inside the try: at descriptor exhaustion it can raise, and the
+        # started child must still be killed and reaped by the finally.
+        sel = selectors.DefaultSelector()
         if use_registry:
             registry.register(job_id, proc)
         for pipe in (proc.stdout, proc.stderr):
@@ -555,11 +613,13 @@ def run_capture(
         try:
             if not finished:
                 # Abnormal exit: also kill any grandchild still holding the group.
-                _kill_whole_group(proc)
-            _kill_group(proc)
+                _kill_group(proc)
+            if proc.poll() is None:
+                _kill_group(proc)
             proc.wait()
         finally:
-            sel.close()
+            if sel is not None:
+                sel.close()
             for pipe in (proc.stdout, proc.stderr):
                 if pipe is not None:
                     pipe.close()

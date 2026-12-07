@@ -12,9 +12,9 @@ import 'package:frontend/ui/widgets/track_card.dart';
 
 export 'package:frontend/ui/home/home_sections.dart' show RailEngagement;
 
-/// One item of a feed rail (a presentation type; SC-26 keeps it in ui/).
+/// One item of a feed rail (a presentation type kept in ui/).
 /// Every entity has a stable key — (type, backend identity), so artist 7
-/// and album 7 never collide — and its [LibraryScope] (SC-06): menu actions
+/// and album 7 never collide — and its [LibraryScope]: menu actions
 /// come from `LibraryActions` for that scope, never from the visible label.
 sealed class FeedEntity {
   const FeedEntity();
@@ -581,7 +581,7 @@ class FeedStatusSection extends FeedSection {
   Widget buildSliver(BuildContext context) => SliverToBoxAdapter(child: child);
 }
 
-/// The one reusable sectioned feed (Home, Search; Phase 6 recents): a single
+/// The one reusable sectioned feed (Home, Search, recents): a single
 /// vertical [CustomScrollView] with an optional header and ordered sections,
 /// each returning a sliver keyed by its id. Never nests a vertical
 /// shrink-wrapped list. [bottomPadding] is the shell's chrome inset.

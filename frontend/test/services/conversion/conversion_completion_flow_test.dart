@@ -1,7 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,8 +20,10 @@ import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
+import '../../helpers/pump_app.dart' show teardownTree;
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_credentials.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 /// End-to-end across the conversion -> sync -> stale-download seam: the REAL
@@ -36,6 +38,7 @@ class _FakeServer {
   final List<Map<String, dynamic>> changes = [];
   final List<String> deletes = [];
   int changesGets = 0;
+  int jobsGets = 0;
 
   /// What `DELETE /jobs/{id}` does. Default: a normal confirmed cancel.
   void Function()? onDelete;
@@ -113,6 +116,7 @@ class _FakeServer {
         if (active) jobStatus = 'cancelled';
         return _json({'cancelled': active});
       }
+      jobsGets++;
       final statuses = req.url.queryParameters['status']?.split(',').toSet();
       final include = statuses == null || statuses.contains(jobStatus);
       return _json({
@@ -163,8 +167,8 @@ Future<void> _insertDownloadedTrack(AppDatabase db) async {
       fileSizeBytes: Value(3 * 1024 * 1024),
     ),
   );
-  // The sync updates the search index per track (PM-APP-SEARCH): index the
-  // seeded row, as every app write path does.
+  // The sync updates the search index per track: index the seeded row, as
+  // every app write path does.
   await db.rebuildFtsIndexes();
 }
 
@@ -181,15 +185,11 @@ void main() {
     addTearDown(() => ConversionJobsNotifier.pollInterval = originalPoll);
     ConversionJobsNotifier.pollInterval = interval;
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedTestBinding(db);
     server = _FakeServer();
     api = testApiClient('http://test:8080', server.client);
     await _insertDownloadedTrack(db);
-  });
-
-  tearDown(() async {
-    await db.close();
   });
 
   /// Pumps the banner over real providers and has the jobs notifier discover
@@ -230,16 +230,47 @@ void main() {
     return (container: container, history: history);
   }
 
-  /// Lets the unawaited post-conversion sync (several DB + HTTP hops) and
-  /// the Drift watch re-emission finish, then settles the UI.
-  Future<void> settle(WidgetTester tester) async {
-    for (var i = 0; i < 10; i++) {
+  /// Pumps one millisecond at a time until [done] holds: a wait on the
+  /// thing's own signal, with a bound only so that a signal that never comes
+  /// fails the case instead of hanging it.
+  Future<void> pumpUntil(WidgetTester tester, bool Function() done) async {
+    for (var i = 0; i < 1000 && !done(); i++) {
       await tester.pump(const Duration(milliseconds: 1));
     }
+    expect(done(), isTrue, reason: 'the awaited signal never came');
   }
 
-  Future<void> unmount(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox());
+  /// Starts listening for the two events the poll that sees Done ends with:
+  /// the jobs provider publishing the Done job and the post-conversion sync
+  /// landing the track's new revision in the database. Call it before the
+  /// poll is fired; the returned function waits for both, then pumps the
+  /// banner's frame.
+  Future<void> Function() armSettle(
+    WidgetTester tester,
+    ProviderContainer container,
+  ) {
+    var jobDone = false;
+    var revisionLanded = false;
+    final jobs = container.listen(conversionJobsProvider, (_, next) {
+      if (next.any((j) => j.isDone)) jobDone = true;
+    });
+    final row = (db.select(db.tracks)..where((t) => t.uuidId.equals('u1')))
+        .watchSingle()
+        .listen((t) {
+      if (t.revision == 2) revisionLanded = true;
+    });
+    return () async {
+      await pumpUntil(tester, () => jobDone && revisionLanded);
+      jobs.close();
+      unawaited(row.cancel());
+      await tester.pump(const Duration(milliseconds: 1));
+    };
+  }
+
+  /// Lets a poll that changes nothing finish: pumps until the fake server
+  /// has answered one more `/jobs` request, then one frame.
+  Future<void> settleIdlePoll(WidgetTester tester, int jobsGetsBefore) async {
+    await pumpUntil(tester, () => server.jobsGets > jobsGetsBefore);
     await tester.pump(const Duration(milliseconds: 1));
   }
 
@@ -253,14 +284,16 @@ void main() {
     expect(server.changesGets, 0, reason: 'no sync while the job is running');
 
     // Still running at the next poll: nothing happens.
+    final jobsGetsBefore = server.jobsGets;
     await tester.pump(interval);
-    await settle(tester);
+    await settleIdlePoll(tester, jobsGetsBefore);
     expect(server.changesGets, 0);
     expect(bannerText, findsNothing);
 
+    final settle = armSettle(tester, h.container);
     server.completeConversion();
     await tester.pump(interval); // the poll that sees Done
-    await settle(tester);
+    await settle();
 
     expect(h.container.read(conversionJobsProvider).single.isDone, isTrue);
     expect(server.changesGets, 1, reason: 'exactly one fresh sync fired');
@@ -275,7 +308,7 @@ void main() {
     // Nothing active any more: polling has stopped.
     await tester.pump(interval * 5);
     expect(server.changesGets, 1);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets(
@@ -294,8 +327,9 @@ void main() {
         reason: 'cancelled:false leaves the local job for the poll to settle');
     expect(server.changesGets, 0);
 
+    final settle = armSettle(tester, h.container);
     await tester.pump(interval);
-    await settle(tester);
+    await settle();
 
     expect(h.container.read(conversionJobsProvider).single.isDone, isTrue);
     expect(server.changesGets, 1, reason: 'the Done transition synced');
@@ -307,6 +341,6 @@ void main() {
     );
 
     await tester.pump(interval * 5);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 }

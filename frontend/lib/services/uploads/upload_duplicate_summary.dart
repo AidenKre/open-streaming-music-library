@@ -1,11 +1,15 @@
-// The batch duplicate summary over the review snapshot (spec §7 Duplicate
-// UX; SC-25 coverage). Model code: pure, nothing from ui/.
+// The batch duplicate summary over the review snapshot. Model code: pure,
+// nothing from ui/.
 import 'package:frontend/models/dto/upload_dtos.dart';
 
 class DuplicateSummary {
   const DuplicateSummary._({required this.line, required this.footnotes});
 
-  factory DuplicateSummary.of(List<UploadItem> items) {
+  /// [sameUpload]: the batches shown as this same upload (a review across an
+  /// upload's batches); a staged match in one of them counts as within this
+  /// upload.
+  factory DuplicateSummary.of(List<UploadItem> items,
+      {Set<String> sameUpload = const {}}) {
     if (items.isEmpty) {
       return const DuplicateSummary._(line: null, footnotes: []);
     }
@@ -23,8 +27,10 @@ class DuplicateSummary {
       final subjects = [for (final m in check.matches) m.subject];
       if (subjects.any((s) => s is LibraryTrackSubject)) library++;
       final staged = subjects.whereType<StagedItemSubject>();
-      if (staged.any((s) => s.batchUuid == item.batchUuid)) within++;
-      if (staged.any((s) => s.batchUuid != item.batchUuid)) other++;
+      bool same(StagedItemSubject s) =>
+          s.batchUuid == item.batchUuid || sameUpload.contains(s.batchUuid);
+      if (staged.any(same)) within++;
+      if (staged.any((s) => !same(s))) other++;
     }
 
     String plural(int n, String one, String many) => n == 1 ? one : many;

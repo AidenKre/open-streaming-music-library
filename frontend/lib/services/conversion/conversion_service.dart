@@ -46,7 +46,7 @@ class ConversionDraft {
       allowedTargets.firstWhere((t) => t.codec == codec).isLossless;
 }
 
-/// The model's verdict on starting a conversion (SC-26: the rules live
+/// The model's verdict on starting a conversion (the rules live
 /// here; the view only shows sheets and messages).
 sealed class ConversionPrep {
   const ConversionPrep();
@@ -71,11 +71,17 @@ final class ConversionReady extends ConversionPrep {
   final ConvertTargetChoice choice;
 }
 
-/// The conversion rules (SC-26 model; formerly `ui/convert_flow.dart`).
+/// The conversion rules.
 class ConversionService {
-  ConversionService(this._ref);
+  ConversionService(this._ref, {DelayFn delay = Future.delayed})
+    : _delay = delay;
 
   final Ref _ref;
+  final DelayFn _delay;
+
+  /// How many times a request that met `database_busy` is sent again (the
+  /// server's `job_active` guard makes a repeat harmless).
+  static const _busyResends = 2;
 
   /// Online + not loaded in the player + a fresh completed sync + no pending
   /// edit for the track + the track still exists + the server advertises
@@ -101,13 +107,21 @@ class ConversionService {
     if (_isLoadedInPlayer(uuidId)) {
       return const ConversionRefused(convertWhilePlayingMessage);
     }
-    // Also read before the first wait (U25-A-04), for when the ref is
+    // Also read before the first wait, for when the ref is
     // disposed by the time the capabilities are checked; while it is alive
     // they are re-read there, so a refresh during the sync counts. Riverpod
     // ignores an unawaited `.future`: an early refusal leaves no stray error.
     final appInfoBeforeSync = _ref.read(appInfoProvider.future);
 
-    if (!await syncNotifier.syncFreshForUserAction()) {
+    final outcome = await syncNotifier.syncFreshForUserAction();
+    if (outcome != SyncFreshOutcome.ok) {
+      // The server's own sentence when this call's library sync was refused
+      // for good (such as an unusable library folder): trying again cannot
+      // help. When no sync ran, an earlier sentence is not this call's reason.
+      final refusal = outcome == SyncFreshOutcome.refused && _ref.mounted
+          ? _ref.read(trackSyncProvider).value?.libraryRefusal
+          : null;
+      if (refusal != null) return ConversionRefused(refusal);
       return const ConversionRefused(
         "Couldn't sync with the server. Try again.",
       );
@@ -169,23 +183,40 @@ class ConversionService {
     // Re-checked: playback may have started while the sheets were open.
     if (_isLoadedInPlayer(draft.uuidId)) return convertWhilePlayingMessage;
     final jobsNotifier = _ref.read(conversionJobsProvider.notifier);
-    try {
-      await jobsNotifier.enqueue(
-        uuidId: draft.uuidId,
-        targetCodec: choice.codec,
-        // Lossless targets never carry a bitrate (the server 422s one).
-        targetBitrateKbps: draft.isLossless(choice.codec)
-            ? null
-            : choice.bitrateKbps,
-        baseRevision: draft.revision,
-      );
-      return null;
-    } catch (e) {
-      if (e is ApiException && e.errorCode == 'job_active') {
-        // Surface the job that's already running for this track.
-        unawaited(jobsNotifier.refreshAll());
+    for (var resends = 0; ; resends++) {
+      try {
+        await jobsNotifier.enqueue(
+          uuidId: draft.uuidId,
+          targetCodec: choice.codec,
+          // Lossless targets never carry a bitrate (the server 422s one).
+          targetBitrateKbps: draft.isLossless(choice.codec)
+              ? null
+              : choice.bitrateKbps,
+          baseRevision: draft.revision,
+        );
+        return null;
+      } catch (e) {
+        if (e is ApiException &&
+            e.errorCode == databaseBusyCode &&
+            resends < _busyResends) {
+          // The server's own wait; its busy answer always carries one. A wait
+          // past the client's cap is not waited: the busy sentence shows.
+          final wait = e.retryAfter ?? const Duration(seconds: 1);
+          if (wait <= RetryPolicy.standard.maxRetryAfter) {
+            await _delay(wait);
+            // Playback may have started during the wait.
+            if (_isLoadedInPlayer(draft.uuidId)) {
+              return convertWhilePlayingMessage;
+            }
+            continue;
+          }
+        }
+        if (e is ApiException && e.errorCode == 'job_active') {
+          // Surface the job that's already running for this track.
+          unawaited(jobsNotifier.refreshAll());
+        }
+        return conversionErrorMessage(e);
       }
-      return conversionErrorMessage(e);
     }
   }
 
@@ -199,6 +230,16 @@ class ConversionService {
     }
   }
 
+  /// Hide the failed job [jobId] from the Conversions page, also after a
+  /// restart.
+  Future<void> dismiss(int jobId) =>
+      _ref.read(conversionJobsProvider.notifier).dismiss(jobId);
+
+  /// Read the server's list of conversions again (the Conversions page's
+  /// Retry after a read that failed).
+  Future<void> refreshAll() =>
+      _ref.read(conversionJobsProvider.notifier).refreshAll();
+
   /// TEMPORARY GUARD -- NOT A PERMANENT FIX. Converting the track this
   /// device is playing swaps its master file mid-stream: the player keeps
   /// issuing byte-range requests for offsets in the OLD file, which the
@@ -207,11 +248,10 @@ class ConversionService {
   /// track (playing or paused -- a paused track resumes with more range
   /// requests) covers the common case only. It does NOT cover: another
   /// device streaming the track, a job queued before playback started, the
-  /// player's preloaded next track, or Phase 1 master-file tag edits (same
+  /// player's preloaded next track, or master-file tag edits (same
   /// swap problem). The real fix is versioned stream URLs (`?v=<revision>`,
   /// server rejects stale versions) plus the player reloading the current
-  /// source when its revision changes; see the Phase 2 follow-ups. Remove
-  /// this guard once that lands.
+  /// source when its revision changes. Remove this guard once that lands.
   bool _isLoadedInPlayer(String uuidId) =>
       _ref.read(currentTrackProvider)?.uuidId == uuidId;
 }
@@ -272,6 +312,14 @@ String _pendingRecoveryMessage(ApiException error) {
       'The server checks this track at its next start.';
 }
 
+/// The text for a 409 `track_pending_deletion`: the server's own sentence
+/// when it sent one, else the same words.
+String _pendingDeletionMessage(ApiException error) {
+  final message = error.details?['message'];
+  if (message is String && message.isNotEmpty) return message;
+  return 'This track is being deleted.';
+}
+
 /// User-facing text for a failed `POST /jobs`. Never shows the raw
 /// `ApiException(...)` string.
 String conversionErrorMessage(Object error) {
@@ -288,14 +336,19 @@ String conversionErrorMessage(Object error) {
         'target_exists' =>
           "A file already exists at the converted file's location.",
         'pending_recovery' => _pendingRecoveryMessage(error),
+        'track_pending_deletion' => _pendingDeletionMessage(error),
         _ => 'This track changed on the server. Try again.',
       };
     case 404:
       return 'Track or its file was not found on the server.';
     case 507:
-      return 'Not enough disk space on the server.';
+      return switch (error.errorCode) {
+        'free_space_unknown' => 'Could not start the conversion. Try again later.',
+        _ => 'Not enough disk space on the server.',
+      };
     case 503:
-      return 'The server is busy. Try again in a moment.';
+      return error.finalRefusalMessage ??
+          'The server is busy. Try again in a moment.';
     case 422:
       final detail = error.detailMessage;
       return detail != null

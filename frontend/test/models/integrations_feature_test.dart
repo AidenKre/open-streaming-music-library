@@ -1,7 +1,7 @@
-// Phase 9D.2d (SC-03, spec §7.2): the `integrations` feature block,
-// `integrations: {version: 1, lastfm: {available: bool}}` as 9D.2a's
-// `/app/info` sends it. `available` is a server-level fact ("enabled and
-// validly configured"), never per-user state.
+// The `integrations` feature block,
+// `integrations: {version: 1, lastfm: {available: bool}}` as `/app/info`
+// sends it. `available` is a server-level fact ("enabled and validly
+// configured"), never per-user state.
 //  * an invalid `version` makes the whole block absent (unsupported);
 //  * a missing or malformed `lastfm` entry (or `available` that is not a
 //    bool: unknown is never read as false) leaves the block present without
@@ -90,29 +90,26 @@ void main() {
     expect(noKey.integrations!.lastfm, isNull);
   });
 
-  test('toJson round-trips through the cache', () {
+  test('the block parses from the cached JSON map', () {
     for (final available in [true, false]) {
-      final info = AppInfo.fromJson({
+      final back = AppInfo.fromJson({
         'integrations': {
           'version': 1,
           'lastfm': {'available': available},
         },
-      });
-      final back = AppInfo.fromJson(info.toJson()).features.integrations!;
+      }).features.integrations!;
       expect(back.version, 1);
       expect(back.lastfm!.available, available);
     }
-    final withoutLastfm = AppInfo.fromJson({
+    final back = AppInfo.fromJson({
       'integrations': {'version': 1},
-    });
-    final back = AppInfo.fromJson(withoutLastfm.toJson()).features;
+    }).features;
     expect(back.integrations, isNotNull);
     expect(back.integrations!.lastfm, isNull);
   });
 
-  test('no integrations block: absent, and not written to the cache', () {
+  test('no integrations block: absent', () {
     final info = AppInfo.fromJson({'history': {'version': 1}});
     expect(info.features.integrations, isNull);
-    expect(info.toJson().containsKey('integrations'), isFalse);
   });
 }

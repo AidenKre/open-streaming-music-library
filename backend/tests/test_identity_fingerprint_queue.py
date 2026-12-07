@@ -1,5 +1,4 @@
-"""Phase 6.5B.1b: the fingerprint layer in the identity queue (spec §6.4 "Queue";
-review 6.5-U06; coordinator decisions on matching and the fingerprint layer).
+"""The fingerprint layer in the identity queue.
 
 Layer ownership of the row's single attempts / next_attempt_at columns:
 while the exact layer is pending they are the exact layer's; once it is
@@ -17,7 +16,13 @@ settled (current or unsupported) they are the fingerprint layer's. So:
 import pytest
 
 from app.database import ANY_OWNER
+from app.services.fingerprinter import RawFingerprint, pack_fingerprint
+from tests.fingerprint_fixtures import ALGO, BASE, noisy, pin_matcher_settings
+from tests.identity_worker_fakes import FakeFingerprinter, make_worker
 from tests.identity_worker_fixtures import add_journal, add_track, sql
+from tests.upload_commit_fixtures import make_commit_worker
+from tests.upload_publish_fixtures import identity_of, library_track, make_publisher
+from tests.upload_validation_fixtures import make_worker as make_checker, stage_item
 
 NOW = 1_800_000_000
 
@@ -115,3 +120,56 @@ def test_the_subject_read_has_the_fingerprint_columns_and_the_known_duration(db)
 def test_an_unknown_duration_reads_as_none(db):
     uuid_id = add_track(db, "/m/1.flac")
     assert db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)["duration"] is None
+
+
+# --- a fast upload's near copy is found by the worker after the import -----------------------------
+
+
+def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_the_import(
+        db, tmp_path, monkeypatch):
+    pin_matcher_settings(monkeypatch)
+    music = tmp_path / "music"
+    (music / ".uploads").mkdir(parents=True)
+    # A library track with other audio bytes and a stored print: only the
+    # fingerprint layer can pair it with the imported file.
+    library = library_track(db, music, b"other audio", identity={
+        "exact_state": "current", "fp_state": "current", "fp_algorithm": ALGO})
+    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
+            " VALUES (?, 'fpcalc', ?, 200.0, ?, ?)", (library, ALGO, len(BASE), pack_fingerprint(BASE)))
+    sql(db, "UPDATE trackmetadata SET title = 'Other', artist = 'Someone' WHERE uuid_id = ?", (library,))
+
+    # A fast item as the real path makes it: the checker computes no print, so the
+    # staged row says "unavailable"; the importer then publishes it as a library track.
+    staged = stage_item(db, music / ".uploads", content=b"fast")
+    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]))
+    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]))
+    assert make_checker(db, music / ".uploads").process_one() == "committing"
+    [staged_identity] = sql(db, "SELECT fp_state FROM upload_item_audio_identity WHERE item_uuid = ?",
+                            (staged["item_uuid"],))
+    assert staged_identity["fp_state"] == "unavailable"
+    importer = make_commit_worker(db, music, after_prepared=make_publisher(db, music, fingerprinter_present=True))
+    for _ in range(10):
+        if importer.process_one() == "idle":
+            break
+    [item] = sql(db, "SELECT state, result_track_uuid FROM upload_items WHERE item_uuid = ?",
+                 (staged["item_uuid"],))
+    assert item["state"] == "imported"
+    track = item["result_track_uuid"]
+
+    assert identity_of(db, track)["fp_state"] == "pending"
+    assert _next(db) == track
+    assert sql(db, "SELECT * FROM track_duplicate_candidates") == []
+
+    near_copy = RawFingerprint(noisy(BASE, 4), 200.0)
+    fingerprinter = FakeFingerprinter()
+    fingerprinter.results = [near_copy]
+    worker = make_worker(db, fingerprinter=fingerprinter, matcher_version="matcher-v1")
+    for _ in range(10):
+        if worker.process_one().outcome == "idle":
+            break
+
+    [pair] = sql(db, "SELECT * FROM track_duplicate_candidates")
+    assert {pair["uuid_a"], pair["uuid_b"]} == {track, library}
+    assert (pair["kind"], pair["status"]) == ("fingerprint", "open")

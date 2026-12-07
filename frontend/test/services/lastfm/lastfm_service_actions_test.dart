@@ -1,9 +1,9 @@
-// Phase 9D.2d: the Last.fm model's actions (spec §7.4, 9-U10 client part).
+// The Last.fm model's actions.
 //  * connect returns the validated authorization URL (an invalid one is a
 //    "bad answer" and its text never carries the URL or the token);
-//  * finish = complete. "After a 410, and only then, the client re-reads
-//    the status and treats it as success if it shows a connected account
-//    with needs_reconnect false. Every other error is shown as it is."
+//  * finish = complete. After a 410, and only then, the client re-reads the
+//    status and treats it as success if it shows a connected account with
+//    needs_reconnect false. Every other error is shown as it is.
 //  * enable sends the caller's connection_id; disconnect always allowed
 //    while the server can be reached;
 //  * after every action the account state is read again (the "change on
@@ -23,17 +23,16 @@ import 'package:frontend/services/lastfm/lastfm_errors.dart';
 import 'package:frontend/services/lastfm/lastfm_service.dart';
 
 import '../../helpers/fake_lastfm_api.dart';
+import '../../helpers/test_container.dart';
 
 ProviderContainer _scope(
   FakeLastfmApi api, {
   AdvertisedFeature<IntegrationsFeature>? block,
   bool absent = false,
 }) {
-  final c = ProviderContainer(
+  return testContainer(
     overrides: lastfmOverrides(api, block: block, absent: absent),
   );
-  addTearDown(c.dispose);
-  return c;
 }
 
 /// Builds the model (first status read) and clears the call log.
@@ -216,7 +215,7 @@ void main() {
       (409, 'lastfm_not_authorized_yet', LastfmProblem.notAuthorizedYet),
       (503, 'lastfm_unavailable', LastfmProblem.unavailable),
       (503, 'lastfm_stopped', LastfmProblem.stopped),
-      // OPEN-9-03: Finish has a per-user limit of one gate gap.
+      // Finish has a per-user limit of one gate gap.
       (429, 'lastfm_too_soon', LastfmProblem.tooSoon),
     ]) {
       test('$code is shown as it is, never re-read into success', () async {
@@ -341,7 +340,10 @@ void main() {
     final api = FakeLastfmApi();
     final pending = Completer<LastfmCompleted?>();
     api.onComplete = () => pending.future;
-    final c = ProviderContainer(overrides: lastfmOverrides(api));
+    final c = testContainer(
+      overrides: lastfmOverrides(api),
+      disposeAtEnd: false,
+    );
     final model = await _ready(c, api);
 
     final call = model.finish().then<Object?>((v) => v, onError: (Object e) => e);

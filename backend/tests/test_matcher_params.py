@@ -1,6 +1,5 @@
-"""Phase 6.5B.2a (6.5-U08): the comparator's parameters come from
-configuration (``FP_*`` settings, overridable per deployment) and ship as
-provisional defaults (DEV-6.5-04)."""
+"""The comparator's parameters come from configuration (``FP_*``
+settings, overridable per deployment) and ship as provisional defaults."""
 
 from dataclasses import fields, replace
 
@@ -37,8 +36,8 @@ def test_defaults_are_the_provisional_values():
         min_items=120,
         min_diversity=0.15,
         strong=0.90,
-        possible=0.70,  # s7-fingerprint-search: 0.85 -> 0.80 -> 0.70 (owner, 2026-11-17)
-        duration_tolerance_s=7.0,  # round 2: max(7 s, 2%), was 3 s
+        possible=0.70,
+        duration_tolerance_s=7.0,  # max(7 s, 2%)
         duration_tolerance_frac=0.02,
     )
 
@@ -102,7 +101,7 @@ def test_possible_equal_to_strong_is_allowed():
     assert params.strong == params.possible == 0.9
 
 
-# --- matcher_version (spec §6.4) ----------------------------------------------
+# --- matcher_version ----------------------------------------------------------
 # "a hash of the comparator algorithm id, the thresholds, the offset window,
 # the overlap minimum, the duration tolerance and the diversity rule".
 
@@ -216,8 +215,8 @@ def test_the_search_change_alone_gives_a_new_matcher_version():
     assert matcher_version(pinned) != BEFORE_SEARCH_FIX
 
 
-# Round 2 (possible 0.70, window 7 s): the default version before it (round 1:
-# possible 0.80, 3 s window, the length-implied search). It must change again.
+# The default version before possible 0.70 and the 7 s window (possible 0.80,
+# 3 s window, the length-implied search). It must change again.
 BEFORE_WINDOW_CHANGE = "cce4c5cc8e71a4f4"
 
 

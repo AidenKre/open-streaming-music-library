@@ -1,6 +1,6 @@
 import 'package:frontend/services/clock.dart';
 
-/// A controllable SC-20 clock: [advance] moves both wall and monotonic time.
+/// A controllable clock: [advance] moves both wall and monotonic time.
 class FakeClock implements Clock {
   FakeClock({int startUtcMs = 1800000000000}) : _wallMs = startUtcMs;
   int _wallMs;

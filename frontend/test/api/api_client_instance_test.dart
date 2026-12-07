@@ -1,4 +1,4 @@
-// Phase M §7.2 / SC-27 invariant 14: an ApiClient is an instance owned by
+// An ApiClient is an instance owned by
 // one provider scope. Its network-failure listeners are its own, so a
 // request that outlives its scope can't flip another scope offline, and
 // disposing it never closes the transport shared with newer scopes.

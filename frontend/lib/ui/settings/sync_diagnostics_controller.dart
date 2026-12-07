@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/history_event.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 
-/// Sync & storage diagnostics input (SC-26 controller; SC-21). Holds no
+/// Sync & storage diagnostics input. Holds no
 /// rules: the model's [HistoryDiagnosticsActions] does.
 abstract interface class SyncDiagnosticsControls {
   Future<void> retryHistory();

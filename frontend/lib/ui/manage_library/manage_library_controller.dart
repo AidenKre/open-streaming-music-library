@@ -1,5 +1,5 @@
-// Phase 8 spec §3, §6 paras 1-4: the Manage library page's input and
-// presentation state (SC-26). Page-scoped: created when the page opens and
+// The Manage library page's input and
+// presentation state. Page-scoped: created when the page opens and
 // disposed when it closes, which drops an unsubmitted selection. Rules live
 // in the model (delete-jobs manager, availability, words); this controller
 // forwards and translates.
@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/api/library_tools_api.dart';
+import 'package:frontend/models/track_names.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
@@ -166,7 +167,6 @@ final manageLibraryControllerFactoryProvider = Provider<ManageLibraryFactory>(
       () => ManageLibraryController(ref),
 );
 
-/// The page's input and presentation state; rules come from the model.
 class ManageLibraryController extends ChangeNotifier
     implements ManageLibraryControls {
   ManageLibraryController(this._ref)
@@ -195,6 +195,13 @@ class ManageLibraryController extends ChangeNotifier
   final Ref _ref;
   final DeleteJobsManager _manager;
   final _subs = <ProviderSubscription<Object?>>[];
+  StreamSubscription<FollowFailed>? _followFailedSub;
+
+  /// The receipt whose failed read caused the failure line now shown, so
+  /// Retry follows it again and its card clears the line; null when the line
+  /// (if any) is the list's own.
+  String? _failedFollow;
+  FollowFailure? _failedFollowReason;
   bool _disposed = false;
 
   @override
@@ -206,6 +213,10 @@ class ManageLibraryController extends ChangeNotifier
   List<DeleteJobView> _jobs = const [];
   int _selectionSeq = 0;
   int _jobsSeq = 0;
+
+  /// The jobs whose tracks were last read, and what was read for them.
+  var _hydratedJobs = <String, DeleteJob>{};
+  final _jobLocal = <String, TrackUI>{};
   final _remembered = <String, PreviewedTarget>{};
   final _appearance = <String>[];
 
@@ -219,6 +230,14 @@ class ManageLibraryController extends ChangeNotifier
   /// The last receipts request, for [retryReceipts].
   String? _lastAfter;
   bool _lastAppend = false;
+
+  /// The list's own request failed or needed a connection, and no request
+  /// of the list has succeeded since: only then does Retry repeat it.
+  bool _listFailed = false;
+
+  /// A request of the list is in flight: the guard against a second one,
+  /// kept apart from the state shown (a receipt failure may not touch it).
+  bool _listInFlight = false;
 
   void _poke() {
     if (!_disposed) notifyListeners();
@@ -325,32 +344,71 @@ class ManageLibraryController extends ChangeNotifier
       return a3.compareTo(b3);
     }
     final ordered = jobs.values.toList()..sort(byKey);
-    final Map<String, TrackUI> local;
+    // Only the jobs that are new or changed since their tracks were last
+    // read are read again; the others keep what was read for them.
+    Iterable<String> idsOf(DeleteJob j) => [
+      for (final t in j.targets) t.uuidId,
+      for (final i in j.items) i.uuid,
+    ];
+    final changed = [
+      for (final j in ordered)
+        if (!identical(_hydratedJobs[j.operationUuid], j)) j,
+    ];
+    final Map<String, TrackUI> fresh;
     try {
-      local = await _hydrate([
-        for (final j in ordered) ...[
-          for (final t in j.targets) t.uuidId,
-          for (final i in j.items) i.uuid,
-        ],
-      ]);
+      fresh = await _hydrate([for (final j in changed) ...idsOf(j)]);
     } catch (e) {
       debugPrint('job hydration failed: ${e.runtimeType}: $e');
       return;
     }
     if (_disposed || seq != _jobsSeq) return;
-    String? title(String u) => _remembered[u]?.title ?? local[u]?.title;
-    String? artist(String u) => _remembered[u]?.artist ?? local[u]?.artist;
+    for (final j in changed) {
+      for (final u in idsOf(j)) {
+        final t = fresh[u];
+        if (t == null) {
+          _jobLocal.remove(u);
+        } else {
+          _jobLocal[u] = t;
+        }
+      }
+    }
+    _hydratedJobs = {for (final j in ordered) j.operationUuid: j};
+    final shown = {for (final j in ordered) ...idsOf(j)};
+    _jobLocal.removeWhere((u, _) => !shown.contains(u));
+    final local = _jobLocal;
+    ({String title, String? artist}) names(DeleteJob j, String u) {
+      DeleteJobItem? item;
+      for (final i in j.items) {
+        if (i.uuid == u) item = i;
+      }
+      return deletedTrackNames(
+        rememberedTitle: _remembered[u]?.title,
+        rememberedArtist: _remembered[u]?.artist,
+        localTitle: local[u]?.title,
+        localArtist: local[u]?.artist,
+        serverTitle: item?.serverTitle,
+        serverArtist: item?.serverArtist,
+      );
+    }
     _jobs = [
       for (final j in ordered)
-        _viewOf(j, title, artist),
+        _viewOf(j, (u) => names(j, u)),
     ];
+    // The receipt a failed follow asked for is shown: its failure line goes.
+    final followed = _failedFollow;
+    if (followed != null && jobs.containsKey(followed)) {
+      _failedFollow = null;
+      if (_receiptsLoad == ReceiptsLoad.failed ||
+          _receiptsLoad == ReceiptsLoad.needsConnection) {
+        _receiptsLoad = ReceiptsLoad.loaded;
+      }
+    }
     notifyListeners();
   }
 
   DeleteJobView _viewOf(
     DeleteJob job,
-    String? Function(String) title,
-    String? Function(String) artist,
+    ({String title, String? artist}) Function(String) names,
   ) {
     final rows = job.items.isNotEmpty
         ? [
@@ -370,14 +428,17 @@ class ManageLibraryController extends ChangeNotifier
       phase: job.phase,
       phaseText: jobPhaseText(job.phase),
       refusal: job.phase == DeleteJobPhase.rejected
-          ? deletionErrorText(job.rejectionCode)
+          ? deletionErrorText(
+              job.rejectionCode,
+              sentence: job.rejectionMessage,
+            )
           : null,
       targets: [
         for (final r in rows)
           JobTargetView(
             uuid: r.uuid,
-            title: title(r.uuid),
-            artist: artist(r.uuid),
+            title: names(r.uuid).title,
+            artist: names(r.uuid).artist,
             outcome: r.outcome,
             deleted: r.deleted,
           ),
@@ -401,7 +462,7 @@ class ManageLibraryController extends ChangeNotifier
   @override
   Future<void> loadMoreReceipts() async {
     final after = _nextAfter;
-    if (after == null || _receiptsLoad == ReceiptsLoad.loading) return;
+    if (after == null || _listInFlight) return;
     await _loadReceipts(after: after, append: true);
   }
 
@@ -409,23 +470,28 @@ class ManageLibraryController extends ChangeNotifier
     required String? after,
     required bool append,
   }) async {
-    if (_disposed || _receiptsLoad == ReceiptsLoad.loading) return;
+    if (_disposed || _listInFlight) return;
     _lastAfter = after;
     _lastAppend = append;
     _receiptsRefusal = null;
+    _failedFollow = null;
+    _failedFollowReason = null;
     // Offline nothing can be asked: say so at once (as the preview does).
     if (_ref.read(offlineModeProvider)) {
+      _listFailed = true;
       _receiptsLoad = ReceiptsLoad.needsConnection;
       notifyListeners();
       return;
     }
     _receiptsLoad = ReceiptsLoad.loading;
+    _listInFlight = true;
     notifyListeners();
     try {
       final page = await _ref
           .read(libraryToolsApiProvider)
           .listJobs(after: after, waitForBinding: false);
       if (_disposed) return;
+      _listInFlight = false;
       final fresh = [
         for (final j in page.jobs)
           ReceiptView(
@@ -437,14 +503,22 @@ class ManageLibraryController extends ChangeNotifier
       ];
       _receipts = append ? [..._receipts, ...fresh] : fresh;
       _nextAfter = page.nextAfter;
-      _receiptsLoad = ReceiptsLoad.loaded;
+      _listFailed = false;
+      // A receipt that failed to read during this load still shows its line.
+      _receiptsLoad = _failedFollow == null
+          ? ReceiptsLoad.loaded
+          : _followFailureState(_failedFollowReason);
     } on LibraryToolsNotConnected catch (e) {
       if (_disposed) return;
+      _listInFlight = false;
       _receiptsRefusal = e.reason;
+      _listFailed = true;
       _receiptsLoad = ReceiptsLoad.needsConnection;
       _reload.arm();
     } catch (_) {
       if (_disposed) return;
+      _listInFlight = false;
+      _listFailed = true;
       _receiptsLoad = ReceiptsLoad.failed;
     }
     notifyListeners();
@@ -463,12 +537,48 @@ class ManageLibraryController extends ChangeNotifier
   }
 
   @override
-  Future<void> retryReceipts() =>
-      _loadReceipts(after: _lastAfter, append: _lastAppend);
+  Future<void> retryReceipts() {
+    if (_listInFlight) return Future.value();
+    final again = _failedFollow;
+    // Nothing failed (the failure already recovered): read nothing, so the
+    // last page is not appended a second time.
+    if (!_listFailed && again == null) return Future.value();
+    if (!_listFailed && again != null) {
+      // The list loaded fine: only the receipt is read again.
+      _receiptsLoad = ReceiptsLoad.loaded;
+      notifyListeners();
+      openReceipt(again);
+      return Future.value();
+    }
+    final reload = _loadReceipts(after: _lastAfter, append: _lastAppend);
+    if (again != null) openReceipt(again);
+    return reload;
+  }
+
+  /// A receipt the person opened could not be read: the page says so with
+  /// its existing line (Retry reads the list again), never nothing. A read
+  /// the server could not be asked for shows what the list's own read shows.
+  void _onFollowFailed(FollowFailed failure) {
+    if (_disposed) return;
+    _failedFollow = failure.operationUuid;
+    _failedFollowReason = failure.reason;
+    // While the list's own request is in flight its state stays; the load
+    // shows this failure when it ends.
+    if (!_listInFlight) _receiptsLoad = _followFailureState(failure.reason);
+    notifyListeners();
+  }
+
+  ReceiptsLoad _followFailureState(FollowFailure? reason) =>
+      reason == FollowFailure.needsConnection
+      ? ReceiptsLoad.needsConnection
+      : ReceiptsLoad.failed;
 
   @override
   void openReceipt(String operationUuid) {
-    if (!_disposed) _manager.follow(operationUuid);
+    if (_disposed) return;
+    // Listened to from the first tap on: nothing is announced before it.
+    _followFailedSub ??= _manager.followFailed.listen(_onFollowFailed);
+    _manager.follow(operationUuid);
   }
 
   @override
@@ -478,6 +588,7 @@ class ManageLibraryController extends ChangeNotifier
     selection.removeListener(_onSelection);
     review.removeListener(_onReview);
     _manager.jobs.removeListener(_onJobs);
+    unawaited(_followFailedSub?.cancel());
     for (final s in _subs) {
       s.close();
     }

@@ -1,4 +1,4 @@
-// Refactor A.3 slice 2: the failure rules the upload and deletion managers
+// The failure rules the upload and deletion managers
 // share. `refusalIsFinal` is NOT `ApiException.isDefinitiveRefusal`: it
 // ignores the server's `retryable` flag (a refused review answer or deletion
 // is a frozen body that would be refused again).

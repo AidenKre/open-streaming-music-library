@@ -1,8 +1,8 @@
-// 8B.3 S6: the review sheet and its confirmation can name a copy by more
-// than its title (Possible duplicates' "Delete this copy").
-//  * Brief: "It names the copy unmistakably in the confirmation (the
-//    differing fields, the file's format and bitrate, where it is a known
-//    value)." Two copies of a pair usually share title, artist and album.
+// The review sheet and its confirmation can name a copy by more than its
+// title (Possible duplicates' "Delete this copy").
+//  * It names the copy unmistakably in the confirmation (the differing
+//    fields, the file's format and bitrate, where it is a known value). Two
+//    copies of a pair usually share title, artist and album.
 //  * The lines belong to one target: they are shown only beside the target
 //    whose uuid they were given for.
 import 'package:flutter/material.dart';

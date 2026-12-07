@@ -1,11 +1,8 @@
-// Phase 9A.1c (9B.1 review F1, inherited from 9A.1a): a play row holding an
-// absurd duration must not overflow the integer-microsecond ranking sums.
-// The shared play-row fragment bounds seconds once at maxListenSeconds
-// (7 days); a row above it is excluded from every statistic and counted in
-// the model's overlongListenCount diagnostic, never silently dropped.
-// Expected values are written by hand from the rows below.
+// A play row holding an absurd duration must not overflow the
+// integer-microsecond ranking sums. The shared play-row fragment bounds
+// seconds once at maxListenSeconds (7 days); a row above it is excluded from
+// every statistic. Expected values are written by hand from the rows below.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -13,6 +10,7 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/repositories/suggestion_pools_repository.dart';
 
+import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 // 2026-01-03T12:00Z.
@@ -25,7 +23,7 @@ void main() {
   var seq = 0;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = ListeningStatsRepository(db, BrowseRepository(db));
     final seed = CatalogSeed(db);
     await seed.artist(1, 'One');
@@ -33,8 +31,6 @@ void main() {
     await seed.track('t-a', artistId: 1, albumId: 1);
     seq = 0;
   });
-
-  tearDown(() => db.close());
 
   Future<void> listen(double seconds, {int at = _now - _hour, String ref = 't-a'}) =>
       db.into(db.historyEvents).insert(
@@ -55,7 +51,7 @@ void main() {
   });
 
   test('two absurd rows (9.3e12 s each) no longer make every statistic '
-      'throw: they are excluded and counted as overlong', () async {
+      'throw: they are excluded from every statistic', () async {
     await listen(100);
     await listen(9.3e12);
     await listen(9.3e12);
@@ -63,7 +59,6 @@ void main() {
     expect(s.totals.listeningSeconds, 100);
     expect(s.totals.qualifiedPlays, 1);
     expect(s.totals.activeDays, 1);
-    expect(s.overlongListenCount, 2);
     expect([for (final e in s.topTracks) e.entity.uuidId], ['t-a']);
     expect(s.topTracks.single.listeningSeconds, 100);
     expect(s.topArtists.single.listeningSeconds, 100);
@@ -77,34 +72,30 @@ void main() {
     await listen(maxListenSeconds + 0.5);
     final s = await repo.load(StatsRange.last7Days, 1 << 40, _now);
     expect(s.totals.listeningSeconds, maxListenSeconds);
-    expect(s.overlongListenCount, 1);
   });
 
-  test('the diagnostic counts overlong rows of the selected range only, '
-      'of unresolved tracks too, and is 0 when there are none', () async {
+  test('overlong rows of any range and of unresolved tracks are left out of '
+      'every total', () async {
     await listen(50);
     // Outside the 7 days, and an unresolved track inside it.
     await listen(1e9, at: _now - 30 * 24 * _hour);
     await listen(1e9, ref: 't-gone');
     final week = await repo.load(StatsRange.last7Days, 1 << 40, _now);
-    expect(week.overlongListenCount, 1);
     expect(week.unavailable.listeningSeconds, 0);
     final all = await repo.load(StatsRange.allTime, 1 << 40, _now);
-    expect(all.overlongListenCount, 2);
     expect(all.totals.listeningSeconds, 50);
     await db.delete(db.historyEvents).go();
     await listen(50);
     final none = await repo.load(StatsRange.allTime, 1 << 40, _now);
-    expect(none.overlongListenCount, 0);
+    expect(none.totals.listeningSeconds, 50);
   });
 
-  test('an overlong row dated in the future is counted as overlong, never '
-      'lost between the two diagnostics (review F1)', () async {
+  test('an overlong row dated in the future is not counted as a future '
+      'listen (review F1)', () async {
     await listen(50);
     await listen(1e9, at: _now + _hour);
     await listen(100, at: _now + _hour);
     final s = await repo.load(StatsRange.last7Days, 1 << 40, _now);
-    expect(s.overlongListenCount, 1);
     expect(s.futureTimestampCount, 1, reason: 'the plausible future row');
     expect(s.totals.listeningSeconds, 50);
   });

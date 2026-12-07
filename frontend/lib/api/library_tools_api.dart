@@ -28,11 +28,10 @@ class DeletionReceiptUnreadable implements Exception {
 }
 
 /// A page read asked not to wait for the binding found it unverified:
-/// nothing was sent (U33-B-02).
+/// nothing was sent.
 typedef LibraryToolsNotConnected = BindingNotVerified;
 
-/// The /tracks/deletions and /tracks/duplicates transport (Phase 8 spec §4,
-/// server as built).
+/// The /tracks/deletions and /tracks/duplicates transport.
 ///
 /// Every call first waits for the binding gate
 /// ([ServerBindingGate.awaitVerified]): nothing is sent to a server this
@@ -42,7 +41,7 @@ typedef LibraryToolsNotConnected = BindingNotVerified;
 /// the gate with the connection captured alongside the token, then
 /// rethrows.
 ///
-/// Errors otherwise: [ApiException] (SC-22 envelope) and [NetworkException].
+/// Errors otherwise: [ApiException] (error envelope) and [NetworkException].
 /// No call retries a mutation on its own.
 class LibraryToolsApi {
   LibraryToolsApi({required ApiClient api, required ServerBindingGate gate})
@@ -58,14 +57,13 @@ class LibraryToolsApi {
   /// without an error) ends a wait at the gate with
   /// [LibraryToolsRequestAborted] and sends nothing.
   ///
-  /// A page read that must not wait ([waitForBinding] false, U33-B-02)
-  /// fails at once unless the binding is verified now and the token
-  /// client's own rule (URL, online) allows the request: not connected,
-  /// with its reason (Phase 9, 9-R2-04; sign-off OPEN-M-11, E8). It also
-  /// reads a token withheld at the send (the token client refused: not
-  /// verified, or offline) as not connected: its page shows the existing
-  /// "needs a connection" state and reloads by itself. Every other call
-  /// keeps the raw [TokenWithheldException] (sign-off OPEN-M-11, E8).
+  /// A page read that must not wait ([waitForBinding] false) fails at once
+  /// as not connected, with its reason, unless the binding is verified now
+  /// and the token client's own rule (URL, online) allows the request. A
+  /// token withheld at the send (not verified, or offline) also counts as
+  /// not connected: its page shows the "needs a connection" state and
+  /// reloads by itself. Every other call keeps the raw
+  /// [TokenWithheldException].
   Future<T> _gated<T>(
     Future<T> Function() send,
     Future<void>? abortTrigger, {
@@ -92,10 +90,16 @@ class LibraryToolsApi {
   /// gate closes.
   Future<void> whenVerified() => _gate.awaitVerified().then<void>((_) {});
 
-  Map<String, String> _query({String? status, String? after, int? limit}) => {
+  Map<String, String> _query({
+    String? status,
+    String? after,
+    int? limit,
+    bool unfinished = false,
+  }) => {
     if (status != null) 'status': status,
     if (after != null) 'after': after,
     if (limit != null) 'limit': '$limit',
+    if (unfinished) 'unfinished': 'true',
   };
 
   /// `POST /tracks/deletions/preview`.
@@ -146,16 +150,18 @@ class LibraryToolsApi {
     return DeletionJobDto.fromJson(json);
   }, abortTrigger);
 
-  /// `GET /tracks/deletions?after=&limit=`.
+  /// `GET /tracks/deletions?after=&limit=`, with `unfinished=true` when only
+  /// the jobs not yet finished are wanted.
   Future<DeletionJobPageDto> listJobs({
     String? after,
     int? limit,
+    bool unfinished = false,
     Future<void>? abortTrigger,
     bool waitForBinding = true,
   }) => _gated(() async {
     final json = await _api.getJson(
       ['tracks', 'deletions'],
-      query: _query(after: after, limit: limit),
+      query: _query(after: after, limit: limit, unfinished: unfinished),
     );
     return DeletionJobPageDto.fromJson(json);
   }, abortTrigger, waitForBinding: waitForBinding);

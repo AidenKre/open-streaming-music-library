@@ -111,9 +111,9 @@ void main() {
     }
   }
 
-  // Desktop: `inactive` is a visible window without focus (5A M6, user
-  // decision 2026-11-07): the history poll keeps running; only a hidden
-  // (or paused/detached) window counts as background.
+  // Desktop: `inactive` is a visible window without focus: the history
+  // poll keeps running; only a hidden (or paused/detached) window
+  // counts as background.
   for (final platform in [
     TargetPlatform.macOS,
     TargetPlatform.windows,

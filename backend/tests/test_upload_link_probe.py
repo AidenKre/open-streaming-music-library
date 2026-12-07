@@ -1,4 +1,4 @@
-"""Review r1 7-R1-10 (coordinator decision): startup makes one cheap probe that
+"""Startup makes one cheap probe that
 an upload can be hard-linked from ``.uploads`` into each user's library root,
 removes both names (the library name only once proven to be its own link, as
 the publisher proves it) and only logs one operator warning per failing root.
@@ -14,13 +14,7 @@ from app.library import library_root
 from app.services import organizer
 from app.services.upload_publish import probe_library_links
 from tests.owned_database import add_test_user
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
+from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _roots(db, music):
@@ -69,16 +63,15 @@ def test_a_root_that_refuses_links_is_named_once_and_left_clean(db, music, monke
     lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
     assert len(lines) == 1
     assert "EXDEV" in lines[0] and "/" not in lines[0]
-    # Link fallback (sign-off DEV-7-25): uploads still work there, less well protected.
+    # Link fallback: uploads still work there, less well protected.
     assert "cannot take uploaded files" not in lines[0]
     assert "moved or copied into place" in lines[0] and "crash" in lines[0]
 
 
 def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_clean(
         db, music, monkeypatch, caplog):
-    """Review r2 7-R2-11 / DEV-r2be-5, pinned in review r3 7-R3-10: the root is
-    not made; the probe links at the top of the music library instead and
-    leaves nothing there or in ``.uploads``."""
+    """The root is not made; the probe links at the top of the music library
+    instead and leaves nothing there or in ``.uploads``."""
     made = []
     real_link = os.link
 
@@ -109,7 +102,7 @@ def test_the_server_starts_and_warns_when_the_library_takes_no_links(open_app_cl
     assert uploads is not None  # what /app/info advertises does not change
 
 
-# ── Review r2 7-R2-11: leftovers, the walk above the library, errno wording ──
+# ── leftovers, the walk above the library, errno wording ─────────────────────
 
 def _probe(db, music, uploads=None):
     return probe_library_links(db, uploads_root=uploads or music / ".uploads", music_library_dir=music)
@@ -230,7 +223,7 @@ def test_a_link_refused_for_another_reason_is_not_called_unsupported(db, music, 
 
 @pytest.mark.requires_chmod_denial
 def test_a_twin_that_cannot_be_examined_keeps_its_proof(db, music):
-    """In-piece review F2: a library folder the server cannot search proves
+    """A library folder the server cannot search proves
     nothing; the scratch (the only proof) stays until the twin is proven gone."""
     roots = _roots(db, music)
     root = next(iter(roots.values()))
@@ -250,7 +243,7 @@ def test_a_twin_that_cannot_be_examined_keeps_its_proof(db, music):
 
 
 def test_one_users_unusable_root_does_not_stop_the_sweep_for_the_others(db, music, tmp_path):
-    """In-piece review F3: a root that cannot be used (here a link out of the
+    """A root that cannot be used (here a link out of the
     library) is skipped alone; proven twins elsewhere still go, and a scratch
     stays while a folder it might have a twin in could not be looked at."""
     sam = add_test_user(db, "sam")

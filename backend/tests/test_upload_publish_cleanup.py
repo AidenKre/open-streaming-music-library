@@ -1,8 +1,8 @@
-"""7A.3b S6 (spec §6 step 6: "Remove source/work/journal only after receipt is
-durable and cleanup verified"; §3 quota: "release each reservation once after
-verified removal"). After the import commits, the staged source is removed and,
-only once it is verifiably gone, the item's ``source_path`` is cleared and its
-``upload_source`` row released in one transaction. The journal row stays as
+"""Cleanup after the import commits: source, work copy and journal are removed
+only once the receipt is durable and each removal is verified. The staged
+source is removed and, only once it is verifiably gone, the item's
+``source_path`` is cleared and its ``upload_source`` row released in one
+transaction. The journal row stays as
 the operation's durable record (its receipt replays 200). Crash seam:
 ``after_source_removed``."""
 
@@ -13,14 +13,8 @@ import pytest
 from app.services.upload_publish import SimulatedCrash
 from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item, reservations
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def _source_rows(db, commit):

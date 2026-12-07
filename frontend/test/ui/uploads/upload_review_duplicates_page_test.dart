@@ -1,7 +1,6 @@
-// Phase 7B.2d S8/S9: the duplicate UX on the review page (view; SC-26: it
-// renders the review controller's state and the model's banners, and sends
-// every input to `UploadReviewControls` or to `PreviewControls`). Spec §7
-// Duplicate UX (user decisions 2026-10-29):
+// The duplicate UX on the review page (view: it renders the review
+// controller's state and the model's banners, and sends every input to
+// `UploadReviewControls` or to `PreviewControls`):
 //  * batch summary + coverage footnotes, from `duplicate_check` only;
 //  * exact library banner "This audio is already in your library": the
 //    existing track next to the staged file's values, Play existing / Play
@@ -19,7 +18,8 @@
 // yet) is not an empty one. A gone track is shown as unavailable, never
 // hidden and never playable. An item no longer reviewable shows no
 // duplicate action.
-import 'package:drift/native.dart';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -32,24 +32,11 @@ import 'package:frontend/ui/uploads/upload_review_controller.dart';
 import 'package:frontend/ui/uploads/upload_review_page.dart';
 
 import '../../helpers/duplicate_check_fixtures.dart';
+import '../../helpers/fake_preview_engine.dart';
+import '../../helpers/pump_app.dart';
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_upload_review_controls.dart';
-
-class _Preview implements PreviewControls {
-  final calls = <String>[];
-  @override
-  Future<void> playStaged(String itemUuid) async =>
-      calls.add('playStaged $itemUuid');
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async =>
-      calls.add('playLibrary $trackUuid');
-  @override
-  Future<void> pause() async => calls.add('pause');
-  @override
-  Future<void> resume() async => calls.add('resume');
-  @override
-  Future<void> close() async => calls.add('close');
-}
 
 class _FixedPreview extends PreviewPlayer {
   _FixedPreview(this._state);
@@ -62,33 +49,40 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
   late FakeUploadReviewControls fake;
-  late _Preview preview;
+  late RecordingPreviewControls preview;
+
+  late Directory directory;
+
+  setUpAll(() async {
+    directory = await Directory.systemTemp.createTemp('upload-review');
+  });
+  tearDownAll(() async {
+    if (await directory.exists()) await directory.delete(recursive: true);
+  });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    harness = await BrowseHarness.create(db);
+    db = testDatabase();
+    harness = await BrowseHarness.create(db, directory: directory);
+    // Before the database closes.
+    addTearDown(harness.dispose);
     fake = FakeUploadReviewControls();
-    preview = _Preview();
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    preview = RecordingPreviewControls();
   });
 
   Future<void> pump(WidgetTester tester, {PreviewState? previewState}) async {
-    tester.view.physicalSize = const Size(900, 3000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(harness.wrap(
+    await pumpApp(
+      tester,
       const UploadReviewPage(batchUuid: 'b-1', startAt: 'a'),
-      appInfo: defaultAppInfo(),
+      surface: const Size(900, 3000),
       overrides: [
         uploadReviewControllerFactoryProvider.overrideWithValue(() => fake),
         previewControlsProvider.overrideWithValue(preview),
         if (previewState != null)
           previewPlayerProvider.overrideWith(() => _FixedPreview(previewState)),
       ],
-    ));
+      wrap: (home, overrides) =>
+          harness.wrap(home, appInfo: defaultAppInfo(), overrides: overrides),
+    );
     await tester.pump();
   }
 
@@ -192,7 +186,7 @@ void main() {
       await pump(tester);
       await tapText(tester, 'Play existing');
       await tapText(tester, 'Play this file');
-      expect(preview.calls, ['playLibrary t-1', 'playStaged a']);
+      expect(preview.calls, ['playLibraryTrack t-1', 'playStaged a']);
       await teardownTree(tester);
     });
 
@@ -281,8 +275,8 @@ void main() {
     });
   });
 
-  // 7B.2d S9: staged banners, the duplicate_conflict view, and items whose
-  // duplicate actions are off (no longer reviewable, offline, busy).
+  // Staged banners, the duplicate_conflict view, and items whose duplicate
+  // actions are off (no longer reviewable, offline, busy).
   group('staged matches', () {
     testWidgets('exact: "Same audio as x.flac in this upload"; Import both; '
         'Confirm and Skip off until then', (tester) async {
@@ -348,7 +342,7 @@ void main() {
       expect(onPressed(tester, 'Skip edits and import'), isNull);
 
       await tapText(tester, 'Play existing');
-      expect(preview.calls, ['playLibrary t-new']);
+      expect(preview.calls, ['playLibraryTrack t-new']);
       await tapText(tester, 'Use existing track');
       await tapText(tester, 'Back to review');
       expect(sent(), ['useExisting', 'backToReview']);
@@ -413,9 +407,9 @@ void main() {
     });
   });
 
-  // 7B.2d review r1 #1: an item closed as a duplicate (Use existing track,
-  // Don't import) was not imported; the page says it is already in the
-  // library and still offers View track for that existing track.
+  // An item closed as a duplicate (Use existing track, Don't import) was not
+  // imported; the page says it is already in the library and still offers
+  // View track for that existing track.
   testWidgets('r1 #1 an item closed as a duplicate is not called imported',
       (tester) async {
     fake.lastImported =
@@ -427,9 +421,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 7B.2d review r1 #2: an existing track still playing after the item was
-  // sent (its rows are gone) can still be paused from the page's preview
-  // control.
+  // An existing track still playing after the item was sent (its rows are
+  // gone) can still be paused from the page's preview control.
   testWidgets('r1 #2 a playing existing track can be paused after the item '
       'was sent', (tester) async {
     fake.show(fakeReviewView('a', state: 'review_submitted', check: exact));
@@ -444,7 +437,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 7B.2d review r1 #7: Play this file pauses while this file plays.
   testWidgets('r1 #7 Play this file turns into Pause this file while it '
       'plays', (tester) async {
     fake.show(fakeReviewView('a', check: exact));
@@ -456,7 +448,6 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 7B.2d review r1 #8: a new review version starts with the list folded.
   testWidgets('r1 #8 a new review version folds the "+N more" list again',
       (tester) async {
     final eight = duplicateCheckJson(matches: [
@@ -472,8 +463,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 7-R1-36: a preview that is still loading can always be stopped, from
-  // every control that would show Pause while it plays.
+  // A preview that is still loading can always be stopped, from every
+  // control that would show Pause while it plays.
   group('7-R1-36 a loading preview can be stopped', () {
     testWidgets('this item, no longer previewable (sent): Pause preview',
         (tester) async {

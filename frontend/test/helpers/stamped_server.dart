@@ -6,12 +6,12 @@ import 'package:frontend/database/database.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
-/// The instance the test session is bound to, and another one (SC-01).
+/// The instance the test session is bound to, and another one.
 const boundInstance = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const otherInstance = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
 
 /// A scripted server whose every answer carries the instance stamp the test
-/// picks (null: a pre-Phase-7 server without the header). Records every
+/// picks (null: a server without the header). Records every
 /// request it receives, in order, as `METHOD /path`.
 class StampedServer {
   StampedServer({this.baseUrl = 'http://s'});

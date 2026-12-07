@@ -1,7 +1,4 @@
-"""Phase 8A.3d S4 (spec §5 "Journal + matching tombstone/job deleted + no live
-track: finish cache/cover/quarantine cleanup, never restore deleted master";
-step 5 "Cache/cleanup failure keeps a retryable journal/task"; review 8-U06,
-8-D09, 8-D11): the "deletion janitor".
+"""The "deletion janitor".
 
 - A committed journal whose clean-up is pending is finished: both caches
   evicted, the journaled cover art released, the quarantine file unlinked only
@@ -32,7 +29,6 @@ from tests.deletion_recovery_helpers import (
 from tests.deletion_world import (
     add_art,
     add_master,
-    build_world,
     item,
     journal,
     live,
@@ -41,11 +37,8 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-)
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
+    world,
+)  # noqa: F401  (``world`` is the fixture)
 
 
 def quarantine_of(world, uuid_id):
@@ -222,11 +215,10 @@ def test_a_committed_journal_without_its_tombstone_is_kept(world):
 
 
 def test_an_uncommitted_journal_is_only_ever_rolled_back_by_the_janitor(world):
-    # Changed by fix round 1 (TR-DELETE-03): the periodic pass now re-runs the
-    # startup verdict for uncommitted journals, so one kept for a reason that
-    # went away does not wait for a restart. It never commits or cleans one up
-    # as a deletion: here (quarantined, original free) it restores the master.
-    # Was: the janitor left an uncommitted journal untouched.
+    # The periodic pass re-runs the startup verdict for uncommitted journals, so
+    # one kept for a reason that went away does not wait for a restart. It never
+    # commits or cleans one up as a deletion: here (quarantined, original free)
+    # it restores the master.
     uuid_id, rev, op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)

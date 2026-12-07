@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/ui/session/session_host.dart';
 
-/// One top-bar button (SC-08): opens a session destination. [isAvailable]
+/// One top-bar button: opens a session destination. [isAvailable]
 /// (null = always) reads capability/state providers, so a button for a
 /// feature the server doesn't offer never shows (no dead buttons).
 @immutable

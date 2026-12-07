@@ -1,9 +1,7 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
@@ -14,6 +12,7 @@ import 'package:frontend/ui/playback_wiring.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_playback_engine.dart' show FakePlaybackEngine;
+import '../helpers/test_database.dart';
 
 class _HeldVolumePlayer extends FakePlaybackEngine {
   final volumeStarted = Completer<void>();
@@ -32,8 +31,7 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({'audioVolume': 0.4});
       final prefs = await SharedPreferences.getInstance();
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       final player = _HeldVolumePlayer();
       final bridge = AudioServiceBridge();
       final c = ProviderContainer(
@@ -47,9 +45,9 @@ void main() {
         ],
       );
       final errors = <Object>[];
-      // Binding before session activation is new in 4A.0b. An early OS
-      // command constructs the player, whose startup work can still be
-      // pending when the provider scope is replaced.
+      // Binding happens before session activation. An early OS command
+      // constructs the player, whose startup work can still be pending when
+      // the provider scope is replaced.
       runZonedGuarded(() {
         c.listen(playbackWiringProvider, (_, _) {});
         unawaited(bridge.play());

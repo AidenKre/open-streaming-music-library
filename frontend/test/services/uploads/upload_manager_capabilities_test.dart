@@ -1,22 +1,16 @@
-// Phase 7 review r1, 7-R1-02: one failed `/app/info` read while online
-// leaves a cached uploads block, and network work never starts on a cached
-// block (SC-03). The manager therefore re-reads the capabilities itself when
-// a pass finds no live block while online (like history's capability
-// recheck), on every pass path: page entry, the recovery triggers and the
-// capability backoff. A cached block still never starts network work, and
-// offline nothing is re-read.
-import 'package:drift/native.dart';
+// One failed `/app/info` read while online leaves a cached uploads block, and
+// network work never starts on a cached block. The manager therefore
+// re-reads the capabilities itself when a pass finds no live block while online
+// (like history's capability recheck), on every pass path: page entry, the
+// recovery triggers and the capability backoff. A cached block still never
+// starts network work, and offline nothing is re-read.
 import 'package:flutter/foundation.dart' show ValueNotifier;
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/uploads_api.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/feature_blocks.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/app_info_service.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
@@ -25,15 +19,18 @@ import 'package:frontend/services/uploads/upload_source.dart';
 
 import '../../helpers/fake_clock.dart';
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/run_async_until.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_manager_harness.dart';
 
 const _live = AdvertisedFeature(
-  UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
+  UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
   fromCache: false,
 );
 const _cached = AdvertisedFeature(
-  UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
+  UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
   fromCache: true,
 );
 
@@ -147,18 +144,17 @@ void main() {
   group('wiring', () {
     test('the scope\'s manager re-reads /app/info: a cached answer, then a '
         'live one, and the waiting allocation goes out', () async {
-      final db = AppDatabase(NativeDatabase.memory());
-      addTearDown(db.close);
+      final db = testDatabase();
       final token = await seedTestBinding(db, reconciled: true);
       final api = FakeUploadsApi();
       var reads = 0;
       final uploads = AppInfo.fromJson(const {
         'uploads': {'version': 1, 'limits': <String, Object?>{}},
       });
-      final c = ProviderContainer(
+      final c = testContainer(
+        db: db,
+        clock: FakeClock(),
         overrides: [
-          databaseProvider.overrideWithValue(db),
-          clockProvider.overrideWithValue(FakeClock()),
           autoVerifiedGateOverride(),
           uploadsApiProvider.overrideWithValue(api),
           // The first read failed (the cached blob); later reads answer.
@@ -167,7 +163,6 @@ void main() {
           ),
         ],
       );
-      addTearDown(c.dispose);
       await UploadIntentStore(
         db: db,
         binding: ServerBindingRepository(db),
@@ -183,6 +178,7 @@ void main() {
             length: 3,
             sha256:
                 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+            mtimeMs: null,
           ),
         ),
       ], state: UploadIntentState.allocating);
@@ -190,22 +186,23 @@ void main() {
       c.listen(uploadsFeatureProvider, (_, _) {});
 
       c.read(uploadManagerProvider).request('pageEntered');
-      for (var i = 0; i < 20; i++) {
-        await pumpEventQueue();
-        await c.read(uploadManagerProvider).idle();
-      }
+      await turnsUntil(
+        () => reads >= 2 && api.calls.isNotEmpty,
+        reason: 'the cached answer is re-read and the allocation goes out',
+      );
+      await c.read(uploadManagerProvider).idle();
 
       expect(reads, greaterThanOrEqualTo(2));
       expect(api.calls.first, 'allocate b-1');
     });
   });
 
-  // 7-R1-36: an advertised `receives_per_user: 0` means no transfer now
-  // (a known 0 is not unknown: no fallback to one slot).
-  test('7-R1-36 receives_per_user 0 runs no transfer; unknown still runs '
+  // An advertised `receives_per_device: 0` means no transfer now (a known 0 is
+  // not unknown: no fallback to one slot).
+  test('7-R1-36 receives_per_device 0 runs no transfer; unknown still runs '
       'one', () async {
     h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 0)),
+      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 0)),
       fromCache: false,
     );
     await h.verify();
@@ -223,8 +220,8 @@ void main() {
     expect(h.api.puts, hasLength(1));
   });
 
-  // Review (7-fix-r1-fe) R-1: a failed re-read arms the capability wait;
-  // entering the Uploads page still re-reads at once.
+  // A failed re-read arms the capability wait; entering the Uploads page still
+  // re-reads at once.
   test('R-1 entering the page re-reads even while the capability wait is '
       'pending', () async {
     var serverBack = false;

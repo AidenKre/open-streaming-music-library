@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
-/// A collection history reference (SC-04, Phase 6 §4):
+/// A collection history reference:
 /// `<server_instance_id>:<positive canonical decimal id>`.
 ///
 /// The only formatter and parser of collection refs in the app.
@@ -14,7 +14,7 @@ final class CollectionRef {
   final int id;
 
   /// Builds a ref for an album or artist scope. Returns null unless the
-  /// binding has an instance id and its catalog is reconciled (SC-04), the
+  /// binding has an instance id and its catalog is reconciled, the
   /// scope is a collection scope, and the id is positive.
   static CollectionRef? fromScope(
     LibraryScope scope,

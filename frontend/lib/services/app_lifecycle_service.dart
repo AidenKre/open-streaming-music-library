@@ -9,18 +9,17 @@ import 'package:frontend/services/history/listen_recorder.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 
-/// The one place app lifecycle changes reach the models (Phase 5 §7
-/// "explicit lifecycle service"); the app's binding observer only
-/// forwards. App lifecycle is not player lifecycle: backgrounding never
-/// pauses or stops playback.
+/// The one place app lifecycle changes reach the models; the app's
+/// binding observer only forwards. App lifecycle is not player lifecycle:
+/// backgrounding never pauses or stops playback.
 ///
 /// * The history poll runs only in the foreground. On desktop a visible
-///   window without focus (`inactive`) still counts as foreground (5A M6):
+///   window without focus (`inactive`) still counts as foreground:
 ///   only a hidden window is background there. On mobile `inactive` is a
 ///   transient interruption (shade, app switcher, call) and is background.
 /// * Resuming runs app-resume recovery.
 /// * A started listen recorder checkpoints when the app leaves the
-///   foreground (D35); none is built from here.
+///   foreground; none is built from here.
 class AppLifecycleService {
   AppLifecycleService(this._ref);
   final Ref _ref;

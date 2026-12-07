@@ -1,8 +1,9 @@
-// 8B.1c S2: the words a user reads about server deletion, from one place
+// The words a user reads about server deletion, from one place
 // (as `upload_status_text.dart` does for uploads). Plain language: no error
 // codes, ids, paths or raw server text.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/deletion_preview.dart';
@@ -25,7 +26,7 @@ DeleteJobItem _item(
   ),
 );
 
-/// Every server code the client may meet (O12's closed list, the outcome
+/// Every server code the client may meet (the closed list, the outcome
 /// states and the error envelope codes the page can see).
 const _codes = [
   'not_found',
@@ -71,6 +72,14 @@ void main() {
       expect(
         previewVerdictText(PreviewVerdict.fileStatusUnknown),
         "The server can't check this file, so it may refuse to delete it.",
+      );
+    });
+
+    test('a file the server may not look at shows the server\'s one sentence',
+        () {
+      expect(
+        previewVerdictText(PreviewVerdict.filePermissionDenied),
+        libraryPermissionText,
       );
     });
 
@@ -125,6 +134,15 @@ void main() {
       );
       expect(t, startsWith('Deleted'));
       expect(t.toLowerCase(), contains('missing'));
+    });
+
+    test('a file the server had no permission to move reads the server\'s '
+        'sentence', () {
+      final t = deleteItemOutcomeText(
+        _item('failed', error: libraryPermissionDeniedCode),
+      );
+      expect(t, libraryPermissionText);
+      expect(t, isNot(contains(libraryPermissionDeniedCode)));
     });
 
     test('a deletion that failed for a database error other than busy says '

@@ -1,6 +1,6 @@
-"""SC-22: one typed API error envelope helper.
+"""One typed API error envelope helper.
 
-Every new endpoint in Phases 5-9 returns errors as
+Every new endpoint returns errors as
 ``{"detail": {"error": "<stable_snake_case_code>", "message": "<human text>",
 "retryable": <bool>, ...code-specific fields}}`` built by ``api_error``. It
 is a strict superset of the existing ``detail.error`` convention.

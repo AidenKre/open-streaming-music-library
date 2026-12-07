@@ -52,10 +52,10 @@ def _services_the_database_imports() -> list[str]:
 # took over names the database module used to define; finding them would mean
 # reading every service, so they are listed.
 IMPORTERS_OF_THE_DATABASE = [
-    "app.services.job_runtime",
     "app.services.storage_ledger",
     "app.services.deletion_errors",
     "app.services.upload_receipt",
+    "app.services.upload_publish",
     "app.services.organizer",
     "app.services.file_ops",
     "app.models.deletions",
@@ -142,6 +142,27 @@ def test_a_module_that_cannot_be_imported_is_reported(tmp_path):
 
     assert list(failures) == ["app.no_such_module"]
     assert "ModuleNotFoundError" in failures["app.no_such_module"]
+
+
+def test_the_publisher_module_imports_the_library_root_at_its_top():
+    """``upload_publish`` has no import inside a function: the library root
+    comes in at the module's top, as in ``filesystem_check``."""
+    tree = ast.parse((APP / "services" / "upload_publish.py").read_text())
+    deferred = [
+        node.lineno
+        for function in ast.walk(tree)
+        if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
+        for node in ast.walk(function)
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+    ]
+    top = [
+        (node.module, [a.name for a in node.names])
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+    ]
+
+    assert deferred == []
+    assert ("app.library", ["library_root"]) in top
 
 
 _CLAIM_BOTH_TABLES = """

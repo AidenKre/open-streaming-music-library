@@ -1,4 +1,4 @@
-"""A Last.fm simulator for the deferred live gate (spec §7.14 "End to end").
+"""A Last.fm simulator for an end-to-end run.
 
 Run it from ``backend/`` with made-up credentials, then point the backend's
 ``OSML_INSECURE_LASTFM_API_URL`` at the URL it prints::

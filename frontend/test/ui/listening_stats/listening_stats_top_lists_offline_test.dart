@@ -1,10 +1,8 @@
-// Phase 9A.2b exit proof "offline, a remote-only card is dimmed" (spec §4
-// para 2 "Offline play gating/download menu behavior remains shared";
-// SC-06; review 9-S07 unit half): offline, the statistics page's top cards
-// use the shared availability rule and the shared menu. A remote-only track
-// dims and does not play but keeps Get info; a downloaded one plays; a
-// collection card still opens its detail page. Real Drift download state,
-// fake statistics controller.
+// Offline, the statistics page's top cards use the shared availability rule
+// and the shared menu (offline play gating and the download menu behaviour
+// remain shared). A remote-only track dims and does not play but keeps Get
+// info; a downloaded one plays; a collection card still opens its detail
+// page. Real Drift download state, fake statistics controller.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

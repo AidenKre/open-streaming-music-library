@@ -1,12 +1,10 @@
-"""Phase 8A.3c (spec §4 per-target outcomes, §5 "Per-target execution"; review
-8-U03, 8-U06, 8-D02, 8-D03, 8-D06, 8-D11): one deletion target, executed by
-``DeletionExecutor`` without a thread.
+"""One deletion target, executed by ``DeletionExecutor`` without a thread.
 
-Revalidation first (under a bounded try-lock on the track, decision O10):
+Revalidation first (under a bounded try-lock on the track):
 - the owner's own tombstone → ``already_deleted`` with its existing revision,
-  no new revision (D9);
+  no new revision;
 - an unknown uuid, another user's live track or another user's tombstone →
-  ``failed:not_found``, nothing of the other user read (SC-28, 8A.2a M1);
+  ``failed:not_found``, nothing of the other user read;
 - a revision other than the confirmed one → ``conflict``;
 - an active conversion, an edit journal, an upload commit journal or another
   deletion → ``busy``;
@@ -23,7 +21,6 @@ from tests.deletion_world import (
     BOOT,
     accept_job,
     add_master,
-    build_world,
     counter,
     drain,
     files_under,
@@ -34,17 +31,13 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
+    world,  # noqa: F401  (the fixture)
 )
 from tests.pending_deletion import mark_pending_deletion
 from tests.track_paths import set_track_path
 from tests.track_removal import delete_track
 
 UNKNOWN = "eeeeeeee-0000-4000-8000-00000000000e"
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _untouched(world, before_files, uuid_id, rev):
@@ -58,7 +51,7 @@ def test_nothing_pending_runs_nothing(world):
     assert make_executor(world).run_one() is RunResult.IDLE
 
 
-# ── the lock (O10) ─────────────────────────────────────────────────────────
+# ── the lock ───────────────────────────────────────────────────────────────
 
 
 def test_a_held_track_lock_answers_busy_without_waiting(world):
@@ -250,7 +243,7 @@ def test_each_target_is_run_once_and_the_job_completes(world):
     )
 
 
-# ── review r1 8-R1-02: ownership before the lock (SC-28) ───────────────────
+# ── ownership before the lock ──────────────────────────────────────────────
 
 
 def _outcome_row(world, op, uuid_id):
@@ -287,7 +280,7 @@ def test_a_foreign_or_unknown_uuid_never_takes_or_creates_a_track_lock(world):
     assert UNKNOWN not in world.locks
 
 
-# ── review r1 8-R1-08: the stored path is compared as stored ───────────────
+# ── the stored path is compared as stored ──────────────────────────────────
 
 
 def test_a_non_canonical_stored_path_is_deleted_not_a_conflict(world):

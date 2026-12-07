@@ -1,8 +1,4 @@
-"""Phase 8A.3d S6 (review 8-D09 "Crash after acceptance, after running claim
-before journal, journal-written/original-intact, before/after rename and DB
-commit; run recovery twice", 8-U06 "crash at every boundary"; spec §5 "Tests
-crash before/after journal, rename, DB commit, cache eviction and unlink, then
-run real startup recovery twice"): the crash matrix.
+"""The deletion crash matrix.
 
 For every boundary the real executor is stopped dead (``SimulatedCrash``, a
 BaseException, like a kill), then the three real deletion startup steps run
@@ -18,8 +14,8 @@ on a fresh connection with a new boot id, twice:
 - a worker of the new boot then finishes the job: every target deleted, the
   job completed, nothing left in quarantine.
 
-Sign-off DEV-7-25 Part B: every case also runs on a library that refuses hard
-links (``no-links``); the put-back then renames the file back.
+Every case also runs on a library that refuses hard links (``no-links``); the
+put-back then renames the file back.
 """
 
 import errno
@@ -37,7 +33,6 @@ from tests.deletion_recovery_helpers import NEW_BOOT, disk, restarted_db, run_un
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
     drain,
     files_under,
     item,
@@ -48,6 +43,7 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
+    world,  # noqa: F401  (the fixture)
 )
 
 UNCOMMITTED = ["acceptance", "after_claim", "after_journal", "after_rename", "after_moved"]
@@ -63,11 +59,6 @@ def links(request, monkeypatch):
 
         monkeypatch.setattr(organizer.os, "link", refuse)
     return request.param
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def restart(world):
@@ -200,7 +191,7 @@ def test_a_job_of_three_crashed_mid_way_converges_and_completes(world):
     assert sql(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == [("completed",)]
 
 
-# ── review r1 8-R1-13: between the journal clear and the outcome write ─────
+# ── between the journal clear and the outcome write ────────────────────────
 
 
 @pytest.mark.parametrize("cause", ["commit_failed", "rename_failed"])
@@ -227,7 +218,7 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
 
             patch.setattr(world.db, "_delete_track_in", failing)
         else:
-            patch.setattr(file_ops, "move_file", lambda *a, **k: False)
+            patch.setattr(file_ops, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False))
         with pytest.raises(SimulatedCrash):
             make_executor(world, seam=crash_at("after_journal_clear")).run_one()
     assert journal(world, uuid_id) is None and item(world, op, uuid_id)["status"] == "running"
@@ -243,7 +234,7 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
     assert_finishes(world, op, uuid_id, master)
 
 
-# ── OPEN-8-01: a power cut that loses the last commits (2026-11-14) ────────
+# ── a power cut that loses the last commits ────────────────────────────────
 #
 # The database runs at SQLite's NORMAL durability, so a power cut can roll it
 # back to before any commit that no durable point covered, while every file

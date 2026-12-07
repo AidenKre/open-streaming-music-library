@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/queue_window.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import '../helpers/test_database.dart';
 
 class _Queue extends QueueRepository {
   _Queue(super.db);
@@ -30,13 +30,11 @@ void main() {
   late _Queue queue;
   late QueueWindow window;
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     queue = _Queue(db);
     window = QueueWindow(queue);
-  });
-  tearDown(() async {
-    window.dispose();
-    await db.close();
+    // Registered after the database, so it runs before it is closed.
+    addTearDown(window.dispose);
   });
 
   test('seed query preserves the 12-before, 48-after bounded window', () async {

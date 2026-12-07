@@ -1,9 +1,8 @@
-// Phase 9A.2a review r1 F2, F3 (spec §4 "sync freshness/pending-upload
-// indicator"; unknown is not zero): the rule behind the statistics page's
-// sync line. The pending count is the snapshot's own count of counted
-// listens (never the diagnostics' count of every unsent event, which
-// includes clicks); "all uploaded" is claimed only when the diagnostics are
-// known and nothing is pending or failing.
+// Unknown is not zero: the rule behind the statistics page's sync line. The
+// pending count is the snapshot's own count of counted listens (never the
+// diagnostics' count of every unsent event, which includes clicks); "all
+// uploaded" is claimed only when the diagnostics are known and nothing is
+// pending or failing.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/history/history_diagnostics.dart';
 import 'package:frontend/services/history/listening_sync_note.dart';
@@ -49,6 +48,28 @@ void main() {
       expect(n.allUploaded, isFalse);
     });
   }
+
+  test('a final refusal keeps the server\'s sentence only while it is a problem',
+      () {
+    const sentence = 'The server says so.';
+    final n = note(
+      const HistoryDiagnostics(lastError: 'x', syncRefusal: sentence),
+    );
+    expect(n.syncProblem, isTrue);
+    expect(n.refusal, sentence);
+    expect(note(const HistoryDiagnostics(lastError: 'x')).refusal, isNull);
+    expect(
+      note(
+        const HistoryDiagnostics(
+          waitingForServerSupport: true,
+          lastError: 'x',
+          syncRefusal: sentence,
+        ),
+      ).refusal,
+      isNull,
+    );
+    expect(note(null).refusal, isNull);
+  });
 
   test('a server without history sync says so instead of a problem', () {
     final n = note(

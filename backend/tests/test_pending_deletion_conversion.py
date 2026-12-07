@@ -1,9 +1,8 @@
-"""Phase 8A.3b (spec §5 step 2, plan D14, decision O9; review 8-U05 mutation
-side): a conversion refuses a track that is pending deletion.
+"""A conversion refuses a track that is pending deletion.
 
-"``ConversionOrchestrator.enqueue``/``_run_job_inner`` (next to
-``has_journal_entry_for_uuid``) ... also refuse such UUIDs." A request answers
-409 ``track_pending_deletion`` (retryable, O9) and queues nothing. A queued job
+``ConversionOrchestrator.enqueue`` and ``_run_job_inner`` (next to
+``has_journal_entry_for_uuid``) refuse such UUIDs. A request answers
+409 ``track_pending_deletion`` (retryable) and queues nothing. A queued job
 that meets the marker fails before it transcodes. A job whose track is marked
 while it transcodes fails under the track lock, before it journals, moves or
 replaces anything: the master stays byte-identical and no converted file
@@ -28,7 +27,7 @@ from tests.test_jobs_api import _add_track_with_file, _hold_worker
 requires_ffmpeg = pytest.mark.requires_ffmpeg
 
 WAIT_S = 10  # bounded waits on events and joins; never a sleep
-PENDING_TEXT = "the track is being deleted"
+PENDING_TEXT = "This track is being deleted, so it was not converted."
 
 
 @pytest.fixture

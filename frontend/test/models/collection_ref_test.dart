@@ -21,8 +21,8 @@ ServerBindingRecord _binding({
 
 void main() {
   group('tryParse accepts only <bound instance>:<canonical positive id>', () {
-    // ref -> expected id (null = rejected). Spec §4: the bound prefix and a
-    // canonical positive decimal (`id.toString() == idPart`), no casts.
+    // ref -> expected id (null = rejected). The bound prefix and a canonical
+    // positive decimal (`id.toString() == idPart`), no casts.
     const table = <String, int?>{
       'inst-A:1': 1,
       'inst-A:42': 42,

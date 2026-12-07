@@ -1,11 +1,11 @@
-"""Phase 7A.2a: a conversion holds a storage reservation from job start to its end.
+"""A conversion holds a storage reservation from job start to its end.
 
 POST /jobs only checks the ledger (a queued job holds nothing). The worker
-reserves when the job starts running, in place of the old free-space check,
-and releases the reservation exactly once, after its temps are gone, on every
-exit: success, every failure (including the lossless audio check failing or
-being unable to verify), and cancel. A reservation the worker never took is
-never released by it. A kill or crash leaves the row to the startup reconcile.
+reserves when the job starts running and releases the reservation exactly
+once, after its temps are gone, on every exit: success, every failure
+(including the lossless audio check failing or being unable to verify), and
+cancel. A reservation the worker never took is never released by it. A kill or
+crash leaves the row to the startup reconcile.
 """
 
 import inspect
@@ -26,19 +26,19 @@ from app.services.metadata import TagWriteError, write_metadata_tags
 from app.services.storage_ledger import (
     CONVERSION,
     InsufficientStorage,
-    StagedQuota,
     StorageLedger,
-    register_purpose,
 )
 from app.services.transcoder import TranscodeResult, transcode
-from tests.identity_conversion_fixtures import (  # noqa: F401  (fixtures is a fixture)
-    _ComputeSpy,
-    _lossless_world,
-    fixtures,
+from tests.sqlite_helpers import sql_rows
+from tests.test_identity_conversion import (  # noqa: F401  (tools is a fixture)
+    _failed,
+    _mismatched,
+    _recorded_world,
+    tools,
 )
-from tests.test_identity_conversion import _failed, _mismatched
 from tests.test_identity_conversion_stale_digest import STALE, _failing_source_rehash
 from tests.tool_call_capture import bound_to
+from app.database.tracks import SIZE_UNCHANGED
 
 BOOT = "boot-now"
 MIB = 1024 * 1024
@@ -72,21 +72,18 @@ class SpyLedger(StorageLedger):
 
 
 def _rows(db):
-    conn = sqlite3.connect(db.context.database_path)
-    try:
-        return conn.execute(
-            "SELECT id, owner_id, purpose, subject_ref, bytes, lease_boot_id "
-            "FROM storage_reservations ORDER BY id"
-        ).fetchall()
-    finally:
-        conn.close()
+    return sql_rows(
+        db,
+        "SELECT id, owner_id, purpose, subject_ref, bytes, lease_boot_id "
+        "FROM storage_reservations ORDER BY id",
+    )
 
 
 def _spy(orch, db, tmp_path, *, free=None, floor=0):
     disk = shutil.disk_usage if free is None else (lambda _p: SimpleNamespace(free=free))
     spy = SpyLedger(
-        db, path=tmp_path, floor_bytes=floor, boot_id=BOOT, disk_usage=disk,
-        staging_dir=orch.staging_dir,
+        db, path=tmp_path, floor_bytes=floor, boot_id=BOOT, default_limit_bytes=None,
+        disk_usage=disk, staging_dir=orch.staging_dir,
     )
     orch.storage_ledger = spy
     return spy
@@ -133,7 +130,7 @@ def test_enqueue_is_refused_when_live_reservations_leave_too_little(tmp_path):
     source.write_bytes(b"fake")
     track = conv._add_track(db, source, codec="flac")
     other = StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id=BOOT,
-                          disk_usage=lambda _p: SimpleNamespace(free=100 * MIB))
+                          default_limit_bytes=None, disk_usage=lambda _p: SimpleNamespace(free=100 * MIB))
     other.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=90 * MIB, subject_ref="x")
 
     with pytest.raises(conv_mod.InsufficientDiskSpace) as refused:
@@ -161,8 +158,8 @@ def test_a_running_job_holds_its_estimate_for_its_owner_under_this_boot(tmp_path
 
     conv._run_submitted(coordinator)
 
-    # 0.3 s of 192 kbps AAC = 7200 bytes (the unchanged Phase 2 estimate truncates
-    # the float product to 7199); x2.2 for the two temps + 16 MiB headroom.
+    # 0.3 s of 192 kbps AAC = 7200 bytes (the estimate truncates the float
+    # product to 7199); x2.2 for the two temps + 16 MiB headroom.
     expected = int(7199 * 2.2) + 16 * MIB
     [[row]] = seen
     assert row[1:] == (db.owner_id, "conversion", str(job_id), expected, BOOT)
@@ -183,7 +180,7 @@ def test_a_job_the_ledger_refuses_at_start_fails_without_a_path_and_runs_nothing
     job = db.get_conversion_job(job_id)
     assert job["status"] == "failed"
     assert str(tmp_path) not in job["error_text"]
-    # 7-fix-r0 review R0-1: the ledger's own message (numbers only) is kept.
+    # the ledger's own message (numbers only) is kept.
     assert job["error_text"].startswith("Not enough free disk space"), job["error_text"]
     assert transcoded == []
     conv._assert_track_untouched(db, track, source, b"fake")
@@ -191,8 +188,8 @@ def test_a_job_the_ledger_refuses_at_start_fails_without_a_path_and_runs_nothing
 
 
 def test_a_job_refused_at_start_tells_no_figure_that_moves_with_other_users(tmp_path, monkeypatch):
-    """Review r2 7-R2-06: the ``GET /jobs`` text says what is needed, never the
-    free room left after other users' reservations."""
+    """The ``GET /jobs`` text says what is needed, never the free room left after
+    other users' reservations."""
     from tests.owned_database import add_test_user
 
     db, orch, coordinator, spy, track, source, job_id = _fake_world(tmp_path)
@@ -216,7 +213,7 @@ def _cancel_first(db, orch, track, source, job_id):
 
 
 def _bump_revision(db, orch, track, source, job_id):
-    db.apply_track_metadata_edit(track.uuid_id, {"title": "Edited"}, track.revision)
+    db.apply_track_metadata_edit(track.uuid_id, {"title": "Edited"}, track.revision, file_size=SIZE_UNCHANGED)
 
 
 def _remove_master(db, orch, track, source, job_id):
@@ -230,8 +227,8 @@ def _squat_target(db, orch, track, source, job_id):
 def _pending_recovery(db, orch, track, source, job_id):
     # A row the running server cannot finish: a same-path conversion whose staged
     # copy still waits to be put in place (runtime never places converted bytes).
-    # Since sign-off OPEN-6.5-05 (2026-11-16) the job first finishes the rows runtime
-    # recovery can finish, so a bare row no longer stops it.
+    # The job first finishes the rows runtime recovery can finish, so a bare row
+    # does not stop it.
     staged = orch.staging_dir / f"{track.uuid_id}.999.tagged.flac"
     staged.parent.mkdir(parents=True, exist_ok=True)
     staged.write_bytes(b"owned")
@@ -350,28 +347,27 @@ def test_a_release_that_fails_keeps_the_jobs_own_outcome_and_leaves_the_row(
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"]) == ("failed", "transcode failed")
+    assert (job["status"], job["error_text"]) == ("failed", "The conversion failed. The original was kept.")
     # Left for the startup reconcile (a row of this boot is never released by it
     # while this process runs; it is a dead lease after a restart).
     assert [r[3] for r in _rows(db)] == [str(job_id)]
 
 
-# --- real ffmpeg: success, commit refusals, the lossless check --------------------------
+# --- success, commit refusals, the lossless check ---------------------------------------
 
 
-def _real_world(tmp_path, case):
+def _real_world(tmp_path, case, monkeypatch):
     db, orch, coordinator, track, source, dest, original, target, bitrate = (
-        _cancel_race_setup(tmp_path, case)
+        _cancel_race_setup(tmp_path, case, monkeypatch)
     )
     spy = _spy(orch, db, tmp_path)
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, target, bitrate, track.revision)
     return db, orch, coordinator, spy, track, source, dest, job_id
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("case", ["flac_to_aac", "mp3_to_mp3"])
-def test_a_successful_conversion_releases_once(tmp_path, case):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, case)
+def test_a_successful_conversion_releases_once(tmp_path, monkeypatch, case):
+    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, case, monkeypatch)
 
     conv._run_submitted(coordinator)
 
@@ -380,10 +376,9 @@ def test_a_successful_conversion_releases_once(tmp_path, case):
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("case", ["flac_to_aac", "mp3_to_mp3"])
 def test_a_commit_refused_by_a_cancel_releases_once(tmp_path, monkeypatch, case):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, case)
+    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, case, monkeypatch)
     real_complete = db.complete_conversion_job
 
     def cancel_then_complete(*args, **kwargs):
@@ -398,33 +393,35 @@ def test_a_commit_refused_by_a_cancel_releases_once(tmp_path, monkeypatch, case)
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_failed_move_releases_once(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, "flac_to_aac")
+    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, "flac_to_aac", monkeypatch)
     refused = []
 
     def refuse(*args, **kwargs):
         inspect.signature(file_ops.move_file).bind(*args, **kwargs)  # the real helper's signature
         refused.append(True)
-        return False
+        return file_ops.MoveResult(moved=False)
 
     monkeypatch.setattr(master_replace, "move_file", refuse)
 
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"]) == ("failed", "could not place the converted master")
+    assert (job["status"], job["error_text"]) == (
+        "failed",
+        "Conversion stopped: the converted file could not be put in place, "
+        "so the original was kept.",
+    )
     assert refused == [True]
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_track_change_under_the_lock_releases_once(tmp_path, monkeypatch):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, "flac_to_aac")
+    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, "flac_to_aac", monkeypatch)
     real_probe = conv_mod._probe_intrinsic_fields
 
     def probe_then_edit(path, target_codec):
-        db.apply_track_metadata_edit(track.uuid_id, {"title": "Edited"}, track.revision)
+        db.apply_track_metadata_edit(track.uuid_id, {"title": "Edited"}, track.revision, file_size=SIZE_UNCHANGED)
         return real_probe(path, target_codec)
 
     monkeypatch.setattr(conv_mod, "_probe_intrinsic_fields", probe_then_edit)
@@ -436,11 +433,10 @@ def test_a_track_change_under_the_lock_releases_once(tmp_path, monkeypatch):
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
 def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once(
     tmp_path, monkeypatch
 ):
-    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, "mp3_to_mp3")
+    db, orch, coordinator, spy, track, source, dest, job_id = _real_world(tmp_path, "mp3_to_mp3", monkeypatch)
 
     def boom(*args, **kwargs):
         raise sqlite3.OperationalError("database is locked")
@@ -454,16 +450,15 @@ def test_an_in_place_identity_write_failure_keeps_the_job_done_and_releases_once
     _assert_held_once_and_released_once(spy, db)
 
 
-def _lossless_spy_world(tmp_path, fixtures, *, stored=None):
-    db, orch, coordinator, track, source, before, compute, wakeup, job_id = _lossless_world(
-        tmp_path, fixtures["flac24.flac"], "alac", stored=stored)
+def _lossless_spy_world(tmp_path, tools, *, stored=None):
+    db, orch, coordinator, track, source, before, compute, wakeup, job_id = _recorded_world(
+        tmp_path, tools, "flac24.flac", "alac", stored=stored)
     spy = _spy(orch, db, tmp_path)
     return db, orch, coordinator, spy, compute, job_id
 
 
-@pytest.mark.requires_ffmpeg
-def test_an_audio_mismatch_releases_once(tmp_path, fixtures):
-    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, fixtures)
+def test_an_audio_mismatch_releases_once(tmp_path, tools):
+    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
     compute.rewrite_temp = _mismatched
 
     conv._run_submitted(coordinator)
@@ -472,15 +467,14 @@ def test_an_audio_mismatch_releases_once(tmp_path, fixtures):
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize(
     "reason,error",
     [("killed", conv_mod.AUDIO_CHECK_STOPPED_ERROR), ("decode_error", conv_mod.AUDIO_UNREADABLE_ERROR)],
 )
 def test_an_audio_check_that_stops_or_cannot_read_back_releases_once(
-    tmp_path, fixtures, reason, error
+    tmp_path, tools, reason, error
 ):
-    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, fixtures)
+    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
     compute.rewrite_temp = _failed(reason)
 
     conv._run_submitted(coordinator)
@@ -489,10 +483,9 @@ def test_an_audio_check_that_stops_or_cannot_read_back_releases_once(
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_conversion_that_could_not_be_verified_releases_once(tmp_path, fixtures):
+def test_a_conversion_that_could_not_be_verified_releases_once(tmp_path, tools):
     db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(
-        tmp_path, fixtures, stored=STALE)
+        tmp_path, tools, stored=STALE)
     orch.compute_identity = _failing_source_rehash(compute, "timeout")
 
     conv._run_submitted(coordinator)
@@ -501,9 +494,8 @@ def test_a_conversion_that_could_not_be_verified_releases_once(tmp_path, fixture
     _assert_held_once_and_released_once(spy, db)
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(tmp_path, fixtures):
-    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, fixtures)
+def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(tmp_path, tools):
+    db, orch, coordinator, spy, compute, job_id = _lossless_spy_world(tmp_path, tools)
     compute.rewrite_temp = _failed("timeout")
 
     conv._run_submitted(coordinator)
@@ -512,11 +504,9 @@ def test_a_check_unable_to_run_lets_the_job_finish_and_releases_once(tmp_path, f
     _assert_held_once_and_released_once(spy, db)
 
 
-# --- a conversion and an "upload" competing for the same bytes (exit proof 2, 7-L23) ----
+# --- a conversion and an "upload" competing for the same bytes ----------------
 
-UPLOAD = "test_upload"  # stand-in for the upload purposes 7A.2b/7A.3a register
-register_purpose(UPLOAD, staged_quota=True)
-QUOTA = StagedQuota(user_bytes=10**12, total_bytes=10**12)
+UPLOAD = "upload_work_reserve"  # an upload purpose: free-disk floor only, not counted for the owner
 
 
 def _competing_world(tmp_path, *, free, floor):
@@ -529,6 +519,7 @@ def _competing_world(tmp_path, *, free, floor):
     # The upload side runs on its own Database (its own connections).
     upload = StorageLedger(
         OwnedTestDatabase(db.context), path=tmp_path, floor_bytes=floor, boot_id=BOOT,
+        default_limit_bytes=None,
         disk_usage=lambda _p: SimpleNamespace(free=free),
     )
     return db, orch, coordinator, spy, track, source, job_id, upload
@@ -540,7 +531,7 @@ def test_an_upload_reservation_first_means_the_conversion_does_not_start(
     db, orch, coordinator, spy, track, source, job_id, upload = _competing_world(
         tmp_path, free=40 * MIB, floor=10 * MIB)
     upload.reserve(owner_id=db.owner_id, purpose=UPLOAD, nbytes=20 * MIB,
-                   subject_ref="item", quota=QUOTA)
+                   subject_ref="item")
     transcoded = []
     monkeypatch.setattr(conv_mod, "transcode", bound_to(transcode)(lambda *a, **k: transcoded.append(a)))
 
@@ -562,7 +553,7 @@ def test_a_running_conversion_first_means_the_upload_reservation_is_refused(
     def transcode_while_an_upload_tries(src, dest, *args, **kwargs):
         try:
             upload.reserve(owner_id=db.owner_id, purpose=UPLOAD, nbytes=20 * MIB,
-                           subject_ref="item", quota=QUOTA)
+                           subject_ref="item")
         except InsufficientStorage as e:
             refused.append(e.code)
         return TranscodeResult(ok=False, stderr="boom")
@@ -573,3 +564,118 @@ def test_a_running_conversion_first_means_the_upload_reservation_is_refused(
 
     assert refused == ["insufficient_storage"]
     _assert_held_once_and_released_once(spy, db)
+
+
+# --- the cover art counts in the figure -------------------------------------------------
+
+TODAYS_FIGURE = int(7199 * 2.2) + 16 * MIB  # 0.3 s of 192 kbps AAC, no cover art
+
+
+def _world_with_art(tmp_path, *, has_art, art_size=None, free=None):
+    """A flac track queued for AAC. ``art_size``: the stored cover's size on disk
+    (None: no cover row, so the picture's size is not known)."""
+    db, orch, coordinator = conv._make_orchestrator(tmp_path)
+    spy = _spy(orch, db, tmp_path, free=free)
+    source = conv._root(tmp_path) / "song.flac"
+    source.write_bytes(b"fake")
+    track = conv._add_track(db, source, codec="flac", has_album_art=has_art)
+    if art_size is not None:
+        cover = tmp_path / "cover.jpg"
+        cover.write_bytes(b"x" * art_size)
+        cover_id = db.insert_cover_art("sha", "phash", "ph", str(cover))
+        assert db.update_track_cover_art_id(track.uuid_id, cover_id)
+        track = db.get_track_by_uuid(track.uuid_id)
+    return db, orch, coordinator, spy, track
+
+
+def _figures(orch, monkeypatch):
+    """What enqueue checks and what the run reserves, in order of asking."""
+    asked = []
+    real_check = orch.storage_ledger.check
+    monkeypatch.setattr(
+        orch.storage_ledger, "check",
+        lambda **kwargs: (asked.append(("check", kwargs["nbytes"])), real_check(**kwargs))[1],
+    )
+    real_reserve = orch.storage_ledger.reserve
+    monkeypatch.setattr(
+        orch.storage_ledger, "reserve",
+        lambda **kwargs: (asked.append(("reserve", kwargs["nbytes"])), real_reserve(**kwargs))[1],
+    )
+    return asked
+
+
+def _fail_the_transcode(monkeypatch):
+    monkeypatch.setattr(
+        conv_mod, "transcode",
+        bound_to(transcode)(lambda *a, **k: TranscodeResult(ok=False, stderr="boom")),
+    )
+
+
+def _enqueue_and_run(tmp_path, monkeypatch, **world):
+    db, orch, coordinator, spy, track = _world_with_art(tmp_path, **world)
+    asked = _figures(orch, monkeypatch)
+    _fail_the_transcode(monkeypatch)
+    orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    conv._run_submitted(coordinator)
+    return asked
+
+
+def test_a_stored_cover_is_counted_once_per_temporary_file(tmp_path, monkeypatch):
+    asked = _enqueue_and_run(tmp_path, monkeypatch, has_art=True, art_size=10 * MIB)
+
+    assert asked == [("check", TODAYS_FIGURE + 20 * MIB), ("reserve", TODAYS_FIGURE + 20 * MIB)]
+
+
+def test_a_track_without_a_cover_reserves_todays_figure(tmp_path, monkeypatch):
+    asked = _enqueue_and_run(tmp_path, monkeypatch, has_art=False)
+
+    assert asked == [("check", TODAYS_FIGURE), ("reserve", TODAYS_FIGURE)]
+
+
+def test_a_cover_whose_size_cannot_be_read_reserves_the_unknown_figure(tmp_path, monkeypatch):
+    asked = _enqueue_and_run(tmp_path, monkeypatch, has_art=True)
+
+    assert conv_mod.ART_UNKNOWN_BYTES == 16 * MIB
+    assert asked == [("check", TODAYS_FIGURE + 32 * MIB), ("reserve", TODAYS_FIGURE + 32 * MIB)]
+
+
+def test_a_cover_file_that_is_gone_reserves_the_unknown_figure(tmp_path, monkeypatch):
+    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
+    (tmp_path / "cover.jpg").unlink()
+    asked = _figures(orch, monkeypatch)
+    _fail_the_transcode(monkeypatch)
+
+    orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+    conv._run_submitted(coordinator)
+
+    assert asked == [("check", TODAYS_FIGURE + 32 * MIB), ("reserve", TODAYS_FIGURE + 32 * MIB)]
+
+
+def test_near_the_floor_an_unknown_cover_is_refused_at_enqueue(tmp_path):
+    # Room for today's figure (16 MiB and a little) but not for two unknown covers.
+    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, free=20 * MIB)
+
+    with pytest.raises(conv_mod.InsufficientDiskSpace) as refused:
+        orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+
+    assert refused.value.code == "insufficient_storage"
+    assert refused.value.message.startswith("Not enough free disk space on the server:")
+    assert db.list_conversion_jobs()[0] == []
+
+
+def test_the_same_track_without_a_cover_is_admitted_with_that_room(tmp_path):
+    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=False, free=20 * MIB)
+
+    assert orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
+
+
+def test_no_tool_is_started_to_learn_the_cover_size(tmp_path, monkeypatch):
+    db, orch, coordinator, spy, track = _world_with_art(tmp_path, has_art=True, art_size=1000)
+
+    def no_tool(*args, **kwargs):
+        raise AssertionError("a tool was started")
+
+    monkeypatch.setattr("subprocess.Popen", no_tool)
+    monkeypatch.setattr(conv_mod, "ffprobe_for_metadata", no_tool)
+
+    assert orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)

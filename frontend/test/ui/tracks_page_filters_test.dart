@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -16,14 +15,16 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 import 'package:frontend/models/library_scope.dart';
 
 import 'browse_harness.dart';
+import 'browse_search_driver.dart';
 import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     // One album holding a downloaded and a streaming-only track, so the same
     // seed serves both the root tab and the album-detail sub-route.
     await seedLibrary(db, const [
@@ -254,12 +255,6 @@ void main() {
   });
 
   group('in-page search', () {
-    Future<void> search(WidgetTester tester, String query) async {
-      await tester.enterText(find.byType(TextField), query);
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('root shows a search field', (tester) async {
       await pump(tester, root);
       expect(find.widgetWithText(TextField, 'Search tracks'), findsOneWidget);
@@ -276,7 +271,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Kept');
+      await searchFor(tester, 'Kept');
 
       expect(find.text('Kept Song'), findsOneWidget);
       expect(find.text('Remote Song'), findsNothing);
@@ -293,7 +288,7 @@ void main() {
 
     testWidgets('clearing resumes browse from a fresh window', (tester) async {
       await pump(tester, root);
-      await search(tester, 'Kept');
+      await searchFor(tester, 'Kept');
       // Written while browse sleeps: only a re-subscribed window shows it.
       await seedLibrary(db, const [
         SeedTrack(uuid: 'n1', title: 'New Song', artistId: 1, artist: 'Artist'),
@@ -312,8 +307,8 @@ void main() {
     testWidgets('deleting the text (not the clear button) also returns to '
         'browse', (tester) async {
       await pump(tester, root);
-      await search(tester, 'Kept');
-      await search(tester, '');
+      await searchFor(tester, 'Kept');
+      await searchFor(tester, '');
       expect(pageState(tester).isPaginationSuspended, isFalse);
       expect(find.text('Remote Song'), findsOneWidget);
       await teardownTree(tester);
@@ -323,7 +318,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       await tapChip(tester);
       expect(find.text('Remote Song'), findsNothing, reason: 'search re-ran');
 
@@ -339,7 +334,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       await setOffline(tester, true);
 
       await tester.tap(find.byIcon(Icons.clear));
@@ -391,7 +386,7 @@ void main() {
         h.wrap(root, repository: _GatedSearchRepo(db, fail: true)),
       );
       await tester.pumpAndSettle();
-      await search(tester, 'Kept');
+      await searchFor(tester, 'Kept');
       expect(find.text(searchFailedMessage), findsOneWidget);
       expect(find.textContaining('No tracks match'), findsNothing);
       await teardownTree(tester);
@@ -403,7 +398,7 @@ void main() {
       final repo = _GatedSearchRepo(db, fail: true);
       await tester.pumpWidget(h.wrap(root, repository: repo));
       await tester.pumpAndSettle();
-      await search(tester, 'Kept');
+      await searchFor(tester, 'Kept');
       expect(find.text(searchFailedMessage), findsOneWidget);
 
       repo.fail = false;
@@ -422,11 +417,11 @@ void main() {
       final repo = _GatedSearchRepo(db)..gate.complete();
       await tester.pumpWidget(h.wrap(root, repository: repo));
       await tester.pumpAndSettle();
-      await search(tester, 'Kept');
+      await searchFor(tester, 'Kept');
       expect(find.text('Kept Song'), findsOneWidget);
 
       repo.fail = true;
-      await search(tester, 'Kept S');
+      await searchFor(tester, 'Kept S');
       expect(find.text('Kept Song'), findsOneWidget);
       expect(find.text(searchFailedMessage), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Retry'), findsOneWidget);
@@ -437,10 +432,10 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Nope');
+      await searchFor(tester, 'Nope');
       expect(find.text('No tracks match "Nope".'), findsOneWidget);
 
-      await search(tester, 'Remote');
+      await searchFor(tester, 'Remote');
       await tapChip(tester);
       expect(find.text('No downloaded tracks match "Remote".'), findsOneWidget);
       await teardownTree(tester);
@@ -450,7 +445,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       expect(find.text('Remote Song'), findsOneWidget);
 
       await tapChip(tester);
@@ -475,7 +470,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       expect(tileFor(tester, 'Remote Song').track.isDownloaded, isFalse);
 
       await markDownloaded(db, 's1');
@@ -490,7 +485,7 @@ void main() {
     ) async {
       await pump(tester, root);
       await tapChip(tester);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       expect(find.text('Kept Song'), findsOneWidget);
 
       // Real file I/O: must run outside the widget test's fake-async zone.
@@ -504,7 +499,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       final shown = tester
           .widgetList<TrackTile>(find.byType(TrackTile))
           .map((t) => t.track.uuidId)
@@ -535,12 +530,11 @@ void main() {
           ),
       ]);
       await pump(tester, root);
-      await search(tester, 'Many');
+      await searchFor(tester, 'Many');
 
       final list = tester.widget<ListView>(find.byType(ListView));
       final delegate = list.childrenDelegate as SliverChildBuilderDelegate;
       expect(delegate.childCount, 100);
-      // 4A.3: the per-type hint (was "… 100 matches …", changed on purpose).
       expect(
         find.text('Showing the first 100 tracks — refine your search.'),
         findsOne,
@@ -576,7 +570,7 @@ void main() {
       // The same (downloaded, so tappable offline) row both times: only
       // offline mode may hide the action.
       await pump(tester, root, appInfo: convertible);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       await openMenu('Kept Song');
       expect(find.text('Convert…'), findsOneWidget);
       await tester.tapAt(const Offset(5, 5)); // dismiss the sheet
@@ -596,7 +590,7 @@ void main() {
       tester,
     ) async {
       await pump(tester, root);
-      await search(tester, 'Song');
+      await searchFor(tester, 'Song');
       await setOffline(tester, true);
       await tapChip(tester); // off: the full library, from local metadata
       expect(chip(tester).selected, isFalse);
@@ -628,7 +622,7 @@ void main() {
     testWidgets('a chip toggle while scrolled deep restarts at the top, not '
         'at a load-more spinner that never loads', (tester) async {
       await seedLibrary(db, [
-        for (var i = 0; i < 200; i++)
+        for (var i = 0; i < 120; i++)
           SeedTrack(
             uuid: 'bulk$i',
             title: 'Bulk ${i.toString().padLeft(3, '0')}',
@@ -640,12 +634,23 @@ void main() {
       ]);
       await pump(tester, root);
       final list = find.byType(ListView);
-      for (var i = 0; i < 12; i++) {
-        await tester.drag(list, const Offset(0, -2000));
-        await tester.pumpAndSettle();
-      }
       final state = pageState(tester);
+      Future<void> jumpToEnd() async {
+        final position = state.scrollController.position;
+        state.scrollController.jumpTo(position.maxScrollExtent);
+        await tester.pump();
+      }
+
+      // Each step reaches the end of what is shown, which asks for the next
+      // page; the window delivers it once its quiet period has passed.
+      for (var step = 0; step < 2; step++) {
+        final before = state.paginatedItems.length;
+        await jumpToEnd();
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(state.paginatedItems.length, greaterThan(before));
+      }
       expect(state.paginatedItems.length, greaterThan(100));
+      await jumpToEnd();
       expect(state.scrollController.offset, greaterThan(5000));
 
       await tapChip(tester);

@@ -1,4 +1,4 @@
-"""Upload API (Phase 7 spec §4): /tracks/uploads/..."""
+"""Upload API: /tracks/uploads/..."""
 
 import time
 
@@ -9,19 +9,23 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from starlette.requests import ClientDisconnect
 
-from app.core.api_errors import answer_errors
+from app.core.api_errors import answer_errors, api_error
 from app.core.byte_range import ranged_file_response
-from app.core.bounded_body import json_body
+from app.core.bounded_body import bounded_body, json_body
+from app.auth.principal import current_principal
 from app.library import Library, current_library
 from app.models.uploads import (
     AllocationRequest,
     CommitRequest,
+    KnownFilesOut,
+    KnownFilesRequest,
     ResolveDuplicateRequest,
     RetryRequest,
     UploadBatchOut,
     UploadBatchPage,
     UploadItemOut,
     UploadItemPage,
+    UploadUsageOut,
 )
 from app.services import uploads as upload_rules
 from app.services.upload_receipt import ClientGone, receive_content
@@ -36,23 +40,59 @@ def upload_clock() -> int:
     return int(time.time())
 
 
+def refresh_upload_sources(state, *names: str) -> None:
+    """Refresh the named upload sources (all of them when none is named); a name
+    that is not registered is skipped. Only the routes call this: a worker
+    refreshes through the ``sources`` mapping it was handed."""
+    sources = state.upload_sources
+    for name in names or tuple(sources):
+        source = sources.get(name)
+        if source is not None:
+            source.refresh()
+
+
 def _api_errors():
     """Every upload route runs its service call inside this: UploadError
-    becomes the SC-22 HTTP error."""
+    becomes the typed HTTP error."""
     return answer_errors(UploadError)
+
+
+async def _allocation_body(request: Request) -> AllocationRequest:
+    """The allocation body, capped by what the configured file count could need."""
+    cap = upload_rules.allocation_body_cap(
+        effective_upload_limits(request.app.state.settings).max_files_per_batch)
+    declared = request.headers.get("content-length", "")
+    if declared.isascii() and declared.isdigit() and int(declared) > cap:
+        # Refused on the declared length alone: not one byte of the body is read.
+        raise api_error(
+            413, "request_too_large", "Request body exceeds the size limit.", retryable=False)
+    return await json_body(AllocationRequest, cap)(await bounded_body(cap)(request))
 
 
 @router.post("")
 def post_allocation(
     request: Request,
     library: Library = Depends(current_library),
-    body: AllocationRequest = Depends(json_body(AllocationRequest, 256 * 1024)),
+    body: AllocationRequest = Depends(_allocation_body),
     now: int = Depends(upload_clock),
 ):
     limits = effective_upload_limits(request.app.state.settings)
     with _api_errors():
-        created, response = upload_rules.allocate(library, limits, body, now=now)
+        created, response = upload_rules.allocate(
+            library, limits, body, now=now,
+            default_limit_bytes=request.app.state.settings.storage_limit_default_bytes,
+        )
     return JSONResponse(response.model_dump(mode="json"), status_code=201 if created else 200)
+
+
+@router.post("/known-files", response_model=KnownFilesOut)
+def post_known_files(
+    library: Library = Depends(current_library),
+    body: KnownFilesRequest = Depends(json_body(KnownFilesRequest, 256 * 1024)),
+):
+    """Which of the listed files the caller's library already has, or is waiting on."""
+    return KnownFilesOut(known=library.known_uploaded_files(
+        [(entry.sha256, entry.byte_length) for entry in body.files]))
 
 
 @router.post("/items/{item_uuid:uuid}/retry", response_model=UploadItemOut)
@@ -68,9 +108,8 @@ def retry_upload_item(
             library, str(item_uuid), body.expected_review_version, now=now,
             uploads_root=request.app.state.upload_receipt.uploads_root,
         )
-    worker = request.app.state.upload_validation_worker
-    if worker is not None and item.state == "validating":
-        worker.wake()
+    if item.state == "validating":
+        refresh_upload_sources(request.app.state, "upload_check")
     return item
 
 
@@ -87,9 +126,8 @@ def commit_upload_item(
             library, body, str(item_uuid), now=now,
             uploads_root=request.app.state.upload_receipt.uploads_root,
         )
-    worker = request.app.state.upload_commit_worker
-    if worker is not None and status == 202:
-        worker.wake()
+    if status == 202:
+        refresh_upload_sources(request.app.state, "upload_import")
     return JSONResponse(item.model_dump(mode="json"), status_code=status)
 
 
@@ -142,6 +180,17 @@ def get_upload_item(item_uuid: UUID, library: Library = Depends(current_library)
         return upload_rules.get_item(library, str(item_uuid))
 
 
+@router.get("/usage", response_model=UploadUsageOut)
+def get_upload_usage(request: Request, library: Library = Depends(current_library)):
+    snapshot = request.app.state.work_pool.snapshot()
+    with _api_errors():
+        return upload_rules.upload_usage(
+            library,
+            default_limit_bytes=request.app.state.settings.storage_limit_default_bytes,
+            background_paused=snapshot.adaptive and snapshot.budget == 0,
+        )
+
+
 @router.get("/{batch_uuid:uuid}", response_model=UploadBatchOut)
 def get_upload_batch(batch_uuid: UUID, library: Library = Depends(current_library)):
     with _api_errors():
@@ -176,11 +225,13 @@ def cancel_upload_item(
     library: Library = Depends(current_library),
     now: int = Depends(upload_clock),
 ):
+    janitor = getattr(request.app.state, "upload_janitor_thread", None)
     with _api_errors():
         return upload_rules.cancel(
             library, str(item_uuid), now=now,
             tokens=request.app.state.upload_cancel_tokens,
             uploads_root=request.app.state.upload_receipt.uploads_root,
+            wake_janitor=janitor.wake if janitor is not None else None,
         )
 
 
@@ -206,9 +257,10 @@ async def put_upload_content(
         row = await receive_content(
             request.app.state.upload_receipt, library, limits, str(item_uuid),
             _body(request),
-            declared_length=request.headers.get("content-length"), now=now,
+            declared_length=request.headers.get("content-length"),
+            session_hash=current_principal(request).session_hash, now=now,
         )
-    worker = request.app.state.upload_validation_worker
-    if worker is not None and row["state"] == "validating":
-        worker.wake()
+    if row["state"] == "validating":
+        # A refresh queries the database and takes the pool's lock: never on the event loop.
+        await anyio.to_thread.run_sync(refresh_upload_sources, request.app.state, "upload_check")
     return await anyio.to_thread.run_sync(upload_rules.item_out, row, library)

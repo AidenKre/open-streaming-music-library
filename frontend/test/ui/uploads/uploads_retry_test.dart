@@ -1,14 +1,12 @@
-// Phase 7B.2c S7: Retry on the Uploads page (spec §7 para 3 "cancel/retry";
-// DEV-7B2b-01 left a server-`failed` item with Cancel only). The model says
-// which items offer Retry: a `failed` item whose code the server marks
-// retryable (7A.2c: `probe_timeout`, `probe_unavailable`,
+// Retry on the Uploads page. The model says which items offer Retry: a
+// `failed` item whose code the server marks retryable (`probe_timeout`,
+// `probe_unavailable`,
 // `upload_source_missing`, `upload_validation_failed`); a final failure
 // offers none. Retry is a network action (disabled offline, like Cancel).
 // The controller forwards it to the manager and words the outcome; the page
-// shows the button and sends the tap to the controller (SC-26).
+// shows the button and sends the tap to the controller.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
@@ -24,26 +22,35 @@ import 'package:frontend/ui/session_controller.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
+import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_uploads_controls.dart';
+import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
 
 // A file picked on this device (it has the digest): a lost received file
-// can be sent again from here (review r1 #2 keeps Retry for such rows only).
-UploadIntentRecord _intent(String state, {String? code}) => intentRecord(
+// can be sent again from here (Retry stays for such rows only).
+UploadIntentRecord _intent(String state, {String? code, bool? retryable}) =>
+    intentRecord(
   'i',
   batchUuid: 'b',
   displayName: 'a.flac',
   state: state,
   lastErrorCode: code,
+  lastErrorRetryable: retryable,
   localBindingId: 'bind',
   expectedSha256: 'abc',
 );
 
-UploadRow _row(String state, {String? code, bool online = true}) =>
-    UploadsOverview.of(
-      intents: [_intent(state, code: code)],
+UploadRow _row(
+  String state, {
+  String? code,
+  bool? retryable,
+  bool online = true,
+}) =>
+    overviewOfIntents(
+      intents: [_intent(state, code: code, retryable: retryable)],
       progress: const {},
       availability: online
           ? UploadsAvailability.available
@@ -87,12 +94,32 @@ void main() {
       'upload_invalid_audio',
       'upload_unsupported_audio',
       'upload_archive_corrupt',
+      'upload_archive_children_held',
       null,
     ]) {
       test('a final failure ($code) offers no Retry', () {
         expect(_row('failed', code: code).offersRetry, isFalse);
       });
     }
+
+    test('after the server refused a Retry for held archive files the row '
+        'offers no Retry and still offers Cancel, though the server had '
+        'flagged the failed item retryable', () {
+      final refused = _row(
+        'failed',
+        code: 'upload_archive_children_held',
+        retryable: false,
+      );
+      expect(refused.offersRetry, isFalse);
+      expect(refused.canRetry, isFalse);
+      expect(refused.canCancel, isTrue);
+      // The server's flag wins over the code: left at true it keeps Retry.
+      expect(
+        _row('failed', code: 'upload_archive_children_held', retryable: true)
+            .offersRetry,
+        isTrue,
+      );
+    });
 
     test('other states offer no Retry', () {
       for (final s in [
@@ -129,6 +156,7 @@ void main() {
         overrides: [
           uploadManagerProvider.overrideWithValue(manager),
           uploadsVisibilityProvider.overrideWithValue(visibility),
+          uploadUsageProvider.overrideWith(NoUploadUsage.new),
           uploadsOverviewProvider.overrideWith((ref) => ref.watch(overview)),
         ],
       );
@@ -157,6 +185,19 @@ void main() {
       c.dispose();
     });
 
+    test('files of an archive still held: the user is told what to do',
+        () async {
+      manager.outcome = RetryOutcome.archiveChildrenHeld;
+      final c = create();
+      await c.retry('i');
+      expect(
+        c.notice?.title,
+        'Some files from this archive are still held on the server. '
+        'Cancel the archive, then add it again.',
+      );
+      c.dispose();
+    });
+
     test('changed meanwhile: the user is told to look again', () async {
       manager.outcome = RetryOutcome.changed;
       final c = create();
@@ -181,7 +222,7 @@ void main() {
       manager.error = NetworkException('lost', attemptsMade: 1);
       final c = create();
       await c.retry('i');
-      expect(c.notice?.title, 'Something went wrong. Try again.');
+      expect(c.notice?.title, "Can't reach your server right now.");
       c.dispose();
     });
 
@@ -196,13 +237,13 @@ void main() {
       c.dispose();
     });
 
-    // A7-04 (pre-merge review): the guard is per file.
+    // The guard is per file.
     test('a retry of another file while one runs is still sent', () async {
       manager.gate = Completer<void>();
       final c = create();
       final first = c.retry('a');
       final second = c.retry('b');
-      await Future<void>.delayed(Duration.zero);
+      // The manager is called before the retry's first suspension.
       expect(manager.calls, ['retry a', 'retry b']);
       manager.gate!.complete();
       await first;
@@ -217,12 +258,10 @@ void main() {
     late FakeUploadsControls fake;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       harness = await BrowseHarness.create(db);
-    });
-    tearDown(() async {
-      await harness.dispose();
-      await db.close();
+      // Before the database closes.
+      addTearDown(harness.dispose);
     });
 
     Future<void> pump(WidgetTester tester, UploadsOverview overview) async {

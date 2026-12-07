@@ -1,16 +1,23 @@
-"""7A.3c S8 (spec §3: "Imported/cancelled/duplicate receipts remain 30 days for
-UI; idempotency receipts for commit must be retained separately"; SC-16c:
-receipts are not pruned): a batch whose items have all ended, that nothing on
-disk or in the ledger still depends on, and that has not changed for 30 days
-is pruned with its items (identity and acknowledgement rows cascade).
-Operation receipts are never pruned. Replaying the allocation of a pruned
-batch answers 410 ``upload_batch_expired`` and never re-creates it."""
+"""Imported, cancelled and duplicate receipts remain 30 days for the UI;
+idempotency receipts for commit are retained separately and never pruned. A
+batch whose items have all ended, that nothing on disk or in the ledger still
+depends on, and that has not changed for 30 days is pruned with its items
+(identity and acknowledgement rows cascade). Operation receipts are never
+pruned. Replaying the allocation of a pruned batch answers 410
+``upload_batch_expired`` and never re-creates it."""
+
+import sqlite3
 
 import pytest
 
+from app.core import storage_purposes
+from app.database import core
 from app.services.upload_janitor import UploadJanitor
+from app.core.upload_states import CANCELLABLE
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sql_dicts, trace_connections
+from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import stage_item
 
 DAY = 86_400
@@ -20,13 +27,6 @@ YOUNG = OLD + 1
 ENDED = {"imported": ", result_track_uuid = 't', result_revision = 1",
          "duplicate": ", result_track_uuid = 't', duplicate_kind = 'exact'",
          "expanded": ", kind = 'zip'", "cancelled": "", "expired": ""}
-
-
-@pytest.fixture
-def music(tmp_path):
-    path = tmp_path / "music"
-    (path / ".uploads").mkdir(parents=True)
-    return path
 
 
 def janitor(db, music, now=NOW):
@@ -114,6 +114,8 @@ def test_a_batch_with_an_item_that_has_not_ended_is_kept(db, music, state):
     janitor(db, music).run_once()
 
     assert len(item_rows(db, done)) == 2
+    assert live["source"].exists()
+    assert (music / ".uploads" / str(done["owner_id"]) / done["batch_uuid"]).exists()
 
 
 def test_a_batch_whose_item_still_records_a_file_is_kept(db, music, monkeypatch):
@@ -130,6 +132,24 @@ def test_a_batch_with_a_reservation_left_is_kept(db, music):
     staged = ended_item(db, music, "cancelled")
     sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
             " created_at) VALUES (?, 'upload_source', ?, 5, NULL, 0)", (staged["owner_id"], staged["item_uuid"]))
+    stray = music / ".uploads" / str(staged["owner_id"]) / staged["batch_uuid"] / "stray.bin"
+    stray.write_bytes(b"?")
+
+    janitor(db, music).run_once()
+
+    assert batch_rows(db, staged) != []
+    assert stray.exists()
+
+
+def _every_purpose() -> list[str]:
+    return sorted(storage_purposes.ALL_PURPOSES)
+
+
+@pytest.mark.parametrize("purpose", _every_purpose())
+def test_a_batch_whose_item_is_the_subject_of_a_reservation_of_any_purpose_is_kept(db, music, purpose):
+    staged = ended_item(db, music, "cancelled")
+    sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
+            " created_at) VALUES (?, ?, ?, 0, NULL, 0)", (staged["owner_id"], purpose, staged["item_uuid"]))
 
     janitor(db, music).run_once()
 
@@ -149,21 +169,24 @@ def test_a_batch_with_a_journal_row_left_is_kept(db, music):
     work.write_bytes(b"?")
     sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
             " created_at) VALUES (?, 'upload_work', ?, 1, NULL, 0)", (staged["owner_id"], op))
+    stray = music / ".uploads" / str(staged["owner_id"]) / staged["batch_uuid"] / "stray.bin"
+    stray.write_bytes(b"?")
 
     janitor(db, music).run_once()
 
     assert batch_rows(db, staged) != []
+    assert stray.exists()
 
 
-def test_a_batch_folder_holding_an_unknown_file_is_kept(db, music):
+def test_a_batch_folder_holding_an_unknown_file_goes_with_the_batch(db, music):
     staged = ended_item(db, music)
     stray = music / ".uploads" / str(staged["owner_id"]) / staged["batch_uuid"] / "stray.bin"
     stray.write_bytes(b"?")
 
     janitor(db, music).run_once()
 
-    assert stray.read_bytes() == b"?"
-    assert batch_rows(db, staged) != []
+    assert not stray.parent.exists()
+    assert batch_rows(db, staged) == []
 
 
 def test_only_the_old_batches_of_every_user_go(db, music):
@@ -216,3 +239,301 @@ def test_replaying_the_allocation_of_a_pruned_batch_answers_410(app_client):
     assert app_client.get(f"/tracks/uploads/{body['batch_uuid']}").status_code == 404
     changed = {**body, "label": "other"}
     assert app_client.post("/tracks/uploads", json=changed).status_code == 409
+
+
+def test_the_retention_list_runs_one_statement_whatever_the_number_of_batches(db, music, monkeypatch):
+    for _ in range(3):
+        first = ended_item(db, music)
+        ended_item(db, music, batch_uuid=first["batch_uuid"])
+    statements: list[str] = []
+    monkeypatch.setattr(core, "open_connection", trace_connections(core.open_connection, statements))
+
+    rows = db.list_upload_batches_for_retention(updated_before=NOW)
+
+    assert len(rows) == 3
+    assert len([s for s in statements if s.lstrip().upper().startswith("SELECT")]) == 1
+    assert all(set(row) == {"owner_id", "batch_uuid"} for row in rows)
+
+
+# A finished item's identity row is read by nothing: the staged match reads only the
+# states that wait, and a retry writes a new row. It goes when the item ends.
+def _identity_row(db, staged) -> None:
+    sql(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at,"
+            " fp_state) VALUES (?, ?, 'failed', 1, 'unavailable')",
+        (staged["owner_id"], staged["item_uuid"]))
+
+
+def _identity_rows(db, staged) -> list:
+    return sql(db, "SELECT item_uuid FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
+               (staged["owner_id"], staged["item_uuid"]))
+
+
+def _review_item(db, music):
+    staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
+    # No length: the end of an item remembers the file of a selected item by its digest and
+    # length, which needs a library track this test does not make.
+    sql(db, "UPDATE upload_items SET expected_bytes = 0 WHERE item_uuid = ?", (staged["item_uuid"],))
+    _identity_row(db, staged)
+    return staged
+
+
+def _end_through_the_transition(db, staged, state, fields):
+    with db._connection(commit=True, immediate=True) as conn:
+        assert db._transition_upload_item_in(
+            conn, owner_id=staged["owner_id"], item_uuid=staged["item_uuid"],
+            from_states=("review_ready",), to_state=state, now=NOW, fields=fields)
+
+
+def test_an_item_that_ends_leaves_no_identity_row(db, music):
+    imported, duplicate, cancelled, expired = (_review_item(db, music) for _ in range(4))
+    _review_item(db, music)  # the newest row waits (an ended newest row is kept)
+    _end_through_the_transition(db, imported, "imported", {"result_track_uuid": "t", "result_revision": 1})
+    with db._connection(commit=True, immediate=True) as conn:
+        assert db._end_item_as_duplicate_in(
+            conn, owner_id=duplicate["owner_id"], item_uuid=duplicate["item_uuid"],
+            from_states=("review_ready",), track_uuid="t", kind="exact", now=NOW)
+    db.cancel_upload_item(cancelled["item_uuid"], owner_id=cancelled["owner_id"],
+                          from_states=["review_ready"], now=NOW)
+    assert db.expire_upload_item(expired["item_uuid"], owner_id=expired["owner_id"],
+                                 from_state="review_ready", progress_before=NOW, now=NOW)
+
+    for staged in (imported, duplicate, cancelled, expired):
+        assert _identity_rows(db, staged) == [], staged
+
+
+def test_the_children_of_a_cancelled_archive_leave_no_identity_row(db, music):
+    child = _review_item(db, music)
+    _review_item(db, music)  # the newest row waits (an ended newest row is kept)
+    parent = stage_item(db, music / ".uploads", state="review_ready", progress_at=0,
+                        batch_uuid=child["batch_uuid"])
+    sql(db, "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE item_uuid = ?",
+        (parent["item_uuid"],))
+    sql(db, "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = 'a' WHERE item_uuid = ?",
+        (parent["item_uuid"], child["item_uuid"]))
+
+    db.cancel_upload_item(parent["item_uuid"], owner_id=parent["owner_id"],
+                          from_states=sorted(CANCELLABLE), now=NOW)
+
+    assert _identity_rows(db, child) == []
+
+
+def test_only_the_newest_row_outlives_its_ended_item_so_the_watermark_never_falls(db, music):
+    first, second, newest = (_review_item(db, music) for _ in range(3))
+    (top,) = sql(db, "SELECT MAX(rowid) AS top FROM upload_item_audio_identity")
+    _end_through_the_transition(db, newest, "imported", {"result_track_uuid": "t", "result_revision": 1})
+    db.cancel_upload_item(second["item_uuid"], owner_id=second["owner_id"],
+                          from_states=["review_ready"], now=NOW)
+
+    assert _identity_rows(db, second) == []
+    assert len(_identity_rows(db, newest)) == 1
+    assert len(_identity_rows(db, first)) == 1
+    assert sql(db, "SELECT MAX(rowid) AS top FROM upload_item_audio_identity") == [top]
+
+
+def test_an_item_that_has_not_ended_keeps_its_identity_row(db, music):
+    waiting, committing, validating = (_review_item(db, music) for _ in range(3))
+    sql(db, "UPDATE upload_items SET state = 'committing' WHERE item_uuid = ?", (committing["item_uuid"],))
+    sql(db, "UPDATE upload_items SET state = 'validating' WHERE item_uuid = ?", (validating["item_uuid"],))
+    _end_through_the_transition(
+        db, _review_item(db, music), "imported", {"result_track_uuid": "t", "result_revision": 1})
+
+    for staged in (waiting, committing, validating):
+        assert len(_identity_rows(db, staged)) == 1, staged
+
+
+def test_a_dry_run_prune_holds_no_write_lock(db, music, monkeypatch):
+    staged = ended_item(db, music)
+    statements: list[str] = []
+    monkeypatch.setattr(core, "open_connection", trace_connections(core.open_connection, statements))
+
+    would = db.prune_upload_batch(owner_id=staged["owner_id"], batch_uuid=staged["batch_uuid"],
+                                  updated_before=NOW, dry_run=True)
+    assert would is True
+    assert not any("BEGIN" in s.upper() for s in statements), statements
+    assert batch_rows(db, staged)
+
+    statements.clear()
+    assert db.prune_upload_batch(owner_id=staged["owner_id"], batch_uuid=staged["batch_uuid"],
+                                 updated_before=NOW) is True
+    assert "BEGIN IMMEDIATE" in statements
+    assert not batch_rows(db, staged)
+
+
+def test_a_traced_connector_records_what_the_connection_runs_and_hands_back_the_same_connection(tmp_path):
+    opened = []
+
+    def connect(*args, **kwargs):
+        conn = sqlite3.connect(*args, **kwargs)
+        opened.append(conn)
+        return conn
+
+    statements: list[str] = []
+    conn = trace_connections(connect, statements)(tmp_path / "traced.sqlite")
+    try:
+        assert conn is opened[0]
+        conn.execute("SELECT 1")
+    finally:
+        conn.close()
+
+    assert statements == ["SELECT 1"]
+
+
+def test_the_identity_helpers_see_what_a_fresh_connection_committed(db, tmp_path):
+    from tests import identity_rows
+    from tests import identity_worker_fixtures as fixtures
+    assert fixtures.sql is sql_dicts
+    uuid_id = fixtures.add_track(db, tmp_path / "a.flac")
+
+    fixtures.set_identity(db, uuid_id, exact_state="failed")
+
+    assert fixtures.identity(db, uuid_id)["exact_state"] == "failed"
+    assert identity_rows._identity(db, uuid_id) == fixtures.identity(db, uuid_id)
+    assert fixtures.identity(db, "no-such-track") is None
+
+
+def _old_archive_batch(db, music, children=5):
+    """An old batch of one ended archive parent and ended children: no path, no reservation."""
+    parent = ended_item(db, music, "expanded")
+    kids = [ended_item(db, music, "cancelled", batch_uuid=parent["batch_uuid"]) for _ in range(children)]
+    for number, kid in enumerate(kids):
+        sql(db, "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = ? WHERE item_uuid = ?",
+            (parent["item_uuid"], f"k{number}", kid["item_uuid"]))
+    return parent
+
+
+def _count_write_transactions(db, monkeypatch, *, fail_on=None, before=None):
+    writes: list[int] = []
+    real = type(db)._connection
+
+    def counting(self, *args, **kwargs):
+        if kwargs.get("immediate"):
+            writes.append(len(writes) + 1)
+            if before is not None:
+                before(writes[-1])
+            if writes[-1] == fail_on:
+                raise sqlite3.OperationalError("database is locked")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(db), "_connection", counting)
+    return writes
+
+
+def test_pruning_a_batch_deletes_its_items_in_chunks_of_one_transaction_each(db, music, monkeypatch):
+    monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
+    parent = _old_archive_batch(db, music)
+    writes = _count_write_transactions(db, monkeypatch)
+
+    assert db.prune_upload_batch(owner_id=parent["owner_id"], batch_uuid=parent["batch_uuid"],
+                                 updated_before=NOW) is True
+
+    assert not item_rows(db, parent)
+    assert not batch_rows(db, parent)
+    assert len(writes) >= 4, writes
+
+
+def test_a_prune_cut_between_chunks_leaves_only_ended_rows_and_the_next_pass_finishes(db, music, monkeypatch):
+    monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
+    parent = _old_archive_batch(db, music)
+    _count_write_transactions(db, monkeypatch, fail_on=3)
+
+    with pytest.raises(sqlite3.OperationalError):
+        db.prune_upload_batch(owner_id=parent["owner_id"], batch_uuid=parent["batch_uuid"],
+                              updated_before=NOW)
+
+    assert batch_rows(db, parent)
+    left = sql(db, "SELECT state, source_path, part_path FROM upload_items WHERE owner_id = ? AND batch_uuid = ?",
+               (parent["owner_id"], parent["batch_uuid"]))
+    assert left and all(row["state"] in ("expanded", "cancelled") and row["source_path"] is None
+                        and row["part_path"] is None for row in left), left
+
+    assert db.prune_upload_batch(owner_id=parent["owner_id"], batch_uuid=parent["batch_uuid"],
+                                 updated_before=NOW) is True
+    assert not item_rows(db, parent)
+    assert not batch_rows(db, parent)
+
+
+def _whole_batch_checks(statements: list[str]) -> list[str]:
+    """The kept query over every remaining row of the batch, not over one chunk's rowids."""
+    flat = [" ".join(s.split()) for s in statements]
+    return [s for s in flat
+            if "upload_items.item_uuid AND i.rowid = (SELECT MAX(rowid)" in s and "rowid IN" not in s]
+
+
+def test_pruning_a_large_batch_checks_the_whole_batch_only_before_its_first_and_in_its_last_transaction(
+        db, music, monkeypatch):
+    monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
+    parent = _old_archive_batch(db, music, children=6)
+    writes = _count_write_transactions(db, monkeypatch)
+    statements: list[str] = []
+    monkeypatch.setattr(core, "open_connection", trace_connections(core.open_connection, statements))
+
+    assert db.prune_upload_batch(owner_id=parent["owner_id"], batch_uuid=parent["batch_uuid"],
+                                 updated_before=NOW) is True
+
+    assert not item_rows(db, parent)
+    assert not batch_rows(db, parent)
+    assert len(writes) >= 5, writes
+    begins = [number for number, s in enumerate(statements) if s.strip().upper() == "BEGIN IMMEDIATE"]
+    first, last = begins[0], begins[-1]
+    assert len(_whole_batch_checks(statements[:first])) == 1, statements
+    assert _whole_batch_checks(statements[first:last]) == [], statements
+    assert len(_whole_batch_checks(statements[last:])) == 1, statements
+
+
+def test_a_child_made_live_between_chunks_stops_the_prune(db, music, monkeypatch):
+    monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
+    parent = _old_archive_batch(db, music, children=6)
+    owner, batch = parent["owner_id"], parent["batch_uuid"]
+    planted = {row["item_uuid"]: row["state"] for row in sql(
+        db, "SELECT item_uuid, state FROM upload_items WHERE owner_id = ? AND batch_uuid = ?", (owner, batch))}
+    live: list[str] = []
+
+    def make_one_child_live(write: int) -> None:
+        if write != 3:
+            return
+        child = sql(db, "SELECT item_uuid FROM upload_items WHERE owner_id = ? AND batch_uuid = ?"
+                        " AND parent_item_uuid IS NOT NULL ORDER BY rowid LIMIT 1", (owner, batch))
+        live.append(child[0]["item_uuid"])
+        sql(db, "UPDATE upload_items SET state = 'validating', updated_at = ? WHERE owner_id = ? AND item_uuid = ?",
+            (NOW + 1, owner, live[0]))
+        sql(db, "UPDATE upload_batches SET updated_at = ? WHERE owner_id = ? AND batch_uuid = ?",
+            (NOW + 1, owner, batch))
+
+    _count_write_transactions(db, monkeypatch, before=make_one_child_live)
+
+    assert db.prune_upload_batch(owner_id=owner, batch_uuid=batch, updated_before=NOW) is False
+
+    assert live and batch_rows(db, parent)
+    left = {row["item_uuid"] for row in item_rows(db, parent)}
+    assert live[0] in left
+    deleted = set(planted) - left
+    assert deleted and all(planted[item] in ("expanded", "cancelled") for item in deleted), planted
+
+
+def test_a_child_given_a_reservation_between_chunks_stops_the_prune_by_its_own_chunk_check(
+        db, music, monkeypatch):
+    monkeypatch.setattr("app.database.core.ROWS_PER_TRANSACTION", 2)
+    parent = _old_archive_batch(db, music, children=6)
+    owner, batch = parent["owner_id"], parent["batch_uuid"]
+    planted = {row["item_uuid"]: row["state"] for row in sql(
+        db, "SELECT item_uuid, state FROM upload_items WHERE owner_id = ? AND batch_uuid = ?", (owner, batch))}
+    reserved: list[str] = []
+
+    def reserve_one_child(write: int) -> None:
+        if write != 3:
+            return
+        child = sql(db, "SELECT item_uuid FROM upload_items WHERE owner_id = ? AND batch_uuid = ?"
+                        " AND parent_item_uuid IS NOT NULL ORDER BY rowid LIMIT 1", (owner, batch))
+        reserved.append(child[0]["item_uuid"])
+        sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
+                " created_at) VALUES (?, 'upload_source', ?, 5, NULL, 0)", (owner, reserved[0]))
+
+    _count_write_transactions(db, monkeypatch, before=reserve_one_child)
+
+    assert db.prune_upload_batch(owner_id=owner, batch_uuid=batch, updated_before=NOW) is False
+
+    assert reserved and batch_rows(db, parent)
+    left = {row["item_uuid"] for row in item_rows(db, parent)}
+    assert reserved[0] in left
+    deleted = set(planted) - left
+    assert deleted and all(planted[item] in ("expanded", "cancelled") for item in deleted), planted

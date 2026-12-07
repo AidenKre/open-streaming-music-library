@@ -1,10 +1,8 @@
-// Phase 6 §6 (6-R06): a live entity rail keeps the first visible entity
-// and its intra-card pixel offset across inserts, reorders, removals and
-// payload-only updates; at offset zero it shows the newest; a removed
-// anchor clamps; when the kept anchor hides newer activity, a small
-// "New activity" notice (O7: `NewActivityNotice` without an action label)
-// returns to the start.
-import 'package:drift/native.dart';
+// A live entity rail keeps the first visible entity and its intra-card
+// pixel offset across inserts, reorders, removals and payload-only
+// updates; at offset zero it shows the newest; a removed anchor clamps;
+// when the kept anchor hides newer activity, a small "New activity" notice
+// (`NewActivityNotice` without an action label) returns to the start.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -13,6 +11,7 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
 
 import '../browse_harness.dart';
+import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid, {String? title}) => TrackUI(
   uuidId: uuid,
@@ -47,13 +46,10 @@ void main() {
   final taps = <String>[];
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     taps.clear();
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Future<void> pumpRail(
@@ -183,8 +179,8 @@ void main() {
     });
   });
 
-  // Review r1 minor 1: during a fling the correction must survive the next
-  // frame, even when the item count is unchanged (Home at its cap).
+  // During a fling the correction must survive the next frame, even when
+  // the item count is unchanged (Home at its cap).
   testWidgets('a reorder during a fling keeps the anchor on the next frame',
       (tester) async {
     await pumpRail(tester, _rail(_ids(20)));
@@ -212,8 +208,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Review r1 minor 2: a new result set after loading (a chip change or a
-  // retry) starts at the beginning, not at the old numeric offset.
+  // A new result set after loading (a chip change or a retry) starts at
+  // the beginning, not at the old numeric offset.
   testWidgets('ready again after loading starts at the start', (tester) async {
     await pumpRail(tester, _rail(_ids(12)));
     rail(tester).jumpTo(_at(5, 0));

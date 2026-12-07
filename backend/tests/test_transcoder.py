@@ -1,12 +1,19 @@
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from app.services.ffmpeg_runner import run_ffmpeg
+from app.services.ffmpeg_runner import (
+    NOT_FOUND,
+    CaptureOverflow,
+    CaptureResult,
+    CaptureTimeout,
+    FfmpegError,
+    ToolLane,
+    run_ffmpeg,
+)
 from app.services.transcoder import (
     SourceAudioParams,
     TranscodeResult,
@@ -236,44 +243,97 @@ class TestProbeAvailableEncoders:
     )
 
     def test_probe_available_encoders__full_output__returns_matching_codecs(self):
-        with patch("app.services.transcoder.subprocess.run") as run:
-            run.return_value = subprocess.CompletedProcess(
-                args=["ffmpeg"], returncode=0, stdout=self._SAMPLE_STDOUT, stderr=b""
-            )
+        with patch("app.services.transcoder.run_capture") as run:
+            run.return_value = CaptureResult(returncode=0, stdout=self._SAMPLE_STDOUT, stderr="")
             available = probe_available_encoders()
         assert available == frozenset({"aac", "flac", "mp3"})
+        assert run.call_args.kwargs["max_stdout_bytes"] == 1024 * 1024
+        assert run.call_args.kwargs["options"].held is ToolLane.STARTUP
 
     def test_probe_available_encoders__missing_encoder__excluded_from_result(self):
         stdout_without_mp3 = b" A..... aac    AAC\n A..... flac   FLAC\n"
-        with patch("app.services.transcoder.subprocess.run") as run:
-            run.return_value = subprocess.CompletedProcess(
-                args=["ffmpeg"], returncode=0, stdout=stdout_without_mp3, stderr=b""
-            )
+        with patch("app.services.transcoder.run_capture") as run:
+            run.return_value = CaptureResult(returncode=0, stdout=stdout_without_mp3, stderr="")
             available = probe_available_encoders()
         assert available == frozenset({"aac", "flac"})
         assert "mp3" not in available
 
     def test_probe_available_encoders__ffmpeg_not_found__returns_empty(self):
-        with patch("app.services.transcoder.subprocess.run", side_effect=FileNotFoundError):
+        with patch(
+            "app.services.transcoder.run_capture",
+            side_effect=FfmpegError("ffmpeg not found", category=NOT_FOUND),
+        ):
             assert probe_available_encoders() == frozenset()
 
     def test_probe_available_encoders__ffmpeg_timeout__returns_empty(self):
         with patch(
-            "app.services.transcoder.subprocess.run",
-            side_effect=subprocess.TimeoutExpired(cmd="ffmpeg", timeout=10),
+            "app.services.transcoder.run_capture",
+            side_effect=CaptureTimeout("ffmpeg timed out after 10s"),
+        ):
+            assert probe_available_encoders() == frozenset()
+
+    def test_probe_available_encoders__too_much_output__returns_empty(self):
+        with patch(
+            "app.services.transcoder.run_capture",
+            side_effect=CaptureOverflow("ffmpeg stdout exceeded 1048576 bytes"),
         ):
             assert probe_available_encoders() == frozenset()
 
     def test_probe_available_encoders__nonzero_exit__returns_empty(self):
-        with patch("app.services.transcoder.subprocess.run") as run:
-            run.return_value = subprocess.CompletedProcess(
-                args=["ffmpeg"], returncode=1, stdout=b"", stderr=b""
-            )
+        with patch("app.services.transcoder.run_capture") as run:
+            run.return_value = CaptureResult(returncode=1, stdout=b"", stderr="")
             assert probe_available_encoders() == frozenset()
+
+    _NONE_FOUND_WARNING = (
+        "ffmpeg listed none of the audio encoders the server converts with "
+        "(aac, alac, flac, mp3), or could not be run; converting tracks to "
+        "another format is off until ffmpeg works and the server is restarted."
+    )
+
+    def _operator_warnings(self, caplog):
+        return [
+            r for r in caplog.records
+            if r.name == "uvicorn.error" and r.levelname == "WARNING"
+        ]
+
+    @pytest.mark.parametrize(
+        "outcome",
+        [
+            FfmpegError("ffmpeg not found at /secret/path/ffmpeg", category=NOT_FOUND),
+            OSError("cannot start /secret/path/ffmpeg"),
+            CaptureResult(returncode=1, stdout=b"", stderr="/secret/path"),
+            CaptureResult(
+                returncode=0,
+                stdout=b" V..... libx264   libx264 H.264\n A..... opus   Opus\n",
+                stderr="",
+            ),
+        ],
+        ids=["ffmpeg_error", "os_error", "exit_1", "listing_without_the_four"],
+    )
+    def test_a_failed_probe_writes_one_operator_warning(self, outcome, caplog):
+        with patch("app.services.transcoder.run_capture") as run:
+            if isinstance(outcome, Exception):
+                run.side_effect = outcome
+            else:
+                run.return_value = outcome
+            with caplog.at_level("INFO", logger="uvicorn.error"):
+                assert probe_available_encoders() == frozenset()
+        warnings = self._operator_warnings(caplog)
+        assert [w.getMessage() for w in warnings] == [self._NONE_FOUND_WARNING]
+        assert "/secret" not in caplog.text
+
+    def test_a_probe_that_finds_aac_writes_no_operator_warning(self, caplog):
+        with patch("app.services.transcoder.run_capture") as run:
+            run.return_value = CaptureResult(
+                returncode=0, stdout=b" A..... aac    AAC\n", stderr=""
+            )
+            with caplog.at_level("INFO", logger="uvicorn.error"):
+                assert probe_available_encoders() == frozenset({"aac"})
+        assert self._operator_warnings(caplog) == []
 
 
 class TestTranscodeFailureLog:
-    """Other-issues row 61: a failed transcode goes through the module's logger
+    """A failed transcode goes through the module's logger
     with the target codec and the error type only: ffmpeg's text names the
     source file and its tags, so it stays in TranscodeResult.stderr. A run of
     failures of one kind (a warm-up failing for every track) warns once; the

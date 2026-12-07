@@ -1,6 +1,5 @@
-"""Phase 7A.1a (SC-16f + its Phase M note, 7-U11, plan drift D6): one module
-lists the internal dot-directories under ``MUSIC_LIBRARY_DIR`` (``.staging``
-today, ``.uploads`` for Phase 7; Phase 8 appends ``.deleting``). Startup
+"""One module lists the internal dot-directories under ``MUSIC_LIBRARY_DIR``
+(``.staging``, ``.uploads``, ``.deleting``, ``.import-unpack``). Startup
 creates them and refuses, before any write, an internal directory on another
 filesystem than the library or overlapping an import tree or another internal
 directory."""
@@ -18,14 +17,16 @@ from app.core.internal_dirs import INTERNAL_DIRS, InternalDirRefused, internal_d
 # ── the registry ───────────────────────────────────────────────────────────
 
 def test_the_registry_lists_staging_then_uploads_then_deleting():
-    # Phase 8A.3c (drift D7, decision O2): the deletion quarantine.
-    assert INTERNAL_DIRS == (".staging", ".uploads", ".deleting")
+    # ``.deleting`` is the deletion quarantine.
+    assert INTERNAL_DIRS == (".staging", ".uploads", ".deleting", ".import-unpack")
 
 
 def test_the_dirs_live_directly_under_the_music_library(tmp_path):
     music = tmp_path / "music"
 
-    assert dirs_of(music) == (music / ".staging", music / ".uploads", music / ".deleting")
+    assert dirs_of(music) == (
+        music / ".staging", music / ".uploads", music / ".deleting", music / ".import-unpack"
+    )
 
 
 def test_a_refusal_is_a_runtime_error():
@@ -57,7 +58,7 @@ def test_a_restart_keeps_existing_internal_dirs_and_their_contents(open_app_clie
 def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(
     configure_app, tmp_path
 ):
-    # A layout that worked before 7A.1a: .staging redirected elsewhere on the
+    # A layout that still works: .staging redirected elsewhere on the
     # same filesystem, outside every import tree.
     elsewhere = tmp_path / "scratch" / "staging"
     elsewhere.mkdir(parents=True)
@@ -184,7 +185,7 @@ def test_an_import_overlap_refusal_names_the_setting_to_fix(
     _refuses_before_any_write(main, tmp_path, caplog, rf"\.uploads.*\b{setting}\b")
 
 
-# ── prune_empty_dirs never touches an internal dir (S5) ────────────────────
+# ── prune_empty_dirs never touches an internal dir ─────────────────────────
 
 def test_prune_never_removes_an_empty_internal_dir_or_its_stages(tmp_path):
     from app.services.organizer import prune_empty_dirs
@@ -219,7 +220,7 @@ def test_prune_keeps_a_staged_file_and_its_directories(tmp_path):
 
 
 def test_prune_never_removes_an_empty_quarantine_folder(tmp_path):
-    # Phase 8A.3c: .deleting/<owner>/<op>/ is pruned by the deletion worker's own
+    # .deleting/<owner>/<op>/ is pruned by the deletion worker's own
     # rmdir only, never by the library prune walking up from a track's folder.
     from app.services.organizer import prune_empty_dirs
 
@@ -246,13 +247,13 @@ def test_prune_still_removes_ordinary_empty_library_dirs(tmp_path):
     assert (music / ".uploads").is_dir()
 
 
-# ── the organizer never places a track in an internal dir (S6) ─────────────
+# ── the organizer never places a track in an internal dir ──────────────────
 
 @pytest.mark.parametrize("name", [".staging", ".uploads", ".deleting"])
 def test_an_artist_named_like_an_internal_dir_is_foldered_beside_it(tmp_path, name):
-    # 7-fix-r0 F0-2 (was: refused as FAILS_CHECK): the shared sanitizer folders
-    # a component named exactly like an internal dir as "<name>_", so the track
-    # is imported and the real internal dir stays untouched.
+    # The shared sanitizer folders a component named exactly like an internal
+    # dir as "<name>_", so the track is imported and the real internal dir stays
+    # untouched.
     from unittest.mock import Mock, patch
 
     from app.models.track_meta_data import TrackMetaData
@@ -303,9 +304,8 @@ def _source(tmp_path):
 
 
 def test_a_user_folder_named_like_an_internal_dir_is_suffixed_deeper_in_the_tree(tmp_path):
-    # 7-fix-r0 F0-2 (was 7A.1a S6: refused as FAILS_CHECK): a metadata-derived
-    # folder named exactly like an internal dir is foldered as "<name>_", the
-    # same rule as Windows device names, so the track imports.
+    # A metadata-derived folder named exactly like an internal dir is foldered
+    # as "<name>_", the same rule as Windows device names, so the track imports.
     from app.models.track_meta_data import TrackMetaData
     from app.services.import_outcome import ImportOutcome
 
@@ -352,7 +352,7 @@ def test_internal_names_above_the_library_root_do_not_count(tmp_path):
     assert (root / "Radiohead" / "file.mp3").exists()
 
 
-# ── orphaned ffmpeg in every internal dir is killed at startup (S7) ────────
+# ── orphaned ffmpeg in every internal dir is killed at startup ─────────────
 
 def test_startup_kills_orphaned_ffmpeg_in_every_internal_dir(configure_app, tmp_path, monkeypatch):
     from app.services import ffmpeg_runner

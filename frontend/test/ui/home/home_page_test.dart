@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,9 +9,10 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 
-/// SC-07: Home is registry-driven (sections + entry points).
+/// Home is registry-driven (sections + entry points).
 void main() {
   late AppDatabase db;
   late BrowseHarness harness;
@@ -20,15 +20,12 @@ void main() {
   setUpAll(() {
   });
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
+    addTearDown(harness.dispose);
   });
 
-  // 'Downloaded' is both an entry point and (Phase 6) the Home chip: find
+  // 'Downloaded' is both an entry point and the Home chip: find
   // the entry points by their card.
   double dy(WidgetTester t, String text) {
     final inEntry = find.descendant(
@@ -136,8 +133,8 @@ void main() {
     );
   });
 
-  // Audit 4A(b) #5: the registered sections follow HomeSectionIds.order
-  // (later phases insert into the list; the order list is the contract).
+  // The registered sections follow HomeSectionIds.order (new sections
+  // insert into the list; the order list is the contract).
   test('registered Home sections follow HomeSectionIds.order', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);

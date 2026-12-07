@@ -6,7 +6,7 @@ import 'package:frontend/ui/home/home_controller.dart';
 
 /// Home's controller as a test sets it: the recents state, the Downloaded
 /// chip (recorded, and applied to [filters]), retries and plays (moved here
-/// from home_recents_section_test.dart, APP-TEST stage 2).
+/// from home_recents_section_test.dart).
 class FakeHomeControls extends ChangeNotifier implements HomeControls {
   FakeHomeControls(this._recents);
 

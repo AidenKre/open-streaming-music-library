@@ -9,7 +9,7 @@ import 'package:frontend/ui/listening_stats/listening_stats_format.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/list_status_message.dart';
 
-/// Year in music (spec §6): one UTC year's recap snapshot, reached from
+/// Year in music: one UTC year's recap snapshot, reached from
 /// Listening stats.
 class AnnualRecapPage extends ConsumerStatefulWidget {
   const AnnualRecapPage({super.key});

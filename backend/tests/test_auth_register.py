@@ -1,9 +1,9 @@
-"""Phase M.1a (M-U11, spec §5.2, §5.4): ``POST /auth/register``.
+"""``POST /auth/register``.
 
 ``{username, password}`` → 201 ``{token, media_token, server_instance_id,
 user: {id, username, is_admin, is_master_admin}}``. The body is read through
 ``bounded_body(16 KiB)`` and validated with ``model_validate_json``. Errors use
-the SC-22 envelope and never echo the password.
+the typed error envelope and never echo the password.
 """
 
 import sqlite3
@@ -66,7 +66,7 @@ def test_the_new_user_row_holds_an_argon2id_hash_of_the_password(client):
 def test_the_returned_tokens_are_a_live_session_stored_only_as_hashes(client):
     body = _register(client).json()
 
-    # The fixture's own admin login (M.1b) is the only other session row.
+    # The fixture's own admin login is the only other session row.
     sessions = sql_dicts(
         client,
         "SELECT token_hash, media_hash, user_id, revoked_at FROM auth_sessions WHERE user_id != ?",
@@ -102,15 +102,17 @@ def test_the_library_folder_skips_a_stray_music_folder(open_app_client, tmp_path
         assert _users(client)[-1]["library_folder"] == "sam-2"
 
 
-def test_the_route_reads_no_pydantic_body_parameter(client):
-    # SC-16b: a Pydantic body parameter would buffer the whole body first.
+def test_the_route_reads_no_pydantic_body_parameter(module_app_client):
+    client = module_app_client
+    # A Pydantic body parameter would buffer the whole body first.
     [route] = [r for r in client.app.routes if getattr(r, "path", None) == "/auth/register"]
     assert route.dependant.body_params == []
 
 
 # ── bodies ──────────────────────────────────────────────────────────────────
 
-def test_a_body_over_16_kib_is_refused_before_parsing(client):
+def test_a_body_over_16_kib_is_refused_before_parsing(module_app_client):
+    client = module_app_client
     body = b'{"username": "Sam", "password": "' + b"p" * (16 * 1024) + b'"}'
     response = client.post("/auth/register", content=body,
                            headers={"Content-Type": "application/json"})
@@ -121,7 +123,8 @@ def test_a_body_over_16_kib_is_refused_before_parsing(client):
     assert len(_users(client)) == 1
 
 
-def test_a_body_of_exactly_16_kib_is_read(client):
+def test_a_body_of_exactly_16_kib_is_read(module_app_client):
+    client = module_app_client
     prefix, suffix = b'{"username": "Sam", "password": "', b'"}'
     filler = b"p" * (16 * 1024 - len(prefix) - len(suffix))
     response = client.post("/auth/register", content=prefix + filler + suffix,
@@ -139,7 +142,8 @@ def test_a_body_of_exactly_16_kib_is_read(client):
     b'{"username": "Sam", "password": ["a long enough password"]}',
     b"[]",
 ])
-def test_a_malformed_body_is_422_without_echoing_input(client, body):
+def test_a_malformed_body_is_422_without_echoing_input(module_app_client, body):
+    client = module_app_client
     response = client.post("/auth/register", content=body,
                            headers={"Content-Type": "application/json"})
 
@@ -160,24 +164,27 @@ def _assert_refused(client, response, status, code):
     assert detail["retryable"] is False
     assert isinstance(detail["message"], str) and detail["message"]
     assert len(_users(client)) == 1  # only the admin
-    # Only the fixture's own admin login (M.1b) holds a session.
+    # Only the fixture's own admin login holds a session.
     assert [row["user_id"] for row in sql_dicts(client, "SELECT * FROM auth_sessions")] == [
         client.app.state.admin_user_id
     ]
 
 
 @pytest.mark.parametrize("username", ["ab", "-sam", "s m", "säm", "a" * 33, "", "sam/x"])
-def test_an_invalid_username_is_refused(client, username):
+def test_an_invalid_username_is_refused(module_app_client, username):
+    client = module_app_client
     _assert_refused(client, _register(client, username), 422, "invalid_username")
 
 
 @pytest.mark.parametrize("username", ["root", "System", "CON", "nul", "com1", "LPT9"])
-def test_a_reserved_username_is_refused_for_signup(client, username):
+def test_a_reserved_username_is_refused_for_signup(module_app_client, username):
+    client = module_app_client
     _assert_refused(client, _register(client, username), 422, "invalid_username")
 
 
 @pytest.mark.parametrize("password", ["p" * 7, "p" * 1025, "é" * 4, ""])
-def test_a_weak_password_is_refused_without_echoing_it(client, password):
+def test_a_weak_password_is_refused_without_echoing_it(module_app_client, password):
+    client = module_app_client
     response = _register(client, "Sam", password)
     _assert_refused(client, response, 422, "weak_password")
     if password:
@@ -190,7 +197,8 @@ def test_passwords_of_8_and_1024_characters_are_accepted(client, length):
 
 
 @pytest.mark.parametrize("username", ["admin", "ADMIN", "Admin"])
-def test_a_taken_username_is_refused_whatever_its_case(client, username):
+def test_a_taken_username_is_refused_whatever_its_case(module_app_client, username):
+    client = module_app_client
     _assert_refused(client, _register(client, username), 409, "username_taken")
 
 
@@ -205,6 +213,36 @@ def test_a_second_signup_with_the_same_key_is_refused(client):
 def test_closed_signup_is_refused(open_app_client):
     with open_app_client(env={"OSML_SIGNUP_ENABLED": "false"}) as client:
         _assert_refused(client, _register(client), 403, "signup_disabled")
+
+
+def test_closed_signup_is_refused_before_the_password_is_hashed(open_app_client, monkeypatch):
+    from app.auth import accounts
+
+    hashed = []
+    with open_app_client(env={"OSML_SIGNUP_ENABLED": "false"}) as client:
+        monkeypatch.setattr(
+            accounts, "hash_password", lambda settings, password: hashed.append(password)
+        )
+        _assert_refused(client, _register(client), 403, "signup_disabled")
+    assert hashed == []
+
+
+def test_closed_signup_is_said_before_the_name_and_password_are_checked(open_app_client):
+    with open_app_client(env={"OSML_SIGNUP_ENABLED": "false"}) as client:
+        _assert_refused(client, _register(client, "ab", "short"), 403, "signup_disabled")
+        _assert_refused(client, _register(client, "root", "short"), 403, "signup_disabled")
+
+
+def test_a_full_server_is_refused_before_the_password_is_hashed(open_app_client, monkeypatch):
+    from app.auth import accounts
+
+    hashed = []
+    with open_app_client(env={"OSML_MAX_USERS": "1"}) as client:
+        monkeypatch.setattr(
+            accounts, "hash_password", lambda settings, password: hashed.append(password)
+        )
+        _assert_refused(client, _register(client), 403, "user_limit_reached")
+    assert hashed == []
 
 
 def test_a_full_server_is_refused(open_app_client):

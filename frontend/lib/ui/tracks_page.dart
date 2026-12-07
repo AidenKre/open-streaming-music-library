@@ -34,7 +34,7 @@ class TracksPage extends ConsumerStatefulWidget {
   /// no chrome: `TracksBrowsePage` / the album detail route supply it.
   final bool browseAll;
 
-  /// SC-17 selection mode (whole-library only, so it needs [browseAll]): rows
+  /// Selection mode (whole-library only, so it needs [browseAll]): rows
   /// become [SelectableTrackTile]s whose tap toggles this controller instead
   /// of playing, with no row menu. The page only observes the controller and
   /// forwards taps; the selection lives there, so it survives query, filter
@@ -68,17 +68,15 @@ class _TracksPageState extends ConsumerState<TracksPage>
   /// offline, it dims and disables them.
   bool get _downloadedOnly => filters.downloaded;
 
-  /// The album this list shows, or null for the whole library.
   AlbumScope? get _album => widget.album;
 
   @override
   void initState() {
     super.initState();
     assert(widget.selection == null || widget.browseAll);
-    // Creating a Tracks browse route refreshes the library (phase-4 §4);
+    // Creating a Tracks browse route refreshes the library;
     // the initial sync belongs to the session host, so details don't, and
-    // neither does Manage library's track picker (a selection list; owner's
-    // decision 2026-11-17).
+    // neither does Manage library's track picker (a selection list).
     if (widget.browseAll) {
       if (widget.selection == null) _refreshLibrary();
       initRootBrowse(type: SearchType.tracks);
@@ -157,6 +155,8 @@ class _TracksPageState extends ConsumerState<TracksPage>
             empty: paginationLoadedEmpty,
           ),
         if (hasBrowseControls) buildBrowseHeader(hintText: 'Search tracks'),
+        if (widget.browseAll && widget.selection == null)
+          const LibrarySyncStatusView(showProgress: false),
         Expanded(
           child: isSearchMode
               ? _buildSearchResults(rows)
@@ -198,7 +198,7 @@ class _TracksPageState extends ConsumerState<TracksPage>
   Widget _buildBrowseList(_RowContext rows) {
     return ListView.builder(
       controller: scrollController,
-      // Ends above the shell's floating bottom chrome (4B).
+      // Ends above the shell's floating bottom chrome.
       padding: ShellChromeInsets.padEnd(context),
       itemCount: paginatedItems.length + (paginationHasTrailing ? 1 : 0),
       // The builder's context is deliberately unnamed: long-lived flows

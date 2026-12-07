@@ -1,0 +1,1270 @@
+{
+ "aac256.m4a": {
+  "source": {
+   "format": {
+    "bit_rate": "252448",
+    "duration": "2.000000",
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "nb_streams": 1,
+    "size": "63112",
+    "tags": {
+     "compatible_brands": "M4A isomiso2",
+     "encoder": "Lavf63.16.100",
+     "major_brand": "M4A ",
+     "minor_version": "512"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "242585",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "aac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 1
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "fltp",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "453956",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "113489",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "450456",
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s16p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "alac16.m4a": {
+  "source": {
+   "format": {
+    "bit_rate": "454524",
+    "duration": "2.000000",
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "nb_streams": 1,
+    "size": "113631",
+    "tags": {
+     "compatible_brands": "M4A isomiso2",
+     "encoder": "Lavf63.16.100",
+     "major_brand": "M4A ",
+     "minor_version": "512"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "451232",
+     "bits_per_raw_sample": "16",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "alac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 1
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s16p",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "flac": {
+    "format": {
+     "bit_rate": "479752",
+     "duration": "2.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "119938",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s16",
+      "sample_rate": "44100"
+     }
+    ]
+   },
+   "mp3@320": {
+    "format": {
+     "bit_rate": "330476",
+     "duration": "2.000000",
+     "format_name": "mp3",
+     "nb_streams": 1,
+     "size": "82619",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "320000",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "mp3",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "fltp",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "alac24.m4a": {
+  "source": {
+   "format": {
+    "bit_rate": "1160116",
+    "duration": "2.000000",
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "nb_streams": 1,
+    "size": "290029",
+    "tags": {
+     "compatible_brands": "M4A isomiso2",
+     "encoder": "Lavf63.16.100",
+     "major_brand": "M4A ",
+     "minor_version": "512"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "1156824",
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "alac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 1
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32p",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "flac": {
+    "format": {
+     "bit_rate": "832664",
+     "duration": "2.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "208166",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "flac16.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "479652",
+    "duration": "2.000000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "119913",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "16",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s16",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "454732",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "113683",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "451232",
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s16p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "flac16_padded24.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "479828",
+    "duration": "2.000000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "119957",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "1160332",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "290083",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1156832",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "flac24.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "832564",
+    "duration": "2.000000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "208141",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "aac@256": {
+    "format": {
+     "bit_rate": "252648",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "63162",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "242577",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "aac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "fltp",
+      "sample_rate": "44100"
+     }
+    ]
+   },
+   "alac": {
+    "format": {
+     "bit_rate": "1160324",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "290081",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1156824",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "flac24_level0.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "858520",
+    "duration": "2.000000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "214630",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "1160324",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "290081",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1156824",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "flac24_retag.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "832636",
+    "duration": "2.000000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "208159",
+    "tags": {
+     "encoder": "Lavf63.16.100",
+     "title": "Retagged"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "1160324",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "290081",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1156824",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "flac24_silence.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "127824",
+    "duration": "2.500000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "39945",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.500000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "1074537",
+     "duration": "2.500000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "335793",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1071673",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.500000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "mp3_320.mp3": {
+  "source": {
+   "format": {
+    "bit_rate": "330364",
+    "duration": "2.000000",
+    "format_name": "mp3",
+    "nb_streams": 1,
+    "size": "82591",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "320000",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "mp3",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "fltp",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "flac": {
+    "format": {
+     "bit_rate": "751020",
+     "duration": "2.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "187755",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s16",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "sine.flac": {
+  "targets": {
+   "aac@256": {
+    "format": {
+     "bit_rate": "257706",
+     "duration": "0.300000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "9664",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "215504",
+      "bits_per_sample": 0,
+      "channel_layout": "mono",
+      "channels": 1,
+      "codec_name": "aac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "0.300000",
+      "index": 0,
+      "sample_fmt": "fltp",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "sine.mp3": {
+  "targets": {
+   "mp3@128": {
+    "format": {
+     "bit_rate": "157946",
+     "duration": "0.300000",
+     "format_name": "mp3",
+     "nb_streams": 1,
+     "size": "5923",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "128000",
+      "bits_per_sample": 0,
+      "channel_layout": "mono",
+      "channels": 1,
+      "codec_name": "mp3",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "0.300000",
+      "index": 0,
+      "sample_fmt": "fltp",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "two.m4a": {
+  "source": {
+   "format": {
+    "bit_rate": "2891184",
+    "duration": "1.000000",
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "nb_streams": 2,
+    "size": "361398",
+    "tags": {
+     "compatible_brands": "M4A isomiso2",
+     "encoder": "Lavf63.16.100",
+     "major_brand": "M4A ",
+     "minor_version": "512"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "136192",
+     "bits_per_raw_sample": "16",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "alac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "1.000000",
+     "index": 0,
+     "sample_fmt": "s16p",
+     "sample_rate": "44100"
+    },
+    {
+     "bit_rate": "2743952",
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "5.1",
+     "channels": 6,
+     "codec_name": "alac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 1
+     },
+     "duration": "1.000000",
+     "index": 1,
+     "sample_fmt": "s32p",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "flac": {
+    "format": {
+     "bit_rate": "608576",
+     "duration": "1.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "76072",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "1.000000",
+      "index": 0,
+      "sample_fmt": "s16",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "unrelated24.flac": {
+  "source": {
+   "format": {
+    "bit_rate": "837932",
+    "duration": "2.000000",
+    "format_name": "flac",
+    "nb_streams": 1,
+    "size": "209483",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 0,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "flac",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "1172392",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "293098",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1168892",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "wav16.wav": {
+  "source": {
+   "format": {
+    "bit_rate": "1411512",
+    "duration": "2.000000",
+    "format_name": "wav",
+    "nb_streams": 1,
+    "size": "352878",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "1411200",
+     "bits_per_sample": 16,
+     "channels": 2,
+     "codec_name": "pcm_s16le",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s16",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "454732",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "113683",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "451232",
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s16p",
+      "sample_rate": "44100"
+     }
+    ]
+   },
+   "flac": {
+    "format": {
+     "bit_rate": "479752",
+     "duration": "2.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "119938",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "16",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s16",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "wav24.wav": {
+  "source": {
+   "format": {
+    "bit_rate": "2117208",
+    "duration": "2.000000",
+    "format_name": "wav",
+    "nb_streams": 1,
+    "size": "529302",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "2116800",
+     "bits_per_raw_sample": "24",
+     "bits_per_sample": 24,
+     "channel_layout": "stereo",
+     "channels": 2,
+     "codec_name": "pcm_s24le",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "s32",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "alac": {
+    "format": {
+     "bit_rate": "1160324",
+     "duration": "2.000000",
+     "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+     "nb_streams": 1,
+     "size": "290081",
+     "tags": {
+      "artist": "Art",
+      "compatible_brands": "M4A isomiso2",
+      "encoder": "Lavf63.16.100",
+      "major_brand": "M4A ",
+      "minor_version": "512",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bit_rate": "1156824",
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "alac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 1
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32p",
+      "sample_rate": "44100"
+     }
+    ]
+   },
+   "flac": {
+    "format": {
+     "bit_rate": "832664",
+     "duration": "2.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "208166",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ },
+ "wav_f32.wav": {
+  "source": {
+   "format": {
+    "bit_rate": "2822768",
+    "duration": "2.000000",
+    "format_name": "wav",
+    "nb_streams": 1,
+    "size": "705692",
+    "tags": {
+     "encoder": "Lavf63.16.100"
+    }
+   },
+   "streams": [
+    {
+     "bit_rate": "2822400",
+     "bits_per_sample": 32,
+     "channels": 2,
+     "codec_name": "pcm_f32le",
+     "codec_type": "audio",
+     "disposition": {
+      "attached_pic": 0,
+      "default": 0
+     },
+     "duration": "2.000000",
+     "index": 0,
+     "sample_fmt": "flt",
+     "sample_rate": "44100"
+    }
+   ]
+  },
+  "targets": {
+   "flac": {
+    "format": {
+     "bit_rate": "832664",
+     "duration": "2.000000",
+     "format_name": "flac",
+     "nb_streams": 1,
+     "size": "208166",
+     "tags": {
+      "artist": "Art",
+      "encoder": "Lavf63.16.100",
+      "title": "T"
+     }
+    },
+    "streams": [
+     {
+      "bits_per_raw_sample": "24",
+      "bits_per_sample": 0,
+      "channel_layout": "stereo",
+      "channels": 2,
+      "codec_name": "flac",
+      "codec_type": "audio",
+      "disposition": {
+       "attached_pic": 0,
+       "default": 0
+      },
+      "duration": "2.000000",
+      "index": 0,
+      "sample_fmt": "s32",
+      "sample_rate": "44100"
+     }
+    ]
+   }
+  }
+ }
+}

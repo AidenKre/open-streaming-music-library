@@ -1,11 +1,11 @@
-"""Phase 7A.1b: the edit-journal, conversion and audio-identity reconciles run
-through the SC-16e startup recovery registry (review case 7-U07).
+"""The edit-journal, conversion and audio-identity reconciles run
+through the startup recovery registry.
 
-They keep their relative order and their behavior; the registry runs after
-``CoverArtManager`` and both encoded caches exist and before the cover-art
-backfill and the first worker (``encoder_coordinator.startup()``). The
-interrupted-conversion cache eviction is part of the conversion step. A
-failure in any of the three still stops startup, as before this piece.
+They run in a fixed order; the registry runs after ``CoverArtManager`` and
+both encoded caches exist and before the cover-art backfill and the first
+worker (``encoder_coordinator.startup()``). The interrupted-conversion cache
+eviction is part of the conversion step. A failure in any of the three stops
+startup.
 """
 
 import sqlite3
@@ -33,7 +33,7 @@ def _wrap(calls, label, real):
 
 @pytest.fixture
 def spied(configure_app, monkeypatch):
-    """A configured app whose startup records every step this piece orders."""
+    """A configured app whose startup records every step the registry orders."""
     main = configure_app()
     calls: list[str] = []
     for cls, attr, label in (
@@ -221,7 +221,7 @@ def test_every_recovery_step_runs_twice_with_the_same_result(configure_app, monk
     assert not any(p.exists() for p in stale_encodes)
     first = _snapshot(db_path, music)
     assert first["rows"]["edit_journal"] == []
-    assert first["rows"]["conversion_jobs"] == [(1, "failed", "interrupted by restart")]
+    assert first["rows"]["conversion_jobs"] == [(1, "failed", "Interrupted by a server restart.")]
     assert no_identity_uuid in {row[0] for row in first["rows"]["identity"]}
 
     # The second run of the same steps changes nothing.
@@ -234,8 +234,8 @@ def test_every_recovery_step_runs_twice_with_the_same_result(configure_app, monk
 def test_a_failing_conversion_reconcile_still_evicts_the_interrupted_conversions_encodes(
     configure_app, monkeypatch, tmp_path
 ):
-    # Review r1: journal recovery has already deleted the convert rows by the
-    # time the conversion step runs, so a later start could not find them again.
+    # Journal recovery has already deleted the convert rows by the time the
+    # conversion step runs, so a later start could not find them again.
     main = configure_app()
     interrupted = "00000000-0000-4000-8000-000000000002"
     data = tmp_path / "data"

@@ -7,8 +7,13 @@ builds a real database from it, so the tests can show that the server refuses
 a file from before the reset. It is history: never edit it or freeze it again.
 """
 
+import re
 import sqlite3
+from collections.abc import Iterator, Sequence
+from contextlib import closing, contextmanager
 from pathlib import Path
+
+import pytest
 
 from app.database.database import Database, DatabaseContext
 from tests.owned_database import OwnedTestDatabase
@@ -20,6 +25,80 @@ PRE_RESET_VERSION = 17
 # Versions the server and the admin tool must refuse: 0 (tables, but no
 # version stamp), the version after the latest, and the last one before the reset.
 REFUSED_VERSIONS = (0, Database.LATEST_SCHEMA_VERSION + 1, PRE_RESET_VERSION)
+
+
+def allowed_upload_item_states() -> set[str]:
+    sql = INIT_SQL.read_text()
+    table = re.search(r"CREATE TABLE IF NOT EXISTS upload_items \((.*?)\n\);", sql, re.S)
+    assert table is not None, "upload_items is not in init.sql"
+    check = re.search(r"^\s*state\s+TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)", table.group(1), re.M)
+    assert check is not None, "upload_items.state has no CHECK list"
+    return set(re.findall(r"'([a-z_]+)'", check.group(1)))
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    """A connection to an existing schema file with owner foreign keys enforced.
+    The caller closes it."""
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+@pytest.fixture
+def db_conn(db) -> Iterator[sqlite3.Connection]:
+    with closing(connect(db.context.database_path)) as conn:
+        yield conn
+
+
+# The columns of a user row a test may plant in ``schema_connection``.
+USER_COLUMNS = ("username", "username_key", "password_hash", "library_folder", "created_at")
+
+
+@pytest.fixture(scope="session")
+def schema_template():
+    """One in-memory database holding the fresh schema, built once per test
+    process. Nothing writes to it: each test gets its own copy of it."""
+    template = sqlite3.connect(":memory:")
+    template.executescript(INIT_SQL.read_text())
+    try:
+        yield template
+    finally:
+        template.close()
+
+
+@contextmanager
+def schema_connection(
+    template: sqlite3.Connection,
+    users: Sequence[Sequence] = (),
+    *,
+    foreign_keys: bool = False,
+    isolation_level: str | None = "",
+) -> Iterator[sqlite3.Connection]:
+    """A fresh in-memory copy of ``template`` for one test. The options are set
+    before any statement opens a transaction; then each row of ``users`` (the
+    ``USER_COLUMNS``) is planted, and the copy is closed at the end. The
+    default options are those of ``sqlite3.connect(":memory:")``: foreign keys
+    off and SQLite's own default isolation level."""
+    destination = sqlite3.connect(":memory:")
+    try:
+        template.backup(destination)
+        destination.isolation_level = isolation_level
+        destination.execute(f"PRAGMA foreign_keys={'ON' if foreign_keys else 'OFF'}")
+        for user in users:
+            destination.execute(
+                f"INSERT INTO users ({', '.join(USER_COLUMNS)}) VALUES (?, ?, ?, ?, ?)", tuple(user)
+            )
+        yield destination
+    finally:
+        destination.close()
+
+
+@pytest.fixture
+def schema_conn(schema_template):
+    """The schema as ``sqlite3.connect(":memory:")`` plus ``INIT_SQL`` gave it,
+    for a test of one table or one constraint."""
+    with schema_connection(schema_template) as connection:
+        yield connection
 
 
 def make_pre_reset_database(path: Path) -> None:

@@ -1,8 +1,7 @@
-// 6-R1-04 (amends DEV-6-02): a menu Play next / Add to queue that nothing
-// can play offline is not a silent no-op. The card menus (browse grids,
-// Search, Home and See all all use these cards) show the same message the
-// collection detail header shows, from one message source.
-import 'package:drift/native.dart';
+// A menu Play next / Add to queue that nothing can play offline is not a
+// silent no-op. The card menus (browse grids, Search, Home and See all all
+// use these cards) show the same message the collection detail header
+// shows, from one message source.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -33,6 +32,7 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 import '../browse_harness.dart';
 import '../fake_library_actions.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
 
 /// Answers every queue action with [outcome].
@@ -53,9 +53,9 @@ class _OutcomeActions extends FakeLibraryActions {
   }
 }
 
-/// A membership read that throws (no database behind it).
+/// A membership read that throws (the database behind it is the test's).
 class _ThrowingBrowse extends BrowseRepository {
-  _ThrowingBrowse() : super(AppDatabase(NativeDatabase.memory()));
+  _ThrowingBrowse(super.db);
   @override
   Future<List<TrackUI>> getTracksForScope(LibraryScope scope,
           {required bool offline}) =>
@@ -66,7 +66,7 @@ const _album = AlbumUI(
     id: 7, name: 'Test Album', artist: 'Test Artist', artistId: 3);
 const _artist = ArtistUI(id: 3, name: 'Test Artist');
 
-/// Offline, partly downloaded: the menu's queue rows are enabled (DEV-6-02),
+/// Offline, partly downloaded: the menu's queue rows are enabled,
 /// but on this device nothing turns out to play.
 Widget _build(Widget card, FakeLibraryActions? actions,
     {List<Override> overrides = const []}) {
@@ -162,7 +162,7 @@ void main() {
     });
   }
 
-  // 6-R2-08: every outcome text reaches the user through a menu.
+  // Every outcome text reaches the user through a menu.
   for (final (outcome, text) in <(PlaybackOutcome, String)>[
     (Failed(StateError('queue write failed')), "Couldn't start playback."),
     (const RejectedEmpty(), 'Nothing to play here right now.'),
@@ -183,15 +183,16 @@ void main() {
     });
   }
 
-  // 6-R2-07: over the real LibraryActions, a membership read that throws
-  // is the Failed text, not an uncaught error and no silence.
+  // Over the real LibraryActions, a membership read that throws is the
+  // Failed text, not an uncaught error and no silence.
   testWidgets('album card, Add to Queue whose membership read throws shows '
       '"Couldn\'t start playback."', (tester) async {
+    final db = testDatabase();
     await tester.pumpWidget(_build(
       AlbumCard(album: _album, onTap: () {}),
       null,
       overrides: [
-        browseRepositoryProvider.overrideWith((ref) => _ThrowingBrowse()),
+        browseRepositoryProvider.overrideWith((ref) => _ThrowingBrowse(db)),
       ],
     ));
     await tester.pumpAndSettle();
@@ -204,25 +205,21 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 6-R2-08: track menus (cards in rails, rows in lists) show it too.
+  // Track menus (cards in rails, rows in lists) show it too.
   group('track menus', () {
     late AppDatabase db;
     late BrowseHarness harness;
     late TrackUI track;
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
+      db = testDatabase();
       await seedLibrary(db, const [
         SeedTrack(uuid: 'd', title: 'Local Song', artistId: 1, artist: 'Ann',
             albumId: 1, album: 'X', downloaded: true),
       ]);
       harness = await BrowseHarness.create(db);
+      addTearDown(harness.dispose);
       track = (await BrowseRepository(db).watchTracks().first).single;
-    });
-
-    tearDown(() async {
-      await harness.dispose();
-      await db.close();
     });
 
     final surfaces = <(String, Widget Function(TrackUI), Finder)>[

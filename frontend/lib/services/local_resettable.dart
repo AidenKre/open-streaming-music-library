@@ -28,7 +28,7 @@ class ResetPriority {
   static const clearPreferences = 10;
 }
 
-/// SC-15 step 2 participant: stops timers, cancels network work and settles
+/// Reset quiesce participant: stops timers, cancels network work and settles
 /// in-flight DB work when a reset starts (after the fence). Registered in
 /// `localQuiescablesProvider`; best effort, bounded by a timeout.
 abstract interface class Quiescable {
@@ -38,8 +38,8 @@ abstract interface class Quiescable {
   Future<void> quiesce();
 }
 
-/// Contributes a line to the Disconnect confirmation's "will be lost" copy
-/// (SC-15), or null when it has nothing pending. Registered in
+/// Contributes a line to the Disconnect confirmation's "will be lost" copy,
+/// or null when it has nothing pending. Registered in
 /// `lossReportersProvider`.
 abstract interface class LossReporter {
   Future<String?> pendingLossSummary();

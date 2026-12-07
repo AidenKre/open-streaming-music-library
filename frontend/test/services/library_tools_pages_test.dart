@@ -1,8 +1,7 @@
-// Refactor APP-DUP (section 6 #11; the owner, 2026-11-17: "follow the
-// recommendation"): Possible duplicates and Deletion history say the real
-// reason they cannot read from the server, instead of "needs a connection"
-// for every reason. The session's block (what the banner shows) wins; then
-// the reason the read was refused; "needs a connection" stays for the rest.
+// Possible duplicates and Deletion history say the real reason they cannot
+// read from the server, instead of "needs a connection" for every reason. The
+// session's block (what the banner shows) wins; then the reason the read was
+// refused; "needs a connection" stays for the rest.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/gated_send.dart';
 import 'package:frontend/models/server_blocked_reason.dart';

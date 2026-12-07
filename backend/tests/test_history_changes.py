@@ -1,6 +1,6 @@
-"""PR 5A (5-U03): GET /history/changes?after=&limit= paging.
+"""GET /history/changes?after=&limit= paging.
 
-Contract (Phase 5 §4): `after` >= 0, `limit` 1..1000 (default 200). Read
+Contract: `after` >= 0, `limit` 1..1000 (default 200). Read
 `revision > after ORDER BY revision LIMIT limit+1` and latestRevision in ONE
 snapshot; return the first `limit` rows; nextCursor = last RETURNED revision
 only when another row exists, else null; latestRevision = max committed
@@ -126,7 +126,7 @@ def test_default_limit_is_200(client):
 @pytest.mark.parametrize(
     "params",
     [{"after": -1}, {"after": 0, "limit": 0}, {"after": 0, "limit": 1001},
-     {"after": 2**63}, {"after": 2**64},  # audit 5A(a) #6: 422, not a 500
+     {"after": 2**63}, {"after": 2**64},  # 422, not a 500
      {"after": "x"}, {"after": 0, "limit": "many"}],
 )
 def test_invalid_cursor_or_limit_is_422(client, params):

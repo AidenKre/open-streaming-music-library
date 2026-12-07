@@ -2,9 +2,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-/// The space the shell's floating chrome covers over its tabs' content
-/// (phase-4 §8): [top] is the floating top bar's measured height, which the
-/// tab ROOTS pad by (kept while a pushed route covers them, D33, so a root
+/// The space the shell's floating chrome covers over its tabs' content:
+/// [top] is the floating top bar's measured height, which the
+/// tab ROOTS pad by (kept while a pushed route covers them, so a root
 /// never jumps when it reappears); [bottom] is the MEASURED bottom stack
 /// (banners, mini player, navigation, bottom safe area).
 ///

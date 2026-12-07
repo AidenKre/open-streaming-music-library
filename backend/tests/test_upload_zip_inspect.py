@@ -1,11 +1,11 @@
-"""7A.2d S1 (spec §5 "ZIP"): "Inspect members before extraction: reject
-absolute paths, drive paths, `..`, symlinks/special files, encrypted entries,
-unsupported compression, duplicate normalized names and oversized
-counts/declared sizes. Ignore non-audio regular files with a visible skipped
-count; reject nested archives explicitly." Defaults: archive member limit 2000
-including ignored entries, audio-child limit 1000 per batch, 250 MiB per
-member, 2 GiB per batch, ratio 100:1. Adversarial archives are tiny and
-scratch-owned; lowered quotas test the boundaries."""
+"""Members are inspected before extraction: absolute paths, drive paths, `..`,
+symlinks/special files, encrypted entries, unsupported compression, duplicate
+normalized names and oversized counts/declared sizes are rejected. Non-audio
+regular files are ignored with a visible skipped count; nested archives are
+rejected explicitly. Defaults: archive member limit 2000 including ignored
+entries, audio-child limit 1000 per batch, 250 MiB per member, 2 GiB per batch,
+ratio 100:1. Adversarial archives are tiny and scratch-owned; lowered quotas
+test the boundaries."""
 
 import errno
 import os
@@ -13,12 +13,20 @@ import stat
 import struct
 import unicodedata
 import zipfile
+import zlib
+from pathlib import Path
 
 import pytest
 
+from app.core import disk_blocks
+from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import ArchivePlan, Member, inspect_archive
-from tests.upload_zip_fixtures import Entry, build_zip, patch_eocd_count, tiny_limits
+from tests.upload_validation_fixtures import FakeProbe, item_row
+from tests.upload_zip_fixtures import (
+    Entry, LedgerSpy, build_zip, children_of, files_under, make_expander, make_ledger, patch_eocd_count,
+    stage_item, tiny_limits, zip_worker,
+)
 
 AUDIO = b"A" * 50
 
@@ -60,7 +68,18 @@ def test_truncated_is_invalid(tmp_path):
 
 def test_real_member_count_over_cap(tmp_path):
     p = _zip(tmp_path, [Entry(f"n{i}.txt", b"x") for i in range(3)])
-    _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_members=2))
+    _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_entries=2))
+
+
+def test_the_central_directory_is_read_with_1024_bytes_per_allowed_entry(tmp_path):
+    """The bound is the same as for an import folder: 1 KiB per allowed entry,
+    not 4 KiB (which would be 400 MiB of central directory at 100,000 entries)."""
+    p = _zip(tmp_path, [Entry("d" * 1500 + f"/{i}.mp3", b"") for i in range(3)])
+    assert tiny_limits().central_directory_bytes_per_member == 1024
+
+    _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_entries=3))
+    assert len(inspect_archive(p, tiny_limits(max_archive_entries=3,
+                                              central_directory_bytes_per_member=4096)).members) == 3
 
 
 def test_eocd_declared_count_over_cap(tmp_path):
@@ -81,7 +100,7 @@ def test_exactly_cap_members_passes(tmp_path):
 
 def test_central_directory_size_over_cap(tmp_path):
     p = _zip(tmp_path, [Entry("a" * 5000 + ".txt", b"x"), Entry("b" * 5000 + ".txt", b"x")])
-    _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_members=2))
+    _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_entries=2))
 
 
 # --- 3. unsafe paths -----------------------------------------------------
@@ -184,7 +203,7 @@ def test_classification_and_plan(tmp_path):
     ])
     infos = zipfile.ZipFile(p).infolist()
     idx = {i.filename: n for n, i in enumerate(infos)}
-    plan = inspect_archive(p, tiny_limits(max_audio_items_per_batch=10, max_archive_members=20))
+    plan = inspect_archive(p, tiny_limits(max_archive_entries=20))
     assert isinstance(plan, ArchivePlan)
     assert plan.skipped == 5
     assert plan.members == (
@@ -217,10 +236,10 @@ def test_empty_archive(tmp_path):
 
 # --- 10. declared limits -------------------------------------------------
 
-def test_member_size_boundary(tmp_path):
-    assert inspect_archive(_zip(tmp_path, [Entry("a.flac", b"x" * 1000)]), tiny_limits()).members
-    p = _zip(tmp_path, [Entry("a.flac", b"x" * 1001)])
-    _fail(p, "upload_archive_member_too_large", tmp_path, "a.flac")
+def test_a_member_is_not_capped_by_its_size(tmp_path):
+    """A member's size is bounded only by the ratio, never by a size of its own."""
+    p = _zip(tmp_path, [Entry("a.flac", b"x" * 5000)])
+    assert [m.declared_bytes for m in inspect_archive(p, tiny_limits()).members] == [5000]
 
 
 def test_ratio_exceeded(tmp_path):
@@ -235,32 +254,64 @@ def test_ratio_boundary_stored_passes(tmp_path):
     assert inspect_archive(p, tiny_limits(max_compression_ratio=1)).members
 
 
-def test_too_many_audio_boundary(tmp_path):
-    four = [Entry(f"{i}.flac", AUDIO) for i in range(4)]
-    assert len(inspect_archive(_zip(tmp_path, four), tiny_limits()).members) == 4
-    p = build_zip(tmp_path / "b.zip", four + [Entry("4.flac", AUDIO)])
-    _fail(p, "upload_archive_too_many_audio", tmp_path)
+def _overlapped_upload_zip(path, *, entries, data, declared=None):
+    """A ZIP whose central directory lists ``entries`` audio entries that all
+    point at one stored copy of ``data``: each passes its own ratio (stored,
+    1:1), while together they declare ``entries x len(data)`` bytes from a
+    file of little more than ``len(data)`` bytes. ``declared`` is the size
+    each entry declares, ``len(data)`` when not given."""
+    declared = len(data) if declared is None else declared
+    crc = zlib.crc32(data)
+    local = struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, 0, 0, 0, 0, crc, len(data), len(data), 5, 0)
+    local += b"0.mp3" + data
+    central = b""
+    for i in range(entries):
+        name = f"{i:04}.mp3".encode()
+        central += struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 20, 20, 0, 0, 0, 0, crc, len(data),
+                               declared, len(name), 0, 0, 0, 0, 0, 0) + name
+    end = struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, entries, entries, len(central), len(local), 0)
+    path.write_bytes(local + central + end)
+    return path
 
 
-def test_too_many_audio_with_audio_used(tmp_path):
-    p = _zip(tmp_path, [Entry(f"{i}.flac", AUDIO) for i in range(3)])
-    assert inspect_archive(p, tiny_limits(), audio_used=1).members
-    _fail(p, "upload_archive_too_many_audio", tmp_path, audio_used=2)
+def test_an_uploaded_zip_that_declares_more_than_its_size_allows_is_refused_as_a_whole(tmp_path):
+    """Each member passes its own ratio; together they may not declare more
+    than the ratio times the archive's size (the rule of a tar or RAR)."""
+    data = b"x" * 400
+    p = _overlapped_upload_zip(tmp_path / "overlap.zip", entries=4, data=data)
+    declared, size = 4 * len(data), p.stat().st_size
+    at = -(-declared // size)  # the smallest ratio that admits the archive
+    assert at > 1
+
+    assert len(inspect_archive(p, tiny_limits(max_compression_ratio=at)).members) == 4
+    _fail(p, "upload_archive_ratio_exceeded", tmp_path, limits=tiny_limits(max_compression_ratio=at - 1))
 
 
-def test_expanded_total_boundary(tmp_path):
-    limits = tiny_limits(max_expanded_bytes_per_batch=2000)
-    two = [Entry("a.flac", b"x" * 1000), Entry("b.flac", b"y" * 1000)]
-    assert len(inspect_archive(_zip(tmp_path, two), limits).members) == 2
-    p = build_zip(tmp_path / "b.zip", two + [Entry("c.flac", b"z")])
-    _fail(p, "upload_archive_expanded_too_large", tmp_path, limits=limits)
+def test_more_audio_files_than_the_old_cap_are_listed(tmp_path):
+    p = _zip(tmp_path, [Entry(f"{i}.flac", AUDIO) for i in range(5)])
+    assert len(inspect_archive(p, tiny_limits()).members) == 5
 
 
-def test_expanded_used(tmp_path):
-    limits = tiny_limits(max_expanded_bytes_per_batch=2000)
-    p = _zip(tmp_path, [Entry("a.flac", b"x" * 1000), Entry("b.flac", b"y" * 1000)])
-    assert inspect_archive(p, limits, expanded_used=0).members
-    _fail(p, "upload_archive_expanded_too_large", tmp_path, limits=limits, expanded_used=1)
+def test_audio_entries_count_only_toward_the_entry_cap(tmp_path):
+    eight = [Entry(f"{i}.flac", AUDIO) for i in range(8)]
+    assert len(inspect_archive(_zip(tmp_path, eight), tiny_limits()).members) == 8
+    p = build_zip(tmp_path / "b.zip", eight + [Entry("8.flac", AUDIO)])
+    _fail(p, "upload_archive_too_many_members", tmp_path)
+
+
+def test_an_unpacked_total_is_not_capped(tmp_path):
+    p = _zip(tmp_path, [Entry(f"{i}.flac", b"x" * 1500) for i in range(6)])
+    assert sum(m.declared_bytes for m in inspect_archive(p, tiny_limits()).members) == 9000
+
+
+def test_a_member_over_250_mib_and_a_total_over_2_gib_are_accepted(tmp_path):
+    """Declared sizes only: the archive is a few hundred bytes, so the ratio
+    is lifted, as it would be by a large real archive."""
+    size = 300 * 1024**2
+    p = _overlapped_upload_zip(tmp_path / "big.zip", entries=8, data=b"x" * 40, declared=size)
+    plan = inspect_archive(p, tiny_limits(max_compression_ratio=10**9))
+    assert [m.declared_bytes for m in plan.members] == [size] * 8
+    assert sum(m.declared_bytes for m in plan.members) > 2 * 1024**3
 
 
 def test_huge_non_audio_member_is_not_rejected(tmp_path):
@@ -269,7 +320,7 @@ def test_huge_non_audio_member_is_not_rejected(tmp_path):
     assert plan.skipped == 1 and len(plan.members) == 1
 
 
-# --- U11-B-03: a read error that can pass is not a refusal -----------------
+# --- a read error that can pass is not a refusal --------------------------
 
 class _ReadFailsOnce:
     """An open archive whose first read fails with ``err``."""
@@ -330,3 +381,83 @@ def test_a_passing_read_error_inside_zipfiles_own_read_is_a_retryable_failure(tm
 
     assert len(calls) == 2
     assert (ei.value.error.code, ei.value.error.retryable) == ("upload_validation_failed", True)
+
+
+# --- disagreeing headers -------------------------------------------------
+
+FIXTURES = Path(__file__).parent / "fixtures"
+FIXTURE_MEMBER = "album/01.flac"
+FIXTURE_CONTENT = bytes(range(40)) * 2  # what both fixtures' member really holds (80 bytes)
+
+
+class _CountingFiles(ReceiptFiles):
+    """Counts the bytes written to every staged part."""
+
+    def __init__(self):
+        self.written = 0
+
+    def write_block(self, handle, block):
+        self.written += len(block)
+        super().write_block(handle, block)
+
+
+def _unpack_fixture(db, tmp_path, name):
+    root = tmp_path / "music" / ".uploads"
+    root.mkdir(parents=True)
+    staged = stage_item(db, root, content=(FIXTURES / name).read_bytes(), filename="album.zip")
+    spy = LedgerSpy(make_ledger(db, tmp_path))
+    files = _CountingFiles()
+    worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, ledger=spy, files=files),
+                        probe=FakeProbe())
+    return staged, root, spy, files, worker.process_one()
+
+
+def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_directory_size(db, tmp_path):
+    # The local header says 8 bytes, the central directory 80 and the content is 80.
+    # zipfile reads sizes from the central directory only, which is the size the
+    # reservation and the storage limit count, so accepting the archive is safe:
+    # the member is copied intact (CRC checked), never past what was declared.
+    name = "zip_local_header_size_mismatch.zip"
+    with zipfile.ZipFile(FIXTURES / name) as zf:
+        [info] = zf.infolist()
+        assert (info.file_size, info.compress_size) == (80, 80)
+        assert struct.unpack_from("<II", (FIXTURES / name).read_bytes(), info.header_offset + 18) == (8, 8)
+    plan = inspect_archive(FIXTURES / name, tiny_limits())
+    assert plan.members == (Member(0, FIXTURE_MEMBER, 80, 80),)
+
+    staged, root, spy, files, result = _unpack_fixture(db, tmp_path, name)
+
+    assert result == "expanded"
+    [child] = children_of(db, staged)
+    assert child["received_bytes"] == 80
+    assert Path(child["source_path"]).read_bytes() == FIXTURE_CONTENT
+    assert files.written == 80
+    [reserve] = [r for r in spy.reserves if r["purpose"] == "upload_expand"]
+    [overhead] = [r for r in spy.reserves if r["purpose"] == "import_unpack"]
+    assert reserve["nbytes"] + overhead["nbytes"] == disk_blocks.disk_cost(80, disk_blocks.block_size(root))
+    assert reserve["counts"] == 80
+
+
+def test_a_member_whose_central_directory_size_is_wrong_is_refused_as_corrupt(db, tmp_path):
+    # The central directory declares 20 bytes for a member whose content is 80:
+    # the declared size is what is reserved, so the unpack never writes more than
+    # that and the archive fails (zipfile stops at the declared size and the CRC
+    # of the whole content then does not match).
+    name = "zip_central_directory_size_mismatch.zip"
+    plan = inspect_archive(FIXTURES / name, tiny_limits())
+    assert plan.members == (Member(0, FIXTURE_MEMBER, 20, 80),)
+
+    staged, root, spy, files, result = _unpack_fixture(db, tmp_path, name)
+
+    row = item_row(db, staged)
+    assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", "upload_archive_corrupt", 0)
+    assert files.written <= 20
+    assert children_of(db, staged) == []
+    assert files_under(root) == set()
+
+
+def test_the_private_zipfile_names_the_archive_check_reads_exist():
+    # inspect_archive bounds the central directory with these before zipfile parses it.
+    assert callable(zipfile._EndRecData)
+    assert isinstance(zipfile._ECD_ENTRIES_TOTAL, int)
+    assert isinstance(zipfile._ECD_SIZE, int)

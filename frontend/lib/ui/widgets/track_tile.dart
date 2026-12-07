@@ -29,7 +29,7 @@ class TrackTile extends StatelessWidget {
   final Widget? leading;
 
   /// The codec this device can't decode (its user-facing name), shown as
-  /// "Unsupported codec" (review major 1); null when it plays.
+  /// "Unsupported codec"; null when it plays.
   final String? unsupportedCodec;
 
   /// The row's action menu (from `buildLibraryActionMenu`), behind the
@@ -191,7 +191,7 @@ class TrackTile extends StatelessWidget {
                         // The menu stays reachable even when the row isn't
                         // playable: its play/queue entries are disabled by
                         // availability, while Get info (inspection) stays
-                        // usable (spec §5).
+                        // usable.
                         onPressed: () => showLibraryActionMenu(context, menu),
                       ),
                     ),
@@ -249,7 +249,7 @@ List<LibraryMenuEntry> conversionMenuEntries({
   ];
 }
 
-/// SC-17 selection row: a tap toggles and never plays, and a row that can't
+/// Selection row: a tap toggles and never plays, and a row that can't
 /// play offline stays selectable. No action menu, and it ignores playability
 /// (no availability, codec or action providers are read).
 class SelectableTrackTile extends StatelessWidget {
@@ -274,7 +274,7 @@ class SelectableTrackTile extends StatelessWidget {
   );
 }
 
-/// A library track row: [TrackTile] with the one SC-06 menu (Get info via
+/// A library track row: [TrackTile] with the one menu (Get info via
 /// `library_routes.dart`, actions via `LibraryActionControls`) and its
 /// dimming/interactivity from `PlaybackAvailability` -- the page supplies
 /// only the primary tap and any surface-specific [extraActions].

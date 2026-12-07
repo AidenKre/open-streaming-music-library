@@ -254,7 +254,7 @@ void main() {
 
   group('AlbumCard offline mode', () {
     testWidgets(
-      // Phase 6 (O2 / DEV-6-02): partial plays its downloads offline.
+      // Partial plays its downloads offline.
       'partially downloaded: queue actions enabled, delete available',
       (tester) async {
         await tester.pumpWidget(buildCard(

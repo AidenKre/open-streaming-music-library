@@ -1,15 +1,15 @@
-"""9D.1d (spec §7.4 Disconnect, §7.11, 9-U08c, 9-U10): ``DELETE
-/settings/integrations/lastfm`` answers 204 in every server state, also when
-not connected; it deletes the caller's connection row and all of their outbox
-rows and nothing of anyone else's, and drops the caller's waiting Now Playing
-notice through the seam the sender piece fills."""
+"""``DELETE /settings/integrations/lastfm`` answers 204 in every server state,
+also when not connected; it deletes the caller's connection row and all of
+their outbox rows and nothing of anyone else's, and drops the caller's waiting
+Now Playing notice through the seam the sender fills."""
 
 import pytest
 
-from tests.lastfm_routes import (
+from tests.lastfm_routes import (  # noqa: F401
     BASE,
     admin_id,
-    clean_env,
+    clean_lastfm_env,
+    lastfm_app_client,
     open_rig,
     rows,
     second_user,
@@ -17,11 +17,6 @@ from tests.lastfm_routes import (
     seed_outbox,
     seed_token,
 )
-
-
-@pytest.fixture(autouse=True)
-def _clean(monkeypatch):
-    clean_env(monkeypatch)
 
 
 def _seed_everything(rig, owner):
@@ -40,8 +35,8 @@ def _counts(rig, owner):
 
 
 @pytest.mark.parametrize("server_state", ["off", "running", "stopped"])
-def test_disconnect_deletes_the_row_and_every_outbox_row_in_every_server_state(open_app_client, server_state):
-    with open_rig(open_app_client, server_state) as rig:
+def test_disconnect_deletes_the_row_and_every_outbox_row_in_every_server_state(lastfm_app_client, server_state):
+    with open_rig(lastfm_app_client, server_state) as rig:
         owner = admin_id(rig)
         _seed_everything(rig, owner)
         assert _counts(rig, owner) == (1, 4)
@@ -53,8 +48,8 @@ def test_disconnect_deletes_the_row_and_every_outbox_row_in_every_server_state(o
         assert _counts(rig, owner) == (0, 0)
 
 
-def test_disconnect_after_a_run_time_stop_works(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_disconnect_after_a_run_time_stop_works(lastfm_app_client):
+    with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         _seed_everything(rig, owner)
         rig.state.stop("a fixed test cause")
@@ -64,23 +59,23 @@ def test_disconnect_after_a_run_time_stop_works(open_app_client):
 
 
 @pytest.mark.parametrize("server_state", ["off", "running", "stopped"])
-def test_disconnect_when_not_connected_is_204(open_app_client, server_state):
-    with open_rig(open_app_client, server_state) as rig:
+def test_disconnect_when_not_connected_is_204(lastfm_app_client, server_state):
+    with open_rig(lastfm_app_client, server_state) as rig:
         response = rig.client.delete(BASE)
 
         assert response.status_code == 204
         assert _counts(rig, admin_id(rig)) == (0, 0)
 
 
-def test_disconnect_twice_is_harmless(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_disconnect_twice_is_harmless(lastfm_app_client):
+    with open_rig(lastfm_app_client) as rig:
         _seed_everything(rig, admin_id(rig))
 
         assert [rig.client.delete(BASE).status_code for _ in range(2)] == [204, 204]
 
 
-def test_an_awaiting_token_is_removed_too(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_an_awaiting_token_is_removed_too(lastfm_app_client):
+    with open_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner)
 
@@ -88,8 +83,8 @@ def test_an_awaiting_token_is_removed_too(open_app_client):
         assert rig.db.get_lastfm_connection(owner_id=owner) is None
 
 
-def test_the_status_after_disconnect_is_not_connected_with_zero_counts(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_the_status_after_disconnect_is_not_connected_with_zero_counts(lastfm_app_client):
+    with open_rig(lastfm_app_client) as rig:
         _seed_everything(rig, admin_id(rig))
 
         rig.client.delete(BASE)
@@ -102,8 +97,8 @@ def test_the_status_after_disconnect_is_not_connected_with_zero_counts(open_app_
 
 
 @pytest.mark.parametrize("server_state", ["off", "running", "stopped"])
-def test_disconnect_drops_the_callers_waiting_now_playing_notice(open_app_client, server_state):
-    with open_rig(open_app_client, server_state) as rig:
+def test_disconnect_drops_the_callers_waiting_now_playing_notice(lastfm_app_client, server_state):
+    with open_rig(lastfm_app_client, server_state) as rig:
         owner = admin_id(rig)
         _seed_everything(rig, owner)
 
@@ -112,15 +107,15 @@ def test_disconnect_drops_the_callers_waiting_now_playing_notice(open_app_client
         assert rig.dropped == [owner]
 
 
-def test_disconnect_drops_the_notice_also_when_not_connected(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_disconnect_drops_the_notice_also_when_not_connected(lastfm_app_client):
+    with open_rig(lastfm_app_client) as rig:
         rig.client.delete(BASE)
 
         assert rig.dropped == [admin_id(rig)]
 
 
-def test_user_bs_disconnect_leaves_user_as_connection_and_outbox(open_app_client):
-    with open_rig(open_app_client) as rig:
+def test_user_bs_disconnect_leaves_user_as_connection_and_outbox(lastfm_app_client):
+    with open_rig(lastfm_app_client) as rig:
         a = admin_id(rig)
         _seed_everything(rig, a)
         b, b_headers = second_user(rig)
@@ -137,7 +132,7 @@ def test_user_bs_disconnect_leaves_user_as_connection_and_outbox(open_app_client
         assert rig.dropped == [b]
 
 
-def test_the_default_now_playing_seam_is_a_harmless_no_op(open_app_client):
-    """The real startup holder (no install()): disconnect works before 9D.2c fills the seam."""
-    with open_app_client(env={}) as client:
+def test_the_default_now_playing_seam_is_a_harmless_no_op(lastfm_app_client):
+    """The real startup holder (no install()): disconnect works before the sender fills the seam."""
+    with lastfm_app_client(env={}) as client:
         assert client.delete(BASE).status_code == 204

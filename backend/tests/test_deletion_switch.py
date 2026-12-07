@@ -1,8 +1,7 @@
-"""Phase 8A.1 (8-U01, spec §3, SC-18, SC-22): with ``LIBRARY_DELETE_ENABLED``
-off, deletion preview and job creation answer 403 ``library_delete_disabled``
-(SC-22, not retryable) before any catalog or file access and before the body
-is read. Authentication still comes first (401). With the switch on, the
-request passes the switch and reaches the route."""
+"""With ``LIBRARY_DELETE_ENABLED`` off, deletion preview and job creation answer
+403 ``library_delete_disabled`` (not retryable) before any catalog or file
+access and before the body is read. Authentication still comes first (401). With
+the switch on, the request passes the switch and reaches the route."""
 
 import pytest
 

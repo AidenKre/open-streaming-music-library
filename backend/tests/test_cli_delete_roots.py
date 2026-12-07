@@ -1,5 +1,4 @@
-"""Review r1 m-R1-14, decision DEV-M-11: ``users delete`` acts only on the
-server's own tree.
+"""``users delete`` acts only on the server's own tree.
 
 The server records its resolved ``music_library_dir``, ``import_dir`` and
 ``user_import_dir`` in ``app_settings`` at startup. ``users delete`` refuses,
@@ -14,16 +13,10 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.cli_fixtures import cli_settings, run_cli
-from tests.user_delete_world import build_world, dump, exists
+from tests.cli_fixtures import run_cli
+from tests.user_delete_world import dump, exists, world  # noqa: F401  (the fixture)
 
 ROOTS = ("music_library_dir", "import_dir", "user_import_dir")
-
-
-@pytest.fixture
-def world(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    return build_world(cli_settings(tmp_path))
 
 
 def _record(world, **paths):
@@ -85,8 +78,8 @@ def test_other_commands_ignore_a_root_mismatch(world, tmp_path):
     assert world.db.get_user(world.sam)["disabled_at"] is not None
 
 
-# Review r2 m-R2-12 (amends DEV-M-11): the guard fails closed, and both sides
-# of the comparison are normalized with resolve().
+# The guard fails closed, and both sides of the comparison are normalized
+# with resolve().
 
 
 def _sam_untouched(world):

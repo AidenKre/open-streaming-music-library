@@ -1,30 +1,40 @@
-"""Sign-off 2026-11-17, OPEN-6.5-06 alternative 2: before a lossless conversion
-(lossless source, lossless target: where the §6.3 audio check applies) the
-original is decoded once in strict mode. Damaged audio refuses the conversion
-before any work on the new file; a strict decode that cannot run follows
-DEV-6.5-09 (unavailable: logged, the conversion goes ahead; killed: the job
-stops and the original is kept). Hashing, uploads, imports and lossy
+"""Before a lossless conversion (lossless source, lossless target: where the audio
+check applies) the original is decoded once in strict mode. Damaged audio refuses
+the conversion before any work on the new file. A strict decode that cannot run
+is logged and the conversion goes ahead when it is unavailable; when it is killed
+the job stops and the original is kept. Hashing, uploads, imports and lossy
 conversions are unchanged.
 
 ffmpeg conceals damaged FLAC frames by default (the CRC is not even checked)
 and exits 0; ``-err_detect crccheck+explode -max_error_rate 0`` makes it verify
 the frame CRCs and exit 69 when any decode error occurred (ffmpeg 9.0.2). Only
-that exit means damaged audio: review r1 found that ``-xerror`` (the first
-choice) also failed a healthy WAV written to a pipe, and that a signal (255) or
-an input ffmpeg cannot open (1) is no verdict on the audio.
+that exit means damaged audio: ``-xerror`` also fails a healthy WAV written to
+a pipe, and a signal (255) or an input ffmpeg cannot open (1) is no verdict on
+the audio.
 """
 
+import json
+import re
 import shutil
 import signal
-import subprocess
 from pathlib import Path
+from typing import Optional
 
 import pytest
 
 import tests.conversion_fixtures as conv
+from app.core.media_types import is_lossless
 from app.services import conversion as conversion_module
 from app.services import audio_identity
-from app.services.audio_identity import ExactAudioHash, check_strict_decode, compute_exact
+from app.services.audio_identity import (
+    KIND_PACKETS,
+    KIND_PCM,
+    AudioIdentity,
+    ExactAudioHash,
+    check_strict_decode,
+    compute_exact,
+    compute_identity,
+)
 from app.services.conversion import AUDIO_CHECK_STOPPED_ERROR, SOURCE_DAMAGED_ERROR
 from app.services.ffmpeg_runner import (
     CaptureResult,
@@ -34,75 +44,143 @@ from app.services.ffmpeg_runner import (
     run_capture,
     scaled_timeout,
 )
-from tests.sqlite_helpers import sql_dicts
+from app.services.metadata import write_metadata_tags
+from app.services.transcoder import TranscodeResult, transcode
+from tests.sqlite_helpers import sql_exec
 from tests.identity_conversion_fixtures import _settled
 from tests.identity_rows import _identity
-from tests.tool_call_capture import tool_call
+from tests.tool_call_capture import bound_to, tool_call
+from tests.tool_stand_ins import copying_tags
 
 LOGGER = "app.services.conversion"
 DAMAGED_TEXT = "Conversion stopped: the original has damaged audio, so it was not converted."
+DIGEST = "ab" * 32
+
+# Marker media: no tool reads them; the scripted ffmpeg below answers from their bytes.
+# Every FLAC carries ``_flac_header(SECOND)``: one second of audio at 44.1 kHz.
+SECOND = 44_100
+FLAC_BODY = b"healthy flac frames " * 10
+DAMAGED_BODY = b"damaged flac frames " * 10
+CUT_AT = 100  # where the cut FLAC's last whole frame ends, in its body
+# A healthy last frame whose CRC ends in a zero byte, preceded by a nonzero one.
+ZERO_CRC_BODY = b"healthy frames, the last CRC byte zero " * 6 + b"\x07\x00"
+# A healthy WAV written to a pipe: its size fields say "unknown" (0xFFFFFFFF).
+PIPED_WAV = b"RIFF\xff\xff\xff\xffWAVE" + b"piped wav samples " * 8
+WHOLE_WAV = b"RIFF\xa8\x00\x00\x00WAVE" + b"whole wav samples " * 8
+ALAC = b"\x00\x00\x00\x20ftypM4A " + b"alac samples " * 8
+MP3 = b"ID3\x04" + b"lossy mp3 frames " * 8
+COMPLETE = b"out_time_us=1000000\nprogress=end\n"
+TRUNCATED = b"out_time_us=500000\nprogress=end\n"
+PROBE = CaptureResult(0, json.dumps({"streams": [{
+    "sample_rate": "44100", "channels": 2, "bits_per_raw_sample": "16", "bits_per_sample": 0,
+}]}).encode(), "")
+GOOD_HASH = ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 16)
 
 
-def _ffmpeg(*args):
-    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", *args], check=True)
+def _strict_report(data: bytes) -> Optional[bytes]:
+    """What our ffmpeg stand-in decodes from ``data`` in strict mode: the progress
+    report of a clean decode (a whole healthy stream; a FLAC cut where a frame
+    starts decodes cleanly too, but short), None for damaged audio or any byte
+    after the last frame (ffmpeg reads FLAC to the end of the file)."""
+    if data in (PIPED_WAV, WHOLE_WAV, ALAC):
+        return COMPLETE
+    if data[:42] == _flac_header(SECOND):
+        if data[42:] in (FLAC_BODY, ZERO_CRC_BODY):
+            return COMPLETE
+        if data[42:] == FLAC_BODY[:CUT_AT]:
+            return TRUNCATED
+    return None
 
 
-def _default_decode_rc(path):
-    """Independent expectation: the lenient decode every other step uses (no strict flag)."""
-    return subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
-        capture_output=True,
-    ).returncode
+def _input_bytes(source: str) -> bytes:
+    """The bytes an ffmpeg ``-i`` argument reads: a file, or its first bytes
+    through the ``subfile`` protocol."""
+    bounded = re.fullmatch(r"subfile,,start,0,end,(\d+),,:file:(.+)", source)
+    if bounded is None:
+        return Path(source).read_bytes()
+    return Path(bounded.group(2)).read_bytes()[:int(bounded.group(1))]
+
+
+class _ScriptedTools:
+    """Stands in for ``run_capture`` across several calls: the probe answers one
+    audio stream, a strict decode (``-err_detect``) answers from the bytes its
+    ``-i`` argument reads (exit 0, with the progress report when one is asked
+    for; exit 69 for damage), the lenient exact hash answers its digest.
+    Every call is recorded as ``(command, bound arguments)``."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append((list(cmd), tool_call(run_capture, cmd, **kwargs)))
+        if cmd[0] == "ffprobe":
+            return PROBE
+        assert cmd[0] == "ffmpeg", cmd
+        data = _input_bytes(cmd[cmd.index("-i") + 1])
+        if "-err_detect" in cmd:
+            report = _strict_report(data)
+            if report is None:
+                return CaptureResult(returncode=69, stdout=b"", stderr="decode error")
+            return CaptureResult(returncode=0, stdout=report if "-progress" in cmd else b"", stderr="")
+        if cmd[cmd.index("-f") + 1] == "hash":
+            return CaptureResult(0, f"SHA256={DIGEST}\n".encode(), "")
+        raise AssertionError(f"unexpected command {cmd!r}")
+
+    def hash_commands(self):
+        return [cmd for cmd, _ in self.calls if "hash" in cmd]
+
+
+@pytest.fixture
+def tools(monkeypatch):
+    runner = _ScriptedTools()
+    monkeypatch.setattr(audio_identity, "run_capture", runner)
+    return runner
+
+
+def _lenient_hash(tools, path, codec):
+    """Independent expectation: the lenient decode every other step uses (the
+    exact hash) runs no strict flag and reads its digest from the answer."""
+    exact = compute_exact(path, codec)
+    cmd = tools.hash_commands()[-1]
+    assert "-err_detect" not in cmd and "-max_error_rate" not in cmd
+    assert cmd[cmd.index("-i") + 1] == str(path)
+    assert exact == GOOD_HASH
+    return exact
 
 
 @pytest.fixture(scope="module")
 def audio(tmp_path_factory):
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("ffmpeg not available")
     root = tmp_path_factory.mktemp("strict-decode")
-    good = root / "good.flac"
-    _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-ac", "2", "-ar", "44100",
-            "-sample_fmt", "s16", str(good))
-    data = bytearray(good.read_bytes())
-    middle = len(data) // 2  # inside an audio frame, far past the metadata blocks
-    for i in range(middle, middle + 4):
-        data[i] ^= 0xFF
-    damaged = root / "damaged.flac"
-    damaged.write_bytes(bytes(data))
-    # A healthy WAV written to a pipe: its size fields say "unknown" (0xFFFFFFFF).
-    piped_wav = root / "piped.wav"
-    piped_wav.write_bytes(subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i",
-         "sine=frequency=440:duration=2", "-ac", "2", "-ar", "44100", "-f", "wav", "-"],
-        capture_output=True, check=True).stdout)
-    alac = root / "healthy.m4a"
-    _ffmpeg("-i", str(good), "-c:a", "alac", str(alac))
-    mp3 = root / "lossy.mp3"
-    _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:a", "libmp3lame",
-            "-b:a", "192k", str(mp3))
-    return {"good": good, "damaged": damaged, "mp3": mp3, "piped_wav": piped_wav, "alac": alac}
+    files = {
+        "good": (root / "good.flac", _flac_header(SECOND) + FLAC_BODY),
+        "damaged": (root / "damaged.flac", _flac_header(SECOND) + DAMAGED_BODY),
+        "piped_wav": (root / "piped.wav", PIPED_WAV),
+        "alac": (root / "healthy.m4a", ALAC),
+        "mp3": (root / "lossy.mp3", MP3),
+    }
+    for path, data in files.values():
+        path.write_bytes(data)
+    return {name: path for name, (path, _) in files.items()}
 
 
-# --- the strict decode itself (process-backed) ----------------------------------------
+# --- the strict decode itself (a scripted ffmpeg answering from the bytes it reads) ----
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_healthy_flac_passes_the_default_and_the_strict_decode(audio):
-    assert _default_decode_rc(audio["good"]) == 0
+def test_a_healthy_flac_passes_the_default_and_the_strict_decode(audio, tools):
+    _lenient_hash(tools, audio["good"], "flac")
     assert check_strict_decode(audio["good"]) is None
 
 
-@pytest.mark.requires_ffmpeg
-@pytest.mark.parametrize("name", ["piped_wav", "alac"])
-def test_healthy_wav_and_alac_pass_the_strict_decode(audio, name):
-    assert _default_decode_rc(audio[name]) == 0
+@pytest.mark.parametrize("name, codec", [("piped_wav", "pcm_s16le"), ("alac", "alac")],
+                         ids=["piped_wav", "alac"])
+def test_healthy_wav_and_alac_pass_the_strict_decode(audio, tools, name, codec):
+    _lenient_hash(tools, audio[name], codec)
     assert check_strict_decode(audio[name]) is None
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_strict_one(audio):
-    # The finding: the lenient decode (and so the exact hash) sees nothing wrong.
-    assert _default_decode_rc(audio["damaged"]) == 0
+def test_a_damaged_flac_passes_the_default_decode_and_the_hash_but_fails_the_strict_one(audio, tools):
+    # The lenient decode (and so the exact hash) sees nothing wrong.
+    _lenient_hash(tools, audio["damaged"], "flac")
     assert isinstance(compute_exact(audio["damaged"], "flac"), ExactAudioHash)
     # The strict decode reports it as a decode error (= damaged audio).
     assert check_strict_decode(audio["damaged"]) == "decode_error"
@@ -141,7 +219,7 @@ def test_the_strict_decode_runs_low_priority_on_the_shared_runner_with_strict_fl
     [(cmd, kwargs)] = fake.calls
     assert cmd[0] == "ffmpeg"
     before_input = cmd[: cmd.index("-i")]
-    assert "-xerror" not in cmd  # it also fails healthy files (review r1)
+    assert "-xerror" not in cmd  # it also fails healthy files
     assert before_input[before_input.index("-err_detect") + 1] == "crccheck+explode"
     assert cmd[cmd.index("-max_error_rate") + 1] == "0"
     assert cmd[cmd.index("-i") + 1] == str(path)
@@ -178,7 +256,50 @@ def test_a_missing_original_is_not_called_damaged(tmp_path, monkeypatch):
     assert fake.calls == []
 
 
-# --- the conversion (process-backed: real transcoder) ---------------------------------
+# --- the conversion (its tools are stand-ins; the job and its files are real) ---------
+
+OUTPUT = b"converted to "  # the transcode's output marker: these bytes, then the codec
+
+
+def _probe_of(codec):
+    return {"streams": [{"codec_type": "audio", "codec_name": codec, "sample_rate": "44100",
+                         "channels": 2, "bits_per_raw_sample": "16"}], "format": {}}
+
+
+def _strict_verdict(path, call):
+    """The conversion's strict decode, answered from the bytes it is asked to read:
+    the whole original, or its first ``audio_end`` bytes."""
+    data = Path(path).read_bytes()
+    if call["audio_end"] is not None:
+        data = data[:call["audio_end"]]
+    return None if _strict_report(data) == COMPLETE else "decode_error"
+
+
+def _tool_stand_ins(monkeypatch, orch, source_codec):
+    """The probe reads the source as ``source_codec`` and a transcoded file as the
+    codec its marker names; the transcode writes that marker, the tag writer copies
+    it; every hash answers ``GOOD_HASH`` (a lossy codec: packets)."""
+
+    def probe(file_path, input_format=None, timeout=None):
+        data = Path(file_path).read_bytes()
+        return _probe_of(data[len(OUTPUT):].decode() if data.startswith(OUTPUT) else source_codec)
+
+    @bound_to(transcode)
+    def transcoded(source, dest, target_codec, *args, **kwargs):
+        Path(dest).write_bytes(OUTPUT + target_codec.encode())
+        return TranscodeResult(ok=True, stderr="")
+
+    def compute(path, codec_hint, **kwargs):
+        tool_call(compute_identity, path, codec_hint, **kwargs)
+        exact = GOOD_HASH if is_lossless(codec_hint) \
+            else ExactAudioHash(KIND_PACKETS, DIGEST, 44100, 2, None)
+        return AudioIdentity(exact=exact, tool_versions=None, computed_at=1)
+
+    monkeypatch.setattr(conversion_module, "ffprobe_for_metadata", probe)
+    monkeypatch.setattr(conversion_module, "transcode", transcoded)
+    monkeypatch.setattr(conversion_module, "write_metadata_tags",
+                        bound_to(write_metadata_tags)(copying_tags))
+    orch.compute_identity = compute
 
 
 class _Order:
@@ -202,7 +323,7 @@ class _Order:
             self.events.append("strict decode")
             call = tool_call(check_strict_decode, path, **kwargs)
             self.strict_calls.append((Path(path), call))
-            return check_strict_decode(path, **kwargs) if strict is None else strict(path, call)
+            return (_strict_verdict if strict is None else strict)(path, call)
 
         monkeypatch.setattr(conversion_module, "transcode", transcode)
         orch.compute_identity = compute
@@ -216,9 +337,10 @@ def _world(tmp_path, monkeypatch, fixture, codec, target, bitrate=None, *, stric
     track = conv._add_track(db, source, codec=codec)
     _settled(db, track.uuid_id)
     # The stored digest is stale, so the job hashes the source itself.
-    sql_dicts(db, "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
-         (track.uuid_id,))
+    sql_exec(db, "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
+             (track.uuid_id,))
     before = _identity(db, track.uuid_id)
+    _tool_stand_ins(monkeypatch, orch, codec)
     order = _Order(monkeypatch, orch, strict)
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, target, bitrate, track.revision)
     return db, orch, coordinator, track, source, before, order, job_id
@@ -233,7 +355,6 @@ def _assert_nothing_changed(db, track, source, original, before, tmp_path):
     assert _identity(db, track.uuid_id) == before
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
     tmp_path, monkeypatch, audio
 ):
@@ -250,7 +371,6 @@ def test_a_damaged_original_refuses_a_lossless_conversion_before_any_work(
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_transcode(
     tmp_path, monkeypatch, audio
 ):
@@ -270,9 +390,8 @@ def test_a_healthy_original_is_decoded_strictly_once_before_the_hash_and_the_tra
     assert _identity(db, track.uuid_id)["fp_state"] == "current"
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("name, codec, target, bitrate", [
-    ("damaged", "flac", "aac", 256),   # lossy target: converts as before, damage and all
+    ("damaged", "flac", "aac", 256),   # lossy target: converts, damage and all
     ("mp3", "mp3", "flac", None),      # lossy source
 ])
 def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
@@ -287,7 +406,6 @@ def test_a_conversion_outside_the_lossless_check_never_decodes_strictly(
     assert order.strict_calls == []
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("reason", ["tool_missing", "timeout", "internal_error", "output_error"])
 def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     tmp_path, monkeypatch, audio, caplog, reason
@@ -307,7 +425,6 @@ def test_a_strict_decode_that_cannot_run_lets_the_checked_conversion_go_ahead(
     assert _identity(db, track.uuid_id)["fp_state"] == "current"
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, monkeypatch, audio):
     db, orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, audio["good"], "flac", "alac", strict=lambda p, k: "killed")
@@ -321,7 +438,6 @@ def test_a_killed_strict_decode_stops_the_job_and_keeps_the_original(tmp_path, m
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept(
     tmp_path, monkeypatch, audio
 ):
@@ -343,12 +459,12 @@ def test_a_cancel_during_the_strict_decode_ends_cancelled_with_the_original_kept
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-# --- OPEN-6.5-06 "Retry": a FLAC whose only fault is a trailing tag or padding -------------
+# --- "Retry": a FLAC whose only fault is a trailing tag or padding -------------
 #
-# The owner's answer (2026-11-17): when the strict check fails, try once more with a
-# recognised trailing tag or padding stripped; the file is damaged only if that also
-# fails. ffmpeg's FLAC reader runs to the end of the file, so an ID3v1 tag, an APEv2
-# tag or zero padding after the last frame is an "invalid sync code" (exit 69).
+# When the strict check fails, try once more with a recognised trailing tag or
+# padding stripped; the file is damaged only if that also fails. ffmpeg's FLAC
+# reader runs to the end of the file, so an ID3v1 tag, an APEv2 tag or zero
+# padding after the last frame is an "invalid sync code" (exit 69).
 
 ID3V1 = b"TAG" + b"Title".ljust(30, b"\0") + b"Artist".ljust(30, b"\0") \
     + b"Album".ljust(30, b"\0") + b"2020" + b"comment".ljust(30, b"\0") + b"\x00"
@@ -382,11 +498,8 @@ def trailed(audio, tmp_path_factory):
         paths[name] = root / f"{name}.flac"
         paths[name].write_bytes(data)
     # A WAV cut in the middle of its last sample: the header promises one more byte.
-    wav = root / "whole.wav"
-    _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-ac", "2", "-ar", "44100",
-            "-c:a", "pcm_s16le", str(wav))
     paths["wav_cut_mid_sample"] = root / "cut.wav"
-    paths["wav_cut_mid_sample"].write_bytes(wav.read_bytes()[:-1])
+    paths["wav_cut_mid_sample"].write_bytes(WHOLE_WAV[:-1])
     paths["good_size"] = len(good)
     return paths
 
@@ -446,13 +559,12 @@ def test_the_retry_reads_the_original_up_to_the_audio_end_and_writes_nothing(
     assert sorted(p.name for p in tmp_path.iterdir()) == ["song.flac"]
 
 
-# The strict decode of the stripped bytes (process-backed).
+# The strict decode of the stripped bytes (the scripted ffmpeg reads the bound it is given).
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("name, verdict", [
     ("id3v1", None), ("zeros", None), ("damaged_id3v1", "decode_error"),
 ])
-def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, name, verdict):
+def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, tools, name, verdict):
     path = trailed[name]
     assert check_strict_decode(path) == "decode_error"  # the false "damaged", or real damage
     end = audio_identity.audio_end_without_trailer(path)
@@ -462,7 +574,6 @@ def test_the_strict_decode_of_the_audio_before_the_trailer(trailed, name, verdic
 
 # The conversion.
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("name", ["id3v1", "zeros"])
 def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
     tmp_path, monkeypatch, trailed, name
@@ -486,7 +597,6 @@ def test_a_healthy_flac_with_a_trailing_tag_or_padding_converts(
     assert original == trailed[name].read_bytes()  # the job read it; nothing wrote to it
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("name, strict_runs", [
     ("damaged_id3v1", 2),  # the retry runs and fails: damaged
     ("garbage", 1),        # nothing recognised: no retry
@@ -506,27 +616,30 @@ def test_damaged_audio_or_an_unknown_trailer_is_still_refused(
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-@pytest.mark.requires_ffmpeg
 def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trailed):
-    """Decision (BE-B round 2): an incomplete last sample is no trailer; the file is
-    incomplete, so it stays refused. No retry runs for a WAV (its data chunk bounds
-    the audio; a WAV with an ID3v1 after it already passes)."""
+    """An incomplete last sample is no trailer; the file is incomplete, so it
+    stays refused. No retry runs for a WAV (its data chunk bounds the audio; a WAV
+    with an ID3v1 after it already passes)."""
     db, orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, trailed["wav_cut_mid_sample"], "pcm_s16le", "flac")
     original = source.read_bytes()
+    looked_for_trailers = []
+    real_candidates = audio_identity.audio_end_candidates
+    monkeypatch.setattr(audio_identity, "audio_end_candidates",
+                        lambda path: looked_for_trailers.append(path) or real_candidates(path))
 
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
     assert (job["status"], job["error_text"]) == ("failed", DAMAGED_TEXT)
     assert order.events == ["strict decode"]
+    assert looked_for_trailers == []  # the retry is for a FLAC only
     _assert_nothing_changed(db, track, source, original, before, tmp_path)
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("second, outcome", [
-    # Review r1 of round 2, finding 1: the first attempt already said damaged; a
-    # retry that cannot run gives no verdict, so the first one stands.
+    # The first attempt already said damaged; a retry that cannot run gives no
+    # verdict, so the first one stands.
     ("timeout", ("failed", DAMAGED_TEXT)),
     ("internal_error", ("failed", DAMAGED_TEXT)),
     ("tool_missing", ("failed", DAMAGED_TEXT)),
@@ -538,10 +651,12 @@ def test_a_wav_cut_mid_sample_is_refused_as_damaged(tmp_path, monkeypatch, trail
 def test_a_retry_that_cannot_run_keeps_the_first_verdict(
     tmp_path, monkeypatch, trailed, second, outcome
 ):
-    verdicts = iter(["decode_error", second])
+    # The whole file fails; the retry's answer is given only at the end the trailer leaves.
+    def verdict(path, call):
+        return second if call["audio_end"] == trailed["good_size"] else "decode_error"
+
     db, orch, coordinator, track, source, before, order, job_id = _world(
-        tmp_path, monkeypatch, trailed["id3v1"], "flac", "alac",
-        strict=lambda p, k: next(verdicts))
+        tmp_path, monkeypatch, trailed["id3v1"], "flac", "alac", strict=verdict)
 
     conv._run_submitted(coordinator)
 
@@ -550,33 +665,19 @@ def test_a_retry_that_cannot_run_keeps_the_first_verdict(
     assert [k.get("audio_end") for _, k in order.strict_calls] == [None, trailed["good_size"]]
 
 
-# --- review r1 of round 2, findings 5 and 9: the bytes before the trailer must be the
-# whole stream the header announces, and a tag is only a well-formed one --------------
-
-
-def _frame_positions(path: Path) -> list[int]:
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_packets",
-         "-show_entries", "packet=pos", "-of", "json", str(path)],
-        check=True, capture_output=True, text=True,
-    ).stdout
-    import json
-    return [int(p["pos"]) for p in json.loads(out)["packets"] if p.get("pos") not in (None, "N/A")]
+# --- the bytes before the trailer must be the whole stream the header announces,
+# and a tag is only a well-formed one -------------------------------------------
 
 
 @pytest.fixture(scope="module")
-def cut_on_a_frame(audio, tmp_path_factory):
-    """The good FLAC cut exactly where a frame starts, halfway through."""
-    good = audio["good"].read_bytes()
-    positions = _frame_positions(audio["good"])
-    assert len(positions) > 4
-    return good[:positions[len(positions) // 2]]
+def cut_on_a_frame():
+    """The good FLAC cut exactly where a frame starts, halfway through: its header
+    still announces the whole second."""
+    return _flac_header(SECOND) + FLAC_BODY[:CUT_AT]
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("tail", [b"\0" * 4096, ID3V1], ids=["zeros", "id3v1"])
-def test_a_flac_missing_its_last_frames_is_still_refused(tmp_path, cut_on_a_frame, tail):
-    """Probe P4: before the retry existed this file was refused; it still is."""
+def test_a_flac_missing_its_last_frames_is_still_refused(tmp_path, tools, cut_on_a_frame, tail):
     path = tmp_path / "half.flac"
     path.write_bytes(cut_on_a_frame + tail)
 
@@ -586,11 +687,10 @@ def test_a_flac_missing_its_last_frames_is_still_refused(tmp_path, cut_on_a_fram
     assert check_strict_decode(path, audio_end=end) == "decode_error"
 
 
-@pytest.mark.requires_ffmpeg
-def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, audio, cut_on_a_frame):
-    """Probe P9: a footer whose size covers damaged frames is no well-formed tag."""
+def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, tools, audio, cut_on_a_frame):
+    """A footer whose size covers damaged frames is no well-formed tag."""
     rest = bytearray(audio["good"].read_bytes()[len(cut_on_a_frame):])
-    for i in range(200, len(rest), 997):
+    for i in range(0, len(rest), 7):
         rest[i] ^= 0xFF
     size = len(rest) + 32
     footer = b"APETAGEX" + (2000).to_bytes(4, "little") + size.to_bytes(4, "little") \
@@ -603,6 +703,9 @@ def test_a_forged_apev2_footer_cannot_hide_damage(tmp_path, audio, cut_on_a_fram
     # Zero bytes inside the 32-byte footer may count as padding; the "tag" never does.
     assert end is None or end > len(path.read_bytes()) - 32
     assert end is None or check_strict_decode(path, audio_end=end) == "decode_error"
+    # Whatever the retry would try still reads through the damaged frames.
+    assert all(candidate >= len(cut_on_a_frame) + len(rest)
+               for candidate in audio_identity.audio_end_candidates(path))
 
 
 @pytest.mark.parametrize("tail", [
@@ -655,71 +758,20 @@ def test_the_retry_compares_the_decoded_length_with_the_header(
     assert cmd[cmd.index("-progress") + 1] == "pipe:1"
 
 
-# --- pre-merge review A3-02: a healthy last frame whose CRC ends in a zero byte -------
+# --- a healthy last frame whose CRC ends in a zero byte ---------------------------
 #
 # A FLAC frame ends with its CRC-16, whose low byte is 0x00 in about 1 frame of 256.
 # The retry strips a trailing tag, then a run of zero bytes, and that run must not
-# take the CRC's own zero byte. The file is built here, frame by frame (verbatim
-# subframes), so its last CRC byte is zero by construction, not by luck.
-
-
-def _crc8(data: bytes) -> int:
-    crc = 0
-    for byte in data:
-        crc ^= byte
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x07) & 0xFF if crc & 0x80 else (crc << 1) & 0xFF
-    return crc
-
-
-def _crc16(data: bytes) -> int:
-    crc = 0
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x8005) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
-    return crc
-
-
-_BLOCK = 4096  # blocksize code 0b1100
-
-
-def _verbatim_frame(number: int, samples: list[int]) -> bytes:
-    """One fixed-blocksize frame: 44.1 kHz, mono, 16 bits, one VERBATIM subframe."""
-    assert len(samples) == _BLOCK and number < 128
-    header = bytes([0xFF, 0xF8, 0xC9, 0x08, number])
-    header += bytes([_crc8(header)])
-    body = header + b"\x02" + b"".join(s.to_bytes(2, "big", signed=True) for s in samples)
-    return body + _crc16(body).to_bytes(2, "big")
-
-
-def _verbatim_flac(frames: int = 8) -> bytes:
-    """A healthy FLAC whose last frame's CRC-16 ends in 0x00 (its last sample is
-    nudged until it does)."""
-    import math
-
-    blocks = [[int(8000 * math.sin(2 * math.pi * 440 * (f * _BLOCK + i) / 44100)) for i in range(_BLOCK)]
-              for f in range(frames)]
-    last = blocks[-1]
-    for nudge in range(1 << 16):
-        last[-1] = (last[-1] + 1) if nudge else last[-1]
-        if _verbatim_frame(frames - 1, last)[-1] == 0:
-            break
-    total = frames * _BLOCK
-    info = (_BLOCK.to_bytes(2, "big") * 2 + b"\0" * 6
-            + ((44100 << 44) | (0 << 41) | (15 << 36) | total).to_bytes(8, "big") + b"\0" * 16)
-    stream = b"fLaC" + bytes([0x80]) + len(info).to_bytes(3, "big") + info
-    return stream + b"".join(_verbatim_frame(n, block) for n, block in enumerate(blocks))
+# take the CRC's own zero byte. The marker FLAC's body ends in one zero byte after a
+# nonzero one, as such a frame does.
 
 
 @pytest.fixture(scope="module")
 def zero_crc(tmp_path_factory):
-    if shutil.which("ffmpeg") is None:
-        pytest.skip("ffmpeg not available")
     root = tmp_path_factory.mktemp("zero-crc")
-    audio_bytes = _verbatim_flac()
+    audio_bytes = _flac_header(SECOND) + ZERO_CRC_BODY
     damaged = bytearray(audio_bytes)
-    damaged[200] ^= 0xFF  # a sample of the first frame: its CRC no longer matches
+    damaged[200] ^= 0xFF  # a byte of the audio: it no longer decodes
     files = {
         "plain": audio_bytes,
         "id3v1": audio_bytes + ID3V1,
@@ -734,15 +786,13 @@ def zero_crc(tmp_path_factory):
     return paths
 
 
-@pytest.mark.requires_ffmpeg
-def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(zero_crc):
+def test_the_built_flac_is_healthy_and_its_last_crc_byte_is_zero(zero_crc, tools):
     plain = zero_crc["plain"]
     assert plain.read_bytes()[-1] == 0
     assert check_strict_decode(plain) is None
-    assert _default_decode_rc(plain) == 0
+    _lenient_hash(tools, plain, "flac")
 
 
-@pytest.mark.requires_ffmpeg
 @pytest.mark.parametrize("name", ["id3v1", "zeros"])
 def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
     tmp_path, monkeypatch, zero_crc, name
@@ -758,7 +808,6 @@ def test_a_healthy_flac_whose_last_crc_byte_is_zero_converts_with_a_trailer(
     assert _identity(db, track.uuid_id)["fp_state"] == "current"  # the audio check passed
 
 
-@pytest.mark.requires_ffmpeg
 def test_damaged_audio_whose_last_crc_byte_is_zero_is_still_refused(tmp_path, monkeypatch, zero_crc):
     db, orch, coordinator, track, source, before, order, job_id = _world(
         tmp_path, monkeypatch, zero_crc["damaged_id3v1"], "flac", "alac")

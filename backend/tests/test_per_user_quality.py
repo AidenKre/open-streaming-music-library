@@ -1,5 +1,5 @@
-"""Phase M.2a (M-U14, spec §6.1): streaming quality is per caller, and the
-pre-warm tier (``default_cache``) belongs to the master admin alone.
+"""Streaming quality is per caller, and the pre-warm tier (``default_cache``)
+belongs to the master admin alone.
 
 A friend's ``PUT /settings/quality`` writes only the friend's own
 ``user_settings`` row. It never changes ``EncoderCoordinator.default_quality``
@@ -44,8 +44,6 @@ def _cache_files(cache):
 
 class TestPerCallerQuality:
     def test_a_friends_put_does_not_change_the_admins_default(self, client):
-        """M.1b review finding #1: one user's PUT used to change the
-        server-wide encoder default."""
         coordinator = _install_fake_coordinator(client)
         assert client.put("/settings/quality", json={"quality": "192"}).status_code == 200
         _, sam = _register(client, "sam")
@@ -106,29 +104,37 @@ class TestPerCallerQuality:
 
     def test_the_admins_put_still_changes_the_default(self, client):
         coordinator = _install_fake_coordinator(client)
+        coordinator.all_uuids_fn = lambda: ["uuid-a"]
+        submitted = []
+        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append((uuid_id, quality))
         _register(client, "sam")
 
         response = client.put("/settings/quality", json={"quality": "256"})
 
         assert response.json() == {"quality": "256", "warming": True}
+        assert submitted == [("uuid-a", "256")]
         assert coordinator.default_quality == "256"
 
     def test_the_admins_later_put_of_the_friends_value_still_persists(self, client):
-        """M.1b review #1 probe: after a friend's PUT 128, the admin's PUT 128
-        used to answer ``warming: false`` and persist nothing."""
+        """After a friend's PUT 128, the admin's PUT 128 still answers
+        ``warming: true`` and persists."""
         coordinator = _install_fake_coordinator(client)
+        coordinator.all_uuids_fn = lambda: ["uuid-a"]
+        submitted = []
+        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append((uuid_id, quality))
         _, sam = _register(client, "sam")
         client.put("/settings/quality", json={"quality": "128"}, headers=sam)
 
         response = client.put("/settings/quality", json={"quality": "128"})
 
         assert response.json() == {"quality": "128", "warming": True}
+        assert submitted == [("uuid-a", "128")]
         assert _stored_quality(client) == "128"
         assert coordinator.default_quality == "128"
         assert client.get("/settings/quality").json()["quality"] == "128"
 
 
-# ── M-U14 cache contents: default_cache holds only the admin's tracks ────────
+# ── cache contents: default_cache holds only the admin's tracks ──────────────
 
 def _add_owned_track(client, tmp_path, library, name):
     path = tmp_path / name
@@ -142,6 +148,7 @@ def _add_owned_track(client, tmp_path, library, name):
 
 
 def _drain(client):
+    assert client.app.state.work_pool.wait_idle(10)
     client.app.state.encoder_coordinator.drain()
 
 
@@ -229,7 +236,6 @@ class TestCacheContents:
 
 
 def test_startup_prewarms_only_the_admins_tracks(configure_app, tmp_path, monkeypatch):
-    """Warming iterates the admin's UUIDs only (spec §6.1 "Warm set")."""
     with TestClient(configure_app().app) as c:
         sam_id = add_test_user(c.app.state.database, "sam")
         admin_track = _add_owned_track(c, tmp_path, c.app.state.admin_library, "a.mp3")
@@ -239,10 +245,11 @@ def test_startup_prewarms_only_the_admins_tracks(configure_app, tmp_path, monkey
     monkeypatch.setattr(
         EncoderCoordinator,
         "_warm_one",
-        lambda self, uuid_id, quality, generation: warmed.append((uuid_id, quality)),
+        lambda self, slot, uuid_id, quality, generation: warmed.append((uuid_id, quality)),
     )
 
     with TestClient(configure_app().app) as c:
+        assert c.app.state.work_pool.wait_idle(10)
         c.app.state.encoder_coordinator.drain()
 
     assert warmed == [(admin_track, "192")]

@@ -89,8 +89,8 @@ void main() {
     expect(result, isFalse);
   });
 
-  // U25-A-04: a rebuild of the sheet's route (here a theme change, which
-  // re-runs the sheet's builder) must not untick the box the user ticked.
+  // A rebuild of the sheet's route (here a theme change, which re-runs the
+  // sheet's builder) must not untick the box the user ticked.
   testWidgets('the ticked box survives a rebuild of the sheet', (tester) async {
     final dark = ValueNotifier(false);
     addTearDown(dark.dispose);

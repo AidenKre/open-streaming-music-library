@@ -43,8 +43,7 @@ final class StatsFailed extends ListeningStatsState {
   const StatsFailed();
 }
 
-/// The statistics page's input and presentation state (spec §3 paras 3–4,
-/// §4; SC-10, SC-26).
+/// The statistics page's input and presentation state.
 abstract interface class ListeningStatsControls implements Listenable {
   /// The range presets, in selector order.
   List<StatsRange> get ranges;
@@ -221,8 +220,8 @@ class ListeningStatsController extends ChangeNotifier
           albumIds: [for (final e in stats.topAlbums) e.entity.id],
         )
         // Every refresh, range change and dispose cancels this watch
-        // first, and a cancelled subscription delivers nothing
-        // (DR-332-STATS-B-01): no generation check is needed here.
+        // first, and a cancelled subscription delivers nothing,
+        // so no generation check is needed here.
         .listen((current) {
           _topLists = _build(stats, current);
           notifyListeners();

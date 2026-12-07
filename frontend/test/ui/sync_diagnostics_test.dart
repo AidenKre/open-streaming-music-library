@@ -1,6 +1,6 @@
-// SC-21 (Phase 5 §4): Settings "Sync & storage" with the history diagnostics
-// row, and the diagnostics page (SessionDestination.syncDiagnostics). Views
-// only show model state and send input to SyncDiagnosticsControls (SC-26).
+// Settings "Sync & storage" with the history diagnostics row, and the
+// diagnostics page (SessionDestination.syncDiagnostics). Views only show
+// model state and send input to SyncDiagnosticsControls.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,7 +99,7 @@ void main() {
     ]) {
       testWidgets('summarizes: $label', (tester) async {
         await pump(tester, diag);
-        // Phase 9's Home section sits above: bring the row into the lazy list
+        // The Home section sits above: bring the row into the lazy list
         // before looking for its section title.
         await toRow(tester);
         expect(find.text('Sync & storage'), findsOneWidget);
@@ -120,8 +120,8 @@ void main() {
     Future<void> page(WidgetTester tester, HistoryDiagnostics d) =>
         pump(tester, d, home: const SyncDiagnosticsPage());
 
-    // Pre-merge review A5-06: the raw error text is not a sentence; the
-    // page says the sync failed (the row's own sentence).
+    // The raw error text is not a sentence; the page says the sync failed
+    // (the row's own sentence).
     testWidgets('shows counts and that the last sync failed, never the raw '
         "error; Retry is the controller's", (tester) async {
       await page(tester, const HistoryDiagnostics(
@@ -144,7 +144,7 @@ void main() {
       ));
       expect(find.textContaining('Listens waiting to be saved: 1'),
           findsOneWidget);
-      // Pre-merge review A5-06: the row's sentence, not the raw error.
+      // The row's sentence, not the raw error.
       expect(find.text('A listen could not be saved'), findsOneWidget);
       expect(find.textContaining('Bad state'), findsNothing);
       expect(find.textContaining('last 5 seconds'), findsOneWidget);
@@ -171,7 +171,7 @@ void main() {
       await page(tester, HistoryDiagnostics(conflicts: [_conflict]));
       expect(find.textContaining('30.5'), findsOneWidget);
       expect(find.textContaining('99'), findsOneWidget);
-      // Pre-merge review A5-06: never the track's internal reference.
+      // Never the track's internal reference.
       expect(find.textContaining('track-abc'), findsNothing);
       expect(find.textContaining('Unknown track'), findsWidgets);
       await tester.tap(find.widgetWithText(FilledButton, 'Keep server version'));
@@ -218,8 +218,8 @@ void main() {
       expect(find.textContaining('1970-01-01T00:00:01.000Z'), findsOneWidget);
       expect(find.textContaining('1970-01-01T00:00:02.000Z'), findsOneWidget);
       expect(find.textContaining('track length: unknown'), findsOneWidget);
-      // Other-issues row 33: a whole number of seconds reads like the
-      // seconds played ("100 s", not "100.0 s").
+      // A whole number of seconds reads like the seconds played ("100 s",
+      // not "100.0 s").
       expect(find.textContaining('track length: 100 s'), findsOneWidget);
       expect(find.textContaining('100.0 s'), findsNothing);
       expect(controls.calls, isEmpty);

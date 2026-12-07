@@ -1,8 +1,9 @@
-"""Phase M.1a (M-U11, spec §5.2): the register transaction.
+"""The register transaction.
 
 The argon2 hash is computed **before** the ``BEGIN IMMEDIATE`` register
-transaction, and ``signup_policy.check(conn)`` runs inside it, so two
-concurrent signups for the last slot (two connections) let exactly one win.
+transaction. ``signup_policy.check(conn)`` refuses early and cheaply before the
+hash, then decides inside the transaction, so two concurrent signups for the
+last slot (two connections) let exactly one win.
 """
 
 import sqlite3
@@ -85,6 +86,8 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(db, tmp_pa
 
     def gated_check(conn, settings_):
         real_check(conn, settings_)
+        if not conn.in_transaction:
+            return  # the early read before the hash decides nothing
         callers.append(threading.current_thread().name)
         if threading.current_thread().name == "first":
             # Hold the first signup inside its transaction, past the check
@@ -143,16 +146,17 @@ def test_the_policy_check_runs_inside_the_write_transaction(db, tmp_path, monkey
 
     def recording_check(conn, settings_):
         in_transaction.append(conn.in_transaction)
-        probe = sqlite3.connect(db.context.database_path, timeout=0)
-        try:
-            with pytest.raises(sqlite3.OperationalError):
-                probe.execute("BEGIN IMMEDIATE")
-        finally:
-            probe.close()
+        if conn.in_transaction:
+            probe = sqlite3.connect(db.context.database_path, timeout=0)
+            try:
+                with pytest.raises(sqlite3.OperationalError):
+                    probe.execute("BEGIN IMMEDIATE")
+            finally:
+                probe.close()
         real_check(conn, settings_)
 
     monkeypatch.setattr(signup_policy, "check", recording_check)
 
     accounts.register(db, settings, "Sam", PASSWORD)
 
-    assert in_transaction == [True]
+    assert in_transaction == [False, True]  # the early read, then the deciding check

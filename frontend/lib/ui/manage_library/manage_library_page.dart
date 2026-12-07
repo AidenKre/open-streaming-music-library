@@ -1,4 +1,4 @@
-// Phase 8 spec §3, §4, §6 (piece 8B.1c): the Manage library page. SC-26 view:
+// The Manage library page. A view:
 // it observes ManageLibraryControls and forwards input; rules and words come
 // from the model. Leaving the page disposes the controller, which drops an
 // unsubmitted selection.

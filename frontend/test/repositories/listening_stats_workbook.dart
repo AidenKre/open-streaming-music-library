@@ -1,7 +1,7 @@
 // Loads and seeds the independent listening-stats fixture workbook
 // (test/fixtures/listening_stats/workbook.json, written by make_workbook.py
-// from the spec §2 definitions; phase 9 review §3). The expected values are
-// read from the JSON, never computed here.
+// from the statistic definitions). The expected values are read from the
+// JSON, never computed here.
 import 'dart:convert';
 import 'dart:io';
 

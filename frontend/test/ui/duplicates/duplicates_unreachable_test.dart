@@ -1,9 +1,8 @@
-// Refactor APP-DUP (section 6 #11; the owner, 2026-11-17): while Possible
-// duplicates cannot read from the server it says the real reason. A
-// different server or a 401 sign-out turns the app offline (the session's
-// block), so the offline path takes the session's reason; a read refused
-// while online carries its own (BindingNotVerified.reason). Plain offline,
-// or a connection not verified yet, still "needs a connection".
+// While Possible duplicates cannot read from the server it says the real
+// reason. A different server or a 401 sign-out turns the app offline (the
+// session's block), so the offline path takes the session's reason; a read
+// refused while online carries its own (BindingNotVerified.reason). Plain
+// offline, or a connection not verified yet, still "needs a connection".
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';

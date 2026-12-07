@@ -1,9 +1,10 @@
-// Phase 8 spec §4 para 3: what the server's preview says about each selected
+// What the server's preview says about each selected
 // track, and whether the selection may be confirmed.
 import 'package:frontend/models/dto/library_tools_dtos.dart';
+import 'package:frontend/models/library_permission_text.dart';
 
 /// A selected track as the caller holds it: the UUID and the revision the
-/// app last saw (null: unknown, DEV-8-06; never 0).
+/// app last saw (null: unknown; never 0).
 class DeletionCandidate {
   const DeletionCandidate(this.uuid, this.baseRevision);
   final String uuid;
@@ -49,6 +50,10 @@ enum PreviewVerdict {
   /// shown as "ready" or as "missing".
   fileStatusUnknown,
 
+  /// The server may not read the track's file (a permission refusal): confirmable;
+  /// the job's item then fails with the server's one sentence.
+  filePermissionDenied,
+
   /// Confirmable.
   ready,
 }
@@ -84,7 +89,8 @@ class PreviewedTarget {
   bool get confirmable =>
       verdict == PreviewVerdict.ready ||
       verdict == PreviewVerdict.missingMaster ||
-      verdict == PreviewVerdict.fileStatusUnknown;
+      verdict == PreviewVerdict.fileStatusUnknown ||
+      verdict == PreviewVerdict.filePermissionDenied;
 
   /// The candidate an explicit refresh would select instead (the server's
   /// revision), for a conflict or an unknown revision; null otherwise.
@@ -169,6 +175,8 @@ PreviewedTarget _previewed(DeletionCandidate c, DeletionPreviewTargetDto t) {
     verdict = PreviewVerdict.busy;
   } else if (t.missingMaster) {
     verdict = PreviewVerdict.missingMaster;
+  } else if (t.masterError == libraryPermissionDeniedCode) {
+    verdict = PreviewVerdict.filePermissionDenied;
   } else if (t.masterExists == null) {
     verdict = PreviewVerdict.fileStatusUnknown;
   } else {

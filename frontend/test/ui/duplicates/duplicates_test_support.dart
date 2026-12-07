@@ -1,10 +1,11 @@
-// Fakes shared by the Possible duplicates tests (8B.3).
+// Fakes shared by the Possible duplicates tests.
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/feature_providers.dart';
@@ -13,29 +14,19 @@ import 'package:frontend/ui/preview_controller.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/fake_library_tools_api.dart';
+import '../../helpers/fake_preview_engine.dart' show RecordingPreviewControls;
 import '../../helpers/run_once_track_sync.dart';
 import '../../helpers/test_offline.dart';
 
-/// Records every preview input.
-class RecordingPreviewControls implements PreviewControls {
-  final calls = <String>[];
+export '../../helpers/fake_preview_engine.dart' show RecordingPreviewControls;
 
+/// The preview model's observable state, set by the test.
+class DuplicatesPreviewModel extends PreviewPlayer {
   @override
-  Future<void> playStaged(String itemUuid) async =>
-      calls.add('playStaged $itemUuid');
+  PreviewState build() => const PreviewState();
 
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async =>
-      calls.add('playLibraryTrack $trackUuid');
-
-  @override
-  Future<void> pause() async => calls.add('pause');
-
-  @override
-  Future<void> resume() async => calls.add('resume');
-
-  @override
-  Future<void> close() async => calls.add('close');
+  void show(PreviewSource? source, PreviewStatus status) =>
+      state = PreviewState(source: source, status: status);
 }
 
 /// A controller over a fake server: [pages] by status then cursor (null =

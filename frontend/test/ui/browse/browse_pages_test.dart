@@ -1,4 +1,3 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -12,8 +11,9 @@ import 'package:frontend/ui/widgets/library_card.dart';
 
 import '../browse_harness.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
-/// 4A.4 (phase-4 §4): browse-all routes own ONE back AppBar and reuse the
+/// Browse-all routes own ONE back AppBar and reuse the
 /// page bodies in browse-all mode; details never get browse controls.
 void main() {
   late AppDatabase db;
@@ -23,7 +23,7 @@ void main() {
   });
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'u1',
@@ -35,11 +35,7 @@ void main() {
       ),
     ]);
     h = await BrowseHarness.create(db);
-  });
-
-  tearDown(() async {
-    await h.dispose();
-    await db.close();
+    addTearDown(h.dispose);
   });
 
   Future<BuildContext> pumpHost(WidgetTester tester) async {

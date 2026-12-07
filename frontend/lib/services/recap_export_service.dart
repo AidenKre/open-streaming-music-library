@@ -17,7 +17,7 @@ const _noteNames =
     "Names are the library's current metadata when the recap was generated, not the names at the time of listening.";
 
 /// Names the export's "unavailable" figures as the screens do ("Deleted or
-/// unknown tracks", decision 6).
+/// unknown tracks").
 const _noteUnavailable =
     "The \"unavailable\" figures count listening to deleted or unknown tracks (tracks that were deleted or are not in this device's library). They are included in the totals but in no top list.";
 
@@ -27,7 +27,7 @@ const _noteLocalHistory =
 const _noteYearSoFar =
     "Year so far: listens are counted up to the generated time.";
 
-/// Exports an [AnnualRecap] (spec §6). Every export reads the one recap
+/// Exports an [AnnualRecap]. Every export reads the one recap
 /// snapshot it is given and nothing else: no clock, no database, no
 /// account, server or device fact, no Last.fm data.
 class RecapExportService {

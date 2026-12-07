@@ -1,0 +1,32 @@
+"""The two types the database and the checker share for an upload that is
+imported without review. A leaf: imports only ``HoldReason`` from
+``app/core/upload_states.py``, so that ``database/uploads.py`` and
+``services/upload_validation.py`` can both name them (a database module may not
+import ``app.services``)."""
+
+from dataclasses import dataclass
+from typing import Literal, Optional
+
+from app.core.upload_states import HoldReason
+
+
+@dataclass(frozen=True)
+class ExactMatchTags:
+    """A live library track that has the same audio as an upload, with the
+    three tags the decision compares (the track's own, not its effective artist)."""
+
+    track_uuid: str
+    title: Optional[str]
+    artist: Optional[str]
+    album: Optional[str]
+
+
+@dataclass(frozen=True)
+class FastDecision:
+    """What the server does with a file of an Import without review upload:
+    skip it as a copy of ``track_uuid``, hold it for review for ``hold_reason``,
+    or import it at once."""
+
+    outcome: Literal["skip", "hold", "commit"]
+    hold_reason: Optional[HoldReason] = None
+    track_uuid: Optional[str] = None

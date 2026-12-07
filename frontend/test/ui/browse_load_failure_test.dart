@@ -1,14 +1,12 @@
-// Phase 8 review r1 (8-R1-22, SP-UX-01(a), U29-B-01): a browse list whose
-// local query failed says so and offers Retry. It never claims "No
-// downloaded ... yet.", never shows a blank list and never disables Play
-// with "No tracks to play." (spec §6: "Empty library, no matches and
-// local-query failure have distinct states; Retry retains selection/query";
-// SC-25: never claim none when the answer is unknown). Going offline turns
-// the Downloaded chip on (Phase 3 D12): a failure stays a failure there.
+// A browse list whose local query failed says so and offers Retry. It
+// never claims "No downloaded ... yet.", never shows a blank list and never
+// disables Play with "No tracks to play." (an empty library, no matches and
+// a local-query failure are distinct states; Retry retains selection and
+// query; never claim none when the answer is unknown). Going offline turns
+// the Downloaded chip on: a failure stays a failure there.
 
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -25,6 +23,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'browse_harness.dart';
 import 'fake_track_selection_controls.dart';
 import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 
 const _failed = "Couldn't load your library.";
 
@@ -111,7 +110,7 @@ void main() {
   late _FailingRepo repo;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     h = await BrowseHarness.create(db);
     repo = _FailingRepo(db);
   });
@@ -213,8 +212,8 @@ void main() {
     });
   });
 
-  // Review r1 R5: right after Retry, before the window answers, the page is
-  // loading: it never claims empty for a frame.
+  // Right after Retry, before the window answers, the page is loading: it
+  // never claims empty for a frame.
   testWidgets('right after Retry the page is loading, not empty',
       (tester) async {
     final driven = _DrivenRepo(db);
@@ -257,7 +256,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Review r2 8-R2-05(d): Retry is tapped, not only shown.
+    // Retry is tapped, not only shown.
     testWidgets('root, chip off: Retry loads the albums', (tester) async {
       await seedLibrary(db, const [
         SeedTrack(
@@ -319,7 +318,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Review r2 8-R2-05(d): Retry is tapped, not only shown.
+    // Retry is tapped, not only shown.
     testWidgets('chip off: Retry loads the artists', (tester) async {
       await seedLibrary(db, const [
         SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'Retried Artist'),

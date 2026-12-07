@@ -1,6 +1,5 @@
-// Phase 9A.1 (spec §3, review 9-U07): statistics are SQL aggregates over the
-// existing history index, never a Dart-side scan of events. The query plans
-// are printed as evidence (9A.1c measures the 100k fixture).
+// Statistics are SQL aggregates over the existing history index, never a
+// Dart-side scan of events. The query plans are printed as evidence.
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +93,17 @@ void main() {
     });
   }
 
+  test('a statistics load sends no statement that counts listens longer than '
+      'the per-listen bound', () async {
+    for (final range in [StatsRange.last30Days, StatsRange.allTime]) {
+      final statements = await record(range);
+      expect(
+        statements.where((s) => s.sql.contains('seconds_played > $maxListenSeconds')),
+        isEmpty,
+      );
+    }
+  });
+
   test('every history query uses the existing kind/occurred_at index', () async {
     await seedMany();
     final statements = await record(StatsRange.last30Days);
@@ -107,8 +117,7 @@ void main() {
           )
           .get();
       final details = [for (final r in plan) r.read<String>('detail')];
-      // Evidence for the progress log and 9A.1b's index decision.
-      // ignore: avoid_print
+      // Evidence for the index decision. ignore: avoid_print
       print('PLAN ${s.sql}\n  ${details.join('\n  ')}');
       expect(
         details.any(

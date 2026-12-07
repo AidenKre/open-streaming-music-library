@@ -1,22 +1,22 @@
-// Phase 7B.1a (SC-01 rule 6, 7-U01 fence): the per-page instance check sits
-// in the shared write fence. `runFenced(token, body, servedBy: stamp)`
-// compares the response's stamp with the bound `instance_id` inside the
-// same Drift transaction, before the body runs:
+// The per-page instance check sits in the shared write fence.
+// `runFenced(token, body, servedBy: stamp)` compares the response's stamp
+// with the bound `instance_id` inside the same Drift transaction, before
+// the body runs:
 //  * a different instance throws ServerInstanceChangedException and writes
 //    nothing (the body never runs, so no rows, no cursor, no flag);
-//  * no stamp (a pre-Phase-7 server) or a binding without a known instance
+//  * no stamp (an older server) or a binding without a known instance
 //    (legacy-unbound) is not checked;
 //  * the comparison ignores case and surrounding whitespace (UUIDs);
 //  * the fence still wins: a fenced token is BindingFencedException.
 //  * the exception's text never carries either instance id.
 import 'package:drift/drift.dart' hide isNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/repositories/sync_cursor_store.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_database.dart';
 
 const _bound = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const _other = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -27,11 +27,10 @@ void main() {
   late SyncCursorStore cursors;
 
   setUp(() {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     repo = ServerBindingRepository(db);
     cursors = SyncCursorStore(db);
   });
-  tearDown(() => db.close());
 
   Future<void> writeCursor() => cursors.write(SyncStream.catalog, 7);
 

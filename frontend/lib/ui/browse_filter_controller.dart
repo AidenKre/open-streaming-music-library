@@ -3,13 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 
-/// The filter-chip input of one browse surface (SC-09/SC-26): it owns the
+/// The filter-chip input of one browse surface: it owns the
 /// surface's [BrowseFilters] and applies connectivity to it, so views only
 /// render [filters] and forward chip taps.
 ///
 /// Page-scoped and session-only: obtained from
 /// [browseFilterControllerFactoryProvider] and disposed by its owner (a
-/// browse page today; Phase 6's Home controller with
+/// browse page today; Home's controller with
 /// [OfflineFilterPolicy.manual]). Listeners are notified only when the
 /// selection actually changes; the owner then re-runs whichever query it
 /// shows.
@@ -41,8 +41,8 @@ class BrowseFilterController extends ChangeNotifier
   /// Starts from [BrowseFilters.initial] for the offline state right now and
   /// follows later offline flips until [dispose].
   ///
-  /// A non-null [initial] is the user's own Downloaded choice instead (Phase 6
-  /// See all seeds its manual filter from Home's current value, then owns it):
+  /// A non-null [initial] is the user's own Downloaded choice instead (See all
+  /// seeds its manual filter from Home's current value, then owns it):
   /// it is never marked as set by offline, so a reconnect does not undo it.
   BrowseFilterController(
     Ref ref, {

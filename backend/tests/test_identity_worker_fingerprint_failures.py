@@ -1,5 +1,4 @@
-"""Phase 6.5B.1b: how the fingerprint layer fails (spec §6.4 "Errors"; review
-6.5-U06; coordinator decisions DEV-6.5-08 and on ``empty_fingerprint``).
+"""How the fingerprint layer fails.
 
 The fingerprint layer has its own state, attempts, backoff and failure
 reason. While the exact layer is settled the row's single attempts /
@@ -37,13 +36,7 @@ from tests.identity_worker_fakes import (
 )
 from tests.identity_worker_fixtures import add_track, identity, set_identity, sql
 from tests.track_paths import set_track_path
-
-
-@pytest.fixture
-def music(tmp_path):
-    root = tmp_path / "music"
-    root.mkdir()
-    return root
+from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):
@@ -93,7 +86,7 @@ FAILURES = {
 
 @pytest.mark.parametrize("reason", sorted(FAILURES))
 def test_a_failing_print_backs_off_then_fails_with_its_reason(db, music, reason, monkeypatch):
-    # 6-5-L-03: the decoded duration is unknown too (the file is not real audio).
+    # The decoded duration is unknown too (the file is not real audio).
     monkeypatch.setattr(audio_identity, "measure_decoded_duration",
                         bound_to(audio_identity.measure_decoded_duration)(lambda *a, **k: None))
     path = _file(music)
@@ -176,7 +169,7 @@ def test_a_stop_before_the_print_starts_runs_nothing(db, music):
 
 
 def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, caplog):
-    printed = _settled(db, _file(music, "a.flac"), priority=0)
+    printed = _settled(db, _file(music, "a.flac"), priority=1)
     hashed_path = _file(music, "b.flac", b"other audio")
     hashed = add_track(db, hashed_path, identity={"priority": 1, "fp_state": "pending"})
     clock = FakeClock()
@@ -185,8 +178,10 @@ def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, capl
     worker = make_worker(db, clock=clock, compute=compute, fingerprinter=fp)
 
     with caplog.at_level(logging.WARNING):
-        first = worker.process_one()       # fpcalc missing: pause the fingerprint work
-        second = worker.process_one()      # exact work goes on at once
+        first = worker.process_one()       # exact work comes first among rows of one priority
+        second = worker.process_one()      # fpcalc missing: pause the fingerprint work
+        later = add_track(db, _file(music, "c.flac", b"more audio"))
+        exact_while_paused = worker.process_one()  # exact work goes on at once
         third = worker.process_one()       # the paused print is not retried yet
         calls_while_paused = len(fp.calls)
         clock.advance(TOOL_MISSING_RETRY_S)
@@ -195,8 +190,9 @@ def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, capl
         clock.advance(TOOL_MISSING_RETRY_S)
         fifth = worker.process_one()       # fpcalc is back
 
-    assert first.outcome == "tool_missing" and first.delay_s == 0
-    assert second.outcome == "written" and identity(db, hashed)["exact_digest"] == bytes_digest(hashed_path)
+    assert first.outcome == "written" and identity(db, hashed)["exact_digest"] == bytes_digest(hashed_path)
+    assert second.outcome == "tool_missing" and second.delay_s == 0
+    assert exact_while_paused.outcome == "written" and exact_while_paused.uuid_id == later
     assert third.outcome in ("idle", "matched") and calls_while_paused == 1
     assert fourth.outcome == "tool_missing" and calls_after_retry == 2
     assert fifth.outcome == "written" and identity(db, printed)["fp_state"] == "current"

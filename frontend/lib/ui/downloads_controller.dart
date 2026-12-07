@@ -6,8 +6,8 @@ import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// Download-queue, stale- and damaged-download input (SC-26
-/// `DownloadsController`): the Downloading page, the stale-downloads sheet
+/// Download-queue, stale- and damaged-download input
+/// (`DownloadsController`): the Downloading page, the stale-downloads sheet
 /// and the Downloaded page's damaged section. Library-scope
 /// downloads/deletes stay on `LibraryActions`.
 abstract interface class DownloadsControls {
@@ -28,7 +28,7 @@ abstract interface class DownloadsControls {
 
   /// Re-download damaged copies at the quality each track was downloaded
   /// at (the default download quality only when that is unknown); the new
-  /// download replaces the damaged file (decision 6). Returns how many of
+  /// download replaces the damaged file. Returns how many of
   /// [tracks] could not be queued.
   Future<({int failed, int total})> redownloadDamaged(List<TrackUI> tracks);
 

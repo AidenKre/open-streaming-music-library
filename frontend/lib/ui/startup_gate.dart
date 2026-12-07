@@ -11,7 +11,7 @@ import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 
 /// Renders the session phase: splash while starting/resetting, the login
 /// screen, or the app. Every input goes to [SessionControls]; the rules live
-/// in the model `SessionService` (SC-26).
+/// in the model `SessionService`.
 class StartupGate extends ConsumerStatefulWidget {
   const StartupGate({super.key});
 
@@ -48,7 +48,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   }
 
   /// A login found a different server: confirm the reset, naming what it
-  /// loses (SC-01 rule 1, SC-15), with the shared reset confirmation. One
+  /// loses, with the shared reset confirmation. One
   /// at a time; dismissing counts as Cancel.
   Future<void> _askServerSwitch() async {
     final url = _session.pendingServerSwitch;
@@ -79,7 +79,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   }
 
   /// A login found another user than this device's data belongs to: confirm
-  /// the reset (spec 7.5). One at a time; dismissing counts as Cancel.
+  /// the reset. One at a time; dismissing counts as Cancel.
   Future<void> _askUserSwitch() async {
     final username = _session.pendingUserSwitch;
     if (_askingUserSwitch || username == null) return;
@@ -138,7 +138,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
     if (failure != null && failure.quiesceOnly) {
       developer.log('Reset completed; quiesce issues: $failure', name: 'StartupGate');
     }
-    // The sentence is the model's, never a failure's own text (row 66).
+    // The sentence is the model's, never a failure's own text.
     final notSaved = _session.signInNotSavedNotice;
     final message = notSaved ?? _session.resetIncompleteMessage;
     if (failure != null && failure.wipeFailed && message != null) {
@@ -190,8 +190,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // The database was made by another version of the app
-                  // (pre-merge review D3-01, text approved 2026-11-18):
+                  // The database was made by another version of the app:
                   // trying again cannot open it; Reset… deletes it.
                   if (_session.databaseRefused) ...[
                     const Text(
@@ -249,7 +248,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
         );
       case SessionPhase.live:
         // Session destinations (Settings, Downloading, Conversions) and the
-        // full player live on the session host above the shell (SC-08).
+        // full player live on the session host above the shell.
         return const SessionHost(root: AppShell());
     }
   }

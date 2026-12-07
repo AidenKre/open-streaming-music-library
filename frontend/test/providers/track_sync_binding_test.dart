@@ -1,19 +1,16 @@
-// SC-01 rule 1 at the sync entry points: TrackSyncNotifier's runs await the
-// binding gate before their first request and write with the gate's
-// verified token (the session's onSessionActivated sync and the conversion
-// settle's syncFresh go through these same entry points).
+// At the sync entry points, TrackSyncNotifier's runs await the binding gate
+// before their first request and write with the gate's verified token (the
+// session's onSessionActivated sync and the conversion settle's syncFresh go
+// through these same entry points).
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/tracks_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/metadata_edit.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/services/server_binding_gate.dart';
@@ -23,7 +20,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/stamped_server.dart' show seedTrackRow;
-import '../helpers/test_offline.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -32,16 +30,35 @@ void main() {
   late int changeRequests;
   late ApiClient api;
 
+  /// The server's final refusal sentence for the changes pull, or null for a
+  /// normal answer.
+  String? refusal;
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedTestBinding(db, baseUrl: 'http://s');
     controlled = ControlledGate(db);
     changeRequests = 0;
+    refusal = null;
     api = testApiClient(
       'http://s',
       MockClient((req) async {
         changeRequests++;
+        final sentence = refusal;
+        if (sentence != null) {
+          return http.Response(
+            jsonEncode({
+              'detail': {
+                'error': 'library_folder_unusable',
+                'message': sentence,
+                'retryable': false,
+              },
+            }),
+            503,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         return http.Response(
           jsonEncode({'changes': [], 'latestRevision': 0, 'nextCursor': null}),
           200,
@@ -49,14 +66,13 @@ void main() {
         );
       }),
     );
-    c = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        apiClientProvider.overrideWithValue(api),
-        tracksApiProvider.overrideWithValue(TracksApi(api: api)),
-        offlineModeProvider.overrideWith(() => TestOffline(false)),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
-      ],
+    c = testContainer(
+      db: db,
+      api: api,
+      gate: controlled.gate,
+      offline: false,
+      overrides: [tracksApiProvider.overrideWithValue(TracksApi(api: api))],
+      disposeAtEnd: false,
     );
     await c.read(trackSyncProvider.future);
   });
@@ -67,9 +83,9 @@ void main() {
     await db.close();
   });
 
-  // Audit 5A.0(a) #2: syncFresh is user-facing (Convert) and documented as
-  // bounded: with no verified connection it reports failure now instead of
-  // waiting on the gate (or on a run that waits on it).
+  // syncFresh is user-facing (Convert) and documented as bounded: with no
+  // verified connection it reports failure now instead of waiting on the gate
+  // (or on a run that waits on it).
   test('syncFresh fails fast while the connection is not verified', () async {
     final background = c.read(trackSyncProvider.notifier).sync(); // waits
     await pumpEventQueue();
@@ -83,9 +99,7 @@ void main() {
     expect(await fresh, isFalse);
     expect(changeRequests, 0);
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await background;
   });
 
@@ -94,17 +108,15 @@ void main() {
     await pumpEventQueue();
     expect(changeRequests, 0);
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
     expect(changeRequests, 1);
     expect(c.read(trackSyncProvider).value!.libraryError, isNull);
   });
 
-  // A.12 characterization: the "sync in flight" claim is taken before the
-  // sync waits for verification, so a second run asked meanwhile is refused
-  // at once instead of queueing at the gate behind it.
+  // The "sync in flight" claim is taken before the sync waits for
+  // verification, so a second run asked meanwhile is refused at once instead
+  // of queueing at the gate behind it.
   test('a refresh asked while a sync waits for verification is refused at '
       'once and sends nothing', () async {
     final notifier = c.read(trackSyncProvider.notifier);
@@ -117,16 +129,14 @@ void main() {
     expect(await refresh, isFalse);
     expect(changeRequests, 0);
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
     expect(changeRequests, 1, reason: "only the sync's pull was sent");
   });
 
-  // A.12 characterization: the wait for verification comes before "syncing"
-  // is published and is not made holding the edit lock, so nothing shows a
-  // sync and an edit is saved meanwhile.
+  // The wait for verification comes before "syncing" is published and is not
+  // made holding the edit lock, so nothing shows a sync and an edit is saved
+  // meanwhile.
   test('while a sync waits for verification, nothing shows it syncing and '
       'an edit is saved', () async {
     await seedTrackRow(db, 'u1');
@@ -154,9 +164,7 @@ void main() {
         reason: "the edit waited for the sync's verification");
     expect(await db.select(db.pendingEdits).get(), hasLength(1));
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
     expect(published.where((s) => s.librarySyncing), isNotEmpty);
     expect(published.last.isSyncing, isFalse);
@@ -164,35 +172,34 @@ void main() {
 
   test('a different server never receives a sync request', () async {
     final sync = c.read(trackSyncProvider.notifier).sync();
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
     // Bound to inst-1 first, then a different server answers.
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await sync;
     expect(changeRequests, 1);
 
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-2');
-    await pumpEventQueue();
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-2');
     expect(controlled.gate.state, isA<BindingDifferentServer>());
     unawaited(c.read(trackSyncProvider.notifier).sync());
     await pumpEventQueue();
     expect(changeRequests, 1);
   });
 
-  // U22-FE-LIFECYCLE-B-08: every app resume (each window refocus on the
-  // desktop) re-probes the gate. A user's own fresh sync (Convert) waits out
-  // that pending verdict instead of failing "not connected" at once; the
-  // background syncFresh keeps failing fast.
+  // Every app resume (each window refocus on the desktop) re-probes the gate. A
+  // user's own fresh sync (Convert) waits out that pending verdict instead of
+  // failing "not connected" at once; the background syncFresh keeps failing
+  // fast.
   group('a re-probe in flight (app resume)', () {
+    /// The re-probe's held probe and its connection, which a case awaits
+    /// after answering the probe.
+    late ProbeTicket reprobe;
+    late Future<void> reconnecting;
+
     Future<void> verifyThenReprobe() async {
-      unawaited(controlled.gate.startConnection('http://s'));
-      await pumpEventQueue();
-      controlled.respond('inst-1');
+      await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
       await controlled.gate.awaitVerified();
-      unawaited(controlled.gate.startConnection('http://s'));
-      await pumpEventQueue();
+      final after = controlled.probeSequence;
+      reconnecting = controlled.gate.startConnection('http://s');
+      reprobe = await controlled.nextProbe(after: after, url: 'http://s');
       expect(controlled.gate.state, isA<BindingVerifying>());
     }
 
@@ -205,8 +212,9 @@ void main() {
           .whenComplete(() => done = true);
       await pumpEventQueue();
       expect(done, isFalse, reason: 'waits for the pending verdict');
-      controlled.respond('inst-1');
-      expect(await fresh, isTrue);
+      reprobe.respond('inst-1');
+      await reconnecting;
+      expect(await fresh, SyncFreshOutcome.ok);
       expect(changeRequests, 1);
     });
 
@@ -216,8 +224,9 @@ void main() {
       final fresh =
           c.read(trackSyncProvider.notifier).syncFreshForUserAction();
       await pumpEventQueue();
-      controlled.respond('inst-2');
-      expect(await fresh, isFalse);
+      reprobe.respond('inst-2');
+      await reconnecting;
+      expect(await fresh, SyncFreshOutcome.notRun);
       expect(changeRequests, 0);
     });
 
@@ -225,8 +234,45 @@ void main() {
       await verifyThenReprobe();
       expect(await c.read(trackSyncProvider.notifier).syncFresh(), isFalse);
       expect(changeRequests, 0);
-      controlled.respond('inst-1');
-      await pumpEventQueue();
+      reprobe.respond('inst-1');
+      await reconnecting;
+    });
+  });
+
+  // A final refusal is "refused" only when the library run finished during
+  // the call; one an earlier run left says nothing about a call that ran none.
+  group('a library sync refused by the server', () {
+    const sentence = "This account's music folder on the server is not "
+        "usable. The server's admin needs to fix it.";
+
+    test("a user's fresh sync the server refuses is refused, with its "
+        'sentence', () async {
+      await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
+      await controlled.gate.awaitVerified();
+      refusal = sentence;
+      final outcome =
+          await c.read(trackSyncProvider.notifier).syncFreshForUserAction();
+      expect(outcome, SyncFreshOutcome.refused);
+      expect(changeRequests, 1);
+      expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+    });
+
+    test('a refusal left by an earlier run does not make a call that ran no '
+        'sync refused', () async {
+      await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
+      await controlled.gate.awaitVerified();
+      refusal = sentence;
+      await c.read(trackSyncProvider.notifier).sync();
+      expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+      expect(changeRequests, 1);
+
+      // A different server answers: the gate settles not verified.
+      await verifyGate(controlled, url: 'http://s', instanceId: 'inst-2');
+      expect(controlled.gate.state, isA<BindingDifferentServer>());
+      final outcome =
+          await c.read(trackSyncProvider.notifier).syncFreshForUserAction();
+      expect(outcome, SyncFreshOutcome.notRun);
+      expect(changeRequests, 1, reason: 'no run happened');
     });
   });
 
@@ -234,9 +280,7 @@ void main() {
     // Before verification it fails fast with no request (see above).
     expect(await c.read(trackSyncProvider.notifier).syncFresh(), isFalse);
     expect(changeRequests, 0);
-    unawaited(controlled.gate.startConnection('http://s'));
-    await pumpEventQueue();
-    controlled.respond('inst-1');
+    await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
     await controlled.gate.awaitVerified();
     expect(await c.read(trackSyncProvider.notifier).syncFresh(), isTrue);
     expect(changeRequests, 1);

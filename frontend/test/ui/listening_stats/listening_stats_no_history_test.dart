@@ -1,20 +1,18 @@
-// Phase 9A.2a (spec §4 para 2 "opening the page, changing range or
-// exporting does not itself create history"; SC-20, SC-27): the real
-// controller over a real in-memory database and the real snapshot service,
-// repository and freshness watcher. Opening, every range change and
-// refresh leave history_events and local_counters exactly as they were,
-// and "now" is the injected clock's.
+// Opening the page, changing range or exporting does not itself create
+// history: the real controller over a real in-memory database and the real
+// snapshot service, repository and freshness watcher. Opening, every range
+// change and refresh leave history_events and local_counters exactly as
+// they were, and "now" is the injected clock's.
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
-import 'package:frontend/providers/providers.dart';
-import 'package:frontend/services/clock.dart';
 import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 
 import '../../helpers/fake_clock.dart';
+import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -22,13 +20,8 @@ void main() {
   final clock = FakeClock(startUtcMs: DateTime.utc(2026, 11, 12, 12).millisecondsSinceEpoch);
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    container = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        clockProvider.overrideWithValue(clock),
-      ],
-    );
+    db = testDatabase();
+    container = testContainer(db: db, clock: clock);
     await db.into(db.historyEvents).insert(
       HistoryEventsCompanion.insert(
         eventUuid: 'ev-1',
@@ -40,11 +33,6 @@ void main() {
         pendingUpload: true,
       ),
     );
-  });
-
-  tearDown(() async {
-    container.dispose();
-    await db.close();
   });
 
   Future<List<Object?>> historyRows() async => [

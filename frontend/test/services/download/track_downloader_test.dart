@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart'
@@ -20,15 +21,15 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/background/single_flight_runner.dart'
     show PassDone;
 import 'package:frontend/services/storage/owned_file_cleanup.dart';
-import 'package:frontend/api/token_permit.dart';
 
-import '../../helpers/chmod_denial.dart';
 import '../../helpers/server_binding.dart';
+import '../../helpers/spy_inner_client.dart';
+import '../../helpers/test_database.dart';
 
 Future<void> _insertTrack(
   AppDatabase db,
   String uuid, {
-  int? revision,
+  int revision = 1,
   String? codec,
 }) async {
   await db
@@ -38,7 +39,7 @@ Future<void> _insertTrack(
           uuidId: uuid,
           createdAt: 0,
           lastUpdated: 0,
-          revision: Value(revision),
+          revision: revision,
         ),
       );
   await db
@@ -65,14 +66,6 @@ DownloadJob _job(String uuidId, {String quality = '320'}) => DownloadJob(
 
 Future<Track> _row(AppDatabase db, String uuid) =>
     (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid))).getSingle();
-
-/// A transport whose delegate each test swaps after the shared client exists.
-class _SwapClient extends http.BaseClient {
-  http.Client inner = MockClient((_) async => http.Response.bytes([1], 200));
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      inner.send(request);
-}
 
 /// The real database. When the sweep reads the track rows it starts a
 /// rebind: a reset and a new sign-in landing while the sweep runs (the
@@ -102,13 +95,15 @@ void main() {
   late AppDatabase db;
   late Directory tempDir;
   late LocalCoverArtStore coverStore;
-  late _SwapClient transport;
+  late SwapClient transport;
   late ApiClient api;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('track_downloader_test_');
-    transport = _SwapClient();
+    transport = SwapClient(
+      MockClient((_) async => http.Response.bytes([1], 200)),
+    );
     api = testApiClient('http://test:8080', transport);
     coverStore = await LocalCoverArtStore.create(
       directoryProvider: () async => tempDir,
@@ -123,13 +118,19 @@ void main() {
     }
   });
 
-  TrackDownloader buildDownloader(http.Client client) {
+  TrackDownloader buildDownloader(
+    http.Client client, {
+    Future<void> Function(FileSystemEntity entity)? removeEntity,
+    Future<IOSink> Function(File partial)? openPartial,
+  }) {
     transport.inner = client;
     return TrackDownloader(
       db: db,
       coverArtStore: coverStore,
       directoryProvider: () async => tempDir,
       apiClient: api,
+      removeEntity: removeEntity,
+      openPartial: openPartial,
     );
   }
 
@@ -175,10 +176,10 @@ void main() {
         unregisterCanceller: () {},
       );
 
-  // Section 6 #8: a download committed while its cover is being removed
-  // (the delete of another download that used it) asks for the cover only
-  // after the removal, so it fetches it again instead of skipping a file
-  // about to go.
+  // A download committed while its cover is being removed (the delete of
+  // another download that used it) asks for the cover only after the
+  // removal, so it fetches it again instead of skipping a file about to
+  // go.
   test('a cover removed while the download commits is fetched again',
       () async {
     await _insertTrack(db, 'abc');
@@ -203,9 +204,9 @@ void main() {
     await asking.future;
 
     final download = run(downloader, _job('abc'));
-    while ((await _row(db, 'abc')).filePath == null) {
-      await pumpEventQueue();
-    }
+    await (db.select(db.tracks)..where((t) => t.uuidId.equals('abc')))
+        .watchSingle()
+        .firstWhere((t) => t.filePath != null);
     unused.complete(false); // asked before the commit: nothing used it
 
     expect(await removal, isTrue);
@@ -214,8 +215,8 @@ void main() {
     expect(coverStore.fileFor(5).readAsBytesSync(), [6, 6]);
   });
 
-  // Review major 1: a truncated body is never committed (it would only fail
-  // at playback and look damaged).
+  // A truncated body is never committed (it would only fail at playback and
+  // look damaged).
   test('a body shorter than Content-Length fails and commits nothing',
       () async {
     await _insertTrack(db, 'abc');
@@ -236,6 +237,49 @@ void main() {
         reason: 'the partial file is removed');
   });
 
+  test('a refusal the server says is final carries the server\'s sentence',
+      () async {
+    const sentence =
+        "The server doesn't have permission to read this music. The "
+        "server's admin needs to fix it.";
+    await _insertTrack(db, 'abc');
+    var calls = 0;
+    final downloader = buildDownloader(MockClient((req) async {
+      calls++;
+      return http.Response(
+        jsonEncode({
+          'detail': {
+            'error': 'track_file_unreadable',
+            'message': sentence,
+            'retryable': false,
+          },
+        }),
+        503,
+      );
+    }));
+    final outcome = await run(downloader, _job('abc'));
+    expect(outcome.kind, DownloadOutcomeKind.otherFailure);
+    expect(outcome.serverSentence, sentence);
+    expect(outcome.errorMessage, 'HTTP 503');
+    expect(calls, 1, reason: 'the server said a retry cannot help');
+    expect((await _row(db, 'abc')).filePath, isNull);
+  });
+
+  test('a refusal without retryable:false carries no server sentence',
+      () async {
+    await _insertTrack(db, 'abc');
+    final downloader = buildDownloader(MockClient((req) async =>
+        http.Response(
+          jsonEncode({
+            'detail': {'error': 'not_found', 'message': 'No such track.'},
+          }),
+          404,
+        )));
+    final outcome = await run(downloader, _job('abc'));
+    expect(outcome.kind, DownloadOutcomeKind.otherFailure);
+    expect(outcome.serverSentence, isNull);
+  });
+
   test('a body of unknown length is accepted', () async {
     await _insertTrack(db, 'abc');
     final downloader = buildDownloader(MockClient.streaming((req, _) async =>
@@ -250,12 +294,12 @@ void main() {
     expect(outcome.kind, DownloadOutcomeKind.success);
   });
 
-  // Decision 6: a new download of a damaged track replaces the damaged file.
-  // The mark names the recorded file (`markDamaged` writes it only where
-  // `file_path` is that path). These jobs carry no `replacesFilePath`, as a
-  // job enqueued from a row listed before the mark does: the swap's own read
-  // of the mark is what supersedes the damaged file (a name other than the
-  // destination is never swept otherwise).
+  // A new download of a damaged track replaces the damaged file. The mark
+  // names the recorded file (`markDamaged` writes it only where `file_path`
+  // is that path). These jobs carry no `replacesFilePath`, as a job enqueued
+  // from a row listed before the mark does: the swap's own read of the mark
+  // is what supersedes the damaged file (a name other than the destination
+  // is never swept otherwise).
   group('a damaged download', () {
     test('a new download clears the mark and removes the damaged file',
         () async {
@@ -398,23 +442,6 @@ void main() {
       },
     );
 
-    test('unknown revision (no header, null local) stores 0', () async {
-      await _insertTrack(db, 'abc', codec: 'flac');
-      final downloader = buildDownloader(
-        MockClient((req) async => http.Response.bytes([1, 2, 3], 200)),
-      );
-
-      await run(downloader, _job('abc', quality: 'original'));
-
-      expect((await _row(db, 'abc')).downloadedAtRevision, 0);
-      // Any revision the track is later seen at flags it.
-      await db.updateTrackRevision('abc', 1);
-      final track = TrackUI.fromQueryRow(
-        (await db.getTrackByUuid('abc')).single,
-      );
-      expect(track.isStaleDownload, isTrue);
-    });
-
     test('a malformed header falls back like an absent one', () async {
       await _insertTrack(db, 'abc', revision: 4, codec: 'flac');
       final downloader = buildDownloader(
@@ -505,7 +532,7 @@ void main() {
       );
     });
 
-    // F3: on a case-insensitive disk `abc.M4A` and `abc.m4a` are one file,
+    // On a case-insensitive disk `abc.M4A` and `abc.m4a` are one file,
     // while the superseded set and the clean-up compare paths as strings.
     test('an upper-case extension is saved in lower case', () async {
       expect(
@@ -724,7 +751,6 @@ void main() {
       final row = await (db.select(
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      // DB row should NOT have been written.
       expect(row.filePath, isNull);
     },
   );
@@ -782,7 +808,6 @@ void main() {
       final row = await (db.select(
         db.tracks,
       )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      // DB row should NOT have been written.
       expect(row.filePath, isNull);
       // The destination file should not have been left behind.
       final destFiles = Directory('${tempDir.path}/tracks').existsSync()
@@ -827,9 +852,9 @@ void main() {
     expect(destFiles, isEmpty);
   });
 
-  // U24-FE-DL-B-03: the downloads folder could not be created (disk full,
-  // no permission). The error escaped download(), so the worker pool never
-  // recorded an outcome and the job stayed active for good.
+  // The downloads folder cannot be created (disk full, no permission). An
+  // error escaping download() would leave the job active for good: the worker
+  // pool records no outcome.
   test('a downloads folder that cannot be created is an otherFailure',
       () async {
     await _insertTrack(db, 'abc');
@@ -848,11 +873,10 @@ void main() {
     expect((await _row(db, 'abc')).filePath, isNull);
   });
 
-  // U24-FE-DL-A-03: a crash or a failure between writing a download and
-  // recording it leaves files no track row lists. The downloader sweeps them
-  // once, before its first job writes: only its own temporary names, directly
-  // in <documents>/tracks, never a file a track row names, never through a
-  // link.
+  // A crash or a failure between writing a download and recording it leaves
+  // files no track row lists. The downloader sweeps them once, before its
+  // first job writes: only its own temporary names, directly in
+  // <documents>/tracks, never a file a track row names, never through a link.
   group('the leftover sweep at the downloader\'s start', () {
     const u1 = '11111111-1111-4111-8111-111111111111';
     const u2 = '22222222-2222-4222-8222-222222222222';
@@ -983,10 +1007,10 @@ void main() {
       expect(leftover.existsSync(), isTrue);
     });
 
-    // Phase 8 (review #2 of the Phase 7 part): the sweep only finds; the
-    // owned-file clean-up decides each unlink (DEV-8-08). A leftover of an
-    // abandoned worker that a new session's download replaced under the same
-    // name between the find and the attempt is retired, not deleted.
+    // The sweep only finds; the owned-file clean-up decides each unlink. A
+    // leftover of an abandoned worker that a new session's download replaced
+    // under the same name between the find and the attempt is retired, not
+    // deleted.
     test('a leftover replaced under its name before the attempt is kept',
         () async {
       final leftover = await put('$u1.m4a.partial');
@@ -995,20 +1019,22 @@ void main() {
       final held = sharedOwnedPathLocks.withLock(
           leftover.path, () => release.future);
       await _insertTrack(db, job1);
-      final download = run(
-          buildDownloader(MockClient((_) async => audio())), _job(job1));
-
-      var enqueued = false;
-      for (var i = 0; i < 1000 && !enqueued; i++) {
-        await Future<void>.delayed(Duration.zero);
-        enqueued =
-            (await db.select(db.ownedFileCleanupEntries).get()).isNotEmpty;
+      late final Future<DownloadOutcome> download;
+      try {
+        // The sweep's row, seen through the table's own watch.
+        final enqueued = db
+            .select(db.ownedFileCleanupEntries)
+            .watch()
+            .firstWhere((rows) => rows.isNotEmpty);
+        download = run(
+            buildDownloader(MockClient((_) async => audio())), _job(job1));
+        expect((await enqueued), isNotEmpty,
+            reason: 'the sweep did not go through the owned-file clean-up');
+        // The new session's download writes the same name meanwhile.
+        await leftover.writeAsBytes([7, 7, 7, 7]);
+      } finally {
+        if (!release.isCompleted) release.complete();
       }
-      expect(enqueued, isTrue,
-          reason: 'the sweep did not go through the owned-file clean-up');
-      // The new session's download writes the same name meanwhile.
-      await leftover.writeAsBytes([7, 7, 7, 7]);
-      release.complete();
       await held;
 
       expect((await download).kind, DownloadOutcomeKind.success);
@@ -1018,9 +1044,9 @@ void main() {
           reason: 'the row is retired, not kept for a retry');
     });
 
-    // Cascade-8 review #3: a sweep whose session ends while it runs (a
-    // reset and a new sign-in) must not hand its finds to the new session's
-    // clean-up: the binding is read when the sweep starts and fences it.
+    // A sweep whose session ends while it runs (a reset and a new sign-in)
+    // must not hand its finds to the new session's clean-up: the binding is
+    // read when the sweep starts and fences it.
     test('a sweep whose session changes while it runs removes nothing',
         () async {
       final rebinding = _RebindDuringSweepDb();
@@ -1049,33 +1075,44 @@ void main() {
         () async {
       await _insertTrack(db, job1);
       await _insertTrack(db, job2);
-      final body = StreamController<List<int>>();
-      final downloader = buildDownloader(MockClient.streaming((req, _) async {
-        if (req.url.path.contains(job1)) {
-          return http.StreamedResponse(body.stream, 200,
-              contentLength: 2, headers: {'x-audio-extension': 'm4a'});
-        }
-        return http.StreamedResponse(Stream.value([3]), 200,
-            contentLength: 1, headers: {'x-audio-extension': 'm4a'});
-      }));
-      final first = run(downloader, _job(job1));
-      body.add([1]);
+      // The body's listener is the downloader reading it: past the open of
+      // its partial file.
+      final reading = Completer<void>();
+      final body = StreamController<List<int>>(onListen: reading.complete);
+      final downloader = buildDownloader(
+        MockClient.streaming((req, _) async {
+          if (req.url.path.contains(job1)) {
+            return http.StreamedResponse(body.stream, 200,
+                contentLength: 2, headers: {'x-audio-extension': 'm4a'});
+          }
+          return http.StreamedResponse(Stream.value([3]), 200,
+              contentLength: 1, headers: {'x-audio-extension': 'm4a'});
+        }),
+        openPartial: (partial) async {
+          await partial.create();
+          return partial.openWrite();
+        },
+      );
       final partial = File(p.join(tracks.path, '$job1.m4a.partial'));
-      for (var i = 0; i < 1000 && !partial.existsSync(); i++) {
-        await Future<void>.delayed(Duration.zero);
+      final first = run(downloader, _job(job1));
+      try {
+        await reading.future;
+        expect(partial.existsSync(), isTrue, reason: 'first job is writing');
+
+        final second = await run(downloader, _job(job2));
+        expect(second.kind, DownloadOutcomeKind.success);
+        expect(partial.existsSync(), isTrue,
+            reason: 'a later job swept the first job\'s temporary file');
+      } finally {
+        body.add([1]);
+        body.add([2]);
+        await body.close();
       }
-      expect(partial.existsSync(), isTrue, reason: 'first job is writing');
-
-      final second = await run(downloader, _job(job2));
-      expect(second.kind, DownloadOutcomeKind.success);
-
-      body.add([2]);
-      await body.close();
       expect((await first).kind, DownloadOutcomeKind.success);
     });
   });
 
-  // U24-FE-DL-A-03, second half: the record step failed after the rename.
+  // The record step failed after the rename.
   group('a record step that throws', () {
     Future<void> failRecordWrites() => db.customStatement(
         'CREATE TRIGGER fail_record BEFORE UPDATE ON tracks '
@@ -1100,7 +1137,7 @@ void main() {
       await _insertTrack(db, 'abc');
       final tracks = Directory(p.join(tempDir.path, 'tracks'));
       await tracks.create();
-      // A kept damaged copy (decision 6) sits at the destination's name.
+      // A kept damaged copy sits at the destination's name.
       final dest = File(p.join(tracks.path, 'abc.m4a'));
       await dest.writeAsBytes([9]);
       await (db.update(db.tracks)..where((t) => t.uuidId.equals('abc')))
@@ -1117,10 +1154,10 @@ void main() {
     });
   });
 
-  // Review #3: a reset (deleteDownloadDirectory) lands while the folder is
-  // being prepared, and that stale preparation then fails. It must not drop
-  // the newer preparation, or the next job would start a second sweep while
-  // the second job is already writing.
+  // A reset (deleteDownloadDirectory) lands while the folder is being
+  // prepared, and that stale preparation then fails. It must not drop the
+  // newer preparation, or the next job would start a second sweep while the
+  // second job is already writing.
   test('a stale failing preparation does not start a second sweep',
       () async {
     for (final u in ['j1', 'j2', 'j3']) {
@@ -1131,6 +1168,8 @@ void main() {
     var calls = 0;
     final gate1 = Completer<void>();
     final gate3 = Completer<void>();
+    final entered1 = Completer<void>();
+    final entered3 = Completer<void>();
     final downloader = TrackDownloader(
       db: db,
       coverArtStore: coverStore,
@@ -1138,23 +1177,27 @@ void main() {
       directoryProvider: () async {
         final n = ++calls;
         if (n == 1) {
+          entered1.complete();
           await gate1.future;
           throw const FileSystemException('Creation failed', '/gone');
         }
-        if (n == 3) await gate3.future;
+        if (n == 3) {
+          entered3.complete();
+          await gate3.future;
+        }
         return tempDir;
       },
     );
 
     final first = run(downloader, _job('j1')); // preparation 1 waits
-    await pumpEventQueue();
+    await entered1.future;
     await downloader.deleteDownloadDirectory(); // the reset
     final second = run(downloader, _job('j2')); // preparation 2 waits
-    await pumpEventQueue();
+    await entered3.future;
     gate1.complete(); // the stale preparation fails
     expect((await first).kind, DownloadOutcomeKind.otherFailure);
+    // Selects the shared preparation before its first suspension.
     final third = run(downloader, _job('j3')); // shares preparation 2
-    await pumpEventQueue();
     gate3.complete();
 
     expect((await second).kind, DownloadOutcomeKind.success);
@@ -1162,8 +1205,7 @@ void main() {
     expect(calls, 3, reason: 'a second preparation (and sweep) started');
   });
 
-  // The reset's delete of the downloads (coordinator's note 1, the owner on
-  // 2026-11-17: "route the reset through the same checks"; option A). The
+  // The reset's delete of the downloads goes through the same checks: the
   // recorded files go through the owned-file clean-up; the downloads folder
   // goes as a whole afterwards (inside the app's own folder, links are
   // removed, never followed). A recorded file the clean-up cannot prove is
@@ -1172,8 +1214,10 @@ void main() {
   group('the reset\'s delete of the downloads', () {
     late Directory elsewhere;
     late Directory tracks;
+    var refusing = false;
 
     setUp(() async {
+      refusing = false;
       elsewhere = await Directory.systemTemp.createTemp('reset_elsewhere_');
       tracks = Directory(p.join(tempDir.path, 'tracks'))
         ..createSync(recursive: true);
@@ -1200,6 +1244,19 @@ void main() {
             t.damagedFilePath,
           ],
         ];
+
+    // The removal of the downloads folder (or the link in its place) is
+    // refused while [refusing] holds; otherwise it removes as the app does.
+    Future<void> refusableRemove(FileSystemEntity entity) async {
+      if (refusing && entity.path == tracks.path) {
+        throw FileSystemException('Permission denied', entity.path);
+      }
+      if (entity is Directory) {
+        await entity.delete(recursive: true);
+      } else {
+        await entity.delete();
+      }
+    }
 
     Future<Object?> reset(TrackDownloader d) async {
       try {
@@ -1267,9 +1324,9 @@ void main() {
       expect(target.readAsBytesSync(), [7, 7]);
     });
 
-    // Review 2 F1: a file an earlier delete queued for the clean-up (no
-    // track names it any more) is part of the reset too: attempted, and
-    // reported when it stays outside the folder.
+    // A file an earlier delete queued for the clean-up (no track names
+    // it any more) is part of the reset too: attempted, and reported
+    // when it stays outside the folder.
     test('a file still queued by an earlier delete is attempted and, outside '
         'the folder, reported', () async {
       final outside = fileIn(elsewhere, 'old.m4a', [2, 2]);
@@ -1356,8 +1413,8 @@ void main() {
       expect(tracks.existsSync(), isFalse);
     });
 
-    // A directory provider that fails ends the step after the database step,
-    // as it always did: the download columns are cleared first.
+    // A directory provider that fails ends the step after the database step:
+    // the download columns are cleared first.
     test('a downloads folder that cannot be found fails the reset after the '
         'download records are cleared', () async {
       final recorded = fileIn(tracks, 'u1.m4a');
@@ -1382,12 +1439,12 @@ void main() {
         'the next run removes it', () async {
       final locked = Directory(p.join(tracks.path, 'locked'))..createSync();
       final stuck = fileIn(locked, 'u9.m4a.partial', [5]);
-      Process.runSync('chmod', ['555', locked.path]);
-      addTearDown(() => Process.runSync('chmod', ['-R', 'u+rwx', tracks.path]));
+      refusing = true;
       final recorded = fileIn(tracks, 'u1.m4a');
       await setPaths('u1', file: recorded.path);
-      final downloader =
-          buildDownloader(MockClient((_) async => http.Response('', 404)));
+      final downloader = buildDownloader(
+          MockClient((_) async => http.Response('', 404)),
+          removeEntity: refusableRemove);
 
       final error = await reset(downloader);
 
@@ -1399,10 +1456,10 @@ void main() {
       expect(await recordedPaths(), everyElement(isNull));
 
       // The next launch finishes the reset once the folder can go.
-      Process.runSync('chmod', ['-R', 'u+rwx', tracks.path]);
+      refusing = false;
       expect(await reset(downloader), isNull);
       expect(tracks.existsSync(), isFalse);
-    }, skip: skipUnlessChmodDenies);
+    });
 
     // A folder left in place must not hide the
     // report of recorded files left outside it, whose rows this run retires.
@@ -1410,12 +1467,12 @@ void main() {
         'stays too; the next run reports the folder', () async {
       final locked = Directory(p.join(tracks.path, 'locked'))..createSync();
       fileIn(locked, 'u9.m4a.partial', [5]);
-      Process.runSync('chmod', ['555', locked.path]);
-      addTearDown(() => Process.runSync('chmod', ['-R', 'u+rwx', tracks.path]));
+      refusing = true; // through both runs
       final outside = fileIn(elsewhere, 'u1.m4a', [4, 5, 6]);
       await setPaths('u1', file: outside.path);
-      final downloader =
-          buildDownloader(MockClient((_) async => http.Response('', 404)));
+      final downloader = buildDownloader(
+          MockClient((_) async => http.Response('', 404)),
+          removeEntity: refusableRemove);
 
       final first = await reset(downloader);
       expect(first, isA<DownloadsLeftByReset>());
@@ -1426,7 +1483,7 @@ void main() {
       expect(second, isNotNull);
       expect(second, isNot(isA<DownloadsLeftByReset>()));
       expect(outside.readAsBytesSync(), [4, 5, 6]);
-    }, skip: skipUnlessChmodDenies);
+    });
 
     // The downloads folder is a link (to a drive that is not mounted, say)
     // or a plain file. A link is removed as a link and never followed:
@@ -1436,8 +1493,9 @@ void main() {
     group('when the downloads folder is not a folder', () {
       FileSystemEntityType typeOf(String path) =>
           FileSystemEntity.typeSync(path, followLinks: false);
-      TrackDownloader downloader() =>
-          buildDownloader(MockClient((_) async => http.Response('', 404)));
+      TrackDownloader downloader() => buildDownloader(
+          MockClient((_) async => http.Response('', 404)),
+          removeEntity: refusableRemove);
 
       setUp(() => tracks.deleteSync());
 
@@ -1699,8 +1757,7 @@ void main() {
       test('a link the removal leaves in place fails the reset; the next run '
           'removes it', () async {
         Link(tracks.path).createSync(p.join(elsewhere.path, 'unmounted'));
-        Process.runSync('chmod', ['555', tempDir.path]);
-        addTearDown(() => Process.runSync('chmod', ['u+rwx', tempDir.path]));
+        refusing = true;
         final d = downloader();
 
         final error = await reset(d);
@@ -1708,10 +1765,10 @@ void main() {
         expect(error, isA<FileSystemException>());
         expect(typeOf(tracks.path), FileSystemEntityType.link);
 
-        Process.runSync('chmod', ['u+rwx', tempDir.path]);
+        refusing = false;
         expect(await reset(d), isNull);
         expect(typeOf(tracks.path), FileSystemEntityType.notFound);
-      }, skip: skipUnlessChmodDenies);
+      });
     });
   });
 
@@ -1731,8 +1788,8 @@ void main() {
     expect(outcome.errorMessage, contains('404'));
   });
 
-  // Phase M §7.2/§7.3, M-U20: the stream URI is built from the downloader's
-  // own (scope-bound) client's base URL, never a process-wide one.
+  // The stream URI is built from the downloader's own (scope-bound) client's
+  // base URL, never a process-wide one.
   test('requests the stream from its own client\'s base URL', () async {
     await _insertTrack(db, 'abc');
     final seen = <Uri>[];
@@ -1758,9 +1815,9 @@ void main() {
     );
   });
 
-  // Phase M §7.3 (M-U20): downloads authenticate with the header that the
-  // scope's AuthenticatedClient adds; the media token never appears in the
-  // download URI (only JustAudioEngine puts a token in a URL).
+  // Downloads authenticate with the header that the scope's
+  // AuthenticatedClient adds; the media token never appears in the download
+  // URI (only JustAudioEngine puts a token in a URL).
   test('downloads carry the bearer header and no token in the URL', () async {
     await _insertTrack(db, 'abc');
     final seen = <http.BaseRequest>[];
@@ -1781,7 +1838,7 @@ void main() {
             userId: 7,
             username: 'alice',
           ),
-          permit: const _AllowAllPermit(),
+          permit: const FixedPermit(),
         ),
       ),
     );
@@ -1795,14 +1852,4 @@ void main() {
       'http://scope:9/tracks/abc/stream?quality=256',
     );
   });
-}
-
-/// Fixture: the subject here is the download request, not the permit
-/// (sign-off OPEN-M-11 has its own tests).
-class _AllowAllPermit implements TokenPermit {
-  const _AllowAllPermit();
-  @override
-  bool allowsTokenTo(Uri url) => true;
-  @override
-  Future<void> verdictSettled() async {}
 }

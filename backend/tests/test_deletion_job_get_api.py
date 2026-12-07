@@ -1,6 +1,4 @@
-"""Piece 8A.2b S6 (spec §4 GET row, §5 "Aggregate job status is derived from
-target outcomes", SC-22, SC-28 rule 4, plan O12; review 8-U01, 8-U03):
-``GET /tracks/deletions/{operation_uuid}``.
+"""``GET /tracks/deletions/{operation_uuid}``.
 
 The job answers each target's outcome in request order (status, stable error
 code, tombstone revision, bounded detail codes; never a path) and an aggregate
@@ -74,7 +72,8 @@ def test_a_new_job_answers_its_pending_items(client):
         "item_count": 3,
         "items": [
             {"uuid_id": u, "base_revision": i + 1, "status": "pending", "error": None,
-             "tombstone_revision": None, "details": []}
+             "tombstone_revision": None, "details": [],
+             "title": None, "artist": None, "album": None}
             for i, u in enumerate(TARGETS)
         ],
     }
@@ -122,7 +121,7 @@ def test_the_aggregate_is_derived_from_the_items(client, outcomes, aggregate):
 
 
 def test_a_stored_value_outside_the_closed_codes_never_reaches_the_response(client):
-    # Plan O12: only the closed per-target codes are answered; a stray path never is.
+    # Only the closed per-target codes are answered; a stray path never is.
     _create(_me(client))
     one, two, _ = TARGETS
     _set(client, one, "failed", error_code="/music/alex/secret.flac")
@@ -178,8 +177,8 @@ def test_a_non_uuid_segment_is_404(client):
 
 
 def test_a_deletion_that_failed_for_an_internal_error_answers_that_code(client):
-    # Sign-off DEV-8-17 item 4: a database error that is not "busy" ends the
-    # target failed with its own code, answered like the other closed codes.
+    # A database error that is not "busy" ends the target failed with its own
+    # code, answered like the other closed codes.
     _create(_me(client))
     _set(client, TARGETS[0], "failed", error_code="internal_error")
 

@@ -1,6 +1,5 @@
-// Phase 9A.2a (spec §4 para 1; brief "three states that must never be
-// confused"; SC-26; review 9-U02 presentation): the statistics page renders
-// only what `ListeningStatsControls` says and forwards every input to it.
+// The statistics page renders only what `ListeningStatsControls` says and
+// forwards every input to it. Three states must never be confused:
 //
 //  * No listening history at all: zero summaries plus the empty copy.
 //  * History, but none in the range: zeros shown as zeros, no copy, the
@@ -46,7 +45,7 @@ void main() {
     for (final label in ['7 days', '30 days', 'This year', 'All time']) {
       expect(find.widgetWithText(ChoiceChip, label), findsOneWidget);
     }
-    // The page opens on 7 days (sign-off DEV-9-15 item 9).
+    // The page opens on 7 days.
     expect(_chip(tester, '7 days').selected, isTrue);
     expect(_chip(tester, '30 days').selected, isFalse);
     expect(find.text(_emptyCopy), findsNothing);
@@ -129,8 +128,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Part B's shared notice sits inside the page's list, which already
-    // ends above the shell's bottom chrome: the notice adds no second gap.
+    // The shared notice sits inside the page's list, which already ends
+    // above the shell's bottom chrome: the notice adds no second gap.
     testWidgets('a failed load inside the shell: the bottom chrome gap is '
         'added once, by the page', (tester) async {
       const inset = 150.0;

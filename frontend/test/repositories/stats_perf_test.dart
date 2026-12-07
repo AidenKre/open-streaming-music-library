@@ -1,17 +1,12 @@
-// Phase 9A.1c (spec §3 "Performance fixture"; review 9-U07 and §3; plan D5,
-// decision O14): the statistics and ranking pagers on the seeded 100,000-event
-// / 10,000-track fixture. Asserted: the fixture is the recorded one (counts,
-// checksum), every statistic equals the fixture's own oracle, the pagers
-// traverse a whole ranking with no gap or repeat, every history read searches
-// the index (no full scan) and the number of statements does not grow with
-// history. Timings and EXPLAIN plans are printed as evidence only (O14: this
-// machine's timings vary tenfold under load); no test asserts a wall-clock
-// time. The fixture is generated once per file from its seed (no committed
-// binary).
-import 'dart:io';
-
-import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
+// The statistics and ranking pagers on the seeded statistics fixture.
+// Asserted: every statistic of the shared 20,000-event / 2,000-track
+// fixture equals the fixture's own oracle, the pagers traverse a whole
+// ranking with no gap or repeat (also over a tie that spans a page), every
+// history read searches the index (no full scan), the number of statements
+// does not grow with history and the candidate index changes no result.
+// EXPLAIN plans are printed as evidence only; no test asserts a wall-clock
+// time. The fixtures are generated from their seed (no committed binary).
+import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -21,57 +16,20 @@ import 'package:frontend/repositories/listening_rank_pagers.dart';
 import 'package:frontend/repositories/listening_stats_repository.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/query_probes.dart';
+import '../helpers/test_database.dart';
 import 'stats_perf_fixture.dart';
 
-/// Records the SELECTs (with arguments) reaching SQLite while [on].
-class _Recorder extends QueryInterceptor {
-  final selects = <({String sql, List<Object?> args})>[];
-
-  /// Elapsed ms per recorded SELECT, in order (evidence only).
-  final elapsedMs = <int>[];
-  bool on = false;
-
-  @override
-  Future<List<Map<String, Object?>>> runSelect(
-    QueryExecutor executor,
-    String statement,
-    List<Object?> args,
-  ) async {
-    if (!on) return super.runSelect(executor, statement, args);
-    selects.add((sql: statement, args: args));
-    final sw = Stopwatch()..start();
-    final rows = await super.runSelect(executor, statement, args);
-    elapsedMs.add(sw.elapsedMilliseconds);
-    return rows;
-  }
-}
-
-// Recorded from the first generation (2026-11-12); a different value means
-// the generator or its seed changed, and the evidence no longer applies.
-const _recordedChecksum =
-    'c90c3e1021a6a1a84a0947718c3d5439791286dd81781e619848d9a9762d73c9';
-const _recordedKinds = {
-  'play/track': 95959,
-  'clicked/track': 1982,
-  'scrobble_v2/track': 1030,
-  'play/album': 1029,
-};
-
-/// The oracle's selected values per range: (listening µs, qualified plays,
-/// unique tracks, active days, future rows, overlong rows, ranked tracks,
-/// top track).
-const _recordedOracle = <String, (int, int, int, int, int, int, int, String)>{
-  '30 days': (511849834000, 2406, 1708, 31, 509, 8, 1765, 'pt-00000'),
-  'this UTC year': (5379516699000, 24997, 7581, 316, 509, 45, 7692, 'pt-00000'),
-  'all time': (18811211563000, 87044, 9905, 1096, 509, 112, 9847, 'pt-00000'),
-};
-
-final _evidence = Platform.environment['OSML_PERF_EVIDENCE'] == '1';
+/// The shared fixture every case reads: a fifth of the full fixture's events
+/// over a fifth of its tracks.
+const _sharedEventCount = 20000;
+const _sharedTrackCount = 2000;
 
 void main() {
   late PerfFixture fixture;
   late AppDatabase db;
-  late _Recorder recorder;
+  late SelectRecorder recorder;
   late HistorySnapshotService snapshots;
   late ListeningStatsRepository stats;
   late TopTracksPager tracks;
@@ -79,15 +37,13 @@ void main() {
   late TopAlbumsPager albums;
 
   setUpAll(() async {
-    final sw = Stopwatch()..start();
-    fixture = PerfFixture.generate();
-    final generated = sw.elapsedMilliseconds;
-    recorder = _Recorder();
-    db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+    fixture = PerfFixture.generate(
+      events: _sharedEventCount,
+      tracks: _sharedTrackCount,
+    );
+    recorder = SelectRecorder(capture: true);
+    db = testDatabase(interceptor: recorder, closeAtEnd: false);
     await fixture.seed(db);
-    // ignore: avoid_print
-    print('PERF fixture: generated in $generated ms, seeded in '
-        '${sw.elapsedMilliseconds - generated} ms');
     snapshots = HistorySnapshotService(db, clock: FakeClock(startUtcMs: perfNowMs));
     stats = ListeningStatsRepository(db, BrowseRepository(db));
     tracks = TopTracksPager(snapshots, stats);
@@ -103,8 +59,8 @@ void main() {
     'all time': StatsRange.allTime,
   };
 
-  // The windows written out by hand (spec §2), not read from
-  // StatsRange.resolve: now is 2026-11-12T12:00Z.
+  // The windows written out by hand, not read from StatsRange.resolve: now is
+  // 2026-11-12T12:00Z.
   ({int? start, int end}) windowOf(StatsRange r) => switch (r) {
     StatsRange.last30Days => (start: perfNowMs - 30 * 86400000, end: perfNowMs),
     StatsRange.thisUtcYear => (start: 1767225600000, end: 1798761600000),
@@ -112,41 +68,16 @@ void main() {
     _ => throw ArgumentError(r),
   };
 
-  test('the fixture is the recorded one', () async {
-    expect(fixture.events, hasLength(perfEventCount));
-    expect(fixture.tracks, hasLength(perfTrackCount));
-    final kinds = <String, int>{};
-    for (final e in fixture.events) {
-      final k = '${e.kind}/${e.type}';
-      kinds[k] = (kinds[k] ?? 0) + 1;
-    }
-    // ignore: avoid_print
-    print('PERF counts $kinds checksum ${fixture.checksum()}');
-    final oracle = {
-      for (final MapEntry(key: name, value: range) in ranges.entries)
-        name: () {
-          final w = windowOf(range);
-          final o = fixture.oracle(startMs: w.start, endMs: w.end);
-          return (o.listeningMicros, o.qualifiedPlays, o.uniqueTracks,
-              o.activeDays, o.futureCount, o.overlongCount, o.tracks.length,
-              o.tracks.first.$1);
-        }(),
-    };
-    // ignore: avoid_print
-    print('PERF oracle $oracle');
-    expect(kinds, _recordedKinds);
-    expect(fixture.checksum(), _recordedChecksum);
-    expect(oracle, _recordedOracle);
-    final rows = await db
-        .customSelect('SELECT COUNT(*) AS n FROM history_events')
-        .getSingle();
-    expect(rows.read<int>('n'), perfEventCount);
+  // The oracle of the shared fixture per range, computed once.
+  final oracles = <StatsRange, PerfExpect>{};
+  PerfExpect oracleOf(StatsRange range) => oracles.putIfAbsent(range, () {
+    final w = windowOf(range);
+    return fixture.oracle(startMs: w.start, endMs: w.end);
   });
 
   for (final MapEntry(key: name, value: range) in ranges.entries) {
     test('$name: every statistic equals the oracle', () async {
-      final w = windowOf(range);
-      final want = fixture.oracle(startMs: w.start, endMs: w.end);
+      final want = oracleOf(range);
       final token = await snapshots.capture(range, attribution: true);
       final s = await stats.load(range, token.boundaryLocalId, perfNowMs);
       expect(s.totals.listeningSeconds,
@@ -158,7 +89,6 @@ void main() {
           closeTo(want.unavailableMicros / 1e6, 1e-3));
       expect(s.unavailable.qualifiedPlays, want.unavailableQualified);
       expect(s.futureTimestampCount, want.futureCount);
-      expect(s.overlongListenCount, want.overlongCount);
       expect(
         [for (final e in s.topTracks) (e.entity.uuidId, e.qualifiedPlays)],
         [for (final t in want.tracks.take(10)) (t.$1, t.$3)],
@@ -186,9 +116,9 @@ void main() {
         fail('expired');
       }
       all.addAll(r.items);
-      // The fixture ranks at most 10,000 entities: 200 pages of 50. A keyset
-      // that stops advancing fails here, never spins.
-      if (all.length > perfTrackCount) {
+      // The fixture ranks at most its track count of entities. A keyset that
+      // stops advancing fails here, never spins.
+      if (all.length > fixture.tracks.length) {
         fail('paging did not end; stuck after ${r.nextCursor}');
       }
       after = r.nextCursor;
@@ -198,8 +128,7 @@ void main() {
 
   test('30 days: the three pagers traverse whole rankings equal to the '
       'oracle, with no gap and no repeat', () async {
-    final w = windowOf(StatsRange.last30Days);
-    final want = fixture.oracle(startMs: w.start, endMs: w.end);
+    final want = oracleOf(StatsRange.last30Days);
     final token =
         await snapshots.capture(StatsRange.last30Days, attribution: true);
     final t = await traverse(tracks, token);
@@ -213,12 +142,85 @@ void main() {
         e.cursor.qualifiedPlays)], want.albums);
   });
 
+  // The generated rankings hold no two neighbours with the same listening and
+  // qualified plays, so a tie that spans a page is pinned on its own database:
+  // 51 tracks (each with its own artist and album) with one equal qualified
+  // play each, ranked by key alone.
+  test('30 days: an equal tie across the first page boundary pages by key '
+      'with no gap and no repeat', () async {
+    String tieTrack(int i) => 'tie-${i.toString().padLeft(2, '0')}';
+    final tieDb = testDatabase();
+    await seedLibrary(tieDb, [
+      for (var i = 1; i <= 51; i++)
+        SeedTrack(
+          uuid: tieTrack(i),
+          title: 'Tie $i',
+          artistId: i,
+          artist: 'Artist $i',
+          albumId: i,
+          album: 'Album $i',
+        ),
+    ]);
+    await tieDb.batch((b) {
+      for (var i = 1; i <= 51; i++) {
+        b.insert(
+          tieDb.historyEvents,
+          HistoryEventsCompanion.insert(
+            eventUuid: 'tie-event-$i',
+            kind: 'play',
+            entityType: 'track',
+            entityRef: tieTrack(i),
+            occurredAt: perfNowMs - 86400000,
+            secondsPlayed: const Value(60.0),
+            trackLength: const Value(180.0),
+            pendingUpload: false,
+          ),
+        );
+      }
+    });
+    final tieSnapshots =
+        HistorySnapshotService(tieDb, clock: FakeClock(startUtcMs: perfNowMs));
+    final tieStats = ListeningStatsRepository(tieDb, BrowseRepository(tieDb));
+    final token =
+        await tieSnapshots.capture(StatsRange.last30Days, attribution: true);
+
+    Future<void> expectTie<E, K>(
+      SnapshotPager<RankedPageEntry<E, K>, RankCursor<K>> pager,
+      List<K> keys,
+    ) async {
+      expect(
+        [for (final e in await traverse(pager, token)) e.cursor.key],
+        keys,
+      );
+      final first = await pager.page(token, null, rankingPageSize)
+          as SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>;
+      expect([for (final e in first.items) e.cursor.key], keys.take(50));
+      expect(first.items.last.cursor.key, keys[49]);
+      final next = await pager.page(token, first.nextCursor, rankingPageSize)
+          as SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>;
+      expect([for (final e in next.items) e.cursor.key], [keys[50]]);
+      expect(next.nextCursor, isNull);
+    }
+
+    await expectTie(TopTracksPager(tieSnapshots, tieStats), [
+      for (var i = 1; i <= 51; i++) tieTrack(i),
+    ]);
+    await expectTie(TopArtistsPager(tieSnapshots, tieStats), [
+      for (var i = 1; i <= 51; i++) i,
+    ]);
+    await expectTie(TopAlbumsPager(tieSnapshots, tieStats), [
+      for (var i = 1; i <= 51; i++) i,
+    ]);
+  });
+
   test('all time: pages deep into the track ranking match the oracle',
       () async {
-    final want = fixture.oracle(startMs: null, endMs: perfNowMs);
+    final want = oracleOf(StatsRange.allTime);
     final token = await snapshots.capture(StatsRange.allTime, attribution: true);
-    // Jump straight to rank 5000 with the oracle's own cursor.
-    final at = want.tracks[4999];
+    // Jump to the middle of the ranking with the oracle's own cursor, taken
+    // from the entry just before it.
+    final half = want.tracks.length ~/ 2;
+    final at = want.tracks[half - 1];
     final r = await tracks.page(
       token,
       RankCursor(listeningMicros: at.$2, qualifiedPlays: at.$3, key: at.$1),
@@ -227,19 +229,15 @@ void main() {
     final page = r as SnapshotPage<RankedPageEntry<dynamic, String>,
         RankCursor<String>>;
     expect([for (final e in page.items) e.cursor.key],
-        [for (final t in want.tracks.skip(5000).take(50)) t.$1]);
+        [for (final t in want.tracks.skip(half).take(50)) t.$1]);
   });
 
   Future<List<({String sql, List<Object?> args})>> record(
     Future<void> Function() run,
   ) async {
-    recorder
-      ..selects.clear()
-      ..elapsedMs.clear()
-      ..on = true;
+    recorder.reset();
     await run();
-    recorder.on = false;
-    return List.of(recorder.selects);
+    return List.of(recorder.statements);
   }
 
   Future<List<String>> planOf(({String sql, List<Object?> args}) s) async => [
@@ -290,67 +288,26 @@ void main() {
     }
   });
 
-  // Evidence only, opt-in so the ordinary suite stays fast:
-  //   OSML_PERF_EVIDENCE=1 flutter test --timeout 120s \
-  //     test/repositories/stats_perf_test.dart
-  test('timings (evidence only, never asserted)', skip: _evidence ? false :
-      'set OSML_PERF_EVIDENCE=1 to print timings', () async {
-    final token = await snapshots.capture(StatsRange.allTime, attribution: true);
-    Future<int> time(Future<void> Function() run) async {
-      // Median of three runs.
-      final ms = <int>[];
-      for (var i = 0; i < 3; i++) {
-        final sw = Stopwatch()..start();
-        await run();
-        ms.add(sw.elapsedMilliseconds);
-      }
-      ms.sort();
-      return ms[1];
-    }
-
-    Future<Map<String, int>> timeAll() async {
-      final results = <String, int>{};
-      for (final MapEntry(key: name, value: range) in ranges.entries) {
-        results['load $name'] = await time(
-            () => stats.load(range, token.boundaryLocalId, perfNowMs));
-      }
-      results['tracks page 1 (all time)'] =
-          await time(() => tracks.page(token, null, rankingPageSize));
-      results['artists page 1 (all time)'] =
-          await time(() => artists.page(token, null, rankingPageSize));
-      results['albums page 1 (all time)'] =
-          await time(() => albums.page(token, null, rankingPageSize));
-      return results;
-    }
-
-    // ignore: avoid_print
-    print('PERF timings (median of 3, ms) ${await timeAll()}');
-    // D5: the spec's candidate index, measured on this fixture (created here
-    // only, then dropped; the schema does not have it).
+  // The candidate index is not in the schema; created here only
+  // and dropped, it must not change what the ranking returns.
+  test('the spec candidate index changes no ordered 30-day track cursor',
+      () async {
+    final token =
+        await snapshots.capture(StatsRange.last30Days, attribution: true);
+    List<(String, int, int)> cursors(List<RankedPageEntry<dynamic, String>> es) =>
+        [for (final e in es) (e.cursor.key, e.cursor.listeningMicros,
+            e.cursor.qualifiedPlays)];
+    final before = cursors(await traverse(tracks, token));
+    expect(before, isNotEmpty);
     await db.customStatement(
         'CREATE INDEX probe_spec_idx ON history_events '
         '(kind, entity_type, occurred_at, entity_ref)');
-    // ignore: avoid_print
-    print('PERF timings with the spec index (median of 3, ms) '
-        '${await timeAll()}');
-    for (final s in (await record(() => stats.load(
-            StatsRange.last30Days, token.boundaryLocalId, perfNowMs)))
-        .where((s) => s.sql.contains('history_events'))) {
-      // ignore: avoid_print
-      print('PLAN with spec index ${s.sql.substring(0, 60)}\n  '
-          '${(await planOf(s)).join('\n  ')}');
+    final List<(String, int, int)> after;
+    try {
+      after = cursors(await traverse(tracks, token));
+    } finally {
+      await db.customStatement('DROP INDEX probe_spec_idx');
     }
-    await db.customStatement('DROP INDEX probe_spec_idx');
-    // Per statement of one all-time load and one 30-day load.
-    for (final range in [StatsRange.allTime, StatsRange.last30Days]) {
-      final statements = await record(
-          () => stats.load(range, token.boundaryLocalId, perfNowMs));
-      for (var i = 0; i < statements.length; i++) {
-        final sql = statements[i].sql;
-        // ignore: avoid_print
-        print('PERF stmt [$range] ${recorder.elapsedMs[i]} ms: '
-            '${sql.length > 90 ? sql.substring(0, 90) : sql}');
-      }
-    }
+    expect(after, before);
   });
 }

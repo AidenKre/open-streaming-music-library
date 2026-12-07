@@ -1,7 +1,7 @@
-// Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a row tap whose playback
-// does not start shows the existing playback message as a short notice at
-// the bottom (a SnackBar); an accepted or superseded request shows nothing.
-// The text comes from `playbackOutcomeMessage`, the one mapping.
+// A row tap whose playback does not start shows the existing playback
+// message as a short notice at the bottom (a SnackBar); an accepted or
+// superseded request shows nothing. The text comes from
+// `playbackOutcomeMessage`, the one mapping.
 import 'dart:async';
 
 import 'package:flutter/material.dart';

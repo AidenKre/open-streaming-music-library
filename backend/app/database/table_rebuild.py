@@ -1,4 +1,4 @@
-"""SC-16k: SQLite table rebuilds, called while holding the instance lock."""
+"""SQLite table rebuilds, called while holding the instance lock."""
 
 import os
 import re
@@ -115,7 +115,7 @@ def rebuild_tables(
 ) -> bool:
     """Run ``rebuild`` (a create-copy-drop-rename of one or more tables) in one
     exclusive transaction and stamp ``target_version``; False when the database
-    is already at that version. The steps and their order are SC-16k's: a copy
+    is already at that version. The steps and their order are: a copy
     of the database at ``backup_path`` first (a path nothing is at yet:
     ``RebuildBackupExists`` otherwise, before anything changes), foreign keys
     off, ``BEGIN IMMEDIATE``, the version read again, the rebuild, the
@@ -168,7 +168,7 @@ def rebuild_tables(
                 conn.execute("ROLLBACK")
                 return False
 
-            # Phase 5 §3a step 5: verify at runtime, not only by construction.
+            # Verify at runtime, not only by construction.
             before = {table: _table_snapshot(conn, table) for table in verify_tables}
             sequences = _sequences(conn)
             rebuild(conn)

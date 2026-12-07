@@ -2,7 +2,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
-/// The shell's floating-chrome surface (phase-4 §8): a blur bounded by its
+/// The shell's floating-chrome surface: a blur bounded by its
 /// own clip (BackdropFilter blurs only within its ancestor clip, so the
 /// viewport is never blurred) under a tinted fill for legibility.
 ///

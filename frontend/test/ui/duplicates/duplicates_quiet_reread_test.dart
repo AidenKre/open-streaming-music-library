@@ -1,14 +1,13 @@
-// 8-fix-r4-fe (refactor audit V-F903-FE item 1, FE78-A-01 = FE78-B-01):
-// DEV-8-11 says "The duplicates list keeps your place; every sync re-reads
-// the header counts and keeps the old header while it does". A quiet
-// re-read that fails must keep that promise too:
+// The duplicates list keeps your place; every sync re-reads the header
+// counts and keeps the old header while it does. A quiet re-read that
+// fails must keep that promise too:
 //  * a failed read (5xx) keeps the header shown before; it never turns into
 //    "Couldn't load the scan status";
 //  * a read refused as not connected (the binding was re-checked while the
 //    sync ran: an app resume, a macOS window refocus) keeps the header, and
 //    once the binding verifies the list is not reloaded: the place, the
 //    cursor and an open review on a later page stay, with no "This pair
-//    changed" message (SC-25: a failed load never claims a change);
+//    changed" message (a failed load never claims a change);
 //  * a later successful quiet re-read updates the header.
 // A load the user starts keeps its behaviour: a failed first load still
 // says it failed (see duplicates_controller_test.dart).
@@ -132,7 +131,7 @@ void main() {
     h.dup.endDeleteCopy(review);
   });
 
-  // Review of this piece (major): a header that is not on show (a user's
+  // A header that is not on show (a user's
   // reload is in flight and the page shows its spinner) is not kept by a
   // failed quiet read that supersedes that reload; the page must not stay
   // on the spinner.

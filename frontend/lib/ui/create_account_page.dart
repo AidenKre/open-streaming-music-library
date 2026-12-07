@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/ui/session_controller.dart';
 
-/// Create an account on the saved server (spec 7.1). A view over
+/// Create an account on the saved server. A view over
 /// [SessionControls]: the input checks and the server's message come from
 /// the controller.
 class CreateAccountPage extends ConsumerStatefulWidget {

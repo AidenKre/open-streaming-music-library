@@ -1,7 +1,6 @@
-// Phase 7B.1c: an item's `duplicate_check` (spec §4 GET item; SC-25
-// DuplicateReport), in the wire shape 7A.2c builds at read time
-// (`backend/app/models/uploads.py` DuplicateCheckOut; review r1 #1
-// realigned the client to it):
+// An item's `duplicate_check` (the duplicate report), in the wire shape the
+// server builds at read time (`backend/app/models/uploads.py`
+// DuplicateCheckOut):
 //   {version, status: complete|failed, no_duplicates_found,
 //    exact|fingerprint: {subject_state, library_pending, library_failed,
 //                        library_not_comparable} | null,
@@ -16,6 +15,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/upload_dtos.dart';
+import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
+import 'package:frontend/services/uploads/upload_duplicate_summary.dart';
 
 Map<String, dynamic> _layer({
   String state = 'current',
@@ -374,6 +375,31 @@ void main() {
 
       expect(check.isReadable, isTrue);
       expect(check.matches, hasLength(1));
+    });
+  });
+
+  group('a fast item whose library counts are not known yet', () {
+    // The server answers a quick check with null library counts and a
+    // fingerprint layer that did not run; the page says what was compared,
+    // never "No duplicates found".
+    test('reads as a partial check, not as no duplicates', () {
+      final item = UploadItem.fromJson(_item(_report(
+        exact: _layer(pending: null, failed: null, notComparable: null),
+        fingerprint: _layer(
+          state: 'not_run',
+          pending: null,
+          failed: null,
+          notComparable: null,
+        ),
+      )));
+
+      expect(DuplicateBanners.of(item).coverage,
+          'No matches among what could be compared');
+      final summary = DuplicateSummary.of([item]);
+      expect(summary.line, 'No matches among what could be compared');
+      expect(summary.footnotes,
+          contains('Part of your library could not be compared'));
+      expect(summary.line, isNot('No duplicates found'));
     });
   });
 }

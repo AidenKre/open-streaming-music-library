@@ -109,7 +109,7 @@ def _plans_of_outbox_reads(db, call):
 
 
 def test_the_due_scan_walks_only_the_index_of_pending_rows(db):
-    """Server-wide by design (spec 7.8): it reads every user's pending rows, from
+    """Server-wide by design: it reads every user's pending rows, from
     the partial index that holds only those, and never the table."""
     ana, bea = _seed(db)
 

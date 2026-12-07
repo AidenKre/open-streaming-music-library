@@ -1,9 +1,9 @@
-/// SC-01 rule 6: the `X-Server-Instance-Id` stamp a response carries.
+/// The `X-Server-Instance-Id` stamp a response carries.
 const serverInstanceHeader = 'x-server-instance-id';
 
 /// The stamp in [headers] (header name matched case-insensitively, value
-/// trimmed); null when the header is missing or blank (a pre-Phase-7
-/// server: no stamp, no check).
+/// trimmed); null when the header is missing or blank (an older server: no
+/// stamp, no check).
 ///
 /// A repeated header arrives comma-joined (a proxy re-adding the stamp):
 /// parts that all name the same instance collapse to that one id. Differing

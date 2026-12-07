@@ -6,14 +6,14 @@ import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 
-/// The `/settings/integrations/lastfm` transport (spec §7.4).
+/// The `/settings/integrations/lastfm` transport.
 ///
 /// Every call goes through the bound client. [status] and [nowPlaying] fail
 /// fast: while the binding is not verified now they throw
-/// [BindingNotVerified] at once (9-R1-38). The user's own actions
-/// ([connect], [complete], [enable], [disconnect]) wait up to
-/// [ServerBindingGate.tokenWaitBound] for a pending verdict (9-R2-03), but still fail at
-/// once on a settled negative one. An answer from another instance is
+/// [BindingNotVerified] at once. The user's own actions ([connect],
+/// [complete], [enable], [disconnect]) wait up to
+/// [ServerBindingGate.tokenWaitBound] for a pending verdict, but still fail
+/// at once on a settled negative one. An answer from another instance is
 /// reported to the gate and rethrown.
 /// The authorization URL arrives in [connect]'s answer: it must never be
 /// logged or stored. This class logs nothing.
@@ -33,7 +33,7 @@ class LastfmApi {
   /// The binding is verified right now AND the token client's own rule
   /// allows a request to this server (online): a failed status read is
   /// re-read at once only then; offline it waits for the next verified edge,
-  /// the reconnect (sign-off OPEN-M-11, E9 review: no re-read loop).
+  /// the reconnect (no re-read loop).
   bool get isVerifiedNow =>
       _gate.isVerifiedNow && _gate.allowsTokenTo(_baseUri);
 
@@ -43,14 +43,14 @@ class LastfmApi {
   static const _base = ['settings', 'integrations', 'lastfm'];
 
   /// connect/complete: one attempt, 45 seconds, and a timeout is not the
-  /// device being offline (spec §7.8).
+  /// device being offline.
   static const _slowOnce = RetryPolicy(
     maxAttempts: 1,
     perAttemptTimeout: Duration(seconds: 45),
     triggerOfflineHook: false,
   );
 
-  /// now-playing: never retried; a failure is not shown (spec §7.10).
+  /// now-playing: never retried; a failure is not shown.
   static const _fireOnce = RetryPolicy(
     maxAttempts: 1,
     triggerOfflineHook: false,
@@ -115,8 +115,8 @@ class LastfmApi {
     },
   );
 
-  /// While the binding is not verified now the notice is dropped (spec
-  /// §7.10 queues nothing for later).
+  /// While the binding is not verified now the notice is dropped (nothing
+  /// is queued for later).
   Future<void> nowPlaying(String trackUuid) async {
     if (!_gate.isVerifiedNow) return;
     return sendWhenVerified(_gate, wait: BindingWait.failFast, () async {

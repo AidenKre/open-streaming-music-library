@@ -10,8 +10,8 @@ import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 
-/// Phase 4's own Settings sections and rows, registered through the SC-21
-/// registry like any later phase's (nothing is special-cased in the page).
+/// The Settings sections and rows registered through the Settings registry
+/// like any other feature's (nothing is special-cased in the page).
 const phase4SettingsSections = <SettingsSection>[
   SettingsSection(id: 'playback', order: 100, title: 'Playback quality'),
   SettingsSection(id: 'downloads', order: 200, title: 'Downloads'),
@@ -89,7 +89,7 @@ class _SettingsValue extends ConsumerWidget {
         padding: EdgeInsets.all(16),
         child: Center(child: CircularProgressIndicator()),
       ),
-      // Other-issues row 66: a fixed sentence; the settings model logs the
+      // A fixed sentence; the settings model logs the
       // error's type.
       error: (_, _) => const Padding(
         padding: EdgeInsets.all(16),
@@ -309,7 +309,7 @@ class _ConversionsRow extends StatelessWidget {
   }
 }
 
-/// Signs out but keeps every local store (spec 7.6). It asks first only when
+/// Signs out but keeps every local store. It asks first only when
 /// unsent work would be dropped.
 class _LogOutRow extends ConsumerWidget {
   const _LogOutRow();

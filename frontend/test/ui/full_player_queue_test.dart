@@ -31,7 +31,7 @@ void main() {
 
   setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+    await seedTestBinding(db); // queue/outbox writes are fenced
     repo = QueueRepository(db);
   });
 
@@ -77,7 +77,6 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // Other-issues row 69: a failed read with rows on screen said nothing.
   testWidgets('a failed queue read with rows on screen shows the error and '
       'Retry above the rows', (tester) async {
     await _seedQueueTracks(db, ['a', 'b', 'c']);
@@ -130,9 +129,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // After a queue edit the rows on screen are read again where the person
-  // is. When that read failed, Retry loaded around the playing track
-  // instead and jumped there.
+  // After a queue edit the rows on screen are read again where the person is.
   testWidgets('Retry after a failed re-read of the rows on screen reads them '
       'again in place: no jump to the playing track', (tester) async {
     final uuids = [
@@ -194,10 +191,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  // Pre-merge R2-L-01 (second live run): the open Queue tab lost the playing
-  // track in a burst of skips. It scrolled to the playing track only when a
-  // load of new rows completed, and such a load starts when the playing track
-  // first leaves the loaded rows: in the middle of a burst, or never.
+  // A load of new rows starts when the playing track first leaves the loaded
+  // rows: in the middle of a burst, or never.
   group('the open Queue tab keeps the playing row in view through a burst of '
       'skips', () {
     late _HeldPageQueueRepository pages;
@@ -273,9 +268,13 @@ void main() {
         'playing row is in view when it settles, and the burst costs one '
         'read, not one per skip', (tester) async {
       await openLongQueue(tester);
-      for (var p = 1; p <= 70; p++) {
-        await skipTo(tester, p);
-      }
+      final readsAtOpen = pages.pageReads;
+      await skipTo(tester, 70);
+      await tester.pumpAndSettle();
+      expect(find.text('Track T070'), findsOneWidget,
+          reason: 'precondition: the jump stays inside the loaded rows');
+      expect(pages.pageReads, readsAtOpen,
+          reason: 'precondition: the jump read nothing');
       final readsBefore = pages.pageReads;
       for (var p = 71; p <= 135; p++) {
         await skipTo(tester, p);
@@ -293,9 +292,13 @@ void main() {
         'it is in flight and after it completes; the playing row is in view '
         'when the burst settles', (tester) async {
       await openLongQueue(tester);
-      for (var p = 1; p <= 70; p++) {
-        await skipTo(tester, p);
-      }
+      final readsAtOpen = pages.pageReads;
+      await skipTo(tester, 70);
+      await tester.pumpAndSettle();
+      expect(find.text('Track T070'), findsOneWidget,
+          reason: 'precondition: the jump stays inside the loaded rows');
+      expect(pages.pageReads, readsAtOpen,
+          reason: 'precondition: the jump read nothing');
       final readsBefore = pages.pageReads;
       // The next read is held while the playing track passes the last
       // loaded row (the 101st) and nine more skips arrive; it completes in
@@ -322,8 +325,8 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    // Review finding 2: the jump after rows were added above the list used
-    // the scroll offset from before the read, undoing a follow made since.
+    // The jump after rows are added above must not use the offset from before
+    // the read: that undoes a follow made since.
     testWidgets('a burst of Previous towards the first loaded rows with a '
         'slow read of the rows above: the playing row is in view when the '
         'burst settles', (tester) async {
@@ -370,7 +373,6 @@ void main() {
     });
   });
 
-  // Pre-merge D4-01: one failed page read far down a long queue.
   group('a failed read of later rows in a long queue', () {
     /// How far the list scrolls with only the first window loaded.
     late double firstWindowExtent;
@@ -882,6 +884,7 @@ Future<void> _seedQueueTracks(
           uuidId: Value(uuid),
           createdAt: Value(i + 1),
           lastUpdated: Value(i + 1),
+          revision: const Value(1),
           filePath: downloadedUuids.contains(uuid)
               ? Value('/downloads/$uuid.mp3')
               : const Value.absent(),

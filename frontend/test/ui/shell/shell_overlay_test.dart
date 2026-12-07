@@ -1,5 +1,4 @@
 import 'package:frontend/services/session_service.dart' show ServerBlockedReason;
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -14,19 +13,20 @@ import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/offline_banner.dart';
 import 'package:frontend/ui/widgets/server_blocked_banner.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
-/// 4B.1 (phase-4 §8): a full-height shell body with overlay chrome whose
-/// MEASURED size every nested surface gets as insets.
+/// A full-height shell body with overlay chrome whose MEASURED size every
+/// nested surface gets as insets.
 void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     await seedLibrary(db, const [
       SeedTrack(
         uuid: 'd1',
@@ -111,9 +111,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // 4B.1b, updated by audit 4B(b) F4: the floating bar hides under a pushed
-  // route, but the root keeps its top inset (it is covered anyway) so it
-  // does not jump when it reappears.
+  // The floating bar hides under a pushed route, but the root keeps its top
+  // inset (it is covered anyway) so it does not jump when it reappears.
   testWidgets('the bar hides under a pushed route; the root keeps its top '
       'inset', (tester) async {
     await pumpShell(tester);
@@ -147,8 +146,8 @@ void main() {
     await teardownTree(tester);
   });
 
-  // SC-01 rule 1: blocked behaves as offline, but says why and offers the
-  // way out instead of the generic offline banner.
+  // Blocked behaves as offline, but says why and offers the way out instead
+  // of the generic offline banner.
   testWidgets('a blocked session shows its banner instead of the offline one',
       (tester) async {
     final session = FakeSessionControls()..serverBlocked = ServerBlockedReason.differentServer;
@@ -170,7 +169,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // Phase M §7.7: signed out behaves as offline too, with its own banner.
+  // Signed out behaves as offline too, with its own banner.
   testWidgets('a signed-out session shows its banner instead of the offline '
       'one', (tester) async {
     final session = FakeSessionControls()

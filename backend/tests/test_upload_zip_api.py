@@ -1,8 +1,8 @@
-"""7A.2d S8 (wire shape and counts): every item DTO carries ``kind`` and
-``skipped_members`` (null = unknown, never 0). Exit proof "1000/1001 audio
-children; mixed valid/invalid children report exact counts"; review 7-L22
-"ZIP with >100 children: complete deterministic item-keyset order, no
-duplicate/skipped child"."""
+"""Wire shape and counts: every item DTO carries ``kind`` and
+``skipped_members`` (null = unknown, never 0). 1000/1001 audio children; mixed
+valid/invalid children report exact counts; a ZIP with more than 100 children
+lists them in complete deterministic item-keyset order, none duplicated or
+skipped."""
 
 import zipfile
 
@@ -13,6 +13,7 @@ from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.identity_worker_fixtures import make_db, sql
 from tests.test_uploads_api import allocate, batch, item
 from tests.tool_call_capture import tool_call
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
 from tests.upload_zip_fixtures import (
     Entry, children_of, files_under, make_expander, stage_zip, tiny_limits, zip_worker,
@@ -31,27 +32,17 @@ class ContentProbe(FakeProbe):
         return detected()
 
 
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    app_client.app.state.upload_receipt.uploads_root.mkdir(parents=True, exist_ok=True)
-    return app_client
-
-
-class Env:
+class Env(UploadApi):
     def __init__(self, client, tmp_path):
-        self.client, self.tmp = client, tmp_path
-        self.db = client.app.state.database
-        self.owner = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
+        super().__init__(client)
+        self.tmp = tmp_path
+        self.owner = self.admin
 
     def stage_zip(self, entries, **kw):
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
     def run(self, probe=None, limit=50):
-        expander = make_expander(self.db, self.root, self.tmp, limits=tiny_limits(max_audio_items_per_batch=20))
+        expander = make_expander(self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20))
         worker = zip_worker(self.db, self.root, self.tmp, expander=expander, probe=probe or ContentProbe())
         for _ in range(limit):
             if worker.process_one() == "idle":
@@ -130,36 +121,36 @@ def test_children_page_in_deterministic_order_without_gaps(env):
     assert len({i["item_uuid"] for i in seen}) == len(seen) == 8
 
 
-# ── the audio-child limit and one more (worker level) ───────────────────────
-# Review r1 7-R1-31: the bound is proven with a small injected limit (the same
-# code path as the default 1000, which test_upload_limits pins as the default).
+# ── the entry limit and one more (worker level) ───────────────────────
+# The bound is proven with a small injected limit (the same
+# code path as the default 100,000).
 
 LIMIT = 6
-AT_LIMIT = dict(max_audio_items_per_batch=LIMIT, max_archive_members=2 * LIMIT)
+AT_LIMIT = dict(max_archive_entries=LIMIT)
 
 
 def _members(n):
     return [Entry(f"{i:04d}.flac", b"x") for i in range(n)]
 
 
-def test_audio_children_up_to_the_limit_expand(tmp_path):
+def test_entries_up_to_the_limit_expand(tmp_path):
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
     staged = stage_zip(db, root, tmp_path, _members(LIMIT))
-    expander = make_expander(db, root, tmp_path, limits=tiny_limits(**AT_LIMIT))
+    expander = make_expander(db, root, tmp_path, archive_limits=tiny_limits(**AT_LIMIT))
     assert zip_worker(db, root, tmp_path, expander=expander).process_one() == "expanded"
     assert len(children_of(db, staged)) == LIMIT
     assert len(files_under(root)) == LIMIT
 
 
-def test_one_audio_member_over_the_limit_is_rejected(tmp_path):
+def test_one_entry_over_the_limit_is_rejected(tmp_path):
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
     staged = stage_zip(db, root, tmp_path, _members(LIMIT + 1))
-    expander = make_expander(db, root, tmp_path, limits=tiny_limits(**AT_LIMIT))
+    expander = make_expander(db, root, tmp_path, archive_limits=tiny_limits(**AT_LIMIT))
     assert zip_worker(db, root, tmp_path, expander=expander).process_one() == "failed"
     row = item_row(db, staged)
-    assert (row["state"], row["error_code"]) == ("failed", "upload_archive_too_many_audio")
+    assert (row["state"], row["error_code"]) == ("failed", "upload_archive_too_many_members")
     assert children_of(db, staged) == [] and files_under(root) == set()

@@ -1,9 +1,6 @@
-// Phase 6 §3 (Home rail, Recent taps, Home chip) / SC-07 / O6 / O7 /
-// 6-R03, 6-R06, 6-R07 (unit halves): Home registers `home.filters` and
-// `home.recents`; the sections render only what `HomeControls` says.
-// Widget tests over a fake controller (SC-26: the view observes the
-// controller and forwards input).
-import 'package:drift/native.dart';
+// Home registers `home.filters` and `home.recents`; the sections render
+// only what `HomeControls` says. Widget tests over a fake controller (the
+// view observes the controller and forwards input).
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +18,7 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_home_controls.dart';
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 
 TrackUI _track(String uuid) => TrackUI(
@@ -54,7 +52,7 @@ void main() {
   late BrowseHarness harness;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
   });
   tearDown(() async {
@@ -175,8 +173,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a track tap whose
-    // playback does not start shows the playback message as a notice.
+    // A track tap whose playback does not start shows the playback message
+    // as a notice.
     testWidgets('a track tap that does not start playback says so', (
       tester,
     ) async {

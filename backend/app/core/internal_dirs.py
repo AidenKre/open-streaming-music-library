@@ -1,4 +1,4 @@
-"""Internal directories under MUSIC_LIBRARY_DIR (SC-16f)."""
+"""Internal directories under MUSIC_LIBRARY_DIR."""
 
 import os
 from pathlib import Path
@@ -8,7 +8,9 @@ from app.core.operator_log import operator_logger
 STAGING = ".staging"
 UPLOADS = ".uploads"
 DELETING = ".deleting"
-INTERNAL_DIRS: tuple[str, ...] = (STAGING, UPLOADS, DELETING)
+# Import-folder archives unpack here, so their files reach the library by a rename.
+IMPORT_UNPACK_DIR = ".import-unpack"
+INTERNAL_DIRS: tuple[str, ...] = (STAGING, UPLOADS, DELETING, IMPORT_UNPACK_DIR)
 
 
 class InternalDirRefused(RuntimeError):

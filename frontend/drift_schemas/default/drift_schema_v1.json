@@ -250,7 +250,7 @@
             "name": "revision",
             "getter_name": "revision",
             "moor_type": "int",
-            "nullable": true,
+            "nullable": false,
             "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
@@ -689,16 +689,6 @@
           {
             "name": "current_item_id",
             "getter_name": "currentItemId",
-            "moor_type": "int",
-            "nullable": true,
-            "customConstraints": null,
-            "default_dart": null,
-            "default_client_dart": null,
-            "dsl_features": []
-          },
-          {
-            "name": "resume_main_item_id",
-            "getter_name": "resumeMainItemId",
             "moor_type": "int",
             "nullable": true,
             "customConstraints": null,
@@ -1783,16 +1773,6 @@
             "dsl_features": []
           },
           {
-            "name": "source_descriptor_json",
-            "getter_name": "sourceDescriptorJson",
-            "moor_type": "string",
-            "nullable": true,
-            "customConstraints": null,
-            "default_dart": null,
-            "default_client_dart": null,
-            "dsl_features": []
-          },
-          {
             "name": "expected_sha256",
             "getter_name": "expectedSha256",
             "moor_type": "string",
@@ -1825,16 +1805,6 @@
           {
             "name": "last_error_code",
             "getter_name": "lastErrorCode",
-            "moor_type": "string",
-            "nullable": true,
-            "customConstraints": null,
-            "default_dart": null,
-            "default_client_dart": null,
-            "dsl_features": []
-          },
-          {
-            "name": "last_error_message",
-            "getter_name": "lastErrorMessage",
             "moor_type": "string",
             "nullable": true,
             "customConstraints": null,
@@ -1911,6 +1881,50 @@
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
+          },
+          {
+            "name": "run_id",
+            "getter_name": "runId",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "source_path",
+            "getter_name": "sourcePath",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "source_mtime_ms",
+            "getter_name": "sourceMtimeMs",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "last_error_retryable",
+            "getter_name": "lastErrorRetryable",
+            "moor_type": "bool",
+            "nullable": true,
+            "customConstraints": null,
+            "defaultConstraints": "CHECK (\"last_error_retryable\" IN (0, 1))",
+            "dialectAwareDefaultConstraints": {
+              "sqlite": "CHECK (\"last_error_retryable\" IN (0, 1))"
+            },
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
           }
         ],
         "is_virtual": false,
@@ -1922,6 +1936,172 @@
     },
     {
       "id": 17,
+      "references": [],
+      "type": "table",
+      "data": {
+        "name": "upload_runs",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "run_id",
+            "getter_name": "runId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "local_binding_id",
+            "getter_name": "localBindingId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "kind",
+            "getter_name": "kind",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": "NOT NULL CHECK (kind IN ('folder','files'))",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "label",
+            "getter_name": "label",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "root_path",
+            "getter_name": "rootPath",
+            "moor_type": "string",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "auto_import",
+            "getter_name": "autoImport",
+            "moor_type": "bool",
+            "nullable": false,
+            "customConstraints": "NOT NULL CHECK (\"auto_import\" IN (0, 1))",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "state",
+            "getter_name": "state",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": "NOT NULL CHECK (state IN ('preparing','needs_folder','sending','stopped_at_limit','done','cancelled'))",
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "files_found",
+            "getter_name": "filesFound",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "bytes_found",
+            "getter_name": "bytesFound",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "files_prepared",
+            "getter_name": "filesPrepared",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "already_on_server",
+            "getter_name": "alreadyOnServer",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "left_out",
+            "getter_name": "leftOut",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "not_sent_limit",
+            "getter_name": "notSentLimit",
+            "moor_type": "int",
+            "nullable": true,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "created_at",
+            "getter_name": "createdAt",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "updated_at",
+            "getter_name": "updatedAt",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": false,
+        "constraints": [
+          "PRIMARY KEY(run_id)"
+        ]
+      }
+    },
+    {
+      "id": 18,
       "references": [],
       "type": "table",
       "data": {
@@ -1960,26 +2140,6 @@
             "moor_type": "string",
             "nullable": false,
             "customConstraints": "NOT NULL CHECK (root_kind IN ('downloads'))",
-            "default_dart": null,
-            "default_client_dart": null,
-            "dsl_features": []
-          },
-          {
-            "name": "dev",
-            "getter_name": "dev",
-            "moor_type": "int",
-            "nullable": true,
-            "customConstraints": null,
-            "default_dart": null,
-            "default_client_dart": null,
-            "dsl_features": []
-          },
-          {
-            "name": "ino",
-            "getter_name": "ino",
-            "moor_type": "int",
-            "nullable": true,
-            "customConstraints": null,
             "default_dart": null,
             "default_client_dart": null,
             "dsl_features": []
@@ -2051,7 +2211,85 @@
       }
     },
     {
-      "id": 18,
+      "id": 19,
+      "references": [],
+      "type": "table",
+      "data": {
+        "name": "upload_digest_cache",
+        "was_declared_in_moor": false,
+        "columns": [
+          {
+            "name": "local_binding_id",
+            "getter_name": "localBindingId",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "source_path",
+            "getter_name": "sourcePath",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "byte_length",
+            "getter_name": "byteLength",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "mtime_ms",
+            "getter_name": "mtimeMs",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "sha256",
+            "getter_name": "sha256",
+            "moor_type": "string",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          },
+          {
+            "name": "hashed_at",
+            "getter_name": "hashedAt",
+            "moor_type": "int",
+            "nullable": false,
+            "customConstraints": null,
+            "default_dart": null,
+            "default_client_dart": null,
+            "dsl_features": []
+          }
+        ],
+        "is_virtual": false,
+        "without_rowid": false,
+        "constraints": [],
+        "explicit_pk": [
+          "local_binding_id",
+          "source_path"
+        ]
+      }
+    },
+    {
+      "id": 20,
       "references": [
         1
       ],
@@ -2070,7 +2308,7 @@
       }
     },
     {
-      "id": 19,
+      "id": 21,
       "references": [
         1
       ],
@@ -2089,7 +2327,7 @@
       }
     },
     {
-      "id": 20,
+      "id": 22,
       "references": [
         1
       ],
@@ -2103,7 +2341,7 @@
       }
     },
     {
-      "id": 21,
+      "id": 23,
       "references": [
         1
       ],
@@ -2117,7 +2355,45 @@
       }
     },
     {
-      "id": 22,
+      "id": 24,
+      "references": [
+        2
+      ],
+      "type": "index",
+      "data": {
+        "on": 2,
+        "name": "idx_tracks_file_path",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "file_path",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 25,
+      "references": [
+        2
+      ],
+      "type": "index",
+      "data": {
+        "on": 2,
+        "name": "idx_tracks_damaged_file_path",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "damaged_file_path",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 26,
       "references": [
         3
       ],
@@ -2136,7 +2412,7 @@
       }
     },
     {
-      "id": 23,
+      "id": 27,
       "references": [
         3
       ],
@@ -2155,7 +2431,7 @@
       }
     },
     {
-      "id": 24,
+      "id": 28,
       "references": [
         3
       ],
@@ -2174,7 +2450,7 @@
       }
     },
     {
-      "id": 25,
+      "id": 29,
       "references": [
         3
       ],
@@ -2193,7 +2469,7 @@
       }
     },
     {
-      "id": 26,
+      "id": 30,
       "references": [
         3
       ],
@@ -2212,7 +2488,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 31,
       "references": [
         3
       ],
@@ -2231,7 +2507,7 @@
       }
     },
     {
-      "id": 28,
+      "id": 32,
       "references": [
         3
       ],
@@ -2250,7 +2526,7 @@
       }
     },
     {
-      "id": 29,
+      "id": 33,
       "references": [
         3
       ],
@@ -2269,7 +2545,7 @@
       }
     },
     {
-      "id": 30,
+      "id": 34,
       "references": [
         3
       ],
@@ -2288,7 +2564,7 @@
       }
     },
     {
-      "id": 31,
+      "id": 35,
       "references": [
         3
       ],
@@ -2302,7 +2578,7 @@
       }
     },
     {
-      "id": 32,
+      "id": 36,
       "references": [
         3
       ],
@@ -2321,7 +2597,7 @@
       }
     },
     {
-      "id": 33,
+      "id": 37,
       "references": [
         3
       ],
@@ -2340,7 +2616,7 @@
       }
     },
     {
-      "id": 34,
+      "id": 38,
       "references": [
         3
       ],
@@ -2359,7 +2635,7 @@
       }
     },
     {
-      "id": 35,
+      "id": 39,
       "references": [
         3
       ],
@@ -2378,7 +2654,7 @@
       }
     },
     {
-      "id": 36,
+      "id": 40,
       "references": [
         3
       ],
@@ -2397,7 +2673,7 @@
       }
     },
     {
-      "id": 37,
+      "id": 41,
       "references": [
         3
       ],
@@ -2416,7 +2692,7 @@
       }
     },
     {
-      "id": 38,
+      "id": 42,
       "references": [
         3
       ],
@@ -2435,7 +2711,7 @@
       }
     },
     {
-      "id": 39,
+      "id": 43,
       "references": [
         3
       ],
@@ -2454,7 +2730,7 @@
       }
     },
     {
-      "id": 40,
+      "id": 44,
       "references": [
         3
       ],
@@ -2468,7 +2744,7 @@
       }
     },
     {
-      "id": 41,
+      "id": 45,
       "references": [
         3
       ],
@@ -2482,7 +2758,7 @@
       }
     },
     {
-      "id": 42,
+      "id": 46,
       "references": [
         3
       ],
@@ -2496,7 +2772,7 @@
       }
     },
     {
-      "id": 43,
+      "id": 47,
       "references": [
         5
       ],
@@ -2523,7 +2799,7 @@
       }
     },
     {
-      "id": 44,
+      "id": 48,
       "references": [
         5
       ],
@@ -2546,7 +2822,7 @@
       }
     },
     {
-      "id": 45,
+      "id": 49,
       "references": [
         6
       ],
@@ -2569,7 +2845,7 @@
       }
     },
     {
-      "id": 46,
+      "id": 50,
       "references": [
         6
       ],
@@ -2592,7 +2868,7 @@
       }
     },
     {
-      "id": 47,
+      "id": 51,
       "references": [
         10
       ],
@@ -2615,7 +2891,7 @@
       }
     },
     {
-      "id": 48,
+      "id": 52,
       "references": [
         10
       ],
@@ -2629,7 +2905,7 @@
       }
     },
     {
-      "id": 49,
+      "id": 53,
       "references": [
         14
       ],
@@ -2643,7 +2919,7 @@
       }
     },
     {
-      "id": 50,
+      "id": 54,
       "references": [
         15
       ],
@@ -2670,7 +2946,7 @@
       }
     },
     {
-      "id": 51,
+      "id": 55,
       "references": [
         16
       ],
@@ -2691,6 +2967,196 @@
           },
           {
             "column": "selection_index",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 56,
+      "references": [
+        16
+      ],
+      "type": "index",
+      "data": {
+        "on": 16,
+        "name": "idx_upload_intents_state",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "local_binding_id",
+            "order_by": null
+          },
+          {
+            "column": "last_state",
+            "order_by": null
+          },
+          {
+            "column": "created_at",
+            "order_by": null
+          },
+          {
+            "column": "batch_uuid",
+            "order_by": null
+          },
+          {
+            "column": "selection_index",
+            "order_by": null
+          },
+          {
+            "column": "item_uuid",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 57,
+      "references": [
+        16
+      ],
+      "type": "index",
+      "data": {
+        "on": 16,
+        "name": "idx_upload_intents_digest",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "local_binding_id",
+            "order_by": null
+          },
+          {
+            "column": "expected_sha256",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 58,
+      "references": [
+        16
+      ],
+      "type": "index",
+      "data": {
+        "on": 16,
+        "name": "idx_upload_intents_path",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "local_binding_id",
+            "order_by": null
+          },
+          {
+            "column": "source_path",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 59,
+      "references": [
+        16
+      ],
+      "type": "index",
+      "data": {
+        "on": 16,
+        "name": "idx_upload_intents_run",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "local_binding_id",
+            "order_by": null
+          },
+          {
+            "column": "run_id",
+            "order_by": null
+          },
+          {
+            "column": "last_state",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 60,
+      "references": [
+        16
+      ],
+      "type": "index",
+      "data": {
+        "on": 16,
+        "name": "idx_upload_intents_order",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "local_binding_id",
+            "order_by": null
+          },
+          {
+            "column": "parent_item_uuid",
+            "order_by": null
+          },
+          {
+            "column": "created_at",
+            "order_by": null
+          },
+          {
+            "column": "batch_uuid",
+            "order_by": null
+          },
+          {
+            "column": "selection_index",
+            "order_by": null
+          },
+          {
+            "column": "item_uuid",
+            "order_by": null
+          }
+        ]
+      }
+    },
+    {
+      "id": 61,
+      "references": [
+        16
+      ],
+      "type": "index",
+      "data": {
+        "on": 16,
+        "name": "idx_upload_intents_top_counts",
+        "sql": null,
+        "unique": false,
+        "columns": [
+          {
+            "column": "local_binding_id",
+            "order_by": null
+          },
+          {
+            "column": "parent_item_uuid",
+            "order_by": null
+          },
+          {
+            "column": "last_state",
+            "order_by": null
+          },
+          {
+            "column": "last_error_code",
+            "order_by": null
+          },
+          {
+            "column": "batch_uuid",
+            "order_by": null
+          },
+          {
+            "column": "expected_sha256",
             "order_by": null
           }
         ]
@@ -2721,7 +3187,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"tracks\" (\"uuid_id\" TEXT NOT NULL, \"file_path\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"last_updated\" INTEGER NOT NULL, \"revision\" INTEGER NULL, \"downloaded_bitrate_kbps\" INTEGER NULL, \"file_size_bytes\" INTEGER NULL, \"downloaded_quality\" TEXT NULL, \"downloaded_at_revision\" INTEGER NULL, \"downloaded_codec\" TEXT NULL, \"stale_dismissed_at_revision\" INTEGER NULL, \"damaged_file_path\" TEXT NULL, PRIMARY KEY (\"uuid_id\"));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"tracks\" (\"uuid_id\" TEXT NOT NULL, \"file_path\" TEXT NULL, \"created_at\" INTEGER NOT NULL, \"last_updated\" INTEGER NOT NULL, \"revision\" INTEGER NOT NULL, \"downloaded_bitrate_kbps\" INTEGER NULL, \"file_size_bytes\" INTEGER NULL, \"downloaded_quality\" TEXT NULL, \"downloaded_at_revision\" INTEGER NULL, \"downloaded_codec\" TEXT NULL, \"stale_dismissed_at_revision\" INTEGER NULL, \"damaged_file_path\" TEXT NULL, PRIMARY KEY (\"uuid_id\"));"
         }
       ]
     },
@@ -2739,7 +3205,7 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"queue_sessions\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"is_active\" INTEGER NOT NULL DEFAULT 0 CHECK (\"is_active\" IN (0, 1)), \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"source_type\" TEXT NOT NULL, \"source_artist_id\" INTEGER NULL, \"source_album_id\" INTEGER NULL, \"current_item_id\" INTEGER NULL, \"resume_main_item_id\" INTEGER NULL, \"current_position_ms\" INTEGER NOT NULL DEFAULT 0, \"repeat_mode\" TEXT NOT NULL DEFAULT 'off', \"shuffle_enabled\" INTEGER NOT NULL DEFAULT 0 CHECK (\"shuffle_enabled\" IN (0, 1)));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"queue_sessions\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"is_active\" INTEGER NOT NULL DEFAULT 0 CHECK (\"is_active\" IN (0, 1)), \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"source_type\" TEXT NOT NULL, \"source_artist_id\" INTEGER NULL, \"source_album_id\" INTEGER NULL, \"current_item_id\" INTEGER NULL, \"current_position_ms\" INTEGER NOT NULL DEFAULT 0, \"repeat_mode\" TEXT NOT NULL DEFAULT 'off', \"shuffle_enabled\" INTEGER NOT NULL DEFAULT 0 CHECK (\"shuffle_enabled\" IN (0, 1)));"
         }
       ]
     },
@@ -2847,7 +3313,16 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"upload_intents\" (\"item_uuid\" TEXT NOT NULL, \"batch_uuid\" TEXT NOT NULL, \"parent_item_uuid\" TEXT NULL, \"selection_index\" INTEGER NOT NULL, \"display_name\" TEXT NOT NULL, \"source_descriptor_json\" TEXT NULL, \"expected_sha256\" TEXT NULL, \"expected_length\" INTEGER NULL, \"last_state\" TEXT NOT NULL, \"last_error_code\" TEXT NULL, \"last_error_message\" TEXT NULL, \"operation_uuid\" TEXT NULL, \"transfer_operation_uuid\" TEXT NULL, \"review_generation\" INTEGER NULL, \"draft_json\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, PRIMARY KEY(item_uuid));"
+          "sql": "CREATE TABLE IF NOT EXISTS \"upload_intents\" (\"item_uuid\" TEXT NOT NULL, \"batch_uuid\" TEXT NOT NULL, \"parent_item_uuid\" TEXT NULL, \"selection_index\" INTEGER NOT NULL, \"display_name\" TEXT NOT NULL, \"expected_sha256\" TEXT NULL, \"expected_length\" INTEGER NULL, \"last_state\" TEXT NOT NULL, \"last_error_code\" TEXT NULL, \"operation_uuid\" TEXT NULL, \"transfer_operation_uuid\" TEXT NULL, \"review_generation\" INTEGER NULL, \"draft_json\" TEXT NULL, \"local_binding_id\" TEXT NOT NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, \"run_id\" TEXT NULL, \"source_path\" TEXT NULL, \"source_mtime_ms\" INTEGER NULL, \"last_error_retryable\" INTEGER NULL CHECK (\"last_error_retryable\" IN (0, 1)), PRIMARY KEY(item_uuid));"
+        }
+      ]
+    },
+    {
+      "name": "upload_runs",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"upload_runs\" (\"run_id\" TEXT NOT NULL, \"local_binding_id\" TEXT NOT NULL, \"kind\" TEXT NOT NULL CHECK (kind IN ('folder','files')), \"label\" TEXT NOT NULL, \"root_path\" TEXT NULL, \"auto_import\" INTEGER NOT NULL CHECK (\"auto_import\" IN (0, 1)), \"state\" TEXT NOT NULL CHECK (state IN ('preparing','needs_folder','sending','stopped_at_limit','done','cancelled')), \"files_found\" INTEGER NULL, \"bytes_found\" INTEGER NULL, \"files_prepared\" INTEGER NULL, \"already_on_server\" INTEGER NULL, \"left_out\" INTEGER NULL, \"not_sent_limit\" INTEGER NULL, \"created_at\" INTEGER NOT NULL, \"updated_at\" INTEGER NOT NULL, PRIMARY KEY(run_id));"
         }
       ]
     },
@@ -2856,7 +3331,16 @@
       "sql": [
         {
           "dialect": "sqlite",
-          "sql": "CREATE TABLE IF NOT EXISTS \"owned_file_cleanup\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"path\" TEXT NOT NULL, \"root_kind\" TEXT NOT NULL CHECK (root_kind IN ('downloads')), \"dev\" INTEGER NULL, \"ino\" INTEGER NULL, \"size\" INTEGER NULL, \"mtime\" INTEGER NULL, \"local_binding_id\" TEXT NULL, \"attempts\" INTEGER NOT NULL DEFAULT 0, \"last_error\" TEXT NULL, \"created_at\" INTEGER NOT NULL);"
+          "sql": "CREATE TABLE IF NOT EXISTS \"owned_file_cleanup\" (\"id\" INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, \"path\" TEXT NOT NULL, \"root_kind\" TEXT NOT NULL CHECK (root_kind IN ('downloads')), \"size\" INTEGER NULL, \"mtime\" INTEGER NULL, \"local_binding_id\" TEXT NULL, \"attempts\" INTEGER NOT NULL DEFAULT 0, \"last_error\" TEXT NULL, \"created_at\" INTEGER NOT NULL);"
+        }
+      ]
+    },
+    {
+      "name": "upload_digest_cache",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE TABLE IF NOT EXISTS \"upload_digest_cache\" (\"local_binding_id\" TEXT NOT NULL, \"source_path\" TEXT NOT NULL, \"byte_length\" INTEGER NOT NULL, \"mtime_ms\" INTEGER NOT NULL, \"sha256\" TEXT NOT NULL, \"hashed_at\" INTEGER NOT NULL, PRIMARY KEY (\"local_binding_id\", \"source_path\"));"
         }
       ]
     },
@@ -2893,6 +3377,24 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE UNIQUE INDEX idx_albums_singles ON albums (artist_id, COALESCE(year, -1)) WHERE is_single_grouping = 1"
+        }
+      ]
+    },
+    {
+      "name": "idx_tracks_file_path",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_tracks_file_path ON tracks (file_path)"
+        }
+      ]
+    },
+    {
+      "name": "idx_tracks_damaged_file_path",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_tracks_damaged_file_path ON tracks (damaged_file_path)"
         }
       ]
     },
@@ -3163,6 +3665,60 @@
         {
           "dialect": "sqlite",
           "sql": "CREATE INDEX idx_upload_intents_batch ON upload_intents (local_binding_id, batch_uuid, selection_index)"
+        }
+      ]
+    },
+    {
+      "name": "idx_upload_intents_state",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_upload_intents_state ON upload_intents (local_binding_id, last_state, created_at, batch_uuid, selection_index, item_uuid)"
+        }
+      ]
+    },
+    {
+      "name": "idx_upload_intents_digest",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_upload_intents_digest ON upload_intents (local_binding_id, expected_sha256)"
+        }
+      ]
+    },
+    {
+      "name": "idx_upload_intents_path",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_upload_intents_path ON upload_intents (local_binding_id, source_path)"
+        }
+      ]
+    },
+    {
+      "name": "idx_upload_intents_run",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_upload_intents_run ON upload_intents (local_binding_id, run_id, last_state)"
+        }
+      ]
+    },
+    {
+      "name": "idx_upload_intents_order",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_upload_intents_order ON upload_intents (local_binding_id, parent_item_uuid, created_at, batch_uuid, selection_index, item_uuid)"
+        }
+      ]
+    },
+    {
+      "name": "idx_upload_intents_top_counts",
+      "sql": [
+        {
+          "dialect": "sqlite",
+          "sql": "CREATE INDEX idx_upload_intents_top_counts ON upload_intents (local_binding_id, parent_item_uuid, last_state, last_error_code, batch_uuid, expected_sha256)"
         }
       ]
     }

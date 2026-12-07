@@ -1,9 +1,8 @@
-// Phase 9 §5 / SC-07 / SC-26 / D7 / 9-U11 / 9-R02 (unit half): Home
-// registers `home.rediscover` and `home.more_from_artists` after the recents
-// rail, each hideable through `HomeLayoutPreferences` (the registry filters a
-// hidden section out; Home's widget tree is not edited). The sections render
-// only what `HomeSuggestionsControls` says and forward every input to it.
-import 'package:drift/native.dart';
+// Home registers `home.rediscover` and `home.more_from_artists` after the
+// recents rail, each hideable through `HomeLayoutPreferences` (the registry
+// filters a hidden section out; Home's widget tree is not edited). The
+// sections render only what `HomeSuggestionsControls` says and forward every
+// input to it.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,6 +16,8 @@ import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../helpers/test_database.dart';
 
 import '../browse_harness.dart';
 import '../../helpers/fake_home_controls.dart';
@@ -99,13 +100,10 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     fake = _FakeSuggestions();
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   /// [inScaffold]: inside a Scaffold, as in the shell, so a notice shows.
@@ -272,8 +270,8 @@ void main() {
       await teardownTree(tester);
     });
 
-    // Owner decision 5 (2026-11-17), APP-OTHER-1 D5: a card tap whose
-    // playback does not start shows the playback message as a notice.
+    // A card tap whose playback does not start shows the playback message
+    // as a notice.
     testWidgets('a card tap that does not start playback says so', (
       tester,
     ) async {

@@ -1,10 +1,9 @@
-// Phase 7B.2c S1: the item fields the review flow reads (server as built:
-// backend/app/models/uploads.py `UploadItemOut`; 7A.2c detected metadata v1,
-// 7A.2d kind / skipped_members, 7A.3a tag_write_supported, 7A.3b result and
-// conflict fields) and the request bodies of commit and resolve-duplicate
-// (spec §4). Null means unknown, never false and never 0; an absent field
-// (an older server) reads as null. The bodies are canonical JSON, so the same
-// request always freezes to the same text (SC-14: a changed body under one
+// The item fields the review flow reads (backend/app/models/uploads.py
+// `UploadItemOut`: detected metadata, kind / skipped_members,
+// tag_write_supported, result and conflict fields) and the request bodies of
+// commit and resolve-duplicate. Null means unknown, never false and never 0; an
+// absent field (an older server) reads as null. The bodies are canonical JSON,
+// so the same request always freezes to the same text (a changed body under one
 // operation id is a conflict).
 import 'dart:convert';
 

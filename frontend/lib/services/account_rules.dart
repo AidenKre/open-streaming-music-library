@@ -1,4 +1,4 @@
-/// The server's minimum password length (spec 5.1), in characters.
+/// The server's minimum password length, in characters.
 const minPasswordLength = 8;
 
 /// Client-side checks for creating an account: a message to show, or null.

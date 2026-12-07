@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -10,6 +9,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
 
 
 // Every test runs under `testWidgets` for its fake clock: `tester.pump(d)`
@@ -33,8 +33,14 @@ TrackUI _track(String uuid, {String? filePath, int revision = 1}) => TrackUI(
   hasAlbumArt: false,
 );
 
-LibrarySearchResults _tracks(List<TrackUI> tracks) =>
-    (artists: const <ArtistUI>[], albums: const [], tracks: tracks);
+LibrarySearchResults _tracks(List<TrackUI> tracks, {bool more = false}) => (
+  artists: const <ArtistUI>[],
+  albums: const [],
+  tracks: tracks,
+  moreArtists: false,
+  moreAlbums: false,
+  moreTracks: more,
+);
 
 class _SearchCall {
   _SearchCall(this.query, this.types, this.limitPerType, this.downloadedOnly);
@@ -43,7 +49,8 @@ class _SearchCall {
   final int limitPerType;
   final bool downloadedOnly;
   final _done = Completer<LibrarySearchResults>();
-  void complete(List<TrackUI> tracks) => _done.complete(_tracks(tracks));
+  void complete(List<TrackUI> tracks, {bool more = false}) =>
+      _done.complete(_tracks(tracks, more: more));
   void completeWith(LibrarySearchResults results) => _done.complete(results);
   void fail(Object error) => _done.completeError(error);
 }
@@ -96,10 +103,8 @@ void main() {
 
   setUp(() {
     downloadedOnly = false;
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
   });
-
-  tearDown(() async => db.close());
 
   LibrarySearchController make(
     BrowseRepository repo, {
@@ -251,9 +256,8 @@ void main() {
       expect(uuids(c), ['a']);
     });
 
-    // 4A.3 (phase-4 §SC-19): a failure now RETAINS the previous results
-    // (with the error indicator) instead of emptying them. With no previous
-    // results the list is still empty, so this test keeps its expectations.
+    // A failure RETAINS the previous results (with the error indicator)
+    // instead of emptying them; with no previous results the list stays empty.
     testWidgets('a failed search ends the in-flight state with empty results', (
       tester,
     ) async {
@@ -613,8 +617,8 @@ void main() {
       expect(uuids(c), ['red']);
     });
 
-    // Audit 4A(a) m3: rows kept after a failure must not keep the download
-    // state a dropped patch would have fixed.
+    // Rows kept after a failure must not keep the download state a dropped
+    // patch would have fixed.
     for (final patchFirst in [true, false]) {
       testWidgets('a patch dropped by a newer query that then fails is redone '
           'for the kept rows (patch lands ${patchFirst ? 'before' : 'after'} '
@@ -644,8 +648,8 @@ void main() {
       });
     }
 
-    // Re-audit 4A #5: clear() discards a pending redo (no stale extra
-    // re-patch on a later failed search).
+    // clear() discards a pending redo (no stale extra re-patch on a later
+    // failed search).
     testWidgets('clear() forgets a patch dropped for a search', (tester) async {
       final repo = _ScriptedRepo(db);
       final c = make(repo);
@@ -819,16 +823,28 @@ void main() {
   });
 
   group('isCapped', () {
-    testWidgets('true when a requested type returns exactly limitPerType', (
+    testWidgets('true when more matches exist than were returned', (
       tester,
     ) async {
       final repo = _ScriptedRepo(db);
       final c = make(repo, limitPerType: 2);
       await commit(tester, c, 'Blue');
       expect(repo.searches.single.limitPerType, 2);
-      repo.searches.single.complete([_track('a'), _track('b')]);
+      repo.searches.single.complete([_track('a'), _track('b')], more: true);
       await tester.pump();
       expect(c.isCapped, isTrue);
+    });
+
+    testWidgets('false at exactly the limit when nothing more exists', (
+      tester,
+    ) async {
+      final repo = _ScriptedRepo(db);
+      final c = make(repo, limitPerType: 2);
+      await commit(tester, c, 'Blue');
+      repo.searches.single.complete([_track('a'), _track('b')]);
+      await tester.pump();
+      expect(c.isCapped, isFalse);
+      expect(c.cappedFor(SearchType.tracks), isFalse);
     });
 
     testWidgets('false below the cap', (tester) async {
@@ -845,13 +861,13 @@ void main() {
       final c = make(repo, types: {SearchType.artists}, limitPerType: 1);
       await commit(tester, c, 'Blue');
       expect(repo.searches.single.types, {SearchType.artists});
-      // A full page of a type nobody asked for (only artists were).
-      repo.searches.single.complete([_track('a')]);
+      // More songs than shown, but only artists were asked for.
+      repo.searches.single.complete([_track('a')], more: true);
       await tester.pump();
       expect(c.isCapped, isFalse);
     });
 
-    testWidgets('cappedFor is per type: only the full, requested types', (
+    testWidgets('cappedFor is per type: only the requested types with more', (
       tester,
     ) async {
       const a1 = ArtistUI(id: 1, name: 'A');
@@ -867,26 +883,29 @@ void main() {
         artists: const [a1, a2],
         albums: const [],
         tracks: [_track('a')],
+        moreArtists: true,
+        moreAlbums: true,
+        moreTracks: false,
       ));
       await tester.pump();
       expect(c.cappedFor(SearchType.artists), isTrue);
-      expect(c.cappedFor(SearchType.tracks), isFalse, reason: '1 < 2');
+      expect(c.cappedFor(SearchType.tracks), isFalse, reason: 'no more');
       expect(c.cappedFor(SearchType.albums), isFalse, reason: 'not requested');
     });
 
-    testWidgets('multi-type: any one requested type at the cap', (
-      tester,
-    ) async {
+    testWidgets('multi-type: any one requested type with more', (tester) async {
       const artist = ArtistUI(id: 1, name: 'A');
       const two = [artist, ArtistUI(id: 2, name: 'B')];
       const a1 = AlbumUI(id: 1, artistId: 1);
       const a2 = AlbumUI(id: 2, artistId: 1);
-      for (final (artists, albums, tracks, capped) in [
-        (two, const <AlbumUI>[], [_track('a')], true),
-        (const [artist], const <AlbumUI>[], [_track('a'), _track('b')], true),
-        (const [artist], const <AlbumUI>[], [_track('a')], false),
-        // Audit 4A(c) #3: albums alone at the cap.
-        (const <ArtistUI>[], const [a1, a2], [_track('a')], true),
+      for (final (artists, albums, tracks, moreA, moreAl, moreT) in [
+        (two, const <AlbumUI>[], [_track('a')], true, false, false),
+        (const [artist], const <AlbumUI>[], [_track('a'), _track('b')], false, false, true),
+        (const [artist], const <AlbumUI>[], [_track('a')], false, false, false),
+        // Exactly the limit of every kind and nothing more.
+        (two, const [a1, a2], [_track('a'), _track('b')], false, false, false),
+        // Albums alone with more.
+        (const <ArtistUI>[], const [a1, a2], [_track('a')], false, true, false),
       ]) {
         final repo = _ScriptedRepo(db);
         final c = make(repo, types: SearchType.values.toSet(), limitPerType: 2);
@@ -895,13 +914,49 @@ void main() {
           artists: artists,
           albums: albums,
           tracks: tracks,
+          moreArtists: moreA,
+          moreAlbums: moreAl,
+          moreTracks: moreT,
         ));
         await tester.pump();
-        expect(c.isCapped, capped, reason: '$artists / $albums / $tracks');
-        expect(c.cappedFor(SearchType.albums), albums.length >= 2);
-        expect(c.cappedFor(SearchType.artists), artists.length >= 2);
-        expect(c.cappedFor(SearchType.tracks), tracks.length >= 2);
+        expect(c.isCapped, moreA || moreAl || moreT);
+        expect(c.cappedFor(SearchType.artists), moreA);
+        expect(c.cappedFor(SearchType.albums), moreAl);
+        expect(c.cappedFor(SearchType.tracks), moreT);
       }
+    });
+
+    testWidgets('a failed fetch keeps the earlier rows and their flag '
+        'together', (tester) async {
+      final repo = _ScriptedRepo(db);
+      final c = make(repo, limitPerType: 2);
+      await commit(tester, c, 'Blue');
+      repo.searches.single.complete([_track('a'), _track('b')], more: true);
+      await tester.pump();
+      expect(c.cappedFor(SearchType.tracks), isTrue);
+
+      await commit(tester, c, 'Blues');
+      repo.searches.last.fail(StateError('db closed'));
+      await tester.pump();
+      expect(c.failed, isTrue);
+      expect(uuids(c), ['a', 'b']);
+      expect(c.cappedFor(SearchType.tracks), isTrue);
+    });
+
+    testWidgets('a download patch keeps the flag with the rows', (
+      tester,
+    ) async {
+      final repo = _ScriptedRepo(db);
+      final c = make(repo, limitPerType: 2);
+      await commit(tester, c, 'Blue');
+      repo.searches.single.complete([_track('a'), _track('b')], more: true);
+      await tester.pump();
+
+      unawaited(c.onDownloadStatusChanged());
+      repo.patches.single.complete([_track('a'), _track('b', filePath: '/b')]);
+      await tester.pump();
+      expect(c.results.tracks[1].isDownloaded, isTrue);
+      expect(c.cappedFor(SearchType.tracks), isTrue);
     });
   });
 

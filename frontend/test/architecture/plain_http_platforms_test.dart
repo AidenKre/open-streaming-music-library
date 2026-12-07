@@ -1,4 +1,4 @@
-// Sign-off OPEN-A-05 (alternative 2): the user types the server address, so
+// The user types the server address, so
 // the app may reach an `http://` server on Android, iOS and macOS, app-wide.
 // This pins that choice in the three platform files; changing any of them
 // fails here.

@@ -1,9 +1,9 @@
 """Every file-moving tag edit and conversion forces the folder change to disk.
 
-Sign-off OPEN-A-03, the folder flush. A rename is durable only once the folders
-that name the file are flushed; without it a power cut can lose the rename while
-the database commit that followed it survives. Deletion and uploads already flush
-(``fsync_dir``); the edit and conversion writers now do the same: the folders from
+The folder flush. A rename is durable only once the folders that name the file
+are flushed; without it a power cut can lose the rename while the database
+commit that followed it survives. Deletion and uploads already flush
+(``fsync_dir``); the edit and conversion writers do the same: the folders from
 the file's new folder up to the owner's root, and the staging folder it came from,
 before the step after which the old state can no longer be recovered (the
 database commit for a move, the journal row's delete for an in-place replace).

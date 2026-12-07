@@ -1,4 +1,4 @@
-"""The crash matrix of "replace a track's file" (refactor piece BE-REPLACE, stage 1).
+"""The crash matrix of "replace a track's file".
 
 Four writers swap a track's audio file (``tests/replace_matrix_rig.py`` says how
 they are run and what is faked):
@@ -20,15 +20,15 @@ before that step, in two ways, and then lets the real recovery run:
   request, or the idle pass meets what is left, and then the next start.
 
 The expected outcome of each cell is written in the tables below, from the
-guarantees of the work order (section 7.3, G1 to G11), not read off the code:
+guarantees of the write order, not read off the code:
 
-- the catalog's commit decides (G2 to G6): a moving writer stopped before its
+- the catalog's commit decides: a moving writer stopped before its
   commit ends with the old file at the old path and the catalog unchanged;
   stopped after it, with the new file at the new path and the old file gone;
-- an in-place row exists only if the catalog advanced (G7): stopped after the
+- an in-place row exists only if the catalog advanced: stopped after the
   row, the staged copy is put in place by the next start;
 - a running server never deletes a library file and never places converted
-  bytes (G10): where finishing a row needs that, the track's next file
+  bytes: where finishing a row needs that, the track's next file
   operations are refused until the next start ("held");
 - after a same-file conversion's bytes changed under a revision clients may
   have seen, the next start bumps the revision again.
@@ -73,6 +73,7 @@ in this matrix; these run real ffmpeg where marked):
   ``tests/test_startup_recovery_order.py`` compares with main.py's.
 """
 
+from contextlib import ExitStack
 from dataclasses import dataclass, replace
 from typing import Optional
 
@@ -80,9 +81,8 @@ import pytest
 
 from app.database.database import Database
 from tests.crash import Crash
-from tests.replace_matrix_rig import (
+from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixture)
     ANY_TEXT,
-    DB_ONLY,
     DB_READS,
     DB_WRITES,
     NEW,
@@ -98,32 +98,33 @@ from tests.replace_matrix_rig import (
     each_killed_start,
     master,
     meet_at_runtime,
+    replace_worlds,
 )
 
 # --- the steps of an undisturbed run ------------------------------------------------------------------
 
-# The order of journal, disk, flush and database steps (work order 7.1). A step
-# added, dropped or moved by a later change shows here first.
+# The order of journal, disk, flush and database steps. A step added,
+# dropped or moved by a later change shows here first.
 CLEAN_STEPS = {
     "W1": [
         "fs.mkdir staging",
         "fs.flush T",  # the staged copy is flushed before anything names it
         "db.insert_journal_entry",
-        "db.make_durable",  # G2: one flush is tried before a file appears at the new path
+        "db.make_durable",  # one flush is tried before a file appears at the new path
         "fs.mkdir dir(N)",
         "fs.replace T -> N",
-        "fs.flush dir(N)",  # G4: the move is flushed before the commit
+        "fs.flush dir(N)",  # the move is flushed before the commit
         "fs.flush root",
         "fs.flush staging",
         "db.apply_track_metadata_edit",
-        "db.make_durable",  # G6: the old file goes only after a durable point
+        "db.make_durable",  # the old file goes only after a durable point
         "fs.unlink O",
         "fs.rmdir dir(O)",
         "db.delete_journal_entry",
-        "signal.notify",  # G8
+        "signal.notify",
     ],
     "W2": [
-        "db.mark_conversion_job_running",
+        "db.claim_next_conversion",
         "ledger.reserve",
         "fs.unlink C",
         "fs.flush T",
@@ -134,7 +135,7 @@ CLEAN_STEPS = {
         "fs.flush root",
         "fs.flush staging",
         "db.complete_conversion_job",
-        "cache.evict",  # G11: eviction comes before the row's deletion
+        "cache.evict",  # eviction comes before the row's deletion
         "default_cache.evict",
         "db.make_durable",
         "fs.unlink O",
@@ -142,13 +143,12 @@ CLEAN_STEPS = {
         "signal.notify",
         "cache.evict",
         "default_cache.evict",
-        "ledger.release",  # G11: once
+        "ledger.release",  # once
     ],
     "W3": [
         "fs.mkdir staging",
         "fs.flush T",
-        "db.apply_track_metadata_edit",  # G7: the row exists only if the catalog advanced
-        "db.insert_journal_entry",
+        "db.apply_track_metadata_edit",  # the row is saved in the catalog's own commit
         "fs.replace T -> O",
         "fs.flush dir(O)",
         "fs.flush staging",
@@ -157,7 +157,7 @@ CLEAN_STEPS = {
         "signal.notify",
     ],
     "W4": [
-        "db.mark_conversion_job_running",
+        "db.claim_next_conversion",
         "ledger.reserve",
         "fs.unlink C",
         "fs.flush T",
@@ -176,10 +176,10 @@ CLEAN_STEPS = {
         "ledger.release",
     ],
 }
-# From this step to the row's deletion the track's lock is held (G1).
+# From this step to the row's deletion the track's lock is held.
 FIRST_JOURNALED_STEP = {
     "W1": "db.insert_journal_entry", "W2": "db.insert_journal_entry",
-    "W3": "db.insert_journal_entry", "W4": "db.complete_conversion_job",
+    "W3": "db.apply_track_metadata_edit", "W4": "db.complete_conversion_job",
 }
 CLEAN_END = {
     "W1": Expect(NEW, 1, "stale"),
@@ -190,8 +190,8 @@ CLEAN_END = {
 
 
 @pytest.mark.parametrize("name", list(WRITERS))
-def test_an_undisturbed_run_takes_its_steps_in_this_order(tmp_path, monkeypatch, name):
-    world = build_world(tmp_path, monkeypatch, WRITERS[name])
+def test_an_undisturbed_run_takes_its_steps_in_this_order(tmp_path, replace_worlds, name):
+    world = replace_worlds(tmp_path, WRITERS[name])
 
     world.run_writer()
 
@@ -224,15 +224,13 @@ def _shape(world) -> dict:
 def test_a_world_does_not_depend_on_the_worlds_built_before_it(tmp_path, monkeypatch, name):
     """The rig builds each writer's seeded database once per test process. A
     world built later in the process must be the same world: the same folders
-    and files, the same rows, and its undisturbed run takes the same steps
-    (a full run once failed here: the first conversion world of a process had
-    its staging folder, later ones did not)."""
+    and files, the same rows, and its undisturbed run takes the same steps."""
     shapes = []
     for number in (1, 2, 3):
         folder = tmp_path / f"world-{number}"
         folder.mkdir()
-        with monkeypatch.context() as patch:
-            world = build_world(folder, patch, WRITERS[name])
+        with monkeypatch.context() as patch, ExitStack() as cleanup:
+            world = build_world(folder, patch, WRITERS[name], cleanup=cleanup)
             shapes.append(_shape(world))
             world.run_writer()
             assert world.recorder.steps == CLEAN_STEPS[name], number
@@ -240,16 +238,16 @@ def test_a_world_does_not_depend_on_the_worlds_built_before_it(tmp_path, monkeyp
 
 
 def test_two_writers_that_differ_only_in_their_old_audio_get_their_own_seed(tmp_path, monkeypatch):
-    """Pre-merge D2-01: the seed cache is keyed on the whole writer, so a variant
-    with another old file (same name and paths) never gets the seed of a writer
-    built before it in the same process."""
+    """The seed cache is keyed on the whole writer, so a variant with another
+    old file (same name and paths) never gets the seed of a writer built before
+    it in the same process."""
     variant = replace(WRITERS["W1"], old_audio="Z")
     worlds = []
     for number, writer in enumerate((WRITERS["W1"], variant)):
         folder = tmp_path / f"world-{number}"
         folder.mkdir()
-        with monkeypatch.context() as patch:
-            world = build_world(folder, patch, writer)
+        with monkeypatch.context() as patch, ExitStack() as cleanup:
+            world = build_world(folder, patch, writer, cleanup=cleanup)
             worlds.append((world.old.read_bytes(), world.identity()["exact_digest"]))
     assert worlds[0][0] == master("A", *WRITERS["W1"].old_tags)
     assert worlds[1][0] == master("Z", *variant.old_tags)
@@ -324,7 +322,7 @@ CELLS = {
         Cell("signal.notify", E_NEW),
     ],
     "W2": [
-        Cell("db.mark_conversion_job_running", C_QUEUED),
+        Cell("db.claim_next_conversion", C_QUEUED),
         Cell("ledger.reserve", C_OLD),
         Cell("fs.unlink C", C_OLD),
         Cell("fs.flush T", C_OLD),
@@ -339,17 +337,15 @@ CELLS = {
         Cell("fs.unlink O", C_NEW, held=True),
         Cell("db.delete_journal_entry", C_NEW),
         # No row is left for the next start to evict the caches by: the eviction
-        # must already have happened (G11).
+        # must already have happened.
         Cell("signal.notify", C_DONE),
         Cell("ledger.release", C_DONE),
     ],
-    # W3, an edit in place. The row is written after the commit: stopped between
-    # the two, the catalog has the new tags and the file keeps the old ones (the
-    # same audio; the state an edit of the catalog alone leaves).
+    # W3, an edit in place. The row is saved in the edit's own commit: stopped
+    # before it, nothing changed; after it, the row redoes the swap.
     "W3": [
         Cell("fs.flush T", E_OLD),
         Cell("db.apply_track_metadata_edit", E_OLD),
-        Cell("db.insert_journal_entry", Expect(DB_ONLY, 1, "kept")),
         # The same audio with other tags: a running server may put it in place.
         Cell("fs.replace T -> O", E_NEW),
         Cell("fs.flush dir(O)", E_NEW),
@@ -359,7 +355,7 @@ CELLS = {
         Cell("signal.notify", E_NEW),
     ],
     "W4": [
-        Cell("db.mark_conversion_job_running", C_QUEUED),
+        Cell("db.claim_next_conversion", C_QUEUED),
         Cell("ledger.reserve", C_OLD),
         Cell("fs.unlink C", C_OLD),
         Cell("fs.flush T", C_OLD),
@@ -410,8 +406,8 @@ def test_the_rig_classifies_real_database_methods_only():
 
 
 @pytest.mark.parametrize("name, cell", ALL_CELLS)
-def test_a_kill_before_the_step_then_the_next_start(tmp_path, monkeypatch, name, cell):
-    world = build_world(tmp_path, monkeypatch, WRITERS[name])
+def test_a_kill_before_the_step_then_the_next_start(tmp_path, replace_worlds, name, cell):
+    world = replace_worlds(tmp_path, WRITERS[name])
     try:
         world.recorder.place(cell.step, nth=cell.nth)
         world.recorder.run_killed(world.run_writer)
@@ -426,6 +422,12 @@ def test_a_kill_before_the_step_then_the_next_start(tmp_path, monkeypatch, name,
         world.recorder.thaw()
 
 
+# Per writer: the killed states this module already ran through the second
+# kill, with their expectation and their count of killed starts. A cell that
+# leaves the same state asserts the same expectation and does not run it again.
+_SECOND_KILL_SEEN: dict[str, dict] = {}
+
+
 @pytest.mark.parametrize("name, cell", DISTINCT_CELLS)
 def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name, cell):
     """The next start is itself killed before its first step, its second, ...
@@ -438,7 +440,8 @@ def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name
 
     killed = each_killed_start(
         tmp_path, monkeypatch, name, killed_writer,
-        lambda world: check_final(world, replace(cell.kill, extra_bumps=True)))
+        lambda world: check_final(world, replace(cell.kill, extra_bumps=True)),
+        seen=_SECOND_KILL_SEEN.setdefault(name, {}), expect=cell.kill)
 
     assert killed > 0, "the next start took no step at all"
 
@@ -448,8 +451,8 @@ def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name
 
 @pytest.mark.parametrize("path", RUNTIME_PATHS)
 @pytest.mark.parametrize("name, cell", DISTINCT_CELLS)
-def test_an_interruption_the_server_survives(tmp_path, monkeypatch, name, cell, path):
-    world = build_world(tmp_path, monkeypatch, WRITERS[name])
+def test_an_interruption_the_server_survives(tmp_path, replace_worlds, name, cell, path):
+    world = replace_worlds(tmp_path, WRITERS[name])
     world.recorder.place(cell.step, nth=cell.nth)
     with pytest.raises(Crash):
         world.run_writer()
@@ -474,20 +477,20 @@ def test_an_interruption_the_server_survives(tmp_path, monkeypatch, name, cell, 
 @pytest.mark.parametrize("path", ["edit", "conversion"])
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_a_kill_while_the_running_server_takes_a_move_back(
-    tmp_path, monkeypatch, name, path, step, stranger
+    tmp_path, replace_worlds, name, path, step, stranger
 ):
     """A moving writer was interrupted before its move and the server lived on:
     its journal row and its staged copy are left, and nothing is at the new
     path. The same track's next edit or conversion request takes the move back:
     the row goes and the staged copy goes. A kill between the two must not
     leave a row without its staged copy: recovery reads that as "the move
-    happened" (G3), and would remove a file that appears at the new path
+    happened", and would remove a file that appears at the new path
     afterwards as the operation's own. With ``stranger`` such a file appears,
     and the next start leaves it alone. Without, nothing appears, and no folder
     the interrupted move made is left behind: once the row is gone the next
     start has nothing to learn the folder from, so it must go before the row."""
     writer = WRITERS[name]
-    world = build_world(tmp_path, monkeypatch, writer)
+    world = replace_worlds(tmp_path, writer)
     world.recorder.place("fs.replace T -> N")
     with pytest.raises(Crash):
         world.run_writer()
@@ -515,12 +518,12 @@ def test_a_kill_while_the_running_server_takes_a_move_back(
 
 
 @pytest.mark.parametrize("step", ["db.delete_journal_entry", "fs.unlink T"])
-def test_a_kill_while_a_refused_move_is_taken_back_leaves_no_folder(tmp_path, monkeypatch, step):
+def test_a_kill_while_a_refused_move_is_taken_back_leaves_no_folder(tmp_path, replace_worlds, step):
     """The move itself is refused after its folder was made: the writer deletes
     its row and its staged copy. Killed between the two, the next start finds a
     staged copy no row names and nothing else: the folder the refused move made
     is gone already."""
-    world = build_world(tmp_path, monkeypatch, WRITERS["W1"])
+    world = replace_worlds(tmp_path, WRITERS["W1"])
     try:
         world.recorder.place("fs.replace T -> N", "raise", error=OSError(13, "Permission denied"))
         world.recorder.place(step)

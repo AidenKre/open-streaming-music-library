@@ -213,7 +213,7 @@ class _NowPlayingViewState extends ConsumerState<_NowPlayingView> {
                 overflow: TextOverflow.ellipsis,
               ),
               // A codec this device can't decode only ever plays as a
-              // transcoded stream (review major 1).
+              // transcoded stream.
               if (unsupportedCodec != null) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -418,7 +418,7 @@ class _QueueViewState extends ConsumerState<_QueueView> {
   static const _itemExtent = 65.0;
 
   final _scrollController = ScrollController();
-  // Paging state and row inputs live in the controller (SC-27); this view
+  // Paging state and row inputs live in the controller; this view
   // keeps only scroll geometry.
   // Created eagerly: dispose must never be its first use (an empty queue
   // never touches it in build).
@@ -640,7 +640,7 @@ class _QueueViewState extends ConsumerState<_QueueView> {
     }
 
     // A failed read: the text and Retry, alone or, with rows still on
-    // screen, above them (other-issues row 69).
+    // screen, above them.
     final errorNotice = _list.error == null
         ? null
         : Column(

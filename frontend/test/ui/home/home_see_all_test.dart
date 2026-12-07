@@ -1,8 +1,6 @@
-// Phase 6 §3 (See all) / §7 ("When closing/reopening the route, take a fresh
-// snapshot") / 6-U09: the Home rail header's "See all" opens the grid with
-// Home's current chip value; it is offered only when the rail has content to
-// see (Ready) or was emptied by the chip (filtered empty).
-import 'package:drift/native.dart';
+// The Home rail header's "See all" opens the grid with Home's current chip
+// value; it is offered only when the rail has content to see (Ready) or was
+// emptied by the chip (filtered empty).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
 import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
@@ -38,7 +37,7 @@ void main() {
   late List<FakeSeeAllRecentsControls> controls;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     harness = await BrowseHarness.create(db);
     opened = [];
     controls = [];

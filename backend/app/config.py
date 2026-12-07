@@ -1,8 +1,10 @@
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Optional
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.core.byte_sizes import parse_size
 
 # The settings file, relative to the working directory: Settings reads it, and
 # start-up warns when it is readable by group or others.
@@ -23,16 +25,18 @@ class Settings(BaseSettings):
     enable_upload_janitor: bool = True  # periodically expires and cleans staged uploads; off leaves them until the next start
     upload_janitor_interval_s: int = Field(3600, ge=1)  # seconds between periodic janitor passes
     upload_stage_expiry_s: int = Field(7 * 86400, ge=1)  # an unconfirmed staged item expires after this long without progress
+    upload_stage_expiry_grace_s: int = Field(86400, ge=0)  # after the server was not running for this long, nothing expires until it has run this long again
     upload_retention_s: int = Field(30 * 86400, ge=1)  # ended batch and item records are pruned after this long
     library_delete_enabled: bool = False  # operator switch for server-side library delete; off hides it and refuses it
     enable_deletion_worker: bool = True  # executes accepted server deletion jobs; off leaves them pending until a start with it on
     deletion_janitor_interval_s: int = Field(3600, ge=1)  # seconds between the deletion worker's retries of pending committed clean-ups
     enable_identity_worker: bool = True  # background audio-identity scan; off stops identity backfill and recompute
-    enable_lastfm_sender: bool = True  # test seam, not an operator setting (off silently queues listens without sending); left out of the operator guide
+    enable_lastfm_sender: bool = True  # test seam, not an operator setting (off silently queues listens without sending); listed in the operator guide only to say: leave it on
 
     # Encoded tracks cache (used for transcoded streams)
-    encoded_cache_size_gb: float = 5.0
-    encoded_cache_prefetch_workers: int = 4
+    encoded_cache_size_gb: float = Field(5.0, gt=0, allow_inf_nan=False)
+    # Playback prefetch threads; unset means min(4, the work pool's hard maximum).
+    encoded_cache_prefetch_workers: Optional[int] = Field(None, ge=1)
     prefetch_lookahead: int = 20
 
     # Default streaming quality preset. The master admin's user_settings value
@@ -106,29 +110,37 @@ class Settings(BaseSettings):
 
     # Upload limits. Advertised and enforced only through
     # services/upload_limits.effective_upload_limits, which applies the caps.
-    # They apply to uploads only, except upload_max_compression_ratio, which is
-    # also the bomb guard of archives in import folders (import_archive).
     upload_max_files_per_batch: int = Field(100, ge=1)
-    upload_max_file_bytes: int = Field(250 * 1024**2, ge=1)
+    # Optional per-file limit; unset means no file is refused for its size.
+    upload_max_file_bytes: Optional[int] = Field(None, ge=1)
     upload_max_batch_bytes: int = Field(2 * 1024**3, ge=1)
-    upload_max_expanded_bytes_per_batch: int = Field(2 * 1024**3, ge=1)
-    upload_max_expanded_member_bytes: int = Field(250 * 1024**2, ge=1)
-    upload_max_audio_items_per_batch: int = Field(1000, ge=1)
-    # Counts ignored non-audio entries too.
-    upload_max_archive_members: int = Field(2000, ge=1)
-    upload_max_compression_ratio: int = Field(100, ge=1)
-    # Archives in import folders: a guard against archives built to overwhelm
-    # the server with huge numbers of tiny files, not a size limit (a box set
-    # has hundreds to a few thousand entries, a whole-library archive tens of
-    # thousands). Counts ignored non-audio entries too.
-    import_archive_max_entries: int = Field(100_000, ge=1)
-    upload_max_receives: int = Field(2, ge=1)
-    upload_staged_quota_bytes: int = Field(10 * 1024**3, ge=1)
-    # Per-user fairness: one user's share of the receive and staging limits.
-    upload_max_receives_per_user: int = Field(1, ge=1)
-    upload_user_staged_quota_bytes: int = Field(5 * 1024**3, ge=1)
+    # The one archive rule, for uploaded ZIPs and import-folder archives alike
+    # (services/upload_zip.archive_limits): only the bomb guards.
+    archive_max_entries: int = Field(100_000, ge=1)
+    archive_max_compression_ratio: int = Field(100, ge=1)
+    # Transfers at once from one sign-in; the count lives in services/transfer_count.
+    upload_max_receives_per_device: int = Field(4, ge=1)
     # Server-internal free-disk floor for the storage ledger; not advertised.
     storage_free_space_floor_bytes: int = Field(256 * 1024**2, ge=0)
+
+    # Each user's storage limit unless they have their own: bytes, 200G, 1.5T, or none for
+    # no limit (core/byte_sizes.parse_size; zero or nonsense stops the start). A change
+    # needs a restart.
+    storage_limit_default_bytes: int | None = 107374182400
+
+    # Work pool. None means the default: the usable cores for the hard maximum,
+    # the hard maximum minus one (at least 1) for the base budget. A value above
+    # the hard maximum is clamped at start, with a warning (services/work_pool).
+    work_pool_max_slots: int | None = Field(None, ge=1)
+    work_pool_slots: int | None = Field(None, ge=1)
+    # The budget follows playback and the machine's load (services/work_pool);
+    # off keeps it at the base budget.
+    work_pool_adaptive: bool = True
+    # The age at which the oldest waiting job of a source counts as stuck, per level
+    # (services/work_monitor): the operator's WARNING.
+    work_backlog_interactive_age_s: int = Field(900, ge=60)
+    work_backlog_bulk_age_s: int = Field(86_400, ge=60)
+    work_backlog_maintenance_age_s: int = Field(604_800, ge=60)
 
     model_config = SettingsConfigDict(
         env_file=ENV_FILE, env_file_encoding="utf-8", validate_default=True
@@ -141,6 +153,17 @@ class Settings(BaseSettings):
         if self.fp_min_overlap > self.fp_min_items:
             raise ValueError("fp_min_overlap must be <= fp_min_items")
         return self
+
+    @field_validator("storage_limit_default_bytes", mode="before")
+    @classmethod
+    def _storage_limit_is_a_size(cls, value):
+        if value is None or isinstance(value, bool):
+            return value
+        if isinstance(value, int):
+            value = str(value)
+        if not isinstance(value, str):
+            return value
+        return parse_size(value)
 
     @field_validator("osml_admin_password_file", "fpcalc_path", mode="before")
     @classmethod
@@ -159,4 +182,24 @@ class Settings(BaseSettings):
         return value.expanduser().resolve()
 
 
-settings = Settings()
+class _RefusedSettings:
+    """What ``settings`` is when the environment holds a value ``Settings`` refuses.
+    Importing this module must not raise (the admin tool names the setting in one
+    line and still prints its ``--help``); the server's first read of any setting
+    raises the original ``ValidationError``, so it still refuses to start."""
+
+    def __init__(self, error: ValidationError):
+        object.__setattr__(self, "_error", error)
+
+    def __getattr__(self, name):
+        raise object.__getattribute__(self, "_error")
+
+
+def _load_settings():
+    try:
+        return Settings()
+    except ValidationError as exc:
+        return _RefusedSettings(exc)
+
+
+settings = _load_settings()

@@ -148,8 +148,10 @@ class DeletionPart(DatabaseCore):
 
     def create_deletion_job(self, request, *, owner_id: int, now: int) -> bool:
         """True for a new job, False for an exact replay. The operation hash is
-        order-normalised (plan D6); the job keeps the request order. Targets are
-        stored as given: nothing is looked up."""
+        order-normalised; the job keeps the request order. Targets are
+        stored as given, each with the title, artist and album the caller's own
+        catalog holds for it now (NULL when it is not the caller's live track:
+        another user's, unknown or already deleted; never another user's names)."""
         owner = _require_owner(owner_id)
         op = str(request.operation_uuid)
         targets = [(str(t.uuid_id), t.base_revision) for t in request.targets]
@@ -169,14 +171,19 @@ class DeletionPart(DatabaseCore):
                 " VALUES (?, ?, ?, 'accepted')",
                 (owner, op, now),
             )
-            conn.executemany(
-                "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id,"
-                " position, base_revision, status) VALUES (?, ?, ?, ?, ?, 'pending')",
-                [
-                    (owner, op, uuid_id, index, revision)
-                    for index, (uuid_id, revision) in enumerate(targets)
-                ],
-            )
+            # The owner and uuid tests are in the ON clauses, never a WHERE: a
+            # WHERE on the joined tables would drop the item of another user's,
+            # a deleted or an unknown target.
+            for index, (uuid_id, revision) in enumerate(targets):
+                conn.execute(
+                    "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id,"
+                    " position, base_revision, status, title, artist, album)"
+                    " SELECT ?, ?, x.uuid_id, ?, ?, 'pending', m.title, m.artist, m.album"
+                    " FROM (SELECT ? AS uuid_id) x"
+                    " LEFT JOIN tracks t ON t.uuid_id = x.uuid_id AND t.owner_id = ?"
+                    " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
+                    (owner, op, index, revision, uuid_id, owner),
+                )
             self._set_operation_result_in(
                 conn, owner_id=owner, operation_uuid=op, result_ref=op
             )
@@ -185,15 +192,24 @@ class DeletionPart(DatabaseCore):
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:
         """Claim the first pending deletion item of any owner (job created_at,
         operation_uuid, item position) by a pending -> running CAS stamping
-        ``boot_id`` (SC-16d). None when nothing is pending."""
+        ``boot_id``. None when nothing is pending.
+
+        The job is found first, walking the unfinished jobs in order through
+        ``idx_deletion_jobs_claim`` (a job with a pending item is 'accepted'),
+        then its first pending item, so no claim sorts every pending item."""
         with self._connection(commit=True, immediate=True) as conn:
             row = conn.execute(
                 "SELECT i.owner_id, i.operation_uuid, i.uuid_id, i.base_revision"
-                " FROM deletion_job_items i JOIN deletion_jobs j"
-                " ON j.owner_id = i.owner_id AND j.operation_uuid = i.operation_uuid"
-                " JOIN users u ON u.id = i.owner_id"
-                " WHERE i.status = 'pending' AND u.deleting_at IS NULL"
-                " ORDER BY j.created_at, i.operation_uuid, i.position LIMIT 1"
+                " FROM deletion_job_items i WHERE i.status = 'pending'"
+                " AND (i.owner_id, i.operation_uuid) = ("
+                "SELECT j.owner_id, j.operation_uuid FROM deletion_jobs j"
+                " JOIN users u ON u.id = j.owner_id"
+                " WHERE j.status = 'accepted' AND u.deleting_at IS NULL"
+                " AND EXISTS (SELECT 1 FROM deletion_job_items p"
+                " WHERE p.owner_id = j.owner_id AND p.operation_uuid = j.operation_uuid"
+                " AND p.status = 'pending')"
+                " ORDER BY j.created_at, j.operation_uuid, j.owner_id LIMIT 1)"
+                " ORDER BY i.position LIMIT 1"
             ).fetchone()
             if row is None:
                 return None
@@ -257,6 +273,22 @@ class DeletionPart(DatabaseCore):
                 (owner, operation_uuid),
             )
 
+    @staticmethod
+    def _track_unchanged_in(
+        conn, uuid_id: str, owner: int, base_revision: int, original_path: str
+    ) -> bool:
+        """The deletion's recheck: the owner's track still exists at the revision
+        and the path the deletion was planned against."""
+        track = conn.execute(
+            "SELECT revision, file_path FROM tracks WHERE uuid_id = ? AND owner_id = ?",
+            (uuid_id, owner),
+        ).fetchone()
+        return (
+            track is not None
+            and track["revision"] == base_revision
+            and str(track["file_path"]) == str(original_path)
+        )
+
     def begin_track_deletion(
         self,
         *,
@@ -285,15 +317,7 @@ class DeletionPart(DatabaseCore):
             ).fetchone()
             if leased is None:
                 return "gone"
-            track = conn.execute(
-                "SELECT revision, file_path FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner),
-            ).fetchone()
-            if (
-                track is None
-                or track["revision"] != base_revision
-                or str(track["file_path"]) != str(original_path)
-            ):
+            if not self._track_unchanged_in(conn, uuid_id, owner, base_revision, original_path):
                 return "conflict"
             if self._deletion_busy_in(conn, uuid_id, owner):
                 return "busy"
@@ -342,15 +366,7 @@ class DeletionPart(DatabaseCore):
         if any(d not in ITEM_DETAIL_CODES for d in details):
             raise ValueError("unknown item detail code")
         with self._connection(commit=True, immediate=True) as conn:
-            track = conn.execute(
-                "SELECT revision, file_path FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner),
-            ).fetchone()
-            if (
-                track is None
-                or track["revision"] != base_revision
-                or str(track["file_path"]) != str(original_path)
-            ):
+            if not self._track_unchanged_in(conn, uuid_id, owner, base_revision, original_path):
                 raise DeletionRecheckFailed(uuid_id)
             revision = self._delete_track_in(conn, uuid_id, owner_id=owner)
             cursor = conn.execute(
@@ -524,7 +540,7 @@ class DeletionPart(DatabaseCore):
                 return None
             items = conn.execute(
                 "SELECT uuid_id, position, base_revision, status, error_code,"
-                " tombstone_revision, detail_json FROM deletion_job_items"
+                " tombstone_revision, detail_json, title, artist, album FROM deletion_job_items"
                 " WHERE owner_id = ? AND operation_uuid = ? ORDER BY position",
                 (owner, key),
             ).fetchall()
@@ -535,18 +551,27 @@ class DeletionPart(DatabaseCore):
         }
 
     def list_deletion_jobs(
-        self, *, owner_id: int, after: tuple[int, str] | None, limit: int
+        self,
+        *,
+        owner_id: int,
+        after: tuple[int, str] | None,
+        limit: int,
+        unfinished: bool = False,
     ) -> list[dict]:
-        """Keyset page ascending by (created_at, operation_uuid), each job with
+        """Keyset page newest first, descending by (created_at, operation_uuid), each job with
         its non-zero per-status item counts. Jobs are kept until `users delete`
-        removes the user's rows."""
+        removes the user's rows. With ``unfinished`` only jobs whose status is
+        'accepted' (an item still pending or running) are listed, read through
+        the partial index ``idx_deletion_jobs_unfinished``."""
         owner = _require_owner(owner_id)
         sql = "SELECT operation_uuid, created_at FROM deletion_jobs WHERE owner_id = ?"
         params: list = [owner]
+        if unfinished:
+            sql += " AND status = 'accepted'"
         if after is not None:
-            sql += " AND (created_at, operation_uuid) > (?, ?)"
+            sql += " AND (created_at, operation_uuid) < (?, ?)"
             params += [after[0], after[1]]
-        sql += " ORDER BY created_at, operation_uuid LIMIT ?"
+        sql += " ORDER BY created_at DESC, operation_uuid DESC LIMIT ?"
         params.append(limit)
         with self._connection() as conn:
             jobs = [dict(row) for row in conn.execute(sql, params)]

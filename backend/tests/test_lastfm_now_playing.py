@@ -1,9 +1,8 @@
-"""9D.2c (spec §7.10, review 9-U10 Now Playing): at most one waiting notice per
-user in memory, the newest wins; the sender sends it through the gate as
-``track.updateNowPlaying`` after re-reading the user and the track inside the
-gate, or discards it silently (replaced, foreign or unknown track, field rules,
-ineligible user, waited 10 seconds, server not running). Injected clocks only;
-the fake Last.fm never opens a socket."""
+"""At most one waiting notice per user in memory, the newest wins; the sender
+sends it through the gate as ``track.updateNowPlaying`` after re-reading the
+user and the track inside the gate, or discards it silently (replaced, foreign
+or unknown track, field rules, ineligible user, waited 10 seconds, server not
+running). Injected clocks only; the fake Last.fm never opens a socket."""
 
 import uuid
 
@@ -16,19 +15,15 @@ from tests.lastfm_sender_rig import (
     WALL_MS,
     add_track,
     connect_user,
+    during_the_gate_wait,
     execute,
-    make_rig,
     method,
+    rig,  # noqa: F401  (the fixture)
     session_key_for,
     sk,
 )
 
 SIGNING = {"method", "sk", "api_key", "api_sig"}
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
 
 
 def track_fields(rig, index=-1) -> dict:
@@ -92,7 +87,7 @@ def test_only_the_current_notice_can_be_claimed_and_only_once():
 def test_a_dropped_notice_cannot_be_claimed():
     # The ten seconds are enforced by waiting() before the gate and by the gate's bound
     # (the sender passes the notice's remaining life as max_wait_s); claim checks identity
-    # only, so a notice the gate let through within its life is sent (DEV-9D2c-02).
+    # only, so a notice the gate let through within its life is sent.
     notices = NowPlayingNotices(clock=FakeClock())
     notices.put(1, "a")
     [dropped] = notices.waiting()
@@ -122,7 +117,7 @@ def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_t
     assert len(rig.fake.requests) == 1
     assert method(rig) == "track.updateNowPlaying"
     assert sk(rig) == session_key_for("ana")
-    # §7.7 step 5's fields and the length rounded up; no timestamp.
+    # The track's fields and the length rounded up; no timestamp.
     assert track_fields(rig) == {"artist": "Radiohead", "track": "Airbag", "album": "OK Computer",
                                  "duration": "285"}
     assert len(rig.sender.notices) == 0
@@ -131,7 +126,7 @@ def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_t
 @pytest.mark.parametrize(
     "tags, expected",
     [
-        # A deliberately bad but real tag is sent as it is; Last.fm judges it (live gate case).
+        # A deliberately bad but real tag is sent as it is; Last.fm judges it.
         ({"artist": "Unknown Artist", "title": "Track 1", "album": None},
          {"artist": "Unknown Artist", "track": "Track 1", "duration": "285"}),
         # Punctuation is user content, sent unchanged.
@@ -261,10 +256,6 @@ def test_a_user_who_must_not_be_sent_for_gets_no_request(rig, tmp_path, setup):
 # --- read inside the gate ------------------------------------------------------------------
 
 
-def _during_the_gate_wait(rig, action):
-    rig.gate_clock.on_wait.append(lambda timeout: action())
-
-
 @pytest.mark.parametrize(
     "change",
     [
@@ -278,7 +269,7 @@ def _during_the_gate_wait(rig, action):
 def test_a_change_during_the_gate_wait_is_seen_and_nothing_is_sent(rig, tmp_path, change):
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
-    _during_the_gate_wait(rig, lambda: execute(rig, change, (ana,)))
+    during_the_gate_wait(rig, lambda: execute(rig, change, (ana,)))
 
     rig.sender.run_pass()
 
@@ -289,7 +280,7 @@ def test_a_change_during_the_gate_wait_is_seen_and_nothing_is_sent(rig, tmp_path
 def test_a_notice_dropped_during_the_gate_wait_is_not_sent(rig, tmp_path):
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
-    _during_the_gate_wait(rig, lambda: rig.sender.notices.drop(ana))
+    during_the_gate_wait(rig, lambda: rig.sender.notices.drop(ana))
 
     rig.sender.run_pass()
 
@@ -300,7 +291,7 @@ def test_a_notice_replaced_during_the_gate_wait_is_not_sent_and_the_newer_one_is
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title="Old"))
     newer = add_track(rig, tmp_path, ana, title="New")
-    _during_the_gate_wait(rig, lambda: rig.sender.notices.put(ana, newer))
+    during_the_gate_wait(rig, lambda: rig.sender.notices.put(ana, newer))
 
     rig.sender.run_pass()
     assert rig.fake.requests == []
@@ -327,7 +318,7 @@ def test_a_notice_younger_than_ten_seconds_is_sent(rig, tmp_path):
 
 
 def test_a_notice_waits_at_the_gate_only_for_what_is_left_of_its_ten_seconds(rig, tmp_path, monkeypatch):
-    """F903-R-03: the age is measured on the clock the notice was queued on."""
+    """The age is measured on the clock the notice was queued on."""
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))
     rig.gate_clock.advance(4)

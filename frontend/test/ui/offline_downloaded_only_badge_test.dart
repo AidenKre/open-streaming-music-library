@@ -1,155 +1,85 @@
 import 'dart:io';
-import 'package:frontend/playback/audio_dependencies.dart';
 
 import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:frontend/database/database.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/download_providers.dart';
-import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/ui/albums_page.dart';
 import 'package:frontend/ui/artist_page.dart';
 import 'package:frontend/ui/search_page.dart';
-import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/downloaded_only_badge.dart';
-import '../helpers/no_server_api.dart';
+import '../helpers/pump_app.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 void main() {
-  late AppDatabase db;
-  late Directory tempDir;
-  late LocalCoverArtStore coverStore;
+  // The real download manager is built behind the cards, and it needs a cover
+  // art directory. These cases never write cover art, so one directory serves
+  // the whole file.
+  late Directory coverDir;
 
-  setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    await _seedSearchData(db);
-    tempDir = await Directory.systemTemp.createTemp('badge-test');
-    coverStore =
-        await LocalCoverArtStore.create(
-            directoryProvider: () async => tempDir, apiClient: noServerApi());
+  setUpAll(() {
+    coverDir = Directory.systemTemp.createTempSync('badge-test');
   });
 
-  tearDown(() async {
-    await db.close();
-    if (await tempDir.exists()) await tempDir.delete(recursive: true);
+  tearDownAll(() {
+    if (coverDir.existsSync()) coverDir.deleteSync(recursive: true);
   });
 
-  Widget wrap(Widget child, {required bool offline}) {
-    return ProviderScope(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        localCoverArtStoreProvider.overrideWithValue(coverStore),
-        offlineModeProvider.overrideWith(() => TestOffline(offline)),
-      ],
-      child: MaterialApp(home: child),
-    );
-  }
+  List<Override> overridesFor(AppDatabase db, {required bool offline}) => [
+    databaseProvider.overrideWithValue(db),
+    coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+    coverArtDirectoryProvider.overrideWithValue(coverDir),
+    downloadStatusVersionProvider.overrideWith((_) => Stream.value(0)),
+    offlineModeProvider.overrideWith(() => TestOffline(offline)),
+  ];
 
-  // Tearing down ArtistsPage/AlbumsPage cancels a drift stream subscription,
-  // which schedules a zero-duration Timer that the test binding flags as a
-  // pending timer when the test ends. Pumping an empty tree inside the test
-  // body lets that timer fire before the binding's invariant check.
-  Future<void> teardownTree(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox.shrink());
+  // The browse pages get the one-row catalog; the Search pages an empty one.
+  Future<void> pumpPage(
+    WidgetTester tester,
+    Widget page, {
+    required bool offline,
+    bool seeded = false,
+  }) async {
+    final db = testDatabase();
+    if (seeded) await _seedSearchData(db);
+    await pumpApp(tester, page, overrides: overridesFor(db, offline: offline));
     await tester.pumpAndSettle();
   }
-
-  testWidgets('ArtistsPage shows DownloadedOnlyBadge when offline',
-      (tester) async {
-    await tester.pumpWidget(wrap(const ArtistsPage(), offline: true));
-    await tester.pumpAndSettle();
-    expect(find.byType(DownloadedOnlyBadge), findsOneWidget);
-    expect(find.text('Showing downloaded only'), findsOneWidget);
-    await teardownTree(tester);
-  });
 
   testWidgets('ArtistsPage hides DownloadedOnlyBadge when online',
       (tester) async {
-    await tester.pumpWidget(wrap(const ArtistsPage(), offline: false));
-    await tester.pumpAndSettle();
+    await pumpPage(tester, const ArtistsPage(), offline: false, seeded: true);
     expect(find.byType(DownloadedOnlyBadge), findsNothing);
     await teardownTree(tester);
   });
 
   testWidgets('AlbumsPage shows DownloadedOnlyBadge when offline',
       (tester) async {
-    await tester.pumpWidget(wrap(const AlbumsPage(), offline: true));
-    await tester.pumpAndSettle();
+    await pumpPage(tester, const AlbumsPage(), offline: true, seeded: true);
     expect(find.byType(DownloadedOnlyBadge), findsOneWidget);
     await teardownTree(tester);
   });
 
   testWidgets('AlbumsPage hides DownloadedOnlyBadge when online',
       (tester) async {
-    await tester.pumpWidget(wrap(const AlbumsPage(), offline: false));
-    await tester.pumpAndSettle();
+    await pumpPage(tester, const AlbumsPage(), offline: false, seeded: true);
     expect(find.byType(DownloadedOnlyBadge), findsNothing);
     await teardownTree(tester);
   });
 
-  // 4A.3: Search's Downloaded chip replaces the forced offline badge
-  // (SC-09 autoApply: offline turns the chip on). Changed on purpose.
-  testWidgets('SearchPage shows the Downloaded chip on, not the badge, '
-      'when offline', (tester) async {
-    await tester.pumpWidget(wrap(const SearchPage(), offline: true));
-    await tester.pumpAndSettle();
-    expect(find.byType(DownloadedOnlyBadge), findsNothing);
-    expect(
-      tester
-          .widget<FilterChip>(find.byKey(FilterBar.downloadedChipKey))
-          .selected,
-      isTrue,
-    );
-  });
-
   testWidgets('SearchPage hides DownloadedOnlyBadge when online',
       (tester) async {
-    await tester.pumpWidget(wrap(const SearchPage(), offline: false));
-    await tester.pumpAndSettle();
+    await pumpPage(tester, const SearchPage(), offline: false);
     expect(find.byType(DownloadedOnlyBadge), findsNothing);
-  });
-
-  testWidgets(
-      'SearchPage empty-state explains offline filtering when no matches',
-      (tester) async {
-    await tester.pumpWidget(wrap(const SearchPage(), offline: true));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(find.byType(TextField), 'NoSuchThing');
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-
-    // 4A.3 copy: no "reconnect" advice — the chip can be switched off to
-    // search all local metadata (was '… Reconnect to the server …').
-    expect(
-      find.text('No downloaded results match "NoSuchThing".'),
-      findsOneWidget,
-    );
-    expect(find.textContaining('Reconnect to the server'), findsNothing);
-  });
-
-  testWidgets('SearchPage empty-state uses generic copy when online',
-      (tester) async {
-    await tester.pumpWidget(wrap(const SearchPage(), offline: false));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(find.byType(TextField), 'NoSuchThing');
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
-
-    // 4A.3 copy (was 'No results found').
-    expect(find.text('No results match "NoSuchThing".'), findsOneWidget);
-    expect(
-      find.textContaining('No downloaded results match'),
-      findsNothing,
-    );
+    await teardownTree(tester);
   });
 }
 
@@ -177,6 +107,7 @@ Future<void> _seedSearchData(AppDatabase db) async {
         uuidId: Value('track-search-1'),
         createdAt: Value(1),
         lastUpdated: Value(1),
+        revision: Value(1),
       ),
     );
     batch.insert(

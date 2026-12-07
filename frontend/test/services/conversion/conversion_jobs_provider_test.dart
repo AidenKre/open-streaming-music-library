@@ -13,6 +13,7 @@ import 'package:frontend/models/conversion_job.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/conversion/conversion_jobs_provider.dart';
+import 'package:frontend/services/conversion/dismissed_conversion_failures.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import '../../helpers/test_credentials.dart';
@@ -47,6 +48,10 @@ class _FakeJobsServer {
   /// When set, the next GETs answer with this status code instead.
   final List<int> failNextGetsWith = [];
 
+  /// When set, the next GETs with `status=failed` answer with this status
+  /// code instead (no other GET is affected).
+  final List<int> failNextFailedLookupsWith = [];
+
   /// Job ids whose per-job settle lookup answers 500 (the active-set GET
   /// is unaffected).
   final Set<int> failSettleLookupsFor = {};
@@ -57,6 +62,17 @@ class _FakeJobsServer {
 
   /// When set, GETs wait on this before answering (simulates in-flight).
   Completer<void>? holdGets;
+
+  /// When set, only the failed-status lookup waits on this before answering;
+  /// [failedLookupArrived] completes when such a lookup has arrived.
+  Completer<void>? holdFailedLookups;
+  final Completer<void> failedLookupArrived = Completer<void>();
+
+  /// When set, only the per-job settle lookups (GETs that carry `uuid_id`)
+  /// wait on this before answering; [settleLookupArrived] completes when
+  /// such a lookup has arrived.
+  Completer<void>? holdSettleLookups;
+  final Completer<void> settleLookupArrived = Completer<void>();
 
   /// When true, a held GET's response is computed when the request ARRIVES
   /// (before the hold) -- models a response already on the wire while local
@@ -95,6 +111,20 @@ class _FakeJobsServer {
         final early =
             snapshotBeforeHold ? jsonEncode(_page(req.url.queryParameters)) : null;
         if (hold != null) await hold.future;
+        if (req.url.queryParameters['status'] == failedJobStatus) {
+          if (!failedLookupArrived.isCompleted) failedLookupArrived.complete();
+          final failedHold = holdFailedLookups;
+          if (failedHold != null) await failedHold.future;
+        }
+        if (req.url.queryParameters.containsKey('uuid_id')) {
+          if (!settleLookupArrived.isCompleted) settleLookupArrived.complete();
+          final settleHold = holdSettleLookups;
+          if (settleHold != null) await settleHold.future;
+        }
+        if (req.url.queryParameters['status'] == 'failed' &&
+            failNextFailedLookupsWith.isNotEmpty) {
+          return http.Response('boom', failNextFailedLookupsWith.removeAt(0));
+        }
         if (failNextGetsWith.isNotEmpty) {
           return http.Response('boom', failNextGetsWith.removeAt(0));
         }
@@ -151,8 +181,32 @@ class _CountingSync extends TrackSyncNotifier {
   }
 }
 
+/// The dismissed failures kept in memory (a restart shares one instance).
+class _MemoryDismissed implements DismissedConversionFailures {
+  final Set<int> ids = {};
+
+  @override
+  Future<Set<int>> read() async => {...ids};
+
+  @override
+  Future<void> add(int jobId) async => ids.add(jobId);
+}
+
+/// A dismissed-failures store whose save always fails.
+class _ThrowingDismissed extends _MemoryDismissed {
+  @override
+  Future<void> add(int jobId) async => throw StateError('disk full');
+}
+
 class _Harness {
-  _Harness(this.container, this.server, this.sync, this.offline, this.api) {
+  _Harness(
+    this.container,
+    this.server,
+    this.sync,
+    this.offline,
+    this.api,
+    this.dismissed,
+  ) {
     _originalDebugPrint = debugPrint;
     debugPrint = (String? message, {int? wrapWidth}) => printed.add('$message');
   }
@@ -161,6 +215,7 @@ class _Harness {
   final _CountingSync sync;
   final TestOffline offline;
   final ApiClient api;
+  final _MemoryDismissed dismissed;
 
   /// debugPrint output captured while the harness is open (the notifier
   /// logs caught poll failures through it).
@@ -198,8 +253,10 @@ _Harness _harness({
   bool offline = false,
   _FakeJobsServer? server,
   String baseUrl = 'http://localhost:8000',
+  _MemoryDismissed? dismissed,
 }) {
   final s = server ?? _FakeJobsServer();
+  final d = dismissed ?? _MemoryDismissed();
   final api = testApiClient(baseUrl, s.client);
   final sync = _CountingSync();
   final off = TestOffline(offline);
@@ -209,12 +266,13 @@ _Harness _harness({
       if (baseUrl.isNotEmpty) ...signedInOverrides,
       trackSyncProvider.overrideWith(() => sync),
       offlineModeProvider.overrideWith(() => off),
+      dismissedConversionFailuresProvider.overrideWithValue(d),
     ],
   );
   // Materialise the stubs so `sync`/`off` are the live instances.
   container.read(offlineModeProvider);
   container.read(trackSyncProvider);
-  return _Harness(container, s, sync, off, api);
+  return _Harness(container, s, sync, off, api, d);
 }
 
 const _interval = Duration(seconds: 1);
@@ -244,7 +302,9 @@ void main() {
     final originalPoll = ConversionJobsNotifier.pollInterval;
     final originalBackoff = ConversionJobsNotifier.maxPollBackoff;
     final originalPageSize = ConversionJobsNotifier.activePageSize;
+    final originalFailedPageSize = ConversionJobsNotifier.failedLookupPageSize;
     addTearDown(() {
+      ConversionJobsNotifier.failedLookupPageSize = originalFailedPageSize;
       ConversionJobsNotifier.pollInterval = originalPoll;
       ConversionJobsNotifier.maxPollBackoff = originalBackoff;
       ConversionJobsNotifier.activePageSize = originalPageSize;
@@ -435,8 +495,8 @@ void main() {
     h.close();
   });
 
-  // U25-B-04: one job's failed settle lookup must not drop every other
-  // job's update; that job stays as it was and settles on a later poll.
+  // One job's failed settle lookup must not drop every other job's
+  // update; that job stays as it was and settles on a later poll.
   testWidgets('a failed settle lookup skips only that job', (tester) async {
     final server = _FakeJobsServer()
       ..put(_jobJson(jobId: 1, uuidId: 'a', status: 'running'))
@@ -468,9 +528,9 @@ void main() {
     h.close();
   });
 
-  // Review r1 #1: a transport failure (the server stopped answering) ends
-  // the settle loop: no further lookup goes out to an unreachable server,
-  // and what was fetched is still published.
+  // A transport failure (the server stopped answering) ends the settle
+  // loop: no further lookup goes out to an unreachable server, and what
+  // was fetched is still published.
   testWidgets('a transport failure on a settle lookup stops the others',
       (tester) async {
     final server = _FakeJobsServer()
@@ -789,6 +849,244 @@ void main() {
     await h.notifier.cancel(job.jobId);
 
     expect(h.jobs.single.isQueued, isTrue);
+    h.close();
+  });
+
+  testWidgets('refreshAll shows a conversion that failed while the app was '
+      'closed', (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(
+        jobId: 5,
+        status: 'failed',
+        errorText: 'The conversion failed. The original was kept.',
+      ));
+    final h = _harness(server: server);
+    expect(h.jobs, isEmpty);
+
+    await h.notifier.refreshAll();
+    expect(h.jobs.map((j) => j.jobId), [5]);
+    expect(
+      h.jobs.single.status,
+      const ConversionFailed(
+        message: 'The conversion failed. The original was kept.',
+      ),
+    );
+    h.close();
+  });
+
+  testWidgets('a dismissed failure is not shown again after a restart',
+      (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 5, status: 'failed', errorText: 'nope'));
+    final dismissed = _MemoryDismissed();
+    final first = _harness(server: server, dismissed: dismissed);
+    await first.notifier.refreshAll();
+    expect(first.jobs.map((j) => j.jobId), [5]);
+
+    await first.notifier.dismiss(5);
+    expect(first.jobs, isEmpty);
+    first.close();
+
+    final restarted = _harness(server: server, dismissed: dismissed);
+    await restarted.notifier.refreshAll();
+    expect(restarted.jobs.map((j) => j.jobId), isNot(contains(5)));
+    restarted.close();
+  });
+
+  testWidgets('the failure lookup runs once per refreshAll, not on every poll',
+      (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 1, uuidId: 'a', status: 'running'))
+      ..put(_jobJson(jobId: 2, uuidId: 'b', status: 'failed'));
+    final h = _harness(server: server);
+    await h.notifier.refreshAll();
+    await tester.pump(_interval * 3);
+
+    final failedLookups = server.getRequests
+        .where((u) => u.queryParameters['status'] == failedJobStatus);
+    expect(failedLookups, hasLength(1));
+    expect(server.activeSetGets, 4, reason: 'polling went on meanwhile');
+    h.close();
+  });
+
+  testWidgets('a failure lookup that fails is tried again with the backoff, '
+      'and the active set is still published', (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 1, uuidId: 'a', status: 'running'))
+      ..put(_jobJson(jobId: 2, uuidId: 'b', status: 'failed'))
+      ..failNextFailedLookupsWith.add(500);
+    final h = _harness(server: server);
+
+    await h.notifier.refreshAll();
+    expect(h.jobs.map((j) => j.jobId), [1]);
+    expect(h.jobs.single.isRunning, isTrue);
+    expect(h.printed.join(), contains('Conversion failure lookup failed'));
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(h.jobs.map((j) => j.jobId), [1, 2]);
+    expect(h.jobs.last.isFailed, isTrue);
+    h.close();
+  });
+
+  testWidgets('dismiss leaves an active job alone', (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 1, uuidId: 'a', status: 'running'));
+    final h = _harness(server: server);
+    await h.notifier.refreshAll();
+
+    await h.notifier.dismiss(1);
+    expect(h.jobs.map((j) => j.jobId), [1]);
+    expect(h.jobs.single.isRunning, isTrue);
+    expect(h.dismissed.ids, isEmpty);
+    h.close();
+  });
+
+  // With no active job to keep the poll going, only the pending failure
+  // lookup schedules the next poll.
+  testWidgets('a failure lookup that fails with no active job is tried again '
+      'with the backoff', (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 2, uuidId: 'b', status: 'failed'))
+      ..failNextFailedLookupsWith.add(503);
+    final h = _harness(server: server);
+
+    await h.notifier.refreshAll();
+    expect(h.jobs, isEmpty);
+    expect(h.printed.join(), contains('Conversion failure lookup failed'));
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(h.jobs.map((j) => j.jobId), [2]);
+    h.close();
+  });
+
+  testWidgets('the failure lookup follows the cursor', (tester) async {
+    ConversionJobsNotifier.failedLookupPageSize = 1;
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 2, uuidId: 'b', status: 'failed'))
+      ..put(_jobJson(jobId: 3, uuidId: 'c', status: 'failed'));
+    final h = _harness(server: server);
+
+    await h.notifier.refreshAll();
+    expect(h.jobs.map((j) => j.jobId), [2, 3]);
+    h.close();
+  });
+
+  testWidgets('the failure lookup asks for the server\'s largest page, once',
+      (tester) async {
+    final server = _FakeJobsServer();
+    for (var id = 1; id <= 150; id++) {
+      server.put(_jobJson(jobId: id, uuidId: 'u$id', status: 'failed'));
+    }
+    final h = _harness(server: server);
+
+    await h.notifier.refreshAll();
+
+    final failedLookups = server.getRequests
+        .where((u) => u.queryParameters['status'] == failedJobStatus)
+        .toList();
+    expect(failedLookups, hasLength(1));
+    expect(failedLookups.single.queryParameters['limit'], '200');
+    expect(h.jobs, hasLength(150));
+    h.close();
+  });
+
+  testWidgets('an accepted new conversion of a track dismisses its older '
+      'failed rows, whichever button started it', (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 5, uuidId: 'abc', status: 'failed'))
+      ..put(_jobJson(jobId: 6, uuidId: 'other', status: 'failed'));
+    final h = _harness(server: server);
+    await h.notifier.refreshAll();
+    expect(h.jobs.map((j) => j.jobId), [5, 6]);
+
+    server.nextPostResponse = _jobJson(jobId: 9, uuidId: 'abc');
+    await h.enqueue();
+
+    expect(h.jobs.map((j) => j.jobId), [6, 9]);
+    expect(h.dismissed.ids, {5});
+    h.close();
+  });
+
+  testWidgets('a failure of a track whose later job is active is not shown',
+      (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 5, uuidId: 'abc', status: 'failed'))
+      ..put(_jobJson(jobId: 6, uuidId: 'other', status: 'failed'))
+      ..put(_jobJson(jobId: 9, uuidId: 'abc', status: 'running'));
+    final h = _harness(server: server);
+    await h.notifier.refreshAll();
+
+    expect(h.jobs.map((j) => j.jobId), [9, 6]);
+    expect(h.dismissed.ids, contains(5));
+    h.close();
+  });
+
+  testWidgets('a failure superseded while its poll waits stays dismissed, '
+      'also after a restart', (tester) async {
+    final server = _FakeJobsServer();
+    final h = _harness(server: server);
+    server.nextPostResponse = _jobJson(jobId: 3, uuidId: 'y');
+    await h.notifier.enqueue(
+      uuidId: 'y',
+      targetCodec: 'aac',
+      targetBitrateKbps: 192,
+      baseRevision: 1,
+    );
+    server
+      ..setStatus(3, 'done')
+      ..put(_jobJson(jobId: 5, uuidId: 'abc', status: 'failed'))
+      ..holdSettleLookups = Completer<void>();
+
+    final refresh = h.notifier.refreshAll();
+    await server.settleLookupArrived.future;
+    server.nextPostResponse = _jobJson(jobId: 9, uuidId: 'abc');
+    await h.enqueue();
+    server.holdSettleLookups!.complete();
+    await refresh;
+
+    expect(h.jobs.map((j) => j.jobId), contains(9));
+    expect(h.jobs.map((j) => j.jobId), isNot(contains(5)));
+    expect(h.dismissed.ids, contains(5));
+    h.close();
+  });
+
+  testWidgets('a dismissal that cannot be saved still hides the row',
+      (tester) async {
+    final server = _FakeJobsServer()
+      ..put(_jobJson(jobId: 5, status: 'failed', errorText: 'nope'));
+    final h = _harness(server: server, dismissed: _ThrowingDismissed());
+    await h.notifier.refreshAll();
+    expect(h.jobs.map((j) => j.jobId), [5]);
+
+    await h.notifier.dismiss(5);
+    expect(h.jobs, isEmpty);
+    expect(h.printed.join(), contains('Conversion failure dismissal not saved'));
+    h.close();
+  });
+
+  testWidgets('a read whose failure lookup fails is a failed read, not an '
+      'empty one', (tester) async {
+    final h = _harness();
+    h.server.failNextFailedLookupsWith.add(503);
+
+    await h.notifier.refreshAll();
+
+    expect(h.container.read(conversionsReadProvider), ConversionsRead.failed);
+    h.close();
+  });
+
+  testWidgets('the read is not loaded while its failure lookup is in flight',
+      (tester) async {
+    final h = _harness();
+    h.server.holdFailedLookups = Completer<void>();
+
+    final refresh = h.notifier.refreshAll();
+    await h.server.failedLookupArrived.future;
+    expect(h.container.read(conversionsReadProvider), ConversionsRead.unknown);
+
+    h.server.holdFailedLookups!.complete();
+    await refresh;
+    expect(h.container.read(conversionsReadProvider), ConversionsRead.loaded);
     h.close();
   });
 }

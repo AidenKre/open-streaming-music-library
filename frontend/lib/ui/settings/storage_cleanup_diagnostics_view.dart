@@ -4,7 +4,7 @@ import 'package:frontend/services/storage/owned_file_cleanup_providers.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/settings/phase5_settings.dart';
 
-/// Owned-file cleanup's "Sync & storage" contribution (SC-21).
+/// Owned-file cleanup's "Sync & storage" contribution.
 const storageCleanupDiagnosticsRow = DiagnosticsRow(
   id: 'storage_cleanup',
   order: 30,

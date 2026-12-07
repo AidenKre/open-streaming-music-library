@@ -1,18 +1,24 @@
-"""Upload commit (Phase 7 spec §6): acceptance and the commit worker."""
+"""Upload commit: acceptance and the commit worker."""
 
-import errno
+import functools
+import hashlib
 import itertools
 import json
 import logging
 import os
-import shutil
+import threading
 import time
 import uuid
-from dataclasses import replace
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import NamedTuple
 
+from app.core.disk_full import is_disk_full
 from app.core.durable_fs import fsync_file
 from app.core.operator_log import operator_logger
+from app.core.permission_refusal import ENTER_FOLDER, report_permission_refusal
+from app.library import folder_entry_refusal, is_plain_folder_name
 from app.database.operation_receipts import OperationConflict
 from app.models.uploads import CommitOperation, CommitRequest
 from app.core.internal_dirs import is_internal_path
@@ -20,12 +26,11 @@ from app.models.track_meta_data import TrackMetaData
 from app.services import (
     audio_identity, metadata, organizer, upload_placement, upload_recovery, upload_validation,
 )
-from app.services.audio_identity import ExactAudioHash, identity_to_columns
+from app.services.audio_identity import AudioIdentity, ExactAudioHash, identity_to_columns
 from app.services.ffmpeg_runner import ToolOptions
 from app.services.media_input import demuxer_for
-from app.services.metadata import is_wav
 from app.services.path_sanitize import (
-    UnsafePathComponent, assert_within, cut_to_bytes, sanitize_path_component, utf8_len,
+    PathEscapesRoot, UnsafePathComponent, assert_within, cut_to_bytes, sanitize_path_component, utf8_len,
 )
 from app.services.storage_ledger import UPLOAD_WORK_RESERVE, InsufficientStorage
 from app.services.upload_errors import (
@@ -33,6 +38,7 @@ from app.services.upload_errors import (
     commit_disk_full,
     tag_write_failed,
     upload_commit_failed,
+    upload_digest_mismatch,
     upload_prepared_unreadable,
     upload_source_missing,
     upload_storage_refused,
@@ -41,37 +47,23 @@ from app.services.upload_errors import (
     upload_item_not_committable,
     upload_item_not_found,
     upload_library_changed,
+    upload_library_unusable,
+    upload_permission_refused,
     upload_review_version_conflict,
 )
-from app.services.upload_receipt import ReceiptFiles, _item_dir, owner_dir, remove_verified
+from app.services.upload_journal import commit_journal_fields, tag_write_supported, validated_extension
+from app.services.upload_receipt import ReceiptFiles, owner_dir, remove_verified
 from app.services.upload_validation import staged_identity_from_row
-from app.services.worker_thread import PollingWorkerThread
+from app.core.sqlite_busy import is_sqlite_busy
+from app.services.work_pool import (
+    BUSY_RETRY_S, WIDE_DECODE_SLOTS, SourceLevel, UserTurns, WorkLevel, WorkPool, WorkSource,
+    needs_wide_decode,
+)
+from app.services.worker_thread import PooledPollingWorker, StepOutcome
 
 log = logging.getLogger(__name__)
 SEAM_POINTS = ("after_work_fsync", "after_art_registered", "before_prepared_journal",
                "after_prepared_journal")
-
-_EXTENSIONS = {
-    "flac": ".flac",
-    "mp3": ".mp3",
-    "wav": ".wav",
-    "mov,mp4,m4a,3gp,3g2,mj2": ".m4a",
-}
-
-
-def validated_extension(detected: dict | None) -> str | None:
-    """The master's file extension from the probed container, or None."""
-    if not detected:
-        return None
-    return _EXTENSIONS.get(detected.get("container"))
-
-
-def tag_write_supported(detected: dict | None) -> bool | None:
-    extension = validated_extension(detected)
-    if extension is None:
-        return None
-    return not is_wav(Path("x" + extension))
-
 
 _ACTIVE_JOURNAL_STATES = ("committing", "prepared", "moved")
 
@@ -93,21 +85,13 @@ def accept(library, request: CommitRequest, item_uuid: str, *, uploads_root, now
         if request.write_tags and not tag_write_supported(detected):
             raise tag_write_unsupported()
         ack = request.acknowledged_duplicates
-        return {
-            "base_review_version": request.base_review_version,
-            "reserved_track_uuid": new_uuid(),
-            "edits": json.dumps(request.edits.edit_fields()),
-            "write_tags": 1 if request.write_tags else 0,
-            "acknowledged_duplicates": json.dumps({
-                "library_tracks": sorted(str(u) for u in ack.library_tracks),
-                "staged_items": sorted(str(u) for u in ack.staged_items),
-            }),
-            "source_path": row["source_path"],
-            "work_path": str(
-                _item_dir(uploads_root, library.owner_id, row)
-                / f"work-{request.operation_uuid}{extension}"
-            ),
-        }
+        return commit_journal_fields(
+            row, owner_id=library.owner_id, uploads_root=uploads_root,
+            operation_uuid=str(request.operation_uuid), edits=request.edits.edit_fields(),
+            write_tags=request.write_tags,
+            acknowledged={"library_tracks": ack.library_tracks, "staged_items": ack.staged_items},
+            new_uuid=new_uuid(),
+        )
 
     try:
         outcome, row = library.accept_upload_commit(
@@ -131,17 +115,84 @@ class _SourceMissing(Exception):
     """The staged source is no longer a file."""
 
 
+def _copy_needs_no_decode(claimed: dict) -> bool:
+    """An import that writes no tags, whose staged exact hash is current and
+    whose received SHA-256 is known: its byte copy is checked by that hash."""
+    staged_row = claimed["identity"]
+    return (not (claimed["write_tags"] and json.loads(claimed["edits"]))
+            and (staged_row["exact_state"] if staged_row is not None else None) == "current"
+            and claimed["received_sha256"] is not None)
+
+
+class _DigestMismatch(Exception):
+    """The work copy's SHA-256 is not the received bytes'."""
+
+
+# Guards the set of owners already named, which all upload workers share.
+_UNUSABLE_NAMED_LOCK = threading.Lock()
+
+
+class LibraryPathUnreadable(PathEscapesRoot):
+    """The owner's library folder itself could not be examined: a link to
+    nothing or a link loop. Every retry meets the same refusal until the folder
+    can be read again; the other refusals of a path (the staging folder, a final
+    name outside the root or a link at it) are not this."""
+
+
+class LibraryFolderRefused(LibraryPathUnreadable):
+    """The system refused the server entry to the owner's library folder, or
+    to a folder inside it on the way to the final name (``path``, looked at as
+    ``attempt``)."""
+
+    def __init__(self, root, refusal, *, path=None, attempt=ENTER_FOLDER):
+        super().__init__(str(refusal))
+        self.root = root
+        self.refusal = refusal
+        self.path = root if path is None else path
+        self.attempt = attempt
+
+
+def _library_path_unreadable(root) -> bool:
+    """Whether the library folder ``root`` is a link to nothing or a loop, or
+    cannot be read. A folder not made yet is neither."""
+    try:
+        os.lstat(root)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        os.path.realpath(root, strict=True)
+    except (OSError, RuntimeError):
+        return True
+    # The folder's own entry and its resolution only need the parent's rights;
+    # a name inside it needs the folder's own search right.
+    try:
+        os.lstat(os.path.join(os.fspath(root), "."))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return False
+
+
 def _failure_for(exc: Exception) -> tuple[UploadError, str]:
     """The item error of a failed step and the item state it ends in."""
+    if isinstance(exc, LibraryFolderRefused):
+        return upload_permission_refused(), "review_ready"
+    if isinstance(exc, LibraryPathUnreadable):
+        return upload_library_unusable(), "review_ready"
     if isinstance(exc, _SourceMissing):
         return upload_source_missing(), "failed"
+    if isinstance(exc, _DigestMismatch):
+        return upload_digest_mismatch(), "failed"
     if isinstance(exc, upload_placement.LibraryChanged):
         return upload_library_changed(), "review_ready"
     if isinstance(exc, InsufficientStorage):
         return upload_storage_refused(exc), "review_ready"
     if isinstance(exc, metadata.TagWriteError):
         return tag_write_failed(), "review_ready"
-    if isinstance(exc, OSError) and exc.errno in (errno.ENOSPC, errno.EDQUOT):
+    if is_disk_full(exc):
         return commit_disk_full(), "review_ready"
     if isinstance(exc, upload_validation.ValidationFailed):
         if exc.error.code == "upload_invalid_audio":
@@ -152,8 +203,13 @@ def _failure_for(exc: Exception) -> tuple[UploadError, str]:
 
 
 _MAX_FILE_NAME = 200
-MAX_HAND_OVER_RETRIES = 3  # per operation, in this process
-TAG_WRITE_HEADROOM_BYTES = 1024 * 1024  # a tag write may grow the file
+# The operator's one line when a failed import's record waits for the full database.
+_UNRECORDED_FAILURE_LINE = (
+    "An upload's failed import could not be recorded now (the disk is full); it is tried again later.")
+# The operator's one line when an import's outcome could not be recorded; formatted with the owner's number.
+_UNFINISHED_IMPORT_LINE = "An upload's import of user {} could not be finished now; it is tried again later."
+IMPORT_TAG_WRITE_HEADROOM_BYTES = 1024 * 1024  # a tag write may grow the file
+_COPY_CHUNK_BYTES = 1024 * 1024
 _FINAL_FIELDS = (
     "title", "artist", "album", "album_artist", "year", "date", "genre", "track_number",
     "disc_number",
@@ -176,46 +232,118 @@ def _final_stem(display_name: str, track_uuid: str, extension: str) -> str:
     return stem or "upload"
 
 
-class UploadCommitWorker(PollingWorkerThread):
-    """The commit worker, steps 1-2 (spec section 6): it claims an accepted
-    commit, copies the staged source to a work file, re-probes it, builds the
-    final catalog metadata, re-verifies the exact digest and journals
-    ``prepared``. It never moves or inserts.
+class _KeptImport(NamedTuple):
+    level: WorkLevel
+    resume_at: float | None  # None: waits on the list of waiting work
+
+
+class _UnrecordedFailure(NamedTuple):
+    claimed: dict
+    exc: BaseException
+    error: UploadError
+    item_state: str
+    removed: bool
+    claim_state: "_ClaimState"
+
+
+class _UnreleasedLease(NamedTuple):
+    claimed: dict
+    claim_state: "_ClaimState"
+
+
+_ImportKey = tuple[int, str]  # (owner, operation)
+_ListKey = tuple[str, int, str]  # (kind, owner, operation) on the list of waiting work
+
+
+class _Art(NamedTuple):
+    cover_art_id: int | None = None
+    created: bool | None = None
+
+
+@dataclass
+class _ClaimState:
+    """What one claim of the commit worker holds while it runs: the claimed
+    journal row, the work reservation, the cover art the journal names (id, created by this
+    operation), the step counter of its process jobs and, once prepared, the
+    prepared journal row (its work reservation is then the journal's own).
+    ``resume`` is set instead of ``row`` for the continuation of a kept import
+    (one the busy rule gave back after its prepare, or one whose outcome could
+    not be recorded): its ``(owner, operation)``."""
+
+    row: dict | None = None
+    reservation_id: int | None = None
+    prepared: dict | None = None
+    art: _Art = _Art()
+    job_n: Iterator[int] = field(default_factory=lambda: itertools.count(1))
+    resume: _ImportKey | None = None
+    failure: _ListKey | None = None  # a failure or a lease release handed back
+
+
+class UploadCommitWorker(PooledPollingWorker):
+    """The commit worker: it claims an accepted commit, copies the staged
+    source to a work file, re-probes it, builds the final catalog metadata,
+    re-verifies the exact digest and journals ``prepared``. It never moves or
+    inserts.
 
     ``process_one`` never raises; it returns ``idle``, ``prepared``,
     ``interrupted`` or ``error``, or, when ``after_prepared`` is set, that
     callable's return value. ``after_prepared(journal_row)`` runs steps 3-6
     (move, insert, finish) on the prepared row; the server passes an
-    ``upload_publish.UploadPublisher``."""
+    ``upload_publish.UploadPublisher``.
+
+    One importer of several: each step takes a pool slot at the level of the
+    ``upload_import`` source (a user's commit is interactive, a server-made one
+    bulk), claims a journal at that level, users in turn, and prepares and
+    hands it over under the slot. ``process_one()`` alone claims at any level
+    with no slot. With a pool, ``sources`` (the one dict of upload sources) and
+    ``turns`` (the importers' one ``UserTurns``) are required."""
 
     thread_name = "upload-commit-worker"
+    job_kind = "upload-commit"
 
-    def __init__(self, database, *, uploads_root, music_library_dir, boot_id, ledger, quota,
+    def __init__(self, database, *, uploads_root, music_library_dir, boot_id, ledger,
                  cover_art, registry, clock=time.time, probe=upload_validation.probe_upload,
                  compute_exact=audio_identity.compute_exact,
                  write_tags=metadata.write_metadata_tags,
                  extract_art=metadata.extract_cover_art_bytes,
-                 after_prepared=None, idle_poll_s=5.0, seam=None):
-        super().__init__(idle_poll_s=idle_poll_s, kill_registry=registry)
+                 after_prepared=None, idle_poll_s=5.0, seam=None,
+                 pool: WorkPool | None = None, instance: int = 0,
+                 sources: Mapping[str, SourceLevel] | None = None,
+                 turns: UserTurns | None = None, waiting_work=None,
+                 unusable_named: set[int] | None = None):
+        if pool is not None and (sources is None or turns is None):
+            raise ValueError("a pooled upload importer needs the shared sources and turns")
+        super().__init__(
+            pool=pool, source=WorkSource.UPLOAD_IMPORT, instance=instance,
+            level=sources["upload_import"] if pool is not None else WorkLevel.BULK,
+            idle_poll_s=idle_poll_s, kill_registry=registry)
+        self._sources = sources
+        self._turns = turns
+        self._step_ran = False
         self._database = database
         self._uploads_root = uploads_root
         self._music_library_dir = music_library_dir
         self._boot_id = boot_id
         self._ledger = ledger
-        self._quota = quota
-        self._cover_art = cover_art  # used by the tag and artwork step
+        self._cover_art = cover_art
         self._registry = registry
         self._clock = clock
         self._probe = probe
         self._compute_exact = compute_exact
-        self._write_tags = write_tags  # used by the tag and artwork step
-        self._extract_art = extract_art  # used by the tag and artwork step
+        self._write_tags = write_tags
+        self._extract_art = extract_art
         self._after_prepared = after_prepared
-        self._unrecorded = {}  # (owner, operation) -> retries used; this process's own only
+        self._resume_at: dict[_ImportKey, _KeptImport] = {}
         self._seam = seam
-        self._steps = itertools.count(1)
-        self._reservation_id = None
-        self._art = (None, None)
+        self._waiting_work = waiting_work
+        self._failures: dict[_ListKey, _UnrecordedFailure] = {}
+        self._releases: dict[_ListKey, _UnreleasedLease] = {}
+        self._failures_due: set[_ListKey] = set()
+        self._unfinished_due_keys: set[_ImportKey] = set()
+        # Guards the three fields above: the list of waiting work's thread adds to them.
+        self._failures_lock = threading.Lock()
+        # The application passes one set to all its upload workers.
+        self._unusable_named: set[int] = unusable_named if unusable_named is not None else set()
 
     def _interrupted(self) -> bool:
         return self._stop.is_set() or self._stop_hit_step
@@ -224,90 +352,264 @@ class UploadCommitWorker(PollingWorkerThread):
         if self._seam is not None:
             self._seam(name)
 
-    def process_one(self):
-        try:
-            claimed = self._database.claim_upload_commit(boot_id=self._boot_id)
-        except Exception as e:
-            log.warning("upload commit claim failed: %s", type(e).__name__)
-            return "error"
+    def held_work_level(self) -> str | None:
+        """The level of the work this instance holds: ``"interactive"`` while it
+        keeps a user's import, else ``"bulk"`` while it keeps a server-made one or
+        a failure to record was handed back, else None. An import that waits on
+        the list of waiting work holds no level until the list hands it back."""
+        with self._failures_lock:
+            handed = set(self._unfinished_due_keys)
+        levels = [kept.level for key, kept in tuple(self._resume_at.items())
+                  if kept.resume_at is not None or key in handed]
+        if WorkLevel.INTERACTIVE in levels:
+            return WorkLevel.INTERACTIVE.value
+        return WorkLevel.BULK.value if levels or self._failures_due else None
+
+    @staticmethod
+    def _journal_level(claimed: dict) -> WorkLevel:
+        return WorkLevel.BULK if claimed["decided_by"] == "server" else WorkLevel.INTERACTIVE
+
+    def claim(self, level: WorkLevel | None):
+        """First an import this instance keeps (given back by the busy rule after
+        its prepare, or its outcome unrecorded), once its time has come and when
+        ``level`` is its journal's (None: any level). Else the next confirmed
+        import at ``level``, users in turn; with none, None. A kept import the
+        list of waiting work handed back is due from now on."""
+        with self._failures_lock:
+            handed, self._unfinished_due_keys = self._unfinished_due_keys, set()
+            failure = self._failures_due.pop() if self._failures_due else None
+        for key in handed:
+            if key in self._resume_at and self._resume_at[key].resume_at is None:
+                self._resume_at[key] = self._resume_at[key]._replace(resume_at=self._clock())
+        if failure is not None:  # a few bytes to write: taken at any level
+            return _ClaimState(failure=failure)
+        now = self._clock()
+        due = [(kept.resume_at, key) for key, kept in self._resume_at.items()
+               if kept.resume_at is not None and kept.resume_at <= now
+               and (level is None or WorkLevel(level) is kept.level)]
+        if due:
+            return _ClaimState(resume=min(due)[1])
+        turns = None if level is None else self._turns  # unlevelled: the oldest of any owner
+        claimed = self._database.claim_upload_commit(
+            boot_id=self._boot_id, level=None if level is None else WorkLevel(level).value,
+            turns=None if turns is None else turns.order,
+            served=None if turns is None else turns.served)
         if claimed is None:
-            return self._retry_unrecorded()
-        job_id = ("upload-commit", next(self._steps))
+            return None
+        created = claimed["cover_art_created"]
+        return _ClaimState(
+            row=claimed, art=_Art(claimed["cover_art_id"], None if created is None else bool(created)))
+
+    def give_back(self, state) -> None:
+        """No result was written (a busy database): release the work reservation
+        and the lease; the base tries again while the database is busy. A
+        prepared journal holds no lease and owns its work storage: nothing is
+        written, and it is handed over again from a fresh read of its journal."""
+        if state.failure is not None:  # its release was busy: the record is kept until it lands
+            with self._failures_lock:
+                record = self._failures.get(state.failure)
+                release = self._releases.get(state.failure)
+            if record is not None:
+                self._give_back(record.claimed, record.claim_state)
+                self._forget_failure(state.failure)
+            elif release is not None:
+                self._give_back(*release)
+            return
+        if state.resume is not None:  # continued again after the retry time
+            if state.resume in self._resume_at:
+                self._resume_at[state.resume] = self._resume_at[state.resume]._replace(
+                    resume_at=self._clock() + BUSY_RETRY_S)
+            return
+        claimed = state.row
+        if state.prepared is not None:
+            key = (claimed["owner_id"], claimed["operation_uuid"])
+            self._resume_at[key] = _KeptImport(self._journal_level(claimed), self._clock() + BUSY_RETRY_S)
+            return
+        if state.reservation_id is not None:
+            try:
+                self._ledger.release(state.reservation_id)
+                state.reservation_id = None
+            except Exception as e:
+                log.warning("commit work reservation not released: %s", type(e).__name__)
+        self._database.release_upload_commit_lease(
+            owner_id=claimed["owner_id"], operation_uuid=claimed["operation_uuid"],
+            boot_id=self._boot_id)
+
+    def fail(self, state, error: BaseException):
+        if state.resume is not None or state.failure is not None:
+            log.warning("upload commit retry failed: %s", type(error).__name__)
+            return "error"
+        return self._fail(state.row, error, state)
+
+    def _needs_wide_decode(self, claimed: dict) -> bool:
+        """Whether this import will decode a wide codec, from the codec the
+        check's probe recorded; the one place that says when an import asks for
+        more slots."""
+        if _copy_needs_no_decode(claimed):
+            return False
+        return needs_wide_decode(json.loads(claimed["detected_metadata"]).get("codec"))
+
+    def process_one(self, *, level=None, slot=None):
+        outcome = super().process_one(level=level, slot=slot)
+        # An import that was interrupted or whose outcome was not written is not work done.
+        self._job_ended = self._job_ended and outcome not in (
+            "interrupted", StepOutcome.ERROR, StepOutcome.IDLE, StepOutcome.BUSY)
+        self._step_ran = outcome not in (StepOutcome.IDLE, StepOutcome.BUSY)
+        return outcome
+
+    def run_step(self):
+        self._step_ran = False
+        wait_s = super().run_step()
+        # After a step that claimed a journal, once the slot is released: what is left to import.
+        if self._step_ran and self._sources is not None:
+            self._refresh_own(self._sources["upload_import"])
+        return wait_s
+
+    def run(self, state, slot):
+        """One claimed import; raises only a busy database error (the base gives
+        the claim back). Returns what ``process_one`` returns."""
+        if state.resume is not None:
+            return self._retry_unrecorded(only=state.resume)
+        if state.failure is not None:
+            with self._failures_lock:
+                record = self._failures.get(state.failure)
+                release = self._releases.get(state.failure)
+            if record is not None:
+                return self._record_failure(*record)
+            if release is not None:  # only the release is owed
+                self._give_back(*release)
+                return "error"
+            return "idle"
+        claimed = state.row
+        job_id = self.job_id(next(state.job_n))
         self._stop_hit_step = False
-        self._reservation_id = None
-        self._art = (claimed["cover_art_id"], claimed["cover_art_created"])
         prepared = None
         outcome = "error"
         failure = None
         try:
-            prepared = self._prepare(claimed, job_id)
+            # A wide decode is ahead: ask again for more slots, keeping the claim;
+            # the wait holds no slot, and a stop or a closed pool ends it.
+            if (slot is not None and self._needs_wide_decode(claimed)
+                    and not slot.reweigh(WIDE_DECODE_SLOTS, should_stop=self._stop.is_set)):
+                self._give_back_later = state  # given back once the slot is released
+                return "interrupted"
+            prepared = self._prepare(claimed, job_id, state)
             outcome = "interrupted" if prepared is None and self._interrupted() else (
                 "prepared" if prepared is not None else "error")
         except Exception as e:
             if self._interrupted():
                 operator_logger.info("upload commit step stopped by the shutdown: %s", type(e).__name__)
+            elif is_sqlite_busy(e):
+                raise  # the base gives the claim back and tries again later
             else:
                 log.warning("upload commit step failed: %s", type(e).__name__)
                 failure = e
         if prepared is None:
             if failure is not None:
-                return self._fail(claimed, failure)
-            self._give_back(claimed)
+                return self._fail(claimed, failure, state)
+            if slot is not None:  # given back once the slot is released
+                self._give_back_later = state
+            else:
+                self._give_back(claimed, state)
             return outcome
+        state.prepared = prepared
         self._at("after_prepared_journal")
         if self._after_prepared is None:
             return "prepared"
-        outcome = self._hand_over(prepared)
-        if outcome == "error":  # its outcome could not be recorded: retried while idle
-            self._unrecorded.setdefault((prepared["owner_id"], prepared["operation_uuid"]), 0)
+        outcome = self._hand_over(prepared)  # a busy database: the base gives the claim back
+        if outcome == "error":  # its outcome could not be recorded: kept at its journal's level
+            key = (prepared["owner_id"], prepared["operation_uuid"])
+            self._keep_unfinished(key, self._journal_level(claimed))
         return outcome
 
     def _hand_over(self, prepared):
         try:
             # The publisher re-reads the cover art; it runs registered in this
             # worker's registry so that shutdown ends it.
-            with metadata.probes_killed_by(self._registry):
+            with metadata.tool_options(ToolOptions(registry=self._registry, held=self.slot)):
                 return self._after_prepared(prepared)
         except Exception as e:
+            if is_sqlite_busy(e):
+                raise
             log.warning("upload commit hand-over failed: %s", type(e).__name__)
             return "error"
 
-    def _retry_unrecorded(self):
-        """Idle: hand an operation of this process whose outcome could not be
-        recorded back to the publisher, from a fresh read of its journal, at most
-        ``MAX_HAND_OVER_RETRIES`` times; after that it is left for the next start."""
-        for key, used in list(self._unrecorded.items()):
-            owner, operation = key
-            try:
-                row = next((r for r in self._database.list_upload_commit_journals_to_resume()
-                            if (r["owner_id"], r["operation_uuid"]) == key), None)
-                item = None if row is None else self._database.get_upload_item(
-                    row["item_uuid"], owner_id=owner)
-            except Exception as e:
-                log.warning("upload commit retry lookup failed: %s", type(e).__name__)
-                return "idle"
-            if row is None or item is None or item["state"] != "committing":
-                del self._unrecorded[key]
-                continue
-            if used >= MAX_HAND_OVER_RETRIES:
-                log.warning("upload commit outcome still unrecorded; left for the next start")
-                del self._unrecorded[key]
-                continue
-            self._unrecorded[key] = used + 1
-            try:  # the same first step startup recovery takes: a placed final file is ours
-                row = upload_recovery.advance_if_placed(
-                    self._database, row, uploads_root=self._uploads_root,
-                    music_library_dir=self._music_library_dir)
-            except Exception as e:
-                log.warning("upload commit retry could not record a placement: %s", type(e).__name__)
-                return "error"
+    def _retry_unrecorded(self, *, only):
+        """Continue the kept import ``only`` (given back by the busy rule after
+        its prepare, or its outcome unrecorded), once its time has come: hand it
+        back to the publisher from a fresh read of its journal. An outcome that
+        is again unrecorded, or a lookup that fails, keeps it at its own level:
+        tried once more one ``idle_poll_s`` of the clock later, or with a list of
+        waiting work when the list hands it back; it is never given up."""
+        key = only
+        owner, operation = key
+        try:
+            row = next((r for r in self._database.list_upload_commit_journals_to_resume()
+                        if (r["owner_id"], r["operation_uuid"]) == key), None)
+            item = None if row is None else self._database.get_upload_item(
+                row["item_uuid"], owner_id=owner)
+        except Exception as e:
+            if is_sqlite_busy(e):
+                raise  # the base gives it back: its time is set a retry time ahead again
+            log.warning("upload commit retry lookup failed: %s", type(e).__name__)
+            self._keep_unfinished(key, self._resume_at[key].level)  # waits: no loop while the read fails
+            return "error"
+        if row is None or item is None or item["state"] != "committing":
+            self._forget(key)
+            return "idle"
+        level = self._resume_at[key].level
+        try:  # the same first step startup recovery takes: a placed final file is ours
+            row = upload_recovery.advance_if_placed(
+                self._database, row, uploads_root=self._uploads_root,
+                music_library_dir=self._music_library_dir)
             outcome = self._hand_over(row)
-            if outcome != "error":
-                del self._unrecorded[key]
-            return outcome
-        return "idle"
+        except Exception as e:
+            if is_sqlite_busy(e):
+                raise
+            self._keep_unfinished(key, level)
+            log.warning("upload commit retry could not record a placement: %s", type(e).__name__)
+            return "error"
+        if outcome != "error":
+            self._forget(key)
+        else:
+            self._keep_unfinished(key, level)
+        return outcome
 
-    def _fail(self, claimed, exc):
+    def _keep_unfinished(self, key, level) -> None:
+        """An import whose outcome could not be recorded is kept at ``level``.
+        Without a list of waiting work it is tried again one ``idle_poll_s`` of
+        the clock later; with one it waits on the list, which names it to the
+        operator once and hands it back."""
+        if self._waiting_work is None:
+            self._resume_at[key] = _KeptImport(level, self._clock() + self._idle_poll_s)
+            return
+        owner, operation = key
+        self._resume_at[key] = _KeptImport(level, None)
+        self._waiting_work.wait(("upload commit hand-over", owner, operation), None,
+                                _UNFINISHED_IMPORT_LINE.format(owner),
+                                functools.partial(self._unfinished_due, key))
+
+    def _unfinished_due(self, key) -> None:
+        """The list's hand-back of a kept import (on the list's own thread): it is
+        due at its level from the next claim; a stop hands nothing back."""
+        if self._stop.is_set():
+            return
+        with self._failures_lock:
+            self._unfinished_due_keys.add(key)
+        if self._sources is not None:
+            self._sources["upload_import"].refresh()  # reads the held level again and wakes the importers
+        else:
+            self.wake()
+
+    def _forget(self, key) -> None:
+        self._resume_at.pop(key, None)
+        with self._failures_lock:
+            self._unfinished_due_keys.discard(key)
+        if self._waiting_work is not None:
+            owner, operation = key
+            self._waiting_work.forget(("upload commit hand-over", owner, operation))
+
+    def _fail(self, claimed, exc, state):
         """The one failure handler of steps 1-2: remove this operation's own work
         file (only a journaled path proven inside the owner's stage), end the
         journal ``failed`` and the item back at review (or ``failed`` when the
@@ -323,43 +625,128 @@ class UploadCommitWorker(PollingWorkerThread):
                 log.warning("commit work copy not removed")
         except Exception as e:
             log.warning("commit work copy not removed: %s", type(e).__name__)
+        return self._record_failure(claimed, exc, error, item_state, removed, state)
+
+    def _record_failure(self, claimed, exc, error, item_state, removed, state):
+        """Writes the failure ``_fail`` decided. A write the full database refused
+        keeps this boot's lease and the reservation, and waits on the list until
+        the database lets it (the same failure again, never a new prepare), and
+        so does a late write the busy database refused; any other failure to
+        write it gives the claim back, and the record is forgotten once the
+        give-back landed."""
+        key = ("upload commit failure", claimed["owner_id"], claimed["operation_uuid"])
+        with self._failures_lock:
+            late = key in self._failures
         try:
             done = self._database.fail_upload_commit(
                 owner_id=claimed["owner_id"], operation_uuid=claimed["operation_uuid"],
                 boot_id=self._boot_id, error_code=error.code, error_message=error.message,
-                item_state=item_state, reservation_id=self._reservation_id,
+                item_state=item_state, reservation_id=state.reservation_id,
                 keep_reservation=not removed, retryable=error.retryable, now=int(self._clock()))
         except Exception as e:
+            if self._waiting_work is not None and (is_disk_full(e) or (late and is_sqlite_busy(e))):
+                with self._failures_lock:
+                    self._failures[key] = _UnrecordedFailure(claimed, exc, error, item_state, removed, state)
+                    self._failures_due.discard(key)
+                self._waiting_work.wait(key, None, _UNRECORDED_FAILURE_LINE,
+                                        functools.partial(self._failure_due, key))
+                return "error"
             log.warning("upload commit failure not recorded: %s", type(e).__name__)
             done = False
         if not done:
-            self._give_back(claimed)
+            self._give_back(claimed, state)
+            self._forget_failure(key)
             return "error"
+        self._forget_failure(key)
         if isinstance(exc, upload_placement.LibraryChanged):
             upload_placement.log_library_changed(claimed["owner_id"], exc)
-        art_id, created = self._art
-        if created == 1 and art_id is not None:
+        elif isinstance(exc, LibraryFolderRefused):
+            report_permission_refusal(user_id=claimed["owner_id"], root=exc.root, path=exc.path,
+                                      attempt=exc.attempt, exc=exc.refusal)
+        elif isinstance(exc, LibraryPathUnreadable):
+            self._name_unusable_library(claimed["owner_id"])
+        elif isinstance(exc, _DigestMismatch):
+            operator_logger.warning(
+                "A staged upload file of user %s changed on the server's disk after it was"
+                " received, so it was not imported. Check the disk and anything else that"
+                " writes to the uploads folder.", claimed["owner_id"])
+        if state.art.created == 1 and state.art.cover_art_id is not None:
             try:
-                self._cover_art.release_if_unreferenced(art_id)
+                self._cover_art.release_for_commit(
+                    state.art.cover_art_id, owner_id=claimed["owner_id"], operation_uuid=claimed["operation_uuid"])
             except Exception as e:
                 log.warning("commit artwork not released: %s", type(e).__name__)
         return "failed"
 
-    def _give_back(self, claimed):
-        """No result was written: release the work reservation and the leases."""
-        if self._reservation_id is not None:
+    def _name_unusable_library(self, owner_id: int) -> None:
+        """The operator's one line per owner per start when the owner's library
+        folder could not be examined (a link to nothing, a link loop): the
+        person is told the admin must fix it, and every try
+        fails until the folder can be read again. Names the folder relative to
+        the music folder, never an absolute path."""
+        with _UNUSABLE_NAMED_LOCK:
+            if owner_id in self._unusable_named:
+                return
+            self._unusable_named.add(owner_id)
+        try:
+            folder = self._database.get_user(owner_id)["library_folder"]
+        except Exception:
+            folder = None
+        shown = folder if isinstance(folder, str) and is_plain_folder_name(folder) else "(library folder)"
+        operator_logger.warning(
+            "An upload of user %s could not be placed in the music library folder %s: the folder"
+            " cannot be read or leads nowhere. Uploads of this user fail until the folder can be"
+            " read again.", owner_id, shown)
+
+    def _failure_due(self, key) -> None:
+        """The list's hand-back (on the list's own thread): the failure is the
+        next claim of this worker; a stop hands nothing back."""
+        if self._stop.is_set():
+            return
+        with self._failures_lock:
+            if key in self._failures or key in self._releases:
+                self._failures_due.add(key)
+        self.wake()
+
+    def _forget_failure(self, key) -> None:
+        with self._failures_lock:
+            known = (self._failures.pop(key, None) is not None) | (self._releases.pop(key, None) is not None)
+            self._failures_due.discard(key)
+        if known:
+            self._waiting_work.forget(key)
+
+    def _give_back(self, claimed, state):
+        """No result was written: release the work reservation and the leases.
+        A busy release is raised: the base keeps the claim and gives it back
+        again after ``BUSY_RETRY_S`` until the lease is released. A release the
+        full database refused waits on the list (no line of its own) until it
+        lands."""
+        if state.reservation_id is not None:
             try:
-                self._ledger.release(self._reservation_id)
+                self._ledger.release(state.reservation_id)
             except Exception as e:
                 log.warning("commit work reservation not released: %s", type(e).__name__)
+        key = ("upload commit lease", claimed["owner_id"], claimed["operation_uuid"])
         try:
             self._database.release_upload_commit_lease(
                 owner_id=claimed["owner_id"], operation_uuid=claimed["operation_uuid"],
                 boot_id=self._boot_id)
         except Exception as e:
-            log.warning("commit lease not released: %s", type(e).__name__)
+            if is_sqlite_busy(e):
+                raise
+            with self._failures_lock:
+                owed = key in self._releases
+            if not owed:  # once per wait, not at each look
+                log.warning("commit lease not released: %s", type(e).__name__)
+            if self._waiting_work is not None and is_disk_full(e):
+                with self._failures_lock:
+                    self._releases[key] = _UnreleasedLease(claimed, state)
+                    self._failures_due.discard(key)
+                self._waiting_work.wait(key, None, (), functools.partial(self._failure_due, key))
+                return
+        self._forget_failure(key)
 
-    def _prepare(self, claimed, job_id):
+    def _prepare(self, claimed, job_id, state):
         """Steps 1-2. Returns the prepared journal row, or None when stopped."""
         owner = claimed["owner_id"]
         stage = owner_dir(self._uploads_root, owner)
@@ -382,61 +769,27 @@ class UploadCommitWorker(PollingWorkerThread):
         edits = json.loads(claimed["edits"])
 
         # Step 2: the work copy.
-        if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
-            raise OSError("stale work copy not removable")
-        will_tag = bool(claimed["write_tags"] and edits)
-        reserve = os.path.getsize(source)
-        if will_tag:
-            reserve += TAG_WRITE_HEADROOM_BYTES + 2 * len(claimed["edits"].encode())
-        self._reservation_id = self._ledger.reserve(
-            owner_id=owner, purpose=UPLOAD_WORK_RESERVE, nbytes=reserve,
-            subject_ref=claimed["operation_uuid"], quota=self._quota)
-        if will_tag:
-            # The tag writer produces the work file from the staged source.
-            self._process_step(
-                self._tool_step, self._write_tags, source, work, metadata.build_ffmpeg_tags(edits),
-                job_id=job_id, input_format=self._input_format(claimed))
-            fsync_file(work)
-            if os.path.getsize(work) > reserve:
-                raise OSError("tag-written work file larger than its reservation")
-        else:
-            fd = os.open(work, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-            with os.fdopen(fd, "wb") as out, open(source, "rb") as src:
-                shutil.copyfileobj(src, out)
-                out.flush()
-            fsync_file(work)
-        ReceiptFiles().sync_dir(work.parent)
+        copy_hash = self._make_work_copy(claimed, source, work, edits, job_id, state)
         self._at("after_work_fsync")
         if self._interrupted():
             return None
+        copy_verified = _copy_needs_no_decode(claimed)
+        if copy_verified and copy_hash != claimed["received_sha256"]:
+            raise _DigestMismatch()
 
         probed = self._process_step(self._tool_step, self._probe, work, job_id=job_id, low_priority=True)
         if self._interrupted():
             return None
-        tags = probed["tags"]
-        final = {"v": 1, **{k: tags.get(k) for k in _FINAL_FIELDS},
-                 "codec": probed["codec"], "duration": probed["duration_s"],
-                 "bitrate_kbps": probed["bitrate_kbps"], "sample_rate_hz": probed["sample_rate_hz"],
-                 "channels": probed["channels"], "has_album_art": bool(probed["has_album_art"]),
-                 "cover_art_id": None}
+        cover = None
         if probed["has_album_art"]:
-            cover = self._register_art(claimed, work)
-            final["cover_art_id"] = cover
+            cover = self._register_art(claimed, work, state)
             if self._interrupted():
                 return None
-        final.update(edits)
-        # NFC before the path, so the folder and the published row agree.
-        for key in organizer.NFC_TEXT_FIELDS:
-            if key in final:
-                final[key] = organizer.nfc_text(final[key])
-        final_path = organizer.sanitized_destination_path(
-            f"{stem}-{track_uuid}{extension}",
-            TrackMetaData(**{k: v for k, v in final.items() if k != "v"}), root)
-        upload_placement.assert_final_within(final_path, root)
-        if is_internal_path(final_path, self._music_library_dir):
-            raise ValueError("final path is internal")
+        final = self._final_metadata(probed, cover, edits)
+        final_path = self._final_path(final, f"{stem}-{track_uuid}{extension}", root)
 
-        identity, digest_check = self._verify_digest(claimed, work, probed, job_id)
+        identity, digest_check = self._verify_digest(claimed, work, probed, job_id,
+                                                     copy_verified=copy_verified)
         if self._interrupted():
             return None
         self._at("before_prepared_journal")
@@ -444,56 +797,121 @@ class UploadCommitWorker(PollingWorkerThread):
             owner_id=owner, operation_uuid=claimed["operation_uuid"], boot_id=self._boot_id,
             final_path=str(final_path), final_metadata=json.dumps(final),
             identity_columns=identity_to_columns(identity), digest_check=digest_check,
-            reservation_id=self._reservation_id, now=int(self._clock()))
+            reservation_id=state.reservation_id, now=int(self._clock()))
+
+    @staticmethod
+    def _final_metadata(probed: dict, cover_art_id: int | None, edits: dict) -> dict:
+        """Text in NFC before the path is built, so the folder and the published row agree."""
+        tags = probed["tags"]
+        final = {"v": 1, **{k: tags.get(k) for k in _FINAL_FIELDS},
+                 "codec": probed["codec"], "duration": probed["duration_s"],
+                 "bitrate_kbps": probed["bitrate_kbps"], "sample_rate_hz": probed["sample_rate_hz"],
+                 "channels": probed["channels"], "has_album_art": bool(probed["has_album_art"]),
+                 "cover_art_id": cover_art_id}
+        final.update(edits)
+        for key in organizer.NFC_TEXT_FIELDS:
+            if key in final:
+                final[key] = organizer.nfc_text(final[key])
+        return final
+
+    def _make_work_copy(self, claimed, source: Path, work: Path, edits: dict, job_id, state) -> str | None:
+        """Reserves, then writes the work file; returns the byte copy's SHA-256 (None when tagged)."""
+        if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
+            raise OSError("stale work copy not removable")
+        will_tag = bool(claimed["write_tags"] and edits)
+        reserve = os.path.getsize(source)
+        if will_tag:
+            reserve += IMPORT_TAG_WRITE_HEADROOM_BYTES + 2 * len(claimed["edits"].encode())
+        state.reservation_id = self._ledger.reserve(
+            owner_id=claimed["owner_id"], purpose=UPLOAD_WORK_RESERVE, nbytes=reserve,
+            subject_ref=claimed["operation_uuid"])
+        copy_hash = None
+        if will_tag:
+            self._process_step(
+                self._tool_step, self._write_tags, source, work, metadata.build_ffmpeg_tags(edits),
+                job_id=job_id, input_format=self._input_format(claimed))
+            fsync_file(work)
+            if os.path.getsize(work) > reserve:
+                raise metadata.TagWriteError("tag-written work file larger than its reservation")
+        else:
+            # The copy hashes the bytes it writes, so a byte copy needs no second decode.
+            copy_hash = hashlib.sha256()
+            fd = os.open(work, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            with os.fdopen(fd, "wb") as out, open(source, "rb") as src:
+                while chunk := src.read(_COPY_CHUNK_BYTES):
+                    copy_hash.update(chunk)
+                    out.write(chunk)
+                out.flush()
+            fsync_file(work)
+        ReceiptFiles().sync_dir(work.parent)
+        return None if copy_hash is None else copy_hash.hexdigest()
+
+    def _final_path(self, final: dict, name: str, root) -> Path:
+        """Checked: a refusal on the way is the owner's folder's, never a generic failure."""
+        final_path = organizer.sanitized_destination_path(
+            name, TrackMetaData(**{k: v for k, v in final.items() if k != "v"}), root)
+        try:
+            upload_placement.assert_final_within(final_path, root)
+        except upload_placement.LibraryChanged:
+            raise
+        except upload_placement.DestinationRefused as e:
+            raise LibraryFolderRefused(root, e.refusal, path=e.path, attempt=e.attempt) from e
+        except PathEscapesRoot as e:
+            refusal = folder_entry_refusal(root)
+            if refusal is not None:
+                raise LibraryFolderRefused(root, refusal) from e
+            if _library_path_unreadable(root):
+                raise LibraryPathUnreadable(str(e)) from e
+            raise
+        if is_internal_path(final_path, self._music_library_dir):
+            raise ValueError("final path is internal")
+        return final_path
 
     def _tool_step(self, fn, *args, job_id, low_priority=False, input_format=None):
         """``fn(*args, options=...)`` as one process step: killable through this
         worker's registry under the step's job id."""
         return fn(*args, options=ToolOptions(registry=self._registry, job_id=job_id,
-                                             low_priority=low_priority, input_format=input_format))
+                                             low_priority=low_priority, input_format=input_format,
+                                             held=self.slot))
 
     @staticmethod
     def _input_format(claimed):
         """The demuxer the probe detected: staged bytes and the work copy open only their input."""
         return demuxer_for(json.loads(claimed["detected_metadata"]).get("container"))
 
-    def _register_art(self, claimed, work):
-        """Register the work file's embedded art; journal it at once. Returns
-        the cover art id, or None (no data, or not an image).
+    def _register_art(self, claimed, work, state):
+        """Register the work file's embedded art and journal it at once. Returns the cover art
+        id, or None (no data, or not an image).
 
-        A rerun first gives back the art an earlier run of this operation
-        created, then forgets it in the journal, and only then registers the
-        image again. In this order a crash at any point leaves no image that
-        nothing names: until the journal is cleared it still names the earlier
-        art, and art registered after the clear is adopted at start-up because
-        the journal then names none. Clearing first would leak the earlier art.
-        The earlier art is kept, and still ours, when another commit's journal
-        names it (its registration found the same image): giving it back looks
-        only at tracks, so that commit would lose its cover. An image this call
-        created is given back at once when journaling it fails, since nothing
-        would name it otherwise."""
+        A rerun first releases the art an earlier run created and clears it in the journal,
+        then registers again: a crash in between leaves art the journal still names, or that
+        start-up adopts, never art nothing names. Art the release refuses (a track or another
+        commit's journal names it) is kept as ours. An image created here is released at once
+        if journaling it fails."""
         owner, operation = claimed["owner_id"], claimed["operation_uuid"]
         old = claimed["cover_art_id"]
-        kept = None  # earlier art of ours another journal also names
+        kept = None  # earlier art of ours the release refused
         if claimed["cover_art_created"] == 1 and old is not None:
-            if self._database.upload_commit_art_named_elsewhere(
-                    owner_id=owner, operation_uuid=operation, cover_art_id=old):
-                kept = old
-            else:
-                self._cover_art.release_if_unreferenced(old)
+            if (self._cover_art.release_for_commit(old, owner_id=owner, operation_uuid=operation)
+                    or self._cover_art.get_album_art(old) is None):
                 if not self._database.record_upload_commit_art(
                         owner_id=owner, operation_uuid=operation,
                         boot_id=self._boot_id, cover_art_id=None,
                         cover_art_created=False, now=int(self._clock())):
                     raise RuntimeError("commit lease lost while recording artwork")
-                self._art = (None, None)
+                state.art = _Art()
+            else:
+                kept = old
         # Registered in this worker's registry so that shutdown ends the extraction.
-        with metadata.probes_killed_by(self._registry):
-            data = self._extract_art(work, input_format=self._input_format(claimed))
+        try:
+            with metadata.tool_options(ToolOptions(registry=self._registry, held=self.slot)):
+                data = self._extract_art(work, input_format=self._input_format(claimed))
+        except metadata.CoverArtTooLarge:
+            data = None
         if not data:
             return None
         try:
-            result = self._cover_art.add_album_art_with_status(data)
+            result = self._cover_art.add_album_art_with_status(data, owner_id=owner)
         except ValueError as e:
             log.warning("embedded artwork not usable: %s", type(e).__name__)
             return None
@@ -505,31 +923,41 @@ class UploadCommitWorker(PollingWorkerThread):
                 cover_art_id=result.cover_art_id, cover_art_created=created,
                 now=int(self._clock()))
         except Exception:
-            self._give_back_unrecorded_art(result)
+            self._give_back_unrecorded_art(result, owner, operation)
             raise
         if not recorded:
-            self._give_back_unrecorded_art(result)
+            self._give_back_unrecorded_art(result, owner, operation)
             raise RuntimeError("commit lease lost while recording artwork")
-        self._art = (result.cover_art_id, 1 if created else 0)
+        state.art = _Art(result.cover_art_id, bool(created))
         return result.cover_art_id
 
-    def _give_back_unrecorded_art(self, result):
+    def _give_back_unrecorded_art(self, result, owner, operation):
         """An image this call created that the journal could not name: nothing
-        else would ever give it back."""
+        else would ever give it back. Kept while another commit's journal
+        names it (another importer found the same image meanwhile)."""
         if not result.was_created:
             return
         try:
-            self._cover_art.release_if_unreferenced(result.cover_art_id)
+            self._cover_art.release_for_commit(
+                result.cover_art_id, owner_id=owner, operation_uuid=operation)
         except Exception as e:
             log.warning("unrecorded commit artwork not released: %s", type(e).__name__)
 
-    def _verify_digest(self, claimed, work, probed, job_id):
-        """SC-25: the prepared work file against the staged identity. Returns
-        ``(identity to insert, digest_check)``."""
-        staged = staged_identity_from_row(claimed["identity"])
+    def _verify_digest(self, claimed, work, probed, job_id, *, copy_verified=False):
+        """The prepared work file against the staged identity. Returns
+        ``(identity to insert, digest_check)``. A byte copy whose SHA-256 equals
+        the received bytes' carries the staged identity without a decode. An
+        item without an identity row has no staged identity: its copy is decoded."""
+        staged_row = claimed["identity"]
+        staged = staged_identity_from_row(staged_row) if staged_row is not None else None
+        if copy_verified:
+            return staged, "verified"
         work_hash = self._process_step(
             self._tool_step, self._compute_exact, work, probed["codec"],
             job_id=job_id, low_priority=True, input_format=self._input_format(claimed))
+        if staged is None:
+            computed = AudioIdentity(exact=work_hash, tool_versions=None, computed_at=int(self._clock()))
+            return computed, ("computed" if isinstance(work_hash, ExactAudioHash) else "unverified")
         if not isinstance(work_hash, ExactAudioHash):
             return staged, "unverified"
         if not isinstance(staged.exact, ExactAudioHash):

@@ -1,4 +1,4 @@
-"""Phase 6.5 (SC-25): the audio identity model. Spec §3 exact audio hash."""
+"""The audio identity model, with the exact audio hash."""
 
 from __future__ import annotations
 
@@ -11,14 +11,16 @@ import time
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Optional
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services.ffmpeg_runner import (
     NO_OPTIONS,
+    ToolNotHeld,
     ToolOptions,
     run_capture,
     scaled_timeout,
+    thread_args,
 )
 from app.services.media_input import ffmpeg_input_args
 from app.services.identity_reasons import (
@@ -124,7 +126,7 @@ def compute_exact(
     *,
     options: ToolOptions = NO_OPTIONS,
 ) -> ExactAudioHash | ExactUnavailable:
-    """SHA-256 of the decoded audio (spec §3), or why that is unavailable.
+    """SHA-256 of the decoded audio, or why that is unavailable.
 
     The kind comes from ``codec_hint`` alone, float first: ``pcm_f32le`` /
     ``pcm_f64le`` -> ``pcm_float_sha256`` (decoded as f64), then the integer
@@ -158,8 +160,8 @@ def compute_exact(
         elif rate is None or channels is None:
             raise CaptureFailed(REASON_PROBE_ERROR)
         result = run_capture(
-            ["ffmpeg", "-v", "error", *ffmpeg_input_args(options.input_format), "-i", str(path),
-             "-map", "0:a:0", "-c:a", ffmpeg_codec, "-f", "hash", "-hash", "sha256", "-"],
+            ["ffmpeg", "-v", "error", *thread_args(options), *ffmpeg_input_args(options.input_format), "-i", str(path),
+             "-map", "0:a:0", "-c:a", ffmpeg_codec, *thread_args(options), "-f", "hash", "-hash", "sha256", "-"],
             timeout_s=scaled_timeout(path),
             max_stdout_bytes=HASH_MAX_STDOUT_BYTES,
             options=options,
@@ -220,8 +222,8 @@ def check_strict_decode(
             max_stdout = DECODE_PROGRESS_MAX_STDOUT_BYTES
         result = run_capture(
             ["ffmpeg", "-v", "error", "-nostdin", "-err_detect", "crccheck+explode",
-             "-max_error_rate", "0", *progress, "-i", source, "-map", "0:a:0",
-             "-f", "null", "-"],
+             "-max_error_rate", "0", *progress, *thread_args(options), "-i", source, "-map", "0:a:0",
+             *thread_args(options), "-f", "null", "-"],
             timeout_s=scaled_timeout(path),
             max_stdout_bytes=max_stdout,
             options=options,
@@ -445,14 +447,15 @@ def measure_decoded_duration(
     *,
     options: ToolOptions = NO_OPTIONS,
 ) -> Optional[float]:
-    """Measure a file's decoded full-track duration in seconds by decoding it once
-    (spec 4.1). Used only when the tool and the track's stored duration are unknown
+    """Measure a file's decoded full-track duration in seconds by decoding it once.
+    Used only when the tool and the track's stored duration are unknown
     (e.g. a FLAC written to a pipe has no header duration). Returns None for any
     unusable output (unknown is never 0); raises CaptureFailed or the runner's
     errors for a failed run."""
     result = run_capture(
         ["ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", "-nostats",
-         *ffmpeg_input_args(options.input_format), "-i", str(path), "-map", "0:a:0", "-f", "null", "-"],
+         *thread_args(options), *ffmpeg_input_args(options.input_format), "-i", str(path), "-map", "0:a:0",
+         *thread_args(options), "-f", "null", "-"],
         timeout_s=scaled_timeout(path),
         max_stdout_bytes=DECODE_PROGRESS_MAX_STDOUT_BYTES,
         options=options,
@@ -518,7 +521,7 @@ def compute_fingerprint(
             # Order: tool duration, then the track's known duration, then the
             # decoded duration. Only this last step costs a decode. The value
             # feeds the finder's duration window (fp_duration_tolerance_s /
-            # _frac, spec 5) and places the comparator's second search range;
+            # _frac) and places the comparator's second search range;
             # source differences of about a second or less (~8 items) are
             # absorbed by the +-fp_max_offset search.
             try:
@@ -535,22 +538,6 @@ def compute_fingerprint(
     except Exception as e:
         logger.warning("compute_fingerprint failed: %s", type(e).__name__)
         return FingerprintUnavailable(REASON_INTERNAL_ERROR)
-
-
-# Identity-value columns of the SC-25 table only. Lifecycle columns
-# (generation, match_state, attempts, priority, stat_*, ...) belong to the
-# database writers. The fingerprint value columns are FINGERPRINT_COLUMNS.
-IDENTITY_COLUMNS: tuple[str, ...] = (
-    "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-    "bits_per_sample", "failure_reason", "computed_at", "tool_versions",
-)
-
-
-# Fingerprint-layer value columns, disjoint from IDENTITY_COLUMNS. Written by
-# identity_to_columns only for a computed FingerprintIdentity.
-FINGERPRINT_COLUMNS: tuple[str, ...] = (
-    "fp_state", "fp_algorithm", "fp_backend", "fp_duration_s", "fp_item_count", "fp_data",
-)
 
 
 @dataclass(frozen=True)
@@ -585,9 +572,19 @@ def tool_versions(*, fingerprinter: Any = None, options: ToolOptions = NO_OPTION
     fingerprinter ``"; <name> <tool_version>"`` is appended (e.g.
     ``"ffmpeg 8.1; fpcalc 1.6.2"``). The ffmpeg part is cached for the process
     on success; a failure (missing tool, non-zero exit, odd output) is None
-    overall (a missing tool is not a version change) and not cached. Never
-    raises."""
+    overall (a missing tool is not a version change) and not cached. A start
+    the runner refuses (``ToolNotHeld``: no slot or lane) is not a missing tool
+    and reaches the caller."""
     ffmpeg = _ffmpeg_version(options)
+    if ffmpeg is None or fingerprinter is None:
+        return ffmpeg
+    return f"{ffmpeg}; {fingerprinter.name} {fingerprinter.tool_version}"
+
+
+def cached_tool_versions(*, fingerprinter: Any = None) -> Optional[str]:
+    """What ``tool_versions`` gave last, from the process cache, with the
+    fingerprinter part appended; None when nothing is cached. Starts no process."""
+    ffmpeg = _tool_versions_cache
     if ffmpeg is None or fingerprinter is None:
         return ffmpeg
     return f"{ffmpeg}; {fingerprinter.name} {fingerprinter.tool_version}"
@@ -610,6 +607,8 @@ def _ffmpeg_version(options: ToolOptions = NO_OPTIONS) -> Optional[str]:
         match = _FFMPEG_VERSION_RE.match(first_line.strip())
         if match is None:
             return None
+    except ToolNotHeld:
+        raise
     except Exception:
         return None
     _tool_versions_cache = f"ffmpeg {match.group(1)}"
@@ -645,7 +644,7 @@ def compute_identity(
     """The audio identity of ``path``: the exact layer and, when a
     fingerprinter is given, the fingerprint layer (without one the fingerprint
     is None, i.e. not computed). Shared by the worker, the organizer and
-    Phase 7, minus storage. Never raises. ``options`` reach every tool run (an
+    the upload pipeline, minus storage. Never raises. ``options`` reach every tool run (an
     upload's names its demuxer; a library file's names none)."""
     exact = compute_exact(path, codec_hint, options=options)
     fingerprint = None
@@ -684,12 +683,8 @@ def fingerprint_to_columns(fp: FingerprintIdentity | FingerprintUnavailable | No
 
 
 def identity_to_columns(identity: AudioIdentity) -> dict[str, Any]:
-    """Serialize to the SC-25 identity-value columns (``IDENTITY_COLUMNS``).
-    Lifecycle columns (generation, match_state, attempts, priority, stat_*,
-    ...) belong to the database writers; the ``FINGERPRINT_COLUMNS`` keys
-    are added only for a computed ``FingerprintIdentity``; with no fingerprint
-    or a ``FingerprintUnavailable`` there is no fp key (the writer decides
-    pending/unavailable)."""
+    """Serialize to the identity-value columns (``IDENTITY_COLUMNS``) and,
+    for a computed ``FingerprintIdentity`` only, the ``FINGERPRINT_COLUMNS``."""
     exact = identity.exact
     if isinstance(exact, ExactAudioHash):
         columns: dict[str, Any] = {
@@ -745,11 +740,22 @@ def identity_from_columns(row: Mapping[str, Any]) -> AudioIdentity:
     )
 
 
-def stat_snapshot(path) -> Optional[tuple[int, int, int]]:
-    """``(size, mtime_ns, inode)`` of ``path``, or None when it cannot be read
-    (missing or unreadable: unknown, never zero)."""
+class StatSnapshot(NamedTuple):
+    size: int
+    mtime_ns: int
+    inode: int
+
+
+def stat_snapshot(path) -> Optional[StatSnapshot]:
+    """The snapshot of ``path``, or None when it cannot be read (missing or
+    unreadable: unknown, never zero)."""
     try:
         st = os.stat(path)
     except OSError:
         return None
-    return (st.st_size, st.st_mtime_ns, st.st_ino)
+    return StatSnapshot(st.st_size, st.st_mtime_ns, st.st_ino)
+
+
+def snapshot_size(snapshot: Optional[StatSnapshot]) -> Optional[int]:
+    """The size a snapshot holds; None (unknown, never 0) without one."""
+    return None if snapshot is None else snapshot.size

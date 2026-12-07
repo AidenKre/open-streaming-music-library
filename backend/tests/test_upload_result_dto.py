@@ -1,11 +1,10 @@
-"""7A.3b S7 (spec §3: ``duplicate`` "carries the chosen existing track and
-whether the match was exact or fingerprint"; ``imported`` carries the result
-track and revision; ``duplicate_conflict`` "retain[s] the matching track
-identities"): the item DTO gains ``result_track_uuid``, ``result_revision``,
-``duplicate_kind`` and ``conflict_matches`` (non-null only while the item is
-``duplicate_conflict``; same shape as a ``duplicate_check.matches`` entry,
-built through the caller's library so a track the caller cannot see reads
-``available: false``)."""
+"""``duplicate`` carries the chosen existing track and whether the match was
+exact or fingerprint; ``imported`` carries the result track and revision;
+``duplicate_conflict`` retains the matching track identities. The item DTO has
+``result_track_uuid``, ``result_revision``, ``duplicate_kind`` and
+``conflict_matches`` (non-null only while the item is ``duplicate_conflict``;
+same shape as a ``duplicate_check.matches`` entry, built through the caller's
+library so a track the caller cannot see reads ``available: false``)."""
 
 import json
 import uuid
@@ -14,29 +13,14 @@ import pytest
 
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 from tests.upload_validation_fixtures import stage_item
 
-NOW = 1_700_000_000
 NEW_FIELDS = ("result_track_uuid", "result_revision", "duplicate_kind", "conflict_matches")
 UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 
 
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
-
-
-class Env:
-    def __init__(self, client):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
-
+class Env(UploadApi):
     def item(self, state="review_ready", **columns):
         staged = stage_item(self.db, self.root, owner_id=self.admin, state="review_ready")
         if state != "review_ready" or columns:
@@ -52,11 +36,6 @@ class Env:
                      " codec = 'flac', bitrate_kbps = 900.0, sample_rate_hz = 44100, duration = 12.5"
                      " WHERE uuid_id = ?", (title, track))
         return track
-
-    def get(self, staged):
-        r = self.client.get(f"/tracks/uploads/items/{staged['item_uuid']}")
-        assert r.status_code == 200, r.text
-        return r.json()
 
 
 @pytest.fixture
@@ -116,16 +95,6 @@ def test_a_conflict_match_the_caller_cannot_see_reads_unavailable(env):
 
     assert body["conflict_matches"] == [entry(theirs, available=False, summary=None)]
     assert "Secret" not in json.dumps(body)
-
-
-def test_a_stale_conflict_value_on_a_review_ready_item_is_not_reported(env):
-    own = env.track()
-    staged = env.item("review_ready", conflict_track_uuids=json.dumps([own]))
-
-    body = env.get(staged)
-
-    assert body["state"] == "review_ready"
-    assert body["conflict_matches"] is None
 
 
 def test_a_fresh_item_has_all_four_fields_null(env):

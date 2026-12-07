@@ -1,6 +1,5 @@
-"""7A.3b S9 (spec §4 DELETE: "Cancel unpublished item; repeated cancellation
-succeeds. Commit already accepted returns 409/current receipt, never deletes a
-published track."): a ``duplicate_conflict`` item becomes cancellable (source
+"""Cancelling an unpublished item succeeds, repeatedly, and never deletes a
+published track: a ``duplicate_conflict`` item becomes cancellable (source
 released, journal untouched); ``committing``, ``imported`` and ``duplicate``
 answer 409 ``upload_item_not_cancellable`` and change nothing."""
 
@@ -8,26 +7,10 @@ import pytest
 
 from tests.identity_worker_fixtures import add_track, sql
 from tests.upload_commit_fixtures import accept, ready_item, reservations
-
-NOW = 1_700_000_000
-
-
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 
 
-class Env:
-    def __init__(self, client):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
-
+class Env(UploadApi):
     def accepted(self, journal_state="committing", item_state=None, **item_columns):
         """A ready item with an accepted commit, its journal and item put in the given states."""
         staged = ready_item(self.db, self.root, owner_id=self.admin)

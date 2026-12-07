@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/history_intent.dart';
@@ -25,6 +24,8 @@ import 'browse_harness.dart';
 import '../helpers/no_server_api.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
 
 /// Records the manager calls instead of downloading.
@@ -81,6 +82,15 @@ void main() {
   late RecordingAudio audio;
   late TestOffline offline;
   late ProviderContainer container;
+  var containerDisposed = false;
+
+  // The mid-request cases end the scope themselves; the cleanup runs this
+  // again, so it must be safe to call twice.
+  void disposeContainer() {
+    if (containerDisposed) return;
+    containerDisposed = true;
+    container.dispose();
+  }
 
   // Album 2 (2010) is first in artist 1's grid; its tracks are inserted out
   // of order.
@@ -94,7 +104,8 @@ void main() {
   ];
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
+    containerDisposed = false;
     await seedLibrary(db, seed);
     dir = await Directory.systemTemp.createTemp('library-actions');
     final store = await LocalCoverArtStore.create(
@@ -105,9 +116,10 @@ void main() {
     repo = _SpyRepository(db);
     audio = RecordingAudio();
     offline = TestOffline(false);
-    container = ProviderContainer(
+    container = testContainer(
+      db: db,
+      disposeAtEnd: false,
       overrides: [
-        databaseProvider.overrideWithValue(db),
         browseRepositoryProvider.overrideWithValue(repo),
         downloadManagerProvider.overrideWithValue(downloads),
         queuePlayerProvider.overrideWith(() => audio),
@@ -117,11 +129,10 @@ void main() {
         downloadQualityProvider.overrideWithValue('320'),
       ],
     );
+    addTearDown(disposeContainer);
   });
 
   tearDown(() async {
-    container.dispose();
-    await db.close();
     if (await dir.exists()) await dir.delete(recursive: true);
   });
 
@@ -143,9 +154,7 @@ void main() {
       repo.pendingMembers = Completer<List<TrackUI>>();
       final pending = command(actions());
       expect(repo.offlineArgs, [false], reason: 'membership is in flight');
-      container.dispose();
-      // Keep the normal teardown valid without disposing the old scope twice.
-      container = ProviderContainer();
+      disposeContainer();
       final completion = expectLater(pending, completes);
       repo.pendingMembers!.complete(tracks.values.toList());
       await completion;
@@ -405,8 +414,7 @@ void main() {
         final tracks = await tracksByUuid();
         repo.pendingMembers = Completer<List<TrackUI>>();
         final pending = command(actions());
-        container.dispose();
-        container = ProviderContainer();
+        disposeContainer();
         final completion = expectLater(pending, completes);
         repo.pendingMembers!.complete(tracks.values.toList());
         await completion;

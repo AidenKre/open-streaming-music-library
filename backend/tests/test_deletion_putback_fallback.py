@@ -1,5 +1,5 @@
-"""Sign-off DEV-7-25 link fallback, Part B: the deletion put-back on a library
-that refuses hard links. ``put_back_file`` places the quarantined file back
+"""The deletion put-back on a library that refuses hard links.
+``put_back_file`` places the quarantined file back
 with the shared ``file_ops.place_no_replace`` (hard link first, a rename when
 the filesystem refuses it, never a copy) and never replaces anything at the
 original path. After a rename the restored file is proven by the journaled
@@ -23,7 +23,7 @@ from tests.deletion_recovery_helpers import crashed_at, disk, recover
 from tests.deletion_world import (
     accept_job,
     add_master,
-    build_world,
+    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,
@@ -36,11 +36,6 @@ from tests.deletion_world import (
 
 _real_rename = os.rename
 _real_lstat = os.lstat
-
-
-@pytest.fixture
-def world(tmp_path):
-    return build_world(tmp_path)
 
 
 def _no_links(monkeypatch, err=errno.ENOTSUP):
@@ -226,7 +221,7 @@ def test_a_file_replaced_right_after_the_move_is_put_back_by_rename(world, monke
 
     def move(source, destination):
         moved = real_move(source, destination)
-        if moved and Path(source) == master:
+        if moved.moved and Path(source) == master:
             copy = Path(str(destination) + ".copy")
             shutil.copyfile(destination, copy)
             os.replace(copy, destination)  # same bytes, another inode

@@ -21,7 +21,7 @@ class SyncResult {
   final Set<String> deletedTrackUuids;
 
   /// Sessions of [affectedQueueSessionIds] whose removed current item was the
-  /// end of the queue with no wrap: playback there must stop (U20-B-01).
+  /// end of the queue with no wrap: playback there must stop.
   final Set<int> endedQueueSessionIds;
 
   const SyncResult({
@@ -36,10 +36,10 @@ class SyncResult {
 /// revision order, advances the watermark, and updates the search entries of
 /// the tracks each page changed, in that page's transaction.
 ///
-/// Every local write is fenced (SC-01 rule 4) by [bindingToken], the
-/// `local_binding_id` captured when the sync task started: once a reset
-/// deletes or a re-bind replaces the binding row, a late write throws
-/// [BindingFencedException] and changes nothing.
+/// Every local write is fenced by [bindingToken], the `local_binding_id`
+/// captured when the sync task started: once a reset deletes or a re-bind
+/// replaces the binding row, a late write throws [BindingFencedException]
+/// and changes nothing.
 class SyncService {
   final AppDatabase _db;
   final TracksApi _api;
@@ -81,8 +81,8 @@ class SyncService {
              documentsDirectory: appFilesDirectory,
            );
 
-  /// The binding token this run's writes are fenced by (SC-01 rule 4), for
-  /// work sharing the run's critical section (the edit outbox flush).
+  /// The binding token this run's writes are fenced by, for work sharing the
+  /// run's critical section (the edit outbox flush).
   String get bindingToken => _bindingToken;
 
   final _committed = _SyncEffects();
@@ -101,7 +101,7 @@ class SyncService {
 
   Future<SyncResult> syncChanges() async {
     // The catalog watermark (last monotonic revision applied) lives in
-    // `sync_cursors.catalog` (SC-02).
+    // `sync_cursors.catalog`.
     final after = await _cursors.read(SyncStream.catalog);
     // Each page updates its own search entries in the transaction that saves
     // it, so a sync that saved nothing touches no search table, and one that
@@ -120,8 +120,8 @@ class SyncService {
     while (true) {
       final requestedAfter = after;
       final response = await _api.getChangesPage(afterRevision: requestedAfter);
-      // SC-01 rule 5: compare with the `after` this request sent, never with
-      // the cursor after applying.
+      // Compare with the `after` this request sent, never with the cursor
+      // after applying.
       if (response.latestRevision < requestedAfter) {
         try {
           await _binding.clearCatalogReconciled(
@@ -162,8 +162,8 @@ class SyncService {
         if (newCursor != null) {
           await _cursors.write(SyncStream.catalog, newCursor);
         }
-        // Final page: the first complete catalog sync since binding (Phase 5
-        // §3a), committed with that page.
+        // Final page: the first complete catalog sync since binding,
+        // committed with that page.
         if (cursor == null) {
           await _binding.markCatalogReconciledInTransaction();
         }
@@ -436,7 +436,7 @@ class SyncService {
   }
 
   Future<List<String>> _localFilePathsForTracks(List<String> uuids) async {
-    // Includes a kept damaged copy (decision 6).
+    // Includes a kept damaged copy.
     return _db.ownedTrackFilePaths(uuids: uuids);
   }
 

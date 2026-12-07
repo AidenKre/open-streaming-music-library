@@ -2,9 +2,9 @@ import 'package:flutter/foundation.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 
-/// A scripted [LibrarySearchControls] for page widget tests (SC-26: views
-/// are tested against fake controllers). Tests set its state with [show]
-/// and read back the inputs the page sent.
+/// A scripted [LibrarySearchControls] for page widget tests (views are
+/// tested against fake controllers). Tests set its state with [show] and
+/// read back the inputs the page sent.
 class FakeLibrarySearchControls extends ChangeNotifier
     implements LibrarySearchControls {
   FakeLibrarySearchControls({
@@ -63,11 +63,10 @@ class FakeLibrarySearchControls extends ChangeNotifier
   bool cappedFor(SearchType type) =>
       types.contains(type) &&
       switch (type) {
-            SearchType.artists => _results.artists.length,
-            SearchType.albums => _results.albums.length,
-            SearchType.tracks => _results.tracks.length,
-          } >=
-          limitPerType;
+        SearchType.artists => _results.moreArtists,
+        SearchType.albums => _results.moreAlbums,
+        SearchType.tracks => _results.moreTracks,
+      };
 
   @override
   bool get isCapped => types.any(cappedFor);

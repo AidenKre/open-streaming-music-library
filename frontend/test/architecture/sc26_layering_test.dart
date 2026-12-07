@@ -1,9 +1,11 @@
-// SC-26 strict MVC, enforced on the source: views observe model state and
+// Strict MVC, enforced on the source: views observe model state and
 // send input to their feature controller; they never drive model notifiers
 // themselves. Model code never imports ui/.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/lib_sources.dart';
 
 Iterable<File> _dartFiles(String dir) => Directory(dir)
     .listSync(recursive: true)
@@ -22,15 +24,15 @@ void main() {
     final offenders = [
       for (final file in _dartFiles('lib/ui'))
         for (final pattern in forbidden)
-          if (file.readAsStringSync().contains(pattern))
+          if (_source(file).contains(pattern))
             '${file.path}: $pattern',
     ];
     expect(offenders, isEmpty);
   });
 
-  // U34-A-07: every import and export form (package or relative, single or
+  // Every import and export form (package or relative, single or
   // double quotes), through the same directive parser as the view checks.
-  // Pre-merge review D5-06: every file under lib/ outside lib/ui/ is model
+  // Every file under lib/ outside lib/ui/ is model
   // code, found on disk (a new folder is scanned without being listed);
   // only the deliberate exceptions are named.
   test('model code never imports ui/', () {
@@ -38,7 +40,7 @@ void main() {
       for (final file in _modelFiles())
         if (!_mayImportUi.containsKey(_libPath(file)))
           for (final target
-              in _targets(_libPath(file), file.readAsStringSync()))
+              in _targets(_libPath(file), _source(file)))
             if (target.startsWith('ui/')) '${file.path}: $target',
     ];
     expect(offenders, isEmpty);
@@ -49,7 +51,7 @@ void main() {
       final file = File('lib/$path');
       expect(file.existsSync(), isTrue, reason: path);
       expect(
-        _targets(path, file.readAsStringSync()).any((t) => t.startsWith('ui/')),
+        _targets(path, _source(file)).any((t) => t.startsWith('ui/')),
         isTrue,
         reason: '$path no longer imports ui/: drop it from _mayImportUi',
       );
@@ -104,7 +106,7 @@ void main() {
   });
 
   test('the session controller does no I/O of its own', () {
-    final source = File('lib/ui/session_controller.dart').readAsStringSync();
+    final source = libSources()['ui/session_controller.dart']!;
     const names = [
       'AuthApi(',
       'credentialStoreProvider',
@@ -120,17 +122,17 @@ void main() {
 }
 
 // ---------------------------------------------------------------------------
-// Review r1 m-R1-17: the boundary is checked on EVERY view (every file under
+// The boundary is checked on EVERY view (every file under
 // lib/ui/ that is not a controller), whatever the directive style (package or
 // relative, single or double quotes, import or export), and on direct
 // references to model providers, not only on import strings.
 // ---------------------------------------------------------------------------
 
-/// A controller by SC-26's file-and-role rule: `*_controller.dart`, or a file
+/// A controller by file-and-role rule: `*_controller.dart`, or a file
 /// whose class implements a controller interface (`…Controls`).
 bool _isController(File file) =>
     file.path.endsWith('_controller.dart') ||
-    RegExp(r'implements\s+\w*Controls\b').hasMatch(file.readAsStringSync());
+    RegExp(r'implements\s+\w*Controls\b').hasMatch(_source(file));
 
 Iterable<File> _views() => _dartFiles('lib/ui').where((f) => !_isController(f));
 
@@ -155,6 +157,9 @@ List<String> _targets(String path, String source) {
 
 String _libPath(File f) => f.path.substring('lib/'.length);
 
+/// The raw text of [f], from the shared read of lib/.
+String _source(File f) => libSources()[_libPath(f)]!;
+
 /// Every Dart file under lib/ that is not under lib/ui/: the model side.
 Iterable<File> _modelFiles() =>
     _dartFiles('lib').where((f) => !_libPath(f).startsWith('ui/'));
@@ -170,7 +175,7 @@ const _mayImportUi = {
 /// still declared, `Type(` and `Type.member` still name a class (and its
 /// member). Import strings are not names and are not checked.
 void _expectNamedThingsExist(List<String> patterns) {
-  final sources = [for (final f in _dartFiles('lib')) f.readAsStringSync()];
+  final sources = [for (final f in _dartFiles('lib')) _source(f)];
   for (final pattern in patterns) {
     if (pattern.startsWith('import ')) continue;
     final name = pattern.replaceAll(RegExp(r'(\.notifier|\()$'), '');
@@ -195,11 +200,11 @@ bool _declaredInLib(String name) {
   final declaration =
       RegExp('^(?:final|const)\\b[^=;]*\\b$name\\s*=', multiLine: true);
   return _dartFiles('lib')
-      .any((f) => declaration.hasMatch(f.readAsStringSync()));
+      .any((f) => declaration.hasMatch(_source(f)));
 }
 
 /// The model's command side: its services, I/O providers and the scope's
-/// rebuild hook. A view never names them (SC-26 review greps, Phase M).
+/// rebuild hook. A view never names them.
 const _modelCommandProviders = [
   'databaseProvider',
   'apiClientProvider',
@@ -226,9 +231,8 @@ const _modelCommandFiles = [
 ];
 
 /// Views that may import the database library only for a row type they
-/// observe through a `watch*` stream (allowed by SC-26). None today: the
-/// pending-edits banner observes its controller's view type since
-/// APP-OTHER-1 D4.
+/// observe through a `watch*` stream (allowed). None today: the
+/// pending-edits banner observes its controller's view type.
 const _databaseTypeImports = <String>{};
 
 void _boundaryTests() {
@@ -248,7 +252,7 @@ import 'dart:io';
     ]);
   });
 
-  // U34-A-07: a renamed provider or file would silently void a check that
+  // A renamed provider or file would silently void a check that
   // names it, so every name on the lists must still exist.
   test('every provider and file the checks name still exists', () {
     final missingProviders = [
@@ -277,7 +281,7 @@ import 'dart:io';
     final offenders = [
       for (final file in _views())
         for (final name in _modelCommandProviders)
-          if (RegExp('\\b$name\\b').hasMatch(file.readAsStringSync()))
+          if (RegExp('\\b$name\\b').hasMatch(_source(file)))
             '${file.path}: $name',
     ];
     expect(offenders, isEmpty);
@@ -287,7 +291,7 @@ import 'dart:io';
     final offenders = [
       for (final file in _views())
         for (final target
-            in _targets(_libPath(file), file.readAsStringSync()))
+            in _targets(_libPath(file), _source(file)))
           if (_modelCommandFiles.contains(target) ||
               (target == 'database/database.dart' &&
                   !_databaseTypeImports.contains(
@@ -297,7 +301,7 @@ import 'dart:io';
     expect(offenders, isEmpty);
   });
 
-  // M-U18: the session views reach the model only through SessionControls
+  // The session views reach the model only through SessionControls
   // (value types from models/ are fine).
   test('the session views import no services, API, repositories or database',
       () {
@@ -312,8 +316,8 @@ import 'dart:io';
     ];
     final offenders = [
       for (final path in sessionViews)
-        for (final target in _targets(
-            path.substring('lib/'.length), File(path).readAsStringSync()))
+        for (final target in _targets(path.substring('lib/'.length),
+            libSources()[path.substring('lib/'.length)]!))
           if (RegExp(r'^(services|api|repositories|database)/')
               .hasMatch(target))
             '$path: $target',
@@ -321,7 +325,7 @@ import 'dart:io';
     expect(offenders, isEmpty);
   });
 
-  // Phase 7B.2b (exit proof): the Uploads views reach the model only for
+  // The Uploads views reach the model only for
   // its read-only value types; every input goes through UploadsControls.
   // No view imports a repository, the API, Drift or the upload manager.
   test('the uploads views import no repository, API, database or manager',
@@ -334,7 +338,11 @@ import 'dart:io';
     const valueTypes = {
       'services/uploads/uploads_overview.dart',
       'services/uploads/upload_zip_children.dart',
-      // 7B.2d: the duplicate banners and the review item view are pure
+      // The folder sheet and the page show what a folder walk found.
+      'services/uploads/upload_folder_walk.dart',
+      // The words of the box a run's Cancel opens (constants, no I/O).
+      'services/uploads/upload_cancel_text.dart',
+      // The duplicate banners and the review item view are pure
       // computed values (no provider, no I/O).
       'services/uploads/upload_duplicate_banners.dart',
       'services/uploads/upload_review_rules.dart',
@@ -344,13 +352,15 @@ import 'dart:io';
       'uploadsApiProvider',
       'uploadSourcePickerProvider',
       'uploadsVisibilityProvider',
-      'uploadIntentsProvider',
+      'uploadBatchIntentsProvider',
+      'uploadReviewIntentsProvider',
+      'uploadStateCountsProvider',
       'uploadIntentStoreProvider',
       'uploadZipChildrenProvider',
       'uploadsOverviewProvider',
       'uploadOtherDeviceSendingProvider',
     ];
-    // U34-A-07: a stale name on either list would void its check.
+    // A stale name on either list would void its check.
     for (final path in valueTypes) {
       expect(File('lib/$path').existsSync(), isTrue, reason: path);
     }
@@ -360,13 +370,13 @@ import 'dart:io';
     final offenders = [
       for (final file in views) ...[
         for (final target
-            in _targets(_libPath(file), file.readAsStringSync()))
+            in _targets(_libPath(file), _source(file)))
           if (RegExp(r'^(services|api|repositories|database)/')
                   .hasMatch(target) &&
               !valueTypes.contains(target))
             '${file.path}: $target',
         for (final name in modelProviders)
-          if (RegExp('\\b$name\\b').hasMatch(file.readAsStringSync()))
+          if (RegExp('\\b$name\\b').hasMatch(_source(file)))
             '${file.path}: $name',
       ],
     ];
@@ -374,8 +384,7 @@ import 'dart:io';
   });
 
   test('the uploads controller does no I/O of its own', () {
-    final source =
-        File('lib/ui/uploads/uploads_controller.dart').readAsStringSync();
+    final source = libSources()['ui/uploads/uploads_controller.dart']!;
     const names = [
       "import 'dart:io'",
       'uploadsApiProvider',
@@ -390,12 +399,11 @@ import 'dart:io';
     }
   });
 
-  // 7B.2c: the review controller reaches the model only through the review
+  // The review controller reaches the model only through the review
   // model, the preview controller and observed providers; the review page is
   // a view under ui/uploads/ and is covered by the uploads view check above.
   test('the review controller does no I/O of its own', () {
-    final source = File('lib/ui/uploads/upload_review_controller.dart')
-        .readAsStringSync();
+    final source = libSources()['ui/uploads/upload_review_controller.dart']!;
     const names = [
       "import 'dart:io'",
       'uploadsApiProvider',
@@ -417,13 +425,12 @@ import 'dart:io';
     );
   });
 
-  // Review r1 m-R1-55: the process-wide client is gone for good (SC-27
-  // invariant 14); only scope-bound clients exist.
+  // There is no process-wide client; only scope-bound clients exist.
   test('no code uses ApiClient.instance or ApiClient.init', () {
     final offenders = [
       for (final file in _dartFiles('lib'))
         if (RegExp(r'ApiClient\s*\.\s*(instance|init)\b')
-            .hasMatch(file.readAsStringSync()))
+            .hasMatch(_source(file)))
           file.path,
     ];
     expect(offenders, isEmpty);

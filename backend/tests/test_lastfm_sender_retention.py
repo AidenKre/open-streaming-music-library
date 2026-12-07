@@ -1,6 +1,6 @@
-"""9D.2b (spec §7.3, §7.8 pass step 1, review 9-U09b): terminal rows are kept 30
-days and then deleted; pending rows whose listen is more than 14 days old are
-dropped as ``too_old``. Server-wide, every pass, before anything is sent."""
+"""Terminal rows are kept 30 days and then deleted; pending rows whose listen
+is more than 14 days old are dropped as ``too_old``. Server-wide, every pass,
+before anything is sent."""
 
 import pytest
 
@@ -11,16 +11,11 @@ from tests.lastfm_sender_rig import (
     NOW_S,
     WALL_MS,
     connect_user,
-    make_rig,
     queue_row,
+    rig,  # noqa: F401  (a fixture)
     row,
     sent,
 )
-
-
-@pytest.fixture
-def rig(tmp_path):
-    return make_rig(tmp_path)
 
 
 @pytest.mark.parametrize("status,code", [("sent", None), ("ignored", "1"), ("failed", "13"), ("dropped", "no_answer")])
@@ -94,6 +89,62 @@ def test_a_too_old_row_is_itself_deleted_30_days_after_it_was_dropped(rig):
     rig.sender.run_pass()
     assert row(rig, old) is not None
 
-    rig.wall.advance_s(1)
+    rig.wall.advance_s(60)  # one second past the edge, and the prune is due again
     rig.sender.run_pass()
     assert row(rig, old) is None
+
+
+def test_the_30_day_edge_is_pinned_to_the_second(rig):
+    """Pruning runs at most once a minute, so the clock is moved past that gate
+    first; then a row one second inside the 30 days stays and a row one second
+    outside goes, in the same pass."""
+    ana = connect_user(rig, "ana", opted_in=False)
+    rig.sender.run_pass()  # the first pass prunes
+    rig.wall.advance_s(60)  # the next pass is due
+    inside = queue_row(
+        rig, ana, status="dropped", code="too_old", done_at=rig.wall.ms - 30 * DAY_MS + 1000)
+    outside = queue_row(
+        rig, ana, status="dropped", code="too_old", done_at=rig.wall.ms - 30 * DAY_MS - 1000)
+
+    rig.sender.run_pass()
+
+    assert row(rig, inside) is not None
+    assert row(rig, outside) is None
+
+
+def _count_prunes(rig, monkeypatch):
+    calls = []
+    real = rig.db.prune_lastfm_outbox
+
+    def spy(*args, **kwargs):
+        calls.append(args[0])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(rig.db, "prune_lastfm_outbox", spy)
+    return calls
+
+
+def test_the_outbox_is_pruned_on_the_first_pass_and_then_at_most_once_a_minute(rig, monkeypatch):
+    calls = _count_prunes(rig, monkeypatch)
+
+    rig.sender.run_pass()
+    assert len(calls) == 1  # the first pass after start prunes
+    rig.wall.advance_s(5)
+    rig.sender.run_pass()
+    rig.wall.advance_s(5)
+    rig.sender.run_pass()
+    assert len(calls) == 1
+
+    rig.wall.advance_s(50)  # 60 s after the first
+    rig.sender.run_pass()
+    assert len(calls) == 2
+
+
+def test_a_wall_clock_set_back_does_not_stop_the_pruning(rig, monkeypatch):
+    calls = _count_prunes(rig, monkeypatch)
+    rig.sender.run_pass()
+
+    rig.wall.advance_s(-DAY_S)
+    rig.sender.run_pass()
+
+    assert len(calls) == 2

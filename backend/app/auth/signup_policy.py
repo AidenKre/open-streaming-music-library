@@ -1,8 +1,10 @@
-"""Signup valves (spec §5.2).
+"""Signup valves.
 
-One function, ``check(conn, settings)``, called inside the BEGIN IMMEDIATE
-register transaction. OSML_MAX_USERS counts every row in ``users``: the admin,
-disabled and deleting users included.
+One function, ``check(conn, settings)``, called twice: before the password is
+hashed, as a cheap early refusal, and again inside the BEGIN IMMEDIATE register
+transaction, where no other signup can get in between the check and the insert.
+OSML_MAX_USERS counts every row in ``users``: the admin, disabled and deleting
+users included.
 
 Removing the valves = delete this module, its call, the two settings
 (OSML_SIGNUP_ENABLED, OSML_MAX_USERS) and its tests.

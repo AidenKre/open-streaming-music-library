@@ -1,6 +1,5 @@
-// Pure review rules (spec §7 para 4): what a review row offers, when the
-// review advances, and when newly ready items are announced. No I/O; nothing
-// from ui/.
+// Pure review rules: what a review row offers, when the review advances, and
+// when newly ready items are announced. No I/O; nothing from ui/.
 import 'package:frontend/models/dto/upload_dtos.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/uploads/upload_duplicate_banners.dart';
@@ -45,9 +44,14 @@ class ReviewReadOrder {
   }
 }
 
+/// What Try again does for an item: [importAsIs] confirms a held item whose
+/// automatic import failed, with its own tags; [sendAgain] sends a file the
+/// server lost again from this device.
+enum ReviewTryAgain { importAsIs, sendAgain }
+
 /// One item of the review as the page shows it. The local intent, when there
-/// is one, is the live mirror and wins for state and error code. "On submit
-/// disable duplicate action ... a failed item stays reviewable."
+/// is one, is the live mirror and wins for state and error code. A submit
+/// disables the duplicate actions; a failed item stays reviewable.
 class ReviewItemView {
   const ReviewItemView._({
     required this.itemUuid,
@@ -71,6 +75,7 @@ class ReviewItemView {
     required this.dontImportTrackUuid,
     required this.canBackToReview,
     required this.canPlayExisting,
+    required this.tryAgain,
   });
 
   factory ReviewItemView.of({
@@ -78,29 +83,59 @@ class ReviewItemView {
     UploadIntentRecord? intent,
     required bool online,
     Set<DuplicateGroup> chosen = const {},
+
+    /// The batches of the review this item is shown in; see
+    /// [DuplicateBanners.of].
+    Set<String> sameUpload = const {},
     Set<String> otherDeviceSending = const {},
     bool transfersPaused = false,
+
+    /// The form holds an edit for this item: Try again, which imports the
+    /// file with its own tags, is then not offered; Confirm and import is the
+    /// retry with the edits.
+    bool hasEdit = false,
   }) {
     final state = intent?.lastState ?? item.rawState;
     final code = intent != null ? intent.lastErrorCode : item.error?.code;
     final reviewable = state == ServerItemState.reviewReady;
-    final cancellable = reviewableStates.contains(state) && online;
-    final duplicates = DuplicateBanners.of(item, chosen: chosen);
+    // Cancel is written on this device first and sent when the server is
+    // back, so it needs neither the connection nor moving transfers, as the
+    // Uploads page's X; everything else needs transfers moving.
+    final moving = online && !transfersPaused;
+    final cancellable = reviewableStates.contains(state);
+    final duplicates = DuplicateBanners.of(item, chosen: chosen, sameUpload: sameUpload);
     final conflict = state == ServerItemState.duplicateConflict
         ? DuplicateConflictView.of(item)
         : null;
-    final canAct = reviewable && online;
+    final canAct = reviewable && moving;
     final canConfirm = canAct && !isServerRefusedReview(state, code);
+    final canSkip = canConfirm && !duplicates.needsChoice;
     // The texts follow the Uploads page: the same other-device check, and
     // nothing moves while transfers are paused.
     final bytesHere = intent?.bytesOnThisDevice ?? false;
-    final moving = online && !transfersPaused;
+    final tryAgain =
+        reviewable &&
+            item.holdReason == UploadHoldReason.importFailed &&
+            canSkip &&
+            !hasEdit &&
+            item.error?.retryable != false
+        ? ReviewTryAgain.importAsIs
+        : state == ServerItemState.failed &&
+              code == 'upload_source_missing' &&
+              bytesHere &&
+              item.parentItemUuid == null &&
+              moving
+        ? ReviewTryAgain.sendAgain
+        : null;
     final texts = uploadItemTexts(
       state,
       errorCode: code,
       bytesHere: bytesHere,
       paused: !moving,
       fromArchive: item.parentItemUuid != null,
+      retryOffered: tryAgain != null && moving,
+      displayName: item.filename,
+      holdReason: item.holdReason,
       fromOtherDevice: sentFromOtherDevice(
         state,
         bytesHere: bytesHere,
@@ -118,9 +153,9 @@ class ReviewItemView {
       inFlight: reviewInFlightStates.contains(state),
       done: reviewResolvedStates.contains(state),
       canConfirm: canConfirm && !duplicates.needsChoice,
-      canSkip: canConfirm && !duplicates.needsChoice,
+      canSkip: canSkip,
       canCancel: cancellable,
-      canPreview: reviewable && online,
+      canPreview: reviewable && moving,
       tagWriteSupported: item.tagWriteSupported,
       resultTrackUuid: item.resultTrackUuid,
       duplicates: duplicates,
@@ -128,10 +163,11 @@ class ReviewItemView {
       canDecideDuplicates: canAct,
       useExistingTrackUuid: canAct
           ? duplicates.useExistingTrackUuid
-          : (conflict != null && online ? conflict.useExistingTrackUuid : null),
+          : (conflict != null && moving ? conflict.useExistingTrackUuid : null),
       dontImportTrackUuid: canAct ? duplicates.dontImportTrackUuid : null,
-      canBackToReview: state == ServerItemState.duplicateConflict && online,
-      canPlayExisting: online && reviewableStates.contains(state),
+      canBackToReview: state == ServerItemState.duplicateConflict && moving,
+      canPlayExisting: moving && reviewableStates.contains(state),
+      tryAgain: tryAgain,
     );
   }
 
@@ -158,6 +194,9 @@ class ReviewItemView {
   final bool canBackToReview;
 
   final bool canPlayExisting;
+
+  /// What Try again does here; null = not offered.
+  final ReviewTryAgain? tryAgain;
 }
 
 /// "Advance only after durable imported/duplicate result": true when [after]
@@ -168,14 +207,14 @@ bool reviewAdvances({required String? before, required String after}) =>
     !reviewResolvedStates.contains(before);
 
 /// "New arriving ready items appear through More items ready - Refresh":
-/// some intent of [batchUuid] is ready and not in the [snapshot].
+/// some intent of [batchUuids] is ready and not in the [snapshot].
 bool moreItemsReady({
   required Set<String> snapshot,
-  required String batchUuid,
+  required Set<String> batchUuids,
   required Iterable<UploadIntentRecord> intents,
 }) => intents.any(
   (i) =>
-      i.batchUuid == batchUuid &&
+      batchUuids.contains(i.batchUuid) &&
       i.lastState == ServerItemState.reviewReady &&
       offersReview(i.lastState, i.lastErrorCode) &&
       !snapshot.contains(i.itemUuid),

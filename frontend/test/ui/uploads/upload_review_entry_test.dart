@@ -1,10 +1,11 @@
-// Phase 7B.2c S12: where the review starts (7B.2b hand-over: the page's
-// _reviewTags pushes the review route). `Review tags` on an Uploads row
-// opens the review of that row's batch at that file; a ready file of an
-// unpacked ZIP gets its own `Review tags` in the archive's file list (a ZIP
-// child is reviewed like any item, 7A.2d), opening the same review at that
-// file. Network-gated like every other review input.
-import 'package:drift/native.dart';
+// Where the review starts (the page's _reviewTags pushes the review
+// route). `Review tags` on an Uploads row opens the review of that row's
+// batch at that file; a ready file of an unpacked ZIP gets its own `Review
+// tags` in the archive's file list (a ZIP child is reviewed like any item),
+// opening the same review at that file. Network-gated like every other
+// review input.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
@@ -19,24 +20,16 @@ import 'package:frontend/ui/uploads/upload_review_page.dart';
 import 'package:frontend/ui/uploads/uploads_controller.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
+import '../../helpers/fake_preview_engine.dart';
 import '../../helpers/fake_uploads_api.dart';
+import '../../helpers/pump_app.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/upload_intent_record.dart' show uploadChildRow;
+import '../../helpers/zip_children_load_all.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
 import '../fake_upload_review_controls.dart';
 import '../fake_uploads_controls.dart';
-
-class _Preview implements PreviewControls {
-  @override
-  Future<void> playStaged(String itemUuid) async {}
-  @override
-  Future<void> playLibraryTrack(String trackUuid) async {}
-  @override
-  Future<void> pause() async {}
-  @override
-  Future<void> resume() async {}
-  @override
-  Future<void> close() async {}
-}
 
 void main() {
   test('a ready file of an archive, or one that needs a duplicate decision '
@@ -58,7 +51,7 @@ void main() {
       'next_after': null,
     });
 
-    final zip = await UploadZipChildren(api).load('b-1', 'zip');
+    final zip = await UploadZipChildren(api).loadAll('b-1', 'zip');
 
     expect([for (final c in zip.children) c.offersReviewTags],
         [true, false, false, true]);
@@ -69,32 +62,38 @@ void main() {
     late BrowseHarness harness;
     late FakeUploadsControls uploads;
     late FakeUploadReviewControls review;
+    late Directory directory;
+
+    setUpAll(() async {
+      directory = await Directory.systemTemp.createTemp('upload-review');
+    });
+    tearDownAll(() async {
+      if (await directory.exists()) await directory.delete(recursive: true);
+    });
 
     setUp(() async {
-      db = AppDatabase(NativeDatabase.memory());
-      harness = await BrowseHarness.create(db);
+      db = testDatabase();
+      harness = await BrowseHarness.create(db, directory: directory);
+      // Before the database closes.
+      addTearDown(harness.dispose);
       review = FakeUploadReviewControls();
-    });
-    tearDown(() async {
-      await harness.dispose();
-      await db.close();
     });
 
     Future<void> pump(WidgetTester tester, UploadsOverview overview) async {
-      tester.view.physicalSize = const Size(900, 1400);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
       uploads = FakeUploadsControls(overview: overview);
-      await tester.pumpWidget(harness.wrap(
+      await pumpApp(
+        tester,
         const UploadsPage(),
-        appInfo: defaultAppInfo(),
+        surface: const Size(900, 1400),
         overrides: [
           uploadsControllerFactoryProvider.overrideWithValue(() => uploads),
           sessionControlsProvider.overrideWithValue(FakeSessionControls()),
           uploadReviewControllerFactoryProvider.overrideWithValue(() => review),
-          previewControlsProvider.overrideWithValue(_Preview()),
+          previewControlsProvider.overrideWithValue(RecordingPreviewControls()),
         ],
-      ));
+        wrap: (home, overrides) =>
+            harness.wrap(home, appInfo: defaultAppInfo(), overrides: overrides),
+      );
       await tester.pump();
     }
 
@@ -112,12 +111,9 @@ void main() {
     });
 
     UploadChildRow childRow(String uuid, {bool review = false}) =>
-        UploadChildRow(
-          itemUuid: uuid,
-          displayName: '$uuid.flac',
+        uploadChildRow(
+          uuid,
           statusText: review ? 'Ready for review' : 'Checking',
-          detailText: null,
-          needsAttention: false,
           offersReviewTags: review,
         );
 

@@ -1,6 +1,5 @@
-// Phase 8B.1b S6: submitting a confirmed deletion (spec §4 paras 3–4;
-// SC-14; plan row 8B.1b; coordinator rule "the model must be incapable of
-// sending the wrong one").
+// Submitting a confirmed deletion (the model must be incapable of sending
+// the wrong one).
 //  * Only a confirmable preview with the matching typed count can be
 //    submitted; anything else writes and sends nothing.
 //  * The body is frozen at confirmation: the ordered targets with the
@@ -16,11 +15,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
+import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 
@@ -110,7 +111,7 @@ void main() {
   test('a new preview of the same tracks is a new, deliberate operation',
       () async {
     final first = await h.submitAll([('a', 1)]);
-    // 8B.1c: once the first is answered (a new preview while it still
+    // Once the first is answered (a new preview while it still
     // awaits its answer is refused: delete_jobs_awaiting_test.dart).
     await h.pump();
     final second = await h.submitAll([('a', 1)]);
@@ -361,6 +362,76 @@ void main() {
         await h.pump();
         expect(h.api.callsOf('createJob'), ['createJob op-1']);
         expect(h.api.callsOf('getJob'), isEmpty);
+      });
+    }
+  });
+
+  // A library folder the server may not enter will not pass by itself: a
+  // deletion it refused that way must not be carried out days later.
+  group('a server error the server calls final ends a deletion', () {
+    const sentence =
+        'The server cannot use its library folder. Ask the person who runs '
+        'the server to check its permissions.';
+
+    test('a 503 that says retryable: false with its sentence: refused, never '
+        'resent, and its reason is the sentence word for word', () async {
+      h.api.onCreateJob = (_) async => throw ApiException(
+        503,
+        jsonEncode({
+          'detail': {
+            'error': 'library_folder_unusable',
+            'message': sentence,
+            'retryable': false,
+          },
+        }),
+      );
+      await h.submitAll([('a', 1)]);
+      await h.pump();
+
+      final job = h.job('op-1')!;
+      expect(job.phase, DeleteJobPhase.rejected);
+      expect(job.rejectionMessage, sentence);
+      final shown = deletionErrorText(
+        job.rejectionCode,
+        sentence: job.rejectionMessage,
+      );
+      expect(shown, sentence);
+      expect(shown, isNot(contains('library_folder_unusable')));
+      expect((await h.submissions()).single['state'], 'rejected');
+
+      h.timers.fire();
+      h.manager.request('again', bypassBackoff: true);
+      await h.pump();
+      expect(h.api.callsOf('createJob'), ['createJob op-1']);
+      expect(h.api.callsOf('getJob'), isEmpty);
+    });
+
+    for (final (name, error) in <(String, ApiException)>[
+      (
+        'a 503 with retryable: true',
+        apiError(503, 'library_folder_unusable', retryable: true),
+      ),
+      (
+        'a 503 with a plain string detail',
+        ApiException(503, '{"detail": "Service Unavailable"}'),
+      ),
+      (
+        'a 500 without a sentence',
+        ApiException(
+          500,
+          '{"detail": {"error": "internal", "retryable": false}}',
+        ),
+      ),
+    ]) {
+      test('$name stays unconfirmed, as before', () async {
+        h.api.onCreateJob = (_) async => throw error;
+        await h.submitAll([('a', 1)]);
+        await h.pump();
+
+        final job = h.job('op-1')!;
+        expect(job.phase, DeleteJobPhase.unconfirmed);
+        expect(job.rejectionMessage, isNull);
+        expect((await h.submissions()).single['state'], 'ambiguous');
       });
     }
   });

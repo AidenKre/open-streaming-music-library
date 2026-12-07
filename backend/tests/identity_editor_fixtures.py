@@ -1,9 +1,6 @@
-"""Shared setup for the identity-writer edit tests (6.5A.2b), moved out of
-``tests/test_identity_editor.py``: a settled track with a real master file,
-its identity row read with plain SQL, and a spy for the identity wake-up.
-
-The track builders still come from ``tests/test_track_editor.py``; they move
-with that file's helpers."""
+"""Shared setup for the identity-writer edit tests: a settled track with a real
+master file, its identity row read with plain SQL, and a spy for the identity
+wake-up."""
 
 import sqlite3
 
@@ -52,10 +49,10 @@ def _editor(library, wakeup=None):
     return TrackEditor(library, library / ".staging", identity_signal=wakeup)
 
 
-def _world(tmp_path, name="song.m4a"):
+def _world(tmp_path, name="song.m4a", *, write_audio=_make_audio):
     library = tmp_path / "music"
     audio = library / "owner" / "Art" / name
-    _make_audio(audio, title="Old", artist="Art")
+    write_audio(audio, title="Old", artist="Art")
     db = _db(tmp_path)
     track = _add_track(db, audio, "Old", "Art")
     before = _settle(db, track.uuid_id)

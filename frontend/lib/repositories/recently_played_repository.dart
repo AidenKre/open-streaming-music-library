@@ -100,7 +100,7 @@ class RecentlyPlayedRepository {
     ];
   }
 
-  /// One keyset page of hydrated recents (Phase 6 §6).
+  /// One keyset page of hydrated recents.
   ///
   /// Returns up to [limit] entries, all eligible and hydrated, in tuple order;
   /// fewer only when history is exhausted. The caller derives its cursor from
@@ -125,8 +125,8 @@ class RecentlyPlayedRepository {
     downloadedOnly: downloadedOnly,
   );
 
-  /// The one table list eligibility and hydration read (Phase 6 §6, plus
-  /// `server_binding` for catalog readiness, D10). Both the SQL stage's
+  /// The one table list eligibility and hydration read (plus
+  /// `server_binding` for catalog readiness). Both the SQL stage's
   /// `readsFrom` and the live stream's trigger use it.
   Set<ResultSetImplementation> get _readsFrom => {
     _db.historyEvents,
@@ -330,7 +330,7 @@ class RecentlyPlayedRepository {
 /// the See all freshness scope both use it).
 const recentsEventKind = HistoryKind.clicked;
 
-/// Phase 6 §6: the deduped, eligible recents query. Dedupe ranks clicked
+/// The deduped, eligible recents query. Dedupe ranks clicked
 /// events per `(entity_type, entity_ref)` after the optional snapshot
 /// boundary. Eligibility is checked before the keyset and LIMIT, so invalid
 /// newest rows never starve valid older ones. Collection refs must carry the

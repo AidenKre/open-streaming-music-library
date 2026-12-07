@@ -1,10 +1,9 @@
-// Phase 9D.2e S7: Disconnect.
-//  * Spec §7.11: "The page reminds the user that they can also remove the
-//    application under Last.fm settings → Applications; Last.fm's API offers
-//    no way for OSML to revoke its own access."
-//  * Spec §7.4: Disconnect works in every server state and deletes what is
-//    waiting; §7.5 point 7: coming back needs a new approval and a new
-//    confirmation.
+// Disconnect.
+//  * The page reminds the user that they can also remove the application
+//    under Last.fm settings → Applications; Last.fm's API offers no way for
+//    OSML to revoke its own access.
+//  * Disconnect works in every server state and deletes what is waiting;
+//    coming back needs a new approval and a new confirmation.
 //  * Disconnect is sent only after the user confirms.
 import 'package:flutter_test/flutter_test.dart';
 

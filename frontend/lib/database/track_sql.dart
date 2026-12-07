@@ -14,7 +14,7 @@ const trackSelectColumns =
     't.damaged_file_path';
 
 /// SQL test, over a `tracks` row aliased `t`, for a download the app can
-/// use: the file is recorded and not marked damaged (Phase 5 decision 6).
+/// use: the file is recorded and not marked damaged.
 /// The one definition behind every "is it downloaded?" rule (the Downloaded
 /// filter, counts, stale downloads, playback entries). Must agree with
 /// `TrackUI.isDownloaded`.
@@ -63,8 +63,8 @@ String _coverArtSubquery(
     'ORDER BY tm.track_number ASC, tm.uuid_id ASC '
     'LIMIT 1';
 
-/// SC-12: the one album display projection (browse, search, by-ID). Rows alias
-/// the album `a` and its artist `ar`. Uses the same cover rule everywhere, so a
+/// The one album display projection (browse, search, by-ID). Rows alias the
+/// album `a` and its artist `ar`. Uses the same cover rule everywhere, so a
 /// result shows the same art as its browse card (and, filtered, art that
 /// resolves offline).
 String _albumProjection({required bool downloadedOnly}) =>
@@ -74,7 +74,7 @@ String _albumProjection({required bool downloadedOnly}) =>
     'FROM albums a '
     'JOIN artists ar ON a.artist_id = ar.id';
 
-/// SC-12: the one artist display projection. Rows come from `artists`.
+/// The one artist display projection. Rows come from `artists`.
 String _artistProjection({required bool downloadedOnly}) =>
     'SELECT id, name, '
     '(${_coverArtSubquery('artist_id', 'artists.id', downloadedOnly: downloadedOnly)}) AS cover_art_id '

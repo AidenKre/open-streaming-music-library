@@ -12,10 +12,11 @@ import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
 import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/utils/library_search_controller.dart';
 
+import '../../helpers/pump_app.dart' show teardownTree;
 import '../../helpers/test_offline.dart';
 import '../fake_library_search_controls.dart';
 
-/// U29-A-11: root browsing tested on its own, through a minimal host page
+/// Root browsing tested on its own, through a minimal host page
 /// (no repository, no database). The page tests cover the same wiring
 /// through the real pages; this pins the mixin's own rules: the first
 /// window reads the chip, a chip change or an offline flip re-runs the mode
@@ -165,11 +166,6 @@ void main() {
   Future<void> settle(WidgetTester tester) =>
       tester.pump(const Duration(milliseconds: 200));
 
-  Future<void> unmount(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await settle(tester);
-  }
-
   testWidgets('online, the first window reads the Downloaded chip off', (
     tester,
   ) async {
@@ -181,7 +177,7 @@ void main() {
     await settle(tester);
     expect(find.text('a'), findsOneWidget);
     expect(find.text('b'), findsOneWidget);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('offline at start, the first window reads the chip on', (
@@ -190,7 +186,7 @@ void main() {
     final host = await pumpHost(tester, startOffline: true);
     expect(host.filters.downloaded, isTrue);
     expect(watches, [(limit: 2, downloadedOnly: true)]);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a chip change in browse mode re-runs the window from the '
@@ -214,7 +210,7 @@ void main() {
     await settle(tester);
     expect(find.text('d'), findsOneWidget);
     expect(search!.calls, isEmpty, reason: 'no search is showing');
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('search mode suspends the window: a write does not reach the '
@@ -252,7 +248,7 @@ void main() {
     rows.add(['p', 'q', 'r']);
     await settle(tester);
     expect(host.paginatedItems, ['p', 'q']);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('with controls, an offline flip turns the chip on and re-runs '
@@ -271,7 +267,7 @@ void main() {
     expect(host.filters.downloaded, isFalse);
     expect(watches.last, (limit: 2, downloadedOnly: false));
     expect(watches, hasLength(3));
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('a download change reaches a search snapshot only; the live '
@@ -291,7 +287,7 @@ void main() {
     await tester.pump();
     expect(search!.calls, ['downloads']);
     expect(watches, hasLength(1));
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('Downloaded empty shows only for a settled, empty window with '
@@ -309,7 +305,7 @@ void main() {
     await settle(tester);
     expect(host.paginationLoadedEmpty, isTrue);
     expect(host.showDownloadedEmpty, isFalse, reason: 'chip off');
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   testWidgets('dispose releases the search and filter controls', (
@@ -328,7 +324,7 @@ void main() {
     await tester.pump();
     expect(watches.length, count);
     expect(filterControls!.filters.downloaded, isFalse);
-    await unmount(tester);
+    await teardownTree(tester);
   });
 
   group('without controls (a detail page)', () {
@@ -344,7 +340,7 @@ void main() {
       rows.add([]);
       await settle(tester);
       expect(host.showDownloadedEmpty, isFalse);
-      await unmount(tester);
+      await teardownTree(tester);
     });
 
     testWidgets('an offline flip re-runs the window only when the page asks',
@@ -353,7 +349,7 @@ void main() {
       offline.set(true);
       await tester.pump();
       expect(watches, hasLength(1));
-      await unmount(tester);
+      await teardownTree(tester);
 
       watches.clear();
       await pumpHost(tester, controls: false, refreshOnOfflineChange: true);
@@ -361,7 +357,7 @@ void main() {
       offline.set(true);
       await tester.pump();
       expect(watches, hasLength(2));
-      await unmount(tester);
+      await teardownTree(tester);
     });
   });
 }

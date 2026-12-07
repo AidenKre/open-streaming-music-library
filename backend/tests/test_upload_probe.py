@@ -1,9 +1,9 @@
-"""7A.2c S1 (spec §5 "Quick probe and metadata extraction run in bounded
-workers ... Separate ... invalid audio ... probe-timeout"; §3 "Reject
-unsupported MIME/extension combinations based on actual probe"; plan D15):
-the upload probe runs only through ``run_capture`` with a timeout, maps every
-failure to a typed item error, and records the detected metadata as versioned
-JSON in which unknown is null, never 0."""
+"""The upload probe (quick probe and metadata extraction) runs in bounded
+workers, only through ``run_capture`` with a timeout; invalid audio and
+probe-timeout are separate errors, and unsupported MIME/extension combinations
+are rejected based on the actual probe. It maps every failure to a typed item
+error, and records the detected metadata as versioned JSON in which unknown is
+null, never 0."""
 
 import json
 import signal
@@ -20,6 +20,7 @@ from app.services.ffmpeg_runner import (
     ToolOptions,
     run_capture,
 )
+from app.services.metadata import METADATA_PROBE_MAX_STDOUT_BYTES
 from app.services.upload_validation import (
     PROBE_TIMEOUT_S,
     ValidationFailed,
@@ -151,6 +152,34 @@ def test_something_that_is_not_audio_is_invalid_for_good(tmp_path, result):
     assert (caught.value.error.code, caught.value.error.retryable) == ("upload_invalid_audio", False)
 
 
+@pytest.mark.parametrize(
+    "format_name, codec",
+    [("ogg", "opus"), ("aiff", "pcm_s16be"), ("wv", "wavpack"), ("ape", "ape"), ("asf", "wmav2"),
+     ("dsf", "dsd_lsbf_planar")],
+    ids=["ogg-opus", "aiff", "wavpack", "ape", "wma", "dsf"],
+)
+def test_a_known_audio_container_the_probe_opens_but_the_server_does_not_take_is_unsupported(
+        tmp_path, format_name, codec):
+    with pytest.raises(ValidationFailed) as caught:
+        probe_upload(_source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec)))
+
+    assert (caught.value.error.code, caught.value.error.retryable) == ("upload_unsupported_audio", False)
+
+
+def test_unknown_bytes_and_an_unreadable_file_stay_invalid_when_the_probe_fails(tmp_path):
+    path = _source(tmp_path)
+    path.write_bytes(b"\x01\x02random bytes here")
+    failing = CaptureResult(1, b"", "Invalid data found when processing input")
+
+    with pytest.raises(ValidationFailed) as unknown:
+        probe_upload(path, run=FakeRun(result=failing))
+    with pytest.raises(ValidationFailed) as missing:
+        probe_upload(tmp_path / "gone", run=FakeRun(result=failing))
+
+    assert unknown.value.error.code == "upload_invalid_audio"
+    assert missing.value.error.code == "upload_invalid_audio"
+
+
 def test_a_probe_that_outlives_its_timeout_is_a_retryable_probe_timeout(tmp_path):
     run = FakeRun(raises=CaptureTimeout("ffprobe timed out"))
 
@@ -188,6 +217,23 @@ def test_a_probe_killed_by_a_stop_or_cancel_is_an_interruption_not_a_verdict(tmp
         probe_upload(_source(tmp_path), run=FakeRun(result=CaptureResult(-signal.SIGKILL, b"", "")))
 
 
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGSEGV], ids=["stopped", "crashed"])
+def test_a_probe_stopped_or_crashed_by_another_signal_is_retryable_and_not_the_files_fault(tmp_path, sig):
+    with pytest.raises(ValidationFailed) as caught:
+        probe_upload(_source(tmp_path), run=FakeRun(result=CaptureResult(-sig, b"", "")))
+
+    assert (caught.value.error.code, caught.value.error.retryable) == ("upload_validation_failed", True)
+
+
+def test_the_probe_output_is_bounded_like_the_library_probe_of_the_same_file(tmp_path):
+    run = _ok(_probe_json())
+
+    probe_upload(_source(tmp_path), run=run)
+
+    [(_cmd, kwargs)] = run.calls
+    assert kwargs["max_stdout_bytes"] == METADATA_PROBE_MAX_STDOUT_BYTES
+
+
 def test_the_probe_runs_once_through_the_runner_with_a_timeout_and_bounded_output(tmp_path):
     source = _source(tmp_path)
     registry = object()
@@ -201,11 +247,10 @@ def test_the_probe_runs_once_through_the_runner_with_a_timeout_and_bounded_outpu
     assert kwargs["timeout_s"] == 3
     assert kwargs["registry"] is registry and kwargs["job_id"] == ("upload", 7)
     assert kwargs["low_priority"] is True
-    assert 0 < kwargs["max_stdout_bytes"] <= 4 * 1024 * 1024
+    assert 0 < kwargs["max_stdout_bytes"] <= 16 * 1024 * 1024
 
 
 def test_by_default_the_probe_runs_at_low_priority_with_no_registry(tmp_path):
-    # Was pinned by the test above while it passed registry and job id only.
     run = _ok(_probe_json())
 
     probe_upload(_source(tmp_path), run=run)

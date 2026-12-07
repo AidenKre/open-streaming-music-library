@@ -133,8 +133,8 @@ void main() {
     SettingsNotifier.backendSyncTimeout = const Duration(milliseconds: 200);
   });
 
-  // Other-issues row 66: a settings model that cannot load shows a fixed
-  // sentence, never the error's own text.
+  // A settings model that cannot load shows a fixed sentence, never the
+  // error's own text.
   testWidgets("unreadable settings: a fixed sentence, not the error's text",
       (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -271,7 +271,7 @@ void main() {
     await tester.pumpWidget(_wrap(prefs));
     await tester.pumpAndSettle();
 
-    // Phase 9 adds the Home toggles: pick the stale-downloads switch.
+    // Pick the stale-downloads switch among the Home toggles.
     final switchFinder = find.widgetWithText(
       SwitchListTile,
       'Notify about changed downloads',
@@ -300,9 +300,9 @@ void main() {
     expect(find.text('Close'), findsNothing);
   });
 
-  // Phase M §7.1: Log out sits in Settings → Connection next to Disconnect.
-  // It keeps the local data; with nothing unsent (signoff-8-logout-warning)
-  // it asks nothing and goes to the controller.
+  // Log out sits in Settings → Connection next to Disconnect. It keeps the
+  // local data; with nothing unsent it asks nothing and goes to the
+  // controller.
   testWidgets('Log out sits next to Disconnect and is the controller\'s', (
     tester,
   ) async {
@@ -317,7 +317,7 @@ void main() {
     final logOut = tester.getTopLeft(find.text('Log out')).dy;
     final disconnect = tester.getTopLeft(find.text('Disconnect')).dy;
     expect(logOut, lessThan(disconnect), reason: 'Log out comes first');
-    // Row 32 (owner, 2026-11-17): the row's own word, Log out.
+    // The row's own word, Log out.
     expect(
       find.text(
           'Log out of this account; downloads and library stay on this device'),
@@ -329,9 +329,8 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
   });
 
-  // signoff-8-logout-warning (DEV-7-22, DEV-8-14, user 2026-11-14 "warn
-  // first"): with unsent work, Log out asks first and names it; the token
-  // changes only after the user confirms.
+  // With unsent work, Log out asks first and names it; the token changes
+  // only after the user confirms.
   group('Log out with unsent work', () {
     Future<FakeSessionControls> openSheet(
       WidgetTester tester, {
@@ -379,7 +378,7 @@ void main() {
         findsOneWidget,
       );
       expect(inSheet('1 track deletion'), findsOneWidget);
-      // Round 3 (user 2026-11-14): no instructions on the lines.
+      // No instructions on the lines.
       expect(inSheet('again'), findsNothing);
       expect(
         inSheet('Downloads and your library stay on this device.'),
@@ -387,7 +386,7 @@ void main() {
       );
       expect(find.widgetWithText(FilledButton, 'Log out and discard'),
           findsOneWidget);
-      // Round 2 (user 2026-11-14): no vague "work", no list header.
+      // No vague "work", no list header.
       expect(inSheet(RegExp(r'\bwork\b', caseSensitive: false)), findsNothing);
       expect(inSheet('These will be lost'), findsNothing);
       expect(inSheet('Not sent after you log out'), findsNothing);
@@ -519,7 +518,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  // SC-15: the confirmation names what will be lost.
+  // The confirmation names what will be lost.
   testWidgets('the Disconnect confirmation lists what will be lost', (
     tester,
   ) async {
@@ -612,9 +611,8 @@ void main() {
     // the session host (with every session route) goes away with it.
   });
 
-  // D7 (a) (owner, 2026-11-17; amends Phase 4 D29): offline, only "Set as
-  // default" for stream quality is locked: download quality and "This
-  // session only" are stored on this device only.
+  // Offline, only "Set as default" for stream quality is locked: download
+  // quality and "This session only" are stored on this device only.
   group('offline mode', () {
     testWidgets('both quality dropdowns stay usable while offline', (
       tester,
@@ -678,8 +676,7 @@ void main() {
     );
   });
 
-  // D7 (owner, 2026-11-17): a refused "Set as default" keeps the old default
-  // on the row and says so.
+  // A refused "Set as default" keeps the old default on the row and says so.
   testWidgets('a refused Set as default keeps the old default and says so', (
     tester,
   ) async {
@@ -710,8 +707,8 @@ void main() {
 
   group('SC-21 registry', () {
     testWidgets('renders Phase 4\'s sections in order', (tester) async {
-      // Tall enough that the lazy list builds every section (Phase 5 adds
-      // "Sync & storage" before Connection).
+      // Tall enough that the lazy list builds every section, including
+      // "Sync & storage" before Connection.
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -785,8 +782,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    // 9D.2e (spec §7.12): the Integrations row's status is read "each time
-    // Settings opens".
+    // The Integrations row's status is read each time Settings opens.
     testWidgets('opening Settings tells the controller once', (tester) async {
       await pump(tester);
       expect(fake.opened, 1);
@@ -812,8 +808,8 @@ void main() {
       expect(fake.calls, ['default 320', 'session 192']);
     });
 
-    // D29, amended by D7 (a): the rows follow the controller's computed
-    // rule; it locks only the sheet's "Set as default".
+    // The rows follow the controller's computed rule; it locks only the
+    // sheet's "Set as default".
     for (final (offline, allowed) in [(false, false), (true, true)]) {
       testWidgets(
           'Set as default follows canChangeServerQuality '

@@ -1,4 +1,4 @@
-"""Piece 8A.3a (SC-16j): the cache generation is captured *before* the track
+"""The cache generation is captured *before* the track
 row is resolved. ``EncoderCoordinator.capture_generation`` returns a token
 holding the target cache and its generation; ``encode_for_stream(...,
 generation=token)`` then drops an encode whose uuid was evicted after the
@@ -7,7 +7,8 @@ capture, even when the eviction landed before the encode itself began."""
 from pathlib import Path
 
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
-from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator
+from app.services.ffmpeg_runner import ToolLane
 
 ADMIN = 1
 SAM = 2
@@ -22,7 +23,7 @@ def _coordinator(tmp_path, *, default_quality="192"):
     default = EncodedCache(ctx=EncodedCacheContext(cache_dir=tmp_path / "default", max_size_bytes=0))
     transcodes = []
 
-    def transcode(src: Path, dst: Path, bitrate: int) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
         transcodes.append(src)
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"encoded" * 10)
@@ -45,7 +46,7 @@ def test_an_eviction_after_the_capture_drops_the_encode(tmp_path):
     token = c.capture_generation("s", "128", owner_id=SAM)
     stream.remove_all_for_uuid("s")  # a conversion replaced the master meanwhile
 
-    result = c.encode_for_stream("s", "128", source_path=source, owner_id=SAM, generation=token)
+    result = c.encode_for_stream("s", "128", source_path=source, owner_id=SAM, generation=token, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
     assert result is None
     assert not stream.has("s", "128")
@@ -56,7 +57,7 @@ def test_without_an_eviction_the_token_encode_is_cached(tmp_path):
     c, stream, default, source, transcodes = _coordinator(tmp_path)
     token = c.capture_generation("s", "128", owner_id=SAM)
 
-    result = c.encode_for_stream("s", "128", source_path=source, owner_id=SAM, generation=token)
+    result = c.encode_for_stream("s", "128", source_path=source, owner_id=SAM, generation=token, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
     assert result is not None and result.transcoded
     assert stream.has("s", "128")
@@ -71,7 +72,7 @@ def test_the_token_names_the_owners_write_tier(tmp_path):
 
     assert admin_token.moved() is True
     assert sam_token.moved() is False
-    assert c.encode_for_stream("a", "192", source_path=source, owner_id=ADMIN, generation=admin_token) is None
+    assert c.encode_for_stream("a", "192", source_path=source, owner_id=ADMIN, generation=admin_token, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK) is None
     assert not default.has("a", "192")
     c.shutdown()
 
@@ -87,11 +88,11 @@ def test_a_token_reports_whether_its_generation_moved(tmp_path):
 
 
 def test_without_a_token_the_generation_is_still_captured_inside_the_lock(tmp_path):
-    # Unchanged behaviour for background callers (prefetch / warm).
+    # Background callers (prefetch / warm) pass no token.
     c, stream, default, source, transcodes = _coordinator(tmp_path)
     stream.remove_all_for_uuid("s")
 
-    result = c.encode_for_stream("s", "128", owner_id=SAM)
+    result = c.encode_for_stream("s", "128", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK)
 
     assert result is not None and stream.has("s", "128")
     c.shutdown()

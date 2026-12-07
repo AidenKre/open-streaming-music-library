@@ -1,9 +1,8 @@
-// Phase 9 §6 (9C.2): the recap controller's export intents (SC-26). The
-// view hands over the PNG bytes it rendered from the controller's one
-// recap; the JSON is built from that same recap. The recap service is
-// faked; the export service is real over a fake platform and a real
-// temporary directory. 9-U06 (export cancellation / overwrite / temporary
-// clean-up), unit halves of 9-Y02 and 9-Y03.
+// The recap controller's export intents. The view hands over the PNG
+// bytes it rendered from the controller's one recap; the JSON is built from
+// that same recap. The recap service is faked; the export service is real
+// over a fake platform and a real temporary directory. Covers export
+// cancellation, overwrite and temporary clean-up.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -12,7 +11,9 @@ import 'dart:ui' show Rect;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:frontend/models/annual_recap.dart';
 import 'package:frontend/services/annual_recap_service.dart';
+import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:frontend/services/recap_export_service.dart';
 import 'package:frontend/ui/annual_recap_controller.dart';
@@ -21,16 +22,28 @@ import 'package:path/path.dart' as p;
 import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/listening_stats_builder.dart' show utc;
 import '../helpers/recap_service_fake.dart' show FakeRecapService, token;
+import '../helpers/run_async_until.dart' show waitForEmission;
 
-/// Waits in real time, at most [limit], until [done] holds: for work started
-/// without being awaited that goes through real file I/O, which a fixed
-/// number of event-queue turns does not bound. The expect after it reports a
-/// condition that never came.
-Future<void> _eventually(bool Function() done,
-    {Duration limit = const Duration(seconds: 5)}) async {
-  final elapsed = Stopwatch()..start();
-  while (!done() && elapsed.elapsed < limit) {
-    await Future<void>.delayed(const Duration(milliseconds: 5));
+/// The real export files, whose first [release] the test can await: the
+/// controller's dispose starts it without awaiting it.
+class _RecordingFiles extends RecapExportFiles {
+  _RecordingFiles({required super.platform});
+
+  final _released = Completer<void>();
+
+  /// How many releases were started.
+  var releases = 0;
+
+  /// Completes when the real release (the removal of the held share folder)
+  /// has finished.
+  Future<void> get released => _released.future;
+
+  @override
+  Future<void> release() {
+    releases++;
+    final done = super.release();
+    if (!_released.isCompleted) _released.complete(done);
+    return done;
   }
 }
 
@@ -40,6 +53,7 @@ void main() {
   late Directory dest;
   late FakeRecapExportPlatform platform;
   late FakeRecapService service;
+  late _RecordingFiles files;
   late ProviderContainer container;
   late AnnualRecapControls controller;
   late int notifications;
@@ -57,8 +71,16 @@ void main() {
   Future<void> openLoaded() async {
     controller = container.read(annualRecapControllerFactoryProvider)();
     controller.addListener(() => notifications++);
-    service.answer(token(19, now), year: 2025, years: [2025], seconds: 3600);
-    await pumpEventQueue();
+    await waitForEmission<AnnualRecap?>(
+      subscribe: (onValue) {
+        void listener() => onValue(controller.recap);
+        controller.addListener(listener);
+        return () => controller.removeListener(listener);
+      },
+      matches: (recap) => recap != null,
+      trigger: () => service.answer(
+          token(19, now), year: 2025, years: [2025], seconds: 3600),
+    );
     expect(controller.recap, isNotNull);
   }
 
@@ -68,18 +90,21 @@ void main() {
     dest = Directory(p.join(root.path, 'chosen'))..createSync();
     platform = FakeRecapExportPlatform(tempRoot);
     service = FakeRecapService();
+    files = _RecordingFiles(platform: platform);
     notifications = 0;
     disposed = false;
     container = ProviderContainer(
       overrides: [
         annualRecapServiceProvider.overrideWithValue(service),
         recapExportPlatformProvider.overrideWithValue(platform),
+        recapExportFilesProvider.overrideWithValue(files),
       ],
     );
   });
 
-  tearDown(() {
+  tearDown(() async {
     if (!disposed) controller.dispose();
+    if (files.releases > 0) await files.released;
     container.dispose();
     root.deleteSync(recursive: true);
   });
@@ -237,11 +262,12 @@ void main() {
     await controller.sharePng(png);
     expect(tempFiles(), hasLength(1));
 
+    // dispose() starts the release without awaiting it: watch for it first.
+    final released = files.released;
     controller.dispose();
     disposed = true;
-    // dispose() starts the release without awaiting it, and the delete runs
-    // on real file I/O: wait for it in real time, bounded.
-    await _eventually(() => tempFiles().isEmpty);
+    expect(files.releases, 1, reason: 'leaving the page releases the share');
+    await released;
 
     expect(tempFiles(), isEmpty);
   });
@@ -260,12 +286,14 @@ void main() {
     final saving = controller.savePng(png);
     await open.future;
 
+    final released = files.released;
     controller.dispose();
     disposed = true;
     final before = notifications;
     answer.complete();
     await saving;
-    await pumpEventQueue();
+    expect(files.releases, 1, reason: 'leaving the page releases its files');
+    await released;
 
     expect(File(target).readAsBytesSync(), png);
     expect(notifications, before);

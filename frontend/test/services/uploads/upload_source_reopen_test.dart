@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,31 +36,17 @@ void main() {
       expect(descriptor.sha256, _abcSha256);
     });
 
-    test('the location JSON holds the path, not the name or the digest',
-        () async {
-      const descriptor = UploadSourceDescriptor(
-        path: '/Users/me/Music/song.flac',
-        length: 3,
-        sha256: _abcSha256,
-      );
-
-      final json = jsonDecode(descriptor.locationJson()) as Map;
-
-      expect(json['path'], '/Users/me/Music/song.flac');
-      expect(json.containsKey('sha256'), isFalse);
-      expect(json.containsKey('length'), isFalse);
-      expect(json['v'], 1);
-    });
-
-    test('round-trips through the three upload_intents columns', () {
+    test('round-trips through the four upload_intents columns', () {
       const descriptor = UploadSourceDescriptor(
         path: '/tmp/a b/ü.flac',
         length: 12345,
         sha256: _abcSha256,
+        mtimeMs: 1700000000123,
       );
 
       final back = UploadSourceDescriptor.fromColumns(
-        locationJson: descriptor.locationJson(),
+        sourcePath: descriptor.path,
+        sourceMtimeMs: descriptor.mtimeMs,
         expectedLength: descriptor.length,
         expectedSha256: descriptor.sha256,
       );
@@ -70,13 +55,14 @@ void main() {
       expect(back!.path, descriptor.path);
       expect(back.length, descriptor.length);
       expect(back.sha256, descriptor.sha256);
+      expect(back.mtimeMs, descriptor.mtimeMs);
     });
 
     test('a missing column means no descriptor (reselect), never zero', () {
-      const location = '{"v":1,"path":"/tmp/x.flac"}';
       expect(
         UploadSourceDescriptor.fromColumns(
-          locationJson: null,
+          sourcePath: null,
+          sourceMtimeMs: null,
           expectedLength: 3,
           expectedSha256: _abcSha256,
         ),
@@ -84,7 +70,17 @@ void main() {
       );
       expect(
         UploadSourceDescriptor.fromColumns(
-          locationJson: location,
+          sourcePath: '',
+          sourceMtimeMs: null,
+          expectedLength: 3,
+          expectedSha256: _abcSha256,
+        ),
+        isNull,
+      );
+      expect(
+        UploadSourceDescriptor.fromColumns(
+          sourcePath: '/tmp/x.flac',
+          sourceMtimeMs: null,
           expectedLength: null,
           expectedSha256: _abcSha256,
         ),
@@ -92,7 +88,8 @@ void main() {
       );
       expect(
         UploadSourceDescriptor.fromColumns(
-          locationJson: location,
+          sourcePath: '/tmp/x.flac',
+          sourceMtimeMs: null,
           expectedLength: 3,
           expectedSha256: null,
         ),
@@ -100,33 +97,12 @@ void main() {
       );
     });
 
-    test('unreadable location JSON means no descriptor', () {
-      for (final bad in [
-        'not json',
-        '[]',
-        '{"v":1}',
-        '{"v":1,"path":7}',
-        '{"v":1,"path":""}',
-        '{"v":2,"path":"/tmp/x.flac"}',
-        '{"path":"/tmp/x.flac"}',
-      ]) {
-        expect(
-          UploadSourceDescriptor.fromColumns(
-            locationJson: bad,
-            expectedLength: 3,
-            expectedSha256: _abcSha256,
-          ),
-          isNull,
-          reason: bad,
-        );
-      }
-    });
-
     test('toString does not carry the path', () {
       const descriptor = UploadSourceDescriptor(
         path: '/Users/me/secret/song.flac',
         length: 3,
         sha256: _abcSha256,
+        mtimeMs: null,
       );
       expect(descriptor.toString(), isNot(contains('/Users/me')));
     });

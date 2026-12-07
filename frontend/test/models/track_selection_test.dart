@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/track_selection.dart';
 
-/// SC-17: the selection is an ordered set of (uuid, base revision) pairs.
+/// The selection is an ordered set of (uuid, base revision) pairs.
 void main() {
   List<(String, int?)> pairs(TrackSelection s) =>
       [for (final e in s.entries) (e.uuid, e.baseRevision)];

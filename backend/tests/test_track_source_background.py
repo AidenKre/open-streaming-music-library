@@ -1,8 +1,7 @@
-"""Piece 8A.3a (plan drift row D11, decision O7): queued prefetch / warm work
-skips a UUID that is no longer live when its task starts. The app's encoder
-coordinator resolves owner and source through ``track_source``'s
-owner-resolved form, so a pending-deletion or tombstoned track is never
-encoded in the background (no pool surgery, no cancel API)."""
+"""Queued prefetch / warm work skips a UUID that is no longer live when its
+task starts. The app's encoder coordinator resolves owner and source through
+``track_source``'s owner-resolved form, so a pending-deletion or tombstoned
+track is never encoded in the background (no pool surgery, no cancel API)."""
 
 from pathlib import Path
 
@@ -12,6 +11,7 @@ from app.models import Track, TrackMetaData
 from app.services import track_source
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.work_pool import WorkLevel
 from tests.pending_deletion import mark_pending_deletion
 from tests.track_removal import delete_track
 
@@ -41,7 +41,7 @@ def _recording_coordinator(client, calls) -> EncoderCoordinator:
     transcode that records every source it encodes."""
     old: EncoderCoordinator = client.app.state.encoder_coordinator
 
-    def transcode(src: Path, dst: Path, bitrate: int) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
         calls.append(Path(src))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"aac")
@@ -56,10 +56,17 @@ def _recording_coordinator(client, calls) -> EncoderCoordinator:
         default_quality="192",
         admin_owner_id=old.admin_owner_id,
         owner_lookup=old.owner_lookup,
+        pool=client.app.state.work_pool,
     )
     old.shutdown()
     client.app.state.encoder_coordinator = coordinator
     return coordinator
+
+
+def _maintenance_slot(c: EncoderCoordinator):
+    slot = c.pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+    assert slot is not None
+    return slot
 
 
 def test_a_queued_prefetch_of_a_live_track_encodes_it(client, tmp_path):
@@ -101,7 +108,8 @@ def test_a_queued_warm_of_a_live_track_encodes_it(client, tmp_path):
     c = _recording_coordinator(client, calls)
     uuid_id, master = _add(client, tmp_path)
 
-    c._warm_one(uuid_id, "192", c.warm_generation)
+    with _maintenance_slot(c) as slot:
+        c._warm_one(slot, uuid_id, "192", c.warm_generation)
 
     assert calls == [master]
 
@@ -112,7 +120,8 @@ def test_a_queued_warm_skips_a_track_pending_deletion(client, tmp_path):
     uuid_id, _ = _add(client, tmp_path)
     mark_pending_deletion(_db_path(client), uuid_id)
 
-    c._warm_one(uuid_id, "192", c.warm_generation)
+    with _maintenance_slot(c) as slot:
+        c._warm_one(slot, uuid_id, "192", c.warm_generation)
 
     assert calls == []
     default = client.app.state.default_cache

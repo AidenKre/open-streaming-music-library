@@ -1,14 +1,14 @@
-"""Piece 8A.2b S5 (spec §4 job row and paras 2–5, SC-16b, SC-16c, SC-22, SC-28
-rule 4; review 8-U02 body cap, 8-U03): ``POST /tracks/deletions``.
+"""``POST /tracks/deletions``.
 
 ``{operation_uuid, targets: [{uuid_id, base_revision}], confirmed_count}``: the
 whole shape, the count (1–100 distinct) and ``confirmed_count`` are validated
 before anything is written; then the job is accepted durably and the route
 answers 202 with the job. An exact retry answers the same job and writes no
 second row; the same UUID with other targets or revisions answers 409
-``operation_conflict``. Targets are frozen as given and never looked up: a
-foreign UUID is accepted exactly like an unknown one. No item executes in
-this piece: every item stays ``pending``. A new job wakes the deletion worker.
+``operation_conflict``. Targets are frozen as given and named from the caller's
+own catalog only: a foreign UUID is accepted exactly like an unknown one, with no
+names. No item executes here: every item stays ``pending``. A new job wakes the
+deletion worker.
 """
 
 import json
@@ -34,6 +34,11 @@ def client(open_app_client):
         yield client
 
 
+@pytest.fixture(scope="module")
+def module_app_env():
+    return {"LIBRARY_DELETE_ENABLED": "true"}
+
+
 @pytest.fixture
 def me(client):
     return Library(client.app.state.database, client.app.state.admin_user_id)
@@ -54,13 +59,14 @@ def _counts(client):
     )
 
 
-def _pending(uuid_id, base_revision):
+def _pending(uuid_id, base_revision, title=None, artist=None, album=None):
     return {"uuid_id": uuid_id, "base_revision": base_revision, "status": "pending",
-            "error": None, "tombstone_revision": None, "details": []}
+            "error": None, "tombstone_revision": None, "details": [],
+            "title": title, "artist": artist, "album": album}
 
 
 class _StoppedWorker:
-    """What shutdown needs of a listed background worker (8A.3c: the deletion
+    """What shutdown needs of a listed background worker (the deletion
     worker is in main._background_workers): a thread that is not running."""
 
     def __init__(self):
@@ -146,7 +152,7 @@ def test_a_hundred_targets_are_accepted(client):
     assert [i["uuid_id"] for i in response.json()["items"]] == [u for u, _ in targets]
 
 
-def test_targets_are_never_looked_up_so_nothing_executes(client, me, tmp_path):
+def test_a_live_target_is_named_but_nothing_executes(client, me, tmp_path):
     path = tmp_path / "Airbag.flac"
     path.write_bytes(b"audio")
     track = Track(file_path=path, metadata=TrackMetaData(title="Airbag", codec="flac", duration=1.0))
@@ -155,7 +161,7 @@ def test_targets_are_never_looked_up_so_nothing_executes(client, me, tmp_path):
 
     response = client.post(PATH, json=_body((live.uuid_id, live.revision)))
 
-    assert response.json()["items"] == [_pending(live.uuid_id, live.revision)]
+    assert response.json()["items"] == [_pending(live.uuid_id, live.revision, title="Airbag")]
     assert me.get_track_by_uuid(live.uuid_id).revision == live.revision
     assert path.read_bytes() == b"audio"
     assert sql_rows(client, "SELECT COUNT(*) FROM deletion_journal") == [(0,)]
@@ -179,6 +185,7 @@ def test_a_foreign_target_is_accepted_exactly_like_an_unknown_one(client):
         text = json.dumps({k: v for k, v in job.items() if k != "created_at"}, sort_keys=True)
         return text.replace(uuid_id, "<target>").replace(op, "<op>")
     assert same(foreign.json(), theirs.uuid_id, OP) == same(unknown.json(), UNKNOWN, op_two)
+    assert foreign.json()["items"] == [_pending(theirs.uuid_id, theirs.revision)]
     assert sam.get_track_by_uuid(theirs.uuid_id).revision == theirs.revision
 
 
@@ -195,7 +202,7 @@ def test_a_new_job_wakes_the_worker_and_a_replay_does_not(client):
 
 
 def test_a_wake_that_raises_never_turns_an_accepted_job_into_an_error(client):
-    # 8A.2b review F3 (deferred to 8A.3c): the wake runs after the job committed.
+    # The wake runs after the job committed.
     class _Broken(_StoppedWorker):
         def wake(self):
             raise RuntimeError("worker gone")
@@ -214,7 +221,7 @@ def test_without_a_worker_the_job_is_still_accepted(client):
     assert client.post(PATH, json=_body((A, 1))).status_code == 202
 
 
-# ── validation before acceptance (exit proof) ───────────────────────────────
+# ── validation before acceptance ────────────────────────────────────────────
 
 @pytest.mark.parametrize("body", [
     _body(),
@@ -232,12 +239,13 @@ def test_without_a_worker_the_job_is_still_accepted(client):
     {**_body((A, 1)), "extra": True},
     {"operation_uuid": OP, "targets": [{"uuid_id": A, "base_revision": "1"}], "confirmed_count": 1},
     {"operation_uuid": OP, "targets": [{"uuid_id": A, "base_revision": -1}], "confirmed_count": 1},
-    # Review r1 F1: beyond SQLite's 64-bit integer (was a 500 at insert).
+    # Beyond SQLite's 64-bit integer (must not be a 500 at insert).
     {"operation_uuid": OP, "targets": [{"uuid_id": A, "base_revision": 2**63}], "confirmed_count": 1},
 ], ids=["zero", "101", "duplicate", "duplicate-case", "count-low", "count-high", "count-zero",
         "count-string", "count-null", "no-count", "no-operation", "bad-operation", "extra-field",
         "string-revision", "negative-revision", "huge-revision"])
-def test_an_invalid_body_is_422_before_any_row_is_written(client, body):
+def test_an_invalid_body_is_422_before_any_row_is_written(module_app_client, body):
+    client = module_app_client
     response = client.post(PATH, json=body)
 
     assert response.status_code == 422, response.text
@@ -245,7 +253,8 @@ def test_an_invalid_body_is_422_before_any_row_is_written(client, body):
     assert _counts(client) == (0, 0, 0)
 
 
-def test_a_body_over_64_kib_without_content_length_is_413_before_any_row(client):
+def test_a_body_over_64_kib_without_content_length_is_413_before_any_row(module_app_client):
+    client = module_app_client
     raw = json.dumps(_body((A, 1))).encode()
     raw = raw[:-1] + b" " * (64 * 1024 + 1 - len(raw)) + raw[-1:]
 

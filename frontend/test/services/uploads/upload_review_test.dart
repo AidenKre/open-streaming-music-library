@@ -1,4 +1,4 @@
-// Phase 7B.2c S8: the review model (spec §7 para 4; §4 commit).
+// The review model.
 //  * Snapshot: the ready items of the batch over ALL item pages (not just
 //    the first 100), in the server's stable order; on Refresh the items
 //    already in the snapshot are kept, whatever their state now, and newly
@@ -86,7 +86,7 @@ void main() {
     transport = _Review();
     h = await UploadHarness.create(review: transport);
     h.feature = const AdvertisedFeature(
-      UploadsFeature(version: 1, limits: UploadLimits(receivesPerUser: 1)),
+      UploadsFeature(version: 1, limits: UploadLimits(receivesPerDevice: 1)),
       fromCache: false,
     );
     await h.verify();
@@ -134,6 +134,19 @@ void main() {
       );
       expect(h.api.calls.where((c) => c.startsWith('listItems')),
           hasLength(3));
+    });
+
+    test('the snapshot asks for pages of 100', () async {
+      final items = [
+        for (var i = 0; i < 250; i++) _ready('i-$i', index: i),
+      ];
+      pages(items);
+
+      final snap = await review.snapshot('u-1');
+
+      expect(h.api.listItemsLimits, [100, 100, 100]);
+      expect([for (final i in snap) i.itemUuid],
+          [for (var i = 0; i < 250; i++) 'i-$i']);
     });
 
     test('Refresh keeps the items already held, whatever their state, and '
@@ -313,8 +326,8 @@ void main() {
       });
     });
 
-    // 7B.2d S1: the real decisions, through the real commit body: the
-    // full list of exact matches, however many the banner displays.
+    // The real decisions, through the real commit body: the full list of exact
+    // matches, however many the banner displays.
     test('Import as separate track puts all seven exact matches of the '
         'report in the commit body', () async {
       final real = UploadDuplicateDecisions();
@@ -360,12 +373,12 @@ void main() {
         isTrue);
   });
 
-  // 7B.2d S6: the duplicate inputs reach the model. Spec §7: Use existing
-  // track / Don't import = resolve-duplicate (terminal `duplicate`) at the
-  // item's review version; Import as separate / Import both are recorded
-  // in the one decisions store; Back to review "calls retry, which
-  // refreshes the report"; a `duplicate_conflict` item is still in the
-  // review (it needs a decision), so it is part of the snapshot.
+  // The duplicate inputs reach the model. Use existing track / Don't import =
+  // resolve-duplicate (terminal `duplicate`) at the item's review version;
+  // Import as separate / Import both are recorded in the one decisions store;
+  // Back to review calls retry, which refreshes the report; a
+  // `duplicate_conflict` item is still in the review (it needs a decision), so
+  // it is part of the snapshot.
   group('duplicates', () {
     test('resolve-duplicate sends the chosen library track at the item\'s '
         'review version', () async {
@@ -426,10 +439,10 @@ void main() {
     });
   });
 
-  // Review r1 #8: a fresh item read is the newer truth for an item the
-  // client still holds as ready (expired or cancelled elsewhere; 7A.3c
-  // expiry): the local mirror takes it, so the review shows it as no longer
-  // reviewable. An item whose submit is in flight is not overwritten.
+  // A fresh item read is the newer truth for an item the client still holds as
+  // ready (expired or cancelled elsewhere): the local mirror takes it, so the
+  // review shows it as no longer reviewable. An item whose submit is in flight
+  // is not overwritten.
   group('r1 #8 a fresh read updates the local mirror of a ready item', () {
     test('a ready item that expired on the server is mirrored as expired',
         () async {
@@ -438,6 +451,20 @@ void main() {
       final item = await review.item('u-2');
       expect(item.rawState, 'expired');
       expect((await h.states())['u-2'], 'expired');
+    });
+
+    test('a read of a failed item the server will not retry clears the '
+        'row\'s Retry flag', () async {
+      await h.store.update(h.token, ['u-2'],
+          lastErrorRetryable: const Value(true));
+      expect((await h.store.find(h.token, 'u-2'))?.lastErrorRetryable, isTrue);
+      h.api.onGetItem = (item) async => UploadItem.fromJson(
+          itemJson(item, batchUuid: 'u-1', state: 'failed', reviewVersion: 1,
+              error: {'code': 'upload_archive_corrupt', 'retryable': false}));
+      await review.item('u-2');
+      final row = await h.store.find(h.token, 'u-2');
+      expect(row?.lastState, 'failed');
+      expect(row?.lastErrorRetryable, isFalse);
     });
 
     test('a submitted item is left alone by a read that still says ready',
@@ -450,9 +477,9 @@ void main() {
     });
   });
 
-  // 7-R1-21: every fresh read of an item mirrors an ended or changed server
-  // state over a local `review_ready` or `duplicate_conflict`, wherever the
-  // review reads it (navigation, Refresh / start through the snapshot).
+  // Every fresh read of an item mirrors an ended or changed server state over a
+  // local `review_ready` or `duplicate_conflict`, wherever the review reads it
+  // (navigation, Refresh / start through the snapshot).
   group('7-R1-21 an item that ended on the server', () {
     Future<Map<String, Object?>> row() async => (await h.intents())
         .firstWhere((r) => r['item_uuid'] == 'u-2');
@@ -512,10 +539,10 @@ void main() {
     });
   });
 
-  // Review (7-fix-r1-fe) R-2: a read is not ordered against local writes, so
-  // it never puts one reviewable state over the other (a read taken before a
-  // Back to review / a local conflict would undo it). Only an ended state is
-  // mirrored over a reviewable one.
+  // A read is not ordered against local writes, so it never puts one reviewable
+  // state over the other (a read taken before a Back to review / a local
+  // conflict would undo it). Only an ended state is mirrored over a reviewable
+  // one.
   group('R-2 no reviewable state is mirrored over the other', () {
     Future<String?> state() async => (await h.intents())
         .firstWhere((r) => r['item_uuid'] == 'u-2')['last_state'] as String?;

@@ -1,19 +1,17 @@
 """Finishing a committed move deletes nothing without proof that the move landed.
 
-Sign-off OPEN-A-03 (refactor audit SP-PE-BE-01). A relocate row, or a convert row
-whose path changes, is *finished* when the track's database row already points at
-its ``new_path``: the old master and the staged copy are then redundant. If no file
-is at ``new_path`` (a rename lost to a power cut after the commit reached the disk,
-or the new file removed while the server was down), they are not redundant: they
-are the track's last copies.
+A relocate row, or a convert row whose path changes, is *finished* when the track's
+database row already points at its ``new_path``: the old master and the staged copy
+are then redundant. If no file is at ``new_path`` (a rename lost to a power cut
+after the commit reached the disk, or the new file removed while the server was
+down), they are not redundant: they are the track's last copies.
 
-Updated 2026-11-16 (sign-off OPEN-6.5-05, the user's decision): startup no longer
-keeps such a row. It settles it: a surviving staged copy is put in place, else the
-file at the other location is adopted, and a file the ownership proofs do not
-cover goes to the content rule. The proof itself stays: the old master is deleted
-by proof only when a regular file is at ``new_path`` (lstat) and the staged copy
-was consumed (or this recovery placed it there). Runtime recovery is unchanged:
-it still keeps an unproven row for startup. The audio is faked as in
+Startup does not keep such a row. It settles it: a surviving staged copy is put in
+place, else the file at the other location is adopted, and a file the ownership
+proofs do not cover goes to the content rule. The proof itself stays: the old master
+is deleted by proof only when a regular file is at ``new_path`` (lstat) and the
+staged copy was consumed (or this recovery placed it there). Runtime recovery is
+unchanged: it still keeps an unproven row for startup. The audio is faked as in
 ``test_journal_settle.py`` (``b"A|..."`` reads as audio A); the full state table
 lives there.
 """
@@ -163,7 +161,7 @@ def test_a_new_path_that_is_not_a_regular_file_is_no_proof(tmp_path, intent):
 
 @pytest.mark.parametrize("intent", INTENTS)
 def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_land(tmp_path, intent):
-    """The audit's runtime case: old master gone, new file missing, staged copy left.
+    """The runtime case: old master gone, new file missing, staged copy left.
     Recovery inside a running server must not delete that last copy either."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=0, new=0, temp=1)
     _journal(db, intent, track, old, new, temp)
@@ -196,9 +194,8 @@ def test_the_idle_finisher_keeps_an_unproven_row_and_logs_it_once(tmp_path, inte
 
 @pytest.mark.parametrize("intent", INTENTS)
 def test_a_settled_lost_rename_stays_settled_at_the_next_start(tmp_path, intent):
-    """Before 2026-11-16 such a row was kept until an operator put the staged copy
-    at ``new_path``; now the first start does that, and a second start changes
-    nothing."""
+    """The first start settles a row whose rename was lost, putting the staged
+    copy at ``new_path``; a second start changes nothing."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=1, new=0, temp=1)
     _journal(db, intent, track, old, new, temp)
     reconcile_journal(db, tmp_path)
@@ -232,9 +229,8 @@ def test_the_undo_of_an_uncommitted_move_leaves_only_the_old_master(tmp_path, in
 
 # --- the undo branch: the master the database points at is missing --------------------------------
 #
-# The coordinator's rule of 2026-11-14 (delete nothing unless the track's own file
-# is in place) still holds; since 2026-11-16 a copy is adopted instead of the row
-# being kept.
+# Delete nothing unless the track's own file is in place; a copy is adopted
+# instead of the row being kept.
 
 UNDO_ROWS = [(1, 1), (1, 0), (0, 1)]  # state-table rows 5, 6, 7
 
@@ -329,7 +325,7 @@ def test_an_in_place_row_of_a_track_whose_master_is_missing_adopts_its_staged_co
 
 @pytest.mark.parametrize("intent", INTENTS)
 def test_a_symlink_at_new_path_is_no_proof_even_to_a_real_file(tmp_path, intent):
-    """Review F3: the proof reads the name itself (lstat), never a link's target.
+    """The proof reads the name itself (lstat), never a link's target.
     The old master is then compared with the linked file: other audio, so it is
     kept as a track of its own."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=1, new=0, temp=0)
@@ -349,7 +345,7 @@ def test_a_symlink_at_new_path_is_no_proof_even_to_a_real_file(tmp_path, intent)
 
 @pytest.mark.parametrize("intent", INTENTS)
 def test_undoing_when_the_database_points_at_a_folder_deletes_nothing_it_cannot_prove(tmp_path, intent):
-    """Review F3: a folder where the old master should be is not the track's audio.
+    """A folder where the old master should be is not the track's audio.
     The staged copy is adopted under the recovered name (new_path is taken); the
     copy at new_path has the same audio; the folder stays."""
     db, old, new, temp, track = _world(tmp_path, db_at="old", old=0, new=1, temp=1)

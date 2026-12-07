@@ -1,5 +1,5 @@
-"""Phase M.2a (M-U16, spec §6.3 "At signup"): registering creates the user's
-import folder, or adopts a pre-staged one (§4.5), and scans it."""
+"""Registering creates the user's import folder, or adopts a pre-staged one,
+and scans it."""
 
 from tests.import_startup_fixtures import (
     WATCH,
@@ -10,7 +10,15 @@ from tests.import_startup_fixtures import (
 from tests.test_import_startup import _titles
 
 
+import contextlib
+import errno
+import logging
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
+
+from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 
 pytestmark = pytest.mark.usefixtures("fast_stability_poll")
 
@@ -25,6 +33,24 @@ def _register(client, username):
     return response.json()["user"]["id"]
 
 
+def _register_and_wait_for_the_scan(client, username, monkeypatch):
+    """Register, then wait for what the sign-up handed to the user watcher's
+    executor (the later scan of the folder), so the test goes on after it."""
+    executor = client.app.state.user_file_watcher.executor
+    real_submit = executor.submit
+    handed = []
+
+    def submit(fn, *args, **kwargs):
+        handed.append(real_submit(fn, *args, **kwargs))
+        return handed[-1]
+
+    monkeypatch.setattr(executor, "submit", submit)
+    user_id = _register(client, username)
+    for future in list(handed):
+        future.result(timeout=10)
+    return user_id
+
+
 def test_signup_creates_the_users_import_folder(app_client, tmp_path):
     _register(app_client, "alex")
 
@@ -32,7 +58,7 @@ def test_signup_creates_the_users_import_folder(app_client, tmp_path):
 
 
 @requires_ffmpeg
-def test_signup_adopts_a_prestaged_folder_and_imports_it(open_app_client, tmp_path):
+def test_signup_adopts_a_prestaged_folder_and_imports_it(open_app_client, tmp_path, monkeypatch):
     from app.library import Library
 
     _tone(tmp_path / "import-users" / "Sam" / "Airbag.mp3", "Airbag")
@@ -40,9 +66,216 @@ def test_signup_adopts_a_prestaged_folder_and_imports_it(open_app_client, tmp_pa
         _drain_imports(client)  # the startup scan: Sam/ belongs to nobody yet
         assert client.app.state.admin_library.get_tracks() == []
 
-        sam_id = _register(client, "Sam")
+        sam_id = _register_and_wait_for_the_scan(client, "Sam", monkeypatch)
         _drain_imports(client)
 
         assert _titles(Library(client.app.state.database, sam_id)) == ["Airbag"]
     # Adopted, not duplicated: no second "sam" folder beside "Sam".
     assert [p.name for p in (tmp_path / "import-users").iterdir() if p.name.lower() == "sam"] == ["Sam"]
+
+
+class _InlineExecutor:
+    """Runs a submitted task at once; with ``hold``, keeps it until ``run_held``."""
+
+    def __init__(self):
+        self.hold = False
+        self.held = []
+
+    def submit(self, fn, *args):
+        if self.hold:
+            self.held.append((fn, args))
+        else:
+            fn(*args)
+
+    def run_held(self):
+        held, self.held = self.held, []
+        for fn, args in held:
+            fn(*args)
+
+
+class _RecordingWatcher:
+    def __init__(self):
+        self.scanned = []
+        self.executor = _InlineExecutor()
+
+    def scan_existing(self, directory=None):
+        self.scanned.append(directory)
+
+
+@contextlib.contextmanager
+def _full_disk_at_signup(client, monkeypatch):
+    """Signup's folder creation raises ENOSPC while ``failing`` holds; the app's
+    list of waiting work is one with a fake clock and a fake free-space reader
+    (its pass called directly) and the user watcher records its scans."""
+    from app.services import import_folders
+
+    real_ensure = import_folders.ensure_user_import_folder
+    probe = SimpleNamespace(
+        creates=[], asked=[], failing=True, free=0, now=[1000.0], watcher=_RecordingWatcher()
+    )
+
+    def ensure(user_import_dir, folder):
+        probe.creates.append(folder)
+        if probe.failing:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_ensure(user_import_dir, folder)
+
+    def reader(directory):
+        probe.asked.append(Path(directory))
+        return SimpleNamespace(free=probe.free)
+
+    monkeypatch.setattr(import_folders, "ensure_user_import_folder", ensure)
+    state = client.app.state
+    real_waiting, real_watcher = state.waiting_work, state.user_file_watcher
+    probe.waiting = WaitingWork(clock=lambda: probe.now[0], reader=reader)
+    state.waiting_work, state.user_file_watcher = probe.waiting, probe.watcher
+
+    def look():
+        probe.now[0] += LOOK_INTERVAL_S
+        probe.waiting.pass_due(probe.now[0])
+
+    probe.look = look
+    try:
+        yield probe
+    finally:
+        state.waiting_work, state.user_file_watcher = real_waiting, real_watcher
+
+
+def _waiting_lines(caplog):
+    return [r.getMessage() for r in caplog.records if "could not be made now" in r.getMessage()]
+
+
+def test_signup_folder_full_disk_retries_setup_for_the_same_live_owner(
+    app_client, tmp_path, monkeypatch, caplog
+):
+    caplog.set_level(logging.WARNING)
+    user_import_dir = tmp_path / "import-users"
+    with _full_disk_at_signup(app_client, monkeypatch) as probe:
+        _register(app_client, "alex")  # the account exists: signup answers 201
+        assert probe.creates == ["alex"]
+        assert not (user_import_dir / "alex").exists()
+
+        probe.failing = False
+        probe.look()  # no room yet on the import tree: nothing is tried
+        assert probe.creates == ["alex"]
+
+        probe.free = 10**12
+        probe.failing = True
+        probe.look()  # room again, but the disk still refuses: it waits on, no second line
+        assert probe.creates == ["alex", "alex"]
+
+        probe.failing = False
+        probe.look()
+        assert probe.creates == ["alex", "alex", "alex"]
+        assert (user_import_dir / "alex").is_dir()
+        assert probe.watcher.scanned == [user_import_dir / "alex"]
+
+        assert probe.waiting._entries == {}  # done: the wait has ended
+        probe.look()
+        assert probe.creates == ["alex", "alex", "alex"]
+        assert probe.watcher.scanned == [user_import_dir / "alex"]
+
+    # The room asked is the user import tree's, never the music library's.
+    assert set(probe.asked) == {user_import_dir}
+    assert _waiting_lines(caplog) == [
+        "The import folder alex could not be made now (the disk is full);"
+        " it is tried again later."
+    ]
+
+
+@pytest.mark.parametrize("ends", ["deleting", "deleted", "folder_changed"])
+def test_signup_folder_wait_is_discarded_when_the_owner_is_no_longer_eligible(
+    app_client, tmp_path, monkeypatch, ends
+):
+    database = app_client.app.state.database
+    with _full_disk_at_signup(app_client, monkeypatch) as probe:
+        sam_id = _register(app_client, "sam")
+        if ends == "deleting":
+            database.mark_user_deleting(sam_id, 1)
+        elif ends == "deleted":
+            with database._connection(commit=True) as conn:
+                for table in ("auth_sessions", "user_settings"):
+                    conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (sam_id,))
+            database.delete_user_row(sam_id)
+        else:
+            with database._connection(commit=True) as conn:
+                conn.execute("UPDATE users SET library_folder = 'sam-2' WHERE id = ?", (sam_id,))
+
+        probe.free = 10**12
+        probe.failing = False
+        probe.look()
+        probe.look()
+
+    assert probe.creates == ["sam"]
+    assert not (tmp_path / "import-users" / "sam").exists()
+    assert probe.watcher.scanned == []
+
+
+def test_signup_folder_other_failure_does_not_wait(app_client, tmp_path, monkeypatch):
+    with _full_disk_at_signup(app_client, monkeypatch) as probe:
+        from app.services import import_folders
+
+        def denied(user_import_dir, folder):
+            probe.creates.append(folder)
+            raise PermissionError(errno.EACCES, "Permission denied")
+
+        monkeypatch.setattr(import_folders, "ensure_user_import_folder", denied)
+        _register(app_client, "kim")
+        probe.free = 10**12
+        probe.look()
+
+    assert probe.creates == ["kim"]
+
+
+def test_signup_folder_hand_back_only_submits_the_setup_to_the_watchers_executor(
+    app_client, tmp_path, monkeypatch
+):
+    user_import_dir = tmp_path / "import-users"
+    with _full_disk_at_signup(app_client, monkeypatch) as probe:
+        _register(app_client, "alex")
+        probe.watcher.executor.hold = True
+        probe.free = 10**12
+        probe.failing = False
+
+        probe.look()  # the list's thread: no database read, no folder, no scan
+        assert probe.creates == ["alex"]
+        assert not (user_import_dir / "alex").exists()
+        assert probe.watcher.scanned == []
+        assert len(probe.watcher.executor.held) == 1
+
+        probe.watcher.executor.run_held()  # the executor's thread does the setup
+        assert probe.creates == ["alex", "alex"]
+        assert (user_import_dir / "alex").is_dir()
+        assert probe.watcher.scanned == [user_import_dir / "alex"]
+        assert probe.waiting._entries == {}
+
+
+@pytest.mark.parametrize("existed", [False, True])
+def test_signup_folder_made_for_an_owner_deleted_meanwhile_is_removed_again(
+    app_client, tmp_path, monkeypatch, existed
+):
+    from app.services import import_folders
+
+    user_import_dir = tmp_path / "import-users"
+    database = app_client.app.state.database
+    with _full_disk_at_signup(app_client, monkeypatch) as probe:
+        sam_id = _register(app_client, "sam")
+        made_by_ensure = import_folders.ensure_user_import_folder
+
+        def ensure_then_deleted(user_import_dir, folder):
+            made = made_by_ensure(user_import_dir, folder)
+            database.mark_user_deleting(sam_id, 1)  # the deletion starts right after the folder is made
+            return made
+
+        monkeypatch.setattr(import_folders, "ensure_user_import_folder", ensure_then_deleted)
+        if existed:
+            (user_import_dir / "sam").mkdir(parents=True)
+        probe.free = 10**12
+        probe.failing = False
+        probe.look()
+        probe.look()
+
+        assert probe.creates == ["sam", "sam"]
+        assert (user_import_dir / "sam").is_dir() is existed  # a folder that was there stays
+        assert probe.watcher.scanned == []
+        assert probe.waiting._entries == {}

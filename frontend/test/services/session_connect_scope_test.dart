@@ -1,12 +1,11 @@
-// Phase M §7.2 (M-U19 scope): the scope's client is immutable, so calls for
-// a URL that is not the session's yet (connect's health check, the gate's
-// /app/info probe for it) go through a pre-session client for that URL, the
-// probe takes the URL explicitly, and a successful connect saves the URL
-// without rebuilding the scope: Log in follows in the same scope, and the
-// login's rebuild gives the new scope a client for that URL.
+// The scope's client is immutable, so calls for a URL that is not the session's
+// yet (connect's health check, the gate's /app/info probe for it) go through a
+// pre-session client for that URL, the probe takes the URL explicitly, and a
+// successful connect saves the URL without rebuilding the scope: Log in follows
+// in the same scope, and the login's rebuild gives the new scope a client for
+// that URL.
 import 'dart:async';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 void main() {
   late AppDatabase db;
@@ -31,13 +31,11 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     scopeRequests = [];
     preSessionRequests = [];
     healthStatus = 200;
   });
-
-  tearDown(() => db.close());
 
   http.Response answer(http.Request req) => req.url.path.endsWith('/app/info')
       ? http.Response('{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}', 200)
@@ -114,9 +112,9 @@ void main() {
       return c;
     }
 
-    // Phase M 7.4: connect checks the typed URL's health and /app/info with
-    // a pre-session client and saves it; Log in follows in the same scope,
-    // so there is no rebuild (and no second probe) until login.
+    // Connect checks the typed URL's health and /app/info with a pre-session
+    // client and saves it; Log in follows in the same scope, so there is no
+    // rebuild (and no second probe) until login.
     test('checks the typed URL with a pre-session client, then saves it '
         'without rebuilding the scope', () async {
       final c = scope();

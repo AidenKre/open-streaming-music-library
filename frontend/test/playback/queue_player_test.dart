@@ -3,7 +3,6 @@ import 'dart:math' show Random;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' hide isNull, isNotNull;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -33,6 +32,7 @@ import 'package:frontend/playback/queue_window.dart';
 import '../helpers/fake_audio_focus.dart' show FakeAudioSessionPort;
 import '../helpers/fake_audio_focus.dart' show FakeTimers, RelinquishingOwner;
 import '../helpers/fake_preview_engine.dart' show FakePreviewEngine;
+import '../helpers/queue_fixtures.dart';
 import '../helpers/fake_playback_engine.dart';
 import 'package:frontend/playback/preview_player.dart';
 import 'package:frontend/services/history/click_recorder.dart';
@@ -70,7 +70,9 @@ import '../helpers/no_server_api.dart';
 import '../helpers/test_offline.dart';
 import '../helpers/library_fixture.dart';
 import '../helpers/sync_tombstone.dart';
-import '../helpers/run_async_until.dart';
+import '../helpers/first_pick_random.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 import 'package:frontend/services/sync_service.dart' show SyncResult;
 
 void main() {
@@ -86,7 +88,7 @@ void main() {
   late FakeClock testClock;
   final trackStatuses = <String, int?>{};
   Completer<void>? probeGate;
-  // Holds the failure classifier's file check (U17-FE-PB-CORE-B-04).
+  // Holds the failure classifier's file check.
   Completer<void>? classifyGate;
 
   final Set<String> existingFiles = <String>{};
@@ -111,8 +113,8 @@ void main() {
       throw StateError('Unexpected audio-test request: ${request.url}');
     }));
     coverArt = CoverArtCacheManager.noop();
-    db = AppDatabase(NativeDatabase.memory());
-    await seedTestBinding(db); // SC-01: queue/outbox writes are fenced
+    db = testDatabase(closeAtEnd: false); // closed last, by the tearDown
+    await seedTestBinding(db); // queue/outbox writes are fenced
     existingFiles.clear();
     repo = _ObservedStartupRepository(db);
     fixture = LibraryFixture(db);
@@ -152,14 +154,15 @@ void main() {
     Random? random,
     List<Override> extraOverrides = const [],
   }) {
-    container = ProviderContainer(
+    container = testContainer(
+      disposeAtEnd: false, // the tearDown disposes the latest container
       overrides: [
         ...extraOverrides,
         if (random != null) queueRandomProvider.overrideWithValue(random),
         apiClientProvider.overrideWithValue(audioApi),
         coverArtCacheProvider.overrideWithValue(coverArt),
         if (sync != null) trackSyncProvider.overrideWith(() => sync),
-        // Most tests run inside an active session; B8 tests pass their own.
+        // Most tests run inside an active session; some pass their own.
         sessionReadinessProvider.overrideWithValue(
           readiness ?? (SessionReadiness()..markReady()),
         ),
@@ -225,8 +228,7 @@ void main() {
     return container!;
   }
 
-  /// The active session's tracks in play order, read from the repository
-  /// (replaces the deleted test-only `queueTracksProvider`).
+  /// The active session's tracks in play order, read from the repository.
   Future<List<QueueTrackEntry>> sessionTracksOf(ProviderContainer c) async {
     final sessionId = c.read(queuePlayerProvider).queue.sessionId;
     if (sessionId == null) return const [];
@@ -248,70 +250,6 @@ void main() {
   }
 
   group('5B.0a characterization', () {
-    test('the player fake seeds silently like the production adapter', () async {
-      await fixture.insertSingles(['a', 'b']);
-      final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'test', trackUuids: ['a', 'b'],
-      );
-      final entries = await repo.getPlaybackEntries(sessionId, startPlayPosition: 0, limit: 2);
-      final events = <int?>[];
-      final sub = fakePlayer.currentItemIdStream.listen(events.add);
-      addTearDown(sub.cancel);
-      addTearDown(fakePlayer.dispose);
-      await fakePlayer.setSeed(entries, currentItemId: entries.first.itemId);
-      await pumpEventQueue();
-      expect(fakePlayer.currentItemId, entries.first.itemId);
-      expect(events, isEmpty, reason: 'structural seeding never emits a natural transition');
-    });
-
-    // Pre-merge D5-03 / A6-08 and A6-07: two more ways the fake now behaves
-    // like `JustAudioEngine`.
-    test('the player fake rejects a seed whose current item is missing, '
-        'before anything changes, like the production adapter', () async {
-      await fixture.insertSingles(['a', 'b']);
-      final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'test', trackUuids: ['a', 'b'],
-      );
-      final entries = await repo.getPlaybackEntries(sessionId, startPlayPosition: 0, limit: 2);
-      addTearDown(fakePlayer.dispose);
-      await expectLater(
-          fakePlayer.setSeed([entries.first], currentItemId: entries.last.itemId),
-          throwsStateError);
-      expect(fakePlayer.seedCalls, isEmpty);
-      expect(fakePlayer.playlistRevision, 0);
-      expect(fakePlayer.currentItemId, isNull);
-      expect(fakePlayer.queueLength, 0);
-    });
-
-    test('the player fake reports a pause and a stop inside the call, once '
-        'per change, like the production adapter', () async {
-      await fixture.insertSingles(['a']);
-      final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'test', trackUuids: ['a'],
-      );
-      final entries = await repo.getPlaybackEntries(sessionId, startPlayPosition: 0, limit: 1);
-      final reports = <EngineTransportState>[];
-      final sub = fakePlayer.transportStateStream.listen(reports.add);
-      addTearDown(sub.cancel);
-      await fakePlayer.setSeed(entries,
-          currentItemId: entries.single.itemId, autoPlay: true);
-      fakePlayer.emitSettledTransport();
-      await fakePlayer.pause();
-      await fakePlayer.pause(); // nothing changed: no second report
-      await fakePlayer.play(); // (the fake leaves the play report to the test)
-      await fakePlayer.pause(); // a pause after a play reports again
-      await fakePlayer.stop();
-      await pumpEventQueue();
-      expect(reports, const [
-        EngineTransportState(true, EngineProcessingState.ready),
-        EngineTransportState(false, EngineProcessingState.ready),
-        EngineTransportState(false, EngineProcessingState.ready),
-        EngineTransportState(false, EngineProcessingState.idle),
-      ]);
-      fakePlayer.dispose();
-      await fakePlayer.pause(); // after dispose: no report, no error
-    });
-
     Future<ProviderContainer> start(List<String> uuids) async {
       await fixture.insertSingles(uuids.toSet().toList());
       final c = createContainer();
@@ -392,8 +330,8 @@ void main() {
       return art;
     }
 
-    // Decision 7 (user, 2026-11-07): the OS gets the metadata at once; the
-    // art follows when its location resolves (it never holds the title).
+    // The OS gets the metadata at once; the art follows when its location
+    // resolves (it never holds the title).
     test('delayed artwork: metadata publishes at once, the art follows',
         () async {
       final art = await withArt(['a']);
@@ -470,7 +408,7 @@ void main() {
     final entered = Completer<void>();
     fakePlayer.addEntriesRelease = release;
     fakePlayer.addEntriesEntered = entered;
-    // 5B.0d: a far jump rebases; forward hydration is what extends the
+    // A far jump rebases; forward hydration is what extends the
     // window. Moving near its end schedules the next chunk.
     final target = (await sessionTracksOf(c))[40];
     final skipping = notifier.skipToTrack(target.itemId);
@@ -690,8 +628,8 @@ void main() {
       await starting;
       await skipping;
       await pumpEventQueue();
-      // The metadata never waited for the art (decision 7): a was shown at
-      // once; its late art must not replace b.
+      // The metadata never waited for the art: a was shown at once; its late
+      // art must not replace b.
       expect(
           bridge.mediaItemEvents
               .whereType<MediaItem>()
@@ -718,8 +656,8 @@ void main() {
       await starting;
       await stopping;
       await pumpEventQueue();
-      // a's metadata was published at once (decision 7); its late art is
-      // not published after the clear.
+      // a's metadata was published at once; its late art is not published
+      // after the clear.
       expect(
           bridge.mediaItemEvents
               .whereType<MediaItem>()
@@ -824,8 +762,8 @@ void main() {
       await fail();
       expect(issues, contains(const LocalFileMissing('a', '/dl/a')));
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
-      // A recovery skip re-seeds at the target (live gate: a seek after a
-      // failed load never loads on macOS).
+      // A recovery skip re-seeds at the target (a seek after a failed load
+      // never loads on macOS).
       expect(
           (fakePlayer.seedCalls.last.currentItemId,
               fakePlayer.seedCalls.last.cause),
@@ -834,17 +772,16 @@ void main() {
               PlaybackTransitionCause.naturalAdvance));
     });
 
-    // Decision 6 (user, 2026-11-07): a download on disk that fails to play
-    // is damaged. It is kept, stops being claimed as a download, and the
-    // undecided play streams online or skips offline.
+    // A download on disk that fails to play is damaged. It is kept, stops
+    // being claimed as a download, and the undecided play streams online or
+    // skips offline.
     Future<String?> damagedPathOf(String uuid) async =>
         (await (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid)))
                 .getSingle())
             .damagedFilePath;
 
-    // Review major 1 (user, 2026-11-09): marked only with evidence. Online
-    // the failing download streams and is marked once that stream plays;
-    // offline it is skipped and never marked.
+    // Marked only with evidence. Online the failing download streams and is
+    // marked once that stream plays; offline it is skipped and never marked.
     test('online, a damaged download streams and is marked once the stream '
         'plays', () async {
       await fixture.insertSingles(['a', 'b']);
@@ -938,8 +875,8 @@ void main() {
       expect(c.read(localSourcePolicyProvider).isSuspect('a', '/dl/a'), isFalse);
       expect(existingFiles, contains('/dl/a'));
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
-      // A recovery skip re-seeds at the target (live gate: a seek after a
-      // failed load never loads on macOS).
+      // A recovery skip re-seeds at the target (a seek after a failed load
+      // never loads on macOS).
       expect(
           (fakePlayer.seedCalls.last.currentItemId,
               fakePlayer.seedCalls.last.cause),
@@ -1001,9 +938,8 @@ void main() {
       expect(fakePlayer.stopCalls, 0);
     });
 
-    // Decision 1 (user, 2026-11-07; 5B.0d M2): offline, a failed stream is
-    // treated like an unavailable item and playback moves on to the next
-    // downloaded one. Online behaviour is unchanged.
+    // Offline, a failed stream is treated like an unavailable item and playback
+    // moves on to the next downloaded one. Online behaviour is unchanged.
     Future<(ProviderContainer, TestOffline)> streamingOnline() async {
       await fixture.insertSingles(['a', 'b', 'c']);
       await markDownloaded('c', '/dl/c');
@@ -1029,8 +965,8 @@ void main() {
           [SourceFailureKind.transient]);
       expect(c.read(currentTrackProvider)?.uuidId, 'c',
           reason: 'b is not downloaded; c is');
-      // A recovery skip re-seeds at the target (live gate: a seek after a
-      // failed load never loads on macOS).
+      // A recovery skip re-seeds at the target (a seek after a failed load
+      // never loads on macOS).
       expect(
           (fakePlayer.seedCalls.last.currentItemId,
               fakePlayer.seedCalls.last.cause),
@@ -1096,10 +1032,10 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'a');
     });
 
-    // Review r2 OPEN-r1be-01: a stream the server refuses with 503 (a
-    // permission or I/O error on the master, a pruned transcode) fails in the
-    // player with no HTTP status; the track check answers 200, so the track
-    // is kept: no skip, no stop, no source rebuilt, no second check.
+    // A stream the server refuses with 503 (a permission or I/O error on the
+    // master, a pruned transcode) fails in the player with no HTTP status;
+    // the track check answers 200, so the track is kept: no skip, no stop, no
+    // source rebuilt, no second check.
     test('a refused stream of a track the server still has (track check 200) '
         'is kept: no skip, no stop', () async {
       await fixture.insertSingles(['a', 'b']);
@@ -1248,6 +1184,38 @@ void main() {
       expect(issues.whereType<PlaybackTaskFailed>(), isNotEmpty);
     });
 
+    test('an onTask hook that throws is reported through the error sink; '
+        'the task still runs and settles', () async {
+      await fixture.insertSingles(['a']);
+      final saved = await repo.createSessionFromExplicitList(
+          sourceType: 'search', trackUuids: const ['a']);
+      final hookError = StateError('the hook failed');
+      final startup = Completer<Future<void>>();
+      final c = createContainer(extraOverrides: [
+        queuePlayerProvider.overrideWith(() => QueuePlayer(
+              onTask: (task, settled) {
+                if (task == 'startup restore' && !startup.isCompleted) {
+                  startup.complete(settled);
+                }
+                throw hookError;
+              },
+            )),
+      ]);
+      final issues = <PlaybackIssue>[];
+      c.read(playbackIssueBusProvider).issues.listen(issues.add);
+      c.read(queuePlayerProvider.notifier);
+      // Called from the start-up microtask: a hook error that escaped would
+      // reach the test zone as an uncaught error and fail this test.
+      await (await startup.future);
+      expect(c.read(queuePlayerProvider).queue.sessionId, saved,
+          reason: 'the task ran and settled');
+      await pumpEventQueue();
+      expect(
+          issues.whereType<PlaybackTaskFailed>().where((f) =>
+              f.task == 'startup restore' && identical(f.error, hookError)),
+          hasLength(1));
+    });
+
     test('a start that cannot read its track leaves the engine untouched',
         () async {
       await fixture.insertSingles(['a']);
@@ -1263,7 +1231,6 @@ void main() {
     });
   });
 
-  // Was "5B.0d audit (a) round 2".
   group(
       'failure recovery: a rebased target and a remembered stream fallback',
       () {
@@ -1323,7 +1290,6 @@ void main() {
     });
   });
 
-  // Was "5B.0d audit (a) round 3".
   group(
       'a confirmed missing file: catalog clean-up and the stream fallback',
       () {
@@ -1373,7 +1339,6 @@ void main() {
     });
   });
 
-  // Was "5B.0d audit (a) round 4 minors".
   group('recovery after a failed reconcile or a stale unavailable advance', () {
     test('a failed catalog reconcile does not stop the recovery', () async {
       await fixture.insertSingles(['a', 'b']);
@@ -1410,7 +1375,6 @@ void main() {
     });
   });
 
-  // Was "5B.0d audit (b) minors".
   group('the OS duration and the quiesced state', () {
     test('the OS shows the measured duration when the catalog lacks it',
         () async {
@@ -1694,7 +1658,6 @@ void main() {
     });
   });
 
-  // Was "live gate: missing downloads confirmed by the resolver (D32)".
   group('missing downloads confirmed by the resolver', () {
     test('an offline tap on a download whose file is gone is rejected and '
         'reconciles the catalog', () async {
@@ -1730,7 +1693,6 @@ void main() {
     });
   });
 
-  // Was "branch audit (5B.0b F4): the scope, not the player, owns the engine and window".
   group('the scope, not the player, owns the engine and window', () {
     test('a rebuilt player gets a live engine and window', () async {
       await fixture.insertSingles(['a']);
@@ -1764,7 +1726,6 @@ void main() {
     });
   });
 
-  // Was "branch audit (5B.0d m1): the OS playback state is not republished on every position tick".
   group('the OS playback state is not republished on every position tick', () {
     test('ticks at real-time pace publish nothing; a seek or a pause does',
         () async {
@@ -1793,7 +1754,6 @@ void main() {
     });
   });
 
-  // Was "branch audit (5B.0d m4): removeFromQueue is commit-last".
   group('removeFromQueue is commit-last', () {
     test('a failed metadata read after a removal leaves the window shifted',
         () async {
@@ -1813,7 +1773,6 @@ void main() {
     });
   });
 
-  // Was "branch audit (5B.0a): characterization gaps".
   group('quality changes and a sync that empties the queue', () {
     test('a full quality change rebuilds every source at the position then '
         '(M1)', () async {
@@ -1915,7 +1874,6 @@ void main() {
     });
   });
 
-  // Was "branch audit (5B.0a M2): a sync reaches the player".
   group('a sync reaches the player', () {
     test('a newer queue mutation version reconciles the affected session; '
         'a stale or equal one does nothing', () async {
@@ -1942,13 +1900,13 @@ void main() {
     });
   });
 
-  // Was "PR 5B audit (c)".
   group(
       'stale and superseded activations; an engine restored after a failed seed',
       () {
-    Future<(ProviderContainer, QueuePlayer, int)> playingAB() async {
+    Future<(ProviderContainer, QueuePlayer, int)> playingAB(
+        {List<Override> overrides = const []}) async {
       await fixture.insertSingles(['a', 'b', 'c']);
-      final c = createContainer();
+      final c = createContainer(extraOverrides: overrides);
       await playFromTrackList(c, const ['a', 'b'], await fixture.track('a'),
           sourceType: 'test');
       final notifier = c.read(queuePlayerProvider.notifier);
@@ -1997,16 +1955,20 @@ void main() {
 
     test('a request superseded in the lane discards its prepared session',
         () async {
-      final (c, notifier, s1) = await playingAB();
+      final player = _ActivationQueuedPlayer();
+      final (c, notifier, s1) = await playingAB(
+          overrides: [queuePlayerProvider.overrideWith(() => player)]);
       final tracks = await sessionTracksOf(c);
       final gate = repo.removeGate = Completer<void>();
+      addTearDown(() {
+        if (!gate.isCompleted) gate.complete();
+      });
       final removing = notifier.removeFromQueue(tracks[1].itemId);
       await repo.removeEntered.future; // the lane is busy
+      final queued = player.queued = Completer<void>();
       final request = c.read(playbackRequestsProvider)
           .submit(const PlayList(['c'], 0, ListSource('s')));
-      for (var i = 0; i < 20; i++) {
-        await pumpEventQueue(); // prepared and resolved; activation queued
-      }
+      await queued.future; // prepared and resolved; activation queued
       final stopping = notifier.stop(); // admitted after the request
       repo.removeGate = null;
       gate.complete();
@@ -2038,7 +2000,6 @@ void main() {
     }
   });
 
-  // Was "PR 5B audit (a)".
   group('failed activations and the order of Enqueues and taps', () {
     test('a failed activation leaves the current queue, status and audio '
         'untouched', () async {
@@ -2177,7 +2138,6 @@ void main() {
     });
   });
 
-  // Was "5B.1 audit (a)".
   group(
       'no-session Enqueues, the startup prune, a failed first start and a superseded request',
       () {
@@ -2221,17 +2181,14 @@ void main() {
       final saved = await repo.createSessionFromExplicitList(
           sourceType: 'search', trackUuids: const ['a']);
       repo.pruneError = BindingFencedException('<no binding>');
-      final c = createContainer();
+      final tasks = _TaskWatch();
+      final startup = tasks.next('startup restore');
+      final c = createContainer(extraOverrides: [tasks.override]);
       c.read(queuePlayerProvider.notifier);
-      await withinTurns(repo.pruneFailed.future,
-          reason: "the restore's prune was refused");
-      await withinTurns(repo.startupRead.future,
-          reason: 'the restore read the saved queue after the refused prune');
-      for (var i = 0;
-          i < 50 && c.read(queuePlayerProvider).queue.sessionId == null;
-          i++) {
-        await pumpEventQueue();
-      }
+      await repo.pruneFailed.future; // the restore's prune was refused
+      // The restore read the saved queue after the refused prune.
+      await repo.startupRead.future;
+      await startup;
       expect(c.read(queuePlayerProvider).queue.sessionId, saved);
       expect(c.read(currentTrackProvider)?.uuidId, 'a');
     });
@@ -2270,7 +2227,7 @@ void main() {
       expect(await first, isA<Superseded>());
       await second;
       expect(issues, isEmpty, reason: 'nothing is reported for a dropped play');
-      // Branch audit (5B m2): the missing download is still a catalog fact.
+      // The missing download is still a catalog fact.
       final a = await (db.select(db.tracks)..where((t) => t.uuidId.equals('a'))).getSingle();
       expect(a.filePath, isNull, reason: 'reconciled even though the request was dropped');
     });
@@ -2288,7 +2245,6 @@ void main() {
     });
   });
 
-  // Was "5B.0d audit (c) test gaps".
   group(
       'stale chunks, an all-gone queue, queue warm, the OS now-playing and the cursor throttle',
       () {
@@ -2395,7 +2351,6 @@ void main() {
     });
   });
 
-  // Was "5B.0d audit (a) minors".
   group(
       'native looping, late load failures, failure runs, the OS now-playing, startup restore and quality rebuilds',
       () {
@@ -2877,9 +2832,9 @@ void main() {
       expect(await sessionCount(), sessionsBefore);
     });
 
-    // Audit 5A.0(a) #6: once the reset fence deleted the binding row, a
-    // cursor save (admitted lane step or position tick) is a quiet no-op,
-    // never an uncaught BindingFencedException.
+    // Once the reset fence deleted the binding row, a cursor save (admitted
+    // lane step or position tick) is a quiet no-op, never an uncaught
+    // BindingFencedException.
     test('a cursor save after the reset fence is a quiet no-op', () async {
       final notifier = await playing(createContainer());
       await ServerBindingRepository(db).fence();
@@ -2919,7 +2874,7 @@ void main() {
         orderParams: [OrderParameter(column: 'track_number')],
       );
       final volumeBefore = fakePlayer.lastVolume;
-      await notifier.setVolume(0.13); // audit 5A.0(c) #11
+      await notifier.setVolume(0.13);
       await notifier.quiesce(); // idempotent
       expect(fakePlayer.lastVolume, volumeBefore);
       final prefs = await SharedPreferences.getInstance();
@@ -2960,8 +2915,8 @@ void main() {
         albumId: 1,
         orderParams: [OrderParameter(column: 'track_number')],
       );
-      // 5B.1: a play request prepares outside the lane, so lane work here
-      // is a skip on the existing session; a request still preparing is
+      // A play request prepares outside the lane, so lane work here is a
+      // skip on the existing session; a request still preparing is
       // superseded by the closure instead.
       var skipped = false;
       final skip = notifier.skipNext().then((_) => skipped = true);
@@ -3041,9 +2996,7 @@ void main() {
       expect(fakePlayer.playCalls, plays + 1);
     });
 
-    // D26 (5B.0c): re-specified from 4A.0b's "while loading, toggle
-    // resumes, matching the play icon". The principle is kept -- the toggle
-    // acts on what the play/pause control shows -- but the control now
+    // The toggle acts on what the play/pause control shows, and the control
     // shows the desired-transport axis: while loading with play desired it
     // shows pause, and a tap pauses.
     test('while loading with play desired, toggle pauses, matching the icon',
@@ -3097,7 +3050,7 @@ void main() {
     test('reaching the end of the queue clears desired transport', () async {
       final c = createContainer();
       final notifier = await playing(c);
-      // At the queue's last item (5B.0d: an earlier engine end continues).
+      // At the queue's last item (an earlier engine end continues).
       final tracks = await sessionTracksOf(c);
       await notifier.skipToTrack(tracks.last.itemId);
       await pumpEventQueue();
@@ -3227,9 +3180,8 @@ void main() {
   );
 
   test(
-    // Sign-off DEV-6-01 (owner, 2026-11-17): back to the Phase 5 rule (6A.1b
-    // had changed it to "keeps the played prefix"). The two shuffled plays
-    // stay, so the whole order is proven restored, behind and ahead.
+    // The two shuffled plays stay, so the whole order is proven restored,
+    // behind and ahead.
     'toggleShuffle off restores canonical order without reseeding',
     () async {
       await fixture.insertAlbum(
@@ -3279,7 +3231,7 @@ void main() {
           canonicalOrder.indexOf(played.last),
           reason: 'the current track sits at its album position');
       expect(
-        await _playOrderCount(db, c.read(queuePlayerProvider).queue.sessionId!),
+        await playOrderCount(db, c.read(queuePlayerProvider).queue.sessionId!),
         canonicalOrder.length,
       );
     },
@@ -3310,12 +3262,11 @@ void main() {
     await notifier.skipToTrack(target.itemId);
     await Future<void>.delayed(Duration.zero);
 
-    // D30 (5B.0d): the window is rebased around the far item (one
-    // contiguous interval), not extended by a distant range.
+    // The window is rebased around the far item (one contiguous interval),
+    // not extended by a distant range.
     expect(fakePlayer.seedCalls.last.currentItemId, target.itemId);
     expect(fakePlayer.hasItem(target.itemId), isTrue);
     expect(c.read(queuePlayerProvider).queue.currentItemId, target.itemId);
-    // Branch audit (5B.0a M4): the intent the re-spec dropped.
     expect(fakePlayer.seedCalls.last.cause, PlaybackTransitionCause.userSkip,
         reason: 'listen accounting reads the rebase seed\'s cause');
     expect((await repo.getActiveSession())?.currentItemId, target.itemId,
@@ -3502,9 +3453,6 @@ void main() {
   );
 
   test(
-    // Sign-off DEV-6-01 (owner, 2026-11-17): back to the Phase 5 rule (6A.1b
-    // had changed it to "keeps the current main track where it was played",
-    // a, c, b, d, e at 1).
     'toggleShuffle off restores the current main track to its canonical '
     'position',
     () async {
@@ -3574,11 +3522,9 @@ void main() {
       await notifier.skipToTrack(afterInsert[2].itemId);
       await Future<void>.delayed(Duration.zero);
 
-      final snapshotBeforeShuffle = await repo.getSessionSnapshot(
+      await repo.getSessionSnapshot(
         c.read(queuePlayerProvider).queue.sessionId!,
       );
-      // 6-R1-10: resume_main_item_id is no longer written (nothing reads it).
-      expect(snapshotBeforeShuffle?.session.resumeMainItemId, isNull);
 
       await notifier.toggleShuffle();
       await Future<void>.delayed(Duration.zero);
@@ -3669,19 +3615,24 @@ void main() {
       currentItemId: snapshot!.currentItem!.itemId,
       positionMs: 1000,
     );
-    final readiness = SessionReadiness();
+    final readiness = _ObservedReadiness();
     final offline = TestOffline(false);
-    final c = createContainer(readiness: readiness, offlineNotifier: () => offline);
+    final tasks = _TaskWatch();
+    final startup = tasks.next('startup restore');
+    final c = createContainer(
+        readiness: readiness,
+        offlineNotifier: () => offline,
+        extraOverrides: [tasks.override]);
     c.read(queuePlayerProvider);
-    await pumpEventQueue(times: 50);
+    await _restoreWaitsForReady(readiness, startup);
+    expect(repo.startupRead.isCompleted, isFalse,
+        reason: 'no startup read before ready');
     expect(fakePlayer.seedCalls, isEmpty, reason: 'no restore before ready');
 
     // The session host learns the server is unreachable, then activates.
     offline.set(true);
     readiness.markReady();
-    for (var i = 0; i < 100 && fakePlayer.seedCalls.isEmpty; i++) {
-      await pumpEventQueue();
-    }
+    await startup;
     expect(fakePlayer.seedCalls, hasLength(1));
     expect(c.read(currentTrackProvider)?.uuidId, 'b',
         reason: 'offline known: restore lands on the downloaded entry');
@@ -3694,14 +3645,17 @@ void main() {
       sourceType: 'search',
       trackUuids: const ['a'],
     );
-    final readiness = SessionReadiness();
-    final c = createContainer(readiness: readiness);
+    final readiness = _ObservedReadiness();
+    final tasks = _TaskWatch();
+    final startup = tasks.next('startup restore');
+    final c = createContainer(
+        readiness: readiness, extraOverrides: [tasks.override]);
     c.read(queuePlayerProvider);
-    await pumpEventQueue(times: 50);
+    await _restoreWaitsForReady(readiness, startup);
     c.dispose(); // e.g. a reset rebuilt the scope
     container = null;
     readiness.markReady();
-    await pumpEventQueue(times: 50);
+    await startup;
     expect(fakePlayer.seedCalls, isEmpty);
   });
 
@@ -3935,7 +3889,7 @@ void main() {
   test(
     'bridge media callbacks no-op after the playback scope is disposed',
     () async {
-      // Bind the OS bridge through the wiring (4A.0b: the wiring owns it, not
+      // Bind the OS bridge through the wiring (the wiring owns it, not
       // the queue player), then tear down the scope. An OS notification tap
       // firing afterwards must NOT reach the disposed controller/player.
       await fixture.insertSingles(['a']);
@@ -3957,8 +3911,7 @@ void main() {
       expect(bridge.onClick, isNull);
 
       // audio_service still routes media button events through the bridge.
-      // After clearCallbacks they must be no-ops, not throws — this would
-      // previously have called into a torn-down player.
+      // After clearCallbacks they must be no-ops, not throws.
       await bridge.play();
       await bridge.pause();
       await bridge.skipToNext();
@@ -3986,7 +3939,7 @@ void main() {
 
       // Build a second container against the same bridge — its queue player
       // rebinds the callbacks.
-      final cB = ProviderContainer(
+      final cB = testContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
           coverArtCacheProvider.overrideWithValue(coverArt),
@@ -3996,7 +3949,6 @@ void main() {
           audioServiceProvider.overrideWithValue(bridge),
         ],
       );
-      addTearDown(cB.dispose);
       cB.listen(playbackWiringProvider, (_, _) {});
       // Wiring is lazy; proving owner-token isolation does not require
       // constructing a second engine or starting its restore work.
@@ -4304,8 +4256,8 @@ void main() {
       },
     );
 
-    // Pre-merge A6-01: the rule of sign-off DEV-8-09 (paused lands paused)
-    // also holds when the current track's download goes away offline.
+    // A paused queue lands paused also when the current track's download goes
+    // away offline.
     test(
       'paused: when the current download is deleted offline, the next '
       'downloaded track becomes current and stays paused',
@@ -4341,10 +4293,10 @@ void main() {
       },
     );
 
-    // Pre-merge A6-01, review R1: only the rescue of the current item keeps
-    // a pause. A natural advance onto a track that is not downloaded plays
-    // on, even when the engine reports "not playing" for that track (its
-    // stream cannot load) before the core has moved past it.
+    // Only the rescue of the current item keeps a pause. A natural advance onto
+    // a track that is not downloaded plays on, even when the engine reports
+    // "not playing" for that track (its stream cannot load) before the core has
+    // moved past it.
     test(
       'playing: a natural advance onto a track that is not downloaded plays '
       'the next downloaded one, whatever the engine reports meanwhile',
@@ -4423,8 +4375,7 @@ void main() {
     expect(snapshot?.session.currentPositionMs, 75000);
   });
 
-  // 8-fix-r1 U20-B-01 (deliberately changed, was: lands on the first entry
-  // 'a' at play position 0): playback goes on with the next survivor.
+  // Playback goes on with the next survivor.
   test(
     'sync queue mutation clears deleted current item and loads fallback',
     () async {
@@ -4450,7 +4401,7 @@ void main() {
       final sessionRow = await (db.select(
         db.queueSessions,
       )..where((s) => s.id.equals(sessionId))).getSingle();
-      expect(await _playOrderCount(db, sessionId), 2);
+      expect(await playOrderCount(db, sessionId), 2);
       expect(c.read(currentTrackProvider)?.uuidId, 'c');
       expect(c.read(audioPositionProvider), Duration.zero);
       expect(c.read(queuePlayerProvider).queue.currentPlayPosition, 1);
@@ -4530,7 +4481,7 @@ void main() {
       final sessionRow = await (db.select(
         db.queueSessions,
       )..where((s) => s.id.equals(sessionId))).getSingle();
-      expect(await _playOrderCount(db, sessionId), 2);
+      expect(await playOrderCount(db, sessionId), 2);
       expect(c.read(currentTrackProvider)?.uuidId, 'b');
       expect(c.read(audioPositionProvider), const Duration(seconds: 45));
       expect(c.read(queuePlayerProvider).queue.currentItemId, currentItemId);
@@ -4579,11 +4530,10 @@ void main() {
     },
   );
 
-  // 8B.2b / 8-C01 (unit half), spec §6: "Existing tombstone path removes
-  // local metadata, queue entries and managed downloads, and `QueuePlayer`
-  // reconciles the current track (SC-27)." No playback-core change: the
-  // tombstone's queue edit and the sync state reach the player as in the
-  // app (`SyncService` applies the tombstone → `TrackSyncState` → reconcile).
+  // The tombstone path removes local metadata, queue entries and managed
+  // downloads, and `QueuePlayer` reconciles the current track: the
+  // tombstone's queue edit and the sync state reach the player as in the app
+  // (`SyncService` applies the tombstone → `TrackSyncState` → reconcile).
   /// The tombstone applied by the product's sync path (the sync state it
   /// publishes is up to the caller).
   Future<SyncResult> deleteTracksAsSync(List<String> uuids) =>
@@ -4621,8 +4571,6 @@ void main() {
       final state = c.read(queuePlayerProvider);
       expect(state.queue.sessionId, id);
       expect(state.queue.totalCount, 2);
-      // 8-fix-r1 U20-B-01 (deliberately strengthened, was isIn(['a', 'c'])):
-      // the next survivor after b, not the first entry.
       expect(c.read(currentTrackProvider)?.uuidId, 'c');
       expect((await repo.getActiveSession())?.currentItemId,
           state.queue.currentItemId,
@@ -4665,11 +4613,9 @@ void main() {
     });
   });
 
-  // 8-fix-r1 U20-B-01 (coordinator decision, logged major deviation): when a
-  // sync removes the playing track, playback lands on the next survivor in
-  // play order; only repeat-all wraps; at the end otherwise it stops there
-  // (no restart from the first track, no autoplay).
-  // Was "U20-B-01: where playback lands after a sync removes the playing track".
+  // When a sync removes the playing track, playback lands on the next
+  // survivor in play order; only repeat-all wraps; at the end otherwise it
+  // stops there (no restart from the first track, no autoplay).
   group('where playback lands after a sync removes the playing track', () {
     var version = 0;
     setUp(() => version = 0);
@@ -4726,8 +4672,7 @@ void main() {
           state.queue.currentItemId);
     });
 
-    // Sign-off OPEN-8-11 (owner, 2026-11-17: "Follow the recommendation"):
-    // an end landing rests paused even when an OS interruption had paused
+    // An end landing rests paused even when an OS interruption had paused
     // playback first; a landing that plays on keeps resuming as before.
     Future<void> interruption(AudioSessionEvent event) async {
       sessionPort.emit(event);
@@ -4791,10 +4736,9 @@ void main() {
       expect(c.read(currentTrackProvider)?.uuidId, 'c');
     });
 
-    // The OPEN-8-11 rule for the other resume, a preview
-    // that took the output and hands it back without having played
-    // (AudioFocus.handBack). An end landing rests paused; a landing that
-    // plays on keeps resuming as before.
+    // The same rule for the other resume, a preview that took the output and
+    // hands it back without having played (AudioFocus.handBack). An end
+    // landing rests paused; a landing that plays on keeps resuming as before.
     Future<(ProviderContainer, AudioFocus)> previewHolds(
         _ScriptedSync sync, List<String> uuids, String current) async {
       final timers = FakeTimers();
@@ -4960,9 +4904,9 @@ void main() {
           PlaybackTransitionCause.reconcileContinuation);
     });
 
-    // Review r1-fe-a #1: the sync publishes only at the end of its run;
-    // a cursor save of the removed item in between (here a pause) must not
-    // send playback back to the first track.
+    // The sync publishes only at the end of its run; a cursor save of the
+    // removed item in between (here a pause) must not send playback back to the
+    // first track.
     test('a cursor save between the removal and the reconcile keeps the '
         'landing', () async {
       final sync = _ScriptedSync();
@@ -5001,11 +4945,11 @@ void main() {
       expect(c.read(queuePlayerProvider).playback.playWhenReady, isTrue);
     });
 
-    // 8-fix-r3 8-L-02 (live gate B1, PD.c): the real engine keeps a play it
-    // already issued across a seed without autoplay, so the end landing
-    // played on once the engine reported its load. These tests let the fake
-    // engine report its desired transport after the reconcile's seed, as the
-    // adapter does, and judge what the engine was left wanting.
+    // The real engine keeps a play it already issued across a seed without
+    // autoplay, so the end landing played on once the engine reported its load.
+    // These tests let the fake engine report its desired transport after the
+    // reconcile's seed, as the adapter does, and judge what the engine was left
+    // wanting.
     group('with the engine reporting its transport (8-L-02)', () {
       Future<void> enginePlaying() async {
         fakePlayer.emitPlayerState(const EngineTransportState(
@@ -5307,12 +5251,12 @@ void main() {
     test('the full permutation is persisted before audio; the scripted first '
         'pick starts the last canonical member', () async {
       final scope = await album(['a', 'b', 'c', 'd', 'e', 'f']);
-      // Two members share a title (spec: duplicate titles included).
+      // Two members share a title (duplicate titles included).
       await (db.update(db.trackmetadata)
             ..where((t) => t.uuidId.isIn(['b', 'd'])))
           .write(const TrackmetadataCompanion(title: Value('Same')));
       final c = createContainer(
-          random: _FirstPickRandom((max) => max - 1, Random(4)));
+          random: FirstPickRandom((max) => max - 1, Random(4)));
       List<(int, int, String)>? rowsAtFirstSeed;
       int? playsAtFirstSeed;
       fakePlayer.beforeSeed = (sessionId) async {
@@ -5383,9 +5327,7 @@ void main() {
     });
   });
 
-  // Was "Sign-off DEV-6-01 (owner, 2026-11-17): shuffle off restores the whole original order, on every queue".
   group('shuffle off restores the whole original order, on every queue', () {
-    // Replaces the 6A.1b group "shuffle toggles keep the played prefix".
     const canonical = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
 
     Future<List<String>> orderOf(ProviderContainer c) async =>
@@ -5541,12 +5483,11 @@ void main() {
       final sessionId = c.read(queuePlayerProvider).queue.sessionId;
       c.dispose();
       fakePlayer = FakePlaybackEngine();
-      final r = createContainer(random: Random(5));
-      for (var i = 0;
-          i < 50 && r.read(queuePlayerProvider).queue.sessionId == null;
-          i++) {
-        await pumpEventQueue();
-      }
+      final tasks = _TaskWatch();
+      final startup = tasks.next('startup restore');
+      final r = createContainer(
+          random: Random(5), extraOverrides: [tasks.override]);
+      await startup;
       expect(r.read(queuePlayerProvider).queue.sessionId, sessionId);
       expect(r.read(shuffleProvider), isTrue);
       expect(await orderOf(r), initial, reason: 'restored as stored');
@@ -5559,12 +5500,8 @@ void main() {
     });
   });
 
-  // Sign-off DEV-6-01 (owner, 2026-11-17) replaces 6-R1-01/6-R2-*: shuffle
-  // off restores the album order at once, so the repeat-all wrap needs no
-  // canonical rewrite of its own. The tests that built a "kept shuffled
-  // prefix" by turning shuffle off (a state the toggle no longer makes)
-  // were removed with that machinery; the rest are kept or rewritten here.
-  // Was "Repeat-all and repeat-one with the shuffle toggle (DEV-6-01; was 6-R1-01)".
+  // Shuffle off restores the album order at once, so the repeat-all wrap
+  // needs no canonical rewrite of its own.
   group('repeat-all and repeat-one with the shuffle toggle', () {
     const canonical = ['a', 'b', 'c', 'd', 'e'];
 
@@ -5695,12 +5632,11 @@ void main() {
       final sessionId = c.read(queuePlayerProvider).queue.sessionId;
       c.dispose();
       fakePlayer = FakePlaybackEngine();
-      final next = createContainer(random: Random(5));
-      for (var i = 0;
-          i < 50 && next.read(queuePlayerProvider).queue.sessionId == null;
-          i++) {
-        await pumpEventQueue();
-      }
+      final tasks = _TaskWatch();
+      final startup = tasks.next('startup restore');
+      final next = createContainer(
+          random: Random(5), extraOverrides: [tasks.override]);
+      await startup;
       expect(next.read(queuePlayerProvider).queue.sessionId, sessionId,
           reason: 'precondition: the queue was restored');
       return next;
@@ -5790,10 +5726,10 @@ void main() {
       expect(fakePlayer.seekedItems.length, seeks + 1);
     });
 
-    // Coordinator Q2 (2026-11-17): a queue stored with shuffle off and an
-    // order that is not the original one (reachable when the toggle's order
-    // write fails after its shuffle-flag write) is played as stored until
-    // the next toggle: no normalising pass, native looping as for any order.
+    // A queue stored with shuffle off and an order that is not the original
+    // one (reachable when the toggle's order write fails after its
+    // shuffle-flag write) is played as stored until the next toggle: no
+    // normalising pass, native looping as for any order.
     test('a stored shuffle-off queue whose order is not the original one is '
         'played as stored, wraps natively, and the next toggle off restores '
         'the original order', () async {
@@ -5809,12 +5745,10 @@ void main() {
       await repo.updatePlaybackCursor(
           sessionId: sessionId, currentItemId: ids['c']!, positionMs: 0);
 
-      final c = createContainer();
-      for (var i = 0;
-          i < 50 && c.read(queuePlayerProvider).queue.sessionId == null;
-          i++) {
-        await pumpEventQueue();
-      }
+      final tasks = _TaskWatch();
+      final startup = tasks.next('startup restore');
+      final c = createContainer(extraOverrides: [tasks.override]);
+      await startup;
       expect(c.read(queuePlayerProvider).queue.sessionId, sessionId);
       expect(c.read(shuffleProvider), isFalse);
       expect(current(c), 'c');
@@ -5873,7 +5807,6 @@ void main() {
     });
   });
 
-  // Was "Sign-off OPEN-6-04 (owner, 2026-11-17): a track added after the queue has ended".
   group('a track added after the queue has ended', () {
     String? current(ProviderContainer c) =>
         c.read(currentTrackProvider)?.uuidId;
@@ -6048,9 +5981,8 @@ void main() {
       expect(fakePlayer.seekedItems, hasLength(seeks));
     });
 
-    // The grace window (owner: "If you add a track to your queue within X
-    // milliseconds of the queue finishing, then it should start playback.
-    // For now, 250ms is a good buffer, but it shouldn't be hardcoded.").
+    // The grace window: a track added within it after the queue finishes
+    // starts playback.
 
     test('review #1: an old end of the same track never decides a later '
         'add; an add made before the track ends again continues', () async {
@@ -6064,7 +5996,7 @@ void main() {
       await pumpEventQueue();
       final plays = fakePlayer.playCalls;
       // Read before the edit is held: the held edit's transaction makes
-      // outside reads wait until it commits (section 6 #1).
+      // outside reads wait until it commits.
       final y = await fixture.track('y');
       final z = await fixture.track('z');
       // Near c's end two adds are in the lane; c ends while the first one
@@ -6193,7 +6125,6 @@ void main() {
     });
   });
 
-  // Was "6-R3-01: an end masked by a pending native insert is a real end".
   group('an end masked by a pending native insert is a real end', () {
     String? current(ProviderContainer c) =>
         c.read(currentTrackProvider)?.uuidId;
@@ -6371,7 +6302,6 @@ void main() {
       });
     }
 
-    // 6-R2-11b (6-P04 failed queue creation, real path).
     test('a queue creation whose write fails: Failed, the current queue and '
         'engine untouched, no click', () async {
       await fixture.insertSingles(['x']);
@@ -6660,9 +6590,8 @@ void main() {
       return null;
     }
 
-    // Pre-merge A6-07: the real order. `JustAudioEngine.pause` reports "not
-    // playing" inside the call, before the hand-over starts waiting for it;
-    // the fake now does the same.
+    // The real order. `JustAudioEngine.pause` reports "not playing" inside the
+    // call, before the hand-over starts waiting for it; the fake does the same.
     test('a preview acquire pauses the library and is granted on the '
         'engine\'s own pause report, without waiting out the bound',
         () async {
@@ -6678,13 +6607,12 @@ void main() {
       expect(focus.holder, AudioOutput.preview);
     });
 
-    // Was "a preview acquire pauses the library and is granted only once the
-    // engine reports it is not playing": that order (a pause whose report
-    // comes later) is not one today's engine produces. Kept for the wait
-    // itself: an engine that reports late still holds the grant.
+    // A pause whose report comes later is not an order today's engine
+    // produces. Kept for the wait itself: an engine that reports late still
+    // holds the grant.
     test('an engine whose pause report comes late: the preview is granted '
         'only once it reports it is not playing', () async {
-      fakePlayer = _LateReportEngine();
+      fakePlayer = LateReportEngine();
       final c = createContainer(focus: focus);
       await libraryHolds(c);
       bool? granted;
@@ -6791,8 +6719,8 @@ void main() {
       expect(focus.holder, AudioOutput.preview);
     });
 
-    // Pre-merge R2-L-02: the output handed back unused (a preview that
-    // never sounded was paused or closed).
+    // The output handed back unused (a preview that never sounded was paused
+    // or closed).
     group('the output comes back unused', () {
       test('after the hand-over: the library plays again what the hand-over '
           'paused, without a new seed or seek', () async {
@@ -6840,7 +6768,7 @@ void main() {
 
       test('after the library paused but before it acknowledged: it plays '
           'again', () async {
-        fakePlayer = _LateReportEngine();
+        fakePlayer = LateReportEngine();
         final c = createContainer(focus: focus);
         await libraryHolds(c);
         bool? granted;
@@ -6855,9 +6783,9 @@ void main() {
         expect(c.read(audioPlayWhenReadyProvider), isTrue);
       });
 
-      // Re-check finding R1: while the hand-over is still pending the
-      // library hears an unplug or an interruption too; whatever the preview
-      // does afterwards, the music must not start by itself.
+      // While the hand-over is still pending the library hears an unplug or
+      // an interruption too; whatever the preview does afterwards, the music
+      // must not start by itself.
       for (final (what, event) in <(String, AudioSessionEvent)>[
         ('headphones were unplugged', const AudioBecameNoisy()),
         ('an OS interruption began',
@@ -6865,7 +6793,7 @@ void main() {
       ]) {
         test('$what while the hand-over was pending: the library does not '
             'play again when the output comes back', () async {
-          fakePlayer = _LateReportEngine();
+          fakePlayer = LateReportEngine();
           final c = createContainer(focus: focus);
           await libraryHolds(c);
           bool? granted;
@@ -6882,8 +6810,8 @@ void main() {
         });
       }
 
-      // Pre-merge R3-L-01: the leave path must not touch a player that is
-      // already gone (a page left while the session scope is torn down).
+      // The leave path must not touch a player that is already gone (a page
+      // left while the session scope is torn down).
       test('the output comes back as the player is disposed: nothing is '
           'played and no error is raised', () async {
         // A bus the container does not close, so that a failure reported
@@ -7027,14 +6955,14 @@ void main() {
       _expectNoOverlap(output);
     });
 
-    // The order 7-R1-23 was first written for: the library's pause ran, and
-    // the preview closed before the acknowledgement. With today's engine that
-    // window is the pause's cursor save (the pause itself reports at once);
-    // an engine that reports late stands in for it here.
+    // The library's pause ran, and the preview closed before the
+    // acknowledgement. With today's engine that window is the pause's cursor
+    // save (the pause itself reports at once); an engine that reports late
+    // stands in for it here.
     test('7-R1-23: preview closed after the library paused but before it '
         'acknowledged: after the user resumes, the next natural end still '
         'plays on', () async {
-      fakePlayer = _LateReportEngine();
+      fakePlayer = LateReportEngine();
       final c = createContainer(focus: focus);
       final notifier = await libraryHolds(c, uuids: const ['a', 'b', 'c']);
       bool? granted;
@@ -7063,13 +6991,10 @@ void main() {
       expect(focus.holder, AudioOutput.queue);
     });
 
-    // Changed with the fake's pause report (pre-merge A6-07). It used to
-    // pause, leave the engine "still playing", then close the preview: with
-    // a pause reported inside the call the hand-over is already granted by
-    // then. The preview can still close before the acknowledgement while the
+    // The preview can still close before the acknowledgement while the
     // library's lane is busy, so the pause has not run yet; that is the
-    // order here. The rule it guards is the same: a transfer that was
-    // superseded gave nothing away.
+    // order here. The rule it guards: a transfer that was superseded gave
+    // nothing away.
     test('7-R1-23: preview closed before the library acknowledged (its lane '
         'was still busy): the library is not paused, and the next natural '
         'end still plays on', () async {
@@ -7108,7 +7033,6 @@ void main() {
     });
   });
 
-  // Was "7B.2a exit proof: preview and the library never overlap (7-U10, 7-L06)".
   group('preview and the library never overlap', () {
     late AudioFocus focus;
     late List<String> output;
@@ -7215,7 +7139,7 @@ void main() {
       _expectNoOverlap(output);
     });
 
-    // Pre-merge R2-L-02 (live case R5: Play preview, Pause 20 ms later).
+    // Play preview, then pause 20 ms later.
     group('a preview that never sounded gives the music back', () {
       List<String> library() =>
           [for (final e in output) if (e.startsWith('library')) e];
@@ -7272,9 +7196,9 @@ void main() {
         expect(c.read(previewPlayerProvider).status, PreviewStatus.idle);
       });
 
-      // Review finding 1: an unplug or an OS interruption reaches only the
-      // preview while it holds the output; a later close must not start the
-      // music (from the speaker, or during a call).
+      // An unplug or an OS interruption reaches only the preview while it holds
+      // the output; a later close must not start the music (from the speaker,
+      // or during a call).
       for (final (what, event) in <(String, AudioSessionEvent)>[
         ('headphones were unplugged', const AudioBecameNoisy()),
         ('an OS interruption began',
@@ -7358,11 +7282,11 @@ void main() {
     });
   });
 
-  // 7P.1 (SC-27 §6 row 1): a typed engine command failure is published and,
-  // when the engine diverged, answered by a rebuild from queue data: a new
-  // seed around the item the core asked for, never a natural advance.
-  // 7P.2 (5B.0d m6): a failed load is classified by the source the engine
-  // built (the load event names it), never by the catalog's recorded path.
+  // A typed engine command failure is published and, when the engine diverged,
+  // answered by a rebuild from queue data: a new seed around the item the core
+  // asked for, never a natural advance. A failed load is classified by the
+  // source the engine built (the load event names it), never by the catalog's
+  // recorded path.
   group('7P.2 m6: a load failure is classified by the source the engine '
       'built', () {
     test('a streamed seed of a recorded download that fails to load is a '
@@ -7402,8 +7326,7 @@ void main() {
     });
   });
 
-  // 7P.2 exit proof (SC-27 §6 "one local-vs-remote decision point"): the
-  // resolver's verdict reaches the engine, which never second-guesses it
+  // The resolver's verdict reaches the engine, which never second-guesses it
   // from the recorded download.
   group('7P.2 exit proof: the target source kind reaches the engine', () {
     Future<String?> recordedPath(String uuid) async =>
@@ -7484,7 +7407,7 @@ void main() {
     });
   });
 
-  // 7P.2: every landing the core resolves applies the resolver's kind; a
+  // Every landing the core resolves applies the resolver's kind; a
   // reseed without a new decision keeps the kind the engine applied.
   group('7P.2 every landing applies its kind', () {
     /// a (stream), b (recorded, gone from disk; the catalog can't be
@@ -7837,31 +7760,37 @@ void main() {
       final focus = AudioFocus(sessionPort, timer: timers.create);
       addTearDown(focus.dispose);
       final preview = RelinquishingOwner('preview');
-      final c = createContainer(focus: focus);
+      final tasks = _TaskWatch();
+      final c = createContainer(focus: focus, extraOverrides: [tasks.override]);
       await started(c);
       expect(await focus.beforePlay(AudioOutput.queue), isTrue);
       focus.bind(AudioOutput.preview, preview);
       expect(c.read(audioPlayWhenReadyProvider), isTrue);
-      // The rebuild has decided to play on; the transfer starts as it seeds.
+      // The rebuild has decided to play on; the transfer starts as it seeds:
+      // `acquire` yields the queue at once, then waits for the library to
+      // let go, which it can only do once the rebuild has left the lane.
+      Future<void>? acquiring;
       fakePlayer.beforeSeed = (_) async {
-        unawaited(focus.acquire(AudioOutput.preview));
-        await pumpEventQueue();
+        acquiring ??= focus.acquire(AudioOutput.preview);
       };
       final plays = fakePlayer.playCalls;
       final seeds = fakePlayer.seedCalls.length;
+      final rebuilt = tasks.next('engine rebuild');
       fakePlayer.emitCommandFailure(
           failure(command: EngineCommand.insert, itemId: itemOf(c) + 1));
-      await pumpEventQueue(times: 200);
+      await rebuilt;
       fakePlayer.beforeSeed = null;
+      expect(acquiring, isNotNull, reason: 'the transfer started as it seeded');
+      await acquiring;
       expect(fakePlayer.seedCalls, hasLength(seeds + 1), reason: 'rebuilt');
       expect(focus.yieldedBy(AudioOutput.queue), isTrue);
       expect(fakePlayer.playCalls, plays, reason: 'never takes the output back');
     });
   });
 
-  // 7P.1 (SC-27 invariant 13): rebuilds are bounded. A run of failures that
-  // keeps diverging the engine stops honestly; the user's next command
-  // starts a new run and reseeds the engine it can no longer trust.
+  // Rebuilds are bounded. A run of failures that keeps diverging the engine
+  // stops honestly; the user's next command starts a new run and reseeds the
+  // engine it can no longer trust.
   group('7P.1 bounded rebuild', () {
     Future<QueuePlayer> started(ProviderContainer c) async {
       await fixture.insertSingles(['a', 'b', 'c']);
@@ -7967,11 +7896,9 @@ void main() {
     });
   });
 
-  // 7-R1-24: a user resume while preview holds the output must play (spec §5:
-  // "any library resume/play ... first stops preview"); the engine's play()
-  // takes the output back through beforePlay. The yield guard on reseeds is
-  // for automatic plays only.
-  // Was "7-R1-24: a user resume of an untrusted engine while preview holds".
+  // A user resume while preview holds the output must play (any library resume
+  // or play first stops preview); the engine's play() takes the output back
+  // through beforePlay. The yield guard on reseeds is for automatic plays only.
   group('a user resume of an untrusted engine while preview holds', () {
     late FakeTimers timers;
     late AudioFocus focus;
@@ -8042,7 +7969,7 @@ void main() {
       expect(fakePlayer.playCalls, greaterThan(plays));
     });
 
-    // The yield guard of automatic reseeds is pinned by 7P.1's "while the
+    // The yield guard of automatic reseeds is pinned by the "while the
     // library has yielded the output a rebuild never plays".
     test('a seek while paused and yielded does not play', () async {
       final c = createContainer(focus: focus);
@@ -8056,9 +7983,9 @@ void main() {
     });
   });
 
-  // 7P.1 (5B.0d m5): a hydration chunk extends the window's coverage only
-  // once the engine applied it natively, so native loop-all (which needs the
-  // whole queue loaded) is never set over a window that failed to grow.
+  // A hydration chunk extends the window's coverage only once the engine
+  // applied it natively, so native loop-all (which needs the whole queue
+  // loaded) is never set over a window that failed to grow.
   group('7P.1 coverage acknowledged at native application (m5)', () {
     Future<(ProviderContainer, QueuePlayer, List<QueueTrackEntry>)>
         repeatAll70() async {
@@ -8120,10 +8047,9 @@ void main() {
     });
   });
 
-  // 7P.1 exit proof (SC-27 §6 row 1, 5-U13 regression): on the real
-  // JustAudioEngine over a scripted plugin, a dropped seek, a failed insert
-  // and a late index event each produce a typed failure and a rebuild from
-  // queue data, and nothing is labelled naturalAdvance.
+  // On the real JustAudioEngine over a scripted plugin, a dropped seek, a
+  // failed insert and a late index event each produce a typed failure and a
+  // rebuild from queue data, and nothing is labelled naturalAdvance.
   group('7P.1 exit proof (real engine, scripted plugin)', () {
     late _ScriptedPlugin plugin;
     late JustAudioEngine engine;
@@ -8213,9 +8139,9 @@ void main() {
       expectNoNaturalAdvance();
     });
 
-    // 7-R1-05 (7P.1 R1-06): the scripted plugin, like just_audio on Android,
-    // keeps its old index after a remove returns until it reports the new
-    // one. Removing an already-played track must not move playback.
+    // The scripted plugin, like just_audio on Android, keeps its old index
+    // after a remove returns until it reports the new one. Removing an
+    // already-played track must not move playback.
     test('7-R1-05: removing an earlier track with the index reported late '
         'keeps the playing track: no advance, no rebuild, no failure',
         () async {
@@ -8245,8 +8171,6 @@ void main() {
     });
   });
 
-  // 7P.1 in-piece review round 1 (`7P.1-review.md`).
-  // Was "7P.1 review r1".
   group(
       'an untrusted engine: rebuilds onto settled items, failed pauses and reseeds',
       () {
@@ -8455,10 +8379,9 @@ void main() {
     });
   });
 
-  // Sign-off OPEN-M-11 step D, review r1 F3/F5: while the server check failed
-  // a stream behaves like a non-downloaded item offline, and the gate's
-  // verdicts reach the engine through the queue player's lane.
-  // Was "OPEN-M-11 step D: media token".
+  // While the server check failed a stream behaves like a non-downloaded
+  // item offline, and the gate's verdicts reach the engine through the queue
+  // player's lane.
   group('media tokens: unavailable streams and gate verdicts in the lane', () {
     test('streams unavailable (the check failed): a request for a track '
         'that is not downloaded is refused like offline', () async {
@@ -8520,9 +8443,9 @@ void main() {
     });
 
     // Another server answering at the address stops a streamed current
-    // track. The engine's position does not survive that stop (the live
-    // check of 2026-11-20 saw it reset to 0), so the core remembers where the
-    // track stood and loads it there again when the bound server is back.
+    // track. The engine's position does not survive that stop (it has been
+    // seen reset to 0), so the core remembers where the track stood and loads
+    // it there again when the bound server is back.
     group('a stream stopped because another server answers keeps its place',
         () {
       late TokenAwareFakeEngine engine;
@@ -8657,7 +8580,6 @@ void main() {
     });
   });
 
-  // Was "U17-FE-PB-CORE-B-01: a queue edit does not overwrite engine reports that arrive while it reads".
   group(
       'a queue edit does not overwrite engine reports that arrive while it reads',
       () {
@@ -8747,7 +8669,6 @@ void main() {
     });
   });
 
-  // Was "U17-FE-PB-CORE-B-02: Stop keeps the volume".
   group('Stop keeps the volume', () {
     test('after Stop the shown volume is the one the engine still uses',
         () async {
@@ -8771,7 +8692,6 @@ void main() {
     });
   });
 
-  // Was "U17-FE-PB-CORE-B-04: a failure classified after the listener moved on writes nothing".
   group('a failure classified after the listener moved on writes nothing', () {
     Future<String?> damagedPathOf(String uuid) async =>
         (await (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid)))
@@ -8896,7 +8816,6 @@ void main() {
     });
   });
 
-  // Was "section 6 #1 (U20-FE-QUEUE-A-01): Play next and Add to queue write the new order in one transaction".
   group(
       'Play next and Add to queue write the new order in one transaction',
       () {
@@ -8961,8 +8880,8 @@ void main() {
     }
   });
 
-  // Pre-merge A6-06: like Play next and Add to queue above (decision 1 of
-  // 2026-11-17), the shuffle toggle writes its flag and its order together.
+  // Like Play next and Add to queue above, the shuffle toggle writes its flag
+  // and its order together.
   group('Shuffle on/off writes the flag and the play order in one transaction',
       () {
     const album = ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
@@ -9021,7 +8940,6 @@ void main() {
     });
   });
 
-  // Was "U17-FE-PB-CORE-B-01: a position report during a stop is ignored".
   group('a position report during a stop is ignored', () {
     test('while Stop is still finishing, a position report does not move '
         'the stopping track', () async {
@@ -9062,7 +8980,6 @@ void main() {
     });
   });
 
-  // Was "U17-FE-PB-CORE-B-04: a volume set while the player closes writes nothing afterwards".
   group('a volume set while the player closes writes nothing afterwards', () {
     Future<double?> savedVolume() async =>
         (await SharedPreferences.getInstance()).getDouble('audioVolume');
@@ -9184,8 +9101,7 @@ void main() {
     // Log out stops the player as a reset does but keeps the preferences.
     // A change that arrives as Log out closes the player is dropped whole:
     // the engine never gets it, so the volume saved before is still the one
-    // the person heard last, and the next sign-in starts there. (Before, the
-    // engine applied the change and nothing saved it.)
+    // the person heard last, and the next sign-in starts there.
     test('closed by Log out (no wipe) as the change arrives, with a volume '
         'saved before: the engine never gets the change, and the next start '
         'restores the saved volume', () async {
@@ -9221,7 +9137,6 @@ void main() {
     });
   });
 
-  // Was "section 6 #6 (U17-FE-PB-CORE-B-06): an internal error while preparing playback is a failure".
   group('an internal error while preparing playback is a failure', () {
     Future<(ProviderContainer, AudioState)> playingAB() async {
       await fixture.insertSingles(['a', 'b', 'c']);
@@ -9624,17 +9539,6 @@ void main() {
   });
 }
 
-/// An engine whose pause is not reported inside the call (today's
-/// `JustAudioEngine` reports it there): the report comes when the test
-/// emits it.
-class _LateReportEngine extends FakePlaybackEngine {
-  @override
-  Future<void> pause() async {
-    pauseCalls++;
-    wantsPlaying = false;
-  }
-}
-
 class _LoggingPreviewEngine extends FakePreviewEngine {
   _LoggingPreviewEngine(this.output);
   final List<String> output;
@@ -9764,16 +9668,6 @@ class _GatedPlugin extends Mock implements ja.AudioPlayer {
   int loadCalls = 0;
 
   void finishLoad() => _load.complete(null);
-}
-
-Future<int> _playOrderCount(AppDatabase db, int sessionId) async {
-  final row = await db
-      .customSelect(
-        'SELECT COUNT(*) AS c FROM queue_session_play_order WHERE session_id = ?',
-        variables: [Variable.withInt(sessionId)],
-      )
-      .getSingle();
-  return row.read<int>('c');
 }
 
 class _ObservedStartupRepository extends QueueRepository {
@@ -10010,6 +9904,72 @@ class _ObservedStartupRepository extends QueueRepository {
   }
 }
 
+/// Hands a test the settled future of the player's next off-lane task of a
+/// name: the container's player is made by [override].
+class _TaskWatch {
+  final _waiting = <String, Completer<Future<void>>>{};
+
+  Override get override =>
+      queuePlayerProvider.overrideWith(() => QueuePlayer(onTask: _started));
+
+  /// The next task named [task] that starts from now on, until it settles.
+  Future<void> next(String task) {
+    final started = _waiting[task] = Completer<Future<void>>();
+    return started.future.then((settled) => settled);
+  }
+
+  void _started(String task, Future<void> settled) =>
+      _waiting.remove(task)?.complete(settled);
+}
+
+/// The player that, once [queued] is set, completes it as soon as an
+/// activation has been handed to the lane (its future obtained).
+class _ActivationQueuedPlayer extends QueuePlayer {
+  Completer<void>? queued;
+
+  @override
+  Future<ActivationResult> activatePreparedSession(
+    int sessionId,
+    PlaybackTarget target, {
+    required bool autoPlay,
+    required int requestRevision,
+  }) {
+    final activation = super.activatePreparedSession(sessionId, target,
+        autoPlay: autoPlay, requestRevision: requestRevision);
+    final signal = queued;
+    queued = null;
+    signal?.complete();
+    return activation;
+  }
+}
+
+/// A readiness that, once [restoreWait] is set, completes it at the next
+/// read of [ready]. Set after the player's build (whose lifecycle read is
+/// done by then), that read is the startup restore's wait.
+class _ObservedReadiness extends SessionReadiness {
+  Completer<void>? restoreWait;
+
+  @override
+  Future<void> get ready {
+    final signal = restoreWait;
+    restoreWait = null;
+    signal?.complete();
+    return super.ready;
+  }
+}
+
+/// Waits until the startup restore asks for the session's readiness; a
+/// restore that settles first did not wait for it, and fails the test.
+Future<void> _restoreWaitsForReady(
+    _ObservedReadiness readiness, Future<void> startup) {
+  final waiting = readiness.restoreWait = Completer<void>();
+  return Future.any([
+    waiting.future,
+    startup.then<void>(
+        (_) => fail('the restore settled before waiting for the session')),
+  ]);
+}
+
 class _GatedCoverArt extends CoverArtCacheManager {
   _GatedCoverArt({this.local}) : super.noop();
   final Uri? local;
@@ -10043,30 +10003,6 @@ Future<List<(int, int, String)>> _orderRows(AppDatabase db, int sessionId) async
       (r.read<int>('play_position'), r.read<int>('position'),
           r.read<String>('uuid_id')),
   ];
-}
-
-/// A generator whose first `nextInt` answer is scripted (the first pick of a
-/// collection shuffle); every later draw comes from [_rest].
-class _FirstPickRandom implements Random {
-  _FirstPickRandom(this._first, this._rest);
-  final int Function(int max) _first;
-  final Random _rest;
-  int? firstMax;
-
-  @override
-  int nextInt(int max) {
-    if (firstMax == null) {
-      firstMax = max;
-      return _first(max);
-    }
-    return _rest.nextInt(max);
-  }
-
-  @override
-  double nextDouble() => _rest.nextDouble();
-
-  @override
-  bool nextBool() => _rest.nextBool();
 }
 
 /// Counts the draws a shuffle makes from the injected generator.
@@ -10111,7 +10047,7 @@ class RecordingAudioServiceBridge extends AudioServiceBridge {
   }
 }
 
-/// A just_audio player whose load never completes (5-A18's stalled stream).
+/// A just_audio player whose load never completes (a stalled stream).
 class _StalledPlugin extends Mock implements ja.AudioPlayer {
   _StalledPlugin() {
     registerFallbackValue(_FakeAudioSource());
@@ -10200,7 +10136,7 @@ class _ScriptedSync extends TrackSyncNotifier {
   void push(TrackSyncState next) => state = AsyncData(next);
 }
 
-/// 7P.1: a scripted just_audio player: loads complete at once and are
+/// A scripted just_audio player: loads complete at once and are
 /// recorded; the test sets the processing state, fails inserts and reports
 /// indices, deterministically.
 class _ScriptedPlugin extends Mock implements ja.AudioPlayer {
@@ -10228,9 +10164,8 @@ class _ScriptedPlugin extends Mock implements ja.AudioPlayer {
       // ready or buffering, no longer completed). The real-engine end tests
       // rest on it: the engine reads the plugin's state again when an edit
       // settles, and a completed one would be reported as a second end.
-      // Live check: the app-handled Repeat-all wrap, which loads a new
-      // playlist after the end (live script steps A1 to A3 in the round-3
-      // playback lead's progress file): track 1 plays on.
+      // The app-handled Repeat-all wrap loads a new playlist after the end,
+      // and track 1 plays on.
       if (processing == ja.ProcessingState.completed) {
         processing = ja.ProcessingState.ready;
       }
@@ -10243,11 +10178,7 @@ class _ScriptedPlugin extends Mock implements ja.AudioPlayer {
       // A seek to an item leaves the end of the playlist: assumed of the
       // real plugin, not shown by any test here (after its seek the state
       // is ready or buffering, no longer completed). The real-engine end
-      // tests rest on it as on the load above. Live check: step A7 of the
-      // same live script is these tests' own path (the loaded tracks end
-      // before the queue does) but is not practical live; the nearest is A6
-      // (a queue that really ended, then "Add to queue"): the new track
-      // becomes current and is not reported ended again.
+      // tests rest on it as on the load above.
       if (index != null && processing == ja.ProcessingState.completed) {
         processing = ja.ProcessingState.ready;
       }

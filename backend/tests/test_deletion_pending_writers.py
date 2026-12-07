@@ -1,5 +1,4 @@
-"""Phase 8A.3c: two writers that met a pending deletion lost or slipped work
-(8A.3b hand-over items (a) and (c); 8A.3b review r1 #1 and #3).
+"""Two writers that met a pending deletion lost or slipped work.
 
 (a) The settle check met a pending track and dropped its entry, so a file
 change seen while the deletion was pending was never applied when the deletion
@@ -15,7 +14,7 @@ released. A pending track is not live, so the backfill write refuses it.
 import sqlite3
 from unittest.mock import Mock, patch
 
-from app.services.settle_check import DEFER, SettleCheck, make_settle_refresh
+from app.services.settle_check import Refresh, SettleCheck, make_settle_refresh
 from app.services.track_locks import TrackLocks
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 from tests.test_identity_settle import WHOLE
@@ -43,7 +42,7 @@ def test_the_settle_refresh_defers_a_pending_track_and_writes_nothing(tmp_path):
     revision = _revision(db, track.uuid_id)
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE) as probe:
-        assert refresh(track.uuid_id, db.owner_id, path) is DEFER
+        assert refresh(track.uuid_id, db.owner_id, path) is Refresh.DEFER
 
     assert not probe.called
     assert _revision(db, track.uuid_id) == revision
@@ -53,7 +52,7 @@ def test_a_deferred_entry_keeps_its_signature_and_is_retried_a_window_later(tmp_
     path = tmp_path / "a.flac"
     path.write_bytes(b"grown since the import")
     now = [0.0]
-    answers = [DEFER, True]
+    answers = [Refresh.DEFER, Refresh.KEEP_CHECKING]
     calls = []
 
     def refresh(uuid_id, owner_id, p):
@@ -110,7 +109,7 @@ def _always_deferred(tmp_path, window=30):
 
     def refresh(uuid_id, owner_id, p):
         looks.append(now[0])
-        return answers.pop(0) if answers else DEFER
+        return answers.pop(0) if answers else Refresh.DEFER
 
     check = SettleCheck(refresh=refresh, clock=lambda: now[0], window=window)
     check.schedule("u", 1, path, (1, 1))  # the signature seen at import
@@ -118,7 +117,7 @@ def _always_deferred(tmp_path, window=30):
 
 
 def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path):
-    """Pre-merge review B1-05. A deletion kept for recovery can keep its track
+    """A deletion kept for recovery can keep its track
     pending for good. Its settle entry was then asked again every window (30 s)
     for as long as the server ran. Now the gap doubles with each deferral, up
     to 128 windows (64 minutes); the entry is never dropped, so a deletion that
@@ -138,7 +137,7 @@ def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path
 
 def test_after_many_deferrals_a_rolled_back_deletion_still_gets_its_refresh(tmp_path):
     check, now, looks, answers = _always_deferred(tmp_path)
-    answers += [DEFER, DEFER, DEFER, True]  # undone before the fourth look
+    answers += [Refresh.DEFER, Refresh.DEFER, Refresh.DEFER, Refresh.KEEP_CHECKING]  # undone before the fourth look
     dropped_at = None
 
     for _ in range(40):
@@ -155,7 +154,7 @@ def test_after_many_deferrals_a_rolled_back_deletion_still_gets_its_refresh(tmp_
 
 def test_a_deferral_after_a_refresh_starts_from_the_usual_window_again(tmp_path):
     check, now, looks, answers = _always_deferred(tmp_path)
-    answers += [DEFER, DEFER, DEFER, True]
+    answers += [Refresh.DEFER, Refresh.DEFER, Refresh.DEFER, Refresh.KEEP_CHECKING]
     path = tmp_path / "a.flac"
 
     for _ in range(12):

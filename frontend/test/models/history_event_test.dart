@@ -1,5 +1,5 @@
-// B.13 (U26-A-01, U26-A-12): one strict reader for a history event, used by
-// the /history/changes transport and by the listen drafts' stored payload.
+// One strict reader for a history event, used by the /history/changes
+// transport and by the listen drafts' stored payload.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/history_event.dart';
 

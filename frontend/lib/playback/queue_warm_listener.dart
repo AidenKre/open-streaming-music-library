@@ -5,7 +5,7 @@ import 'package:frontend/playback/audio_state.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// Queue warm (SC-27 observer): asks the backend to pre-encode ahead of the
+/// Queue warm (an observer): asks the backend to pre-encode ahead of the
 /// playing position whenever the session, position, queue or stream quality
 /// changes. Debounced inside [QueueWarmService]. Never mutates playback.
 class QueueWarmListener {

@@ -1,4 +1,4 @@
-"""SC-16l: unknown audio properties are NULL, never 0.
+"""Unknown audio properties are NULL, never 0.
 
 ``trackmetadata.duration``, ``sample_rate_hz`` and ``channels`` store NULL for
 unknown. Ingest writes NULL when ffprobe has no value; the API returns

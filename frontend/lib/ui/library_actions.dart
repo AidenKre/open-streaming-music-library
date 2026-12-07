@@ -10,7 +10,7 @@ import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/settings_service.dart';
 
-/// Every library action a surface offers on a [LibraryScope] (SC-06): the
+/// Every library action a surface offers on a [LibraryScope]: the
 /// one controller behind TrackTile, LibraryCard and their pages' row taps.
 ///
 /// Stateless and navigation-free (navigation is the view's, via
@@ -69,7 +69,7 @@ class LibraryActions implements LibraryActionControls {
 
   final Ref _ref;
 
-  // Offline, or the server check failed (sign-off OPEN-M-11): the one rule
+  // Offline, or the server check failed: the one rule
   // every play path reads, so only members that can play now are queued.
   Future<List<TrackUI>> _members(LibraryScope scope) => _ref
       .read(browseRepositoryProvider)
@@ -228,9 +228,9 @@ String? playbackOutcomeMessage(PlaybackOutcome outcome) => switch (outcome) {
       Failed() => "Couldn't start playback.",
     };
 
-/// Shown when a library menu's Download did not go through (U30-A-01). It
+/// Shown when a library menu's Download did not go through. It
 /// fails only on a local fault of unknown cause, which a retry is not known
-/// to fix, so no "Try again." (sign-off s7-app-texts).
+/// to fix, so no "Try again."
 String downloadFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't queue the download."
     : "Couldn't queue the downloads.";
@@ -250,8 +250,7 @@ String? redownloadResultMessage(({int failed, int total}) r) =>
             : "Couldn't queue re-download for ${r.failed} of ${r.total} "
                 'tracks.';
 
-/// Shown when a library menu's Delete download(s) did not finish
-/// (U30-A-01).
+/// Shown when a library menu's Delete download(s) did not finish.
 String deleteDownloadsFailedMessage(LibraryScope scope) => scope is TrackScope
     ? "Couldn't delete the download."
     : "Couldn't delete the downloads.";

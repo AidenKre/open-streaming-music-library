@@ -43,7 +43,7 @@ class QueueOrderManager {
     return true;
   }
 
-  /// The shuffle-off order (sign-off DEV-6-01, owner 2026-11-17): the whole
+  /// The shuffle-off order: the whole
   /// play order of [sessionId] returns to its original (canonical) order,
   /// behind and ahead of the current item. The current item keeps playing and
   /// simply sits at its original position, so Previous walks back through the

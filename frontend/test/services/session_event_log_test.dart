@@ -1,7 +1,7 @@
-// Sign-off s7-app-texts item 2: the session event lines are also kept in a
-// small file in the app's own support folder, so a release build keeps them:
-// one timestamped line per event, the newest 200 lines, a failing write never
-// affects the app, and a local reset removes the file.
+// The session event lines are also kept in a small file in the app's own
+// support folder, so a release build keeps them: one timestamped line per
+// event, the newest 200 lines, a failing write never affects the app, and a
+// local reset removes the file.
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -163,10 +163,9 @@ void main() {
       expect(logFile().existsSync(), isFalse);
     });
 
-    // Review r1 #6/#8: an undeletable log must not fail the wipe (a failed
-    // wipe keeps the pending-reset marker and blocks every connect); the
-    // file holds nothing that names a user, so it is left, and later
-    // events are still written.
+    // An undeletable log must not fail the wipe (a failed wipe keeps the
+    // pending-reset marker and blocks every connect); the file holds nothing
+    // that names a user, so it is left, and later events are still written.
     test('a delete that fails is ignored, and later events are written',
         skip: skipUnlessChmodDenies, () async {
       final l = log();

@@ -54,19 +54,34 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   final LocalCoverArtStore _coverArtStore;
   final OwnedFileCleanup _ownedCleanup;
   final void Function()? _onOwnedCleanupPending;
+
+  /// How many tracks one transaction of [deleteDownloadsForUuids] clears.
+  /// Test seam: 200 in the app; at least 1 and at most [maxDeleteChunkSize].
+  final int _deleteChunkSize;
+
+  /// The most host parameters one SQL statement binds in this app: 999,
+  /// SQLite's classic `SQLITE_MAX_VARIABLE_NUMBER`, the bound the app's
+  /// other `IN (...)` reads keep under (`BrowseRepository.search`).
+  static const int _sqlVariableLimit = 999;
+
+  /// The largest `deleteChunkSize`: one chunk's `UPDATE` in [_dropDownloads]
+  /// binds every column of `clearedDownloadColumns` and then every uuid of
+  /// the chunk (the two reads before it bind the uuids alone).
+  static final int maxDeleteChunkSize =
+      _sqlVariableLimit - clearedDownloadColumns.toColumns(false).length;
   // Optional: if supplied, the server is asked to pre-transcode queued tracks
   // at the current stream quality in parallel with downloading them.
   final QueueWarmService? _warmService;
   // Provides the current stream quality for server warm calls.
   final String Function()? _streamQualityFn;
 
-  /// Which codecs this device can decode (review major 1).
+  /// Which codecs this device can decode.
   final CodecSupport Function()? _codecSupportFn;
 
   /// The quality [track] is actually downloaded at when [quality] is asked:
   /// "original" passes the source codec through, so a codec this device
   /// can't decode is downloaded at the best transcoded quality (AAC) and the
-  /// job names the codec (user, 2026-11-09).
+  /// job names the codec.
   ({String quality, String? unsupportedCodec}) _deliveredQuality(
     TrackUI track,
     String quality,
@@ -90,8 +105,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
 
   /// Test seam fired immediately before the partial→destination rename. Lets a
   /// test deterministically interleave [resetAndDeleteFiles] with the commit
-  /// step so the rename-race fix can be regressed. Forwards to the inner
-  /// [TrackDownloader].
+  /// step. Forwards to the inner [TrackDownloader].
   @visibleForTesting
   set testHookBeforeRename(Future<void> Function(String uuidId)? hook) {
     _downloader.testHookBeforeRename = hook;
@@ -134,6 +148,14 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     CodecSupport Function()? codecSupportFn,
     OwnedFileCleanup? ownedFileCleanup,
     void Function()? onOwnedCleanupPending,
+    /// Test seam: replaces the downloader the manager would build. When it
+    /// is given, `apiClient`, `onNetworkFailure`, `directoryProvider`,
+    /// `ownedFileCleanup` and `onOwnedCleanupPending` are not used for the
+    /// downloader; the caller builds it with the same `ownedFileCleanup` as
+    /// the manager's (passed here too), or the manager's cleared files and
+    /// the downloader's go to two cleanup queues.
+    TrackDownloader? downloader,
+    int deleteChunkSize = 200,
   }) : _db = db,
        _coverArtStore = coverArtStore,
        _ownedCleanup =
@@ -143,21 +165,27 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
              documentsDirectory: directoryProvider ?? appFilesDirectory,
            ),
        _onOwnedCleanupPending = onOwnedCleanupPending,
+       _deleteChunkSize = deleteChunkSize,
        _warmService = warmService,
        _streamQualityFn = streamQualityFn,
        _codecSupportFn = codecSupportFn {
+    if (deleteChunkSize < 1 || deleteChunkSize > maxDeleteChunkSize) {
+      throw ArgumentError.value(deleteChunkSize, 'deleteChunkSize',
+          'must be from 1 to $maxDeleteChunkSize');
+    }
     _status = DownloadStatusReader();
     _queue = DownloadQueue();
     _queue.addListener(notifyListeners);
-    _downloader = TrackDownloader(
-      db: db,
-      coverArtStore: coverArtStore,
-      directoryProvider: directoryProvider ?? appFilesDirectory,
-      apiClient: apiClient,
-      ownedFileCleanup: _ownedCleanup,
-      onOwnedCleanupPending: onOwnedCleanupPending,
-      onNetworkFailure: onNetworkFailure,
-    );
+    _downloader = downloader ??
+        TrackDownloader(
+          db: db,
+          coverArtStore: coverArtStore,
+          directoryProvider: directoryProvider ?? appFilesDirectory,
+          apiClient: apiClient,
+          ownedFileCleanup: _ownedCleanup,
+          onOwnedCleanupPending: onOwnedCleanupPending,
+          onNetworkFailure: onNetworkFailure,
+        );
     _pool = WorkerPool(
       queue: _queue,
       downloader: _downloader,
@@ -213,12 +241,10 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
 
     for (final t in tracks) {
       if (seenUuids.contains(t.uuidId)) continue;
-      // A damaged download (decision 6) is replaced like a re-download: the
+      // A damaged download is replaced like a re-download: the
       // kept file stays until the new one is committed.
       final replaces = replacements[t.uuidId] ??
           (t.isDownloadDamaged ? t.filePath : null);
-      // Fresh (non-replacement) jobs skip when a file is already on disk;
-      // replacement jobs deliberately keep going — that's the whole point.
       if (replaces == null &&
           t.isDownloaded &&
           await File(t.filePath!).exists()) {
@@ -289,8 +315,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     // Bypasses the "already at this quality" skip below. Used to force a
     // redownload at the SAME quality when the file itself is known to be
     // stale for a reason the quality check can't see (the track changed on
-    // the server since the download) -- not a new re-download pathway, just
-    // this one existing check made optional.
+    // the server since the download).
     bool force = false,
   }) async {
     if (!isValidQuality(quality)) {
@@ -350,7 +375,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   }) =>
       _redownloadAtStoredQuality(tracks, fallbackQuality: fallbackQuality);
 
-  /// Replaces damaged downloads (decision 6) at the quality each was
+  /// Replaces damaged downloads at the quality each was
   /// downloaded at (kept with the mark), [fallbackQuality] when unknown.
   /// The damaged file stays until the new download is committed. Returns
   /// how many tracks could not be scheduled.
@@ -391,7 +416,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// Cancels a queued job; a download in progress is [cancelActive]'s.
   void cancelQueued(String uuidId) => _queue.cancelQueued(uuidId);
 
-  /// Cancels a download in progress (other-issues row 74); see
+  /// Cancels a download in progress; see
   /// [WorkerPool.cancelActive] for the end state.
   Future<void> cancelActive(String uuidId) => _pool.cancelActive(uuidId);
 
@@ -445,23 +470,27 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     final token = (await ServerBindingRepository(_db).current())
         ?.localBindingId;
     var pending = false;
-    const chunkSize = 200;
-    for (var i = 0; i < uuidList.length; i += chunkSize) {
-      final chunk = uuidList.sublist(
-        i,
-        i + chunkSize > uuidList.length ? uuidList.length : i + chunkSize,
-      );
-      if (await _dropDownloads(chunk, token)) pending = true;
+    final chunkSize = _deleteChunkSize;
+    try {
+      for (var i = 0; i < uuidList.length; i += chunkSize) {
+        final chunk = uuidList.sublist(
+          i,
+          i + chunkSize > uuidList.length ? uuidList.length : i + chunkSize,
+        );
+        if (await _dropDownloads(chunk, token)) pending = true;
+      }
+    } finally {
+      // Chunks committed before a failing one are published all the same.
+      if (pending) _onOwnedCleanupPending?.call();
+      _status.bumpVersion();
     }
-    if (pending) _onOwnedCleanupPending?.call();
-    _status.bumpVersion();
   }
 
   /// Clears the downloaded-state columns of [uuids] and, in the same
   /// transaction, enqueues their owned files (including a kept damaged copy)
   /// for durable cleanup. After the commit it attempts the deletions now,
   /// then deletes each of their stored covers that no remaining download
-  /// uses (owner, 2026-11-17). A transaction failure propagates (nothing is
+  /// uses. A transaction failure propagates (nothing is
   /// cleared). Returns whether any cleanup row was kept for a later retry.
   Future<bool> _dropDownloads(List<String> uuids, String? token) async {
     late final Set<int> covers;
@@ -471,8 +500,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       covers = await _db.downloadedCoverArtIds(uuids);
       // Cleared without notifying the tracks watchers: they learn of it once
       // the whole operation is over (see the publish below), so no DB work
-      // follows the notification. The SET list comes from
-      // [clearedDownloadColumns] itself.
+      // follows the notification.
       final cleared = clearedDownloadColumns.toColumns(false);
       await _db.customUpdate(
         'UPDATE tracks SET '
@@ -517,14 +545,14 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
 
   /// Called by recovery after the binding gate verified the server (and by
   /// the download provider on every verification). Re-dispatches jobs left
-  /// queued while offline or withheld because the server was not verified
-  /// (sign-off OPEN-M-11); it does not clear the signed-out (401) pause.
+  /// queued while offline or withheld because the server was not verified;
+  /// it does not clear the signed-out (401) pause.
   void resumeIfPaused() => _pool.resumeAfterVerified();
 
   /// The bound server is verified again after another server's 401: the 401
   /// pause ends too ([WorkerPool.resumeAfterBoundServerBack]).
   void resumeAfterBoundServerBack() => _pool.resumeAfterBoundServerBack();
 
-  /// Stable, paginated view used by the downloading page.
+  /// Stable view used by the downloading page.
   UnmodifiableListView<DownloadJob> snapshot() => _queue.snapshot();
 }

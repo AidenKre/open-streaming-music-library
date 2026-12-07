@@ -1,4 +1,4 @@
-// Phase 7B.1a-f1 (SC-01 rule 6 for writes; 7B.1a review #1): the bound API
+// The bound API
 // client checks the `X-Server-Instance-Id` stamp of EVERY response it gets
 // (any verb, any status) against the bound instance before anything reads
 // the response:
@@ -6,15 +6,14 @@
 //    no body is returned, no ApiException is raised (the caller's error
 //    branches never run), and the request is not retried, so nothing
 //    further is sent;
-//  * no stamp (a pre-Phase-7 server), a matching stamp (any case, extra
+//  * no stamp (a server that sends none), a matching stamp (any case, extra
 //    whitespace, a proxy-repeated "a, a"), an unbound row (NULL instance)
 //    or no row at all (a reset) leave the request exactly as today;
 //  * the scope's plain client is not affected.
-// The primitive is what a new write path (7B.1c/7B.1d uploads) builds on, so
+// The primitive is what a new write path (uploads) builds on, so
 // these cases use verbs and routes no current caller uses.
 import 'dart:convert';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
@@ -26,6 +25,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _bound = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 const _other = '9d8e7f6a-5b4c-4d3e-8f2a-1b0c9d8e7f6a';
@@ -51,7 +52,7 @@ void main() {
   );
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     sent = [];
     answer = (_) => stamped({'ok': true}, 200, null);
     plain = testApiClient(
@@ -61,17 +62,7 @@ void main() {
         return answer(req);
       }),
     );
-    c = ProviderContainer(
-      overrides: [
-        databaseProvider.overrideWithValue(db),
-        apiClientProvider.overrideWithValue(plain),
-      ],
-    );
-  });
-
-  tearDown(() async {
-    c.dispose();
-    await db.close();
+    c = testContainer(db: db, api: plain);
   });
 
   ApiClient bound() => c.read(boundApiClientProvider);
@@ -199,13 +190,7 @@ void main() {
         'http://s',
         MockClient((_) async => throw http.ClientException('down')),
       )..addNetworkFailureListener(() => offline++);
-      final container = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          apiClientProvider.overrideWithValue(failing),
-        ],
-      );
-      addTearDown(container.dispose);
+      final container = testContainer(db: db, api: failing);
 
       await expectLater(
         container.read(boundApiClientProvider).postJson(['x'], body: {}),

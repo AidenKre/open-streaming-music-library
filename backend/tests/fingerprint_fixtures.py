@@ -1,4 +1,4 @@
-"""Synthetic fingerprint rows and prints for the 6.5B.2b finder and store tests.
+"""Synthetic fingerprint rows and prints for the finder and store tests.
 
 Prints are seeded random uint32 arrays (fully diverse, so no diversity
 penalty). Flipping the k low bits of every item gives a bit error rate of
@@ -16,11 +16,11 @@ from tests.identity_worker_fixtures import add_track, sql
 ALGO = "chromaprint-2"
 ITEMS = 300
 
-# U09-B-06 (owner's small item, row 59): the matching tests state the matcher
-# settings they prove things with, instead of inheriting the defaults, so that a
-# change of a default never silently changes what they prove. These are the
-# values the band and window tests were written against (strong 0.90, possible
-# 0.80, window max(3 s, 2%)), not the shipped defaults; the defaults themselves
+# The matching tests state the matcher settings they prove things with,
+# instead of inheriting the defaults, so that a change of a default never
+# silently changes what they prove. These are the values the band and window
+# tests were written against (strong 0.90, possible 0.80, window max(3 s, 2%)),
+# not the shipped defaults; the defaults themselves
 # are pinned in test_matcher_params.py and exercised by the "at the defaults" tests.
 EXPLICIT = MatcherParams(
     max_offset=24, min_overlap=120, min_items=120, min_diversity=0.15,

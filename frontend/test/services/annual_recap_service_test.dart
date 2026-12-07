@@ -1,8 +1,6 @@
-// Phase 9C.1 S3 (spec §6 paragraphs 1–2; review 9-U06 model half): the
-// recap is read from ONE statistics load under ONE snapshot token. Expected
-// values come from the independent recap fixture
+// The recap is read from ONE statistics load under ONE snapshot token.
+// Expected values come from the independent recap fixture
 // (test/fixtures/annual_recap/make_recap_fixture.py), never from the code.
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/listening_stats.dart';
@@ -12,6 +10,7 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 import 'package:frontend/services/annual_recap_service.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/test_database.dart';
 import '../repositories/listening_stats_workbook.dart';
 
 const _fixture = 'test/fixtures/annual_recap/recap_fixture.json';
@@ -56,7 +55,7 @@ void main() {
   );
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     await fixture.seed(db);
     stats = CountingStatsRepository(db, BrowseRepository(db));
     clock = FakeClock(startUtcMs: fixture.cases.first.capturedNowMs);
@@ -65,8 +64,6 @@ void main() {
       HistorySnapshotService(db, clock: clock),
     );
   });
-
-  tearDown(() => db.close());
 
   for (final c in fixture.cases) {
     final e = c.expected;

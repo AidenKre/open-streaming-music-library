@@ -54,9 +54,8 @@ void main() {
     });
   });
 
-  // Phase 6 §3 / plan D12: See all starts from Home's current selection and
-  // then owns it. A given initial value is the user's own choice, never one
-  // applied by offline.
+  // See all starts from Home's current selection and then owns it. A given
+  // initial value is the user's own choice, never one applied by offline.
   group('initial selection', () {
     test('manual: starts from the given value, online or offline', () {
       start(isOffline: true);

@@ -1,25 +1,22 @@
-// SC-01 rules 1-3 in the session model (SessionService):
-//  * a session URL always has a binding row (provisional, D2);
+// The session model (SessionService):
+//  * a session URL always has a binding row (provisional);
 //  * every connection is verified through the gate; playback readiness
 //    (restore) waits for the verdict on an online start;
 //  * a different server found at the saved URL leaves the app BLOCKED: it
 //    behaves as offline (no network runner proceeds, no health polling flips
-//    it back), local playback/browse keep working (D10);
+//    it back), local playback/browse keep working;
 //  * the serverError path keeps the binding, so the next connection is
-//    verified against it before any sync (rule 3).
+//    verified against it before any sync.
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_readiness.dart';
@@ -29,13 +26,17 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/server_binding.dart';
+import '../helpers/session_parts.dart';
+import '../helpers/spy_inner_client.dart';
+import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
+import '../helpers/test_database.dart';
 
 http.Client _health(int status) => MockClient(
   (_) async => http.Response('{"message":"Healthy"}', status),
 );
 
-/// A healthy Phase M server (health and /app/info) of [instanceId].
+/// A healthy server (health and /app/info) of [instanceId].
 http.Client _server(String instanceId) => MockClient((req) async =>
     req.url.path.endsWith('/app/info')
         ? http.Response(
@@ -45,76 +46,42 @@ http.Client _server(String instanceId) => MockClient((req) async =>
 http.Client _unreachable() =>
     MockClient((_) async => throw const SocketException('down'));
 
-/// A transport whose delegate each test picks after the container exists.
-class _SwitchClient extends http.BaseClient {
-  http.Client inner = _unreachable();
-  @override
-  Future<http.StreamedResponse> send(http.BaseRequest request) =>
-      inner.send(request);
-}
-
-/// The prefs wipe step, standing in for the real wipe bands.
-class _ClearPrefs implements LocalResettable {
-  _ClearPrefs({this.fail = false});
-  final bool fail;
-  @override
-  int get resetPriority => ResetPriority.clearPreferences;
-  @override
-  Future<void> resetLocalState() async {
-    await (await SharedPreferences.getInstance()).clear();
-    if (fail) throw StateError('download dir busy');
-  }
-}
-
-class _FailingDbWipe extends AppDatabase {
-  _FailingDbWipe() : super(NativeDatabase.memory());
-  @override
-  Future<void> resetLocalState() async => throw StateError('db wipe failed');
-}
-
-class _FailingFence extends ServerBindingRepository {
-  _FailingFence(super.db);
-  @override
-  Future<void> fence() async => throw StateError('disk I/O error');
-}
-
 void main() {
   late AppDatabase db;
   late ControlledGate controlled;
   late ProviderContainer c;
-  var transport = _SwitchClient();
+  var transport = SwapClient(_unreachable());
   void useClient(http.Client client) => transport.inner = client;
-  List<Override> clientOverrides() => [
-    apiClientProvider.overrideWithValue(testApiClient('http://s', transport)),
-    unauthenticatedApiClientProvider.overrideWithValue(
-      (url) => testApiClient(url, transport),
-    ),
-  ];
+  List<Override> clientOverrides() => sessionApiOverrides(
+    authenticated: testApiClient('http://s', transport),
+    unauthenticated: (url) => testApiClient(url, transport),
+  );
 
   setUp(() {
-    transport = _SwitchClient();
-    db = AppDatabase(NativeDatabase.memory());
+    transport = SwapClient(_unreachable());
+    db = testDatabase();
     controlled = ControlledGate(db);
     final originalPoll = OfflineModeNotifier.pollInterval;
     addTearDown(() => OfflineModeNotifier.pollInterval = originalPoll);
     OfflineModeNotifier.pollInterval = const Duration(milliseconds: 1);
-    c = ProviderContainer(
+    c = testContainer(
       overrides: [
         ...clientOverrides(),
-        // A signed-in session (Phase M 7.1: a launch without credentials
-        // goes to Log in).
-        credentialsProvider.overrideWithValue(testCredentials),
+        // A signed-in session (a launch without credentials goes to Log in).
+        ...sessionOverrides(
+          credentials: testCredentials,
+          db: db,
+          gate: controlled.gate,
+        ),
         credentialStoreTestOverride(),
-        databaseProvider.overrideWithValue(db),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
       ],
+      disposeAtEnd: false,
     );
   });
 
-  tearDown(() async {
+  tearDown(() {
     controlled.dispose();
     c.dispose();
-    await db.close();
   });
 
   SessionService service() => c.read(sessionServiceProvider);
@@ -122,8 +89,8 @@ void main() {
   bool ready() => c.read(sessionReadinessProvider).isReady;
 
   group('resumeSavedSession', () {
-    // Launch no longer creates the row (review r1 m-R1-18: login does); the
-    // signed-in user's row is verified.
+    // Launch does not create the row (login does); the signed-in user's row is
+    // verified.
     test("online: the user's row is verified, ready after the verdict",
         () async {
       await seedTestBinding(db, baseUrl: 'http://s');
@@ -179,9 +146,9 @@ void main() {
           ServerBlockedReason.differentServer);
     });
 
-    // Audit 5A.0(a) #2: an online start whose probe fails is ready once the
-    // session went offline (offline restore needs no binding); a server
-    // that answers but can't be verified keeps network playback waiting.
+    // An online start whose probe fails is ready once the session went offline
+    // (offline restore needs no binding); a server that answers but can't be
+    // verified keeps network playback waiting.
     test('a probe failure that takes the session offline makes it ready',
         () async {
       await seedTestBinding(db, baseUrl: 'http://s');
@@ -228,21 +195,24 @@ void main() {
       expect(ready(), isTrue);
     });
 
-    // Sign-off OPEN-A-04: only a 4xx (or a non-OSML answer) forgets the URL;
-    // a 5xx is "unreachable" (session_launch_test).
-    test('server error: URL forgotten but the binding kept (rule 3)', () async {
+    // A 4xx (or a non-OSML answer) at launch is "unreachable", as a 5xx is:
+    // offline, the URL and the binding kept (session_launch_test).
+    test('a 4xx at launch: offline, the URL and the binding kept (rule 3)',
+        () async {
       await seedTestBinding(db, baseUrl: 'http://s', instanceId: 'inst-1');
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       useClient(_health(404));
       final start = await service().resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
+      expect(start.kind, SessionStartKind.offline);
       expect(controlled.pendingProbes, 0);
       expect((await repo().current())!.instanceId, 'inst-1');
+      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
+          'http://s');
     });
   });
 
   group('connect', () {
-    // Phase M 7.4: connect no longer runs the gate; login binds the row.
+    // Connect does not run the gate; login binds the row.
     test('URL saved, no row, not ready (Log in comes next)', () async {
       SharedPreferences.setMockInitialValues({});
       useClient(_server('inst-9'));
@@ -263,8 +233,8 @@ void main() {
       expect(ready(), isFalse);
     });
 
-    // Audit 5A.0(a) #4: a connect never flips the app offline; with Phase M
-    // it does not start the gate at all (so it never reports offline).
+    // A connect never flips the app offline; it does not start the gate at all
+    // (so it never reports offline).
     test('connect never starts the gate', () async {
       SharedPreferences.setMockInitialValues({});
       useClient(_server('inst-9'));
@@ -335,8 +305,8 @@ void main() {
       expect(c.read(offlineModeProvider), isTrue);
     });
 
-    // U22-FE-LIFECYCLE-A-03: the app is already offline with a health poll
-    // scheduled when the block comes; the block stops that poll too.
+    // The app is already offline with a health poll scheduled when the block
+    // comes; the block stops that poll too.
     test('already offline with a health poll scheduled: the block stops it',
         () async {
       OfflineModeNotifier.pollInterval = const Duration(hours: 1);
@@ -383,22 +353,19 @@ void main() {
     });
   });
 
-  // Review major 2 (user, 2026-11-09): a reset that never finished its wipe
-  // (the app was killed, or a wipe step failed) is finished at the next
-  // launch or login, before anything binds, so no server adopts the store.
+  // A reset that never finished its wipe (the app was killed, or a wipe step
+  // failed) is finished at the next launch or login, before anything binds, so
+  // no server adopts the store.
   group('an interrupted reset', () {
     ProviderContainer scopeWith(List<LocalResettable> wipe) {
-      final scope = ProviderContainer(
+      return testContainer(
+        db: db,
+        gate: controlled.gate,
         overrides: [
           ...clientOverrides(),
-        databaseProvider.overrideWithValue(db),
-          serverBindingGateProvider.overrideWithValue(controlled.gate),
-          localQuiescablesProvider.overrideWithValue(const []),
-          localResettablesProvider.overrideWithValue(wipe),
+          ...sessionOverrides(quiescables: const [], resettables: wipe),
         ],
       );
-      addTearDown(scope.dispose);
-      return scope;
     }
 
     for (final fenced in [false, true]) {
@@ -411,7 +378,7 @@ void main() {
         SharedPreferences.setMockInitialValues(
             {'serverUrl': 'http://a', 'resetPending': true});
         useClient(_health(200));
-        final scope = scopeWith([_ClearPrefs()]);
+        final scope = scopeWith([ClearPrefsWipe(keepMarker: false)]);
         final start =
             await scope.read(sessionServiceProvider).resumeSavedSession();
         expect(start.kind, SessionStartKind.resetFinished);
@@ -430,9 +397,7 @@ void main() {
       SharedPreferences.setMockInitialValues(
           {'serverUrl': 'http://a', 'resetPending': true});
       useClient(_health(200));
-      final failingDb = _FailingDbWipe();
-      addTearDown(failingDb.close);
-      final scope = scopeWith([failingDb]);
+      final scope = scopeWith([FailingDbWipe(StateError('db wipe failed'))]);
       final start =
           await scope.read(sessionServiceProvider).resumeSavedSession();
       expect(start.kind, SessionStartKind.serverAddress);
@@ -445,9 +410,7 @@ void main() {
     test('a login is refused until the wipe succeeds', () async {
       SharedPreferences.setMockInitialValues({'resetPending': true});
       useClient(_health(200));
-      final failingDb = _FailingDbWipe();
-      addTearDown(failingDb.close);
-      final scope = scopeWith([failingDb]);
+      final scope = scopeWith([FailingDbWipe(StateError('db wipe failed'))]);
       final outcome = await scope.read(sessionServiceProvider).connect('http://b');
       expect(outcome, isA<ConnectFailed>());
       expect(await repo().current(), isNull);
@@ -458,7 +421,7 @@ void main() {
     test('a login after a successful finish connects as usual', () async {
       SharedPreferences.setMockInitialValues({'resetPending': true});
       useClient(_health(200));
-      final scope = scopeWith([_ClearPrefs()]);
+      final scope = scopeWith([ClearPrefsWipe(keepMarker: false)]);
       useClient(_server('inst-2'));
       final outcome =
           await scope.read(sessionServiceProvider).connect('http://b');
@@ -474,20 +437,24 @@ void main() {
       ServerBindingRepository? binding,
       bool wipeFails = false,
     }) {
-      final scope = ProviderContainer(
+      return testContainer(
+        db: db,
         overrides: [
           ...clientOverrides(),
-        databaseProvider.overrideWithValue(db),
           if (binding != null)
             serverBindingRepositoryProvider.overrideWithValue(binding),
-          localQuiescablesProvider.overrideWithValue(const []),
-          localResettablesProvider.overrideWithValue([
-            _ClearPrefs(fail: wipeFails),
-          ]),
+          ...sessionOverrides(
+            quiescables: const [],
+            resettables: [
+              ClearPrefsWipe(
+                keepMarker: false,
+                errorAfterClear:
+                    wipeFails ? StateError('download dir busy') : null,
+              ),
+            ],
+          ),
         ],
       );
-      addTearDown(scope.dispose);
-      return scope;
     }
 
     test('resets, then keeps the new URL so the rebuilt session binds to it',
@@ -534,23 +501,25 @@ void main() {
       expect(await repo().current(), isNull, reason: 'fenced');
     });
 
-    // Audit 5A.0(a) #3: if the database wipe failed, the old catalog and
-    // cursors are still there; binding the next server to them would mix
-    // libraries, so the URL is not kept (back to login).
+    // If the database wipe failed, the old catalog and cursors are still there;
+    // binding the next server to them would mix libraries, so the URL is not
+    // kept (back to login).
     test('a failed database wipe does not keep the URL', () async {
       await seedTestBinding(db, baseUrl: 'http://a', instanceId: 'inst-1');
       SharedPreferences.setMockInitialValues({});
-      final failingDb = _FailingDbWipe();
-      addTearDown(failingDb.close);
-      final scope = ProviderContainer(
+      final scope = testContainer(
+        db: db,
         overrides: [
           ...clientOverrides(),
-        databaseProvider.overrideWithValue(db),
-          localQuiescablesProvider.overrideWithValue(const []),
-          localResettablesProvider.overrideWithValue([_ClearPrefs(), failingDb]),
+          ...sessionOverrides(
+            quiescables: const [],
+            resettables: [
+              ClearPrefsWipe(keepMarker: false),
+              FailingDbWipe(StateError('db wipe failed')),
+            ],
+          ),
         ],
       );
-      addTearDown(scope.dispose);
       final failure = await scope
           .read(sessionServiceProvider)
           .resetForNewServer('http://b');
@@ -562,7 +531,7 @@ void main() {
     test('an aborted reset (fence failed) saves nothing', () async {
       await seedTestBinding(db, baseUrl: 'http://a', instanceId: 'inst-1');
       SharedPreferences.setMockInitialValues({});
-      final scope = resetScope(binding: _FailingFence(db));
+      final scope = resetScope(binding: FailingFenceRepository(db));
       final failure = await scope
           .read(sessionServiceProvider)
           .resetForNewServer('http://b');

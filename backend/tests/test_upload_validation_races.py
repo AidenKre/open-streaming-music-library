@@ -1,17 +1,19 @@
-"""7A.2c S7 (spec §3: `validating` → `cancelled`, `review_ready` → `cancelled`;
-§4 DELETE "Cancel unpublished item; repeated cancellation succeeds"; §4 "Per-item
-lock plus DB compare-and-swap state/version protects races across request and
-worker paths"; SC-16d "cancellation is a durable flag plus an in-memory
-token"; 7A.2b rule: whoever removes a source releases its quota row in the
-same transaction): a cancel or a newer state always wins over a validation
-result that is still in flight, and a stale result never overwrites it."""
+"""`validating` and `review_ready` items can be `cancelled`; DELETE cancels an
+unpublished item and repeated cancellation succeeds. A per-item lock plus a
+database compare-and-swap on state and version protects races across request
+and worker paths; cancellation is a durable flag plus an in-memory token; and
+whoever removes a source releases its quota row in the same transaction. A
+cancel or a newer state always wins over a validation result that is still in
+flight, and a stale result never overwrites it."""
 
 import os
 
 import pytest
 
 from app.services.storage_ledger import UPLOAD_SOURCE
+from app.services.upload_validation import validation_token_key
 from tests.identity_worker_fixtures import sql
+from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -22,33 +24,14 @@ from tests.upload_validation_fixtures import (
     item_row,
     make_worker,
     source_rows,
-    stage_item,
 )
 
-NOW = 1_700_000_000
 
-
-@pytest.fixture
-def client(app_client):
-    from app.routers.uploads import upload_clock
-
-    app_client.app.dependency_overrides[upload_clock] = lambda: NOW
-    return app_client
-
-
-class Env:
+class Env(UploadApi):
     def __init__(self, client):
-        self.client = client
-        self.db = client.app.state.database
-        self.admin = client.app.state.admin_user_id
-        self.root = client.app.state.upload_receipt.uploads_root
-        self.root.mkdir(parents=True, exist_ok=True)
+        super().__init__(client)
         self.tokens = client.app.state.upload_cancel_tokens
         self.registry = FakeRegistry()
-
-    def stage(self, **kwargs):
-        kwargs.setdefault("owner_id", self.admin)
-        return stage_item(self.db, self.root, **kwargs)
 
     def worker(self, **kwargs):
         return make_worker(self.db, self.root, tokens=self.tokens, registry=self.registry, **kwargs)
@@ -118,6 +101,23 @@ def test_a_cancel_during_the_probe_kills_it_and_nothing_is_written(env):
     _source_given_back(env, staged)
 
 
+def test_a_cancelled_check_leaves_no_entry_in_the_token_map(env):
+    staged = env.stage()
+    key = validation_token_key(env.admin, staged["item_uuid"])
+    probe = FakeProbe()
+    probe.mid = lambda: env.tokens.cancel(key)  # the token alone, the row is not marked
+    assert env.worker(probe=probe).process_one() == "cancelled"
+
+    assert env.tokens.cancel(key) is False  # no entry is left
+
+    other = env.stage()
+    assert env.worker().process_one() == "review_ready"  # the queued first item, under a fresh token
+    assert item_row(env.db, staged)["state"] == "review_ready"
+    assert env.worker().process_one() == "review_ready"  # the next item is not handed the cancelled token
+    assert item_row(env.db, other)["state"] == "review_ready"
+    assert env.tokens.cancel(validation_token_key(env.admin, other["item_uuid"])) is False
+
+
 def test_a_cancel_during_the_identity_computation_writes_nothing(env):
     staged = env.stage()
     compute = FakeCompute()
@@ -146,8 +146,9 @@ def test_a_source_that_cannot_be_removed_on_cancel_stays_recorded_and_counted(en
     def refuse(path):
         raise PermissionError("no")
 
-    monkeypatch.setattr(os, "unlink", refuse)
-    response = env.delete(staged)
+    with monkeypatch.context() as scoped:
+        scoped.setattr(os, "unlink", refuse)
+        response = env.delete(staged)
 
     assert (response.status_code, response.json()["state"]) == (200, "cancelled")
     assert staged["source"].exists()
@@ -218,7 +219,7 @@ def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env):
 
 @pytest.mark.parametrize("error", [("probe_failed", 0), ("upload_commit_failed", 1)])
 def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env, error):
-    """Review r1 7-R1-16 (coordinator decision): ``failed`` is cancellable, so
+    """``failed`` is cancellable, so
     its staged bytes and quota row are not held until the 7-day expiry."""
     staged = env.stage()
     code, retryable = error
@@ -234,7 +235,7 @@ def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env, error)
     assert env.delete(staged).status_code == 200  # repeated cancel succeeds
 
 
-# 7A.2d: an expanded ZIP parent answers 200 (test_upload_zip_cancel).
+# An expanded ZIP parent answers 200 (test_upload_zip_cancel).
 @pytest.mark.parametrize("state", ["committing", "imported", "duplicate", "expired"])
 def test_other_states_still_refuse_a_cancel(env, state):
     staged = env.stage()

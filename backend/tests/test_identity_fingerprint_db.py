@@ -1,6 +1,4 @@
-"""Phase 6.5B.1b: the worker's fingerprint write and the queue's fingerprint work
-(spec §4.2, §6.1 ``track_audio_fingerprint``, §6.4 "Write (CAS)" and "Queue";
-review 6.5-U06; coordinator decision "matching and the fingerprint layer").
+"""The worker's fingerprint write and the queue's fingerprint work.
 
 The fingerprint write rides the existing CAS (generation, owner, master path,
 no edit_journal row, a second equal stat inside the transaction). The
@@ -170,7 +168,7 @@ def test_without_a_fingerprint_argument_the_fingerprint_row_is_untouched(db):
     assert identity(db, uuid_id)["fp_state"] == "pending"
 
 
-# --- the insert primitive stores a carried print (SC-25 seam for Phase 7) ---------------------------
+# --- the insert primitive stores a carried print ---------------------------------------
 
 from app.database.database import Database  # noqa: E402
 from app.services.audio_identity import (  # noqa: E402

@@ -1,6 +1,8 @@
-"""SC-22 errors of the upload API. The one home for upload API errors."""
+"""Typed errors of the upload API. The one home for upload API errors."""
 
 from app.core.api_errors import ApiError
+from app.core.byte_sizes import format_bytes
+from app.core.permission_refusal import PERMISSION_REFUSED_MESSAGE
 
 
 class UploadError(ApiError):
@@ -48,7 +50,7 @@ def upload_limit_exceeded(limit: str, limit_value: int, message: str, **extra) -
     )
 
 
-# O4 / DEV-7-02 per-user fairness.
+# This sign-in already runs its allowed number of transfers.
 def upload_slots_busy(*, retry_after_s: int) -> UploadError:
     if (
         not isinstance(retry_after_s, int)
@@ -59,14 +61,15 @@ def upload_slots_busy(*, retry_after_s: int) -> UploadError:
     return UploadError(
         503,
         "upload_slots_busy",
-        "The server is busy receiving other uploads. Try again shortly.",
+        "This device is already sending as many files at once as the server allows. "
+        "Try again when one of them finishes.",
         retryable=True,
         headers={"Retry-After": str(retry_after_s)},
         retry_after_s=retry_after_s,
     )
 
 
-# 7A.2b: the streamed byte receipt.
+# The streamed byte receipt.
 def upload_item_not_receivable(state: str) -> UploadError:
     return UploadError(
         409,
@@ -78,20 +81,22 @@ def upload_item_not_receivable(state: str) -> UploadError:
 
 
 def upload_storage_refused(exc) -> UploadError:
-    """An InsufficientStorage from the ledger: 507 for disk, 413 for a staged quota.
-    The disk and server-wide quota refusals answer with a fixed message and only
-    the caller's own size: remaining room and limits would reveal other users'
-    totals. A per-user quota reports the caller's own numbers."""
-    if exc.code == "staged_quota_exceeded":
+    """An InsufficientStorage from the ledger: 507 for disk, 413 for the caller's own
+    storage limit. The disk refusals answer with a fixed message and only the caller's
+    own size: remaining room would reveal other users' totals. The limit's refusal
+    reports the caller's own numbers."""
+    if exc.code == "storage_limit_exceeded":
         return UploadError(
             413,
             exc.code,
-            "The server's staged upload quota is full. Try again later.",
-            retryable=True,
-            needed=exc.needed,
+            "This upload would take your library past its storage limit.",
+            retryable=False,
+            used_bytes=exc.used,
+            sizes_unknown=exc.sizes_unknown,
+            limit_bytes=exc.limit,
+            needed_bytes=exc.needed,
         )
     if exc.code in ("insufficient_storage", "free_space_unknown"):
-        # The free room moves with other users' uploads: report only the caller's size.
         return UploadError(
             507,
             exc.code,
@@ -99,11 +104,26 @@ def upload_storage_refused(exc) -> UploadError:
             retryable=True,
             needed=exc.needed,
         )
-    status = 413
-    extra = {"needed": exc.needed, "available": exc.available}
-    if exc.limit is not None:
-        extra["limit"] = exc.limit
-    return UploadError(status, exc.code, exc.message, retryable=True, **extra)
+    raise ValueError(f"unknown storage refusal {exc.code}")
+
+
+def upload_archive_over_limit(exc, *, unpacked_bytes: int) -> UploadError:
+    """The ledger's storage_limit_exceeded for a received ZIP before it is unpacked. An
+    item error stores no fields, so the message carries the caller's own byte counts."""
+    left = max(0, exc.limit - exc.used)
+    return UploadError(
+        413,
+        "storage_limit_exceeded",
+        "This archive would take your library past its storage limit "
+        f"({format_bytes(unpacked_bytes)} unpacked, {format_bytes(left)} left of "
+        f"{format_bytes(exc.limit)}). Nothing was unpacked. Delete tracks or ask the "
+        "server's admin to raise the limit.",
+        retryable=False,
+        used_bytes=exc.used,
+        sizes_unknown=exc.sizes_unknown,
+        limit_bytes=exc.limit,
+        needed_bytes=exc.needed,
+    )
 
 
 def upload_interrupted() -> UploadError:
@@ -205,7 +225,7 @@ def upload_cleanup_failed() -> UploadError:
     )
 
 
-# 7A.2c: the quick probe of a received upload.
+# The quick probe of a received upload.
 def probe_timeout() -> UploadError:
     return UploadError(
         503,
@@ -242,8 +262,15 @@ def upload_unsupported_audio() -> UploadError:
     )
 
 
-# 7A.2c: failures of a validation step.
-def upload_source_missing() -> UploadError:
+# Failures of a validation step.
+def upload_source_missing(*, from_archive: bool = False) -> UploadError:
+    if from_archive:  # a file from an archive cannot be sent again on its own
+        return UploadError(
+            409,
+            "upload_source_missing",
+            "The server no longer has this file from the archive. Add the archive again to upload it.",
+            retryable=False,
+        )
     return UploadError(
         409,
         "upload_source_missing",
@@ -270,7 +297,7 @@ def upload_validation_failed() -> UploadError:
     )
 
 
-# 7A.2c: retry.
+# Retry.
 def upload_review_version_conflict(review_version: int) -> UploadError:
     return UploadError(
         409,
@@ -291,7 +318,18 @@ def upload_item_not_retryable(state: str) -> UploadError:
     )
 
 
-# 7A.2c: the preview of a staged source.
+def upload_archive_children_held(state: str) -> UploadError:
+    """A failed archive whose children still hold files: a new expansion would refuse."""
+    return UploadError(
+        409,
+        "upload_archive_children_held",
+        "Some files from this archive are still held on the server. Cancel the archive, then add it again.",
+        retryable=False,
+        state=state,
+    )
+
+
+# The preview of a staged source.
 def range_not_satisfiable(headers: dict[str, str] | None = None) -> UploadError:
     return UploadError(
         416,
@@ -302,7 +340,7 @@ def range_not_satisfiable(headers: dict[str, str] | None = None) -> UploadError:
     )
 
 
-# 7A.3a: the commit.
+# The commit.
 def operation_conflict(
     message: str = "This operation ID was already used for a different request.",
 ) -> UploadError:
@@ -333,12 +371,12 @@ def tag_write_unsupported() -> UploadError:
     )
 
 
-# 7A.3a: failures before a commit is prepared (all retryable).
+# Failures before a commit is prepared (all retryable).
 def tag_write_failed() -> UploadError:
     return UploadError(
         500,
         "tag_write_failed",
-        "The tags could not be written to the copy. Try again or import without writing tags.",
+        "The tags couldn't be written to the file. Try again, or import without writing tags.",
         retryable=True,
     )
 
@@ -361,6 +399,29 @@ def upload_commit_failed() -> UploadError:
     )
 
 
+def upload_permission_refused() -> UploadError:
+    """Placing into the owner's library was refused by permission: its own code,
+    the one sentence, final until the admin acts."""
+    return UploadError(
+        500,
+        "permission_refused",
+        PERMISSION_REFUSED_MESSAGE,
+        retryable=False,
+    )
+
+
+def upload_library_unusable() -> UploadError:
+    """The owner's library folder is a link to nothing or a link loop: no retry
+    helps until the server's admin fixes it."""
+    return UploadError(
+        503,
+        "library_folder_unusable",
+        "This account's music folder on the server is not usable. "
+        "The server's admin needs to fix it.",
+        retryable=False,
+    )
+
+
 def upload_prepared_unreadable() -> UploadError:
     return UploadError(
         500,
@@ -380,7 +441,7 @@ def upload_library_changed() -> UploadError:
     )
 
 
-# 7A.2d: ZIP expansion.
+# ZIP expansion.
 def upload_archive_invalid() -> UploadError:
     return UploadError(
         422,
@@ -462,33 +523,6 @@ def upload_archive_too_many_members() -> UploadError:
     )
 
 
-def upload_archive_too_many_audio() -> UploadError:
-    return UploadError(
-        422,
-        "upload_archive_too_many_audio",
-        "The ZIP archive contains too many audio files.",
-        retryable=False,
-    )
-
-
-def upload_archive_member_too_large() -> UploadError:
-    return UploadError(
-        422,
-        "upload_archive_member_too_large",
-        "A file in the ZIP archive is too large.",
-        retryable=False,
-    )
-
-
-def upload_archive_expanded_too_large() -> UploadError:
-    return UploadError(
-        422,
-        "upload_archive_expanded_too_large",
-        "The ZIP archive is too large once unpacked.",
-        retryable=False,
-    )
-
-
 def upload_archive_ratio_exceeded() -> UploadError:
     return UploadError(
         422,
@@ -498,7 +532,7 @@ def upload_archive_ratio_exceeded() -> UploadError:
     )
 
 
-# 7A.3b: resolve-duplicate.
+# Resolve-duplicate.
 def upload_item_not_resolvable(state: str) -> UploadError:
     return UploadError(
         409,

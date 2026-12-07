@@ -244,6 +244,82 @@ void main() {
     });
   });
 
+  // One private helper sits behind PUT, PATCH and POST: each keeps its verb,
+  // its single-attempt default and the JSON body.
+  group('ApiClient mutations with a JSON body', () {
+    final verbs = <String, Future<Map<String, dynamic>> Function(ApiClient,
+        {bool? retry})>{
+      'PUT': (c, {retry}) => retry == null
+          ? c.putJson(['x'], body: {'a': 1})
+          : c.putJson(['x'], body: {'a': 1}, retry: retry),
+      'PATCH': (c, {retry}) => retry == null
+          ? c.patchJson(['x'], body: {'a': 1})
+          : c.patchJson(['x'], body: {'a': 1}, retry: retry),
+      'POST': (c, {retry}) => retry == null
+          ? c.postJson(['x'], body: {'a': 1})
+          : c.postJson(['x'], body: {'a': 1}, retry: retry),
+    };
+
+    for (final entry in verbs.entries) {
+      test('${entry.key} sends its verb and the JSON body', () async {
+        String? method;
+        String? body;
+        Map<String, String>? headers;
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            method = req.method;
+            body = req.body;
+            headers = req.headers;
+            return Response(jsonEncode({'ok': true}), 200);
+          }),
+        );
+
+        final result = await entry.value(api);
+
+        expect(method, entry.key);
+        expect(jsonDecode(body!), {'a': 1});
+        expect(headers?['Accept'], 'application/json');
+        expect(headers?['Content-Type'], contains('application/json'));
+        expect(result, {'ok': true});
+      });
+
+      test('${entry.key} defaults to a single attempt', () async {
+        var calls = 0;
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            calls++;
+            return Response('Service Unavailable', 503);
+          }),
+        );
+
+        await expectLater(
+          entry.value(api),
+          throwsA(isA<ApiException>()),
+        );
+        expect(calls, 1);
+      });
+
+      test('${entry.key} retries a transient failure when asked', () async {
+        var calls = 0;
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            calls++;
+            if (calls < 2) return Response('Service Unavailable', 503);
+            return Response(jsonEncode({'ok': true}), 200);
+          }),
+        );
+
+        final result = await entry.value(api, retry: true);
+
+        expect(calls, greaterThan(1));
+        expect(result, {'ok': true});
+      });
+    }
+  });
+
   group('ApiException', () {
     test('toString formats statusCode and message', () {
       final e = ApiException(422, 'Unprocessable Entity');
@@ -252,7 +328,7 @@ void main() {
   });
 
   // An empty 2xx answer comes from something in front of the
-  // server, like a web page (owner 2026-11-18); a literal `{}` reads the
+  // server, like a web page; a literal `{}` reads the
   // same to the client, so it counts as empty (the sign-in is kept).
   group('ApiClient.healthCheck', () {
     Future<HealthResult> healthOf(Response answer) => testApiClient(

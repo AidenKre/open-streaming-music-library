@@ -4,43 +4,24 @@ One part of ``Database`` (``app/database/database.py``). It imports the shared
 core and never another part.
 """
 
-from dataclasses import dataclass
-
 from app.core.owner import _require_owner
+from app.core.storage_purposes import UPLOAD_RECEIVE
 from app.database.core import DatabaseCore
 
-
-@dataclass(frozen=True)
-class StorageTotals:
-    """Bytes held by the storage ledger: all rows, staged purposes, and one owner's staged."""
-
-    reserved: int
-    staged: int
-    user_staged: int
+# What a file being received has written, subtracted from the reserved sum: per receiving
+# item, its received bytes up to its largest receive reservation.
+_WRITTEN_CREDIT = (
+    " - (SELECT COALESCE(SUM(MIN(i.received_bytes, (SELECT MAX(r.bytes)"
+    " FROM storage_reservations r WHERE r.owner_id = i.owner_id AND r.purpose = ?"
+    " AND r.subject_ref = i.item_uuid))), 0)"
+    " FROM upload_items i WHERE i.state = 'receiving')",
+    (UPLOAD_RECEIVE,),
+)
 
 
 class StoragePart(DatabaseCore):
     """The ``storage_reservations`` rows behind ``StorageLedger``: admit and
     reserve, totals, settle, release."""
-
-    @staticmethod
-    def _storage_totals_in(conn, owner_id: int, quota_purposes, on_disk_purposes) -> StorageTotals:
-        """``reserved`` leaves out on-disk purposes: their bytes are already off the free count."""
-
-        def in_list(column, purposes):
-            return f"{column} IN ({','.join('?' * len(purposes))})" if purposes else "0"
-
-        quota = tuple(quota_purposes)
-        on_disk = tuple(on_disk_purposes)
-        in_staged = in_list("purpose", quota)
-        row = conn.execute(
-            f"SELECT COALESCE(SUM(CASE WHEN {in_list('purpose', on_disk)} THEN 0 ELSE bytes END), 0),"
-            f" COALESCE(SUM(CASE WHEN {in_staged} THEN bytes ELSE 0 END), 0),"
-            f" COALESCE(SUM(CASE WHEN {in_staged} AND owner_id = ? THEN bytes ELSE 0 END), 0)"
-            " FROM storage_reservations",
-            (*on_disk, *quota, *quota, owner_id),
-        ).fetchone()
-        return StorageTotals(reserved=row[0], staged=row[1], user_staged=row[2])
 
     def reserve_storage(
         self,
@@ -50,9 +31,9 @@ class StoragePart(DatabaseCore):
         nbytes,
         subject_ref,
         lease_boot_id,
-        quota_purposes,
-        on_disk_purposes,
         admit,
+        with_owner=False,
+        default_limit_bytes=None,
     ) -> int:
         """Admit and insert one reservation inside a single write transaction.
 
@@ -61,37 +42,45 @@ class StoragePart(DatabaseCore):
         """
         owner = _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
-            admit(self._storage_totals_in(conn, owner, quota_purposes, on_disk_purposes))
-            cursor = conn.execute(
-                "INSERT INTO storage_reservations"
-                " (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at)"
-                " VALUES (?, ?, ?, ?, ?, unixepoch())",
-                (owner, purpose, subject_ref, nbytes, lease_boot_id),
+            admit(
+                self._totals_in(
+                    conn, owner, with_owner=with_owner,
+                    default_limit_bytes=default_limit_bytes,
+                )
             )
-            return cursor.lastrowid
+            return self._insert_reservation_in(
+                conn, owner_id=owner, purpose=purpose, subject_ref=subject_ref,
+                nbytes=nbytes, lease_boot_id=lease_boot_id,
+            )
 
-    def storage_totals(self, *, owner_id, quota_purposes, on_disk_purposes) -> StorageTotals:
+    def storage_totals(
+        self, *, owner_id, with_owner=False,
+        default_limit_bytes=None,
+    ):
         owner = _require_owner(owner_id)
         with self._connection() as conn:
-            return self._storage_totals_in(conn, owner, quota_purposes, on_disk_purposes)
+            return self._totals_in(
+                conn, owner, with_owner=with_owner,
+                default_limit_bytes=default_limit_bytes,
+            )
 
-    def settle_storage(self, reservation_id: int, *, purpose: str) -> bool:
-        with self._connection(commit=True, immediate=True) as conn:
-            return self._settle_storage_in(conn, reservation_id, purpose=purpose)
+    @staticmethod
+    def _totals_in(conn, owner_id, **kwargs):
+        """The ledger's totals, where a file being received holds against free space only
+        what it has not written yet: its written bytes are already off the free count. The
+        owner's limit still counts the whole file, and a row no longer receiving (a kept
+        leftover) counts in full. The credit is read in the same statement as the reserved
+        sum (one snapshot), and once per receiving item however many receive reservations
+        name it."""
+        return DatabaseCore._storage_totals_in(conn, owner_id, minus=_WRITTEN_CREDIT, **kwargs)
 
     def release_storage_leases_except(self, boot_id: str) -> int:
         """Delete reservations leased by any boot other than ``boot_id``; unleased rows stay."""
         with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "DELETE FROM storage_reservations"
-                " WHERE lease_boot_id IS NOT NULL AND lease_boot_id <> ?",
-                (boot_id,),
+            return self._delete_reservations_in(
+                conn, where="lease_boot_id IS NOT NULL AND lease_boot_id <> ?", args=(boot_id,)
             )
-            return cursor.rowcount
 
     def release_storage(self, reservation_id: int) -> bool:
         with self._connection(commit=True) as conn:
-            cursor = conn.execute(
-                "DELETE FROM storage_reservations WHERE id = ?", (reservation_id,)
-            )
-            return cursor.rowcount > 0
+            return self._delete_reservations_in(conn, where="id = ?", args=(reservation_id,)) > 0

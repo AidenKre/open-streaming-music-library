@@ -38,7 +38,7 @@ class QueueWarmService {
   // succession.
   final Map<String, Set<String>> _pendingWarmUuids = {};
 
-  /// Set by [quiesce] (a reset or log-out, SC-15): no timer starts and no
+  /// Set by [quiesce] (a reset or log-out): no timer starts and no
   /// request is sent after it. Terminal: the scope is rebuilt afterwards.
   bool _quiesced = false;
 
@@ -163,7 +163,7 @@ class QueueWarmService {
     }
   }
 
-  /// The reset's quiet step (SC-15, after playback): cancels both pending
+  /// The reset's quiet step (after playback): cancels both pending
   /// warm-ups and stops for good, so no warm-up request leaves during or
   /// after the wipe. A request already handed to the client is not awaited
   /// (it is advisory, and its token is the old scope's).

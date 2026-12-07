@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
-import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -14,11 +13,15 @@ import 'package:frontend/services/download/track_downloader.dart';
 import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 
+import '../../helpers/test_database.dart';
+import '../../helpers/upload_manager_harness.dart' show ManualTimers;
+
 Future<void> _insertTrack(AppDatabase db, String uuid) async {
   await db
       .into(db.tracks)
       .insert(
-        TracksCompanion.insert(uuidId: uuid, createdAt: 0, lastUpdated: 0),
+        TracksCompanion.insert(
+          uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
       );
   await db
       .into(db.trackmetadata)
@@ -53,6 +56,12 @@ class _GatedClient extends http.BaseClient {
   int _open = 0;
   int maxOpen = 0;
   final _waiters = <int, Completer<void>>{};
+  final _listened = <String, Completer<void>>{};
+
+  /// Completes once the download of [uuid] listens to its body: the
+  /// downloader is reading it.
+  Future<void> listened(String uuid) =>
+      (_listened[uuid] ??= Completer<void>()).future;
 
   /// Completes once [n] requests have been sent.
   Future<void> sentAtLeast(int n) => sent >= n
@@ -65,7 +74,10 @@ class _GatedClient extends http.BaseClient {
     _open++;
     if (_open > maxOpen) maxOpen = _open;
     _waiters.remove(sent)?.complete();
-    final controller = StreamController<List<int>>();
+    final uuid = request.url.pathSegments[1];
+    final controller = StreamController<List<int>>(
+      onListen: () => (_listened[uuid] ??= Completer<void>()).complete(),
+    );
     // Emit a chunk only after the gate completes; until then the response
     // body stream sits open and the download stays "active".
     unawaited(
@@ -168,16 +180,24 @@ class _HeldAfterDownload extends TrackDownloader {
   }
 }
 
-/// Waits in real time, at most [limit], until [done] holds: for work started
-/// without being awaited that goes through real file I/O, which a fixed
-/// number of event-queue turns does not bound. The expect after it reports a
-/// condition that never came.
-Future<void> _eventually(bool Function() done,
-    {Duration limit = const Duration(seconds: 5)}) async {
-  final elapsed = Stopwatch()..start();
-  while (!done() && elapsed.elapsed < limit) {
-    await Future<void>.delayed(const Duration(milliseconds: 5));
+/// The pool's timers, completing [armed] when the first one (the reset's
+/// bound on its wait) is started.
+class _ArmedTimers extends ManualTimers {
+  final armed = Completer<void>();
+
+  @override
+  Timer call(Duration d, void Function() f) {
+    final timer = super.call(d, f);
+    if (!armed.isCompleted) armed.complete();
+    return timer;
   }
+}
+
+/// Opens a partial file as the downloader does, creating it first, so it is
+/// on disk once the body is read.
+Future<IOSink> _createAndOpen(File partial) async {
+  await partial.create();
+  return partial.openWrite();
 }
 
 void main() {
@@ -189,7 +209,7 @@ void main() {
   late TrackDownloader downloader;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('worker_pool_test_');
     api = testApiClient(
       'http://test:8080',
@@ -234,14 +254,15 @@ void main() {
         downloader: dl,
         isOffline: () => false,
         onCompleted: () {
-          if (++completedCount == 7) allCompleted.complete();
+          if (++completedCount == 5) allCompleted.complete();
         },
       );
+      expect(WorkerPool.maxConcurrent, 4);
 
-      for (var i = 0; i < 7; i++) {
+      for (var i = 0; i < 5; i++) {
         await _insertTrack(db, 'u$i');
       }
-      queue.addAll([for (var i = 0; i < 7; i++) _job('u$i')]);
+      queue.addAll([for (var i = 0; i < 5; i++) _job('u$i')]);
 
       pool.pump();
 
@@ -258,15 +279,15 @@ void main() {
       expect(activeCount, WorkerPool.maxConcurrent);
       expect(
         queue.state.jobs.where((j) => j.isQueued).length,
-        7 - WorkerPool.maxConcurrent,
+        5 - WorkerPool.maxConcurrent,
       );
 
       // Release the gate so all jobs finish, then wait for the last one.
       gate.complete();
       await allCompleted.future;
-      expect(client.sent, 7);
+      expect(client.sent, 5);
       expect(client.maxOpen, WorkerPool.maxConcurrent);
-      expect(completedCount, 7);
+      expect(completedCount, 5);
     },
   );
 
@@ -304,15 +325,13 @@ void main() {
 
     expect(queue.state.jobs, isEmpty);
 
-    // No DB rows should have been persisted with a file_path.
     final rows = await db.select(db.tracks).get();
     expect(rows.where((r) => r.filePath != null), isEmpty);
   });
 
-  // TR-SWITCH-07: a reset (log-out, server switch) waited without end for a
-  // download worker that never finished, so the reset never completed. The
-  // wait is bounded; a worker it gives up on must not record a download or
-  // leave a file when it wakes up after the reset.
+  // A reset (log-out, server switch) must not wait without end for a hung
+  // download worker. The wait is bounded; a worker it gives up on must not
+  // record a download or leave a file when it wakes up after the reset.
   test('reset gives up on a hung worker, whose late commit is refused',
       () async {
     final hold = Completer<void>();
@@ -332,12 +351,13 @@ void main() {
       atRecord.complete();
       await hold.future;
     };
+    final timers = _ArmedTimers();
     final pool = WorkerPool(
       queue: queue,
       downloader: dl,
       isOffline: () => false,
       onCompleted: () {},
-      resetWorkerWait: Duration.zero,
+      timer: timers.call,
     );
     await _insertTrack(db, 'a');
     queue.addAll([_job('a')]);
@@ -345,7 +365,10 @@ void main() {
     await atRecord.future;
 
     // Without the bound this never returns (the test times out).
-    await pool.reset();
+    final reset = pool.reset();
+    await timers.armed.future;
+    timers.fire(WorkerPool.resetWorkerWaitBound);
+    await reset;
     expect(queue.state.jobs, isEmpty);
     // A delete afterwards does not wait for the worker the reset gave up on.
     await pool.fenceUuid('a');
@@ -363,9 +386,9 @@ void main() {
     expect(queue.state.jobs, isEmpty);
   });
 
-  // TR-SWITCH-07: the worker a reset gave up on finishes later. It must not
-  // drop the entry of a newer worker for the same track, or a delete would
-  // stop waiting for that one and its commit would undo the delete.
+  // The worker a reset gave up on finishes later. It must not drop the
+  // entry of a newer worker for the same track, or a delete would stop
+  // waiting for that one and its commit would undo the delete.
   test('an abandoned worker finishing late leaves a newer worker tracked',
       () async {
     final hold = Completer<void>();
@@ -384,18 +407,25 @@ void main() {
       atRecord.complete();
       await hold.future;
     };
+    final timers = _ArmedTimers();
+    final ends = StreamController<String>.broadcast();
+    addTearDown(ends.close);
     final pool = WorkerPool(
       queue: queue,
       downloader: dl,
       isOffline: () => false,
       onCompleted: () {},
-      resetWorkerWait: Duration.zero,
+      timer: timers.call,
+      onWorkerFinished: ends.add,
     );
     await _insertTrack(db, 'a');
     queue.addAll([_job('a')]);
     pool.pump();
     await atRecord.future;
-    await pool.reset(); // gives up on the first worker
+    final reset = pool.reset();
+    await timers.armed.future;
+    timers.fire(WorkerPool.resetWorkerWaitBound); // gives up on the first worker
+    await reset;
 
     // A new download of the same track, held just before its rename.
     final hold2 = Completer<void>();
@@ -404,7 +434,7 @@ void main() {
       atRename2.complete();
       await hold2.future;
     };
-    // A replacement download (Phase 8: a commit holds its file's path lock,
+    // A replacement download (a commit holds its file's path lock,
     // and the abandoned worker still holds the lock on `a.m4a`; a
     // replacement writes its own `a.new-<n>.m4a`).
     queue.addAll([
@@ -418,21 +448,27 @@ void main() {
       ),
     ]);
     pool.pump();
-    await atRename2.future;
+    late final Future<void> delete;
+    try {
+      await atRename2.future;
 
-    // The abandoned worker finishes now.
-    hold.complete();
-    expect((await dl.finished.future).kind, DownloadOutcomeKind.cancelled);
-    await pumpEventQueue();
+      // The abandoned worker finishes now, and its entry is cleaned up.
+      final oldEnded = ends.stream.first;
+      hold.complete();
+      expect((await dl.finished.future).kind, DownloadOutcomeKind.cancelled);
+      expect(await oldEnded, 'a');
 
-    // Deleting the track waits for the newer worker...
-    var deleted = false;
-    final delete = pool.fenceUuid('a').then((_) => deleted = true);
-    await pumpEventQueue();
-    expect(deleted, isFalse,
-        reason: 'the delete stopped waiting for the running download');
-    // ...which then sees the delete and commits nothing.
-    hold2.complete();
+      // Deleting the track waits for the newer worker...
+      var deleted = false;
+      delete = pool.fenceUuid('a').then((_) => deleted = true);
+      expect(pool.isFenced('a'), isTrue);
+      expect(deleted, isFalse,
+          reason: 'the delete stopped waiting for the running download');
+    } finally {
+      // ...which then sees the delete and commits nothing.
+      if (!hold.isCompleted) hold.complete();
+      hold2.complete();
+    }
     await delete;
     final row = await (db.select(db.tracks)
           ..where((t) => t.uuidId.equals('a')))
@@ -440,9 +476,9 @@ void main() {
     expect(row.filePath, isNull);
   });
 
-  // Review #4: a job started while the reset waits for the old workers is
-  // not one the reset gave up on. A later delete must still wait for it, or
-  // its commit would undo the delete.
+  // A job started while the reset waits for the old workers is not one the
+  // reset gave up on. A later delete must still wait for it, or its commit
+  // would undo the delete.
   test('a worker started during the reset wait stays tracked', () async {
     final hold = Completer<void>();
     final atRecord = Completer<void>();
@@ -468,48 +504,104 @@ void main() {
       atRenameB.complete();
       await holdB.future;
     };
+    final timers = _ArmedTimers();
+    final ends = StreamController<String>.broadcast();
+    addTearDown(ends.close);
     final pool = WorkerPool(
       queue: queue,
       downloader: dl,
       isOffline: () => false,
       onCompleted: () {},
-      resetWorkerWait: Duration.zero,
+      timer: timers.call,
+      onWorkerFinished: ends.add,
     );
-    addTearDown(() {
-      if (!hold.isCompleted) hold.complete();
-    });
     await _insertTrack(db, 'a');
     await _insertTrack(db, 'b');
     queue.addAll([_job('a')]);
     pool.pump();
     await atRecord.future;
 
-    final reset = pool.reset(); // gives up on 'a' after the bound
-    // While the reset waits, a new download starts.
-    queue.addAll([_job('b')]);
-    pool.pump();
-    await reset;
-    await atRenameB.future;
+    final aEnded = ends.stream.firstWhere((u) => u == 'a');
+    late final Future<void> delete;
+    try {
+      final reset = pool.reset(); // gives up on 'a' after the bound
+      await timers.armed.future;
+      // While the reset waits, a new download starts.
+      queue.addAll([_job('b')]);
+      pool.pump();
+      timers.fire(WorkerPool.resetWorkerWaitBound);
+      await reset;
+      await atRenameB.future;
 
-    var deleted = false;
-    final delete = pool.fenceUuid('b').then((_) => deleted = true);
-    await pumpEventQueue();
-    expect(deleted, isFalse,
-        reason: 'the delete stopped waiting for the running download');
-    holdB.complete();
+      var deleted = false;
+      delete = pool.fenceUuid('b').then((_) => deleted = true);
+      expect(pool.isFenced('b'), isTrue);
+      expect(deleted, isFalse,
+          reason: 'the delete stopped waiting for the running download');
+    } finally {
+      holdB.complete();
+      if (!hold.isCompleted) hold.complete();
+    }
     await delete;
+    await aEnded; // the abandoned worker is done before the database closes
     final row = await (db.select(db.tracks)
           ..where((t) => t.uuidId.equals('b')))
         .getSingle();
     expect(row.filePath, isNull);
   });
 
-  // Other-issues row 74: Cancel on a download in progress. The end state is
-  // the cancelled queued row's: the row leaves the list, the slot is freed
-  // for the next job, and no file of the download stays (partial or new).
-  // A cancel that lands while the commit step runs: before the commit's last
-  // check the cancel wins (that end state); after it the download wins (the
-  // row is Completed and the file recorded). Both are clean.
+  test('an onWorkerFinished that throws is contained: the entry is cleaned '
+      'up and the next download of the same track starts', () async {
+    var requests = 0;
+    final dl = TrackDownloader(
+      db: db,
+      coverArtStore: coverStore,
+      directoryProvider: () async => tempDir,
+      apiClient: testApiClient(
+        'http://test:8080',
+        MockClient((_) async {
+          requests++;
+          return http.Response.bytes([1, 2, 3], 200,
+              headers: {'x-audio-extension': 'm4a'});
+        }),
+      ),
+    );
+    final ends = StreamController<String>.broadcast();
+    addTearDown(ends.close);
+    final pool = WorkerPool(
+      queue: queue,
+      downloader: dl,
+      isOffline: () => false,
+      onCompleted: () {},
+      onWorkerFinished: (uuid) {
+        ends.add(uuid);
+        throw StateError('the hook failed');
+      },
+    );
+    await _insertTrack(db, 'a');
+    // A hook error that escaped would reach the test zone as an uncaught
+    // error and fail this test.
+    final firstEnd = ends.stream.first;
+    queue.addAll([_job('a')]);
+    pool.pump();
+    expect(await firstEnd, 'a');
+
+    // The finished worker's entry is gone: a delete does not wait for it.
+    await pool.fenceUuid('a');
+
+    final secondEnd = ends.stream.first;
+    queue.addAll([_job('a')]);
+    pool.pump();
+    expect(await secondEnd, 'a');
+    expect(requests, 2, reason: 'the second download of the track started');
+  });
+
+  // Cancel on a download in progress. The end state is the cancelled queued
+  // row's: the row leaves the list, the slot is freed for the next job, and
+  // no file of the download stays (partial or new). A cancel that lands
+  // while the commit step runs: before the commit's last check the cancel
+  // wins (that end state); after it the download wins (the row is Completed
+  // and the file recorded). Both are clean.
   group('cancelActive', () {
     List<String> trackFiles() {
       final dir = Directory('${tempDir.path}/tracks');
@@ -532,6 +624,7 @@ void main() {
         coverArtStore: coverStore,
         directoryProvider: () async => tempDir,
         apiClient: testApiClient('http://test:8080', client),
+        openPartial: _createAndOpen,
       );
       var completed = 0;
       final allCompleted = Completer<void>();
@@ -549,9 +642,8 @@ void main() {
       queue.addAll([for (var i = 0; i < 5; i++) _job('u$i')]);
       pool.pump();
       await client.sentAtLeast(4);
-      // The partial file is created by real file I/O that nothing here
-      // awaits: wait for it in real time, bounded.
-      await _eventually(() => trackFiles().contains('u0.m4a.partial'));
+      // The partial file is created before the body is read.
+      await client.listened('u0');
       expect(trackFiles(), contains('u0.m4a.partial'));
 
       await pool.cancelActive('u0');
@@ -608,8 +700,8 @@ void main() {
       expect(trackFiles(), isEmpty);
     });
 
-    // Review F1: once the row swap of a re-download has committed, a cancel
-    // loses: the new file is recorded and the replaced one goes, as for a
+    // Once the row swap of a re-download has committed, a cancel loses:
+    // the new file is recorded and the replaced one goes, as for a
     // finished download (it must not end with neither file).
     test('a cancel landing after the row swap of a re-download: the download '
         'wins', () async {
@@ -696,6 +788,7 @@ void main() {
     test('a cancel waiting for the response that then fails on the network: '
         'the row leaves instead of going back to the queue', () async {
       final answer = Completer<void>();
+      final asked = Completer<void>();
       final dl = TrackDownloader(
         db: db,
         coverArtStore: coverStore,
@@ -703,6 +796,7 @@ void main() {
         apiClient: testApiClient(
           'http://test:8080',
           MockClient((_) async {
+            asked.complete();
             await answer.future;
             throw const SocketException('connection reset');
           }),
@@ -717,10 +811,13 @@ void main() {
       await _insertTrack(db, 'a');
       queue.addAll([_job('a')]);
       pool.pump();
-      await pumpEventQueue();
-
-      final cancel = pool.cancelActive('a');
-      answer.complete();
+      late final Future<void> cancel;
+      try {
+        await asked.future;
+        cancel = pool.cancelActive('a');
+      } finally {
+        answer.complete();
+      }
       await cancel;
       expect(queue.state.jobs, isEmpty);
       expect(trackFiles(), isEmpty);
@@ -754,12 +851,10 @@ void main() {
     expect(queue.state.jobs.single.isQueued, isTrue);
   });
 
-  // 7-R1-UI-03: a queue that is disposed while it still holds queued jobs
-  // refuses every transition (markJob is a no-op). pump must not keep
-  // dispatching a job that never becomes Active: each such dispatch ran
-  // _runJob, which found no active job, released the slot and pumped again,
-  // without end (100 % CPU; seen when a failed test's tearDown disposed the
-  // queue under a still-running pool).
+  // A queue that is disposed while it still holds queued jobs refuses every
+  // transition (markJob is a no-op). pump must not keep dispatching a job
+  // that never becomes Active: each such dispatch would run _runJob, find no
+  // active job, release the slot and pump again, without end.
   test('pump dispatches nothing from a disposed queue and returns', () {
     final bounded = _BoundedQueue();
     final pool = WorkerPool(

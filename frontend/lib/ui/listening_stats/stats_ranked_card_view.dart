@@ -21,7 +21,7 @@ double statsRankedCardHeight(BuildContext context) {
   return FeedCardExtent.of(context).height + captions;
 }
 
-/// One ranked card of the statistics: the shared Phase 4 card (or a dimmed
+/// One ranked card of the statistics: the shared card (or a dimmed
 /// stand-in when it no longer resolves) with its rank and numbers.
 class StatsRankedCardView extends ConsumerWidget {
   const StatsRankedCardView({

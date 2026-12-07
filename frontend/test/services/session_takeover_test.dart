@@ -1,9 +1,6 @@
-// signoff-8-logout-warning round 3 (user 2026-11-14): "Maybe we should save
-// these changes and on log in (same user, same server) they are restored."
-//
 // After a rejected session the banner's Log in logs out KEEPING the unsent
 // upload and deletion records (SessionService.logout(keepUnsent: true)).
-// The next login decides, with the proof Phase M already uses to keep and
+// The next login decides, with the proof already used to keep and
 // send unsent plays and edits (SessionService._signIn: the same
 // (instance, user) pair as the binding row):
 //  * same user, same server: the new sign-in takes the records over (their
@@ -11,31 +8,34 @@
 //    nothing is sent by the login itself;
 //  * another user, or another server: nothing is taken over; the user-switch
 //    / different-server sheet counts the kept records among what it removes,
-//    and its reset wipes them before the other sign-in is stored (SC-28).
+//    and its reset wipes them before the other sign-in is stored.
 // A deliberate Settings log-out still removes them (nothing to take over).
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/dead_sign_in_records.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_reset_service.dart';
-import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_service.dart';
+import 'package:frontend/services/uploads/upload_intent_store.dart';
+import 'package:frontend/services/uploads/upload_run_store.dart';
+import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../helpers/fake_clock.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
+import '../helpers/test_container.dart';
+import '../helpers/test_database.dart';
 
 const _alice = Credentials(
   token: 'tok-old',
@@ -45,16 +45,25 @@ const _alice = Credentials(
 );
 
 const _draft = '{"v":1,"edits":{"title":"Typed"}}';
-const _source = '{"path":"/music/a.flac"}';
+const _source = '/music/a.flac';
 
 final _log = <String>[];
 
-/// A removal that fails (review r3 #1: a discard whose removal failed).
+/// A removal that fails (a discard whose removal failed).
 class _FailingRemoval extends DeadSignInRecords {
   _FailingRemoval(AppDatabase db)
       : super(db: db, binding: ServerBindingRepository(db));
   @override
   Future<void> removeAllBut(String currentToken) async =>
+      throw StateError('database is locked');
+}
+
+/// A take-over that fails (the login swallows it and goes on).
+class _FailingTakeOver extends DeadSignInRecords {
+  _FailingTakeOver(AppDatabase db)
+      : super(db: db, binding: ServerBindingRepository(db));
+  @override
+  Future<void> takeOver(String currentToken) async =>
       throw StateError('database is locked');
 }
 
@@ -77,11 +86,11 @@ void main() {
     loginUsername = 'alice';
     loginInstance = 'inst-1';
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase(closeAtEnd: false);
     gate = ControlledGate(db, signedInUserId: 7);
     dir = await Directory.systemTemp.createTemp('osml-takeover-');
     secure = FakeSecureBackend();
-    store = CredentialStore(secure: secure, directory: dir);
+    store = TestCredentialStore(secure: secure);
     await store.save(_alice);
     oldToken = await seedTestBinding(db,
         baseUrl: 'http://s', instanceId: 'inst-1', userId: 7);
@@ -124,26 +133,26 @@ void main() {
     DeadSignInRecords? deadRecords,
   }) {
     final t = transport();
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      httpClientProvider.overrideWithValue(t),
-      sessionUrlProvider.overrideWithValue('http://s'),
-      apiClientProvider.overrideWithValue(testApiClient('http://s', t)),
-      unauthenticatedApiClientProvider
-          .overrideWithValue((url) => testApiClient(url, t)),
-      if (signedIn) credentialsProvider.overrideWithValue(_alice),
-      credentialStoreProvider.overrideWithValue(store),
-      serverBindingGateProvider.overrideWithValue(gate.gate),
-      downloadDirectoryProvider.overrideWithValue(() async => dir),
-      localQuiescablesProvider.overrideWithValue(const []),
-      // The real database wipe, so a reset really removes the records.
-      localResettablesProvider.overrideWithValue([db, store]),
-      onSessionChangedProvider.overrideWithValue(() async {}),
-      if (deadRecords != null)
-        deadSignInRecordsProvider.overrideWithValue(deadRecords),
-    ]);
-    addTearDown(c.dispose);
-    return c;
+    return testContainer(
+      db: db,
+      api: testApiClient('http://s', t),
+      gate: gate.gate,
+      credentials: signedIn ? _alice : null,
+      sessionUrl: 'http://s',
+      overrides: [
+        httpClientProvider.overrideWithValue(t),
+        unauthenticatedApiClientProvider
+            .overrideWithValue((url) => testApiClient(url, t)),
+        credentialStoreProvider.overrideWithValue(store),
+        downloadDirectoryProvider.overrideWithValue(() async => dir),
+        localQuiescablesProvider.overrideWithValue(const []),
+        // The real database wipe, so a reset really removes the records.
+        localResettablesProvider.overrideWithValue([db, store]),
+        onSessionChangedProvider.overrideWithValue(() async {}),
+        if (deadRecords != null)
+          deadSignInRecordsProvider.overrideWithValue(deadRecords),
+      ],
+    );
   }
 
   /// Unsent work of alice's sign-in: a file mid-transfer (with its file
@@ -153,7 +162,7 @@ void main() {
     Future<void> intent(String item, String state, {String? draft}) =>
         db.customStatement(
           'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
-          'display_name, source_descriptor_json, expected_sha256, '
+          'display_name, source_path, expected_sha256, '
           'expected_length, last_state, transfer_operation_uuid, draft_json, '
           'local_binding_id, created_at, updated_at) VALUES '
           "(?, 'b-1', 0, 'a.flac', ?, 'abc', 3, ?, 'xfer-1', ?, ?, 1, 1)",
@@ -218,7 +227,7 @@ void main() {
               .getSingle())
           .data;
       expect(u1['last_state'], 'transferring');
-      expect(u1['source_descriptor_json'], _source);
+      expect(u1['source_path'], _source);
       expect(u1['expected_sha256'], 'abc');
       expect(u1['draft_json'], _draft);
       expect(u1['transfer_operation_uuid'], 'xfer-1');
@@ -232,7 +241,27 @@ void main() {
       expect(states, {'xfer-1': 'sent', 'del-1': 'prepared', 'del-2': 'sent'});
     });
 
-    // Review r3 (crossing #1): only the records the session-ended log-out
+    test('a second keep after a failed take-over keeps the first rows',
+        () async {
+      await seedUnsent();
+      await sessionEndedLogOut();
+      final outcome = await scope(deadRecords: _FailingTakeOver(db))
+          .read(sessionServiceProvider)
+          .login('alice', 'pw');
+      expect(outcome, isA<SignInSucceeded>());
+      expect((await tokens()).toSet(), {oldToken},
+          reason: 'the take-over failed: the rows still carry the first token');
+
+      await sessionEndedLogOut();
+      expect(await rows(), 5, reason: 'kept on the device');
+      await scope().read(sessionServiceProvider).login('alice', 'pw');
+
+      expect((await tokens()).toSet(), {await current()},
+          reason: 'every row of the first sign-in reaches the new one');
+      expect(await rows(), 5);
+    });
+
+    // Only the records the session-ended log-out
     // kept are taken over. Records the user discarded (whose removal failed)
     // and leftovers of older sign-ins are removed, never sent.
     test('a discard whose removal failed is never taken over', () async {
@@ -263,9 +292,87 @@ void main() {
       expect(await rows(), 5, reason: 'del-old is gone');
     });
 
-    // Review r3 (crossing #2): a login that stored the sign-in but did not
+    // A login that stored the sign-in but did not
     // get to the take-over (the app was closed in between) is finished when
     // the stored sign-in resumes.
+    test('runs and intents of the kept token go to the new sign-in, the '
+        "rest are deleted", () async {
+      Future<void> run(String id, String token) => db.customStatement(
+            'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+            "auto_import, state, created_at, updated_at) VALUES (?, ?, "
+            "'folder', 'Music', 0, 'sending', 1, 1)",
+            [id, token],
+          );
+      await seedUnsent();
+      await run('r-kept', oldToken);
+      await run('r-old', 'an-older-sign-in');
+      await db.customStatement(
+        'INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, '
+        'display_name, expected_sha256, last_state, local_binding_id, '
+        "created_at, updated_at) VALUES ('u-old', 'b-0', 0, 'o.flac', 'def', "
+        "'transferring', 'an-older-sign-in', 1, 1)",
+      );
+      await sessionEndedLogOut();
+      await scope().read(sessionServiceProvider).login('alice', 'pw');
+      final now = await current();
+
+      final runs = await db
+          .customSelect('SELECT run_id AS r, local_binding_id AS t '
+              'FROM upload_runs')
+          .get();
+      expect({for (final r in runs) r.read<String>('r'): r.read<String>('t')},
+          {'r-kept': now});
+      final intents = await db
+          .customSelect('SELECT item_uuid AS i, local_binding_id AS t '
+              'FROM upload_intents')
+          .get();
+      expect(
+        {for (final r in intents) r.read<String>('i'): r.read<String>('t')},
+        {'u-1': now, 'u-2': now},
+      );
+    });
+
+    test('a run made through the run store goes to the next login with its '
+        'intents', () async {
+      final binding = ServerBindingRepository(db);
+      final clock = FakeClock();
+      final run = await UploadRunStore(db: db, binding: binding, clock: clock)
+          .create(oldToken,
+              kind: 'files', label: 'Selected files', autoImport: false);
+      await UploadIntentStore(db: db, binding: binding, clock: clock)
+          .insertAll(oldToken, [
+        NewUploadIntent(
+          itemUuid: 'i-run',
+          batchUuid: 'b-run',
+          selectionIndex: 0,
+          displayName: 'a.flac',
+          runId: run.runId,
+          descriptor: const UploadSourceDescriptor(
+            path: '/music/a.flac',
+            length: 3,
+            sha256: 'abc',
+            mtimeMs: null,
+          ),
+        ),
+      ], state: 'transferring');
+      await sessionEndedLogOut();
+      await scope().read(sessionServiceProvider).login('alice', 'pw');
+      final now = await current();
+
+      final runs = await db
+          .customSelect('SELECT run_id AS r, local_binding_id AS t '
+              'FROM upload_runs')
+          .get();
+      expect({for (final r in runs) r.read<String>('r'): r.read<String>('t')},
+          {run.runId: now});
+      final intent = await db
+          .customSelect("SELECT run_id AS r, local_binding_id AS t "
+              "FROM upload_intents WHERE item_uuid = 'i-run'")
+          .getSingle();
+      expect(intent.read<String>('r'), run.runId);
+      expect(intent.read<String>('t'), now);
+    });
+
     test('a resumed stored sign-in takes the kept records over', () async {
       await seedUnsent();
       await sessionEndedLogOut();

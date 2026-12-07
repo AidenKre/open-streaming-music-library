@@ -1,4 +1,4 @@
-"""Shared setup for the 7A.3c recovery/janitor tests: real cover art (so
+"""Shared setup for the recovery/janitor tests: real cover art (so
 "shared art survives" is checked by the real reference rule) and a PNG."""
 
 from io import BytesIO
@@ -24,7 +24,7 @@ def art_ids(db) -> list[int]:
     return [row["id"] for row in sql(db, "SELECT id FROM cover_arts ORDER BY id")]
 
 
-# ---- S2: crash and restart helpers (the real worker + publisher, fake tools) ----
+# ---- crash and restart helpers (the real worker + publisher, fake tools) ----
 
 import itertools  # noqa: E402
 

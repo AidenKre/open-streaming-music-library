@@ -1,5 +1,4 @@
-// M.3b exit proof (Phase M §7.2, SC-27 invariant 14, M-U19 client): the
-// scope's `apiClientProvider` is built from the scope's immutable
+// The scope's `apiClientProvider` is built from the scope's immutable
 // credentials over the shared transport. A request created in scope A
 // carries A's token even when it is sent after the switch to scope B; a 401
 // reaches the scope's `onUnauthorized` hook synchronously, never after the
@@ -84,7 +83,7 @@ class _FlakyTransport extends http.BaseClient {
 }
 
 /// Fixture: these tests are about which scope's token goes out, not about
-/// verification (sign-off OPEN-M-11 has its own tests), so the gate allows.
+/// verification (which has its own tests), so the gate allows.
 class _AllowingGate extends Fake implements ServerBindingGate {
   @override
   bool allowsTokenTo(Uri url) => true;
@@ -135,7 +134,7 @@ void main() {
     transport.held.add('/tracks/slow');
     final a = scope(_alice);
     final pending = a.read(apiClientProvider).getJson(['tracks', 'slow']);
-    // Sign-off OPEN-M-11: the request reaches the transport (it is in
+    // The request reaches the transport (it is in
     // flight) before the switch; one not yet sent when A goes is withheld.
     await pumpEventQueue();
     final notYetSent = a.read(apiClientProvider).getJson(['tracks', 'late']);
@@ -192,7 +191,7 @@ void main() {
     addTearDown(b.dispose);
     b.read(apiClientProvider); // B's client now exists
     retryGate.complete();
-    // Sign-off OPEN-M-11: scope A's permit asks A's gate, which went with
+    // Scope A's permit asks A's gate, which went with
     // A's disposal, so the retry fails closed: withheld, never sent, and
     // never with B's token.
     await expectLater(pending, throwsA(isA<TokenWithheldException>()));
@@ -235,7 +234,7 @@ void main() {
     expect(hookCalls, 0);
   });
 
-  // U16-FE-API-A-07: the scope's token-free client (`withoutToken`, for
+  // The scope's token-free client (`withoutToken`, for
   // public paths) has no 401 hook, and its lost connection is the scope's.
   test("a 401 on the scope's token-free client doesn't call the scope's hook",
       () async {
@@ -275,7 +274,7 @@ void main() {
     expect(without.read(hasSessionProvider), isFalse);
   });
 
-  // Review r1 finding 6: credentials without a session URL are no session
+  // Credentials without a session URL are no session
   // (runners would send requests to '' and flip the app offline).
   test('credentials without a session URL are not a session', () {
     final noUrl = ProviderContainer(

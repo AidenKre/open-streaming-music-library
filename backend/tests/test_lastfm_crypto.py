@@ -1,6 +1,6 @@
-"""9D.1a (spec §7.6, 9-U08b): session keys and approval tokens are stored with
-Fernet under ``LASTFM_CREDENTIAL_KEY``. A value that will not decrypt raises one
-typed error that carries no secret, no chained cause and no context."""
+"""Session keys and approval tokens are stored with Fernet under
+``LASTFM_CREDENTIAL_KEY``. A value that will not decrypt raises one typed error
+that carries no secret, no chained cause and no context."""
 
 import logging
 
@@ -101,7 +101,7 @@ def test_failures_log_nothing(caplog):
     assert caplog.records == []
 
 
-# ── review r1: no hidden context, no untyped escape ─────────────────────────
+# ── no hidden context, no untyped escape ────────────────────────────────────
 
 
 @pytest.mark.parametrize(

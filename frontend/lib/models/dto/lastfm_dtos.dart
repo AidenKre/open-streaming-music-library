@@ -1,5 +1,6 @@
-// Last.fm wire shapes (spec §7.4). Unknown is not zero: a scalar of the
+// Last.fm wire shapes. Unknown is not zero: a scalar of the
 // wrong type is null, never coerced; `fromJson` never throws.
+import 'package:frontend/models/dto/json_fields.dart';
 import 'package:frontend/models/lastfm_authorization_url.dart';
 
 enum LastfmServerState { off, running, stopped, unknown }
@@ -29,7 +30,6 @@ LastfmAccountState _state(Object? v) => switch (v) {
 
 int? _int(Object? v) => v is int ? v : null;
 String? _string(Object? v) => v is String ? v : null;
-int? _count(Object? v) => v is int && v >= 0 ? v : null;
 
 final _badAccountChars = RegExp(
   r'[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]',
@@ -68,11 +68,11 @@ class LastfmCounts {
   factory LastfmCounts._fromJson(Object? json) {
     if (json is! Map) return const LastfmCounts();
     return LastfmCounts(
-      pending: _count(json['pending']),
-      sent: _count(json['sent']),
-      ignored: _count(json['ignored']),
-      failed: _count(json['failed']),
-      dropped: _count(json['dropped']),
+      pending: jsonCountOrNull(json, 'pending'),
+      sent: jsonCountOrNull(json, 'sent'),
+      ignored: jsonCountOrNull(json, 'ignored'),
+      failed: jsonCountOrNull(json, 'failed'),
+      dropped: jsonCountOrNull(json, 'dropped'),
     );
   }
 

@@ -8,7 +8,7 @@ import 'package:frontend/ui/widgets/library_action_menu.dart';
 /// [TrackCard].
 ///
 /// Renders a square cover with an optional download badge overlay, a title
-/// and optional subtitle. Its actions are [menu] (built by the one SC-06
+/// and optional subtitle. Its actions are [menu] (built by the one
 /// menu builder, `buildLibraryActionMenu`): long-press opens it, and on
 /// desktop a visible overflow button does too (long-press can't be the only
 /// way to discover actions). The card holds no action logic of its own; the
@@ -26,7 +26,7 @@ class LibraryCard extends StatelessWidget {
   /// Only for the "x/y" progress text while downloading.
   final AsyncValue<({int downloaded, int total})?> downloadCounts;
 
-  /// The card's scope availability (SC-06): decides the downloaded badge.
+  /// The card's scope availability: decides the downloaded badge.
   final PlaybackAvailability availability;
 
   /// Rendered dimmed (e.g. offline and not playable). Navigation and the

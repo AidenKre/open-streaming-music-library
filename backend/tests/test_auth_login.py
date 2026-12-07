@@ -1,4 +1,4 @@
-"""Phase M.1a (M-U10, M-U11, spec §5.2): ``POST /auth/login``.
+"""``POST /auth/login``.
 
 Same body as register → 200 with the same shape. An unknown, disabled or
 deleting user and a wrong password all answer 401 ``invalid_credentials``,
@@ -203,7 +203,7 @@ def test_a_malformed_body_is_422_without_echoing_input(client):
     assert all("input" not in item for item in response.json()["detail"])
 
 
-# ── review r1 #2: an admin change racing a login ────────────────────────────
+# ── an admin change racing a login ──────────────────────────────────────────
 
 def _change_during_verify(client, monkeypatch, statement, params=()):
     """Run ``statement`` from another connection while login verifies, like an
@@ -247,7 +247,7 @@ def test_a_password_reset_during_a_rehashing_login_is_not_undone(client, monkeyp
 
 
 def test_two_rehashing_logins_with_the_right_password_both_succeed(client, monkeypatch):
-    """Pre-merge A1-01: two sign-ins on a hash with old parameters both verify
+    """Two sign-ins on a hash with old parameters both verify
     against it and both rehash; the one that stores second finds the first's
     new hash. That is not a password reset: it signs in too."""
     from app.auth import accounts
@@ -278,7 +278,7 @@ def test_two_rehashing_logins_with_the_right_password_both_succeed(client, monke
 
 
 def test_a_login_whose_own_rehash_was_busy_still_signs_in_after_another_rehash(client, monkeypatch):
-    """Pre-merge A1-01 review: the login that loses the race may have had no
+    """The login that loses the race may have had no
     hashing slot for its own rehash; it signs in all the same."""
     from app.auth import accounts
     from app.auth.passwords import AuthBusy

@@ -1,8 +1,8 @@
-"""Admin CLI: ``uv run python -m app.cli users ...`` (spec §6.4)."""
+"""Admin CLI: ``uv run python -m app.cli users ...``."""
 
-import sqlite3
 import argparse
 import getpass
+import json
 import os
 import sys
 import time
@@ -11,10 +11,18 @@ from datetime import datetime, timezone
 
 from app.auth.passwords import AuthBusy, WeakPassword, hash_password, validate_password
 from app.auth.usernames import username_key
-from app.config import Settings
+from app.core.byte_sizes import SizeTooSmall, format_bytes, parse_size
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
+from app.core.sqlite_busy import is_sqlite_busy
+from app.core.storage_limit import StorageLimitKind
 from app.services.library_check import (
     ReportNotWritten, ReportOutput, check_library, files_tracks_reach,
+)
+from app.services.work_monitor import (
+    MONITOR_INTERVAL_S,
+    SOURCE_LEVELS,
+    STATUS_VERSION,
+    WORK_STATUS_KEY,
 )
 from app.services.user_delete import (
     RECORDED_ROOT_KEYS,
@@ -23,13 +31,16 @@ from app.services.user_delete import (
     check_delete_guards,
     run_user_delete,
 )
-from app.database.database import (
-    DatabaseMissing,
-    DatabaseUnreadable,
+from app.database import DatabaseError
+from app.database.database import Database, server_database
+from app.database.lastfm import (
     LastfmPurgeBusy,
     LastfmPurgeIncomplete,
+)
+from app.database.schema import (
+    DatabaseMissing,
+    DatabaseUnreadable,
     SchemaVersionRefused,
-    server_database,
 )
 
 
@@ -46,12 +57,17 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="app.cli", description="The OSML server's admin tool.")
     sub = parser.add_subparsers(dest="group", required=True, parser_class=_Parser)
 
-    def command(group, name, text):  # one sentence: in the group's list and its own help
+    def command(group, name, text):
         return group.add_parser(name, help=text, description=text)
 
     users = command(sub, "users", "Manage user accounts.")
     cmds = users.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    command(cmds, "list", "List every user with their role, folder and track count.")
+    command(
+        cmds, "list",
+        "List every user with their role, folder and track count. A limit that follows "
+        "the default is shown with the value of STORAGE_LIMIT_DEFAULT_BYTES in this "
+        "tool's settings; the running server uses a changed value only after a restart.",
+    )
     for name, text in (
         ("reset-password", "Set a new password for a user and sign them out everywhere."),
         ("disable", "Stop a user from signing in and sign them out (their data stays)."),
@@ -59,6 +75,15 @@ def _build_parser() -> argparse.ArgumentParser:
         ("delete", "Delete a user and all their data; the server must be stopped."),
     ):
         command(cmds, name, text).add_argument("name", help="the username")
+    limit = command(
+        cmds, "set-storage-limit",
+        "Set a user's storage limit for uploads from the app: a size such as 200G, none, "
+        "or default. Files in the user's import folder count toward it but are never "
+        "refused for it. The default is STORAGE_LIMIT_DEFAULT_BYTES in this tool's "
+        "settings; the running server uses a changed value only after a restart.",
+    )
+    limit.add_argument("name", help="the username")
+    limit.add_argument("value", help="a size such as 200G")
     lastfm = command(sub, "lastfm", "Manage the Last.fm data of every user.")
     lastfm_cmds = lastfm.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
@@ -75,18 +100,29 @@ def _build_parser() -> argparse.ArgumentParser:
         "the server. It lists the files no track uses, the tracks whose file is "
         "missing and what could not be read, for one user or every user.",
     ).add_argument("name", nargs="?", help="the username (default: every user)")
+    work = command(sub, "work", "Look at the server's background work.")
+    work_cmds = work.add_subparsers(dest="command", required=True, parser_class=_Parser)
+    command(
+        work_cmds, "status",
+        "Print what waits in each background source, the budget and the age of the "
+        "figures; it runs beside the server and writes nothing.",
+    )
     return parser
 
 
-# Commands that take the instance lock and refuse while the server runs, with the
-# trailing phrase of the refusal.
+# Commands that take the instance lock and refuse while another OSML process holds
+# it, with what the refusal says was left undone.
 _LOCKED_COMMANDS = {
-    ("users", "delete"): "stop it before deleting a user.",
-    ("lastfm", "purge"): "stop it before purging Last.fm data.",
+    ("users", "delete"): "deleted",
+    ("lastfm", "purge"): "purged",
 }
 
 
 _NO_CONFIRMATION = "No confirmation was read; nothing was deleted."
+_NOT_A_LIMIT = (
+    "Not a storage limit: '{value}'. Give a size such as 200G or 750M, none, or default. "
+    "Nothing was changed."
+)
 _NO_PASSWORD = "No answer was read at the prompt; the password was not changed."
 
 
@@ -105,9 +141,162 @@ def _iso(ts) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _list(db, out) -> int:
-    print("id\tusername\trole\tfolder\tcreated\tdisabled\tdeleting\ttracks", file=out)
+def _set_storage_limit(db: Database, user, value, settings, out, err, typed_name) -> int:
+    """Store the user's own limit: a size, none, or default. Everything is checked
+    before the write."""
+    kind, nbytes = StorageLimitKind.BYTES, None
+    if value.strip().lower() == "default":
+        kind = StorageLimitKind.DEFAULT
+    else:
+        try:
+            nbytes = parse_size(value)
+        except ValueError as exc:
+            if isinstance(exc, SizeTooSmall):
+                print(
+                    "A limit of zero would refuse every upload. Give a size, none for no "
+                    "limit, or default. Nothing was changed.",
+                    file=err,
+                )
+            else:
+                print(_NOT_A_LIMIT.format(value=value), file=err)
+            return 2
+        if nbytes is None:
+            kind = StorageLimitKind.NONE
+    try:
+        changed = db.set_storage_limit(kind, nbytes, owner_id=user["id"])
+    except DatabaseError as exc:
+        if is_sqlite_busy(exc):
+            print(
+                f"The database is busy ({exc}); nothing was changed. Run the command again.",
+                file=err,
+            )
+        else:
+            print(f"The database could not be written ({exc}); nothing was changed.", file=err)
+        return 1
+    if not changed:
+        print(f"No user named '{typed_name}'", file=err)
+        return 1
+    default = settings.storage_limit_default_bytes
+    try:
+        usage = db.owner_usage(owner_id=user["id"], default_limit_bytes=default)
+    except DatabaseError as exc:
+        print(
+            f"{user['username']}: the limit was changed; the usage could not be read now ({exc}).",
+            file=out,
+        )
+        return 0
+    limit = "none" if usage.limit_bytes is None else format_bytes(usage.limit_bytes)
+    if usage.limit_kind is StorageLimitKind.DEFAULT:
+        limit += " (default)"
+    if usage.sizes_unknown > 0:
+        tracks = "1 track" if usage.sizes_unknown == 1 else f"{usage.sizes_unknown} tracks"
+        library = (
+            f"at least {format_bytes(usage.library_known)} in the library "
+            f"({tracks} of unknown size)"
+        )
+    else:
+        library = f"{format_bytes(usage.library_known)} in the library"
+    print(
+        f"{user['username']}: limit {limit}, {library}, {format_bytes(usage.counted)} waiting",
+        file=out,
+    )
+    return 0
+
+
+_NO_FIGURES = (
+    "No figures yet: the server has not measured its work since this database was created."
+)
+
+
+def _stored_work_status(db: Database, err):
+    """The work monitor's stored value: (value, True), (None, True) when there is none
+    (or it is of another format), (None, False) when it could not be read."""
+    try:
+        raw = db.read_setting(WORK_STATUS_KEY)
+    except (DatabaseError, OSError) as exc:
+        print(f"could not read the stored figures ({exc})", file=err)
+        return None, False
+    if not raw:
+        return None, True
+    try:
+        value = json.loads(raw)
+        if value["v"] != STATUS_VERSION:
+            return None, True
+        int(value["taken_at"])
+        if not isinstance(value["sources"], dict):  # identity is absent while its worker is off
+            return None, True
+    except (ValueError, KeyError, TypeError):
+        return None, True
+    return value, True
+
+
+def _or_unknown(value, fmt="{}") -> str:
+    return "unknown" if value is None else fmt.format(value)
+
+
+def _work_status(db: Database, out, err) -> int:
+    status, readable = _stored_work_status(db, err)
+    if not readable:
+        return 1
+    if status is None:
+        print(_NO_FIGURES, file=out)
+        return 0
+    taken_at = int(status["taken_at"])
+    # The day's figures are the monitor's, as its warning printed them; a value stored
+    # without them reads as unknown.
+    finished_24h = status.get("finished_24h") or {}
+    change_24h = status.get("change_24h") or {}
+    for source, level in SOURCE_LEVELS:
+        figure = status["sources"].get(source, {}).get(level)
+        if figure is None:  # identity is absent while its worker is off
+            continue
+        change = change_24h.get(f"{source}/{level}")
+        finished = finished_24h.get(f"{source}/{level}")
+        oldest = figure["oldest_age_s"]
+        line = (
+            f"work backlog: source={source} level={level} waiting={figure['waiting']} "
+            f"oldest_age_s={_or_unknown(oldest)} "
+            f"change_24h={_or_unknown(change, '{:+d}')} "
+            f"finished_24h={_or_unknown(finished)} "
+            f"budget_now={status['budget']} budget_zero_s_24h={status['budget_zero_s_24h']}"
+        )
+        if source == "identity":
+            layers = status["sources"]["identity"]["layers"]
+            line += (
+                f" exact={layers['exact']} fingerprint={layers['fingerprint']}"
+                f" match={layers['match']}"
+            )
+        print(line, file=out)
+    age = max(0, int(time.time()) - taken_at)
+    # Missing, or None (a fixed pool measures no load): unknown.
+    print(
+        f"budget={status['budget']} base={_or_unknown(status.get('base_budget'))} "
+        f"playback={_or_unknown(status.get('playback'))} "
+        f"other_load={_or_unknown(status.get('other_load'), '{:.1f}')} "
+        f"hard_maximum={status['hard_maximum']} taken_s_ago={age}",
+        file=out,
+    )
+    if age > 3 * MONITOR_INTERVAL_S:
+        print(
+            f"The figures are {age} s old: the server may not be running, or its work monitor "
+            "could not measure (see the server's log).",
+            file=out,
+        )
+    return 0
+
+
+def _list(db: Database, settings, out) -> int:
+    print(
+        "id\tusername\trole\tfolder\tcreated\tdisabled\tdeleting\ttracks\tlibrary_bytes"
+        "\tlibrary_sizes_unknown\twaiting_bytes\tlimit_bytes\tlimit_source",
+        file=out,
+    )
     for u in db.list_users():
+        usage = db.owner_usage(
+            owner_id=u["id"], default_limit_bytes=settings.storage_limit_default_bytes
+        )
+        limit = "none" if usage.limit_bytes is None else usage.limit_bytes
+        source = "default" if usage.limit_kind is StorageLimitKind.DEFAULT else "user"
         role = "master-admin" if u["is_master_admin"] else "admin" if u["is_admin"] else "user"
         print(
             "\t".join(
@@ -116,6 +305,7 @@ def _list(db, out) -> int:
                     u["id"], u["username"], role, u["library_folder"],
                     _iso(u["created_at"]), _iso(u["disabled_at"]),
                     _iso(u["deleting_at"]), u["track_count"],
+                    usage.library_known, usage.sizes_unknown, usage.counted, limit, source,
                 )
             ),
             file=out,
@@ -136,7 +326,9 @@ def main(
     except SystemExit as exc:  # --help
         return exc.code if isinstance(exc.code, int) else 0
     if settings is None:
-        settings = Settings()
+        settings = _load_settings(err)
+        if settings is None:
+            return 2
     lock = None
     if (args.group, args.command) in _LOCKED_COMMANDS:
         # Read-only schema check first: nothing is created for a wrong data dir.
@@ -147,8 +339,10 @@ def main(
             lock = acquire_instance_lock(Path(settings.app_data_dir))
         except InstanceLockHeld:
             print(
-                f"The server is running (it holds {lock_path}); "
-                + _LOCKED_COMMANDS[(args.group, args.command)],
+                f"Another OSML process is using this data folder (it holds {lock_path}): a "
+                "running server, or an admin command that is still working. Stop it or wait "
+                "for it to finish, then run the command again; nothing was "
+                f"{_LOCKED_COMMANDS[(args.group, args.command)]}.",
                 file=err,
             )
             return 1
@@ -159,7 +353,27 @@ def main(
             lock.release()
 
 
-def _schema_ok(db, err) -> bool:
+def _load_settings(err):
+    """The server's settings, or None after one line naming each refused one."""
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    try:
+        return Settings()
+    except ValidationError as exc:
+        # A rule over the whole model has no setting in its location; its
+        # message names the settings it compares.
+        refused = "; ".join(
+            (f"{'.'.join(str(p) for p in e['loc']).upper()}: " if e["loc"] else "")
+            + e["msg"].removeprefix("Value error, ").replace("\n", " ")
+            for e in exc.errors()
+        )
+        print(f"The settings are refused, so nothing was done. {refused}", file=err)
+        return None
+
+
+def _schema_ok(db: Database, err) -> bool:
     try:
         db.require_current_schema()
     except (DatabaseMissing, SchemaVersionRefused, DatabaseUnreadable) as exc:
@@ -177,17 +391,20 @@ def _folder_bytes(folder: Path) -> int:
         for name in files:
             path = os.path.join(dirpath, name)
             if not os.path.islink(path):
-                total += os.path.getsize(path)
+                try:
+                    total += os.path.getsize(path)
+                except FileNotFoundError:  # removed while the walk ran
+                    continue
     return total
 
 
-def _roots_match_server(db, settings, err, *, ending="nothing was deleted") -> bool:
+def _roots_match_server(db: Database, settings, err, *, ending="nothing was deleted") -> bool:
     """Fails closed: recorded roots that cannot be read or parsed refuse the
     delete. Nothing recorded at all (the server never started) proceeds."""
     for key in RECORDED_ROOT_KEYS:
         try:
             recorded = db.read_setting(key)
-        except (sqlite3.Error, OSError) as exc:
+        except (DatabaseError, OSError) as exc:
             print(
                 f"could not read the server's recorded folders ({exc}); {ending}",
                 file=err,
@@ -217,7 +434,7 @@ def _roots_match_server(db, settings, err, *, ending="nothing was deleted") -> b
     return True
 
 
-def _delete(db, user, settings, out, err, confirm) -> int:
+def _delete(db: Database, user, settings, out, err, confirm) -> int:
     name = user["username"]
     if not _roots_match_server(db, settings, err):
         return 1
@@ -250,7 +467,7 @@ def _delete(db, user, settings, out, err, confirm) -> int:
     return 0
 
 
-def _lastfm_purge(db, out, err, confirm) -> int:
+def _lastfm_purge(db: Database, out, err, confirm) -> int:
     answer = _ask(
         confirm, "Type purge to delete every user's Last.fm connection and queued scrobbles: "
     )
@@ -285,7 +502,7 @@ def _lastfm_purge(db, out, err, confirm) -> int:
     return 0
 
 
-def _library_check(db, settings, name, out, err) -> int:
+def _library_check(db: Database, settings, name, out, err) -> int:
     """Read-only; runs beside the server. Findings are not an error; a user not
     checked in full (not checked, or something unreadable) is: exit 1. It
     never ends in a traceback: Ctrl-C, a database error and an output that
@@ -298,7 +515,7 @@ def _library_check(db, settings, name, out, err) -> int:
     except KeyboardInterrupt:
         print("The check was stopped.", file=err)
         return 1
-    except sqlite3.Error as exc:  # its text holds no path
+    except DatabaseError as exc:  # its text holds no path
         print(
             f"The check stopped: the database could not be read ({exc}); "
             "run library check again.",
@@ -315,7 +532,7 @@ def _library_check(db, settings, name, out, err) -> int:
         return 1
 
 
-def _check_users(db, settings, name, out, err) -> int:
+def _check_users(db: Database, settings, name, out, err) -> int:
     if name is None:
         everyone = db.list_user_folders()
         users = sorted(everyone, key=lambda u: u["id"])
@@ -354,20 +571,24 @@ def _run(args, settings, out, err, prompt, confirm) -> int:
         return _lastfm_purge(db, out, err, confirm)
     if args.group == "library":
         return _library_check(db, settings, args.name, out, err)
+    if args.group == "work":
+        return _work_status(db, out, err)
     if args.command == "list":
-        return _list(db, out)
+        return _list(db, settings, out)
     user = db.get_user_by_username_key(username_key(args.name))
     if user is None:
         print(f"No user named '{args.name}'", file=err)
         return 1
     name = user["username"]
-    if user["is_master_admin"]:
+    if user["is_master_admin"] and args.command != "set-storage-limit":
         print(f"{name} is the master admin; it is managed through .env", file=err)
         return 1
     if user["deleting_at"] is not None and args.command != "delete":
         print(f"{name} is being deleted; run `users delete {name}` to finish", file=err)
         return 1
     now = int(time.time())
+    if args.command == "set-storage-limit":
+        return _set_storage_limit(db, user, args.value, settings, out, err, args.name)
     if args.command in ("disable", "enable"):
         db.set_user_disabled(user["id"], args.command == "disable", now)
         print(f"{name} {args.command}d", file=out)

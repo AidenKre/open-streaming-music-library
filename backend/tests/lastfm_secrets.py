@@ -45,7 +45,7 @@ def valid_env(**overrides: str) -> dict[str, str]:
         "LASTFM_API_KEY": API_KEY,
         "LASTFM_API_SECRET": API_SECRET,
         "LASTFM_CREDENTIAL_KEY": CREDENTIAL_KEY,
-        # 9D.2b: no app test starts a sender whose client would use the real
+        # No app test starts a sender whose client would use the real
         # Last.fm URL; the sender's own app tests turn it on with a fake class.
         "ENABLE_LASTFM_SENDER": "false",
     }

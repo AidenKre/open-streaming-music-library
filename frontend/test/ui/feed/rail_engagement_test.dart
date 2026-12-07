@@ -1,10 +1,9 @@
-// Phase 9 §5 para 3 (user decision 2026-10-31) / plan D9, O8: a rail opts in
-// to telling its surface whether the user is looking into it — at its start
-// offset or scrolled in, and whether a pointer (finger, mouse button,
-// trackpad pan) is down on it. A surface-supplied notice floats over the rail
-// without moving anything, and a caption sits under the title. The recents
-// rail passes none of these and is unchanged (its own tests).
-import 'package:drift/native.dart';
+// A rail opts in to telling its surface whether the user is looking into
+// it — at its start offset or scrolled in, and whether a pointer (finger,
+// mouse button, trackpad pan) is down on it. A surface-supplied notice
+// floats over the rail without moving anything, and a caption sits under
+// the title. The recents rail passes none of these and is unchanged (its
+// own tests).
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,6 +13,7 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/new_activity_notice.dart';
 
 import '../browse_harness.dart';
+import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,
@@ -41,14 +41,11 @@ void main() {
   late int noticeTaps;
 
   setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
+    db = testDatabase();
     harness = await BrowseHarness.create(db);
+    addTearDown(harness.dispose);
     reports = [];
     noticeTaps = 0;
-  });
-  tearDown(() async {
-    await harness.dispose();
-    await db.close();
   });
 
   Future<void> pumpRail(

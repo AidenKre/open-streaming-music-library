@@ -2,16 +2,16 @@ import 'package:frontend/models/collection_ref.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
 
-/// The entity a user explicitly asked to play (Phase 5 §6). Null intent on
-/// a request means no clicked entity (automations, shuffle-all).
+/// The entity a user explicitly asked to play. Null intent on a request
+/// means no clicked entity (automations, shuffle-all).
 class HistoryIntent {
   const HistoryIntent(this.entityType, this.entityRef);
   const HistoryIntent.track(String trackUuid) : this('track', trackUuid);
 
-  /// SC-06 model function: the clicked entity of a scope action. A track
-  /// (or a one-track list) is a track click. Album/artist scopes give one
-  /// collection intent via [CollectionRef] (never one click per member
-  /// track), or null until SC-04 readiness holds for [binding].
+  /// The clicked entity of a scope action. A track (or a one-track list) is
+  /// a track click. Album/artist scopes give one collection intent via
+  /// [CollectionRef] (never one click per member track), or null until
+  /// [binding] can carry collection refs.
   static HistoryIntent? forScope(
           LibraryScope scope, ServerBindingRecord? binding) =>
       switch (scope) {

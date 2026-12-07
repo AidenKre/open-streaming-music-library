@@ -135,9 +135,9 @@ void main() {
         reason: 'the temporary file must be cleaned up on filesystem failure');
   });
 
-  // SP-PE-FE-12 / U25-B-03: two downloads of one cover (two tiles, or a
-  // track download and a tile) used to share one fixed temp file: one
-  // rename moved the other's bytes away, and its own rename then failed.
+  // Two downloads of one cover (two tiles, or a track download and a tile) used
+  // to share one fixed temp file: one rename moved the other's bytes away, and
+  // its own rename then failed.
   test('two concurrent downloads of one cover both succeed', () async {
     final release = Completer<void>();
     var requests = 0;
@@ -162,10 +162,9 @@ void main() {
         reason: 'no temporary file is left behind');
   });
 
-  // Review #1 (TR-SWITCH-07 follow-up): the reset no longer waits for ever
-  // on a download worker, and a worker may be fetching a track's cover. A
-  // cover whose response lands after the reset is the previous library's
-  // picture and must not be stored.
+  // A reset does not wait for ever on a download worker, and a worker may be
+  // fetching a track's cover. A cover whose response lands after the reset is
+  // the previous library's picture and must not be stored.
   test('a cover whose response lands after a reset is not stored', () async {
     final release = Completer<void>();
     final sent = Completer<void>();
@@ -198,7 +197,7 @@ void main() {
     expect(store.has(3), isFalse);
   });
 
-  // Section 6 #8: the downloads' cover clean-up.
+  // The downloads' cover clean-up.
   test('removeIfUnused deletes a cover only when nothing uses it', () async {
     final store = await buildStore();
     store.fileFor(4).writeAsBytesSync([1]);
@@ -246,10 +245,10 @@ void main() {
     expect(store.has(1), isFalse);
   });
 
-  // TR-SWITCH-02: after a reset (log-out, server switch) the next library's
-  // cover with the same id is a different picture at the same file path. A
-  // decoded image kept in Flutter's image cache under that path would keep
-  // showing the previous library's cover.
+  // After a reset (log-out, server switch) the next library's cover with the
+  // same id is a different picture at the same file path. A decoded image kept
+  // in Flutter's image cache under that path would keep showing the previous
+  // library's cover.
   test('reset evicts decoded cover images from the image cache', () async {
     final store = await buildStore(
       client: MockClient((_) async => http.Response.bytes([1, 2], 200)),

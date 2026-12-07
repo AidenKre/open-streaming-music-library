@@ -25,13 +25,6 @@ void main() {
       expect(track.actions, isEmpty);
     });
 
-    test('round-trips through toJson', () {
-      final info = defaultAppInfo();
-      final back = AppInfo.fromJson(info.toJson());
-      expect(back.entity('track')!.fields.map((f) => f.key),
-          info.entity('track')!.fields.map((f) => f.key));
-    });
-
     test('parses the conversion block', () {
       final info = AppInfo.fromJson({
         'entities': {'track': {'fields': [], 'actions': ['convert']}},
@@ -56,17 +49,71 @@ void main() {
       expect(info.conversion.bitratePresets, isEmpty);
     });
 
-    test('conversion block round-trips through toJson', () {
-      const original = ConversionCapabilities(
-        targets: [
-          ConversionTargetInfo(codec: 'mp3', isLossless: false),
-          ConversionTargetInfo(codec: 'alac', isLossless: true),
+    test('conversion block parses from a JSON map', () {
+      final back = ConversionCapabilities.fromJson({
+        'targets': [
+          {'codec': 'mp3', 'is_lossless': false},
+          {'codec': 'alac', 'is_lossless': true},
         ],
-        bitratePresets: [320, 192],
-      );
-      final back = ConversionCapabilities.fromJson(original.toJson());
+        'bitrate_presets': [320, 192],
+      });
       expect(back.targets.map((t) => t.codec), ['mp3', 'alac']);
+      expect(back.targets.map((t) => t.isLossless), [false, true]);
       expect(back.bitratePresets, [320, 192]);
+    });
+  });
+
+  group('AppInfo.fromJson with a malformed entry', () {
+    test('a malformed conversion target leaves the feature blocks live and '
+        'drops conversion', () {
+      final info = AppInfo.fromJson({
+        'entities': {'track': {'fields': [], 'actions': []}},
+        'conversion': {
+          'targets': [
+            {'codec': 'aac', 'is_lossless': 'no'},
+          ],
+          'bitrate_presets': [320],
+        },
+        'history': {'version': 1},
+      });
+
+      expect(info.conversion.targets, isEmpty);
+      expect(info.conversion.bitratePresets, isEmpty);
+      expect(info.features.history, isNotNull);
+      expect(info.entity('track'), isNotNull);
+    });
+
+    test('a malformed entity is dropped and the others and the feature '
+        'blocks stay', () {
+      final info = AppInfo.fromJson({
+        'entities': {
+          'album': {'fields': 'title', 'actions': []},
+          'track': {
+            'fields': [
+              {'key': 'title', 'label': 'Title', 'valueType': 'text'},
+            ],
+            'actions': [],
+          },
+        },
+        'history': {'version': 1},
+      });
+
+      expect(info.entity('album'), isNull);
+      expect(info.entity('track')!.fields.map((f) => f.key), ['title']);
+      expect(info.features.history, isNotNull);
+    });
+
+    test('an entities or conversion value that is not an object reads as '
+        'absent', () {
+      final info = AppInfo.fromJson({
+        'entities': [1, 2],
+        'conversion': 'aac',
+        'history': {'version': 1},
+      });
+
+      expect(info.entities, isEmpty);
+      expect(info.conversion.targets, isEmpty);
+      expect(info.features.history, isNotNull);
     });
   });
 

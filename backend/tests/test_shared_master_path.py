@@ -1,7 +1,7 @@
 """Two catalog rows must never come to name one file, and a deletion must
-never take a file that another track's row names (pre-merge review B1-01).
+never take a file that another track's row names.
 
-The way in the review describes: track A's master is missing; a tag edit (or a
+The way in: track A's master is missing; a tag edit (or a
 conversion to another file type) moves track B's file to the path A's row
 still names; deleting A then moves "A's master" into the deletion's holding
 folder and unlinks it: it is B's file.
@@ -19,7 +19,7 @@ import pytest
 
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from tests import deletion_world as deletion
-from tests.replace_matrix_rig import WRITERS, build_world
+from tests.replace_matrix_rig import WRITERS, replace_worlds  # noqa: F401  (replace_worlds is a fixture)
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
 
 
@@ -46,12 +46,12 @@ def a_track_whose_master_is_missing(world, path: Path) -> str:
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
 def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path(
-    tmp_path, monkeypatch, name
+    tmp_path, replace_worlds, name
 ):
     """A's master is missing. B is edited (W1) or converted to another file
     type (W2) so that its new path is the one A's row names. Then A is deleted.
     Whatever each step answers, B still has its file afterwards."""
-    world = build_world(tmp_path, monkeypatch, WRITERS[name])
+    world = replace_worlds(tmp_path, WRITERS[name])
     a = a_track_whose_master_is_missing(world, world.new)
 
     try:
@@ -105,7 +105,7 @@ def test_a_deletion_never_moves_a_file_another_tracks_row_names(library, spellin
     world = library
     a = deletion.add_master(world, REL, create_file=False)
     path = world.root(world.owner) / REL
-    # Two rows naming one file: the state the unique index now refuses.
+    # Two rows naming one file: the state the unique index refuses.
     allow_two_tracks_on_one_path(world.db)
     b = deletion.add_master(
         world, REL, title="B", data=b"track B's audio",

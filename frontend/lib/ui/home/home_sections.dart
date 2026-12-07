@@ -7,16 +7,16 @@ import 'package:frontend/repositories/home_suggestions_service.dart'
 // controller needs neither the Home page nor the feed view. It imports only
 // the `SuggestionRail` enum.
 
-/// Stable Home section ids, in feed order (SC-07). Reserving an id fixes its
-/// position; it does not render anything until its phase registers a spec.
+/// Stable Home section ids, in feed order. Reserving an id fixes its
+/// position; it does not render anything until its feature registers a spec.
 abstract final class HomeSectionIds {
   static const search = 'home.search';
   static const syncStatus = 'home.sync_status'; // library sync feedback
   static const entryPoints = 'home.entry_points';
-  static const filters = 'home.filters'; // Phase 6 (the Downloaded chip)
-  static const recents = 'home.recents'; // Phase 6
-  static const rediscover = 'home.rediscover'; // Phase 9B
-  static const moreFromArtists = 'home.more_from_artists'; // Phase 9B
+  static const filters = 'home.filters'; // the Downloaded chip
+  static const recents = 'home.recents';
+  static const rediscover = 'home.rediscover';
+  static const moreFromArtists = 'home.more_from_artists';
 
   static const order = [
     search,
@@ -35,7 +35,7 @@ String homeSectionIdOf(SuggestionRail rail) => switch (rail) {
   SuggestionRail.moreFromArtists => HomeSectionIds.moreFromArtists,
 };
 
-/// Whether the user is looking into a rail (Phase 9 §5): at its start offset
+/// Whether the user is looking into a rail: at its start offset
 /// or scrolled in, and whether a pointer is down on it.
 @immutable
 class RailEngagement {

@@ -1,4 +1,4 @@
-"""Phase M.1a (M-U10, spec §5.1): the password rules in ``app/auth/passwords.py``.
+"""The password rules in ``app/auth/passwords.py``.
 
 Passwords are NFC-normalized, and the 8–1024 length rule counts characters of
 the normalized form. A composed and a decomposed spelling of one password
