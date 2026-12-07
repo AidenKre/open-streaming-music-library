@@ -68,3 +68,24 @@ jobs:
       - run: uv run pytest -n 4 -rs -m large_archive
         env:
           OSML_LARGE_ARCHIVE: "1"
+
+  # The Linux jobs skip the tests that need macOS: a disk that ignores letter
+  # case, or F_FULLFSYNC. This runs the files that hold them.
+  backend-macos:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: brew install ffmpeg
+      - run: uv sync --locked
+      - run: >-
+          uv run pytest -rs
+          tests/test_import_dirs.py
+          tests/test_journal_edit_fence.py
+          tests/test_master_replace_faults.py
+          tests/test_staged_file_flush.py
+          tests/test_track_editor_case_rename.py
