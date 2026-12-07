@@ -55,4 +55,24 @@ jobs:
       - run: dart run tool/gen_test_shards.dart --shards 3
       - run: flutter test --concurrency=3 --timeout 15s test_shards/shard_*.dart
       - run: if [ -s test_shards/excluded.txt ]; then flutter test --timeout 15s $(cat test_shards/excluded.txt); fi
+      # A timing budget, so it runs by itself; the shards skip it.
+      - run: flutter test --concurrency=1 --timeout 200s test/repositories/suggestion_pools_perf_test.dart
+        env:
+          OSML_PERF_EVIDENCE: "1"
       - run: flutter build macos --debug
+
+  large-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - run: uv sync --locked
+      # The archives of 100,000 entries, which the backend job leaves out.
+      - run: uv run pytest -n 4 -rs -m large_archive
+        env:
+          OSML_LARGE_ARCHIVE: "1"
