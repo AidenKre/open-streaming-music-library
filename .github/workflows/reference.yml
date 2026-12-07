@@ -1,0 +1,39 @@
+name: reference
+
+# The README's reference command: each Flutter test file in its own process. It
+# finds a test that passes only next to its shard's neighbours. Not a required
+# check.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - .github/workflows/reference.yml
+      - .github/workflows/checks.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reference-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  frontend-reference:
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run build_runner build --delete-conflicting-outputs
+      # 3 is the runner's core count; flutter test would run fewer files at once.
+      - run: flutter test --concurrency=3 --timeout 15s

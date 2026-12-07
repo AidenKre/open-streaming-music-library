@@ -59,7 +59,8 @@ def test_every_case_variant_the_listing_shows_is_removed(setup, monkeypatch):
     settings, db, sam, removed = setup
     root = settings.user_import_dir
     variants = [root / "Sam", root / "SAM"]
-    variants[0].mkdir(parents=True)
+    for variant in variants:
+        variant.mkdir(parents=True, exist_ok=True)
     (root / "alex").mkdir()
     monkeypatch.setattr(
         user_delete, "matching_import_dirs", lambda base, folder: list(variants)

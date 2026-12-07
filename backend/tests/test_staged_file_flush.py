@@ -76,7 +76,7 @@ def test_the_helper_issues_a_full_flush_on_macos_and_fsync_elsewhere(tmp_path, m
         assert seen == ["fsync"]
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="F_FULLFSYNC is macOS only")
+@pytest.mark.skipif(sys.platform != "darwin", reason="F_FULLFSYNC exists on macOS only")
 def test_a_file_system_without_a_full_flush_falls_back_to_fsync(tmp_path, monkeypatch):
     f = tmp_path / "staged.m4a"
     f.write_bytes(b"data")

@@ -1,3 +1,4 @@
+import os
 import threading
 import time
 from pathlib import Path
@@ -698,6 +699,8 @@ class TestEncodedCache:
         for i in range(2):
             src = self._stage_source(tmp_path, f"e{i}.m4a", b"x" * 60)
             cache.insert(f"uuid-{i}", "192", src)
+            # Linux file times are coarse enough to tie between two writes.
+            os.utime(cache.path_for(f"uuid-{i}", "192"), (1000 + i, 1000 + i))
         # Touch uuid-0 so it becomes most recent.
         assert cache.get("uuid-0", "192") is not None
         # Insert a third entry; eviction should choose uuid-1.

@@ -97,7 +97,7 @@ def _case_insensitive(path):
 def test_a_case_alias_of_a_nested_tree_refuses_to_start(configure_app, tmp_path):
     """On a case-insensitive volume ``Music/in`` is inside ``music``."""
     if not _case_insensitive(tmp_path):
-        pytest.skip("needs a case-insensitive filesystem")
+        pytest.skip("needs a case-insensitive temp filesystem")
     main = configure_app(music_dir="music", import_dir="Music/in")
 
     with pytest.raises(RuntimeError, match="must not overlap"):
