@@ -145,6 +145,7 @@ def test_tools_files_are_checked_from_the_root_whatever_is_enabled(checkout: Che
 
 def test_fix_takes_changed_and_untracked_files_that_still_exist(checkout: Checkout) -> None:
     checkout.enable("format", "lint")
+    checkout.generated()
     checkout.write("backend/app/models.py")
     checkout.write("frontend/lib/util.dart")
     checkout.diff.append("backend/app/gone.py")
@@ -153,7 +154,10 @@ def test_fix_takes_changed_and_untracked_files_that_still_exist(checkout: Checko
     assert run("fix", "--base", "main") == check.OK
     paths = ["app/models.py", "app/new file.py"]
     assert checkout.argvs("ruff") == [["ruff", "format", *paths], [*FIX, *NO_ANN, *paths]]
-    assert checkout.argvs("dart") == [["dart", "format", "lib/util.dart"]]
+    assert checkout.argvs("dart") == [
+        ["dart", "fix", "--apply", "lib/util.dart"],
+        ["dart", "format", "lib/util.dart"],
+    ]
 
 
 def test_format_only_runs_just_the_formatters_even_before_they_are_on(

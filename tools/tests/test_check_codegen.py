@@ -1,0 +1,287 @@
+"""tools/check.py: the app's generated code, its lock and the steps that need it."""
+
+from __future__ import annotations
+
+import fcntl
+import re
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import pytest
+
+from tools import check
+from tools.tests.conftest import Checkout, Rule
+from tools.tests.test_check_core import run
+
+PUB_GET = ["flutter", "pub", "get"]
+BUILD = ["dart", "run", "build_runner", "build", "--delete-conflicting-outputs"]
+BUILDS: Rule = {"when": "build_runner", "creates": check.GENERATED}
+FAILS: Rule = {"when": "build_runner", "exit": 1, "say": "conflict\n"}
+FIX = ["dart", "fix", "--apply", "lib/util.dart"]
+FORMAT = ["dart", "format", "lib/util.dart"]
+ANALYZE = ["dart", "analyze", "--fatal-infos", "lib/util.dart"]
+STALE = "check: the generated Dart code is stale, so {} was skipped; "
+
+
+def ran(checkout: Checkout) -> list[list[str]]:
+    return [c.argv for c in checkout.calls]
+
+
+def stale(checkout: Checkout) -> bool:
+    return check.codegen_stale(checkout.repo / "frontend")
+
+
+@contextmanager
+def held(checkout: Checkout, mode: int) -> Iterator[None]:
+    """Another run holding the generated-code lock."""
+    path = checkout.repo / "frontend" / check.CODEGEN_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        fcntl.flock(lock, mode)
+        yield
+
+
+# --- codegen ------------------------------------------------------------------------
+
+
+def test_codegen_fetches_missing_packages_builds_once_and_then_does_nothing(
+    checkout: Checkout,
+) -> None:
+    checkout.rules(BUILDS)
+    assert run("codegen") == check.OK
+    assert [(c.argv, c.cwd.name, c.lock) for c in checkout.calls] == [
+        (PUB_GET, "frontend", "exclusive"),
+        (BUILD, "frontend", "exclusive"),
+    ]
+    assert not stale(checkout)
+    (checkout.repo / "frontend/.dart_tool/package_config.json").write_text("{}")
+    assert run("codegen") == check.OK
+    assert len(checkout.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "name",
+    [*check.CODEGEN_INPUTS[1:], "lib/database/tables.dart", "lib/database/new.dart"],
+)
+def test_a_changed_input_makes_the_code_stale(checkout: Checkout, name: str) -> None:
+    checkout.generated()
+    assert not stale(checkout)
+    checkout.write(f"frontend/{name}")
+    assert stale(checkout)
+    checkout.rules(BUILDS)
+    assert run("codegen") == check.OK
+    assert ran(checkout) == [BUILD]
+    assert not stale(checkout)
+
+
+def test_other_files_leave_the_code_current_but_a_missing_output_does_not(
+    checkout: Checkout,
+) -> None:
+    checkout.generated()
+    checkout.write("frontend/lib/util.dart")
+    checkout.write("frontend/lib/database/other.g.dart")
+    assert not stale(checkout)
+    (checkout.repo / "frontend" / check.GENERATED).unlink()
+    assert stale(checkout)
+
+
+def test_the_inputs_cover_what_the_database_library_imports() -> None:
+    front = Path(__file__).resolve().parents[2] / "frontend"
+    text = (front / "lib/database/database.dart").read_text(encoding="utf-8")
+    imported = re.findall(r"^import 'package:frontend/([^']+)'", text, re.M)
+    assert imported
+    assert {f"lib/{path}" for path in imported} <= set(check.CODEGEN_INPUTS)
+
+
+@pytest.mark.parametrize("failing", ["pub get", "build_runner"])
+def test_a_failed_step_leaves_the_code_stale(checkout: Checkout, failing: str) -> None:
+    checkout.generated()
+    checkout.write("frontend/build.yaml")
+    if failing == "pub get":
+        (checkout.repo / "frontend/.dart_tool/package_config.json").unlink()
+    checkout.rules({"when": failing, "exit": 1})
+    assert run("codegen") == check.PROBLEMS
+    assert stale(checkout)
+    assert len(checkout.calls) == 1
+
+
+def test_a_failed_build_is_stale_even_if_the_inputs_go_back(checkout: Checkout) -> None:
+    checkout.generated()
+    checkout.write("frontend/build.yaml")
+    checkout.rules(FAILS)
+    run("codegen")
+    (checkout.repo / "frontend/build.yaml").unlink()
+    assert stale(checkout)
+
+
+def test_codegen_waits_for_readers_until_the_deadline(
+    checkout: Checkout, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("OSML_RUN_DEADLINE", str(checkout.now + 1))
+    with held(checkout, fcntl.LOCK_SH):
+        assert run("codegen") == check.OUT_OF_TIME
+    assert checkout.calls == []
+    assert capsys.readouterr().out == "check: out of time\n"
+
+
+def test_what_another_run_generated_meanwhile_is_not_built_again(checkout: Checkout) -> None:
+    checkout.generated()
+    checkout.write("frontend/build.yaml")
+    path = checkout.repo / "frontend" / check.CODEGEN_LOCK
+    with path.open("a") as other:
+        fcntl.flock(other, fcntl.LOCK_EX)
+
+        def finish() -> None:
+            checkout.generated()
+            fcntl.flock(other, fcntl.LOCK_UN)
+
+        checkout.on_sleep = finish
+        assert run("codegen") == check.OK
+    assert checkout.calls == []
+
+
+# --- the steps that read the generated code -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("args", "step"),
+    [
+        (("fast", "--base", "HEAD"), ANALYZE),
+        (("fix", "--base", "HEAD"), FIX),
+        (("tests", "--base", "HEAD"), ["flutter", "test"]),
+    ],
+)
+def test_stale_code_is_regenerated_before_a_step_that_reads_it(
+    checkout: Checkout, args: tuple[str, ...], step: list[str]
+) -> None:
+    checkout.enable("lint", "tests")
+    checkout.generated()
+    (checkout.repo / "frontend" / check.GENERATED).unlink()
+    checkout.write("frontend/lib/util.dart")
+    # the test named after it, for `tests` to select
+    (checkout.repo / "frontend/test").mkdir()
+    (checkout.repo / "frontend/test/util_test.dart").write_text("")
+    checkout.rules(BUILDS)
+    assert run(*args) == check.OK
+    build, reader = checkout.calls
+    assert build.argv == BUILD
+    assert (reader.argv[:2], reader.lock) == (step[:2], "shared")
+
+
+@pytest.mark.parametrize(("command", "left"), [("fast", "the Dart analyzer"), ("fix", "dart fix")])
+def test_a_commit_skips_the_step_instead_of_regenerating(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str], command: str, left: str
+) -> None:
+    checkout.enable("format", "lint")
+    checkout.stage("frontend/lib/util.dart")
+    for _ in range(2):
+        checkout.calls.clear()
+        assert run(command, "--staged") == check.OK
+        assert capsys.readouterr().out.startswith(STALE.format(left))
+        # not recorded as a pass, so the second run says it again
+        assert [argv[1] for argv in ran(checkout)] == ["format"]
+
+
+def test_a_failed_build_stops_the_analyzer_but_not_the_formatter(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    checkout.enable("format", "lint")
+    checkout.generated()
+    checkout.write("frontend/build.yaml")
+    checkout.write("frontend/lib/util.dart")
+    checkout.rules(FAILS)
+    assert run("fix", "--base", "HEAD") == check.PROBLEMS
+    assert ran(checkout) == [BUILD, FORMAT]
+    assert capsys.readouterr().out == "check: build_runner failed:\nconflict\n"
+    checkout.calls.clear()
+    assert run("fast", "--base", "HEAD") == check.PROBLEMS
+    assert [argv[1] for argv in ran(checkout)] == ["format", "run"]
+
+
+# --- dart fix -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("takes", "fixed"), [(0.0, 20), (20.0, 2)])
+def test_dart_fix_takes_one_file_a_run_within_its_limits(
+    checkout: Checkout, takes: float, fixed: int
+) -> None:
+    checkout.enable("lint")
+    checkout.generated()
+    for i in range(25):
+        checkout.write(f"frontend/lib/f{i:02}.dart")
+    checkout.rules({"when": "dart fix", "takes": takes})
+    assert run("fix", "--base", "HEAD") == check.OK
+    assert ran(checkout) == [["dart", "fix", "--apply", f"lib/f{i:02}.dart"] for i in range(fixed)]
+
+
+def test_fix_staged_stages_what_dart_fix_rewrote(checkout: Checkout) -> None:
+    checkout.enable("lint")
+    checkout.generated()
+    checkout.stage("frontend/lib/util.dart")
+    checkout.rules({"when": "dart fix", "rewrite": "// fixed\n"})
+    assert run("fix", "--staged") == check.OK
+    assert checkout.index["frontend/lib/util.dart"] == "x=1\n// fixed\n"
+
+
+# --- coverage -----------------------------------------------------------------------
+
+
+def test_coverage_imports_load_every_library_but_parts_and_generated_code(
+    checkout: Checkout,
+) -> None:
+    checkout.generated()
+    checkout.write("frontend/lib/database/database.dart", "part 'tables.dart';\n")
+    checkout.write("frontend/lib/database/tables.dart", "part of 'database.dart';\n")
+    checkout.write("frontend/lib/a.dart", "// part of the story\n")
+    assert run("coverage-imports") == check.OK
+    out = checkout.repo / "frontend/test_shards/coverage_imports_test.dart"
+    assert out.read_text().splitlines()[1:] == [
+        "import 'package:flutter_test/flutter_test.dart';",
+        "import 'package:frontend/a.dart' as lib_0;",
+        "import 'package:frontend/database/database.dart' as lib_1;",
+        "import 'package:frontend/util.dart' as lib_2;",
+        "",
+        "void main() {",
+        "  test('every library in lib/ loads', () {});",
+        "}",
+    ]
+
+
+def lcov(checkout: Checkout, *sources: str) -> Path:
+    path = checkout.repo / "frontend/coverage/lcov.info"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(f"SF:{source}\nDA:1,0\nend_of_record\n" for source in sources))
+    return path
+
+
+def test_coverage_assert_names_the_changed_files_without_a_record(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in ("lib/util.dart", "lib/new.dart", "lib/x.g.dart", "test/x_test.dart"):
+        checkout.write(f"frontend/{name}")
+    checkout.diff.append("frontend/lib/deleted.dart")
+    lcov(checkout, "lib/util.dart")
+    assert run("coverage-assert", "--base", "main") == check.PROBLEMS
+    assert capsys.readouterr().out == (
+        "check: these changed files have no record in coverage/lcov.info:\nfrontend/lib/new.dart\n"
+    )
+
+
+def test_coverage_assert_writes_the_paths_as_git_names_them(checkout: Checkout) -> None:
+    checkout.write("frontend/lib/util.dart")
+    other = checkout.write("frontend/lib/other.dart")
+    report = lcov(checkout, "lib/util.dart", str(other))
+    for _ in range(2):
+        assert run("coverage-assert", "--base", "main") == check.OK
+        assert [line for line in report.read_text().splitlines() if line.startswith("SF:")] == [
+            "SF:frontend/lib/util.dart",
+            "SF:frontend/lib/other.dart",
+        ]
+
+
+def test_coverage_assert_needs_the_report(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert run("coverage-assert", "--base", "main") == check.PROBLEMS
+    assert "frontend/coverage/lcov.info is missing" in capsys.readouterr().out

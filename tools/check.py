@@ -6,17 +6,23 @@
                                   format, lint, types and floor guard on those files
   tests (--base B | --files-from F) [--workers N]
                                   the tests named after those files
+  codegen                         regenerate the app's generated Dart code, if stale
+  coverage-imports                write a test that loads every library in lib/
+  coverage-assert --base B        fail when a changed lib/ file has no coverage record
   enabled NAME                    exit 0 when that check is switched on, 1 when not
 
 Runs the checks named in ENABLED (the files in tools/ are always checked), prints
 only problems, at most 30 lines a tool, and exits 0 clean, 2 something to fix,
 64 a bad command line, 69 a tool is missing, 75 OSML_RUN_DEADLINE (a Unix time)
 ran out. A tree that passed `fast` or `tests` is not checked again until it changes.
+Stale generated Dart code is regenerated before `dart fix`, the analyzer and the app's
+tests; with --staged those steps are skipped instead.
 """
 
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -27,8 +33,8 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Sequence
-from contextlib import suppress
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import FrameType
 from typing import NamedTuple, NoReturn
@@ -48,6 +54,24 @@ FULL_SUITE = "check: this change needs the full suite; CI runs it"
 NO_TEST = "check: no test is named after {}; CI runs the suite"
 MAX_NOTES = 5
 FLOOR_GUARD = "tools/floor_guard.py"
+# What build_runner builds from, in frontend/: the database library, the files it
+# imports, and the builder's settings and versions.
+CODEGEN_INPUTS = (
+    "lib/database",
+    "lib/models/dto/client_track_dto.dart",
+    "lib/models/editable_fields.dart",
+    "lib/services/local_resettable.dart",
+    "build.yaml",
+    "pubspec.lock",
+)
+GENERATED = "lib/database/database.g.dart"
+STAMP = ".dart_tool/osml-codegen-stamp"
+CODEGEN_LOCK = ".dart_tool/osml-codegen.lock"
+LOCK_POLL = 0.2
+# `dart fix` takes one file a run, so it is limited; the analyzer reports the rest.
+MAX_DART_FIX = 20
+DART_FIX_BUDGET = 30.0
+PART_OF = re.compile(r"^part\s+of\b", re.M)
 # Git sets these while a hook runs; in a child they point its own git calls at the
 # wrong repository.
 GIT_HOOK_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
@@ -393,6 +417,90 @@ def ruff_fix(session: Session, group: PyGroup, rules: list[str]) -> None:
     session.run("ruff check --fix", fix, group.cwd, ok=(0, 1))
 
 
+# --- generated Dart code -----------------------------------------------------------
+
+
+def inputs_hash(front: Path) -> str:
+    """A hash of every build_runner input, by path and content."""
+    digest = hashlib.sha256()
+    for name in CODEGEN_INPUTS:
+        base = front / name
+        found = sorted(base.rglob("*")) if base.is_dir() else [base]
+        for path in found:
+            if path.is_file() and not path.name.endswith(".g.dart"):
+                digest.update(path.relative_to(front).as_posix().encode() + b"\0")
+                digest.update(path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def codegen_stale(front: Path) -> bool:
+    """Contents decide, not dates: a checkout or a branch switch sets those arbitrarily."""
+    stamp = front / STAMP
+    if not (front / GENERATED).is_file() or not stamp.is_file():
+        return True
+    return stamp.read_text().strip() != inputs_hash(front)
+
+
+@contextmanager
+def codegen_lock(session: Session, mode: int) -> Iterator[None]:
+    """This checkout's lock: fcntl.LOCK_EX while build_runner writes the generated
+    code, fcntl.LOCK_SH while a tool reads it."""
+    path = session.front / CODEGEN_LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, mode | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if session.deadline is not None and time.time() >= session.deadline:
+                    raise Stop(OUT_OF_TIME, OUT_OF_TIME_LINE) from None
+                time.sleep(LOCK_POLL)
+        yield
+
+
+def generate(session: Session) -> bool:
+    """Fetches the packages if they never were, then runs build_runner if the generated
+    code is stale. False when that could not be done."""
+    front = session.front
+    fetch = not (front / ".dart_tool/package_config.json").is_file()
+    if not fetch and not codegen_stale(front):
+        return True
+    if not session.have("dart") or (fetch and not session.have("flutter")):
+        return False
+    with codegen_lock(session, fcntl.LOCK_EX):
+        if fetch and not session.run("flutter pub get", ["flutter", "pub", "get"], front):
+            return False
+        # another run may have generated it while this one waited for the lock
+        if not codegen_stale(front):
+            return True
+        stamp = front / STAMP
+        # taken before the build, so an input edited during it leaves the code stale
+        digest = inputs_hash(front)
+        # a build that stops halfway must not look current
+        stamp.unlink(missing_ok=True)
+        build = ["dart", "run", "build_runner", "build", "--delete-conflicting-outputs"]
+        if not session.run("build_runner", build, front):
+            return False
+        stamp.write_text(digest + "\n")
+    return True
+
+
+def generated_code_ready(session: Session, staged_only: bool, what: str) -> bool:
+    """True when `what` can read the generated code, regenerating it if stale. A commit
+    does not wait for that, so with staged_only the step is skipped with a note."""
+    if not codegen_stale(session.front):
+        return True
+    if staged_only:
+        session.say(
+            f"check: the generated Dart code is stale, so {what} was skipped; "
+            "`python3 tools/check.py codegen` regenerates it"
+        )
+        session.skipped = True
+        return False
+    return generate(session)
+
+
 # --- test selection ----------------------------------------------------------------
 
 
@@ -520,7 +628,7 @@ def cmd_fix(session: Session, args: argparse.Namespace) -> None:
     def rewrites(path: str) -> bool:
         if path.startswith("tools/") and path.endswith(".py"):
             return True
-        return ((formats or lint) and python_file(path)) or (formats and bool(dart_files([path])))
+        return (formats or lint) and (python_file(path) or bool(dart_files([path])))
 
     if args.staged:
         # re-staging a rewritten file would also stage the part that was left out
@@ -533,7 +641,7 @@ def cmd_fix(session: Session, args: argparse.Namespace) -> None:
         files = [f for f in files if f not in partly]
     before = {f: _digest(root / f) for f in files}
     try:
-        rewrite(session, files, formats, lint, args.format_only)
+        rewrite(session, files, formats, lint, args.staged, args.format_only)
     finally:
         # also when the deadline cut the run short, or the index would keep the old
         # text of a file that was already rewritten
@@ -541,8 +649,22 @@ def cmd_fix(session: Session, args: argparse.Namespace) -> None:
             restage(session, files, before)
 
 
+def dart_fix(session: Session, dart: Sequence[str]) -> None:
+    started = time.time()
+    with codegen_lock(session, fcntl.LOCK_SH):
+        for path in dart[:MAX_DART_FIX]:
+            if time.time() - started >= DART_FIX_BUDGET:
+                break
+            session.run("dart fix", ["dart", "fix", "--apply", path], session.front)
+
+
 def rewrite(
-    session: Session, files: Sequence[str], formats: bool, lint: bool, format_only: bool
+    session: Session,
+    files: Sequence[str],
+    formats: bool,
+    lint: bool,
+    staged_only: bool,
+    format_only: bool,
 ) -> None:
     """Runs the formatters, and with lint the safe fixes, over these files."""
     groups = [g for g in python_groups(session.root, files) if formats or lint or g.own]
@@ -553,11 +675,14 @@ def rewrite(
             rules = g.lint()
             if (lint or (g.own and not format_only)) and rules is not None:
                 ruff_fix(session, g, rules)
-    # `dart fix` is not run: on stale generated code it removes imports that only
-    # the generated parts use
     dart = dart_files(files)
-    if dart and formats and session.have("dart"):
-        session.run("dart format", ["dart", "format", *dart], session.front)
+    if dart and (formats or lint) and session.have("dart"):
+        # on stale generated code `dart fix` removes imports only the generated parts
+        # use; it runs before the formatter, which lays out what it changed
+        if lint and generated_code_ready(session, staged_only, "dart fix"):
+            dart_fix(session, dart)
+        if formats:
+            session.run("dart format", ["dart", "format", *dart], session.front)
 
 
 def restage(session: Session, files: Sequence[str], before: dict[str, str]) -> None:
@@ -624,7 +749,7 @@ def floor_guard(session: Session, args: argparse.Namespace, files: Sequence[str]
         session.run("floor guard", guard, session.root, notes=True, hook_env=True)
 
 
-def dart_checks(session: Session, files: Sequence[str]) -> None:
+def dart_checks(session: Session, files: Sequence[str], staged_only: bool) -> None:
     dart = dart_files(files)
     formats, lint = "format" in ENABLED, "lint" in ENABLED
     if not dart or not (formats or lint) or not session.have("dart"):
@@ -632,8 +757,10 @@ def dart_checks(session: Session, files: Sequence[str]) -> None:
     if formats:
         check = ["dart", "format", "--output=none", "--set-exit-if-changed", *dart]
         session.run("dart format", check, session.front)
-    if lint:
-        session.run("dart analyze", ["dart", "analyze", "--fatal-infos", *dart], session.front)
+    if lint and generated_code_ready(session, staged_only, "the Dart analyzer"):
+        analyze = ["dart", "analyze", "--fatal-infos", *dart]
+        with codegen_lock(session, fcntl.LOCK_SH):
+            session.run("dart analyze", analyze, session.front)
 
 
 def cmd_fast(session: Session, args: argparse.Namespace) -> None:
@@ -642,7 +769,7 @@ def cmd_fast(session: Session, args: argparse.Namespace) -> None:
     def checks() -> None:
         python_checks(session, files)
         floor_guard(session, args, files)
-        dart_checks(session, files)
+        dart_checks(session, files, args.staged)
 
     once_per_tree(session, "fast", files, checks)
 
@@ -671,11 +798,94 @@ def cmd_tests(session: Session, args: argparse.Namespace) -> None:
             pytest = ["uv", "run", "--frozen", "pytest", "-n", workers, *python.tests]
             # 5: the selected files hold no tests
             session.run("pytest", pytest, session.root / "backend", ok=(0, 5), tail=True)
-        if dart.tests and session.have("flutter"):
+        if (
+            dart.tests
+            and session.have("flutter")
+            and generated_code_ready(session, False, "flutter test")
+        ):
             flutter = ["flutter", "test", f"--concurrency={workers}", "--timeout", "15s"]
-            session.run("flutter test", [*flutter, *dart.tests], session.front, tail=True)
+            with codegen_lock(session, fcntl.LOCK_SH):
+                session.run("flutter test", [*flutter, *dart.tests], session.front, tail=True)
 
     once_per_tree(session, "tests", files, checks)
+
+
+def cmd_codegen(session: Session, _args: argparse.Namespace) -> None:
+    generate(session)
+
+
+# --- coverage ----------------------------------------------------------------------
+
+
+def library_files(front: Path) -> list[str]:
+    """Every library in lib/, from frontend/: generated and part files are not one."""
+    found = sorted(p.relative_to(front).as_posix() for p in (front / "lib").rglob("*.dart"))
+    return [
+        f
+        for f in found
+        if not f.endswith(".g.dart") and not PART_OF.search((front / f).read_text(errors="replace"))
+    ]
+
+
+def cmd_coverage_imports(session: Session, _args: argparse.Namespace) -> None:
+    """A coverage run records only what a test loaded, so without this test a file no
+    test imports would be absent from lcov.info instead of uncovered."""
+    imports = [
+        f"import 'package:frontend/{path[len('lib/') :]}' as lib_{i};"
+        for i, path in enumerate(library_files(session.front))
+    ]
+    # analysis_options.yaml excludes test_shards/, so the unused imports pass
+    lines = [
+        "// Written by tools/check.py coverage-imports; not committed.",
+        "import 'package:flutter_test/flutter_test.dart';",
+        *imports,
+        "",
+        "void main() {",
+        "  test('every library in lib/ loads', () {});",
+        "}",
+    ]
+    out = session.front / "test_shards" / "coverage_imports_test.dart"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("".join(f"{line}\n" for line in lines))
+
+
+def git_paths(root: Path, lcov: Path) -> set[str]:
+    """Rewrites lcov.info's SF: paths as git names them (frontend/lib/...) and returns
+    them. A second run changes nothing."""
+    real_root = os.path.realpath(root)
+    lines = lcov.read_text().splitlines()
+    names: set[str] = set()
+    for i, line in enumerate(lines):
+        if not line.startswith("SF:"):
+            continue
+        path = line[len("SF:") :]
+        if os.path.isabs(path):
+            path = "".join(inside(real_root, path)) or path
+        elif path.startswith("lib/"):
+            path = "frontend/" + path
+        names.add(path)
+        lines[i] = "SF:" + path
+    lcov.write_text("".join(f"{line}\n" for line in lines))
+    return names
+
+
+def cmd_coverage_assert(session: Session, args: argparse.Namespace) -> None:
+    root = session.root
+    lcov = session.front / "coverage" / "lcov.info"
+    if not lcov.is_file():
+        session.problem("frontend/coverage/lcov.info is missing; run flutter test --coverage first")
+        return
+    recorded = git_paths(root, lcov)
+    unrecorded = [
+        f
+        for f in present(root, changed(root, args.base))
+        if f.startswith("frontend/lib/")
+        and f.endswith(".dart")
+        and not f.endswith(".g.dart")
+        and f not in recorded
+    ]
+    if unrecorded:
+        session.problem("these changed files have no record in coverage/lcov.info:", unrecorded)
 
 
 # --- command line ------------------------------------------------------------------
@@ -712,6 +922,11 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
     group.add_argument("--files-from")
     tests.add_argument("--workers", type=int, default=2)
     tests.set_defaults(run=cmd_tests)
+    sub.add_parser("codegen").set_defaults(run=cmd_codegen)
+    sub.add_parser("coverage-imports").set_defaults(run=cmd_coverage_imports)
+    assert_ = sub.add_parser("coverage-assert")
+    assert_.add_argument("--base", required=True)
+    assert_.set_defaults(run=cmd_coverage_assert)
     sub.add_parser("enabled").add_argument("name", choices=CHECKS)
     return parser.parse_args(argv)
 

@@ -4,6 +4,7 @@ what a rule scripts. Nothing is started and no time passes."""
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import signal
@@ -26,6 +27,7 @@ FILES = {
     "README.md": "scratch\n",
     ".git/index": "index\n",
 }
+IGNORED = (".dart_tool/", ".g.dart", "test_shards/", "coverage/lcov.info")
 Handler = Callable[[int, "FrameType | None"], None]
 
 
@@ -39,15 +41,19 @@ class Rule(TypedDict, total=False):
     hang: bool  # runs until it is stopped
     ignore_term: bool
     signalled: int  # check.py gets this signal while the tool runs
+    creates: str  # a file it writes, from its folder
+    takes: float  # seconds on the faked clock
 
 
 class Call(NamedTuple):
-    """One run of a faked tool. git holds the hook variables it could see."""
+    """One run of a faked tool. git holds the hook variables it could see, lock how
+    the generated-code lock was held meanwhile."""
 
     argv: list[str]
     cwd: Path
     git: list[str]
     own_group: bool
+    lock: str
 
 
 class Tool:
@@ -99,6 +105,8 @@ class Checkout:
         self.kills: list[tuple[int, int]] = []
         self.handlers: dict[int, Handler] = {}
         self.now = 1000.0
+        # called each time check.py waits
+        self.on_sleep: Callable[[], None] = lambda: None
         self._rules: tuple[Rule, ...] = ()
         for name, text in FILES.items():
             self._put(name, text)
@@ -124,7 +132,8 @@ class Checkout:
         )
         monkeypatch.setattr(check, "subprocess", processes)
         monkeypatch.setattr(check, "signal", signals)
-        monkeypatch.setattr(check, "time", SimpleNamespace(time=lambda: self.now))
+        clock = SimpleNamespace(time=lambda: self.now, sleep=self._sleep)
+        monkeypatch.setattr(check, "time", clock)
         monkeypatch.setattr(check.os, "killpg", self._kill)
         monkeypatch.setattr(
             check.shutil, "which", lambda name: None if name in self.absent else f"/bin/{name}"
@@ -136,13 +145,37 @@ class Checkout:
     def rules(self, *rules: Rule) -> None:
         self._rules = rules
 
+    def generated(self) -> None:
+        """Leaves the app as after a codegen run."""
+        front = self.repo / "frontend"
+        self._put(f"frontend/{check.GENERATED}", "// generated\n")
+        self._put("frontend/.dart_tool/package_config.json", "{}\n")
+        self._put(f"frontend/{check.STAMP}", check.inputs_hash(front) + "\n")
+
+    def lock_held(self) -> str:
+        path = self.repo / "frontend" / check.CODEGEN_LOCK
+        if path.is_file():
+            for mode, held in ((fcntl.LOCK_EX, "free"), (fcntl.LOCK_SH, "shared")):
+                with path.open("a") as lock:
+                    try:
+                        fcntl.flock(lock, mode | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        continue
+                    return held
+            return "exclusive"
+        return "free"
+
+    def _sleep(self, seconds: float) -> None:
+        self.now += seconds
+        self.on_sleep()
+
     def tree(self) -> str:
-        """Stands for git's tree hash: it changes with any file outside .git."""
+        """Stands for git's tree hash: it changes with any file git does not ignore."""
         files = sorted(p for p in self.repo.rglob("*") if p.is_file())
         digest = hashlib.sha256()
         for path in files:
             name = path.relative_to(self.repo).as_posix()
-            if not name.startswith(".git/"):
+            if not name.startswith(".git/") and not any(part in name for part in IGNORED):
                 digest.update(f"{name}\0".encode() + path.read_bytes() + b"\0")
         return digest.hexdigest()
 
@@ -177,7 +210,7 @@ class Checkout:
     ) -> Tool:
         seen = os.environ if env is None else env
         hidden = sorted(k for k in seen if k in HOOK_VARIABLES)
-        self.calls.append(Call(argv, Path(cwd), hidden, start_new_session))
+        self.calls.append(Call(argv, Path(cwd), hidden, start_new_session, self.lock_held()))
         if "--files-from" in argv:
             self.listings.append(Path(argv[argv.index("--files-from") + 1]).read_text())
         line = " ".join(argv)
@@ -186,6 +219,11 @@ class Checkout:
             for path in (Path(cwd) / arg for arg in argv[1:]):
                 if path.is_file():
                     path.write_text(path.read_text() + rule["rewrite"])
+        if "creates" in rule:
+            created = Path(cwd) / rule["creates"]
+            created.parent.mkdir(parents=True, exist_ok=True)
+            created.write_text("// written by the tool\n")
+        self.now += rule.get("takes", 0.0)
         self.tools.append(Tool(self, argv, rule))
         return self.tools[-1]
 
