@@ -379,9 +379,12 @@ class CommandLine(GuardTest):
                 self.assertFails(self.guard({}, {}, *args), "floor_guard: cannot run")
 
     def test_the_guard_passes_its_own_rules(self) -> None:
-        sources = [Path(floor_guard.__file__), Path(__file__)]
+        sources = [Path(floor_guard.__file__), *Path(__file__).parent.glob("test_floor_guard_*.py")]
         files = {f"tools/{p.name}": p.read_text(encoding="utf-8") for p in sources}
-        self.assertClean(self.guard({}, files))
+        code, out = self.guard({}, files)
+        self.assertEqual(code, 0, out)
+        for line in out.splitlines():
+            self.assertTrue(line.startswith("attention: bar file tools/"), line)
 
 
 class Attention(GuardTest):
