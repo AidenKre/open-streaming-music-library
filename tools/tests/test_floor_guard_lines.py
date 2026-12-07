@@ -359,24 +359,20 @@ class CommandLine(GuardTest):
         diff = "--- a\n+++ b\n@@ -1 +1,2 @@\n-a\n+b\x0c-c\u2028+d\n+e\n"
         self.assertEqual(floor_guard.hunks(diff), ({1}, {1, 2}))
 
-    def test_files_from_limits_what_is_reported(self) -> None:
+    def test_paths_limit_what_is_reported(self) -> None:
         sub = Path(self.root, "sub")
         sub.mkdir()
-        (sub / "list").write_text(f"{self.root}/my file.py\n")
         os.chdir(sub)
         files = {"my file.py": self.BAD, "b.py": self.BAD}
-        code, out = self.guard({}, files, "--files-from", "list")
+        code, out = self.guard({}, files, "--", f"{self.root}/my file.py", "../../outside.py")
         self.assertEqual(code, 2, out)
         self.assertIn("my file.py:1:", out)
         self.assertNotIn("b.py", out)
         os.chdir(sub)
-        (sub / "list").write_text("other.py\n")
-        self.assertClean(self.guard({}, files, "--files-from", "list"))
+        self.assertClean(self.guard({}, files, "--", "other.py"))
 
     def test_it_fails_closed_when_it_cannot_run(self) -> None:
-        for args in [("--base", "no-such-branch"), ("--files-from", "no-such-file")]:
-            with self.subTest(args=args):
-                self.assertFails(self.guard({}, {}, *args), "floor_guard: cannot run")
+        self.assertFails(self.guard({}, {}, "--base", "no-such-branch"), "floor_guard: cannot run")
 
     def test_the_guard_passes_its_own_rules(self) -> None:
         sources = [Path(floor_guard.__file__), Path(__file__)]
