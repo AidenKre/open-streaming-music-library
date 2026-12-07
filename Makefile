@@ -11,8 +11,8 @@
 #   make codegen      regenerate the Flutter app's generated code
 #   make hooks        use .githooks for this clone and its worktrees
 #
-# BASE=<ref> sets what "changed" is compared with, FILES_FROM=<file> checks the files
-# listed in that file instead, WORKERS=<n> the test workers (default 2).
+# BASE=<ref> sets what "changed" is compared with, WORKERS=<n> the test workers
+# (default 2).
 # Written for GNU make 3.81, the version macOS ships.
 
 .DEFAULT_GOAL := check-fast
@@ -20,8 +20,6 @@
 .NOTPARALLEL:
 
 BASE       ?= origin/main
-FILES_FROM ?=
-SCOPE      ?= $(if $(FILES_FROM),--files-from "$(FILES_FROM)",--base $(BASE))
 WORKERS    ?= 2
 # A full-* line runs only once check.py lists its check as switched on.
 ON         := python3 tools/check.py enabled
@@ -39,10 +37,10 @@ fix:
 	python3 tools/check.py fix --base $(BASE)
 
 check-fast:
-	python3 tools/check.py fast $(SCOPE)
+	python3 tools/check.py fast --base $(BASE)
 
 check: check-fast
-	python3 tools/check.py tests $(SCOPE) --workers $(WORKERS)
+	python3 tools/check.py tests --base $(BASE) --workers $(WORKERS)
 
 check-full: full-tools full-backend full-frontend full-secrets
 
