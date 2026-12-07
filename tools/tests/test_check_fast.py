@@ -29,12 +29,6 @@ def guard_runs(checkout: Checkout) -> list[list[str]]:
     return [c.argv[2:] for c in checkout.calls if c.argv[1:2] == [GUARD]]
 
 
-def listing(checkout: Checkout, *lines: str) -> str:
-    path = checkout.base / "list"
-    path.write_text("".join(f"{line}\n" for line in lines))
-    return str(path)
-
-
 def test_nothing_is_enabled_so_fast_runs_nothing(
     checkout: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -115,25 +109,16 @@ def test_fast_staged_takes_the_staged_files(checkout: Checkout) -> None:
     assert commands(checkout) == [["ruff", "format", "--check", "app/models.py"]]
 
 
-def test_files_from_is_one_path_a_line_without_vanished_or_outside_ones(
-    checkout: Checkout,
-) -> None:
+def test_fast_takes_changed_files_that_still_exist_each_once(checkout: Checkout) -> None:
     checkout.enable("format")
-    spaced = checkout.write("backend/app/with space.py")
-    outside = checkout.base / "elsewhere.py"
-    outside.write_text("x = 1\n")
-    lines = [str(spaced), "backend/app/gone.py", "", str(outside), str(spaced)]
-    assert run("fast", "--files-from", listing(checkout, *lines, "backend/app/models.py")) == 0
+    checkout.write("backend/app/with space.py")
+    checkout.diff.append("backend/app/gone.py")
+    checkout.untracked = ["backend/app/with space.py"]
+    checkout.write("backend/app/models.py")
+    assert run("fast", "--base", "HEAD") == check.OK
     assert commands(checkout) == [
         ["ruff", "format", "--check", "app/with space.py", "app/models.py"]
     ]
-
-
-def test_a_list_that_cannot_be_read_is_a_usage_error(
-    checkout: Checkout, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert run("fast", "--files-from", str(checkout.base / "no-list")) == check.USAGE
-    assert capsys.readouterr().out.startswith("check: cannot read ")
 
 
 # --- floor guard --------------------------------------------------------------------
@@ -162,22 +147,30 @@ def test_the_floor_guard_reads_the_whole_diff_from_the_base(
     assert checkout.calls[0].git == ["GIT_INDEX_FILE"]
 
 
-def test_the_floor_guard_is_given_a_subset_and_the_merge_base(checkout: Checkout) -> None:
+def test_the_floor_guard_is_given_the_staged_files_and_the_merge_base(
+    checkout: Checkout,
+) -> None:
     checkout.enable("floor-guard")
     add_guard(checkout)
     checkout.stage("backend/app/models.py")
+    checkout.write("backend/app/other.py")
     run("fast", "--staged")
-    run("fast", "--files-from", listing(checkout, "backend/app/other.py"))
-    assert [argv[:3] for argv in guard_runs(checkout)] == [
-        ["--base", "HEAD-and-main", "--files-from"]
-    ] * 2
-    assert checkout.listings == ["backend/app/models.py\n", "backend/app/other.py\n"]
+    assert guard_runs(checkout) == [["--base", "HEAD-and-main", "--", "backend/app/models.py"]]
+
+
+def test_the_floor_guard_does_not_run_when_nothing_is_staged(checkout: Checkout) -> None:
+    checkout.enable("floor-guard")
+    add_guard(checkout)
+    checkout.write("backend/app/other.py")
+    assert run("fast", "--staged") == check.OK
+    assert guard_runs(checkout) == []
 
 
 def test_a_merge_being_committed_is_measured_from_the_merged_branch(checkout: Checkout) -> None:
     checkout.enable("floor-guard")
     add_guard(checkout)
     (checkout.repo / ".git" / "MERGE_HEAD").write_text("abc\n")
+    checkout.stage("backend/app/models.py")
     run("fast", "--staged")
     assert guard_runs(checkout)[0][:2] == ["--base", "MERGE_HEAD-and-main"]
 
@@ -208,13 +201,13 @@ def runs(checkout: Checkout, *args: str) -> int:
 
 def test_a_tree_that_passed_is_not_checked_again(checkout: Checkout) -> None:
     checkout.enable("format")
-    checkout.write("backend/app/models.py")
-    one = ("fast", "--files-from", listing(checkout, "backend/app/models.py"))
+    checkout.stage("backend/app/models.py")
+    one = ("fast", "--staged")
     assert runs(checkout, *one) == 1
     assert runs(checkout, *one) == 0
-    listing(checkout, "backend/app/other.py")
+    checkout.staged = ["backend/app/other.py"]
     assert runs(checkout, *one) == 1
-    listing(checkout, "backend/app/models.py", "backend/app/other.py")
+    checkout.staged = ["backend/app/models.py", "backend/app/other.py"]
     assert runs(checkout, *one) == 0
     checkout.write("backend/app/models.py", "changed again\n")
     assert runs(checkout, *one) == 1

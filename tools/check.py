@@ -1,10 +1,8 @@
 """The one script behind OSML's code checks.
 
   fix (--base B | --staged)       rewrite the changed files; --format-only: formatters only
-  fast (--base B | --staged | --files-from F)
-                                  format, lint, types and floor guard on those files
-  tests (--base B | --files-from F) [--workers N]
-                                  the tests named after those files
+  fast (--base B | --staged)      format, lint, types and floor guard on those files
+  tests --base B [--workers N]    the tests named after those files
   enabled NAME                    exit 0 when that check is switched on, 1 when not
 
 Runs the checks named in ENABLED (the files in tools/ are always checked), prints
@@ -238,22 +236,6 @@ def staged(root: Path) -> list[str]:
     return _names(git(root, "diff", "-z", "--cached", "--name-only", "--diff-filter=ACMR"))
 
 
-def listed(root: Path, listing: str) -> list[str]:
-    """The files named one a line in listing, as paths from the root."""
-    try:
-        text = Path(listing).read_text(encoding="utf-8", errors="surrogateescape")
-    except OSError as error:
-        raise Stop(USAGE, f"check: cannot read {listing}: {error.strerror}") from None
-    real_root = os.path.realpath(root)
-    return [path for line in text.splitlines() if line for path in inside(real_root, line)]
-
-
-def inside(real_root: str, path: str) -> list[str]:
-    """path from the root, or nothing when it lies outside the checkout."""
-    rel = os.path.relpath(os.path.realpath(path), real_root)
-    return [] if rel == os.pardir or rel.startswith(os.pardir + os.sep) else [Path(rel).as_posix()]
-
-
 def present(root: Path, paths: Sequence[str]) -> list[str]:
     """The paths that still exist, each once: the tools stop on a missing one."""
     return [path for path in dict.fromkeys(paths) if (root / path).is_file()]
@@ -479,12 +461,7 @@ def dart_selection(root: Path, files: Sequence[str]) -> Selection:
 
 def scope(session: Session, args: argparse.Namespace) -> list[str]:
     root = session.root
-    if getattr(args, "staged", False):
-        files = staged(root)
-    elif getattr(args, "files_from", None) is not None:
-        files = listed(root, args.files_from)
-    else:
-        files = changed(root, args.base)
+    files = staged(root) if getattr(args, "staged", False) else changed(root, args.base)
     return present(root, files)
 
 
@@ -590,19 +567,17 @@ def guard_base(session: Session, args: argparse.Namespace) -> str:
 
 
 def floor_guard(session: Session, args: argparse.Namespace, files: Sequence[str]) -> None:
-    """The guard reads the whole diff, so a moved file is matched as a rename. Given a
-    list of files, it reports only what it finds in those."""
+    """The guard reads the whole diff, so a moved file is matched as a rename. For the
+    staged files, it reports only what it finds in those."""
     if "floor-guard" not in ENABLED or not (session.root / FLOOR_GUARD).is_file():
         return
     guard = [sys.executable, FLOOR_GUARD, "--base", guard_base(session, args)]
-    with tempfile.TemporaryDirectory() as tmp:
-        if args.base is None:
-            listing = Path(tmp) / "files"
-            text = "".join(f"{f}\n" for f in files)
-            listing.write_text(text, encoding="utf-8", errors="surrogateescape")
-            guard += ["--files-from", str(listing)]
-        # with git's hook variables, the guard reads the same index as the commit
-        session.run("floor guard", guard, session.root, notes=True, hook_env=True)
+    if args.base is None:
+        if not files:
+            return
+        guard += ["--", *files]
+    # with git's hook variables, the guard reads the same index as the commit
+    session.run("floor guard", guard, session.root, notes=True, hook_env=True)
 
 
 def dart_checks(session: Session, files: Sequence[str]) -> None:
@@ -682,12 +657,9 @@ def parse(argv: Sequence[str]) -> argparse.Namespace:
     group = fast.add_mutually_exclusive_group(required=True)
     group.add_argument("--base")
     group.add_argument("--staged", action="store_true")
-    group.add_argument("--files-from")
     fast.set_defaults(run=cmd_fast)
     tests = sub.add_parser("tests")
-    group = tests.add_mutually_exclusive_group(required=True)
-    group.add_argument("--base")
-    group.add_argument("--files-from")
+    tests.add_argument("--base", required=True)
     tests.add_argument("--workers", type=int, default=2)
     tests.set_defaults(run=cmd_tests)
     sub.add_parser("enabled").add_argument("name", choices=CHECKS)

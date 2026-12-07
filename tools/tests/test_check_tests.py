@@ -197,15 +197,3 @@ def test_a_missing_tool_leaves_the_other_side_running(
     assert run("tests", "--base", "HEAD") == check.MISSING
     assert capsys.readouterr().out == f"check: missing tool: {tool}\n"
     assert [c.argv[0] for c in suite.calls] == [ran]
-
-
-def test_tests_takes_a_list_of_files(suite: Checkout) -> None:
-    listing = suite.base / "list"
-    listing.write_text("backend/app/models.py\n")
-    (suite.repo / "backend/app/models.py").write_text("changed\n")
-    assert run("tests", "--files-from", str(listing)) == check.OK
-    assert suite.argvs("pytest")[0][3:] == [
-        "tests/deep/test_models.py",
-        "tests/test_models.py",
-        "tests/test_models_api.py",
-    ]
