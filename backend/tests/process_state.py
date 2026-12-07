@@ -29,7 +29,7 @@ def process_state(pid: int) -> str | None:
         try:
             with open(f"/proc/{pid}/stat", "rb") as stat:
                 text = stat.read().decode("ascii", "replace")
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):  # it can end between open and read
             return None
         # "pid (comm) S ...": comm may hold spaces or parentheses.
         return text[text.rindex(")") + 2:].split(" ", 1)[0]
