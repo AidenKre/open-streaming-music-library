@@ -1,12 +1,12 @@
 """The floor guard: stops the cheap ways to a green build in a change's diff.
 
-Usage: floor_guard.py --base B [--files-from F] [--ci]
+Usage: floor_guard.py --base B [--ci] [-- PATH ...]
 
 Without --ci it reads the change from the merge base of B and HEAD to the working
 tree, untracked files included, without touching the real index. With --ci it
-reads the merge base to HEAD. --files-from F (one path per line, absolute or from
-the current folder) limits what is reported to those files; the whole diff is
-still read, so renames are matched.
+reads the merge base to HEAD. Given paths (absolute or from the current folder),
+it reports only what it finds in those files; the whole diff is still read, so
+renames are matched.
 
 Exit codes: 0 clean; 2 a rule broken, or the guard could not run. Findings name
 the file, line and rule (or the test or setting concerned), never a line's whole
@@ -85,7 +85,6 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Iterable
-from pathlib import Path
 from typing import NamedTuple
 
 PY_SUPPRESSION = re.compile(
@@ -1391,14 +1390,13 @@ def lines_of(c: Change, ids: tuple[str, str]) -> tuple[set[int], set[int]]:
     return hunks(git("diff", *options, "--no-ext-diff", "--no-textconv", *ids))
 
 
-def wanted_paths(files_from: str, top: str, start: str) -> set[str]:
+def wanted_paths(paths: list[str], top: str, start: str) -> set[str]:
     out = set()
-    for line in Path(start, files_from).read_text().splitlines():
-        if line:
-            full = os.path.realpath(os.path.join(start, line))
-            rel = os.path.relpath(full, os.path.realpath(top))
-            if not rel.startswith(".."):
-                out.add(rel.replace(os.sep, "/"))
+    for path in paths:
+        full = os.path.realpath(os.path.join(start, path))
+        rel = os.path.relpath(full, os.path.realpath(top))
+        if not rel.startswith(".."):
+            out.add(rel.replace(os.sep, "/"))
     return out
 
 
@@ -1420,14 +1418,14 @@ def report_attention(flags: list[Finding], ci: bool) -> None:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="floor_guard.py")
     parser.add_argument("--base", required=True)
-    parser.add_argument("--files-from")
     parser.add_argument("--ci", action="store_true")
+    parser.add_argument("paths", nargs="*")
     args = parser.parse_args(argv)
     start = os.getcwd()
     try:
         top = git("rev-parse", "--show-toplevel").strip()
         os.chdir(top)
-        keep = wanted_paths(args.files_from, top, start) if args.files_from else None
+        keep = wanted_paths(args.paths, top, start) if args.paths else None
         base = git("merge-base", args.base, "HEAD").strip()
         changes, ids = read_changes(base, "HEAD" if args.ci else working_tree())
         spans = [(c, *lines_of(c, ids[c.new_path])) for c in changes]
