@@ -97,8 +97,6 @@ class Checkout:
         self.git_calls: list[list[str]] = []
         # the index `git add -A` was pointed at, and what that file held
         self.hashed_with: list[tuple[Path, str]] = []
-        # what each --files-from file held while the tool ran
-        self.listings: list[str] = []
         self.absent: set[str] = set()
         self.calls: list[Call] = []
         self.tools: list[Tool] = []
@@ -211,8 +209,6 @@ class Checkout:
         seen = os.environ if env is None else env
         hidden = sorted(k for k in seen if k in HOOK_VARIABLES)
         self.calls.append(Call(argv, Path(cwd), hidden, start_new_session, self.lock_held()))
-        if "--files-from" in argv:
-            self.listings.append(Path(argv[argv.index("--files-from") + 1]).read_text())
         line = " ".join(argv)
         rule: Rule = next((r for r in self._rules if r.get("when", "") in line), {})
         if "rewrite" in rule:
