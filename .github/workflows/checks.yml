@@ -26,6 +26,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
       - run: uv sync --locked
+      - name: Tools
+        working-directory: .
+        # Python 3.9 is the system python3 on macOS, which runs the scripts there.
+        run: |
+          uv run --no-project --python 3.9 --with 'pytest<9' python -m pytest tools/tests -p no:cacheprovider
+          uv run --project backend --locked ruff check tools
+          uv run --project backend --locked ruff format --check tools
+          uv run --project backend --locked pyright -p tools/pyrightconfig.json
       - run: uv run pytest -n 4 -rs
 
   frontend:
