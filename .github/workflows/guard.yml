@@ -1,0 +1,79 @@
+name: guard
+
+# The floor guard and a secrets scan of the pull request's commits. Both use main's
+# copy of their rules, so a pull request cannot loosen the check that judges it.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Reports without blocking until branch protection requires it.
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    env:
+      BASE: origin/${{ github.base_ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # A `-diff` line in the pull request's .gitattributes would hide its added
+      # lines from the floor guard and gitleaks; this file wins over it.
+      - run: printf '* diff\n' >.git/info/attributes
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # The steps below run even when an earlier one failed, so every problem, and
+      # above all a secret, is reported in the same run.
+      - name: Hooks are executable
+        if: ${{ !cancelled() }}
+        run: |
+          f=.githooks/pre-commit
+          [ ! -e "$f" ] || [ -x "$f" ] || { echo "$f must be committed executable"; exit 1; }
+      - name: Floor guard, as main has it
+        if: ${{ !cancelled() }}
+        # Python 3.9 as on the Mac; -I so nothing in the checkout is imported in its place.
+        run: |
+          if ! git show "$BASE:tools/floor_guard.py" >"$RUNNER_TEMP/floor_guard.py" 2>/dev/null; then
+            echo "main has no tools/floor_guard.py yet; nothing to run"
+            exit 0
+          fi
+          uv run --no-project --python 3.9 python -I "$RUNNER_TEMP/floor_guard.py" --base "$BASE" --ci
+      - name: Secrets in this pull request's commits
+        if: ${{ !cancelled() }}
+        run: |
+          v=8.30.1
+          tgz="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl -sSfL -o "$tgz" "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_x64.tar.gz"
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $tgz" | sha256sum -c -
+          tar -xzf "$tgz" -C "$RUNNER_TEMP" gitleaks
+          # main's settings and ignore list; the pull request's settings only while
+          # main has none. gitleaks reads .gitleaksignore from the folder it scans.
+          git show "$BASE:.gitleaks.toml" >"$RUNNER_TEMP/gitleaks.toml" 2>/dev/null \
+            || cp .gitleaks.toml "$RUNNER_TEMP/gitleaks.toml"
+          git show "$BASE:.gitleaksignore" >.gitleaksignore 2>/dev/null || rm -f .gitleaksignore
+          # gitleaks reports no leaks for a range it cannot read
+          git rev-parse --verify -q "$BASE^{commit}" >/dev/null || { echo "unknown base $BASE"; exit 2; }
+          scan() {
+            "$RUNNER_TEMP/gitleaks" git --config "$RUNNER_TEMP/gitleaks.toml" \
+              --log-opts="$1" --redact --no-banner --ignore-gitleaks-allow
+          }
+          found=0
+          # Every commit, so a key added and later removed is still caught.
+          scan "$BASE..HEAD" || found=1
+          # git log shows no diff for a merge commit. HEAD is GitHub's test merge into
+          # the base, and its first-parent diff is the whole change.
+          scan "-m --first-parent $BASE..HEAD" || found=1
+          if [ "$found" = 1 ]; then
+            echo "A fake key for a test goes in .gitleaks.toml, by its file and the key itself."
+          fi
+          exit "$found"
