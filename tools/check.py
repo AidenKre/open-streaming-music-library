@@ -1,6 +1,5 @@
 """The one script behind OSML's code checks.
 
-  file PATH                       format and auto-fix one file
   fix (--base B | --staged)       rewrite the changed files; --format-only: formatters only
   enabled NAME                    exit 0 when that check is switched on, 1 when not
 
@@ -209,12 +208,6 @@ def staged(root: Path) -> list[str]:
     return _names(git(root, "diff", "-z", "--cached", "--name-only", "--diff-filter=ACMR"))
 
 
-def inside(real_root: str, path: str) -> list[str]:
-    """path from the root, or nothing when it lies outside the checkout."""
-    rel = os.path.relpath(os.path.realpath(path), real_root)
-    return [] if rel == os.pardir or rel.startswith(os.pardir + os.sep) else [Path(rel).as_posix()]
-
-
 def present(root: Path, paths: Sequence[str]) -> list[str]:
     """The paths that still exist, each once: the tools stop on a missing one."""
     return [path for path in dict.fromkeys(paths) if (root / path).is_file()]
@@ -300,24 +293,6 @@ def ruff_fix(session: Session, group: PyGroup, rules: list[str]) -> None:
 
 
 # --- subcommands -------------------------------------------------------------------
-
-
-def cmd_file(session: Session, args: argparse.Namespace) -> None:
-    files = present(session.root, inside(os.path.realpath(session.root), args.path))
-    groups = [g for g in python_groups(session.root, files) if g.formats() or g.lint() is not None]
-    if groups and session.have("uv"):
-        for g in groups:
-            if g.formats():
-                session.run("ruff format", [*g.uv, "ruff", "format", *g.paths], g.cwd)
-            rules = g.lint()
-            if rules is not None:
-                ruff_fix(session, g, rules)
-                # RUF100 goes with F401: with F401 off, its `noqa` would look unused
-                check = ["ruff", "check", "--output-format", "concise", "--ignore", "F401,RUF100"]
-                session.run("ruff check", [*g.uv, *check, *rules, *g.paths], g.cwd)
-    dart = dart_files(files)
-    if dart and "format" in ENABLED and session.have("dart"):
-        session.run("dart format", ["dart", "format", *dart], session.front)
 
 
 def scope(session: Session, args: argparse.Namespace) -> list[str]:
@@ -408,9 +383,6 @@ class _Parser(argparse.ArgumentParser):
 def parse(argv: Sequence[str]) -> argparse.Namespace:
     parser = _Parser(prog="check.py", description=__doc__.split("\n\n")[0] if __doc__ else None)
     sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    one = sub.add_parser("file")
-    one.add_argument("path")
-    one.set_defaults(run=cmd_file)
     fix = sub.add_parser("fix")
     group = fix.add_mutually_exclusive_group(required=True)
     group.add_argument("--base")
