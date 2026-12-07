@@ -110,11 +110,9 @@ class BarFiles(RatchetTest):
             with self.subTest(new=new):
                 self.assertClean(self.guard({path: text}, {path: text.replace(old, new)}))
 
-    def test_flags_follow_files_from(self) -> None:
-        with open(f"{self.root}/list", "w") as out:
-            out.write(f"{self.root}/Makefile\n")
+    def test_flags_follow_the_paths_given(self) -> None:
         files = {"Makefile": "a\n", "tools/a.py": "x = 1\n"}
-        _, out = self.guard({}, files, "--files-from", f"{self.root}/list")
+        _, out = self.guard({}, files, "--", f"{self.root}/Makefile")
         self.assertEqual(out, "attention: bar file Makefile\n")
 
 
