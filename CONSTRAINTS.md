@@ -5,7 +5,8 @@ switched on yet, and the first counts of what the decided checks would find.
 
 `tools/check.py` is the one script behind the `make` targets. Its `ENABLED` list
 names the checks switched on for the server and the app; it is empty, so today
-`make check-fast` and the pre-commit hook check `tools/` in full and nothing else.
+`make check-fast` and the pre-commit hook check `tools/` in full and nothing else,
+and `make check` runs no tests.
 A check is added to `ENABLED` in the same change that makes CI enforce it.
 
 ## Running the checks
@@ -64,7 +65,7 @@ so `make check-fast` does not run it yet.
 
 ## Enforced
 
-A failure here fails the CI run.
+A failure here fails the run that checks it: CI, the pre-commit hook or `make`.
 
 | Check | Why | Checked by | Where |
 | --- | --- | --- | --- |
@@ -97,8 +98,9 @@ A failure here fails the CI run.
 
 ## Decided, not yet enforced
 
-Each is switched on by adding its name to `ENABLED` in `tools/check.py` and
-dropping `continue-on-error` from its CI step, in one change, once the code passes.
+Each is switched on as the last column says: a name added to `ENABLED` in
+`tools/check.py`, or a setting in `frontend/analysis_options.yaml`, in the same
+change that drops `continue-on-error` from its CI step.
 
 | Check | Decided settings | Switched on by |
 | --- | --- | --- |
