@@ -3,7 +3,10 @@
 __pycache__/
 .vscode/
 .DS_store
-pyrightconfig.json
+/pyrightconfig.json
+/backend/pyrightconfig.json
+backend/coverage.xml
+backend/.coverage*
 temp/
 
 # Server data: the default folders when the server runs from backend/

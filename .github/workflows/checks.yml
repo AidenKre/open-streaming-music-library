@@ -1,0 +1,70 @@
+name: checks
+
+# No workflow_dispatch: a run by hand would post newer backend and frontend
+# results on a branch's head commit, which could stand in for the pull request run.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - run: uv sync --locked
+      - run: uv run pytest -n 4 -rs
+
+  frontend:
+    runs-on: macos-15 # pinned: a new image can break the macOS build with no code change
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version-file: frontend/pubspec.yaml
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: dart run build_runner build --delete-conflicting-outputs
+      # The README's fast command, with one shard per runner core.
+      - run: dart run tool/gen_test_shards.dart --shards 3
+      - run: flutter test --concurrency=3 --timeout 15s test_shards/shard_*.dart
+      - run: if [ -s test_shards/excluded.txt ]; then flutter test --timeout 15s $(cat test_shards/excluded.txt); fi
+      # A timing budget, so it runs by itself; the shards skip it.
+      - run: flutter test --concurrency=1 --timeout 200s test/repositories/suggestion_pools_perf_test.dart
+        env:
+          OSML_PERF_EVIDENCE: "1"
+      - run: flutter build macos --debug
+
+  large-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg libarchive-dev libchromaprint-tools
+      - run: uv sync --locked
+      # The archives of 100,000 entries, which the backend job leaves out.
+      - run: uv run pytest -n 4 -rs -m large_archive
+        env:
+          OSML_LARGE_ARCHIVE: "1"

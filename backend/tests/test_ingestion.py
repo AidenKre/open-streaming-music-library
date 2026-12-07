@@ -2699,8 +2699,10 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
                 watcher.look_again()
                 assert self._lines(caplog) == []
                 # Another link at the name is a new version and is named again.
-                (folder / "Album").unlink()
-                (folder / "Album").symlink_to(tmp_path, target_is_directory=True)
+                # Made while the old link exists: ext4 reuses a freed inode at once.
+                new_link = tmp_path / "new-link"
+                new_link.symlink_to(tmp_path, target_is_directory=True)
+                new_link.replace(folder / "Album")
                 watcher.look_again()
                 assert self._lines(caplog) == [self.SENTENCE]
         finally:
