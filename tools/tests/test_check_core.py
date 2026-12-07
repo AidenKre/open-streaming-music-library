@@ -1,4 +1,4 @@
-"""tools/check.py: the command line, `enabled`, `file`, `fix` and how a run ends."""
+"""tools/check.py: the command line, `enabled`, `fix` and how a run ends."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from tools import check
 from tools.tests.conftest import Checkout
 
 FIX = ["ruff", "check", "--fix", "--unfixable", "F401"]
-CONCISE = ["ruff", "check", "--output-format", "concise", "--ignore", "F401,RUF100"]
 NO_ANN = ["--extend-ignore", "ANN"]
 
 
@@ -29,8 +28,6 @@ def test_nothing_is_enabled_so_nothing_runs(
 ) -> None:
     checkout.write("backend/app/models.py")
     checkout.write("frontend/lib/util.dart")
-    assert run("file", "backend/app/models.py") == check.OK
-    assert run("file", "frontend/lib/util.dart") == check.OK
     assert run("fix", "--base", "HEAD") == check.OK
     assert (checkout.calls, capsys.readouterr().out) == ([], "")
 
@@ -60,87 +57,76 @@ def test_an_unknown_name_in_enabled_is_refused(
     assert "lints" in capsys.readouterr().err
 
 
-# --- file ---------------------------------------------------------------------------
+# --- fix ---------------------------------------------------------------------------
 
 
-def test_file_formats_the_one_file_from_backend(checkout: Checkout) -> None:
+def test_fix_formats_backend_files_in_backend(checkout: Checkout) -> None:
     checkout.enable("format")
-    assert run("file", str(checkout.repo / "backend/app/models.py")) == check.OK
+    checkout.write("backend/app/models.py")
+    assert run("fix", "--base", "HEAD") == check.OK
     (call,) = checkout.calls
     assert call.argv == ["uv", "run", "--frozen", "ruff", "format", "app/models.py"]
     assert call.cwd == checkout.repo / "backend"
 
 
-def test_file_leaves_unused_imports_alone(checkout: Checkout) -> None:
-    checkout.enable("format", "lint")
-    assert run("file", "backend/app/models.py") == check.OK
-    assert checkout.argvs("ruff") == [
-        ["ruff", "format", "app/models.py"],
-        [*FIX, *NO_ANN, "app/models.py"],
-        [*CONCISE, *NO_ANN, "app/models.py"],
-    ]
-
-
 @pytest.mark.parametrize(
     ("enabled", "rules"),
-    [(("lint", "annotations"), []), (("annotations",), ["--select", "ANN"])],
+    [
+        ((), None),
+        (("lint",), ["--extend-ignore", "ANN"]),
+        (("annotations",), ["--select", "ANN"]),
+        (("lint", "annotations"), []),
+    ],
 )
 def test_annotations_decide_whether_ruff_checks_ann(
-    checkout: Checkout, enabled: tuple[str, ...], rules: list[str]
+    checkout: Checkout, enabled: tuple[str, ...], rules: list[str] | None
 ) -> None:
     checkout.enable(*enabled)
-    run("file", "backend/app/models.py")
-    assert checkout.argvs("ruff")[-1] == [*CONCISE, *rules, "app/models.py"]
+    assert check.ruff_rules() == rules
 
 
 def test_problems_are_cut_at_30_lines_and_exit_2(
     checkout: Checkout, capsys: pytest.CaptureFixture[str]
 ) -> None:
     checkout.enable("lint")
+    checkout.write("backend/app/models.py")
     found = [f"app/models.py:{i}:1: E1 problem" for i in range(50)]
-    checkout.rules(
-        {"when": "--fix", "exit": 1, "say": "left for the check\n"},
-        {"when": "concise", "exit": 1, "say": "\n".join(found)},
-    )
-    assert run("file", "backend/app/models.py") == check.PROBLEMS
+    checkout.rules({"when": "--fix", "exit": 2, "say": "\n".join(found)})
+    assert run("fix", "--base", "HEAD") == check.PROBLEMS
     assert capsys.readouterr().out.splitlines() == [
-        "check: ruff check failed:",
+        "check: ruff check --fix failed:",
         *found[:30],
         "... 20 more lines",
     ]
 
 
-def test_file_formats_dart_with_format_on(checkout: Checkout) -> None:
-    checkout.enable("format", "lint")
-    assert run("file", "frontend/lib/util.dart") == check.OK
+def test_fix_formats_dart_from_frontend_with_format_on(checkout: Checkout) -> None:
+    checkout.enable("format")
+    checkout.write("frontend/lib/util.dart")
+    assert run("fix", "--base", "HEAD") == check.OK
     (call,) = checkout.calls
     assert call.argv == ["dart", "format", "lib/util.dart"]
     assert call.cwd == checkout.repo / "frontend"
 
 
-def test_file_skips_generated_missing_and_outside_files(checkout: Checkout) -> None:
+def test_fix_skips_generated_and_vanished_files(checkout: Checkout) -> None:
     checkout.enable("format", "lint")
     checkout.write("frontend/lib/database.g.dart")
-    outside = checkout.base / "elsewhere.py"
-    outside.write_text("x = 1\n")
-    for path in ("frontend/lib/database.g.dart", "backend/app/gone.py", str(outside)):
-        assert run("file", path) == check.OK
+    checkout.diff.append("backend/app/gone.py")
+    assert run("fix", "--base", "HEAD") == check.OK
     assert checkout.calls == []
 
 
-def test_tools_files_are_checked_from_the_root_whatever_is_enabled(checkout: Checkout) -> None:
-    assert run("file", "tools/helper.py") == check.OK
+def test_tools_files_are_fixed_from_the_root_whatever_is_enabled(checkout: Checkout) -> None:
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.OK
     assert checkout.argvs("ruff") == [
         ["ruff", "format", "tools/helper.py"],
         [*FIX, "tools/helper.py"],
-        [*CONCISE, "tools/helper.py"],
     ]
     first = checkout.calls[0]
     assert first.argv[:5] == ["uv", "run", "--project", "backend", "--frozen"]
     assert first.cwd == checkout.repo
-
-
-# --- fix ----------------------------------------------------------------------------
 
 
 def test_fix_takes_changed_and_untracked_files_that_still_exist(checkout: Checkout) -> None:
@@ -247,8 +233,9 @@ def test_tools_get_their_own_process_group_and_no_git_hook_variables(
     monkeypatch.setenv("GIT_DIR", str(checkout.repo / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(checkout.repo))
     monkeypatch.setenv("GIT_INDEX_FILE", str(checkout.repo / ".git" / "index"))
-    assert run("file", "tools/helper.py") == check.OK
-    assert [(c.git, c.own_group) for c in checkout.calls] == [([], True)] * 3
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.OK
+    assert [(c.git, c.own_group) for c in checkout.calls] == [([], True)] * 2
 
 
 @pytest.mark.parametrize(
@@ -259,7 +246,8 @@ def test_a_missing_tool_exits_69(
 ) -> None:
     checkout.enable("format")
     checkout.absent.add(tool)
-    assert run("file", name) == check.MISSING
+    checkout.write(name)
+    assert run("fix", "--base", "HEAD") == check.MISSING
     assert capsys.readouterr().out == f"check: missing tool: {tool}\n"
 
 
@@ -268,7 +256,8 @@ def test_a_tool_uv_cannot_start_is_a_missing_tool(
 ) -> None:
     said = "error: Failed to spawn: `ruff`\n  Caused by: No such file or directory\n"
     checkout.rules({"when": "ruff", "exit": 2, "say": said})
-    assert run("file", "tools/helper.py") == check.MISSING
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.MISSING
     assert capsys.readouterr().out == "check: missing tool: ruff\n"
 
 
@@ -289,7 +278,8 @@ def test_a_deadline_already_past_runs_nothing(
     checkout: Checkout, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setenv("OSML_RUN_DEADLINE", str(checkout.now - 1))
-    assert run("file", "tools/helper.py") == check.OUT_OF_TIME
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.OUT_OF_TIME
     assert capsys.readouterr().out == "check: out of time\n"
     assert checkout.calls == []
 
@@ -298,7 +288,8 @@ def test_a_deadline_that_is_not_a_number_is_a_usage_error(
     checkout: Checkout, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("OSML_RUN_DEADLINE", "soon")
-    assert run("file", "tools/helper.py") == check.USAGE
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.USAGE
 
 
 def test_the_deadline_stops_the_tool_and_keeps_what_was_rewritten(
@@ -326,7 +317,8 @@ def test_a_deadline_after_a_problem_still_sends_the_problem_back(
         {"when": "--fix", "hang": True},
     )
     monkeypatch.setenv("OSML_RUN_DEADLINE", str(checkout.now + 60))
-    assert run("file", "tools/helper.py") == check.PROBLEMS
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.PROBLEMS
     out = capsys.readouterr().out
     assert "invalid syntax" in out
     assert out.endswith("check: the remaining checks did not run (out of time)\n")
@@ -337,13 +329,15 @@ def test_a_tool_that_ignores_sigterm_is_killed(
 ) -> None:
     checkout.rules({"when": "ruff format", "hang": True, "ignore_term": True})
     monkeypatch.setenv("OSML_RUN_DEADLINE", str(checkout.now + 60))
-    assert run("file", "tools/helper.py") == check.OUT_OF_TIME
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == check.OUT_OF_TIME
     pid = checkout.tools[0].pid
     assert checkout.kills == [(pid, signal.SIGTERM), (pid, signal.SIGKILL)]
 
 
 def test_stopping_check_py_stops_the_tool_it_runs(checkout: Checkout) -> None:
     checkout.rules({"when": "ruff format", "signalled": signal.SIGTERM})
-    assert run("file", "tools/helper.py") == 128 + signal.SIGTERM
+    checkout.write("tools/helper.py")
+    assert run("fix", "--base", "HEAD") == 128 + signal.SIGTERM
     assert checkout.kills[0] == (checkout.tools[0].pid, signal.SIGTERM)
     assert (len(checkout.calls), check._children) == (1, [])
