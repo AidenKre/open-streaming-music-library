@@ -1,6 +1,5 @@
 """The one script behind OSML's code checks.
 
-  file PATH                       format and auto-fix one file
   fix (--base B | --staged)       rewrite the changed files; --format-only: formatters only
   fast (--base B | --staged | --files-from F)
                                   format, lint, types and floor guard on those files
@@ -478,24 +477,6 @@ def dart_selection(root: Path, files: Sequence[str]) -> Selection:
 # --- subcommands -------------------------------------------------------------------
 
 
-def cmd_file(session: Session, args: argparse.Namespace) -> None:
-    files = present(session.root, inside(os.path.realpath(session.root), args.path))
-    groups = [g for g in python_groups(session.root, files) if g.formats() or g.lint() is not None]
-    if groups and session.have("uv"):
-        for g in groups:
-            if g.formats():
-                session.run("ruff format", [*g.uv, "ruff", "format", *g.paths], g.cwd)
-            rules = g.lint()
-            if rules is not None:
-                ruff_fix(session, g, rules)
-                # RUF100 goes with F401: with F401 off, its `noqa` would look unused
-                check = ["ruff", "check", "--output-format", "concise", "--ignore", "F401,RUF100"]
-                session.run("ruff check", [*g.uv, *check, *rules, *g.paths], g.cwd)
-    dart = dart_files(files)
-    if dart and "format" in ENABLED and session.have("dart"):
-        session.run("dart format", ["dart", "format", *dart], session.front)
-
-
 def scope(session: Session, args: argparse.Namespace) -> list[str]:
     root = session.root
     if getattr(args, "staged", False):
@@ -691,9 +672,6 @@ class _Parser(argparse.ArgumentParser):
 def parse(argv: Sequence[str]) -> argparse.Namespace:
     parser = _Parser(prog="check.py", description=__doc__.split("\n\n")[0] if __doc__ else None)
     sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
-    one = sub.add_parser("file")
-    one.add_argument("path")
-    one.set_defaults(run=cmd_file)
     fix = sub.add_parser("fix")
     group = fix.add_mutually_exclusive_group(required=True)
     group.add_argument("--base")
