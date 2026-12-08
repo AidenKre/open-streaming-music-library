@@ -101,7 +101,7 @@ def test_problems_are_cut_at_30_lines_and_exit_2(
 
 
 def test_fix_formats_dart_from_frontend_with_format_on(checkout: Checkout) -> None:
-    checkout.enable("format", "lint")
+    checkout.enable("format")
     checkout.write("frontend/lib/util.dart")
     assert run("fix", "--base", "HEAD") == check.OK
     (call,) = checkout.calls
@@ -131,6 +131,7 @@ def test_tools_files_are_fixed_from_the_root_whatever_is_enabled(checkout: Check
 
 def test_fix_takes_changed_and_untracked_files_that_still_exist(checkout: Checkout) -> None:
     checkout.enable("format", "lint")
+    checkout.generated()
     checkout.write("backend/app/models.py")
     checkout.write("frontend/lib/util.dart")
     checkout.diff.append("backend/app/gone.py")
@@ -139,7 +140,10 @@ def test_fix_takes_changed_and_untracked_files_that_still_exist(checkout: Checko
     assert run("fix", "--base", "main") == check.OK
     paths = ["app/models.py", "app/new file.py"]
     assert checkout.argvs("ruff") == [["ruff", "format", *paths], [*FIX, *NO_ANN, *paths]]
-    assert checkout.argvs("dart") == [["dart", "format", "lib/util.dart"]]
+    assert checkout.argvs("dart") == [
+        ["dart", "fix", "--apply", "lib/util.dart"],
+        ["dart", "format", "lib/util.dart"],
+    ]
 
 
 def test_format_only_runs_just_the_formatters_even_before_they_are_on(

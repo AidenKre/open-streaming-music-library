@@ -33,6 +33,7 @@ def suite(checkout: Checkout) -> Checkout:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("")
     checkout.enable("tests")
+    checkout.generated()
     return checkout
 
 

@@ -41,6 +41,7 @@ def test_nothing_is_enabled_so_fast_runs_nothing(
 
 def test_fast_runs_each_enabled_check_in_order(checkout: Checkout) -> None:
     checkout.enable("format", "lint", "types", "annotations")
+    checkout.generated()
     checkout.write("backend/app/models.py")
     checkout.write("frontend/lib/util.dart")
     assert run("fast", "--base", "HEAD") == check.OK
@@ -80,6 +81,7 @@ def test_each_name_switches_on_its_own_tools(
     checkout: Checkout, enabled: str, expected: list[list[str]]
 ) -> None:
     checkout.enable(enabled)
+    checkout.generated()
     checkout.write("backend/app/models.py")
     checkout.write("frontend/lib/a.dart")
     run("fast", "--base", "HEAD")
