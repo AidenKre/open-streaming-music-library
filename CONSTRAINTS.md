@@ -106,7 +106,7 @@ change that drops `continue-on-error` from its CI step.
 
 | Check | Decided settings | Switched on by |
 | --- | --- | --- |
-| Server lint | ruff `E W F I UP B BLE S C4 SIM RET PIE PERF RUF PGH003 PGH004 PLE PLW EXE T20`, `E501` ignored (the formatter owns line length), per-file ignores still to be measured | `lint` |
+| Server lint | ruff `E W F I UP B BLE S C4 SIM RET PIE PERF RUF PGH003 PGH004 PLE PLW EXE T20`, `E501` ignored (the formatter owns line length). `S101` (assert) is not checked in `tests/`. `F811` stays checked, and its findings are fixed first. Other per-file ignores are still to be measured | `lint` |
 | Server annotations | ruff `ANN` | `annotations` |
 | Server types | pyright standard; errors counted per file and rule against `tools/pyright_baseline.json`, which may only shrink | `types` |
 | App lint | `flutter_lints` 6 plus `document_ignores`, `unnecessary_ignore`, `prefer_final_locals`, `directives_ordering`, `unnecessary_lambdas`, `only_throw_errors` | `lint`, and the rules in `frontend/analysis_options.yaml` |
@@ -139,7 +139,7 @@ Server, Python (tracked files: `app/` 175, `tests/` 575, `scripts/` 2):
 
 | Check | Settings | `app/` | `tests/` | `scripts/` |
 | --- | --- | --- | --- | --- |
-| ruff check, findings | `--line-length 100 --select E,W,F,I,UP,B,BLE,S,C4,SIM,RET,PIE,PERF,RUF,PGH003,PGH004,PLE,PLW,EXE,T20 --ignore E501`, no per-file ignores | 1,241 | 26,889 (22,500 `S101`, 2,443 `F811`) | 10 |
+| ruff check, findings | `--line-length 100 --select E,W,F,I,UP,B,BLE,S,C4,SIM,RET,PIE,PERF,RUF,PGH003,PGH004,PLE,PLW,EXE,T20 --ignore E501 --per-file-ignores 'tests/**:S101'` | 1,241 | 4,389 (2,443 `F811`) | 10 |
 | ruff check `ANN`, findings | `--line-length 100 --select ANN` | 2,154 | 36,176 | 18 |
 | pyright errors | standard mode, `--pythonplatform Linux` | 314 | 4,124 | 4 |
 
