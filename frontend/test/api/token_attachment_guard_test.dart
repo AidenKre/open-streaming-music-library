@@ -323,7 +323,10 @@ void main() {
           'final token = allowToken ? _permittedMediaToken(bare) : null;',
         ),
       );
-      expect(engine, contains('quality: quality, mediaToken: token);'));
+      expect(
+        engine,
+        matches(RegExp(r'quality: quality,\s*mediaToken: token,\s*\);')),
+      );
       final wiring = libSources()['playback/audio_dependencies.dart']!;
       expect(wiring, contains('mediaTokenPermit: gate,'));
       expect(wiring, contains('ref.read(streamsUnavailableProvider)'));
