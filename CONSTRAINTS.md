@@ -1,12 +1,11 @@
 # Constraints
 
 The checks this repository runs, what fails a run today, what is decided but not
-switched on yet, and the first counts of what the decided checks would find.
+switched on yet, and counts of what the decided checks would find.
 
 `tools/check.py` is the one script behind the `make` targets. Its `ENABLED` list
-names the checks switched on for the server and the app; it is empty, so today
-`make check-fast` and the pre-commit hook check `tools/` in full and nothing else,
-and `make check` runs no tests.
+names the checks switched on for the server and the app: `format`, `floor-guard`
+and `tests`. The files in `tools/` are checked in full whatever it lists.
 A check is added to `ENABLED` in the same change that makes CI enforce it.
 
 ## Running the checks
@@ -59,9 +58,10 @@ build. Its docstring is the full rule list. In short:
   "Measured" table of this file are flagged for maintainer review. They never fail
   the guard by themselves.
 
-Status: CI's `guard` job runs `main`'s copy of the guard on each pull request and
-reports without failing (`continue-on-error`). `floor-guard` is not in `ENABLED`,
-so `make check-fast` does not run it yet.
+CI's `guard` job runs `main`'s copy of the guard on each pull request. The
+pre-commit hook, `make check-fast` and `make check-full` run the checkout's own
+copy, and there a grown exemption and a missing `Dependency:` line are notes: only
+CI sees the whole change, so only CI fails on them.
 
 ## Enforced
 
@@ -71,6 +71,10 @@ A failure here fails the run that checks it: CI, the pre-commit hook or `make`.
 | --- | --- | --- | --- |
 | `tools/` tests, under Python 3.9 | The scripts run under the Mac's system `python3` | `make full-tools` | CI `backend` job, `make check-full` |
 | `tools/` ruff check, ruff format, pyright standard | The checks hold themselves to the bar | `tools/ruff.toml`, `tools/pyrightconfig.json`; `check.py fast` on changed `tools/` files | CI `backend` job, pre-commit, `make check-fast` |
+| Server formatting | One layout, so a diff shows only the change | `ruff format --check`, ruff 0.16.9, 100 columns (`backend/pyproject.toml`) | CI `backend` job, pre-commit, `make check-fast`, `make check-full` |
+| App formatting | One layout, so a diff shows only the change | `dart format`, 80 columns, tracked files | CI `frontend` job, pre-commit, `make check-fast`, `make check-full` |
+| Floor guard | Stops the cheap ways to a green build | `tools/floor_guard.py` | CI `guard` job, pre-commit, `make check-fast`, `make check-full` |
+| Tests of the changed code | A failure shows before the push | `check.py tests`: the test files named after the changed files | `make check` |
 | Lock files match | A run uses the pinned versions | `uv sync --locked`, `flutter pub get --enforce-lockfile` | CI |
 | Server tests | Behaviour | `pytest -n 4` | CI `backend` job |
 | Large-archive tests | 100,000-entry archives, left out of the ordinary run | `pytest -m large_archive` | CI `large-archive` job |
@@ -80,21 +84,18 @@ A failure here fails the run that checks it: CI, the pre-commit hook or `make`.
 | macOS app build | The app still builds | `flutter build macos --debug` | CI `frontend` job |
 | Each test file alone | A test that passes only beside its shard | `flutter test` per file | CI `frontend-reference`, after each push to `main` |
 | Secrets in staged changes | The repository is public | gitleaks 8.25 or newer | pre-commit, when gitleaks is installed |
+| Secrets in the pull request's commits | The repository is public | gitleaks 8.30.1, `main`'s `.gitleaks.toml` | CI `guard` job |
+| `.githooks/pre-commit` is executable | Git skips a hook that is not | the file's mode | CI `guard` job |
 
 ### Runs, reports only
 
 | Check | Settings today | Where |
 | --- | --- | --- |
-| ruff format | ruff 0.16.9, 100 columns (`backend/pyproject.toml`) | CI `backend` job |
 | ruff check | ruff 0.16.9 default rules, 100 columns (`backend/pyproject.toml`) | CI `backend` job |
 | pyright | 1.1.414, standard mode (its default), no settings file | CI `backend` job |
-| dart format | 80 columns, tracked files | CI `frontend` job |
 | flutter analyze `--fatal-infos` | `frontend/analysis_options.yaml` (`package:lints/recommended.yaml`) | CI `frontend` job |
 | Changed-lines coverage, 80% | `diff-cover` on `coverage.xml` and `lcov.info` | CI, pull requests only |
-| Every changed `lib/` file has a coverage record | `check.py coverage-imports`, `coverage-assert` | CI, pull requests only |
-| Floor guard, `main`'s copy | `tools/floor_guard.py --ci` | CI `guard` job |
-| Secrets in the pull request's commits | gitleaks 8.30.1, `main`'s `.gitleaks.toml` | CI `guard` job |
-| `.githooks/pre-commit` is executable | | CI `guard` job |
+| Every changed `lib/` file has a coverage record, except those in `DECLARATION_ONLY` in `tools/check.py` | `check.py coverage-imports`, `coverage-assert` | CI, pull requests only |
 
 ## Decided, not yet enforced
 
@@ -104,10 +105,6 @@ change that drops `continue-on-error` from its CI step.
 
 | Check | Decided settings | Switched on by |
 | --- | --- | --- |
-| Server formatting | `ruff format`, 100 columns | `format` |
-| App formatting | `dart format`, 80 columns, tracked files | `format` |
-| Floor guard | its rules fail the run | `floor-guard`, and the `guard` job without `continue-on-error` |
-| Tests of the changed code in `make check` | test files named after the changed files | `tests` |
 | Server lint | ruff `E W F I UP B BLE S C4 SIM RET PIE PERF RUF PGH003 PGH004 PLE PLW EXE T20`, `E501` ignored (the formatter owns line length), per-file ignores still to be measured | `lint` |
 | Server annotations | ruff `ANN` | `annotations` |
 | Server types | pyright standard; errors counted per file and rule against `tools/pyright_baseline.json`, which may only shrink | `types` |
@@ -128,21 +125,20 @@ dart_code_linter):
 | Function length | 80 lines | 120 lines |
 | File length | 800 lines | 1,500 lines |
 
-## Baseline: first counts, before the checks are switched on
+## Measured, not yet enforced
 
-These counts are a record, not a ratchet: the floor guard reads only tables under
-a heading that starts with "Measured". Each row names the settings it was
-measured with; where they differ from what CI runs today, the CI log shows a
-different number. Tools: ruff 0.16.9, pyright 1.1.414, Dart 3.12.0, Flutter
-3.44.0, with the server's and the app's dependencies installed and the generated
-Dart code built.
+What the checks that are decided but off would find. The floor guard reads the
+tables under this heading and flags a count that rises for maintainer review.
+Each row names the settings it was measured with; where they differ from what CI
+runs today, the CI log shows a different number. Tools: ruff 0.16.9, pyright
+1.1.414, Dart 3.12.0, Flutter 3.44.0, with the server's and the app's
+dependencies installed and the generated Dart code built.
 
 Server, Python (tracked files: `app/` 175, `tests/` 575, `scripts/` 2):
 
 | Check | Settings | `app/` | `tests/` | `scripts/` |
 | --- | --- | --- | --- | --- |
-| ruff format, files that change | `--line-length 100` | 121 | 503 | 2 |
-| ruff check, findings | `--line-length 100 --select E,W,F,I,UP,B,BLE,S,C4,SIM,RET,PIE,PERF,RUF,PGH003,PGH004,PLE,PLW,EXE,T20 --ignore E501`, no per-file ignores | 1,248 | 26,967 (22,500 `S101`, 2,443 `F811`) | 12 |
+| ruff check, findings | `--line-length 100 --select E,W,F,I,UP,B,BLE,S,C4,SIM,RET,PIE,PERF,RUF,PGH003,PGH004,PLE,PLW,EXE,T20 --ignore E501`, no per-file ignores | 1,241 | 26,889 (22,500 `S101`, 2,443 `F811`) | 10 |
 | ruff check `ANN`, findings | `--line-length 100 --select ANN` | 2,154 | 36,176 | 18 |
 | pyright errors | standard mode, `--pythonplatform Linux` | 314 | 4,124 | 4 |
 
@@ -150,7 +146,6 @@ App, Dart (tracked files: `lib/` 345, `test/` 607, `tool/` 1):
 
 | Check | Settings | `lib/` | `test/` | `tool/` |
 | --- | --- | --- | --- | --- |
-| dart format, files that change | `--page-width 80`, tracked files | 198 | 531 | 1 |
 | flutter analyze, findings | the decided app lint and strict analysis above, on a copy with `flutter_lints` 6.0.0 added | 153 | 605 | 0 |
 
 The analyzer's 758 findings by rule: `directives_ordering` 421,
@@ -159,14 +154,18 @@ The analyzer's 758 findings by rule: `directives_ordering` 421,
 `unnecessary_ignore` 10, `prefer_final_locals` 6, other 10. Of them, 5 are errors
 (strict casts), 148 warnings and 605 infos.
 
+## Earlier measurements
+
+Taken before the code was reformatted and not repeated since; the line counts are
+higher now.
+
 `dart fix --apply` on one file, median of three runs on a 12-core Mac under load:
 3.1 s for `lib/services/uploads/upload_manager.dart` (2,872 lines, 4 fixes), 2.8 s
 for `lib/playback/playback_requests.dart` (505 lines, 2 fixes). At about 3 s a
 file, the 30 s budget fits about ten files.
 
-Code shape, from review: counted by an earlier review on the Phase 10 code, not
-re-measured here; an empty cell was not counted. Functions or files over the
-decided limits:
+Code shape, counted by a review of the Phase 10 code; an empty cell was not
+counted. Functions or files over the decided limits:
 
 | Check | `app/` | `tests/` | `lib/` |
 | --- | --- | --- | --- |

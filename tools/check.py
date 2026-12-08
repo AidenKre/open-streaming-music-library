@@ -37,7 +37,7 @@ from types import FrameType
 from typing import NamedTuple, NoReturn
 
 # A check is added here in the same change that makes CI enforce it.
-ENABLED: list[str] = []
+ENABLED: list[str] = ["format", "floor-guard", "tests"]
 CHECKS = ("format", "floor-guard", "tests", "lint", "types", "annotations", "coverage")
 
 OK = 0
