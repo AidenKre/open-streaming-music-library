@@ -268,6 +268,18 @@ def test_coverage_assert_names_the_changed_files_without_a_record(
     )
 
 
+def test_coverage_assert_passes_the_files_that_hold_only_declarations(
+    checkout: Checkout, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name in (*check.DECLARATION_ONLY, "frontend/lib/new.dart"):
+        checkout.write(name)
+    lcov(checkout)
+    assert run("coverage-assert", "--base", "main") == check.PROBLEMS
+    assert capsys.readouterr().out == (
+        "check: these changed files have no record in coverage/lcov.info:\nfrontend/lib/new.dart\n"
+    )
+
+
 def test_coverage_assert_writes_the_paths_as_git_names_them(checkout: Checkout) -> None:
     checkout.write("frontend/lib/util.dart")
     other = checkout.write("frontend/lib/other.dart")
