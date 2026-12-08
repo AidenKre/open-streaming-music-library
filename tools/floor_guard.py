@@ -25,14 +25,20 @@ The rules, each on what the change adds:
   imported bare), and in Dart test files `skip:` and `@Skip`. A variable is taken
   on trust. pytest's importorskip takes `reason=` or a `Reason:` comment above;
   unittest's expectedFailure takes no argument, so it needs the comment.
-  One that the removed lines already had without a reason, in any file, is not
-  new: a reformat, a moved block, a test file split in two.
+- A full-line comment must not be commented-out code. In Python it is code if it
+  parses and holds more than words: not a bare name or number, a sentence, or an
+  annotation without a value ("Note: something"). In Dart it is an import, export
+  or part, or it ends in `;`, `{` or `}` with balanced brackets, no two plain words
+  in a row, and a bracket or the shape of a statement. Doc comments, shebangs,
+  encoding and type comments, pragmas and suppressions are not looked at.
+In these three rules, one that the removed lines already had, in any file, is not
+new: a reformat, a moved block, a test file split in two.
 - A change to dependencies needs a commit message line `Dependency:` with five
   words or more on why. Without --ci, where that message may not exist yet, a
   missing line is a note.
 Generated files (named `.g.dart`, `.freezed.dart` or `.steps.dart`, or saying
 "generated" and "do not edit" or "do not modify" in their first five lines) are
-left out of the first two rules, if every side of the change is generated.
+left out of the first three rules, if every side of the change is generated.
 
 The ratchets, over the whole change, so that an entry may move between files:
 - The folders in pyright's `strict` lists may only grow.
@@ -83,6 +89,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
 from collections import Counter
 from collections.abc import Iterable
 from typing import NamedTuple
@@ -140,6 +147,46 @@ PYPROJECT_DEPS = (
 DEP_BLOCKS = ("dependencies", "dev_dependencies", "dependency_overrides")
 DEPENDENCY_LINE = re.compile(r"^Dependency:(.*)$", re.M)
 MIN_WORDS = 5
+
+# An HTTP route, an example, or one keyword alone is prose in either language.
+PROSE_START = re.compile(
+    r"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/|(?:e\.g\.|i\.e\.|eg|ie)[\s,:]"
+    r"|(?:yield|await|return)\s*$"
+)
+PY_TOOL_COMMENT = re.compile(r"#\s*(?:type|pragma|noqa)\s*:")
+PY_ENCODING = re.compile(r"#.*?coding[:=][ \t]*[-\w.]+")  # only in the first two lines
+# Words that may come before a bracket after a space in code ("if (x)"); after any
+# other word ("returns (x, y)") the line is prose.
+PY_PAREN_WORD = re.compile(
+    r"if|elif|while|for|in|not|and|or|is|return|yield|await|assert|del|with|except|raise|"
+    r"lambda|import|from|as|else|print|exec"
+)
+DART_PAREN_WORD = re.compile(
+    r"if|for|while|switch|catch|return|await|assert|yield|throw|in|is|as|case|when|new|"
+    r"const|final|var|late|else|do|on|async|sync"
+)
+# Dart words that come before a name in code ("final x", "return x"), and those that
+# join two names ("x in xs"): such a pair of plain words is not prose.
+DART_LEAD = re.compile(
+    r"final|const|var|late|return|await|yield|throw|new|int|double|num|bool|void|"
+    r"dynamic|static|required|covariant|external|factory|class|enum|mixin|extension|"
+    r"typedef|import|export|part|library|case|else|get|set|operator|abstract|sealed|"
+    r"base|interface|extends|implements|with|on|async|sync|is|as|in"
+)
+DART_JOIN = re.compile(r"in|is|as|on|extends|implements|with")
+# A statement with no bracket: a declaration or assignment, a `final` or `late` field,
+# `x++;`, or a jump.
+DART_STATEMENT = re.compile(
+    r"(?:(?:final|const|var|late|static)\s+)*(?:[A-Za-z_][\w<>?,.]*\s+)?[A-Za-z_][\w.]*"
+    r"\s*(?:[-+*/%~^|&]|\?\?|<<|>>)?=(?!=)\s*[^;=]\S*.*;"
+    r"|(?:(?:static|late|final)\s+)+(?:[A-Z]\w*|int|double|num|bool)(?:<[\w<>?, ]*>)?\??"
+    r"\s+[a-z_]\w*;"
+    r"|[A-Za-z_][\w.]*(?:\+\+|--);|(?:return|break|continue|throw|rethrow|yield|await)\b[^;]*;"
+)
+DART_DIRECTIVE = re.compile(
+    rf"(?:import|export|part(?:\s+of)?)\s+{QUOTED}"
+    r"(?:\s+(?:deferred\s+)?as\s+\w+)?(?:\s+(?:show|hide)\s+\w+(?:\s*,\s*\w+)*)*\s*;"
+)
 
 
 # Any file with one of these names, wherever it is: each tool uses the nearest one.
@@ -496,6 +543,90 @@ def dart_skips(s: Scan, lines: set[int]) -> list[tuple[int, str, str]]:
     return out
 
 
+def prose(node: ast.AST) -> bool:
+    """Whether an expression reads as words: names, constants, dots, commas, "and",
+    "in", "is", hyphens ("pre-commit" parses as a subtraction), slashes and stars."""
+    words_like = (ast.Name, ast.Constant, ast.Attribute, ast.Tuple, ast.BoolOp, ast.UnaryOp)
+    glue = (ast.Starred, ast.BinOp, ast.Compare, ast.expr_context, ast.boolop, ast.unaryop)
+    glue += (ast.operator, ast.In, ast.NotIn, ast.Is, ast.IsNot)
+    return all(
+        isinstance(sub, words_like + glue)
+        and not (
+            isinstance(sub, ast.BinOp) and not isinstance(sub.op, (ast.Sub, ast.Div, ast.Mult))
+        )
+        for sub in ast.walk(node)
+    )
+
+
+def py_code(text: str) -> bool:
+    outside_strings = re.sub(QUOTED, "", text)
+    words_before = re.findall(r"\b([A-Za-z_]\w*)\s+\(", outside_strings)
+    if any(not PY_PAREN_WORD.fullmatch(w) for w in words_before):
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            tree = ast.parse(text)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    word_statements = (ast.Pass, ast.Break, ast.Continue, ast.Global, ast.Nonlocal)
+    return not all(
+        isinstance(stmt, word_statements)
+        or (isinstance(stmt, ast.Expr) and prose(stmt.value))
+        or (isinstance(stmt, ast.AnnAssign) and stmt.value is None)
+        for stmt in tree.body
+    )
+
+
+def dart_code(text: str) -> bool:
+    if DART_DIRECTIVE.fullmatch(text):
+        return True
+    if re.match(r"[*\-\u2022]", text):
+        return False  # a list item
+    text = re.sub(rf"`[^`]*`|{QUOTED}", "", text).strip()
+    if text.startswith("(") or any(
+        not DART_PAREN_WORD.fullmatch(w) for w in re.findall(r"\b([A-Za-z_]\w*)\s+\(", text)
+    ):
+        return False
+    inner = re.sub(r"^\}|\{$", "", text)
+    pairs = re.findall(r"\b([a-z]\w*) +(?=([a-z]\w*)\b)", text)
+    return (
+        text.endswith((";", "{", "}"))
+        and re.search(r"[A-Za-z_]", text) is not None
+        and (
+            re.search(r"[()\[\]{}]", text) is not None or DART_STATEMENT.fullmatch(text) is not None
+        )
+        and all(inner.count(a) == inner.count(b) for a, b in ("()", "[]", "{}"))
+        and all(DART_LEAD.fullmatch(a) or DART_JOIN.fullmatch(b) for a, b in pairs)
+    )
+
+
+def looks_like_code(note: str, lang: str) -> bool:
+    """Whether a full-line comment, marker included, is commented-out code."""
+    if lang == "py":
+        text = note[1:].strip()
+        if text.startswith("!") or PY_TOOL_COMMENT.match(note) or PY_SUPPRESSION.search(note):
+            return False
+        return not PROSE_START.match(text) and py_code(text)
+    if note.startswith("///") or DART_SUPPRESSION.search(note):
+        return False
+    text = note[2:].strip()
+    return not PROSE_START.match(text) and dart_code(text)
+
+
+def commented_code(s: Scan, lang: str, lines: Iterable[int]) -> list[tuple[int, str, str]]:
+    out = []
+    for n in lines:
+        note = s.comment[n - 1]
+        if not note or s.code[n - 1].strip() or re.match(r"(?:#|//)\s*Reason:", note):
+            continue
+        if lang == "py" and n <= 2 and PY_ENCODING.match(note):
+            continue
+        if looks_like_code(note, lang):
+            out.append((n, "commented-out code", " ".join(note.split())))
+    return out
+
+
 def generated(path: str, text: str | None) -> bool:
     """Whether a file is written by a code generator: by its name or its header."""
     if path.endswith(GENERATED_NAMES):
@@ -512,14 +643,15 @@ def generated_change(c: Change) -> bool:
 
 
 def found_on(c: Change, side: str, lines: set[int]) -> list[tuple[int, str, str]]:
-    """Unexplained suppressions and skips on LINES of one side of a change: (line,
-    rule, key), where the key names the finding apart from its place."""
+    """Unexplained suppressions and skips, and commented-out code, on LINES of one
+    side of a change: (line, rule, key), where the key names the finding apart from
+    its place."""
     path, text = (c.old_path, c.old) if side == "old" else (c.new_path, c.new)
     lang = lang_of(path)
     if not lang or not lines or text is None or "\0" in text or generated_change(c):
         return []
     s = scan(text, lang)
-    found = suppressions(s, lang, sorted(lines))
+    found = suppressions(s, lang, sorted(lines)) + commented_code(s, lang, sorted(lines))
     if lang == "py":
         found += py_skips(s, lines)
     elif is_test(path):
@@ -529,8 +661,8 @@ def found_on(c: Change, side: str, lines: set[int]) -> list[tuple[int, str, str]
 
 
 def line_rules(spans: list[tuple[Change, set[int], set[int]]]) -> list[Finding]:
-    """Unexplained suppressions and skips that the change adds. One that its
-    removed lines already had, in any file, is not new."""
+    """What found_on finds on the lines the change adds. One that its removed
+    lines already had, in any file, is not new."""
     before = Counter(
         (rule, key) for c, removed, _ in spans for _, rule, key in found_on(c, "old", removed)
     )

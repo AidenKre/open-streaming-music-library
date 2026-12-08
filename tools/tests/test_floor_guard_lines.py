@@ -195,8 +195,13 @@ class ReasonLines(GuardTest):
         self.assertFails(self.guard({"a.py": old}, {"a.py": twice}), "a.py:2:")
 
     def test_a_finding_never_quotes_the_line(self) -> None:
-        code, out = self.guard({}, {"a.py": "x = 'hunter2'  # noqa: hunter2\n"})
+        files = {
+            "a.py": "x = 'hunter2'  # noqa: hunter2\n# key = 'hunter2'\n",
+            "a.dart": "// login('hunter2');\n",
+        }
+        code, out = self.guard({}, files)
         self.assertEqual(code, 2, out)
+        self.assertEqual(out.count("commented-out code"), 2, out)
         self.assertNotIn("hunter2", out)
 
 
@@ -268,11 +273,180 @@ class Skips(GuardTest):
         self.assertClean(self.guard({}, {"page.dart": "query(skip: true);\n"}))
 
 
+class CommentedOutCode(GuardTest):
+    def assertReads(self, lang: str, as_code: bool, notes: list[str]) -> None:
+        for note in notes:
+            with self.subTest(note=note):
+                self.assertEqual(floor_guard.looks_like_code(note, lang), as_code)
+
+    def test_python_statements_are_code(self) -> None:
+        self.assertReads(
+            "py",
+            True,
+            [
+                "# x = compute(1)",
+                "#x=1",
+                "# print(x)",
+                "# self.items.append(item)",
+                "# return None",
+                "# import os",
+                "# from a import b",
+                "# x: int = 3",
+                "# count += 1",
+                "# raise ValueError(name)",
+                "# assert result == 1",
+                "# del cache[key]",
+                "#     await client.close()",
+                '#     name="x",',
+                '# db.execute("CREATE TABLE t (id INTEGER)")',
+            ],
+        )
+
+    def test_python_words_are_prose(self) -> None:
+        self.assertReads(
+            "py",
+            False,
+            [
+                "#",
+                "# TODO",
+                "# retries",
+                "# 42",
+                "# Apples, pears",
+                "# not yet",
+                "# x is None",
+                "# pre-commit",
+                "# read/write",
+                "# *reuse_address* parameter",
+                "# This closes the file before the next test.",
+                "# Note: something",
+                "# Returns: the parsed value, or None",
+                "# returns (x, y)",
+                "# See https://docs.astral.sh/ruff/rules/",
+                "# GET /tracks/{id}",
+                "# e.g. foo(1)",
+                "# yield",
+                "# return",
+                "# continue",
+                "# type: int",
+                "# type: ignore[attr-defined]",
+                "# pragma: allowlist secret",
+                "# noqa: E501",
+                "#!/usr/bin/env python3",
+                "# -*- coding: utf-8 -*-",
+            ],
+        )
+
+    def test_dart_statements_are_code(self) -> None:
+        self.assertReads(
+            "dart",
+            True,
+            [
+                "// final x = foo();",
+                "//foo();",
+                "// list.add(item);",
+                "// x = 1;",
+                "// final name = 'x';",
+                "// const int limit = 3;",
+                "// count += 2;",
+                "// i++;",
+                "// return x;",
+                "// return (a, b);",
+                "// break;",
+                "// rethrow;",
+                "// final int version;",
+                "// late AppDatabase db;",
+                "// static late final List<int>? ids;",
+                "// if (ready) {",
+                "// if (!mounted) return;",
+                "// for (final x in xs) {",
+                "// while (await it.moveNext()) {",
+                "// switch (kind) {",
+                "// }  else if (b) {",
+                "// } catch (e) {",
+                "// await player.play();",
+                "// setState(() {});",
+                "// late final Foo foo = Foo();",
+                "// static const int limit = max(3, n);",
+                "// expect(find.text('Sign in now'), findsOneWidget);",
+                "// import 'dart:io';",
+                "// import 'package:a/b.dart' as b show C, D;",
+                "// export 'src/a.dart';",
+                "// part 'a.g.dart';",
+            ],
+        )
+
+    def test_dart_words_are_prose(self) -> None:
+        self.assertReads(
+            "dart",
+            False,
+            [
+                "// Example:",
+                "// }",
+                "/// final x = foo();",
+                "// The default is 5;",
+                "// Note: x;",
+                "// a == b holds here;",
+                "// The {placeholder} is filled in later.",
+                "// See https://dart.dev/tools/linter-rules (the list).",
+                "// a no-op; then it stops the gate (best effort;",
+                "// the store the way logout does (marker included) and goes to Log in;",
+                "//    pair), no wipe;",
+                '// Refactor (B.9): the "route unavailable" default is gone;',
+                "// is empty, a bare `{}` included;",
+                "// signing in again (review R2-1);",
+                "//  * new tables `server_binding` (SC-01) and `sync_cursors` (SC-02);",
+                "// - then reset(x) (see the store);",
+                "// \u2022 call reset(store);",
+                "// * call reset(store);",
+                "// (then f(x) runs);",
+                "// ('a', 'b') pairs come first;",
+                "// a call to f(x) in setUp (once per file) {",
+                "// GET /tracks/{id}",
+                "// e.g. foo(bar);",
+                "// part of the 'library';",
+                "// import order matters here;",
+                "// final answer is no;",
+                "// late in the day;",
+            ],
+        )
+
+    def test_new_commented_out_code_fails(self) -> None:
+        files = {
+            "a.py": "# Totals the rows.\ndef f():\n    # y = compute(x)\n    pass\n",
+            "a.dart": "// Usage:\n// final y = compute(x);\nvoid f() {}\n",
+        }
+        result = self.guard({}, files)
+        self.assertFails(result, "a.py:3: commented-out code", "a.dart:2: commented-out code")
+        self.assertEqual(result[1].count("\n"), 2, result[1])
+
+    def test_only_full_line_comments_are_read(self) -> None:
+        files = {
+            "a.py": 'x = 1  # y = 2\nTEXT = """\n# y = 2\n"""\n',
+            "a.dart": "var x = 1; // y = 2;\n/*\n// y = 2;\n*/\n",
+        }
+        self.assertClean(self.guard({}, files))
+
+    def test_an_encoding_line_is_not_code(self) -> None:
+        files = {"a.py": "#!/usr/bin/env python3\n# coding=utf-8\n"}
+        self.assertClean(self.guard({}, files))
+        self.assertFails(self.guard({}, {"a.py": "\n\n# coding=utf8\n"}), "a.py:3:")
+
+    def test_a_comment_that_was_already_there_is_not_new(self) -> None:
+        for path, old, moved in [
+            ("a.py", "#y = compute(x)\nx = 1\n", "def f():\n    x = 2\n    # y = compute(x)\n"),
+            ("a.dart", "//g(x);\nvar x = 1;\n", "void f() {\n  var x = 2;\n  // g(x);\n}\n"),
+        ]:
+            with self.subTest(path=path):
+                self.assertClean(self.guard({path: old}, {path: moved}))
+                self.assertClean(self.guard({path: old}, {"sub/" + path: moved}))
+                self.assertFails(self.guard({path: old}, {path: old + old}), "commented-out code")
+
+
 class Generated(GuardTest):
-    PY = "x = f()  # noqa\n"
+    PY = "x = f()  # noqa\n# y = compute(x)\n"
 
     def test_generated_files_skip_the_line_rules(self) -> None:
-        dart = "// ignore: avoid_print\nvoid f() {}\n"
+        dart = "// ignore: avoid_print\n// g(x);\nvoid f() {}\n"
         files = {
             "a.g.dart": dart,
             "a.freezed.dart": dart,
