@@ -176,7 +176,8 @@ Suggestions selectSuggestions(
   );
 }
 
-String? _normalizedTitle(SuggestionCandidate c) => c.title?.trim().toLowerCase();
+String? _normalizedTitle(SuggestionCandidate c) =>
+    c.title?.trim().toLowerCase();
 
 /// Normalized title ascending (unknown title after every known one), then uuid.
 int _compareByTitleThenUuid(SuggestionCandidate a, SuggestionCandidate b) {

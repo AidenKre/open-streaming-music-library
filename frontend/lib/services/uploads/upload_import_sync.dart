@@ -149,7 +149,8 @@ class UploadImportSync {
 /// The normal track sync, read only when an import asks for it; a fresh pull
 /// (waits out a sync already in flight), so an import is never skipped.
 final uploadLibrarySyncProvider = Provider<Future<bool> Function()>(
-  (ref) => () => ref.read(trackSyncProvider.notifier).syncFresh(),
+  (ref) =>
+      () => ref.read(trackSyncProvider.notifier).syncFresh(),
 );
 
 /// Fed by a plain store subscription, not by Riverpod listeners: Riverpod

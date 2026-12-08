@@ -72,8 +72,7 @@ void main() {
       await pumpEventQueue();
     });
 
-    test('another year shows at once and requests a snapshot of it',
-        () async {
+    test('another year shows at once and requests a snapshot of it', () async {
       controller.selectYear(2025);
       expect(controller.year, 2025);
       expect(controller.loading, isTrue);
@@ -129,29 +128,31 @@ void main() {
   });
 
   group('failure', () {
-    test('a failed snapshot shows an error and retries the same year',
-        () async {
-      controller = open();
-      service.answer(token(19, now), year: 2026, years: [2026, 2025]);
-      await pumpEventQueue();
-      controller.selectYear(2025);
-      service.snapshots.last.done.completeError(StateError('disk'));
-      await pumpEventQueue();
-      expect(controller.failed, isTrue);
-      expect(controller.loading, isFalse);
-      expect(controller.recap, isNull);
-      expect(controller.year, 2025);
+    test(
+      'a failed snapshot shows an error and retries the same year',
+      () async {
+        controller = open();
+        service.answer(token(19, now), year: 2026, years: [2026, 2025]);
+        await pumpEventQueue();
+        controller.selectYear(2025);
+        service.snapshots.last.done.completeError(StateError('disk'));
+        await pumpEventQueue();
+        expect(controller.failed, isTrue);
+        expect(controller.loading, isFalse);
+        expect(controller.recap, isNull);
+        expect(controller.year, 2025);
 
-      controller.retry();
-      expect(controller.failed, isFalse);
-      expect(controller.loading, isTrue);
-      expect(service.snapshots, hasLength(3));
-      expect(service.snapshots.last.year, 2025);
-      service.answer(token(20, now), years: [2026, 2025]);
-      await pumpEventQueue();
-      expect(controller.failed, isFalse);
-      expect(controller.recap!.year, 2025);
-    });
+        controller.retry();
+        expect(controller.failed, isFalse);
+        expect(controller.loading, isTrue);
+        expect(service.snapshots, hasLength(3));
+        expect(service.snapshots.last.year, 2025);
+        service.answer(token(20, now), years: [2026, 2025]);
+        await pumpEventQueue();
+        expect(controller.failed, isFalse);
+        expect(controller.recap!.year, 2025);
+      },
+    );
 
     test('a failed first snapshot shows an error and retry asks for the '
         'current year again', () async {
@@ -170,15 +171,17 @@ void main() {
       expect(controller.failed, isFalse);
     });
 
-    test('a failed year list keeps the recap and offers the shown year',
-        () async {
-      controller = open();
-      service.answer(token(19, now), year: 2025, years: null);
-      await pumpEventQueue();
-      expect(controller.recap!.year, 2025);
-      expect(controller.failed, isFalse);
-      expect(controller.years, [2025]);
-    });
+    test(
+      'a failed year list keeps the recap and offers the shown year',
+      () async {
+        controller = open();
+        service.answer(token(19, now), year: 2025, years: null);
+        await pumpEventQueue();
+        expect(controller.recap!.year, 2025);
+        expect(controller.failed, isFalse);
+        expect(controller.years, [2025]);
+      },
+    );
   });
 
   group('years to choose from (review F1)', () {
@@ -189,26 +192,30 @@ void main() {
       expect(controller.years, [2026, 2025, 2023]);
     });
 
-    test('a failed year list after a year change keeps the earlier list',
-        () async {
-      controller = open();
-      service.answer(token(19, now), year: 2026, years: [2026, 2025, 2024]);
-      await pumpEventQueue();
-      controller.selectYear(2024);
-      service.answer(token(20, now), years: null);
-      await pumpEventQueue();
-      expect(controller.recap!.year, 2024);
-      expect(controller.years, [2026, 2025, 2024]);
-    });
+    test(
+      'a failed year list after a year change keeps the earlier list',
+      () async {
+        controller = open();
+        service.answer(token(19, now), year: 2026, years: [2026, 2025, 2024]);
+        await pumpEventQueue();
+        controller.selectYear(2024);
+        service.answer(token(20, now), years: null);
+        await pumpEventQueue();
+        expect(controller.recap!.year, 2024);
+        expect(controller.years, [2026, 2025, 2024]);
+      },
+    );
   });
 
-  test('results arriving after dispose are dropped without notifying',
-      () async {
-    controller = open();
-    controller.dispose();
-    final before = notifications;
-    service.answer(token(19, now), year: 2025, years: [2025]);
-    await pumpEventQueue();
-    expect(notifications, before);
-  });
+  test(
+    'results arriving after dispose are dropped without notifying',
+    () async {
+      controller = open();
+      controller.dispose();
+      final before = notifications;
+      service.answer(token(19, now), year: 2025, years: [2025]);
+      await pumpEventQueue();
+      expect(notifications, before);
+    },
+  );
 }

@@ -82,8 +82,11 @@ Map<String, Object?> _upsert(String uuid, int rev, Map<String, Object?> meta) =>
       'track': _track(uuid, rev, meta),
     };
 
-Map<String, Object?> _delete(String uuid, int rev) =>
-    {'type': 'delete', 'revision': rev, 'uuid_id': uuid};
+Map<String, Object?> _delete(String uuid, int rev) => {
+  'type': 'delete',
+  'revision': rev,
+  'uuid_id': uuid,
+};
 
 http.Response _json(Object body, [int status = 200]) => http.Response(
   jsonEncode(body),
@@ -107,8 +110,8 @@ void main() {
     pages = {};
     serverTracks = {};
     rev = 0;
-    onPatch = (_) => _json({'uuid_id': 'u1', 'revision': 99,
-        'master_written': false});
+    onPatch = (_) =>
+        _json({'uuid_id': 'u1', 'revision': 99, 'master_written': false});
     api = testApiClient(
       'http://test',
       MockClient((req) async {
@@ -177,10 +180,9 @@ void main() {
 
   /// Rewinds the catalog cursor, as a re-bind or an interrupted sync does,
   /// so the next sync re-applies pages this client already holds.
-  Future<void> rewindCursor() => ServerBindingRepository(db).runFenced(
-    token,
-    () => SyncCursorStore(db).write(SyncStream.catalog, 0),
-  );
+  Future<void> rewindCursor() => ServerBindingRepository(
+    db,
+  ).runFenced(token, () => SyncCursorStore(db).write(SyncStream.catalog, 0));
 
   /// The counter's stored value; null when the row does not exist.
   Future<int?> attribution() async {
@@ -201,13 +203,14 @@ void main() {
     return after != before;
   }
 
-  Future<Map<String, Object?>> row(String uuid) async => (await db
-          .customSelect(
-            'SELECT * FROM trackmetadata WHERE uuid_id = ?',
-            variables: [Variable.withString(uuid)],
-          )
-          .getSingle())
-      .data;
+  Future<Map<String, Object?>> row(String uuid) async =>
+      (await db
+              .customSelect(
+                'SELECT * FROM trackmetadata WHERE uuid_id = ?',
+                variables: [Variable.withString(uuid)],
+              )
+              .getSingle())
+          .data;
 
   group('catalog sync page apply', () {
     test('a page that inserts a new track bumps the counter', () async {
@@ -226,12 +229,16 @@ void main() {
       );
     });
 
-    test('a tombstone for a track this client never had does not bump',
-        () async {
-      await upsert('u1', _meta());
-      expect(await bumps(() => applyPage([_delete('u-unknown', ++rev)])),
-          isFalse);
-    });
+    test(
+      'a tombstone for a track this client never had does not bump',
+      () async {
+        await upsert('u1', _meta());
+        expect(
+          await bumps(() => applyPage([_delete('u-unknown', ++rev)])),
+          isFalse,
+        );
+      },
+    );
   });
 
   group('take-server single-track refetch', () {
@@ -254,35 +261,43 @@ void main() {
       await upsert('u2', _meta(title: 'T2'));
       expect(await attribution(), isNotNull);
       await db.resetLocalData();
-      expect(await db.customSelect('SELECT * FROM trackmetadata').get(),
-          isEmpty);
+      expect(
+        await db.customSelect('SELECT * FROM trackmetadata').get(),
+        isEmpty,
+      );
       expect(
         await db.customSelect('SELECT * FROM local_counters').get(),
         isEmpty,
-        reason: 'SC-11: reset clears the counters with the database; the '
+        reason:
+            'SC-11: reset clears the counters with the database; the '
             'per-row DELETE trigger must not re-create them',
       );
     });
   });
 
   group('resumed sync (the WHEN guard)', () {
-    test('a resumed sync re-applying identical values does not bump',
-        () async {
+    test('a resumed sync re-applying identical values does not bump', () async {
       await applyPage([
         _upsert('u1', 1, _meta()),
         _upsert('u2', 2, _meta(title: null, albumArtist: 'AA')),
       ]);
       rev = 2;
       await rewindCursor();
-      expect(await bumps(() async => (await sync()).syncChanges()), isFalse,
-          reason: 'the DoUpdate upsert rewrote every column with equal values');
+      expect(
+        await bumps(() async => (await sync()).syncChanges()),
+        isFalse,
+        reason: 'the DoUpdate upsert rewrote every column with equal values',
+      );
       expect((await row('u2'))['album_artist'], 'AA');
     });
 
     test('the same values at a later revision do not bump', () async {
       await upsert('u1', _meta(title: null, albumArtist: null));
-      expect(await bumps(() => upsert('u1', _meta(title: null))), isFalse,
-          reason: 'null to null is not a change');
+      expect(
+        await bumps(() => upsert('u1', _meta(title: null))),
+        isFalse,
+        reason: 'null to null is not a change',
+      );
     });
 
     test('changes outside the attribution columns do not bump', () async {
@@ -313,10 +328,16 @@ void main() {
 
     test('album_artist, null to a value and back to null', () async {
       await upsert('u1', _meta());
-      expect(await bumps(() => upsert('u1', _meta(albumArtist: 'AA'))), isTrue,
-          reason: 'null to a value is a change');
-      expect(await bumps(() => upsert('u1', _meta())), isTrue,
-          reason: 'a value to null is a change');
+      expect(
+        await bumps(() => upsert('u1', _meta(albumArtist: 'AA'))),
+        isTrue,
+        reason: 'null to a value is a change',
+      );
+      expect(
+        await bumps(() => upsert('u1', _meta())),
+        isTrue,
+        reason: 'a value to null is a change',
+      );
     });
 
     test('title, null to a value', () async {
@@ -329,12 +350,8 @@ void main() {
       // only its artist_id moves; artists 1 and 2 come from other tracks.
       await upsert('u2', _meta(artist: 'P', artistId: 1, albumId: null));
       await upsert('u3', _meta(artist: 'Q', artistId: 2, albumId: null));
-      Map<String, Object?> u1(int artistId) => _meta(
-        artist: null,
-        album: null,
-        artistId: artistId,
-        albumId: null,
-      );
+      Map<String, Object?> u1(int artistId) =>
+          _meta(artist: null, album: null, artistId: artistId, albumId: null);
       await upsert('u1', u1(1));
       expect(await bumps(() => upsert('u1', u1(2))), isTrue);
       expect((await row('u1'))['artist_id'], 2);
@@ -361,9 +378,11 @@ void main() {
       await upsert('u2', _meta(artist: 'Q', artistId: 2, albumId: null));
       await upsert('u1', _meta(albumId: null));
       expect(
-        await bumps(() => (db.update(db.trackmetadata)
-              ..where((t) => t.uuidId.equals('u1')))
-            .write(const TrackmetadataCompanion(artistId: Value(2)))),
+        await bumps(
+          () =>
+              (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('u1')))
+                  .write(const TrackmetadataCompanion(artistId: Value(2))),
+        ),
         isTrue,
       );
     });
@@ -372,9 +391,11 @@ void main() {
       await upsert('u2', _meta(album: 'Y', albumId: 2));
       await upsert('u1', _meta());
       expect(
-        await bumps(() => (db.update(db.trackmetadata)
-              ..where((t) => t.uuidId.equals('u1')))
-            .write(const TrackmetadataCompanion(albumId: Value(2)))),
+        await bumps(
+          () =>
+              (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('u1')))
+                  .write(const TrackmetadataCompanion(albumId: Value(2))),
+        ),
         isTrue,
       );
     });
@@ -416,13 +437,15 @@ void main() {
       });
     }
 
-    test('an optimistic edit of a non-attribution field does not bump',
-        () async {
-      await upsert('u1', _meta());
-      final o = outbox();
-      expect(await bumps(() => edit(o, 'genre', 'Jazz')), isFalse);
-      expect((await row('u1'))['genre'], 'Jazz');
-    });
+    test(
+      'an optimistic edit of a non-attribution field does not bump',
+      () async {
+        await upsert('u1', _meta());
+        final o = outbox();
+        expect(await bumps(() => edit(o, 'genre', 'Jazz')), isFalse);
+        expect((await row('u1'))['genre'], 'Jazz');
+      },
+    );
 
     test('a 422 revert to the pre-edit value bumps', () async {
       await upsert('u1', _meta());
@@ -458,8 +481,13 @@ void main() {
       expect(seen, [before]);
       await upsert('u1', _meta(title: 'T2'));
       await pumpEventQueue();
-      expect(seen.length, 2, reason: 'the trackmetadata write reached '
-          'local_counters watchers');
+      expect(
+        seen.length,
+        2,
+        reason:
+            'the trackmetadata write reached '
+            'local_counters watchers',
+      );
       expect(seen.last, await attribution());
       expect(seen.last, isNot(before));
     });

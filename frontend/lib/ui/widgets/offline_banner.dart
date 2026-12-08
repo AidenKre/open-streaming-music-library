@@ -20,9 +20,9 @@ class OfflineBanner extends StatelessWidget {
                 child: Text(
                   'Offline',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colors.onError,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    color: colors.onError,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

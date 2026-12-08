@@ -140,8 +140,10 @@ class FakeSessionControls extends ChangeNotifier implements SessionControls {
       calls.add('login $username $password');
   @override
   Future<void> register(
-          String username, String password, String confirmation) async =>
-      calls.add('register $username $password $confirmation');
+    String username,
+    String password,
+    String confirmation,
+  ) async => calls.add('register $username $password $confirmation');
   @override
   Future<void> logout() async => calls.add('logout');
   @override

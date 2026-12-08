@@ -28,11 +28,27 @@ import '../../helpers/upload_manager_harness.dart';
 
 /// Every server item state, every local intent state, and one unknown name.
 const _every = [
-  'allocating', 'allocated', 'transferring', 'receiving', 'validating',
-  'review_ready', 'committing', 'imported', 'duplicate', 'expanded',
-  'failed', 'duplicate_conflict', 'expired', 'cancelled', 'cancelling',
-  'source_changed', 'needs_reselect', 'rejected', 'on_other_device',
-  'review_submitted', 'teleporting',
+  'allocating',
+  'allocated',
+  'transferring',
+  'receiving',
+  'validating',
+  'review_ready',
+  'committing',
+  'imported',
+  'duplicate',
+  'expanded',
+  'failed',
+  'duplicate_conflict',
+  'expired',
+  'cancelled',
+  'cancelling',
+  'source_changed',
+  'needs_reselect',
+  'rejected',
+  'on_other_device',
+  'review_submitted',
+  'teleporting',
 ];
 
 /// Ended: nothing left to do.
@@ -43,9 +59,18 @@ const _reviewable = {'review_ready', 'duplicate_conflict'};
 
 /// Cancellable: a row that offers Cancel.
 const _cancellable = {
-  'allocating', 'allocated', 'transferring', 'receiving', 'validating',
-  'review_ready', 'failed', 'duplicate_conflict', 'source_changed',
-  'needs_reselect', 'rejected', 'on_other_device',
+  'allocating',
+  'allocated',
+  'transferring',
+  'receiving',
+  'validating',
+  'review_ready',
+  'failed',
+  'duplicate_conflict',
+  'source_changed',
+  'needs_reselect',
+  'rejected',
+  'on_other_device',
 };
 
 UploadItem _item(String uuid, String state, {int reviewVersion = 0}) =>
@@ -88,9 +113,11 @@ Future<void> _write(
         createdAt: now,
         updatedAt: now,
       );
-  return db.batch((b) => b.insertAll(db.uploadIntents, [
-    for (final e in states.entries) row(_new(e.key), e.value),
-  ]));
+  return db.batch(
+    (b) => b.insertAll(db.uploadIntents, [
+      for (final e in states.entries) row(_new(e.key), e.value),
+    ]),
+  );
 }
 
 /// Writes one picked-here intent per state, item `i-<state>`.
@@ -98,11 +125,12 @@ Future<void> _seed(AppDatabase db, String token, FakeClock clock) =>
     _write(db, token, clock, {for (final s in _every) 'i-$s': s});
 
 Future<Map<String, (String, int)>> _rows(AppDatabase db) async => {
-  for (final r in await db
-      .customSelect(
-        'SELECT item_uuid, last_state, updated_at FROM upload_intents',
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT item_uuid, last_state, updated_at FROM upload_intents',
+          )
+          .get())
     r.data['item_uuid'] as String: (
       r.data['last_state'] as String,
       r.data['updated_at'] as int,
@@ -128,8 +156,11 @@ class _Store {
   static Future<_Store> create() async {
     final counter = _TransactionCounter();
     final db = testDatabase(interceptor: counter);
-    final token =
-        await seedTestBinding(db, instanceId: 'inst-1', reconciled: true);
+    final token = await seedTestBinding(
+      db,
+      instanceId: 'inst-1',
+      reconciled: true,
+    );
     return _Store._(
       db,
       token,
@@ -162,16 +193,19 @@ Future<UploadHarness> _harness({UploadReviewTransport? review}) async {
 
 void main() {
   group('"ended" copies', () {
-    test('the server listing adopts a top-level item unless it ended', () async {
-      final h = await _Store.create();
-      await h.store.adoptListedItems(h.token, [
-        for (final s in _every) _item('i-$s', s),
-      ]);
-      final rows = await _rows(h.db);
-      for (final s in _every) {
-        expect(rows.containsKey('i-$s'), !_ended.contains(s), reason: s);
-      }
-    });
+    test(
+      'the server listing adopts a top-level item unless it ended',
+      () async {
+        final h = await _Store.create();
+        await h.store.adoptListedItems(h.token, [
+          for (final s in _every) _item('i-$s', s),
+        ]);
+        final rows = await _rows(h.db);
+        for (final s in _every) {
+          expect(rows.containsKey('i-$s'), !_ended.contains(s), reason: s);
+        }
+      },
+    );
 
     // A reviewable row also takes `failed`: reads are not ordered against
     // each other, and a failed row takes a reviewable read, so between the
@@ -285,11 +319,9 @@ void main() {
       final h = await _harness(review: transport);
       h.offline = true;
       for (final s in _every) {
-        await h.store.insertAll(
-          h.token,
-          [_new('i-$s')],
-          state: 'duplicate_conflict',
-        );
+        await h.store.insertAll(h.token, [
+          _new('i-$s'),
+        ], state: 'duplicate_conflict');
         await h.manager.submitReviewAction(
           'i-$s',
           ReviewActionKind.resolveDuplicate,
@@ -312,11 +344,7 @@ void main() {
       await h.manager.idle();
       final sent = transport.sent.map((send) => send.itemUuid);
       for (final s in _every) {
-        expect(
-          sent.contains('i-$s'),
-          _reviewable.contains(s),
-          reason: s,
-        );
+        expect(sent.contains('i-$s'), _reviewable.contains(s), reason: s);
       }
     });
 
@@ -335,14 +363,10 @@ void main() {
       expect(counts!.reviewDrafts, _reviewable.length);
       // Each reviewable state alone counts one.
       for (final s in _every) {
-        await h.db.customUpdate(
-          'UPDATE upload_intents SET draft_json = NULL',
-        );
-        await h.store.update(
-          h.token,
-          ['i-$s'],
-          draftJson: const Value('{"v":1,"edits":{"title":"x"}}'),
-        );
+        await h.db.customUpdate('UPDATE upload_intents SET draft_json = NULL');
+        await h.store.update(h.token, [
+          'i-$s',
+        ], draftJson: const Value('{"v":1,"edits":{"title":"x"}}'));
         final one = await UploadLossReporter(
           intents: h.store,
           binding: h.binding,
@@ -412,20 +436,20 @@ void main() {
         manager: _UnusedManager(),
         decisions: UploadDuplicateDecisions(),
       );
-      final listed = {
-        for (final i in await review.snapshot('b-1')) i.rawState,
-      };
+      final listed = {for (final i in await review.snapshot('b-1')) i.rawState};
       expect(listed, _reviewable);
     });
 
-    test('a review row offers Cancel and Play existing only when reviewable',
-        () async {
-      for (final s in _every) {
-        final view = ReviewItemView.of(item: _item('i', s), online: true);
-        expect(view.canCancel, _reviewable.contains(s), reason: s);
-        expect(view.canPlayExisting, _reviewable.contains(s), reason: s);
-      }
-    });
+    test(
+      'a review row offers Cancel and Play existing only when reviewable',
+      () async {
+        for (final s in _every) {
+          final view = ReviewItemView.of(item: _item('i', s), online: true);
+          expect(view.canCancel, _reviewable.contains(s), reason: s);
+          expect(view.canPlayExisting, _reviewable.contains(s), reason: s);
+        }
+      },
+    );
 
     test('Review tags is offered for the reviewable states', () async {
       for (final s in _every) {
@@ -468,10 +492,9 @@ void main() {
     });
 
     test('"still waiting for bytes" is listed in one file', () {
-      expect(
-        files({'needsReselect', 'allocated', 'transferring'}),
-        {'upload_item_rules.dart'},
-      );
+      expect(files({'needsReselect', 'allocated', 'transferring'}), {
+        'upload_item_rules.dart',
+      });
     });
   });
 }

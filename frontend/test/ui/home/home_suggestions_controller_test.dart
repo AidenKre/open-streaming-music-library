@@ -103,8 +103,12 @@ class _FakeService implements HomeSuggestionsService {
       if (u != current && (!dl || u.contains('d'))) u,
   ].take(3).toList();
 
-  SuggestionView _view(int n, String? current, BrowseFilters filter,
-      {required bool onlyHydrated}) {
+  SuggestionView _view(
+    int n,
+    String? current,
+    BrowseFilters filter, {
+    required bool onlyHydrated,
+  }) {
     var complete = true;
     RailPicks rail(SuggestionRail r) {
       final picks = _pick(n, r, current, filter.downloaded);
@@ -116,7 +120,8 @@ class _FakeService implements HomeSuggestionsService {
       if (tracks.length != picks.length) complete = false;
       return RailPicks(
         tracks: tracks,
-        emptiedByFilter: picks.isEmpty &&
+        emptiedByFilter:
+            picks.isEmpty &&
             filter.downloaded &&
             _pick(n, r, current, false).isNotEmpty,
       );
@@ -271,7 +276,10 @@ void main() {
 
     test('an empty rail is ready and empty (the view collapses it); a '
         'filter-emptied one says so', () async {
-      service.candidates[1] = {_rd: const [], _more: const ['M1-x']};
+      service.candidates[1] = {
+        _rd: const [],
+        _more: const ['M1-x'],
+      };
       home.setDownloaded(true);
       await start();
       await land();
@@ -281,8 +289,7 @@ void main() {
       expect(ready(_more).emptiedByFilter, isTrue);
     });
 
-    test('a failed first load shows the error; Retry captures again',
-        () async {
+    test('a failed first load shows the error; Retry captures again', () async {
       await start();
       service.last.fail();
       await settle();
@@ -310,20 +317,26 @@ void main() {
   });
 
   group('tap', () {
-    test('plays that single track through LibraryActions, nothing else',
-        () async {
-      await start();
-      await land();
-      final tapped = ready(_more).tracks[1];
-      final outcome = await controls.playTrack(tapped);
-      expect(outcome, isA<Accepted>());
-      expect(actions.lists, hasLength(1));
-      final (uuids, startIndex, source) = actions.lists.single;
-      expect(uuids, ['M1-1']);
-      expect(startIndex, 0);
-      expect(source, suggestionsQueueSource);
-      expect(service.captures, hasLength(1), reason: 'a tap re-snapshots nothing');
-    });
+    test(
+      'plays that single track through LibraryActions, nothing else',
+      () async {
+        await start();
+        await land();
+        final tapped = ready(_more).tracks[1];
+        final outcome = await controls.playTrack(tapped);
+        expect(outcome, isA<Accepted>());
+        expect(actions.lists, hasLength(1));
+        final (uuids, startIndex, source) = actions.lists.single;
+        expect(uuids, ['M1-1']);
+        expect(startIndex, 0);
+        expect(source, suggestionsQueueSource);
+        expect(
+          service.captures,
+          hasLength(1),
+          reason: 'a tap re-snapshots nothing',
+        );
+      },
+    );
   });
 
   group('new history (refresh policy)', () {
@@ -368,22 +381,28 @@ void main() {
       expect(shown(_more), ['M2-0', 'M2-1', 'M2-2']);
     });
 
-    test('the notice tap re-snapshots that rail and returns it to its start',
-        () async {
-      await start();
-      await land();
-      controls.setRailEngagement(_rd, _scrolledIn);
-      service.last.staleness.add(SnapshotStaleness.newActivity);
-      await settle();
-      final token = ready(_rd).resetToken;
-      final captures = service.captures.length;
-      controls.refreshRail(_rd);
-      expect(service.captures, hasLength(captures + 1));
-      await land();
-      expect(shown(_rd), ['R${captures + 1}-0', 'R${captures + 1}-1', 'R${captures + 1}-2']);
-      expect(ready(_rd).showNotice, isFalse);
-      expect(ready(_rd).resetToken, isNot(token));
-    });
+    test(
+      'the notice tap re-snapshots that rail and returns it to its start',
+      () async {
+        await start();
+        await land();
+        controls.setRailEngagement(_rd, _scrolledIn);
+        service.last.staleness.add(SnapshotStaleness.newActivity);
+        await settle();
+        final token = ready(_rd).resetToken;
+        final captures = service.captures.length;
+        controls.refreshRail(_rd);
+        expect(service.captures, hasLength(captures + 1));
+        await land();
+        expect(shown(_rd), [
+          'R${captures + 1}-0',
+          'R${captures + 1}-1',
+          'R${captures + 1}-2',
+        ]);
+        expect(ready(_rd).showNotice, isFalse);
+        expect(ready(_rd).resetToken, isNot(token));
+      },
+    );
 
     test('a pointer down at the start defers the refresh, without a notice, '
         'until it lifts', () async {
@@ -439,33 +458,37 @@ void main() {
       expect(shown(_more), ['M2-0', 'M2-1', 'M2-2']);
     });
 
-    test('a refresh that lands while a pointer went down at the start is held',
-        () async {
-      await start();
-      await land();
-      service.last.staleness.add(SnapshotStaleness.newActivity);
-      await settle();
-      controls.setRailEngagement(_rd, _touchedAtStart);
-      await land();
-      expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
-      controls.setRailEngagement(_rd, _atRest);
-      await settle();
-      expect(service.captures, hasLength(3));
-      await land();
-      expect(shown(_rd), ['R3-0', 'R3-1', 'R3-2']);
-    });
+    test(
+      'a refresh that lands while a pointer went down at the start is held',
+      () async {
+        await start();
+        await land();
+        service.last.staleness.add(SnapshotStaleness.newActivity);
+        await settle();
+        controls.setRailEngagement(_rd, _touchedAtStart);
+        await land();
+        expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
+        controls.setRailEngagement(_rd, _atRest);
+        await settle();
+        expect(service.captures, hasLength(3));
+        await land();
+        expect(shown(_rd), ['R3-0', 'R3-1', 'R3-2']);
+      },
+    );
 
-    test('new history while Home is not visible does nothing until it is',
-        () async {
-      await start();
-      await land();
-      controls.setHomeVisible(false);
-      service.last.staleness.add(SnapshotStaleness.newActivity);
-      downloads.add((count: 3, totalBytes: 10));
-      await settle();
-      expect(service.captures, hasLength(1));
-      expect(ready(_rd).showNotice, isFalse);
-    });
+    test(
+      'new history while Home is not visible does nothing until it is',
+      () async {
+        await start();
+        await land();
+        controls.setHomeVisible(false);
+        service.last.staleness.add(SnapshotStaleness.newActivity);
+        downloads.add((count: 3, totalBytes: 10));
+        await settle();
+        expect(service.captures, hasLength(1));
+        expect(ready(_rd).showNotice, isFalse);
+      },
+    );
   });
 
   group('Home visible', () {
@@ -528,7 +551,10 @@ void main() {
 
     test('a load overtaken by a filter change never lands', () async {
       // Snapshot 1 has a downloaded pick, so landing late would show it.
-      service.candidates[1] = {_rd: const ['R1-d'], _more: const ['M1-d']};
+      service.candidates[1] = {
+        _rd: const ['R1-d'],
+        _more: const ['M1-d'],
+      };
       await start();
       final first = service.last;
       home.setDownloaded(true);
@@ -571,18 +597,23 @@ void main() {
       expect(service.captures, hasLength(1));
     });
 
-    test('a track restored at launch is excluded from the first snapshot',
-        () async {
-      container = makeContainer();
-      container.read(_current.notifier).state = track('R1-0');
-      final prefsSub = container.listen(homeLayoutPreferencesProvider, (_, _) {});
-      addTearDown(prefsSub.close);
-      await container.read(homeLayoutPreferencesProvider.future);
-      controls = container.read(homeSuggestionsControlsProvider);
-      await settle();
-      await land();
-      expect(shown(_rd), ['R1-1', 'R1-2', 'R1-3']);
-    });
+    test(
+      'a track restored at launch is excluded from the first snapshot',
+      () async {
+        container = makeContainer();
+        container.read(_current.notifier).state = track('R1-0');
+        final prefsSub = container.listen(
+          homeLayoutPreferencesProvider,
+          (_, _) {},
+        );
+        addTearDown(prefsSub.close);
+        await container.read(homeLayoutPreferencesProvider.future);
+        controls = container.read(homeSuggestionsControlsProvider);
+        await settle();
+        await land();
+        expect(shown(_rd), ['R1-1', 'R1-2', 'R1-3']);
+      },
+    );
 
     test('a late refill for an older current track never lands', () async {
       await start();
@@ -698,7 +729,10 @@ void main() {
 
     test('F2: a rail that collapsed while scrolled in comes back on new '
         'history', () async {
-      service.candidates[2] = {_rd: const [], _more: const ['M2-a']};
+      service.candidates[2] = {
+        _rd: const [],
+        _more: const ['M2-a'],
+      };
       await start();
       await land();
       controls.setRailEngagement(_rd, _scrolledIn);
@@ -714,57 +748,64 @@ void main() {
       expect(shown(_rd), ['R3-0', 'R3-1', 'R3-2']);
     });
 
-    test('F3: a failed background refresh keeps the rail pending, so it '
-        'retries later (the real freshness stream emits each change once)',
-        () async {
-      await start();
-      await land();
-      service.last.staleness.add(SnapshotStaleness.newActivity);
-      await settle();
-      expect(service.captures, hasLength(2));
-      service.last.fail();
-      await settle();
-      expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
-      controls.setRailEngagement(_rd, _scrolledIn);
-      expect(ready(_rd).showNotice, isTrue);
-      controls.setRailEngagement(_rd, _atRest);
-      await settle();
-      expect(service.captures, hasLength(3));
-    });
+    test(
+      'F3: a failed background refresh keeps the rail pending, so it '
+      'retries later (the real freshness stream emits each change once)',
+      () async {
+        await start();
+        await land();
+        service.last.staleness.add(SnapshotStaleness.newActivity);
+        await settle();
+        expect(service.captures, hasLength(2));
+        service.last.fail();
+        await settle();
+        expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
+        controls.setRailEngagement(_rd, _scrolledIn);
+        expect(ready(_rd).showNotice, isTrue);
+        controls.setRailEngagement(_rd, _atRest);
+        await settle();
+        expect(service.captures, hasLength(3));
+      },
+    );
 
-    test('F4: a download change during a load refreshes once it lands', () async {
-      await start();
-      downloads.add((count: 0, totalBytes: 0)); // baseline
-      downloads.add((count: 1, totalBytes: 5)); // a download finished
-      await settle();
-      expect(service.captures, hasLength(1));
-      await land();
-      expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
-      expect(service.captures, hasLength(2));
-      await land();
-      expect(shown(_rd), ['R2-0', 'R2-1', 'R2-2']);
-    });
+    test(
+      'F4: a download change during a load refreshes once it lands',
+      () async {
+        await start();
+        downloads.add((count: 0, totalBytes: 0)); // baseline
+        downloads.add((count: 1, totalBytes: 5)); // a download finished
+        await settle();
+        expect(service.captures, hasLength(1));
+        await land();
+        expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
+        expect(service.captures, hasLength(2));
+        await land();
+        expect(shown(_rd), ['R2-0', 'R2-1', 'R2-2']);
+      },
+    );
 
-    test('F5: a refill overtaken by a refresh that is held still lands',
-        () async {
-      await start();
-      await land();
-      service.resolveGate = Completer<void>();
-      container.read(_current.notifier).state = track('R1-0');
-      await settle();
-      expect(shown(_rd), ['R1-1', 'R1-2']);
-      final slow = service.resolveGate!;
-      service.resolveGate = null;
-      service.last.staleness.add(SnapshotStaleness.newActivity);
-      await settle();
-      expect(service.captures, hasLength(2));
-      controls.setRailEngagement(_rd, _scrolledIn);
-      await land();
-      expect(ready(_rd).showNotice, isTrue);
-      slow.complete();
-      await settle();
-      expect(shown(_rd), ['R1-1', 'R1-2', 'R1-3']);
-    });
+    test(
+      'F5: a refill overtaken by a refresh that is held still lands',
+      () async {
+        await start();
+        await land();
+        service.resolveGate = Completer<void>();
+        container.read(_current.notifier).state = track('R1-0');
+        await settle();
+        expect(shown(_rd), ['R1-1', 'R1-2']);
+        final slow = service.resolveGate!;
+        service.resolveGate = null;
+        service.last.staleness.add(SnapshotStaleness.newActivity);
+        await settle();
+        expect(service.captures, hasLength(2));
+        controls.setRailEngagement(_rd, _scrolledIn);
+        await land();
+        expect(ready(_rd).showNotice, isTrue);
+        slow.complete();
+        await settle();
+        expect(shown(_rd), ['R1-1', 'R1-2', 'R1-3']);
+      },
+    );
 
     test('F1 re-check N1: dragging further into a rail scrolled in at the '
         'trigger holds the visible refresh', () async {
@@ -798,17 +839,22 @@ void main() {
       expect(ready(_rd).showNotice, isFalse);
     });
 
-    test('F10: an error on the freshness stream keeps the frozen items',
-        () async {
-      await start();
-      await land();
-      final captures = service.captures.length;
-      service.last.staleness.addError(StateError('db closed'));
-      await settle();
-      expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
-      expect(service.captures, hasLength(captures),
-          reason: 'the error starts no refresh that would replace them');
-    });
+    test(
+      'F10: an error on the freshness stream keeps the frozen items',
+      () async {
+        await start();
+        await land();
+        final captures = service.captures.length;
+        service.last.staleness.addError(StateError('db closed'));
+        await settle();
+        expect(shown(_rd), ['R1-0', 'R1-1', 'R1-2']);
+        expect(
+          service.captures,
+          hasLength(captures),
+          reason: 'the error starts no refresh that would replace them',
+        );
+      },
+    );
   });
 
   group('disposal', () {

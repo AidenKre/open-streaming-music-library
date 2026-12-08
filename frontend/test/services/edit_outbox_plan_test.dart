@@ -23,8 +23,14 @@ void main() {
     db = testDatabase();
     await seedTestBinding(db); // queue/outbox writes are fenced
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'u1', title: 'Song', artistId: 1, artist: 'Abba',
-          albumId: 1, album: 'Arrival'),
+      SeedTrack(
+        uuid: 'u1',
+        title: 'Song',
+        artistId: 1,
+        artist: 'Abba',
+        albumId: 1,
+        album: 'Arrival',
+      ),
     ]);
     c = testContainer(db: db); // disposed before the database is closed
   });
@@ -38,44 +44,62 @@ void main() {
   group('planSave', () {
     test('a DB-only save with no edited field is a no-op', () async {
       expect(
-        await outbox().planSave('u1', const MetadataEdit.empty(), EditWriteMode.dbOnly),
+        await outbox().planSave(
+          'u1',
+          const MetadataEdit.empty(),
+          EditWriteMode.dbOnly,
+        ),
         EditSavePlan.noChanges,
       );
     });
 
-    test('a master-file write needs confirmation, even with no field edits',
-        () async {
-      expect(
-        await outbox().planSave('u1', const MetadataEdit.empty(), EditWriteMode.dbAndMaster),
-        EditSavePlan.confirmMasterWrite,
-      );
-    });
+    test(
+      'a master-file write needs confirmation, even with no field edits',
+      () async {
+        expect(
+          await outbox().planSave(
+            'u1',
+            const MetadataEdit.empty(),
+            EditWriteMode.dbAndMaster,
+          ),
+          EditSavePlan.confirmMasterWrite,
+        );
+      },
+    );
 
     test('a DB-only save escalates to a confirmed master write when one is '
         'already queued', () async {
       await queued('db_and_master');
       expect(
-        await outbox().planSave('u1', const MetadataEdit.empty().set('title', 'X'),
-            EditWriteMode.dbOnly),
+        await outbox().planSave(
+          'u1',
+          const MetadataEdit.empty().set('title', 'X'),
+          EditWriteMode.dbOnly,
+        ),
         EditSavePlan.confirmMasterWrite,
       );
     });
 
     test('an edited DB-only save is ready', () async {
       expect(
-        await outbox().planSave('u1', const MetadataEdit.empty().set('title', 'X'),
-            EditWriteMode.dbOnly),
+        await outbox().planSave(
+          'u1',
+          const MetadataEdit.empty().set('title', 'X'),
+          EditWriteMode.dbOnly,
+        ),
         EditSavePlan.ready,
       );
     });
   });
 
-  test('a queued master write is reported (Get info reopens with it on)',
-      () async {
-    expect(await outbox().hasPendingMasterWrite('u1'), isFalse);
-    await queued('db_and_master');
-    expect(await outbox().hasPendingMasterWrite('u1'), isTrue);
-  });
+  test(
+    'a queued master write is reported (Get info reopens with it on)',
+    () async {
+      expect(await outbox().hasPendingMasterWrite('u1'), isFalse);
+      await queued('db_and_master');
+      expect(await outbox().hasPendingMasterWrite('u1'), isTrue);
+    },
+  );
 
   test('field suggestions come from the matching column', () async {
     expect(await outbox().fieldSuggestions('artist', 'ab'), ['Abba']);
@@ -87,8 +111,9 @@ void main() {
   // The outbox resolves every field the model says offers suggestions.
   test('every field with suggestions gets them from the library', () async {
     await db.customStatement(
-        "UPDATE trackmetadata SET album_artist = 'Abba', genre = 'Pop' "
-        "WHERE uuid_id = 'u1'");
+      "UPDATE trackmetadata SET album_artist = 'Abba', genre = 'Pop' "
+      "WHERE uuid_id = 'u1'",
+    );
     const prefixes = {
       'artist': 'ab',
       'album_artist': 'ab',
@@ -97,8 +122,11 @@ void main() {
     };
     expect(prefixes.keys.toSet(), suggestedEditableFields);
     for (final key in suggestedEditableFields) {
-      expect(await outbox().fieldSuggestions(key, prefixes[key]!), isNotEmpty,
-          reason: key);
+      expect(
+        await outbox().fieldSuggestions(key, prefixes[key]!),
+        isNotEmpty,
+        reason: key,
+      );
     }
   });
 
@@ -116,22 +144,26 @@ void main() {
   });
 
   for (final offline in [false, true]) {
-    test('EditController reports where a submit stands (offline=$offline)',
-        () async {
-      final c2 = testContainer(
-        db: db,
-        offline: offline,
-        overrides: [
-          editOutboxProvider.overrideWith((ref) => _FlushSpy.forRef(ref, db)),
-        ],
-      );
-      final result = await c2.read(editControlsProvider).submit(
-        _track,
-        const MetadataEdit.empty().set('title', 'X'),
-        EditWriteMode.dbOnly,
-      );
-      expect(result, offline ? EditSubmitted.offline : EditSubmitted.online);
-    });
+    test(
+      'EditController reports where a submit stands (offline=$offline)',
+      () async {
+        final c2 = testContainer(
+          db: db,
+          offline: offline,
+          overrides: [
+            editOutboxProvider.overrideWith((ref) => _FlushSpy.forRef(ref, db)),
+          ],
+        );
+        final result = await c2
+            .read(editControlsProvider)
+            .submit(
+              _track,
+              const MetadataEdit.empty().set('title', 'X'),
+              EditWriteMode.dbOnly,
+            );
+        expect(result, offline ? EditSubmitted.offline : EditSubmitted.online);
+      },
+    );
   }
 }
 

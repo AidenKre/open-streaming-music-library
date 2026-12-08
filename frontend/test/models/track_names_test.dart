@@ -16,12 +16,15 @@ void main() {
   });
 
   group('deletedTrackNames', () {
-    test('a remembered title of only spaces does not hide the server title', () {
-      expect(
-        deletedTrackNames(rememberedTitle: ' ', serverTitle: 'Song').title,
-        'Song',
-      );
-    });
+    test(
+      'a remembered title of only spaces does not hide the server title',
+      () {
+        expect(
+          deletedTrackNames(rememberedTitle: ' ', serverTitle: 'Song').title,
+          'Song',
+        );
+      },
+    );
 
     test('the order is remembered, local, server', () {
       expect(
@@ -44,10 +47,10 @@ void main() {
         ),
         (title: 'L', artist: 'LA'),
       );
-      expect(
-        deletedTrackNames(serverTitle: 'S', serverArtist: 'SA'),
-        (title: 'S', artist: 'SA'),
-      );
+      expect(deletedTrackNames(serverTitle: 'S', serverArtist: 'SA'), (
+        title: 'S',
+        artist: 'SA',
+      ));
     });
 
     test('an empty string counts as unknown at each place', () {

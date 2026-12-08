@@ -19,8 +19,7 @@ void main() {
   late AppDatabase db;
   late BrowseHarness h;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();

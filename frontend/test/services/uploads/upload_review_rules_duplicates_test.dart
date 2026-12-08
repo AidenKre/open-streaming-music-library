@@ -25,28 +25,36 @@ UploadIntentRecord _intent(String state) => intentRecord(
   localBindingId: 'bind',
 );
 
-ReviewItemView _view(UploadItem item, {String? state, bool online = true,
-    Set<DuplicateGroup> chosen = const {}}) =>
-    ReviewItemView.of(
-      item: item,
-      intent: _intent(state ?? item.rawState),
-      online: online,
-      chosen: chosen,
-    );
+ReviewItemView _view(
+  UploadItem item, {
+  String? state,
+  bool online = true,
+  Set<DuplicateGroup> chosen = const {},
+}) => ReviewItemView.of(
+  item: item,
+  intent: _intent(state ?? item.rawState),
+  online: online,
+  chosen: chosen,
+);
 
 void main() {
-  final exactLibrary = reviewItem('i-1', check: duplicateCheckJson(matches: [
-    libraryMatchJson('t-1'),
-  ]));
-  final exactStaged = reviewItem('i-1', check: duplicateCheckJson(matches: [
-    stagedMatchJson('i-0'),
-  ]));
-  final fingerprintOnly = reviewItem('i-1', check: duplicateCheckJson(
-    matches: [
-      libraryMatchJson('t-fp', kind: 'fingerprint', score: 0.9),
-      stagedMatchJson('i-0', kind: 'fingerprint', score: 0.9),
-    ],
-  ));
+  final exactLibrary = reviewItem(
+    'i-1',
+    check: duplicateCheckJson(matches: [libraryMatchJson('t-1')]),
+  );
+  final exactStaged = reviewItem(
+    'i-1',
+    check: duplicateCheckJson(matches: [stagedMatchJson('i-0')]),
+  );
+  final fingerprintOnly = reviewItem(
+    'i-1',
+    check: duplicateCheckJson(
+      matches: [
+        libraryMatchJson('t-fp', kind: 'fingerprint', score: 0.9),
+        stagedMatchJson('i-0', kind: 'fingerprint', score: 0.9),
+      ],
+    ),
+  );
 
   test('an exact library match disables Confirm and Skip until Import as '
       'separate track is chosen', () {
@@ -65,8 +73,7 @@ void main() {
     expect(after.duplicates.needsChoice, isFalse);
   });
 
-  test('an exact staged match disables Confirm and Skip until Import both',
-      () {
+  test('an exact staged match disables Confirm and Skip until Import both', () {
     expect(_view(exactStaged).canConfirm, isFalse);
     expect(_view(exactStaged).canSkip, isFalse);
     final after = _view(exactStaged, chosen: {DuplicateGroup.staged});
@@ -94,14 +101,19 @@ void main() {
     final v = _view(exactLibrary, online: false);
     expect(v.canDecideDuplicates, isFalse);
     expect(v.useExistingTrackUuid, isNull);
-    expect(_view(fingerprintOnly, online: false).dontImportTrackUuid,
-        isNull);
+    expect(_view(fingerprintOnly, online: false).dontImportTrackUuid, isNull);
   });
 
   test('an item that is no longer reviewable (sent, expired, cancelled, '
       'imported) offers no duplicate action', () {
-    for (final s in ['review_submitted', 'committing', 'expired',
-        'cancelled', 'imported', 'duplicate']) {
+    for (final s in [
+      'review_submitted',
+      'committing',
+      'expired',
+      'cancelled',
+      'imported',
+      'duplicate',
+    ]) {
       final v = _view(exactLibrary, state: s);
       expect(v.canDecideDuplicates, isFalse, reason: s);
       expect(v.useExistingTrackUuid, isNull, reason: s);
@@ -112,15 +124,17 @@ void main() {
   });
 
   group('duplicate_conflict', () {
-    final conflicted = reviewItem('i-1', state: 'duplicate_conflict',
-        check: duplicateCheckJson(),
-        conflicts: [
-          libraryMatchJson('t-gone', available: false),
-          libraryMatchJson('t-new'),
-        ]);
+    final conflicted = reviewItem(
+      'i-1',
+      state: 'duplicate_conflict',
+      check: duplicateCheckJson(),
+      conflicts: [
+        libraryMatchJson('t-gone', available: false),
+        libraryMatchJson('t-new'),
+      ],
+    );
 
-    test('Use existing (the first available new match) and Back to review',
-        () {
+    test('Use existing (the first available new match) and Back to review', () {
       final v = _view(conflicted);
       expect(v.conflict, isA<DuplicateConflictView>());
       expect(v.conflict!.rows, hasLength(2));
@@ -144,11 +158,17 @@ void main() {
     expect(_view(exactLibrary).canPlayExisting, isTrue);
     expect(_view(exactLibrary, online: false).canPlayExisting, isFalse);
     expect(_view(exactLibrary, state: 'expired').canPlayExisting, isFalse);
-    expect(_view(exactLibrary, state: 'duplicate_conflict').canPlayExisting,
-        isTrue);
     expect(
-        _view(exactLibrary, state: 'duplicate_conflict', online: false)
-            .canPlayExisting,
-        isFalse);
+      _view(exactLibrary, state: 'duplicate_conflict').canPlayExisting,
+      isTrue,
+    );
+    expect(
+      _view(
+        exactLibrary,
+        state: 'duplicate_conflict',
+        online: false,
+      ).canPlayExisting,
+      isFalse,
+    );
   });
 }

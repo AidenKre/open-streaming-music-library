@@ -83,7 +83,13 @@ void main() {
       bindingToken: token,
       state: UploadRunState.sending,
     );
-    const runs = ['run-folder', 'run-sending', null, 'run-folder', 'run-sending'];
+    const runs = [
+      'run-folder',
+      'run-sending',
+      null,
+      'run-folder',
+      'run-sending',
+    ];
     await store.insertAll(token, [
       for (var i = 0; i < runs.length; i++)
         newIntent('i-$i', index: i, runId: runs[i]),
@@ -158,8 +164,13 @@ void main() {
   test("the list's row count is the sum of the grouped counts, after inserts "
       'and deletes', () async {
     final reads = UploadsListReads(store, binding);
-    Future<void> put(String item, {String? parent, String state = 'imported'}) =>
-        db.into(db.uploadIntents).insert(
+    Future<void> put(
+      String item, {
+      String? parent,
+      String state = 'imported',
+    }) => db
+        .into(db.uploadIntents)
+        .insert(
           UploadIntentsCompanion.insert(
             itemUuid: item,
             batchUuid: 'b-1',
@@ -172,11 +183,11 @@ void main() {
             parentItemUuid: Value(parent),
           ),
         );
-    Future<int> grouped() async => (await store
-            .watchTopLevelCounts(token)
-            .first)
-        .values
-        .fold<int>(0, (a, b) => a + b);
+    Future<int> grouped() async =>
+        (await store.watchTopLevelCounts(token).first).values.fold<int>(
+          0,
+          (a, b) => a + b,
+        );
 
     final counts = reads.watchRowCount().asBroadcastStream();
     expect(await counts.first, 0);

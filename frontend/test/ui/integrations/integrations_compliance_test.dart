@@ -12,15 +12,39 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-final _marks = RegExp(r'last[\W_]?fm|audioscrobbler|scrobbl', caseSensitive: false);
+final _marks = RegExp(
+  r'last[\W_]?fm|audioscrobbler|scrobbl',
+  caseSensitive: false,
+);
 
 const _assetExtensions = {
-  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.ico', '.icns', '.bmp',
-  '.pdf', '.ttf', '.otf', '.woff', '.woff2', '.riv', '.json',
+  '.png',
+  '.jpg',
+  '.jpeg',
+  '.gif',
+  '.webp',
+  '.svg',
+  '.ico',
+  '.icns',
+  '.bmp',
+  '.pdf',
+  '.ttf',
+  '.otf',
+  '.woff',
+  '.woff2',
+  '.riv',
+  '.json',
 };
 
-const _skipDirs = {'build', '.dart_tool', 'Pods', '.git', '.symlinks',
-  'ephemeral', 'test'};
+const _skipDirs = {
+  'build',
+  '.dart_tool',
+  'Pods',
+  '.git',
+  '.symlinks',
+  'ephemeral',
+  'test',
+};
 
 Iterable<File> _files(Directory root) sync* {
   for (final e in root.listSync(followLinks: false)) {
@@ -77,13 +101,15 @@ void main() {
   });
 
   test('url_launcher is imported only by the platform adapter', () {
-    expect(_importing('package:url_launcher'),
-        ['lib/services/external_browser.dart']);
+    expect(_importing('package:url_launcher'), [
+      'lib/services/external_browser.dart',
+    ]);
   });
 
   test('the adapter is used only by the Last.fm links', () {
-    expect(_importing('services/external_browser.dart'),
-        ['lib/services/lastfm/lastfm_links.dart']);
+    expect(_importing('services/external_browser.dart'), [
+      'lib/services/lastfm/lastfm_links.dart',
+    ]);
   });
 
   test('the Integrations view and controller import no API and no '
@@ -114,8 +140,11 @@ void main() {
       ..._dartFiles('lib/services/lastfm'),
       'lib/services/external_browser.dart',
     ]) {
-      expect(File(p).readAsStringSync(),
-          isNot(contains('package:frontend/ui/')), reason: p);
+      expect(
+        File(p).readAsStringSync(),
+        isNot(contains('package:frontend/ui/')),
+        reason: p,
+      );
     }
   });
 }

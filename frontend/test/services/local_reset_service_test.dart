@@ -59,16 +59,25 @@ class _ResetQueuePlayer extends QueuePlayer {
 /// Records the order in which it was reset, under its own [label] and
 /// priority. Used to verify the priority-sorted invocation contract.
 LocalResettable _recording(String label, int priority, List<String> log) =>
-    RecordingWipe(label, [], priority: priority, onReset: () async {
-      log.add(label);
-    });
+    RecordingWipe(
+      label,
+      [],
+      priority: priority,
+      onReset: () async {
+        log.add(label);
+      },
+    );
 
 /// Throws on reset to verify per-resettable try/catch isolation.
-LocalResettable _throwing(int priority, List<String> log) =>
-    RecordingWipe('throwing', [], priority: priority, onReset: () async {
-      log.add('threw');
-      throw StateError('boom');
-    });
+LocalResettable _throwing(int priority, List<String> log) => RecordingWipe(
+  'throwing',
+  [],
+  priority: priority,
+  onReset: () async {
+    log.add('threw');
+    throw StateError('boom');
+  },
+);
 
 /// The preferences the end-to-end cases start from.
 const _seededPreferences = <String, Object>{
@@ -120,7 +129,9 @@ void main() {
       offline: true,
       disposeAtEnd: disposeAtEnd,
       overrides: [
-        sharedPreferencesProvider.overrideWith((_) async => preferences ?? prefs),
+        sharedPreferencesProvider.overrideWith(
+          (_) async => preferences ?? prefs,
+        ),
         localCoverArtStoreProvider.overrideWithValue(coverStore),
         downloadManagerProvider.overrideWithValue(downloadManager),
         coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
@@ -140,7 +151,9 @@ void main() {
       // The scope, the download manager, the database and the directory are
       // released in this order by the tearDown below.
       db = testDatabase(closeAtEnd: false);
-      tempDir = await Directory.systemTemp.createTemp('local-reset-service-test');
+      tempDir = await Directory.systemTemp.createTemp(
+        'local-reset-service-test',
+      );
       final api = testApiClient(
         'http://localhost:8000',
         MockClient((_) async => fail('the reset test makes no requests')),
@@ -194,8 +207,11 @@ void main() {
         if (value is double) await prefs.setDouble(entry.key, value);
       }
       await sessionLog.append('Stored sign-in dropped at launch: reason=x');
-      expect(sessionLog.file.existsSync(), isTrue,
-          reason: 'the session log exists before the reset');
+      expect(
+        sessionLog.file.existsSync(),
+        isTrue,
+        reason: 'the session log exists before the reset',
+      );
 
       await db.customStatement(
         "INSERT INTO artists (id, name) VALUES (1, 'Reset Artist')",
@@ -237,8 +253,11 @@ void main() {
       expect(partialFile.existsSync(), isFalse);
       expect(tracksDir.existsSync(), isFalse);
       expect(coverStore.has(77), isFalse);
-      expect(sessionLog.file.existsSync(), isFalse,
-          reason: 'the session log is local state too');
+      expect(
+        sessionLog.file.existsSync(),
+        isFalse,
+        reason: 'the session log is local state too',
+      );
       expect(await db.select(db.tracks).get(), isEmpty);
       expect(await db.select(db.trackmetadata).get(), isEmpty);
       expect(await db.select(db.artists).get(), isEmpty);
@@ -271,9 +290,9 @@ void main() {
       final service = container.read(localResetServiceProvider);
 
       final failure = await service.reset().then<Object?>(
-            (_) => null,
-            onError: (Object e) => e,
-          );
+        (_) => null,
+        onError: (Object e) => e,
+      );
 
       expect(failure, isA<LocalResetException>());
       final failures = (failure! as LocalResetException).failures;
@@ -328,10 +347,7 @@ void main() {
       expect(registered, contains(same(credentials)));
       expect(registered, contains(same(sessionLog)));
       // CoverArtCacheManager(noop) is registered via the provider override.
-      expect(
-        registered.any((r) => r is CoverArtCacheManager),
-        isTrue,
-      );
+      expect(registered.any((r) => r is CoverArtCacheManager), isTrue);
       // 7 direct + 2 adapters = 9 reset steps (playback is a quiesce
       // participant, not a wipe step; the session log file is one when the
       // app gives it).
@@ -356,7 +372,10 @@ void main() {
       secure.deleteError = StateError('keychain locked');
       final blocker = File(p.join(tempDir.path, 'not-a-directory'));
       await blocker.writeAsString('x');
-      credentials = CredentialStore(secure: secure, directory: Directory(blocker.path));
+      credentials = CredentialStore(
+        secure: secure,
+        directory: Directory(blocker.path),
+      );
       await db.customStatement(
         "INSERT INTO tracks (uuid_id, created_at, last_updated, revision) "
         "VALUES ('seeded', 1, 2, 1)",
@@ -389,8 +408,11 @@ void main() {
       expect(failures, hasLength(1));
       expect(failures.single.quiesce, isFalse);
       expect('${failures.single.error}', contains('"audioVolume"'));
-      expect(refusing.removed, isNot(contains(LocalResetService.resetPendingKey)),
-          reason: 'the step skips the marker; a failed wipe keeps it');
+      expect(
+        refusing.removed,
+        isNot(contains(LocalResetService.resetPendingKey)),
+        reason: 'the step skips the marker; a failed wipe keeps it',
+      );
       expect(fresh.getBool(LocalResetService.resetPendingKey), isTrue);
       expect(fresh.containsKey('audioVolume'), isTrue);
     });
@@ -399,30 +421,40 @@ void main() {
     // goes, the failure is still reported and the marker kept, so the next
     // launch tries the refused key again.
     for (final throws in [false, true]) {
-      test('the preferences step goes on past a key it cannot remove '
-          '(${throws ? 'the removal throws' : 'the platform refuses'})',
-          () async {
-        final fresh = await _freshPreferences();
-        final first = fresh
-            .getKeys()
-            .firstWhere((k) => k != LocalResetService.resetPendingKey);
-        final refusing =
-            _RefusingRemovePrefs(fresh, refuse: first, throws: throws);
-        final c = scopeWith(preferences: refusing);
+      test(
+        'the preferences step goes on past a key it cannot remove '
+        '(${throws ? 'the removal throws' : 'the platform refuses'})',
+        () async {
+          final fresh = await _freshPreferences();
+          final first = fresh.getKeys().firstWhere(
+            (k) => k != LocalResetService.resetPendingKey,
+          );
+          final refusing = _RefusingRemovePrefs(
+            fresh,
+            refuse: first,
+            throws: throws,
+          );
+          final c = scopeWith(preferences: refusing);
 
-        final error = await c
-            .read(localResetServiceProvider)
-            .reset()
-            .then<Object?>((_) => null, onError: (Object e) => e);
+          final error = await c
+              .read(localResetServiceProvider)
+              .reset()
+              .then<Object?>((_) => null, onError: (Object e) => e);
 
-        final failures = (error! as LocalResetException).failures;
-        expect(failures, hasLength(1));
-        expect('${failures.single.error}', contains('"$first"'));
-        expect(fresh.getKeys(), {first, LocalResetService.resetPendingKey},
-            reason: 'every key after the refused one is removed too');
-        expect(await c.read(localResetServiceProvider).hasPendingReset(),
-            isTrue);
-      });
+          final failures = (error! as LocalResetException).failures;
+          expect(failures, hasLength(1));
+          expect('${failures.single.error}', contains('"$first"'));
+          expect(
+            fresh.getKeys(),
+            {first, LocalResetService.resetPendingKey},
+            reason: 'every key after the refused one is removed too',
+          );
+          expect(
+            await c.read(localResetServiceProvider).hasPendingReset(),
+            isTrue,
+          );
+        },
+      );
     }
 
     test('a clean wipe: the preferences step leaves the reset marker; only '
@@ -432,9 +464,9 @@ void main() {
       final c = scopeWith(preferences: recording);
       await c.read(localResetServiceProvider).reset();
       expect(
-          recording.removed
-              .where((k) => k == LocalResetService.resetPendingKey),
-          hasLength(1));
+        recording.removed.where((k) => k == LocalResetService.resetPendingKey),
+        hasLength(1),
+      );
       expect(recording.removed.last, LocalResetService.resetPendingKey);
       expect(fresh.getKeys(), isEmpty);
     });
@@ -451,22 +483,26 @@ void main() {
 
     // Offline, with a repository that only fences: a case that asserts the
     // binding row itself passes [db] and gets the real repository.
-    ProviderContainer containerWith(List<LocalResettable> registry,
-        {List<Quiescable> quiescables = const [],
-        ServerBindingRepository? bindings,
-        AppDatabase? db,
-        SharedPreferences? preferences}) {
+    ProviderContainer containerWith(
+      List<LocalResettable> registry, {
+      List<Quiescable> quiescables = const [],
+      ServerBindingRepository? bindings,
+      AppDatabase? db,
+      SharedPreferences? preferences,
+    }) {
       return testContainer(
         db: db,
         offline: true,
         overrides: [
-          sharedPreferencesProvider
-              .overrideWith((_) async => preferences ?? markerPrefs),
+          sharedPreferencesProvider.overrideWith(
+            (_) async => preferences ?? markerPrefs,
+          ),
           localQuiescablesProvider.overrideWithValue(quiescables),
           localResettablesProvider.overrideWithValue(registry),
           if (bindings != null || db == null)
-            serverBindingRepositoryProvider
-                .overrideWithValue(bindings ?? _FenceOnly()),
+            serverBindingRepositoryProvider.overrideWithValue(
+              bindings ?? _FenceOnly(),
+            ),
         ],
       );
     }
@@ -476,31 +512,47 @@ void main() {
       final seen = <bool?>[];
       bool? marker() => markerPrefs.getBool('resetPending');
       final c = containerWith([
-        RecordingWipe('above', [],
-            priority: ResetPriority.wipeDatabase,
-            onReset: () async => seen.add(marker())),
+        RecordingWipe(
+          'above',
+          [],
+          priority: ResetPriority.wipeDatabase,
+          onReset: () async => seen.add(marker()),
+        ),
         ClearPrefsWipe(keepMarker: true),
-        RecordingWipe('below', [],
-            priority: ResetPriority.clearPreferences - 1,
-            onReset: () async => seen.add(marker())),
+        RecordingWipe(
+          'below',
+          [],
+          priority: ResetPriority.clearPreferences - 1,
+          onReset: () async => seen.add(marker()),
+        ),
       ], bindings: _FenceOnly(() => seen.add(marker())));
       await c.read(localResetServiceProvider).reset();
-      expect(seen, [true, true, true],
-          reason: 'set at the fence, and before and after the preferences '
-              'wipe');
+      expect(
+        seen,
+        [true, true, true],
+        reason:
+            'set at the fence, and before and after the preferences '
+            'wipe',
+      );
       expect(markerPrefs.getBool('resetPending'), isNull);
-      expect(markerPrefs.getKeys(), isEmpty,
-          reason: 'the preferences wipe ran between the two probes');
-      expect(await c.read(localResetServiceProvider).hasPendingReset(),
-          isFalse);
+      expect(
+        markerPrefs.getKeys(),
+        isEmpty,
+        reason: 'the preferences wipe ran between the two probes',
+      );
+      expect(
+        await c.read(localResetServiceProvider).hasPendingReset(),
+        isFalse,
+      );
     });
 
     test('a failed wipe step keeps it', () async {
       final c = containerWith([_throwing(10, [])]);
-      await expectLater(c.read(localResetServiceProvider).reset(),
-          throwsA(isA<LocalResetException>()));
-      expect(await c.read(localResetServiceProvider).hasPendingReset(),
-          isTrue);
+      await expectLater(
+        c.read(localResetServiceProvider).reset(),
+        throwsA(isA<LocalResetException>()),
+      );
+      expect(await c.read(localResetServiceProvider).hasPendingReset(), isTrue);
     });
 
     // The marker is what makes the next launch finish an interrupted wipe. A
@@ -517,24 +569,35 @@ void main() {
         db: testDatabase(),
         preferences: refusing,
       );
-      await c.read(serverBindingRepositoryProvider).ensureProvisional('http://a');
+      await c
+          .read(serverBindingRepositoryProvider)
+          .ensureProvisional('http://a');
 
-      await expectLater(c.read(localResetServiceProvider).reset(),
-          throwsA(isA<LocalResetAbortedException>()));
+      await expectLater(
+        c.read(localResetServiceProvider).reset(),
+        throwsA(isA<LocalResetAbortedException>()),
+      );
 
       expect(refusing.refusedMarker, isTrue, reason: 'the save was asked');
       expect(log, isEmpty, reason: 'nothing is wiped');
       expect(quiesceLog, isEmpty, reason: 'nothing is quiesced');
-      expect(await c.read(serverBindingRepositoryProvider).current(), isNotNull,
-          reason: 'not fenced');
+      expect(
+        await c.read(serverBindingRepositoryProvider).current(),
+        isNotNull,
+        reason: 'not fenced',
+      );
       expect(markerPrefs.getString('serverUrl'), 'http://a');
     });
 
     test('a fence that fails aborts with the marker kept', () async {
-      final c = containerWith([],
-          bindings: _FenceOnly(() => throw StateError('disk full')));
-      await expectLater(c.read(localResetServiceProvider).reset(),
-          throwsA(isA<LocalResetAbortedException>()));
+      final c = containerWith(
+        [],
+        bindings: _FenceOnly(() => throw StateError('disk full')),
+      );
+      await expectLater(
+        c.read(localResetServiceProvider).reset(),
+        throwsA(isA<LocalResetAbortedException>()),
+      );
       expect(markerPrefs.getBool('resetPending'), isTrue);
     });
 
@@ -542,11 +605,15 @@ void main() {
         'clears it', () async {
       final log = <String>[];
       final quiesceLog = <String>[];
-      final c = containerWith([_recording('wipe', 10, log)],
-          quiescables: [RecordingQuiescable('counting', quiesceLog)],
-          db: testDatabase());
+      final c = containerWith(
+        [_recording('wipe', 10, log)],
+        quiescables: [RecordingQuiescable('counting', quiesceLog)],
+        db: testDatabase(),
+      );
       await markerPrefs.setBool('resetPending', true);
-      await c.read(serverBindingRepositoryProvider).ensureProvisional('http://a');
+      await c
+          .read(serverBindingRepositoryProvider)
+          .ensureProvisional('http://a');
       await c.read(localResetServiceProvider).completePendingReset();
       expect(log, ['wipe']);
       expect(quiesceLog, isEmpty);
@@ -557,8 +624,10 @@ void main() {
     test('a completion whose wipe fails keeps it', () async {
       final c = containerWith([_throwing(10, [])]);
       await markerPrefs.setBool('resetPending', true);
-      await expectLater(c.read(localResetServiceProvider).completePendingReset(),
-          throwsA(isA<LocalResetException>()));
+      await expectLater(
+        c.read(localResetServiceProvider).completePendingReset(),
+        throwsA(isA<LocalResetException>()),
+      );
       expect(markerPrefs.getBool('resetPending'), isTrue);
     });
 
@@ -581,8 +650,10 @@ void main() {
     test('a marker saved as false is not pending', () async {
       final c = containerWith([]);
       await markerPrefs.setBool('resetPending', false);
-      expect(await c.read(localResetServiceProvider).hasPendingReset(),
-          isFalse);
+      expect(
+        await c.read(localResetServiceProvider).hasPendingReset(),
+        isFalse,
+      );
     });
   });
 
@@ -602,75 +673,69 @@ void main() {
           ],
         );
 
-    test(
-      'runs resettables in strict descending priority order regardless of '
-      'registration order',
-      () async {
-        final log = <String>[];
-        // Deliberately shuffle insertion order so a naive iteration would
-        // produce a different order than the priority sort.
-        final registry = <LocalResettable>[
-          _recording('caches', ResetPriority.clearCaches, log),
-          _recording('audio', ResetPriority.stopBackgroundWork, log),
-          _recording('transport', 0, log),
-          _recording('files', ResetPriority.deleteFiles, log),
-          _recording('downloads', ResetPriority.cancelInFlight, log),
-          _recording('prefs', ResetPriority.clearPreferences, log),
-          _recording('db', ResetPriority.wipeDatabase, log),
-        ];
+    test('runs resettables in strict descending priority order regardless of '
+        'registration order', () async {
+      final log = <String>[];
+      // Deliberately shuffle insertion order so a naive iteration would
+      // produce a different order than the priority sort.
+      final registry = <LocalResettable>[
+        _recording('caches', ResetPriority.clearCaches, log),
+        _recording('audio', ResetPriority.stopBackgroundWork, log),
+        _recording('transport', 0, log),
+        _recording('files', ResetPriority.deleteFiles, log),
+        _recording('downloads', ResetPriority.cancelInFlight, log),
+        _recording('prefs', ResetPriority.clearPreferences, log),
+        _recording('db', ResetPriority.wipeDatabase, log),
+      ];
 
-        final container = orderScope(registry);
+      final container = orderScope(registry);
 
+      await container.read(localResetServiceProvider).reset();
+
+      expect(log, <String>[
+        'audio', // 100
+        'downloads', // 80
+        'files', // 60
+        'caches', // 40
+        'db', // 20
+        'prefs', // 10
+        'transport', // 0
+      ]);
+    });
+
+    test('one failing resettable does not abort the rest, but reset surfaces '
+        'the failure as a LocalResetException', () async {
+      final log = <String>[];
+      final container = orderScope(<LocalResettable>[
+        _recording('first', 100, log),
+        _throwing(50, log),
+        _recording('last', 10, log),
+      ]);
+
+      Object? thrown;
+      try {
         await container.read(localResetServiceProvider).reset();
+      } catch (e) {
+        thrown = e;
+      }
 
-        expect(log, <String>[
-          'audio', // 100
-          'downloads', // 80
-          'files', // 60
-          'caches', // 40
-          'db', // 20
-          'prefs', // 10
-          'transport', // 0
-        ]);
-      },
-    );
-
-    test(
-      'one failing resettable does not abort the rest, but reset surfaces '
-      'the failure as a LocalResetException',
-      () async {
-        final log = <String>[];
-        final container = orderScope(<LocalResettable>[
-              _recording('first', 100, log),
-              _throwing(50, log),
-              _recording('last', 10, log),
-        ]);
-
-        Object? thrown;
-        try {
-          await container.read(localResetServiceProvider).reset();
-        } catch (e) {
-          thrown = e;
-        }
-
-        // Every step still ran.
-        expect(log, ['first', 'threw', 'last']);
-        // And the partial-reset condition was surfaced, not swallowed.
-        expect(thrown, isA<LocalResetException>());
-        final ex = thrown as LocalResetException;
-        expect(ex.failures, hasLength(1));
-        expect(ex.failures.single.error, isA<StateError>());
-      },
-    );
+      // Every step still ran.
+      expect(log, ['first', 'threw', 'last']);
+      // And the partial-reset condition was surfaced, not swallowed.
+      expect(thrown, isA<LocalResetException>());
+      final ex = thrown as LocalResetException;
+      expect(ex.failures, hasLength(1));
+      expect(ex.failures.single.error, isA<StateError>());
+    });
 
     test(
       'multiple failing resettables are reported in one aggregate exception',
       () async {
         final log = <String>[];
         final container = orderScope(<LocalResettable>[
-              _throwing(100, log),
-              _recording('middle', 50, log),
-              _throwing(10, log),
+          _throwing(100, log),
+          _recording('middle', 50, log),
+          _throwing(10, log),
         ]);
 
         Object? thrown;
@@ -689,9 +754,9 @@ void main() {
     test('equal-priority resettables each run exactly once', () async {
       final log = <String>[];
       final container = orderScope(<LocalResettable>[
-            _recording('a', 50, log),
-            _recording('b', 50, log),
-            _recording('c', 50, log),
+        _recording('a', 50, log),
+        _recording('b', 50, log),
+        _recording('c', 50, log),
       ]);
 
       await container.read(localResetServiceProvider).reset();
@@ -735,19 +800,20 @@ void main() {
       }),
     );
     SharedPreferences.setMockInitialValues({});
-    final warm = QueueWarmService(
-      queueRepo: _NoQueueRead(),
-      apiClient: api,
-    );
+    final warm = QueueWarmService(queueRepo: _NoQueueRead(), apiClient: api);
     // The stubbed offline flag only keeps the reset from taking a revoker; a
     // fence that completes at once lets the real reset run in the fake-time
     // zone.
-    final c = testContainer(offline: true, disposeAtEnd: false, overrides: [
-      serverBindingRepositoryProvider.overrideWithValue(_FenceOnly()),
-      queuePlayerProvider.overrideWith(_ResetQueuePlayer.new),
-      queueWarmServiceProvider.overrideWithValue(warm),
-      localResettablesProvider.overrideWithValue(const []),
-    ]);
+    final c = testContainer(
+      offline: true,
+      disposeAtEnd: false,
+      overrides: [
+        serverBindingRepositoryProvider.overrideWithValue(_FenceOnly()),
+        queuePlayerProvider.overrideWith(_ResetQueuePlayer.new),
+        queueWarmServiceProvider.overrideWithValue(warm),
+        localResettablesProvider.overrideWithValue(const []),
+      ],
+    );
     c.read(queueWarmServiceProvider);
     // The warm-up is built here with no offline check of its own.
     warm.scheduleWarmUuids(['dl-1'], quality: '320');
@@ -777,11 +843,17 @@ void main() {
 
   group('LocalResetException', () {
     LocalResetFailure q() => LocalResetFailure(
-          String, StateError('x'), StackTrace.empty,
-          quiesce: true);
+      String,
+      StateError('x'),
+      StackTrace.empty,
+      quiesce: true,
+    );
     LocalResetFailure w([Object? participant]) => LocalResetFailure(
-          String, StateError('x'), StackTrace.empty,
-          participant: participant);
+      String,
+      StateError('x'),
+      StackTrace.empty,
+      participant: participant,
+    );
 
     test('empty list: quiesce only, nothing kept', () {
       final e = LocalResetException([]);

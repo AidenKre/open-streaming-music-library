@@ -42,15 +42,17 @@ final playbackWiringProvider = Provider<PlaybackWiring>((ref) {
     onClick: (button) => controls().click(button),
   );
   ref.onDispose(() => bridge.clearCallbacks(wiring));
-  unawaited(ref.read(sessionReadinessProvider).ready.then((_) {
-    if (!ref.mounted) return;
-    ref.listen(nowPlayingPublisherProvider, (_, _) {});
-    ref.listen(queueWarmListenerProvider, (_, _) {});
-    // Last.fm Now Playing; reads nothing until a track plays.
-    ref.listen(lastfmNowPlayingProvider, (_, _) {});
-    // Listen accounting starts behind its startup barrier.
-    ref.listen(listenRecorderProvider, (_, _) {});
-    unawaited(ref.read(listenRecorderProvider).start());
-  }));
+  unawaited(
+    ref.read(sessionReadinessProvider).ready.then((_) {
+      if (!ref.mounted) return;
+      ref.listen(nowPlayingPublisherProvider, (_, _) {});
+      ref.listen(queueWarmListenerProvider, (_, _) {});
+      // Last.fm Now Playing; reads nothing until a track plays.
+      ref.listen(lastfmNowPlayingProvider, (_, _) {});
+      // Listen accounting starts behind its startup barrier.
+      ref.listen(listenRecorderProvider, (_, _) {});
+      unawaited(ref.read(listenRecorderProvider).start());
+    }),
+  );
   return wiring;
 });

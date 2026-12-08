@@ -41,61 +41,78 @@ void main() {
       expect(t.filterKey, 'chip-off');
     });
 
-    test('captures the newest local_id and the history_content counter',
-        () async {
-      await history.insertLocal(token, historyEvent('e1', at: 3000));
-      await history.insertLocal(token, historyEvent('e2', at: 1000));
-      await history.insertLocal(token, historyEvent('e3', at: 2000));
-      await keepServerVersion(history, token, 'e1', at: 999);
-      await keepServerVersion(history, token, 'e2', at: 999, revision: 2);
-      clock.advance(const Duration(seconds: 5));
+    test(
+      'captures the newest local_id and the history_content counter',
+      () async {
+        await history.insertLocal(token, historyEvent('e1', at: 3000));
+        await history.insertLocal(token, historyEvent('e2', at: 1000));
+        await history.insertLocal(token, historyEvent('e3', at: 2000));
+        await keepServerVersion(history, token, 'e1', at: 999);
+        await keepServerVersion(history, token, 'e2', at: 999, revision: 2);
+        clock.advance(const Duration(seconds: 5));
 
-      final t = await service.capture(const ('downloaded', true));
-      expect(t.boundaryLocalId, 3, reason: 'insertion order, not occurred_at');
-      expect(t.historyContentVersion, 2);
-      expect(t.catalogAttributionVersion, isNull,
-          reason: 'Phase 9 fills it; Phase 6 never reads catalog_attribution');
-      expect(t.capturedNowUtcMs, 1700000005123);
-      expect(t.filterKey, const ('downloaded', true));
-    });
+        final t = await service.capture(const ('downloaded', true));
+        expect(
+          t.boundaryLocalId,
+          3,
+          reason: 'insertion order, not occurred_at',
+        );
+        expect(t.historyContentVersion, 2);
+        expect(
+          t.catalogAttributionVersion,
+          isNull,
+          reason: 'Phase 9 fills it; Phase 6 never reads catalog_attribution',
+        );
+        expect(t.capturedNowUtcMs, 1700000005123);
+        expect(t.filterKey, const ('downloaded', true));
+      },
+    );
 
-    test('a pulled event with an old timestamp still moves the boundary',
-        () async {
-      await history.insertLocal(token, historyEvent('e1', at: 5000));
-      await history.applyPage(
-        token,
-        requestedAfter: 0,
-        page: pulledPage([serverEvent(historyEvent('old', at: 10), 1)]),
-      );
-      final t = await service.capture('k');
-      expect(t.boundaryLocalId, 2);
-    });
+    test(
+      'a pulled event with an old timestamp still moves the boundary',
+      () async {
+        await history.insertLocal(token, historyEvent('e1', at: 5000));
+        await history.applyPage(
+          token,
+          requestedAfter: 0,
+          page: pulledPage([serverEvent(historyEvent('old', at: 10), 1)]),
+        );
+        final t = await service.capture('k');
+        expect(t.boundaryLocalId, 2);
+      },
+    );
 
     test('a catalog_attribution row is not read into the token', () async {
       await db.customStatement(
-          "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 7)");
+        "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 7)",
+      );
       final t = await service.capture('k');
       expect(t.catalogAttributionVersion, isNull);
       expect(t.historyContentVersion, 0);
     });
 
-    test('a writer started during capture never yields a mixed token',
-        () async {
-      await history.insertLocal(token, historyEvent('e1'));
-      // One writer transaction that adds a newer local_id AND bumps the
-      // counter. Started right after capture begins: the token must be the
-      // whole "before" view or the whole "after" view.
-      final capturing = service.capture('k');
-      final writing = db.transaction(() async {
-        await history.insertLocal(token, historyEvent('e2'));
-        await keepServerVersion(history, token, 'e1', at: 999);
-      });
-      final t = await capturing;
-      await writing;
-      final view = (t.boundaryLocalId, t.historyContentVersion);
-      expect(view, anyOf(equals((1, 0)), equals((2, 1))),
-          reason: 'boundary and counter come from one read transaction');
-    });
+    test(
+      'a writer started during capture never yields a mixed token',
+      () async {
+        await history.insertLocal(token, historyEvent('e1'));
+        // One writer transaction that adds a newer local_id AND bumps the
+        // counter. Started right after capture begins: the token must be the
+        // whole "before" view or the whole "after" view.
+        final capturing = service.capture('k');
+        final writing = db.transaction(() async {
+          await history.insertLocal(token, historyEvent('e2'));
+          await keepServerVersion(history, token, 'e1', at: 999);
+        });
+        final t = await capturing;
+        await writing;
+        final view = (t.boundaryLocalId, t.historyContentVersion);
+        expect(
+          view,
+          anyOf(equals((1, 0)), equals((2, 1))),
+          reason: 'boundary and counter come from one read transaction',
+        );
+      },
+    );
 
     test('tokens have value equality', () async {
       final a = await service.capture('k');
@@ -147,8 +164,11 @@ void main() {
 
     test('an untouched catalog captures attribution version 0', () async {
       final t = await service.capture('k', attribution: true);
-      expect(t.catalogAttributionVersion, 0,
-          reason: 'no catalog change since the counter began');
+      expect(
+        t.catalogAttributionVersion,
+        0,
+        reason: 'no catalog change since the counter began',
+      );
       expect(t.boundaryLocalId, 0);
       expect(t.historyContentVersion, 0);
     });
@@ -159,7 +179,8 @@ void main() {
       await catalogWrite('u1');
       await catalogWrite('u2');
       await db.customStatement(
-          "UPDATE local_counters SET value = 41 WHERE key = 'catalog_attribution'");
+        "UPDATE local_counters SET value = 41 WHERE key = 'catalog_attribution'",
+      );
       final t = await service.capture('k', attribution: true);
       expect(t.catalogAttributionVersion, 41);
       expect(t.boundaryLocalId, 1);
@@ -167,31 +188,40 @@ void main() {
       expect(t.filterKey, 'k');
     });
 
-    test('a catalog writer started during capture never yields a mixed token',
-        () async {
-      await history.insertLocal(token, historyEvent('e1'));
-      final capturing = service.capture('k', attribution: true);
-      final writing = db.transaction(() async {
-        await history.insertLocal(token, historyEvent('e2'));
-        await catalogWrite('u1');
-      });
-      final t = await capturing;
-      await writing;
-      expect((t.boundaryLocalId, t.catalogAttributionVersion),
-          anyOf(equals((1, 0)), equals((2, 1))));
-    });
+    test(
+      'a catalog writer started during capture never yields a mixed token',
+      () async {
+        await history.insertLocal(token, historyEvent('e1'));
+        final capturing = service.capture('k', attribution: true);
+        final writing = db.transaction(() async {
+          await history.insertLocal(token, historyEvent('e2'));
+          await catalogWrite('u1');
+        });
+        final t = await capturing;
+        await writing;
+        expect((
+          t.boundaryLocalId,
+          t.catalogAttributionVersion,
+        ), anyOf(equals((1, 0)), equals((2, 1))));
+      },
+    );
 
-    test('without the flag the token is the Phase 6 token, unchanged',
-        () async {
-      await catalogWrite('u1');
-      final phase6 = await service.capture('k');
-      expect(phase6.catalogAttributionVersion, isNull);
-      final withAttribution = await service.capture('k', attribution: true);
-      expect(withAttribution.catalogAttributionVersion, 1);
-      expect(withAttribution, isNot(phase6), reason: 'null is not 1');
-      expect(await service.capture('k'), phase6,
-          reason: 'value equality holds for null-attribution tokens');
-    });
+    test(
+      'without the flag the token is the Phase 6 token, unchanged',
+      () async {
+        await catalogWrite('u1');
+        final phase6 = await service.capture('k');
+        expect(phase6.catalogAttributionVersion, isNull);
+        final withAttribution = await service.capture('k', attribution: true);
+        expect(withAttribution.catalogAttributionVersion, 1);
+        expect(withAttribution, isNot(phase6), reason: 'null is not 1');
+        expect(
+          await service.capture('k'),
+          phase6,
+          reason: 'value equality holds for null-attribution tokens',
+        );
+      },
+    );
 
     Future<SnapshotPageResult<int, int>> page(HistorySnapshotToken t) =>
         service.readPage<int, int>(
@@ -208,8 +238,11 @@ void main() {
       expect(await page(phase9), isA<SnapshotPage<int, int>>());
       await catalogWrite('u1');
       expect(await page(phase9), isA<SnapshotExpired<int, int>>());
-      expect(await page(phase6), isA<SnapshotPage<int, int>>(),
-          reason: 'a Phase 6 token does not carry the counter');
+      expect(
+        await page(phase6),
+        isA<SnapshotPage<int, int>>(),
+        reason: 'a Phase 6 token does not carry the counter',
+      );
     });
 
     test('freshness: a catalog change is history changed for an attribution '
@@ -226,7 +259,10 @@ void main() {
       await pumpEventQueue();
       await catalogWrite('u1');
       await pumpEventQueue();
-      expect(seen9, [SnapshotStaleness.fresh, SnapshotStaleness.historyChanged]);
+      expect(seen9, [
+        SnapshotStaleness.fresh,
+        SnapshotStaleness.historyChanged,
+      ]);
       expect(seen6, [SnapshotStaleness.fresh]);
     });
   });

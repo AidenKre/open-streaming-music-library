@@ -106,7 +106,8 @@ String lastfmProblemReason(LastfmProblemRow row) => switch (row.status) {
   'dropped' => switch (row.code) {
     'too_old' =>
       'Not sent: it was more than 14 days old before it could be sent.',
-    'too_many_tries' => 'Not sent: Last.fm gave no clear answer after 10 tries.',
+    'too_many_tries' =>
+      'Not sent: Last.fm gave no clear answer after 10 tries.',
     'no_answer' =>
       "Last.fm's reply didn't mention it, so it may not have been recorded.",
     _ => 'Not sent.',

@@ -62,17 +62,17 @@ void main() {
   });
 
   Widget scope(int generation, String url) => ProviderScope(
-        key: ValueKey(generation),
-        overrides: [
-          sessionUrlProvider.overrideWithValue(url),
-          httpClientProvider.overrideWithValue(transport),
-          databaseProvider.overrideWithValue(db),
-          audioServiceProvider.overrideWithValue(AudioServiceBridge()),
-          playerControlsProvider.overrideWithValue(FakePlayerControls()),
-          recoveryServiceProvider.overrideWith(_NoRecovery.new),
-        ],
-        child: const Frontend(),
-      );
+    key: ValueKey(generation),
+    overrides: [
+      sessionUrlProvider.overrideWithValue(url),
+      httpClientProvider.overrideWithValue(transport),
+      databaseProvider.overrideWithValue(db),
+      audioServiceProvider.overrideWithValue(AudioServiceBridge()),
+      playerControlsProvider.overrideWithValue(FakePlayerControls()),
+      recoveryServiceProvider.overrideWith(_NoRecovery.new),
+    ],
+    child: const Frontend(),
+  );
 
   ProviderContainer containerOf(WidgetTester tester) =>
       ProviderScope.containerOf(tester.element(find.byType(Frontend)));
@@ -85,7 +85,9 @@ void main() {
     final oldClient = oldScope.read(apiClientProvider);
     expect(oldClient.baseUrl, 'http://old:1');
 
-    final outliving = oldClient.getJson(['tracks'], policy: RetryPolicy.noRetry);
+    final outliving = oldClient.getJson([
+      'tracks',
+    ], policy: RetryPolicy.noRetry);
     outliving.ignore();
 
     // The session changed: a new keyed scope replaces the old one.
@@ -94,8 +96,11 @@ void main() {
     final newScope = containerOf(tester);
     expect(newScope.read(apiClientProvider).baseUrl, 'http://new:2');
     expect(identical(newScope.read(apiClientProvider), oldClient), isFalse);
-    expect(transport.closed, isFalse,
-        reason: "replacing a scope never closes the shared transport");
+    expect(
+      transport.closed,
+      isFalse,
+      reason: "replacing a scope never closes the shared transport",
+    );
 
     // The old scope's request now fails at the transport level.
     transport.gate.complete();
@@ -109,9 +114,9 @@ void main() {
     transport.gate = Completer<void>()..complete();
     await tester.runAsync(() async {
       await expectLater(
-        newScope
-            .read(apiClientProvider)
-            .getJson(['tracks'], policy: RetryPolicy.noRetry),
+        newScope.read(apiClientProvider).getJson([
+          'tracks',
+        ], policy: RetryPolicy.noRetry),
         throwsA(isA<NetworkException>()),
       );
     });

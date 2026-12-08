@@ -17,8 +17,7 @@ void main() {
   late AppDatabase db;
   late BrowseHarness harness;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
   setUp(() async {
     db = testDatabase();
     harness = await BrowseHarness.create(db);

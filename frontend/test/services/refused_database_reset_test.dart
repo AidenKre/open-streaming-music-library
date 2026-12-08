@@ -90,8 +90,12 @@ class _Device {
       CredentialStore(secure: secure, directory: support);
   SessionEventLogFile sessionLog() => SessionEventLogFile(support);
 
-  Future<void> fill({bool tracksDone = false, bool filesDone = false,
-      bool prefsDone = false, bool credentialsDone = false}) async {
+  Future<void> fill({
+    bool tracksDone = false,
+    bool filesDone = false,
+    bool prefsDone = false,
+    bool credentialsDone = false,
+  }) async {
     support.createSync(recursive: true);
     temp.createSync(recursive: true);
     if (!tracksDone) {
@@ -159,21 +163,25 @@ void main() {
       coverArtStore: covers,
       directoryProvider: () async => device.documents,
     );
-    final c = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      apiClientProvider.overrideWithValue(api),
-      localCoverArtStoreProvider.overrideWithValue(covers),
-      downloadManagerProvider.overrideWithValue(downloads),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      recapExportPlatformProvider.overrideWithValue(
-        NativeRecapExportPlatform(temporaryDirectory: () async => device.temp),
-      ),
-      queuePlayerProvider.overrideWith(_StillQueuePlayer.new),
-      offlineModeProvider.overrideWith(() => TestOffline(false)),
-      credentialStoreProvider.overrideWithValue(device.credentials()),
-      credentialsProvider.overrideWithValue(credentials),
-      sessionEventLogFileProvider.overrideWithValue(device.sessionLog()),
-    ]);
+    final c = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        apiClientProvider.overrideWithValue(api),
+        localCoverArtStoreProvider.overrideWithValue(covers),
+        downloadManagerProvider.overrideWithValue(downloads),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        recapExportPlatformProvider.overrideWithValue(
+          NativeRecapExportPlatform(
+            temporaryDirectory: () async => device.temp,
+          ),
+        ),
+        queuePlayerProvider.overrideWith(_StillQueuePlayer.new),
+        offlineModeProvider.overrideWith(() => TestOffline(false)),
+        credentialStoreProvider.overrideWithValue(device.credentials()),
+        credentialsProvider.overrideWithValue(credentials),
+        sessionEventLogFileProvider.overrideWithValue(device.sessionLog()),
+      ],
+    );
     addTearDown(() async {
       c.dispose();
       downloads.dispose();
@@ -183,45 +191,55 @@ void main() {
   }
 
   Future<int> userVersion(AppDatabase db) async =>
-      (await db.customSelect('PRAGMA user_version').getSingle())
-          .read<int>('user_version');
-
-  for (final (name, QueryExecutor Function(File) open) in [
-    ('on the background isolate (as the app)',
-        NativeDatabase.createInBackground),
-    ('on this isolate', NativeDatabase.new),
-  ]) {
-    test('$name: Reset deletes the refused file and every other piece of '
-        'local data, and the next launch starts at the server address',
-        () async {
-      await device.fill();
-      device.support.createSync(recursive: true);
-      await _writeOtherBuild(device.dbFile);
-      final (c, db) =
-          await launch(open: open, credentials: await device.credentials().read());
-      await expectLater(
-        c.read(sessionServiceProvider).resumeSavedSession(),
-        throwsA(predicate((e) => databaseVersionRefusalIn(e) != null)),
+      (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+        'user_version',
       );
 
-      final failure = await c.read(sessionServiceProvider).resetLocalData();
+  for (final (name, QueryExecutor Function(File) open) in [
+    (
+      'on the background isolate (as the app)',
+      NativeDatabase.createInBackground,
+    ),
+    ('on this isolate', NativeDatabase.new),
+  ]) {
+    test(
+      '$name: Reset deletes the refused file and every other piece of '
+      'local data, and the next launch starts at the server address',
+      () async {
+        await device.fill();
+        device.support.createSync(recursive: true);
+        await _writeOtherBuild(device.dbFile);
+        final (c, db) = await launch(
+          open: open,
+          credentials: await device.credentials().read(),
+        );
+        await expectLater(
+          c.read(sessionServiceProvider).resumeSavedSession(),
+          throwsA(predicate((e) => databaseVersionRefusalIn(e) != null)),
+        );
 
-      expect(failure, isNull, reason: '$failure');
-      await device.expectClean();
-      expect(await userVersion(db), 1, reason: 'a fresh database');
-      final old = await db
-          .customSelect("SELECT 1 FROM sqlite_master WHERE name = 'old_tracks'")
-          .get();
-      expect(old, isEmpty);
+        final failure = await c.read(sessionServiceProvider).resetLocalData();
 
-      // The next launch: a new connection on the same file.
-      final (next, nextDb) = await launch(open: open);
-      final start =
-          await next.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
-      expect(start.error, isNull);
-      expect(await userVersion(nextDb), 1);
-    });
+        expect(failure, isNull, reason: '$failure');
+        await device.expectClean();
+        expect(await userVersion(db), 1, reason: 'a fresh database');
+        final old = await db
+            .customSelect(
+              "SELECT 1 FROM sqlite_master WHERE name = 'old_tracks'",
+            )
+            .get();
+        expect(old, isEmpty);
+
+        // The next launch: a new connection on the same file.
+        final (next, nextDb) = await launch(open: open);
+        final start = await next
+            .read(sessionServiceProvider)
+            .resumeSavedSession();
+        expect(start.kind, SessionStartKind.serverAddress);
+        expect(start.error, isNull);
+        expect(await userVersion(nextDb), 1);
+      },
+    );
   }
 
   // The whole path through the real controller, on the app's own
@@ -254,41 +272,50 @@ void main() {
   // second Reset in the same run finishes the job, and a third (on the fresh
   // database) is an ordinary reset.
   for (final (name, QueryExecutor Function(File) open) in [
-    ('on the background isolate (as the app)',
-        NativeDatabase.createInBackground),
+    (
+      'on the background isolate (as the app)',
+      NativeDatabase.createInBackground,
+    ),
     ('on this isolate', NativeDatabase.new),
   ]) {
-    test('$name: a discard that fails part-way can be retried in the same run',
-        () async {
-      await device.fill();
-      await _writeOtherBuild(device.dbFile);
-      final (c, db) = await launch(
-        open: open,
-        credentials: await device.credentials().read(),
-      );
-      final service = c.read(sessionServiceProvider);
-      await expectLater(service.resumeSavedSession(), throwsA(anything));
+    test(
+      '$name: a discard that fails part-way can be retried in the same run',
+      () async {
+        await device.fill();
+        await _writeOtherBuild(device.dbFile);
+        final (c, db) = await launch(
+          open: open,
+          credentials: await device.credentials().read(),
+        );
+        final service = c.read(sessionServiceProvider);
+        await expectLater(service.resumeSavedSession(), throwsA(anything));
 
-      await Process.run('chmod', ['555', device.support.path]);
-      addTearDown(() => Process.run('chmod', ['755', device.support.path]));
-      final failed = await service.resetLocalData();
-      expect(failed, isNotNull, reason: 'the file could not be deleted');
-      expect(device.dbFile.existsSync(), isTrue);
-      expect(
-          (await SharedPreferences.getInstance())
-              .getBool(LocalResetService.resetPendingKey),
+        await Process.run('chmod', ['555', device.support.path]);
+        addTearDown(() => Process.run('chmod', ['755', device.support.path]));
+        final failed = await service.resetLocalData();
+        expect(failed, isNotNull, reason: 'the file could not be deleted');
+        expect(device.dbFile.existsSync(), isTrue);
+        expect(
+          (await SharedPreferences.getInstance()).getBool(
+            LocalResetService.resetPendingKey,
+          ),
           isTrue,
-          reason: 'the next launch would finish it');
+          reason: 'the next launch would finish it',
+        );
 
-      await Process.run('chmod', ['755', device.support.path]);
-      expect(await service.resetLocalData(), isNull);
-      await device.expectClean();
-      expect(await userVersion(db), 1);
+        await Process.run('chmod', ['755', device.support.path]);
+        expect(await service.resetLocalData(), isNull);
+        await device.expectClean();
+        expect(await userVersion(db), 1);
 
-      expect(await service.resetLocalData(), isNull,
-          reason: 'a later reset in the same run is an ordinary one');
-      expect(await userVersion(db), 1);
-    });
+        expect(
+          await service.resetLocalData(),
+          isNull,
+          reason: 'a later reset in the same run is an ordinary one',
+        );
+        expect(await userVersion(db), 1);
+      },
+    );
   }
 
   test('the confirmation sheet cannot count what a refused database holds: '
@@ -296,8 +323,9 @@ void main() {
     device.support.createSync(recursive: true);
     await _writeOtherBuild(device.dbFile);
     final (c, _) = await launch();
-    expect(await c.read(sessionServiceProvider).pendingLossSummaries(),
-        [LocalResetService.uncountedLossSummary]);
+    expect(await c.read(sessionServiceProvider).pendingLossSummaries(), [
+      LocalResetService.uncountedLossSummary,
+    ]);
   });
 
   // The app killed during the reset: the marker was saved first, so the next
@@ -305,49 +333,64 @@ void main() {
   // uninterrupted reset, and the launch after that starts at the server
   // address.
   for (final (point, dbState, done) in [
-    ('after the marker was saved, before the file was deleted', 'refused',
-        <String>{}),
-    ('after the file was deleted, before a fresh one opened', 'absent',
-        <String>{}),
-    ('after the fresh file was fenced, before any wipe step', 'fresh',
-        <String>{}),
+    (
+      'after the marker was saved, before the file was deleted',
+      'refused',
+      <String>{},
+    ),
+    (
+      'after the file was deleted, before a fresh one opened',
+      'absent',
+      <String>{},
+    ),
+    (
+      'after the fresh file was fenced, before any wipe step',
+      'fresh',
+      <String>{},
+    ),
     ('after the downloads step', 'fresh', {'tracks'}),
     ('after the file steps', 'fresh', {'tracks', 'files'}),
     ('after the preferences step', 'fresh', {'tracks', 'files', 'prefs'}),
-    ('after every step, before the marker was cleared', 'fresh',
-        {'tracks', 'files', 'prefs', 'credentials'}),
+    (
+      'after every step, before the marker was cleared',
+      'fresh',
+      {'tracks', 'files', 'prefs', 'credentials'},
+    ),
   ]) {
-    test('killed $point: the next launch ends in the same clean state',
-        () async {
-      await device.fill(
-        tracksDone: done.contains('tracks'),
-        filesDone: done.contains('files'),
-        prefsDone: done.contains('prefs'),
-        credentialsDone: done.contains('credentials'),
-      );
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool(LocalResetService.resetPendingKey, true);
-      switch (dbState) {
-        case 'refused':
-          await _writeOtherBuild(device.dbFile);
-        case 'fresh':
-          final fresh = AppDatabase(NativeDatabase(device.dbFile));
-          await fresh.customSelect('SELECT 1').get();
-          await fresh.close();
-      }
+    test(
+      'killed $point: the next launch ends in the same clean state',
+      () async {
+        await device.fill(
+          tracksDone: done.contains('tracks'),
+          filesDone: done.contains('files'),
+          prefsDone: done.contains('prefs'),
+          credentialsDone: done.contains('credentials'),
+        );
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool(LocalResetService.resetPendingKey, true);
+        switch (dbState) {
+          case 'refused':
+            await _writeOtherBuild(device.dbFile);
+          case 'fresh':
+            final fresh = AppDatabase(NativeDatabase(device.dbFile));
+            await fresh.customSelect('SELECT 1').get();
+            await fresh.close();
+        }
 
-      final (c, db) = await launch(open: NativeDatabase.createInBackground);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        final (c, db) = await launch(open: NativeDatabase.createInBackground);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
 
-      expect(start.kind, SessionStartKind.resetFinished);
-      await device.expectClean();
-      expect(await userVersion(db), 1);
+        expect(start.kind, SessionStartKind.resetFinished);
+        await device.expectClean();
+        expect(await userVersion(db), 1);
 
-      final (next, _) = await launch(open: NativeDatabase.createInBackground);
-      final again =
-          await next.read(sessionServiceProvider).resumeSavedSession();
-      expect(again.kind, SessionStartKind.serverAddress);
-      expect(again.error, isNull);
-    });
+        final (next, _) = await launch(open: NativeDatabase.createInBackground);
+        final again = await next
+            .read(sessionServiceProvider)
+            .resumeSavedSession();
+        expect(again.kind, SessionStartKind.serverAddress);
+        expect(again.error, isNull);
+      },
+    );
   }
 }

@@ -100,10 +100,8 @@ void main() {
 
   /// One call of each class. Last.fm's has no abort trigger.
   Map<String, Future<Object?> Function({Future<void>? abort})> calls() => {
-    'uploads getItem': ({abort}) =>
-        uploads.getItem(_item, abortTrigger: abort),
-    'library tools getJob': ({abort}) =>
-        tools.getJob(_op, abortTrigger: abort),
+    'uploads getItem': ({abort}) => uploads.getItem(_item, abortTrigger: abort),
+    'library tools getJob': ({abort}) => tools.getJob(_op, abortTrigger: abort),
     'Last.fm enable': ({abort}) => lastfm.enable(_conn),
   };
 
@@ -136,12 +134,14 @@ void main() {
         server.stamp = otherInstance;
 
         Object? error;
-        unawaited(calls()[name]!().then<void>(
-          (_) {},
-          onError: (Object e) {
-            error = e;
-          },
-        ));
+        unawaited(
+          calls()[name]!().then<void>(
+            (_) {},
+            onError: (Object e) {
+              error = e;
+            },
+          ),
+        );
         await pumpEventQueue();
         expect(server.requests, isEmpty, reason: 'it waits for the check');
 
@@ -161,12 +161,14 @@ void main() {
         await verify();
         server.hold = Completer<void>();
         Object? error;
-        unawaited(calls()[name]!().then<void>(
-          (_) {},
-          onError: (Object e) {
-            error = e;
-          },
-        ));
+        unawaited(
+          calls()[name]!().then<void>(
+            (_) {},
+            onError: (Object e) {
+              error = e;
+            },
+          ),
+        );
         await pumpEventQueue();
         expect(server.requests, hasLength(1), reason: 'sent, answer held');
 
@@ -198,69 +200,77 @@ void main() {
         expect(server.requests, isEmpty);
       });
 
-      test('$name: fired during the request, the answer is still returned',
-          () async {
-        await verify();
-        server.hold = Completer<void>();
-        final abort = Completer<void>();
-        Object? value;
-        Object? error;
-        unawaited(call(abort: abort.future).then<void>(
-          (v) {
-            value = v;
-          },
-          onError: (Object e) {
-            error = e;
-          },
-        ));
-        await pumpEventQueue();
-        expect(server.requests, hasLength(1));
+      test(
+        '$name: fired during the request, the answer is still returned',
+        () async {
+          await verify();
+          server.hold = Completer<void>();
+          final abort = Completer<void>();
+          Object? value;
+          Object? error;
+          unawaited(
+            call(abort: abort.future).then<void>(
+              (v) {
+                value = v;
+              },
+              onError: (Object e) {
+                error = e;
+              },
+            ),
+          );
+          await pumpEventQueue();
+          expect(server.requests, hasLength(1));
 
-        abort.complete();
-        await pumpEventQueue();
-        server.hold!.complete();
-        await pumpEventQueue();
-        expect(error, isNull);
-        expect(value, isNotNull);
-      });
+          abort.complete();
+          await pumpEventQueue();
+          server.hold!.complete();
+          await pumpEventQueue();
+          expect(error, isNull);
+          expect(value, isNotNull);
+        },
+      );
     }
 
     for (final name in ['uploads getItem', 'library tools getJob']) {
-      test('$name: a trigger that completes with an error also ends the '
-          'wait as aborted, and nothing is sent once the check passes',
-          () async {
-        final (call, aborted) = abortable()[name]!;
-        final abort = Completer<void>();
-        final result = call(abort: abort.future);
-        await pumpEventQueue();
-        abort.completeError(StateError('the trigger failed'));
+      test(
+        '$name: a trigger that completes with an error also ends the '
+        'wait as aborted, and nothing is sent once the check passes',
+        () async {
+          final (call, aborted) = abortable()[name]!;
+          final abort = Completer<void>();
+          final result = call(abort: abort.future);
+          await pumpEventQueue();
+          abort.completeError(StateError('the trigger failed'));
 
-        await expectLater(result, throwsA(aborted));
-        await verify();
-        await pumpEventQueue();
-        expect(server.requests, isEmpty);
-      });
+          await expectLater(result, throwsA(aborted));
+          await verify();
+          await pumpEventQueue();
+          expect(server.requests, isEmpty);
+        },
+      );
     }
   });
 
   group('the gate closes while a call waits', () {
     for (final name in ['uploads getItem', 'library tools getJob']) {
       for (final withTrigger in [false, true]) {
-        test('$name${withTrigger ? ' (with an abort trigger)' : ''}: the '
-            'call ends with the gate-closed error and nothing is sent',
-            () async {
-          final (call, _) = abortable()[name]!;
-          final abort = Completer<void>();
-          final result = call(abort: withTrigger ? abort.future : null);
-          await pumpEventQueue();
-          controlled.gate.dispose();
+        test(
+          '$name${withTrigger ? ' (with an abort trigger)' : ''}: the '
+          'call ends with the gate-closed error and nothing is sent',
+          () async {
+            final (call, _) = abortable()[name]!;
+            final abort = Completer<void>();
+            final result = call(abort: withTrigger ? abort.future : null);
+            await pumpEventQueue();
+            controlled.gate.dispose();
 
-          await expectLater(
-            result,
-            throwsA(isA<BindingGateClosedException>()),
-          );
-          expect(server.requests, isEmpty);
-        });
+            await expectLater(
+              result,
+              throwsA(isA<BindingGateClosedException>()),
+            );
+            expect(server.requests, isEmpty);
+          },
+        );
       }
     }
   });

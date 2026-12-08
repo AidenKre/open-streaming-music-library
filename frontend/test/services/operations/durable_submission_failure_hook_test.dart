@@ -25,15 +25,16 @@ class _CallerStopped implements Exception {
   const _CallerStopped();
 }
 
-Future<Map<String, Object?>> _row(AppDatabase db, String op) async => (await db
-        .customSelect(
-          'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
-          'state, receipt_json, error_code, created_at, updated_at '
-          'FROM durable_submissions WHERE operation_uuid = ?',
-          variables: [Variable.withString(op)],
-        )
-        .getSingle())
-    .data;
+Future<Map<String, Object?>> _row(AppDatabase db, String op) async =>
+    (await db
+            .customSelect(
+              'SELECT operation_uuid, kind, local_binding_id, frozen_body_json, '
+              'state, receipt_json, error_code, created_at, updated_at '
+              'FROM durable_submissions WHERE operation_uuid = ?',
+              variables: [Variable.withString(op)],
+            )
+            .getSingle())
+        .data;
 
 SubmissionFailureDisposition? _hook(Object error) => switch (error) {
   _ForeignAnswer() => const LeaveSubmissionUntouched(),
@@ -87,36 +88,38 @@ void main() {
       expect(await _row(db, 'op-1'), before);
     });
 
-    test('from an ambiguous row: status says never seen, the resend fails '
-        'untouched → back to ambiguous with its earlier code and time',
-        () async {
-      await submissions.submit(
-        'op-1',
-        send: (_) async => throw NetworkException('down', attemptsMade: 1),
-        status: noStatus,
-      );
-      final before = await _row(db, 'op-1');
-      expect(before['state'], 'ambiguous');
-      expect(before['error_code'], 'network');
-      clock.advance(const Duration(seconds: 3));
-
-      var sends = 0;
-      await expectLater(
-        submissions.submit(
+    test(
+      'from an ambiguous row: status says never seen, the resend fails '
+      'untouched → back to ambiguous with its earlier code and time',
+      () async {
+        await submissions.submit(
           'op-1',
-          send: (_) async {
-            sends++;
-            throw const _ForeignAnswer();
-          },
-          status: (_) async => const StatusAbsent(),
-          onFailure: _hook,
-        ),
-        throwsA(isA<_ForeignAnswer>()),
-      );
+          send: (_) async => throw NetworkException('down', attemptsMade: 1),
+          status: noStatus,
+        );
+        final before = await _row(db, 'op-1');
+        expect(before['state'], 'ambiguous');
+        expect(before['error_code'], 'network');
+        clock.advance(const Duration(seconds: 3));
 
-      expect(sends, 1);
-      expect(await _row(db, 'op-1'), before);
-    });
+        var sends = 0;
+        await expectLater(
+          submissions.submit(
+            'op-1',
+            send: (_) async {
+              sends++;
+              throw const _ForeignAnswer();
+            },
+            status: (_) async => const StatusAbsent(),
+            onFailure: _hook,
+          ),
+          throwsA(isA<_ForeignAnswer>()),
+        );
+
+        expect(sends, 1);
+        expect(await _row(db, 'op-1'), before);
+      },
+    );
 
     test('a status query failure the hook leaves untouched writes nothing, '
         'sends nothing and rethrows', () async {
@@ -209,22 +212,23 @@ void main() {
   });
 
   group('precedence', () {
-    test('the hook is asked first, even for an error the helper knows',
-        () async {
-      // A definitive 409 the caller wants kept ambiguous.
-      final outcome = await submissions.submit(
-        'op-1',
-        send: (_) async => throw ApiException(409, '{}'),
-        status: noStatus,
-        onFailure: (e) =>
-            e is ApiException ? const SubmissionAmbiguousAs('busy') : null,
-      );
-      expect(outcome, isA<SubmissionAmbiguous>());
-      expect((await _row(db, 'op-1'))['error_code'], 'busy');
-    });
+    test(
+      'the hook is asked first, even for an error the helper knows',
+      () async {
+        // A definitive 409 the caller wants kept ambiguous.
+        final outcome = await submissions.submit(
+          'op-1',
+          send: (_) async => throw ApiException(409, '{}'),
+          status: noStatus,
+          onFailure: (e) =>
+              e is ApiException ? const SubmissionAmbiguousAs('busy') : null,
+        );
+        expect(outcome, isA<SubmissionAmbiguous>());
+        expect((await _row(db, 'op-1'))['error_code'], 'busy');
+      },
+    );
 
-    test('a hook answering null keeps the built-in classification',
-        () async {
+    test('a hook answering null keeps the built-in classification', () async {
       final rejected = await submissions.submit(
         'op-1',
         send: (_) async => throw ApiException(422, '{}'),

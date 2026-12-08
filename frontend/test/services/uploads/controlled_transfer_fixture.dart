@@ -24,7 +24,8 @@ import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart';
-import '../../helpers/upload_manager_harness.dart' show ManualTimer, ManualTimers;
+import '../../helpers/upload_manager_harness.dart'
+    show ManualTimer, ManualTimers;
 
 /// The fake server, publishing each content PUT to the listeners as soon as
 /// it has recorded it.

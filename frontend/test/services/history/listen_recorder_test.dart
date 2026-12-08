@@ -20,7 +20,9 @@ class _FlakyHistory extends HistoryRepository {
   int failFinalizations = 0;
   @override
   Future<DraftFinalization> finalizeDraft(
-      String bindingToken, HistoryEventPayload play) {
+    String bindingToken,
+    HistoryEventPayload play,
+  ) {
     if (failFinalizations > 0) {
       failFinalizations--;
       throw StateError('disk full');
@@ -31,7 +33,10 @@ class _FlakyHistory extends HistoryRepository {
   int failFreezes = 0;
   @override
   Future<void> freezeDraft(
-      String bindingToken, String listenUuid, HistoryEventPayload play) {
+    String bindingToken,
+    String listenUuid,
+    HistoryEventPayload play,
+  ) {
     if (failFreezes > 0) {
       failFreezes--;
       throw StateError('disk full');
@@ -103,37 +108,45 @@ void main() {
   });
 
   /// Advances the clock to monotonic [t] s, then observes position [pos] s.
-  Future<void> at(double t, double pos,
-      {int item = 1,
-      bool playing = true,
-      EngineProcessingState state = EngineProcessingState.ready,
-      PlaybackTransitionCause? cause,
-      bool settle = true}) async {
+  Future<void> at(
+    double t,
+    double pos, {
+    int item = 1,
+    bool playing = true,
+    EngineProcessingState state = EngineProcessingState.ready,
+    PlaybackTransitionCause? cause,
+    bool settle = true,
+  }) async {
     final target = Duration(microseconds: (t * 1000000).round());
     clock.advance(target - elapsedSoFar);
     elapsedSoFar = target;
-    engine.add(PlaybackObservation(
-      runtimeId: 1,
-      sequence: ++sequence,
-      playlistRevision: 1,
-      source: EngineSourceIdentity(
-          sourceId: item * 10, sessionId: 1, itemId: item, trackUuid: 't$item'),
-      position: Duration(microseconds: (pos * 1000000).round()),
-      duration: const Duration(seconds: 200),
-      playing: playing,
-      processingState: state,
-      transitionCause: cause,
-      rate: 1.0,
-      uncertain: false,
-    ));
+    engine.add(
+      PlaybackObservation(
+        runtimeId: 1,
+        sequence: ++sequence,
+        playlistRevision: 1,
+        source: EngineSourceIdentity(
+          sourceId: item * 10,
+          sessionId: 1,
+          itemId: item,
+          trackUuid: 't$item',
+        ),
+        position: Duration(microseconds: (pos * 1000000).round()),
+        duration: const Duration(seconds: 200),
+        playing: playing,
+        processingState: state,
+        transitionCause: cause,
+        rate: 1.0,
+        uncertain: false,
+      ),
+    );
     if (!settle) return;
     await pumpEventQueue();
     await recorder.idle;
   }
 
-  Future<List<HistoryEvent>> plays() => (db.select(db.historyEvents)
-        ..where((e) => e.kind.equals('play')))
-      .get();
+  Future<List<HistoryEvent>> plays() =>
+      (db.select(db.historyEvents)..where((e) => e.kind.equals('play'))).get();
 
   test('first progress creates a draft; a pause checkpoints it', () async {
     await recorder.start();
@@ -158,25 +171,30 @@ void main() {
     expect((await history.drafts()).single.accumulatedMicros, 6000000);
   });
 
-  test('a natural advance finalizes one play event and deletes its draft',
-      () async {
-    await recorder.start();
-    final startMs = clock.nowUtcMs();
-    await at(0, 0);
-    await at(2, 2); // the draft holds 2 s
-    await at(4, 4);
-    await at(4, 0, item: 2, cause: PlaybackTransitionCause.naturalAdvance);
-    final rows = await plays();
-    expect(rows, hasLength(1));
-    expect(rows.single.eventUuid, '00000000-0000-4000-8000-000000000001');
-    expect(rows.single.entityRef, 't1');
-    expect(rows.single.occurredAt, startMs);
-    expect(rows.single.secondsPlayed, 4.0);
-    expect(rows.single.trackLength, 200.0);
-    expect(rows.single.pendingUpload, isTrue);
-    expect((await history.drafts()).map((d) => d.trackUuid), isEmpty,
-        reason: 't2 has no progress yet');
-  });
+  test(
+    'a natural advance finalizes one play event and deletes its draft',
+    () async {
+      await recorder.start();
+      final startMs = clock.nowUtcMs();
+      await at(0, 0);
+      await at(2, 2); // the draft holds 2 s
+      await at(4, 4);
+      await at(4, 0, item: 2, cause: PlaybackTransitionCause.naturalAdvance);
+      final rows = await plays();
+      expect(rows, hasLength(1));
+      expect(rows.single.eventUuid, '00000000-0000-4000-8000-000000000001');
+      expect(rows.single.entityRef, 't1');
+      expect(rows.single.occurredAt, startMs);
+      expect(rows.single.secondsPlayed, 4.0);
+      expect(rows.single.trackLength, 200.0);
+      expect(rows.single.pendingUpload, isTrue);
+      expect(
+        (await history.drafts()).map((d) => d.trackUuid),
+        isEmpty,
+        reason: 't2 has no progress yet',
+      );
+    },
+  );
 
   test('a zero-progress item records nothing', () async {
     await recorder.start();
@@ -199,34 +217,60 @@ void main() {
     expect(frozen.finalPayload?.secondsPlayed, 4.0);
     expect(errors, isNotEmpty, reason: 'the failure is reported');
     await at(7, 3, item: 2); // the next track progresses
-    expect(await history.drafts(), hasLength(2),
-        reason: 'the frozen one is not overwritten');
+    expect(
+      await history.drafts(),
+      hasLength(2),
+      reason: 'the frozen one is not overwritten',
+    );
     await at(7, 0, item: 3, cause: PlaybackTransitionCause.naturalAdvance);
     final rows = await plays();
-    expect(rows.map((r) => (r.entityRef, r.secondsPlayed)),
-        unorderedEquals([('t1', 4.0), ('t2', 3.0)]));
+    expect(
+      rows.map((r) => (r.entityRef, r.secondsPlayed)),
+      unorderedEquals([('t1', 4.0), ('t2', 3.0)]),
+    );
   });
 
   test('startup settles previous drafts before new observations', () async {
     // A crash left one accumulating draft and one frozen finalization.
     // (At most one draft accumulates: the frozen one is seeded first.)
-    await history.checkpointDraft(token, const ListenDraft(
-      listenUuid: '22222222-2222-4222-8222-222222222222',
-      queueSessionId: 1, queueItemId: 8, trackUuid: 'older',
-      startedAt: 1600000000000, durationSeconds: null,
-      accumulatedMicros: 1, lastCheckpointAt: 1600000000001,
-    ));
-    await history.freezeDraft(token, '22222222-2222-4222-8222-222222222222',
-        const HistoryEventPayload(
-          eventUuid: '22222222-2222-4222-8222-222222222222', kind: 'play',
-          entityType: 'track', entityRef: 'older', occurredAt: 1600000000000,
-          secondsPlayed: 30));
-    await history.checkpointDraft(token, const ListenDraft(
-      listenUuid: '11111111-1111-4111-8111-111111111111',
-      queueSessionId: 1, queueItemId: 9, trackUuid: 'old',
-      startedAt: 1700000000000, durationSeconds: null,
-      accumulatedMicros: 12500000, lastCheckpointAt: 1700000012500,
-    ));
+    await history.checkpointDraft(
+      token,
+      const ListenDraft(
+        listenUuid: '22222222-2222-4222-8222-222222222222',
+        queueSessionId: 1,
+        queueItemId: 8,
+        trackUuid: 'older',
+        startedAt: 1600000000000,
+        durationSeconds: null,
+        accumulatedMicros: 1,
+        lastCheckpointAt: 1600000000001,
+      ),
+    );
+    await history.freezeDraft(
+      token,
+      '22222222-2222-4222-8222-222222222222',
+      const HistoryEventPayload(
+        eventUuid: '22222222-2222-4222-8222-222222222222',
+        kind: 'play',
+        entityType: 'track',
+        entityRef: 'older',
+        occurredAt: 1600000000000,
+        secondsPlayed: 30,
+      ),
+    );
+    await history.checkpointDraft(
+      token,
+      const ListenDraft(
+        listenUuid: '11111111-1111-4111-8111-111111111111',
+        queueSessionId: 1,
+        queueItemId: 9,
+        trackUuid: 'old',
+        startedAt: 1700000000000,
+        durationSeconds: null,
+        accumulatedMicros: 12500000,
+        lastCheckpointAt: 1700000012500,
+      ),
+    );
     final arrivedMs = clock.nowUtcMs();
     await at(0, 0); // arrives before start(): buffered
     await at(2, 2);
@@ -235,24 +279,39 @@ void main() {
     await recorder.start();
     await recorder.idle;
     final rows = await plays();
-    expect(rows.map((r) => (r.entityRef, r.secondsPlayed)),
-        unorderedEquals([('old', 12.5), ('older', 30.0)]),
-        reason: 'persisted totals only, never extrapolated across downtime');
+    expect(
+      rows.map((r) => (r.entityRef, r.secondsPlayed)),
+      unorderedEquals([('old', 12.5), ('older', 30.0)]),
+      reason: 'persisted totals only, never extrapolated across downtime',
+    );
     final draft = (await history.drafts()).single;
-    expect(draft.trackUuid, 't1',
-        reason: 'the buffered observations then start a new listen');
+    expect(
+      draft.trackUuid,
+      't1',
+      reason: 'the buffered observations then start a new listen',
+    );
     expect(draft.startedAt, arrivedMs, reason: 'stamped when it arrived');
-    expect(draft.accumulatedMicros, 2000000,
-        reason: 'credited by arrival times, not processing times');
+    expect(
+      draft.accumulatedMicros,
+      2000000,
+      reason: 'credited by arrival times, not processing times',
+    );
   });
 
   test('startup deletes a draft that never earned credit', () async {
-    await history.checkpointDraft(token, const ListenDraft(
-      listenUuid: '44444444-4444-4444-8444-444444444444',
-      queueSessionId: 1, queueItemId: 1, trackUuid: 'z',
-      startedAt: 1700000000000, durationSeconds: null,
-      accumulatedMicros: 0, lastCheckpointAt: 1700000000000,
-    ));
+    await history.checkpointDraft(
+      token,
+      const ListenDraft(
+        listenUuid: '44444444-4444-4444-8444-444444444444',
+        queueSessionId: 1,
+        queueItemId: 1,
+        trackUuid: 'z',
+        startedAt: 1700000000000,
+        durationSeconds: null,
+        accumulatedMicros: 0,
+        lastCheckpointAt: 1700000000000,
+      ),
+    );
     await recorder.start();
     expect(await history.drafts(), isEmpty);
     expect(await plays(), isEmpty);
@@ -268,16 +327,18 @@ void main() {
     expect(await plays(), isEmpty);
   });
 
-  test('a background checkpoint persists credit below the 5 s cadence',
-      () async {
-    await recorder.start();
-    await at(0, 0);
-    await at(1, 1); // the draft is created at 1 s
-    await at(3, 3);
-    expect((await history.drafts()).single.accumulatedMicros, 1000000);
-    await recorder.checkpoint();
-    expect((await history.drafts()).single.accumulatedMicros, 3000000);
-  });
+  test(
+    'a background checkpoint persists credit below the 5 s cadence',
+    () async {
+      await recorder.start();
+      await at(0, 0);
+      await at(1, 1); // the draft is created at 1 s
+      await at(3, 3);
+      expect((await history.drafts()).single.accumulatedMicros, 1000000);
+      await recorder.checkpoint();
+      expect((await history.drafts()).single.accumulatedMicros, 3000000);
+    },
+  );
 
   for (final (state, persists) in [
     (AppLifecycleState.resumed, false),
@@ -286,18 +347,22 @@ void main() {
     (AppLifecycleState.paused, true),
     (AppLifecycleState.detached, true),
   ]) {
-    test('app lifecycle ${state.name} '
-        '${persists ? 'checkpoints' : 'leaves'} the listen, never finalizes',
-        () async {
-      await recorder.start();
-      await at(0, 0);
-      await at(1, 1);
-      await at(3, 3);
-      await recorder.appLifecycleChanged(state);
-      expect((await history.drafts()).single.accumulatedMicros,
-          persists ? 3000000 : 1000000);
-      expect(await plays(), isEmpty);
-    });
+    test(
+      'app lifecycle ${state.name} '
+      '${persists ? 'checkpoints' : 'leaves'} the listen, never finalizes',
+      () async {
+        await recorder.start();
+        await at(0, 0);
+        await at(1, 1);
+        await at(3, 3);
+        await recorder.appLifecycleChanged(state);
+        expect(
+          (await history.drafts()).single.accumulatedMicros,
+          persists ? 3000000 : 1000000,
+        );
+        expect(await plays(), isEmpty);
+      },
+    );
   }
 
   test('a replaced binding drops the listen without retrying', () async {
@@ -311,25 +376,44 @@ void main() {
     expect(errors, isEmpty, reason: 'a fenced write is not a failure');
   });
 
-  test('replaying a finalization that already landed is idempotent',
-      () async {
+  test('replaying a finalization that already landed is idempotent', () async {
     const play = HistoryEventPayload(
-        eventUuid: '33333333-3333-4333-8333-333333333333', kind: 'play',
-        entityType: 'track', entityRef: 'x', occurredAt: 1700000000000,
-        secondsPlayed: 9);
-    await history.checkpointDraft(token, const ListenDraft(
-      listenUuid: '33333333-3333-4333-8333-333333333333',
-      queueSessionId: 1, queueItemId: 1, trackUuid: 'x',
-      startedAt: 1700000000000, durationSeconds: null,
-      accumulatedMicros: 9000000, lastCheckpointAt: 1700000009000,
-    ));
+      eventUuid: '33333333-3333-4333-8333-333333333333',
+      kind: 'play',
+      entityType: 'track',
+      entityRef: 'x',
+      occurredAt: 1700000000000,
+      secondsPlayed: 9,
+    );
+    await history.checkpointDraft(
+      token,
+      const ListenDraft(
+        listenUuid: '33333333-3333-4333-8333-333333333333',
+        queueSessionId: 1,
+        queueItemId: 1,
+        trackUuid: 'x',
+        startedAt: 1700000000000,
+        durationSeconds: null,
+        accumulatedMicros: 9000000,
+        lastCheckpointAt: 1700000009000,
+      ),
+    );
     await history.freezeDraft(token, play.eventUuid, play);
     // The crash hit after the event insert but before the draft delete
     // (simulated: the event is stored, the draft kept).
-    await db.into(db.historyEvents).insert(HistoryEventsCompanion.insert(
-          eventUuid: play.eventUuid, kind: 'play', entityType: 'track',
-          entityRef: 'x', occurredAt: play.occurredAt,
-          secondsPlayed: const Value(9.0), pendingUpload: true));
+    await db
+        .into(db.historyEvents)
+        .insert(
+          HistoryEventsCompanion.insert(
+            eventUuid: play.eventUuid,
+            kind: 'play',
+            entityType: 'track',
+            entityRef: 'x',
+            occurredAt: play.occurredAt,
+            secondsPlayed: const Value(9.0),
+            pendingUpload: true,
+          ),
+        );
     await recorder.start();
     expect(await plays(), hasLength(1));
     expect(await history.drafts(), isEmpty);
@@ -345,15 +429,25 @@ void main() {
       expect((await history.drafts()).single.accumulatedMicros, 3000000);
       await at(3.5, 0, state: EngineProcessingState.buffering); // the real 0
       await at(4, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
-      expect(await history.drafts(), isEmpty, reason: 'nothing was heard of t1');
+      expect(
+        await history.drafts(),
+        isEmpty,
+        reason: 'nothing was heard of t1',
+      );
       for (var t = 5; t <= 12; t++) {
         await at(t.toDouble(), t - 4.0, item: 2);
       }
       expect((await history.drafts()).single.trackUuid, 't2');
-      expect(errors, isEmpty, reason: 'no UNIQUE failure from a leftover draft');
+      expect(
+        errors,
+        isEmpty,
+        reason: 'no UNIQUE failure from a leftover draft',
+      );
       await recorder.quiesce();
       final again = await history.drafts();
-      expect(again.map((d) => d.trackUuid), ['t2'], reason: 'no phantom t1 at the next start');
+      expect(again.map((d) => d.trackUuid), [
+        't2',
+      ], reason: 'no phantom t1 at the next start');
     });
 
     test('review: a stop whose own sample withdraws the credit leaves no '
@@ -362,8 +456,13 @@ void main() {
       await at(0, 0);
       await at(1.5, 1.5); // drafted, under 2 s: still provisional
       expect(await history.drafts(), hasLength(1));
-      await at(2, 0, playing: false, state: EngineProcessingState.idle,
-          cause: PlaybackTransitionCause.stop); // the closing sample is behind
+      await at(
+        2,
+        0,
+        playing: false,
+        state: EngineProcessingState.idle,
+        cause: PlaybackTransitionCause.stop,
+      ); // the closing sample is behind
       expect(await history.drafts(), isEmpty, reason: 'nothing was heard');
       for (var t = 3; t <= 10; t++) {
         await at(t.toDouble(), t - 3.0, item: 2);
@@ -372,27 +471,36 @@ void main() {
       expect(errors, isEmpty, reason: 'the accumulating slot was free');
     });
 
-    test('review: a failed draft delete is retried before the next draft',
-        () async {
-      await recorder.start();
-      history.failDeletes = 1;
-      await at(0, 0);
-      await at(3, 3);
-      await at(3.5, 0, state: EngineProcessingState.buffering); // withdrawn
-      await at(4, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
-      for (var t = 5; t <= 12; t++) {
-        await at(t.toDouble(), t - 4.0, item: 2);
-      }
-      expect((await history.drafts()).map((d) => d.trackUuid), ['t2'],
-          reason: 'the leftover t1 draft was deleted on the retry');
-      expect(errors.where((e) => '$e'.contains('UNIQUE')), isEmpty);
-    });
+    test(
+      'review: a failed draft delete is retried before the next draft',
+      () async {
+        await recorder.start();
+        history.failDeletes = 1;
+        await at(0, 0);
+        await at(3, 3);
+        await at(3.5, 0, state: EngineProcessingState.buffering); // withdrawn
+        await at(4, 0, item: 2, cause: PlaybackTransitionCause.userSkip);
+        for (var t = 5; t <= 12; t++) {
+          await at(t.toDouble(), t - 4.0, item: 2);
+        }
+        expect(
+          (await history.drafts()).map((d) => d.trackUuid),
+          ['t2'],
+          reason: 'the leftover t1 draft was deleted on the retry',
+        );
+        expect(errors.where((e) => '$e'.contains('UNIQUE')), isEmpty);
+      },
+    );
 
     test('a decrease in credit is checkpointed at once', () async {
       await recorder.start();
       await at(0, 0);
       await at(4, 4);
-      await at(4.5, 2, state: EngineProcessingState.buffering); // settles to 2 s
+      await at(
+        4.5,
+        2,
+        state: EngineProcessingState.buffering,
+      ); // settles to 2 s
       expect((await history.drafts()).single.accumulatedMicros, 2000000);
     });
   });
@@ -441,8 +549,11 @@ void main() {
       for (var t = 1; t <= 12; t++) {
         await at(4.0 + t, t.toDouble(), item: 2);
       }
-      expect((await plays()).map((r) => r.entityRef), ['t1'],
-          reason: 'the in-memory intent landed once storage worked');
+      expect(
+        (await plays()).map((r) => r.entityRef),
+        ['t1'],
+        reason: 'the in-memory intent landed once storage worked',
+      );
       expect((await history.drafts()).map((d) => d.trackUuid), ['t2']);
       expect(errors, hasLength(2), reason: 'one finalize + one freeze');
     });
@@ -455,8 +566,11 @@ void main() {
         await at(t.toDouble(), t.toDouble());
       }
       expect(errors, hasLength(1));
-      expect(history.failCheckpoints, greaterThan(1000 - 5),
-          reason: 'no write attempt per observation');
+      expect(
+        history.failCheckpoints,
+        greaterThan(1000 - 5),
+        reason: 'no write attempt per observation',
+      );
     });
 
     test('in-memory recovery intents are bounded', () async {
@@ -475,8 +589,11 @@ void main() {
       final refs = (await plays()).map((r) => r.entityRef).toSet();
       expect(refs, hasLength(ListenRecorder.maxRecoveryIntents + 1));
       expect(refs, isNot(contains('t1')), reason: 'the oldest is dropped');
-      expect(refs, containsAll(['t4', 't35', 't999']),
-          reason: 'the newest are kept');
+      expect(
+        refs,
+        containsAll(['t4', 't35', 't999']),
+        reason: 'the newest are kept',
+      );
     });
   });
 }

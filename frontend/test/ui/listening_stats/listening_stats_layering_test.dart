@@ -10,8 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 String _src(String path) => File(path).readAsStringSync();
 
 List<String> _imports(String source) => [
-  for (final m in RegExp(r"^import '([^']+)'", multiLine: true)
-      .allMatches(source))
+  for (final m in RegExp(
+    r"^import '([^']+)'",
+    multiLine: true,
+  ).allMatches(source))
     m.group(1)!,
 ];
 
@@ -58,21 +60,27 @@ final _forbiddenForViews = [
 
 void main() {
   test('the file lists are read from disk and hold the known files', () {
-    expect(_views, containsAll([
-      'lib/ui/listening_stats_page.dart',
-      'lib/ui/listening_stats/bucket_chart.dart',
-      'lib/ui/listening_stats/listening_stats_format.dart',
-      'lib/ui/listening_stats/top_lists.dart',
-      'lib/ui/listening_stats/listening_ranking_page.dart',
-      'lib/ui/listening_stats/stats_ranked_card.dart',
-      'lib/ui/annual_recap_page.dart',
-      'lib/ui/annual_recap_export_image.dart',
-    ]));
-    expect(_controllers, containsAll([
-      'lib/ui/listening_stats/listening_stats_controller.dart',
-      'lib/ui/listening_stats/listening_ranking_controller.dart',
-      'lib/ui/annual_recap_controller.dart',
-    ]));
+    expect(
+      _views,
+      containsAll([
+        'lib/ui/listening_stats_page.dart',
+        'lib/ui/listening_stats/bucket_chart.dart',
+        'lib/ui/listening_stats/listening_stats_format.dart',
+        'lib/ui/listening_stats/top_lists.dart',
+        'lib/ui/listening_stats/listening_ranking_page.dart',
+        'lib/ui/listening_stats/stats_ranked_card.dart',
+        'lib/ui/annual_recap_page.dart',
+        'lib/ui/annual_recap_export_image.dart',
+      ]),
+    );
+    expect(
+      _controllers,
+      containsAll([
+        'lib/ui/listening_stats/listening_stats_controller.dart',
+        'lib/ui/listening_stats/listening_ranking_controller.dart',
+        'lib/ui/annual_recap_controller.dart',
+      ]),
+    );
   });
 
   for (final path in _views) {
@@ -90,9 +98,12 @@ void main() {
 
   test('the page uses snapshot types only, never the snapshot service', () {
     final src = _src('lib/ui/listening_stats_page.dart');
-    for (final word in ['historySnapshotServiceProvider',
-        'snapshotFreshnessProvider', 'listeningStatsRepositoryProvider',
-        'databaseProvider']) {
+    for (final word in [
+      'historySnapshotServiceProvider',
+      'snapshotFreshnessProvider',
+      'listeningStatsRepositoryProvider',
+      'databaseProvider',
+    ]) {
       expect(src, isNot(contains(word)), reason: word);
     }
   });
@@ -100,9 +111,9 @@ void main() {
   test('the page reads no model provider except to observe it', () {
     final src = _src('lib/ui/listening_stats_page.dart');
     // Inputs go to the controller; the only read is the controller factory.
-    final reads = RegExp(r'ref\.read\((\w+)').allMatches(src).map(
-      (m) => m.group(1),
-    );
+    final reads = RegExp(
+      r'ref\.read\((\w+)',
+    ).allMatches(src).map((m) => m.group(1));
     expect(reads.toSet(), {'listeningStatsControllerFactoryProvider'});
     expect(src, isNot(contains('historyDiagnosticsActionsProvider')));
   });
@@ -130,30 +141,42 @@ void main() {
       expect(imports, isNot(contains('package:flutter/material.dart')));
       expect(imports, isNot(contains('package:frontend/services/clock.dart')));
       expect(src, contains('abstract interface class '));
-      for (final word in ['clockProvider', 'PlaybackRequests',
-          'playbackRequestsProvider', 'queuePlayerProvider', 'customSelect',
-          'customStatement', 'into(', 'historyRepositoryProvider',
-          'databaseProvider']) {
+      for (final word in [
+        'clockProvider',
+        'PlaybackRequests',
+        'playbackRequestsProvider',
+        'queuePlayerProvider',
+        'customSelect',
+        'customStatement',
+        'into(',
+        'historyRepositoryProvider',
+        'databaseProvider',
+      ]) {
         expect(src, isNot(contains(word)), reason: word);
       }
     });
   }
 
-  test('9-U11: no statistics copy of the shared card, menu, notice or pager',
-      () {
-    for (final path in [..._views, ..._controllers]) {
-      final src = _src(path);
-      for (final pattern in [
-        RegExp(r'class \w*Notice\b'),
-        RegExp(r'class \w*(Pager|SnapshotToken|Freshness)\b'),
-        RegExp(r'class \w*(TrackCard|AlbumCard|ArtistCard)\b'),
-        RegExp(r'buildLibraryActionMenu|LibraryMenuEntry\('),
-      ]) {
-        expect(pattern.hasMatch(src), isFalse,
-            reason: '$path matches ${pattern.pattern}');
+  test(
+    '9-U11: no statistics copy of the shared card, menu, notice or pager',
+    () {
+      for (final path in [..._views, ..._controllers]) {
+        final src = _src(path);
+        for (final pattern in [
+          RegExp(r'class \w*Notice\b'),
+          RegExp(r'class \w*(Pager|SnapshotToken|Freshness)\b'),
+          RegExp(r'class \w*(TrackCard|AlbumCard|ArtistCard)\b'),
+          RegExp(r'buildLibraryActionMenu|LibraryMenuEntry\('),
+        ]) {
+          expect(
+            pattern.hasMatch(src),
+            isFalse,
+            reason: '$path matches ${pattern.pattern}',
+          );
+        }
       }
-    }
-  });
+    },
+  );
 
   for (final path in _model) {
     test('$path imports nothing from ui/', () {

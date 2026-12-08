@@ -22,8 +22,12 @@ TrackUI _t(String uuid, String? quality) => TrackUI(
 );
 
 class _Recording extends DownloadManager {
-  _Recording(AppDatabase db, LocalCoverArtStore store, Directory dir, this.failing)
-    : super(
+  _Recording(
+    AppDatabase db,
+    LocalCoverArtStore store,
+    Directory dir,
+    this.failing,
+  ) : super(
         db: db,
         coverArtStore: store,
         directoryProvider: () async => dir,
@@ -65,10 +69,12 @@ void main() {
       'invalid stored quality falls back', () async {
     final m = _Recording(db, store, dir, const {});
     addTearDown(m.dispose);
-    final failed = await m.redownloadStale(
-      [_t('a', '192'), _t('b', 'bogus'), _t('c', '192'), _t('d', null)],
-      fallbackQuality: '320',
-    );
+    final failed = await m.redownloadStale([
+      _t('a', '192'),
+      _t('b', 'bogus'),
+      _t('c', '192'),
+      _t('d', null),
+    ], fallbackQuality: '320');
     expect(failed, 0);
     expect(m.calls, ['192 force=true a,c', '320 force=true b,d']);
   });
@@ -76,10 +82,11 @@ void main() {
   test('a failing group is counted and does not stop the others', () async {
     final m = _Recording(db, store, dir, const {'192'});
     addTearDown(m.dispose);
-    final failed = await m.redownloadStale(
-      [_t('a', '192'), _t('b', 'original'), _t('c', '192')],
-      fallbackQuality: '320',
-    );
+    final failed = await m.redownloadStale([
+      _t('a', '192'),
+      _t('b', 'original'),
+      _t('c', '192'),
+    ], fallbackQuality: '320');
     expect(failed, 2);
     expect(m.calls, ['original force=true b']);
   });

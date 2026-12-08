@@ -27,9 +27,7 @@ void main() {
   tearDown(() => h.dispose());
 
   test('returns the listed operation uuids over several pages', () async {
-    final all = [
-      for (var i = 0; i < 230; i++) _summary('live-$i', 'accepted'),
-    ];
+    final all = [for (var i = 0; i < 230; i++) _summary('live-$i', 'accepted')];
     h.api.onListJobs = (after, limit) async {
       final start = after == null ? 0 : int.parse(after);
       final end = (start + limit!).clamp(0, all.length);
@@ -51,11 +49,10 @@ void main() {
   });
 
   test('is null offline, and asks nothing', () async {
-    h.api.onListJobs = (after, limit) async =>
-        DeletionJobPageDto(
-          jobs: [_summary('live-1', 'accepted')],
-          nextAfter: null,
-        );
+    h.api.onListJobs = (after, limit) async => DeletionJobPageDto(
+      jobs: [_summary('live-1', 'accepted')],
+      nextAfter: null,
+    );
     h.offline = true;
 
     expect(await h.manager.unfinishedJobIds(), isNull);

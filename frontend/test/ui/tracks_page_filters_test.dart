@@ -16,7 +16,8 @@ import 'package:frontend/models/library_scope.dart';
 
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
-import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/library_seed.dart'
+    show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/test_database.dart';
 
 void main() {
@@ -83,7 +84,9 @@ void main() {
   }
 
   const root = Scaffold(body: TracksPage(browseAll: true));
-  const detail = Scaffold(body: TracksPage.album(AlbumScope(artistId: 1, albumId: 10)));
+  const detail = Scaffold(
+    body: TracksPage.album(AlbumScope(artistId: 1, albumId: 10)),
+  );
 
   CursorPaginationMixin<TrackUI> pageState(WidgetTester tester) =>
       tester.state(find.byType(TracksPage)) as CursorPaginationMixin<TrackUI>;

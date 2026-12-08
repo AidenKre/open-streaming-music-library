@@ -48,7 +48,13 @@ void main() {
       expect(jsonWholeIntOrNull({'n': null}, 'n'), isNull);
     });
 
-    for (final bad in <Object>[7.5, '7', true, <int>[7], <String, int>{}]) {
+    for (final bad in <Object>[
+      7.5,
+      '7',
+      true,
+      <int>[7],
+      <String, int>{},
+    ]) {
       test('$bad (${bad.runtimeType}) is malformed', () {
         expect(() => jsonWholeInt({'n': bad}, 'n'), _malformed);
         expect(() => jsonWholeIntOrNull({'n': bad}, 'n'), _malformed);
@@ -70,18 +76,15 @@ void main() {
         expect(() => TrackMetadataDto.fromJson(_meta({key: 5})), _malformed);
         expect(() => TrackMetadataDto.fromJson(_meta({key: 5.0})), _malformed);
         final missing = TrackMetadataDto.fromJson(_meta());
-        expect(
-          [
-            missing.title,
-            missing.artist,
-            missing.album,
-            missing.albumArtist,
-            missing.date,
-            missing.genre,
-            missing.codec,
-          ],
-          everyElement(isNull),
-        );
+        expect([
+          missing.title,
+          missing.artist,
+          missing.album,
+          missing.albumArtist,
+          missing.date,
+          missing.genre,
+          missing.codec,
+        ], everyElement(isNull));
       });
     }
 
@@ -115,8 +118,10 @@ void main() {
     }
 
     test('bitrate_kbps: a number is read (0 too); a string is malformed', () {
-      expect(TrackMetadataDto.fromJson(_meta({'bitrate_kbps': 0})).bitrateKbps,
-          0.0);
+      expect(
+        TrackMetadataDto.fromJson(_meta({'bitrate_kbps': 0})).bitrateKbps,
+        0.0,
+      );
       expect(
         TrackMetadataDto.fromJson(_meta({'bitrate_kbps': null})).bitrateKbps,
         isNull,
@@ -142,19 +147,18 @@ void main() {
         isFalse,
       );
       expect(
-        TrackMetadataDto.fromJson(_without(_meta(), 'has_album_art'))
-            .hasAlbumArt,
+        TrackMetadataDto.fromJson(
+          _without(_meta(), 'has_album_art'),
+        ).hasAlbumArt,
         isFalse,
       );
     });
 
     test('duration, sample_rate_hz, channels: anything but a positive number '
         'stays unknown (null), as before (SC-16l)', () {
-      final m = TrackMetadataDto.fromJson(_meta({
-        'duration': '180',
-        'sample_rate_hz': 0,
-        'channels': -1,
-      }));
+      final m = TrackMetadataDto.fromJson(
+        _meta({'duration': '180', 'sample_rate_hz': 0, 'channels': -1}),
+      );
       expect(m.duration, isNull);
       expect(m.sampleRateHz, isNull);
       expect(m.channels, isNull);
@@ -181,7 +185,12 @@ void main() {
       ('revision missing', _without(_track(), 'revision')),
       ('revision null', _track({'revision': null})),
       ('revision a fraction', _track({'revision': 3.5})),
-      ('a metadata field malformed', _track({'metadata': _meta({'year': 'x'})})),
+      (
+        'a metadata field malformed',
+        _track({
+          'metadata': _meta({'year': 'x'}),
+        }),
+      ),
     ]) {
       test('$label is malformed', () {
         expect(() => ClientTrackDto.fromJson(json), _malformed);
@@ -208,7 +217,12 @@ void main() {
       ('revision missing', _without(upsert(), 'revision')),
       ('revision a string', upsert({'revision': '7'})),
       ('a delete without a uuid', {'type': 'delete', 'revision': 8}),
-      ('a malformed track', upsert({'track': _track({'revision': 'x'})})),
+      (
+        'a malformed track',
+        upsert({
+          'track': _track({'revision': 'x'}),
+        }),
+      ),
     ]) {
       test('$label is malformed', () {
         expect(() => ChangeEntryDto.fromJson(json), _malformed);
@@ -234,8 +248,9 @@ void main() {
       expect(dto.nextCursor, 4);
       expect(GetChangesResponseDto.fromJson(page()).nextCursor, isNull);
       expect(
-        GetChangesResponseDto.fromJson(_without(page(), 'nextCursor'))
-            .nextCursor,
+        GetChangesResponseDto.fromJson(
+          _without(page(), 'nextCursor'),
+        ).nextCursor,
         isNull,
       );
     });
@@ -243,7 +258,12 @@ void main() {
     for (final (label, json) in <(String, Map<String, dynamic>)>[
       ('changes missing', _without(page(), 'changes')),
       ('changes not a list', page({'changes': {}})),
-      ('a change not an object', page({'changes': [1]})),
+      (
+        'a change not an object',
+        page({
+          'changes': [1],
+        }),
+      ),
       ('latestRevision missing', _without(page(), 'latestRevision')),
       ('latestRevision a string', page({'latestRevision': '9'})),
       ('nextCursor a string', page({'nextCursor': '4'})),

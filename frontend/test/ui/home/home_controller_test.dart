@@ -183,7 +183,10 @@ void main() {
     offline = TestOffline(isOffline);
     container = testContainer(
       db: db,
-      overrides: [offlineModeProvider.overrideWith(() => offline), ...overrides],
+      overrides: [
+        offlineModeProvider.overrideWith(() => offline),
+        ...overrides,
+      ],
     );
   }
 
@@ -263,18 +266,20 @@ void main() {
       // tearDown disposes again; a disposed container tolerates it.
     });
 
-    test('a rebuilt scope (logout, user switch, relaunch) starts OFF again',
-        () async {
-      await start();
-      controls().setDownloaded(true);
-      container.dispose();
-      offline = TestOffline(false);
-      container = testContainer(
-        db: db,
-        overrides: [offlineModeProvider.overrideWith(() => offline)],
-      );
-      expect(controls().filters.downloaded, isFalse);
-    });
+    test(
+      'a rebuilt scope (logout, user switch, relaunch) starts OFF again',
+      () async {
+        await start();
+        controls().setDownloaded(true);
+        container.dispose();
+        offline = TestOffline(false);
+        container = testContainer(
+          db: db,
+          overrides: [offlineModeProvider.overrideWith(() => offline)],
+        );
+        expect(controls().filters.downloaded, isFalse);
+      },
+    );
   });
 
   group('recents over real Drift', () {
@@ -286,8 +291,7 @@ void main() {
       await seed.track('b', artistId: 1, albumId: 1, trackNumber: 2);
     });
 
-    test('loading, then the newest-first entities with stable keys',
-        () async {
+    test('loading, then the newest-first entities with stable keys', () async {
       await seed.click('album', 'srv-1:1', at: 300);
       await seed.click('track', 'a', at: 200);
       await seed.click('artist', 'srv-1:1', at: 100);
@@ -316,43 +320,48 @@ void main() {
       await until(c, 'empty');
     });
 
-    test('chip ON shows only downloaded recents; OFF again shows all',
-        () async {
-      await seed.click('track', 'b', at: 400);
-      await seed.click('track', 'a', at: 300);
-      final c = controls();
-      await until(c, 'ready track:b,track:a');
-      c.setDownloaded(true);
-      expect(describe(c.recents), 'loading');
-      await until(c, 'ready track:a');
-      c.setDownloaded(false);
-      await until(c, 'ready track:b,track:a');
-    });
+    test(
+      'chip ON shows only downloaded recents; OFF again shows all',
+      () async {
+        await seed.click('track', 'b', at: 400);
+        await seed.click('track', 'a', at: 300);
+        final c = controls();
+        await until(c, 'ready track:b,track:a');
+        c.setDownloaded(true);
+        expect(describe(c.recents), 'loading');
+        await until(c, 'ready track:a');
+        c.setDownloaded(false);
+        await until(c, 'ready track:b,track:a');
+      },
+    );
 
-    test('chip ON with history but nothing downloaded is filtered-empty',
-        () async {
-      await seed.click('track', 'b', at: 400);
-      final c = controls();
-      c.setDownloaded(true);
-      await until(c, 'empty filtered');
-    });
+    test(
+      'chip ON with history but nothing downloaded is filtered-empty',
+      () async {
+        await seed.click('track', 'b', at: 400);
+        final c = controls();
+        c.setDownloaded(true);
+        await until(c, 'empty filtered');
+      },
+    );
 
-    test('chip ON with no eligible history at all stays plain empty',
-        () async {
+    test('chip ON with no eligible history at all stays plain empty', () async {
       final c = controls();
       c.setDownloaded(true);
       await until(c, 'empty');
     });
 
-    test('chip ON, filtered-empty turns into a rail when a download lands',
-        () async {
-      await seed.click('track', 'b', at: 400);
-      final c = controls();
-      c.setDownloaded(true);
-      await until(c, 'empty filtered');
-      await markDownloaded(db, 'b');
-      await until(c, 'ready track:b');
-    });
+    test(
+      'chip ON, filtered-empty turns into a rail when a download lands',
+      () async {
+        await seed.click('track', 'b', at: 400);
+        final c = controls();
+        c.setDownloaded(true);
+        await until(c, 'empty filtered');
+        await markDownloaded(db, 'b');
+        await until(c, 'ready track:b');
+      },
+    );
   });
 
   group('scripted delivery', () {
@@ -364,8 +373,7 @@ void main() {
       );
     });
 
-    test('asks for the newest 20, unfiltered, while the chip is OFF',
-        () async {
+    test('asks for the newest 20, unfiltered, while the chip is OFF', () async {
       controls();
       expect(repo.streams, hasLength(1));
       expect(repo.streams.single.limit, 20);
@@ -374,17 +382,21 @@ void main() {
 
     // Chip ON opens one hydrating stream, not a second
     // `watchRecent` just to learn whether history exists.
-    test('chip ON: one hydrated stream plus the cheap history probe',
-        () async {
+    test('chip ON: one hydrated stream plus the cheap history probe', () async {
       final c = controls();
       c.setDownloaded(true);
-      expect(repo.streams.map((s) => (s.limit, s.downloadedOnly)).toList(),
-          [(20, false), (20, true)],
-          reason: 'the OFF stream, then only the ON one');
+      expect(
+        repo.streams.map((s) => (s.limit, s.downloadedOnly)).toList(),
+        [(20, false), (20, true)],
+        reason: 'the OFF stream, then only the ON one',
+      );
       expect(repo.historyProbes, hasLength(1));
       repo.latest(limit: 20, downloadedOnly: true).emit(const []);
-      expect(describe(c.recents), 'loading',
-          reason: 'filtered-empty waits for the probe');
+      expect(
+        describe(c.recents),
+        'loading',
+        reason: 'filtered-empty waits for the probe',
+      );
       repo.historyProbes.single.add(true);
       await pumpEventQueue();
       expect(describe(c.recents), 'empty filtered');
@@ -423,15 +435,17 @@ void main() {
       expect(describe(c.recents), 'failed');
     });
 
-    test('chip ON: a failed history probe never hides downloaded recents',
-        () async {
-      final c = controls();
-      c.setDownloaded(true);
-      repo.historyProbes.single.addError(StateError('db'));
-      await pumpEventQueue();
-      repo.latest(limit: 20, downloadedOnly: true).emit([_recentTrack('a')]);
-      expect(describe(c.recents), 'ready track:a');
-    });
+    test(
+      'chip ON: a failed history probe never hides downloaded recents',
+      () async {
+        final c = controls();
+        c.setDownloaded(true);
+        repo.historyProbes.single.addError(StateError('db'));
+        await pumpEventQueue();
+        repo.latest(limit: 20, downloadedOnly: true).emit([_recentTrack('a')]);
+        expect(describe(c.recents), 'ready track:a');
+      },
+    );
 
     test('an error shows failed; Retry subscribes again', () async {
       final c = controls();

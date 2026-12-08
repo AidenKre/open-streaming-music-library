@@ -12,13 +12,14 @@ import 'package:frontend/repositories/listening_stats_repository.dart';
 const rankingPageSize = 50;
 
 /// One page of a ranking for a range, boundary and captured now.
-typedef _RankingFetch<E, K> = Future<List<RankedPageEntry<E, K>>> Function(
-  StatsRange range,
-  int boundaryLocalId,
-  int capturedNowUtcMs, {
-  RankCursor<K>? after,
-  required int limit,
-});
+typedef _RankingFetch<E, K> =
+    Future<List<RankedPageEntry<E, K>>> Function(
+      StatsRange range,
+      int boundaryLocalId,
+      int capturedNowUtcMs, {
+      RankCursor<K>? after,
+      required int limit,
+    });
 
 /// A ranking behind "See all": keyset pages of [rankingPageSize] on the rank
 /// tuple (seconds, qualified plays, key), all bound to one
@@ -53,25 +54,31 @@ abstract base class _RankingPager<E, K extends Object>
     final range = token.filterKey;
     if (range is! StatsRange) {
       throw ArgumentError.value(
-          range, 'token.filterKey', 'must be a StatsRange');
+        range,
+        'token.filterKey',
+        'must be a StatsRange',
+      );
     }
     if (token.catalogAttributionVersion == null) {
-      throw ArgumentError.value(token, 'token',
-          'must be captured with the catalog attribution counter');
+      throw ArgumentError.value(
+        token,
+        'token',
+        'must be captured with the catalog attribution counter',
+      );
     }
     final result = await _snapshots
         .readPage<RankedPageEntry<E, K>, RankCursor<K>>(
-      token,
-      limit: limit,
-      fetch: (n) => _fetch(
-        range,
-        token.boundaryLocalId,
-        token.capturedNowUtcMs,
-        after: after,
-        limit: n,
-      ),
-      cursorOf: (e) => e.cursor,
-    );
+          token,
+          limit: limit,
+          fetch: (n) => _fetch(
+            range,
+            token.boundaryLocalId,
+            token.capturedNowUtcMs,
+            after: after,
+            limit: n,
+          ),
+          cursorOf: (e) => e.cursor,
+        );
     if (result is SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>) {
       _checkProgress(after, result.items);
     }
@@ -105,8 +112,9 @@ abstract base class _RankingPager<E, K extends Object>
       final cursor = item.cursor;
       if (previous != null && _compareRank(previous, cursor) >= 0) {
         throw RankingOrderError(
-            'ranking page not strictly after $previous: got $cursor '
-            '(requested cursor: $after)');
+          'ranking page not strictly after $previous: got $cursor '
+          '(requested cursor: $after)',
+        );
       }
       previous = cursor;
     }
@@ -126,12 +134,16 @@ int _compareRank<K extends Object>(RankCursor<K> a, RankCursor<K> b) {
 /// SQLite's BINARY collation: ints numerically, strings by UTF-8 bytes (Dart's
 /// UTF-16 `compareTo` orders some non-BMP and high-BMP characters differently).
 int _compareKeys(Object a, Object b) => switch ((a, b)) {
-      (final int x, final int y) => x.compareTo(y),
-      (final String x, final String y) => _compareBytes(
-          utf8.encode(x), utf8.encode(y)),
-      _ => throw ArgumentError('unsupported ranking key types: '
-          '${a.runtimeType}, ${b.runtimeType}'),
-    };
+  (final int x, final int y) => x.compareTo(y),
+  (final String x, final String y) => _compareBytes(
+    utf8.encode(x),
+    utf8.encode(y),
+  ),
+  _ => throw ArgumentError(
+    'unsupported ranking key types: '
+    '${a.runtimeType}, ${b.runtimeType}',
+  ),
+};
 
 int _compareBytes(List<int> a, List<int> b) {
   final n = a.length < b.length ? a.length : b.length;
@@ -143,20 +155,26 @@ int _compareBytes(List<int> a, List<int> b) {
 
 /// The top-tracks ranking (rank key: track uuid ascending on ties).
 final class TopTracksPager extends _RankingPager<TrackUI, String> {
-  TopTracksPager(HistorySnapshotService snapshots, ListeningStatsRepository stats)
-      : super(snapshots, stats.trackRanking);
+  TopTracksPager(
+    HistorySnapshotService snapshots,
+    ListeningStatsRepository stats,
+  ) : super(snapshots, stats.trackRanking);
 }
 
 /// The top-artists ranking (rank key: current artist id ascending on ties).
 final class TopArtistsPager extends _RankingPager<ArtistUI, int> {
-  TopArtistsPager(HistorySnapshotService snapshots, ListeningStatsRepository stats)
-      : super(snapshots, stats.artistRanking);
+  TopArtistsPager(
+    HistorySnapshotService snapshots,
+    ListeningStatsRepository stats,
+  ) : super(snapshots, stats.artistRanking);
 }
 
 /// The top-albums ranking (rank key: current album id ascending on ties).
 final class TopAlbumsPager extends _RankingPager<AlbumUI, int> {
-  TopAlbumsPager(HistorySnapshotService snapshots, ListeningStatsRepository stats)
-      : super(snapshots, stats.albumRanking);
+  TopAlbumsPager(
+    HistorySnapshotService snapshots,
+    ListeningStatsRepository stats,
+  ) : super(snapshots, stats.albumRanking);
 }
 
 final topTracksPagerProvider = Provider<TopTracksPager>(

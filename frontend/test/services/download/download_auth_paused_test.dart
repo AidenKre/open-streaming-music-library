@@ -26,7 +26,11 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
       .into(db.tracks)
       .insert(
         TracksCompanion.insert(
-          uuidId: uuid, createdAt: 0, lastUpdated: 0, revision: 1),
+          uuidId: uuid,
+          createdAt: 0,
+          lastUpdated: 0,
+          revision: 1,
+        ),
       );
   await db
       .into(db.trackmetadata)
@@ -141,8 +145,7 @@ void main() {
     expect(outcome.kind, DownloadOutcomeKind.otherFailure);
   });
 
-  test('a queue of N jobs keeps N queued while paused, with no loop',
-      () async {
+  test('a queue of N jobs keeps N queued while paused, with no loop', () async {
     const n = 7;
     for (var i = 0; i < n; i++) {
       await _insertTrack(db, 'u$i');
@@ -161,10 +164,16 @@ void main() {
 
     expect(pool.authPaused, isTrue);
     expect(queue.state.jobs, hasLength(n));
-    expect(queue.state.jobs.where((j) => j.isQueued), hasLength(n),
-        reason: 'no job fails or is dropped on a 401');
-    expect(requests, lessThanOrEqualTo(WorkerPool.maxConcurrent),
-        reason: 'only the jobs already in flight were tried');
+    expect(
+      queue.state.jobs.where((j) => j.isQueued),
+      hasLength(n),
+      reason: 'no job fails or is dropped on a 401',
+    );
+    expect(
+      requests,
+      lessThanOrEqualTo(WorkerPool.maxConcurrent),
+      reason: 'only the jobs already in flight were tried',
+    );
     final tried = requests;
 
     // Pumps (enqueue, back online) don't restart it: still paused.

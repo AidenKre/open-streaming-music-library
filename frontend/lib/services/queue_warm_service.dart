@@ -46,9 +46,9 @@ class QueueWarmService {
     required QueueRepository queueRepo,
     required ApiClient apiClient,
     bool Function()? isOfflineFn,
-  })  : _queueRepo = queueRepo,
-        _apiClient = apiClient,
-        _isOfflineFn = isOfflineFn ?? (() => false);
+  }) : _queueRepo = queueRepo,
+       _apiClient = apiClient,
+       _isOfflineFn = isOfflineFn ?? (() => false);
 
   void scheduleWarm({
     required int? sessionId,
@@ -102,7 +102,10 @@ class QueueWarmService {
     } on NetworkException catch (e) {
       developer.log('queue warm failed: $e', name: 'QueueWarm');
     } on TokenWithheldException {
-      developer.log('queue warm skipped: the server is not verified', name: 'QueueWarm');
+      developer.log(
+        'queue warm skipped: the server is not verified',
+        name: 'QueueWarm',
+      );
     } catch (e) {
       developer.log('queue warm failed: $e', name: 'QueueWarm');
     }
@@ -159,7 +162,10 @@ class QueueWarmService {
     } on NetworkException catch (e) {
       developer.log('queue warm (uuids) failed: $e', name: 'QueueWarm');
     } on TokenWithheldException {
-      developer.log('queue warm (uuids) skipped: the server is not verified', name: 'QueueWarm');
+      developer.log(
+        'queue warm (uuids) skipped: the server is not verified',
+        name: 'QueueWarm',
+      );
     }
   }
 

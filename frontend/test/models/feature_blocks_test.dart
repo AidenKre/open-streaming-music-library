@@ -42,7 +42,9 @@ Map<String, Object?> _uploads({
 void main() {
   group('history block', () {
     test('version 1 is the history feature', () {
-      final f = FeatureBlocks.fromJson({'history': {'version': 1}});
+      final f = FeatureBlocks.fromJson({
+        'history': {'version': 1},
+      });
       expect(f.history, isNotNull);
       expect(f.history!.version, 1);
     });
@@ -54,10 +56,18 @@ void main() {
         {'history': true},
         {'history': 1},
         {'history': {}},
-        {'history': {'version': '1'}},
-        {'history': {'version': 1.0}},
-        {'history': {'version': 0}},
-        {'history': {'version': -1}},
+        {
+          'history': {'version': '1'},
+        },
+        {
+          'history': {'version': 1.0},
+        },
+        {
+          'history': {'version': 0},
+        },
+        {
+          'history': {'version': -1},
+        },
       ]) {
         expect(FeatureBlocks.fromJson(json).history, isNull, reason: '$json');
       }
@@ -65,7 +75,10 @@ void main() {
 
     test('unknown fields in the block are tolerated', () {
       final f = FeatureBlocks.fromJson({
-        'history': {'version': 2, 'future_field': {'x': 1}},
+        'history': {
+          'version': 2,
+          'future_field': {'x': 1},
+        },
       });
       expect(f.history!.version, 2);
     });
@@ -90,16 +103,18 @@ void main() {
 
     test('max_file_bytes: null is no limit, absent or malformed is unknown, '
         'an int of at least 1 is a limit', () {
-      SizeLimit read(Map<String, Object?> limits) =>
-          FeatureBlocks.fromJson({
-            'uploads': _uploads(limits: limits),
-          }).uploads!.limits.maxFileBytes;
+      SizeLimit read(Map<String, Object?> limits) => FeatureBlocks.fromJson({
+        'uploads': _uploads(limits: limits),
+      }).uploads!.limits.maxFileBytes;
 
       expect(read({'max_file_bytes': null}), isA<SizeLimitNone>());
       expect(read({'max_files_per_batch': 100}), isA<SizeLimitUnknown>());
       for (final bad in <Object>[0, -1, '5', 1.5, true]) {
-        expect(read({'max_file_bytes': bad}), isA<SizeLimitUnknown>(),
-            reason: '$bad');
+        expect(
+          read({'max_file_bytes': bad}),
+          isA<SizeLimitUnknown>(),
+          reason: '$bad',
+        );
       }
       final five = read({'max_file_bytes': 5});
       expect(five, isA<SizeLimitBytes>());
@@ -115,8 +130,7 @@ void main() {
       expect(read(_uploads(audioExtensions: 'flac')), isNull);
       expect(read(_uploads(audioExtensions: ['flac', 3])), isNull);
       expect(read(_uploads(audioExtensions: <String>[])), isEmpty);
-      expect(read(_uploads(audioExtensions: ['flac', 'ogg'])),
-          ['flac', 'ogg']);
+      expect(read(_uploads(audioExtensions: ['flac', 'ogg'])), ['flac', 'ogg']);
     });
 
     test('a missing limit is unknown (null), not 0 and not unlimited', () {
@@ -131,12 +145,14 @@ void main() {
 
     test('a limit of the wrong type, negative or 0 is unknown', () {
       final f = FeatureBlocks.fromJson({
-        'uploads': _uploads(limits: {
-          'max_files_per_batch': 0,
-          'max_file_bytes': -1,
-          'max_batch_bytes': -1,
-          'receives_per_device': 0,
-        }),
+        'uploads': _uploads(
+          limits: {
+            'max_files_per_batch': 0,
+            'max_file_bytes': -1,
+            'max_batch_bytes': -1,
+            'receives_per_device': 0,
+          },
+        ),
       });
       final l = f.uploads!.limits;
       expect(l.maxFilesPerBatch, isNull);
@@ -147,12 +163,14 @@ void main() {
 
     test('a limit of the wrong type is unknown, not read as a number', () {
       final l = FeatureBlocks.fromJson({
-        'uploads': _uploads(limits: {
-          'max_files_per_batch': '100',
-          'max_file_bytes': '500',
-          'max_batch_bytes': 1.5,
-          'receives_per_device': true,
-        }),
+        'uploads': _uploads(
+          limits: {
+            'max_files_per_batch': '100',
+            'max_file_bytes': '500',
+            'max_batch_bytes': 1.5,
+            'receives_per_device': true,
+          },
+        ),
       }).uploads!.limits;
       expect(l.maxFilesPerBatch, isNull);
       expect(l.maxFileBytes, isA<SizeLimitUnknown>());
@@ -162,11 +180,13 @@ void main() {
 
     test('a limit of 0 is unknown', () {
       final l = FeatureBlocks.fromJson({
-        'uploads': _uploads(limits: {
-          'max_files_per_batch': 0,
-          'max_batch_bytes': 0,
-          'receives_per_device': 0,
-        }),
+        'uploads': _uploads(
+          limits: {
+            'max_files_per_batch': 0,
+            'max_batch_bytes': 0,
+            'receives_per_device': 0,
+          },
+        ),
       }).uploads!.limits;
       expect(l.maxFilesPerBatch, isNull);
       expect(l.maxBatchBytes, isNull);
@@ -188,22 +208,32 @@ void main() {
       expect(f.uploads!.limits.maxFilesPerBatch, 7);
     });
 
-    test('malformed where the client needs it: that feature is unavailable',
-        () {
-      for (final json in <Map<String, Object?>>[
-        {},
-        {'uploads': true},
-        {'uploads': null},
-        {'uploads': {'limits': _uploads()['limits']}}, // no version
-        {'uploads': _uploads(version: '1')},
-        {'uploads': _uploads(version: 0)},
-        {'uploads': {'version': 1}}, // no limits object
-        {'uploads': {'version': 1, 'limits': []}},
-        {'uploads': {'version': 1, 'limits': 5}},
-      ]) {
-        expect(FeatureBlocks.fromJson(json).uploads, isNull, reason: '$json');
-      }
-    });
+    test(
+      'malformed where the client needs it: that feature is unavailable',
+      () {
+        for (final json in <Map<String, Object?>>[
+          {},
+          {'uploads': true},
+          {'uploads': null},
+          {
+            'uploads': {'limits': _uploads()['limits']},
+          }, // no version
+          {'uploads': _uploads(version: '1')},
+          {'uploads': _uploads(version: 0)},
+          {
+            'uploads': {'version': 1},
+          }, // no limits object
+          {
+            'uploads': {'version': 1, 'limits': []},
+          },
+          {
+            'uploads': {'version': 1, 'limits': 5},
+          },
+        ]) {
+          expect(FeatureBlocks.fromJson(json).uploads, isNull, reason: '$json');
+        }
+      },
+    );
 
     test('a broken uploads block does not take history with it', () {
       final f = FeatureBlocks.fromJson({
@@ -234,18 +264,20 @@ void main() {
       expect(t.duplicateReview, isFalse);
     });
 
-    test('the switch turned off is a present block with serverDelete false',
-        () {
-      final t = FeatureBlocks.fromJson({
-        'library_tools': {
-          'version': 1,
-          'server_delete': false,
-          'duplicate_review': true,
-        },
-      }).libraryTools!;
-      expect(t.serverDelete, isFalse);
-      expect(t.duplicateReview, isTrue);
-    });
+    test(
+      'the switch turned off is a present block with serverDelete false',
+      () {
+        final t = FeatureBlocks.fromJson({
+          'library_tools': {
+            'version': 1,
+            'server_delete': false,
+            'duplicate_review': true,
+          },
+        }).libraryTools!;
+        expect(t.serverDelete, isFalse);
+        expect(t.duplicateReview, isTrue);
+      },
+    );
 
     test('unknown fields are tolerated; a later version is kept', () {
       final t = FeatureBlocks.fromJson({
@@ -327,8 +359,11 @@ void main() {
       expect(back.features.history!.version, 1);
       expect(back.features.uploads!.version, 1);
       expect(back.features.uploads!.limits.receivesPerDevice, 1);
-      expect(back.features.uploads!.limits.maxFileBytes, isA<SizeLimitUnknown>(),
-          reason: 'an unknown limit stays unknown through the cache');
+      expect(
+        back.features.uploads!.limits.maxFileBytes,
+        isA<SizeLimitUnknown>(),
+        reason: 'an unknown limit stays unknown through the cache',
+      );
     });
   });
 }

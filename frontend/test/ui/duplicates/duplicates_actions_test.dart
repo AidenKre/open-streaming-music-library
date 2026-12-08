@@ -33,20 +33,22 @@ void main() {
   tearDown(() => h.dispose());
 
   group('Not duplicates', () {
-    test('the row leaves the Open list at once, before the server answers',
-        () async {
-      await h.open();
-      final held = Completer<DuplicatePairStatusDto>();
-      h.api.onDismissPair = (a, b) => held.future;
-      h.dup.setAside(h.row('a2|b2'));
-      expect(h.keys(), ['a1|b1', 'a3|b3']);
-      await pumpEventQueue();
-      expect(h.api.callsOf('dismissPair'), ['dismissPair a2,b2']);
-      held.complete(dupStatus('a2', 'b2', 'dismissed'));
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a3|b3']);
-      expect(h.dup.message, isNull);
-    });
+    test(
+      'the row leaves the Open list at once, before the server answers',
+      () async {
+        await h.open();
+        final held = Completer<DuplicatePairStatusDto>();
+        h.api.onDismissPair = (a, b) => held.future;
+        h.dup.setAside(h.row('a2|b2'));
+        expect(h.keys(), ['a1|b1', 'a3|b3']);
+        await pumpEventQueue();
+        expect(h.api.callsOf('dismissPair'), ['dismissPair a2,b2']);
+        held.complete(dupStatus('a2', 'b2', 'dismissed'));
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a3|b3']);
+        expect(h.dup.message, isNull);
+      },
+    );
 
     test('a settled dismissal refreshes the counts', () async {
       await h.open();
@@ -55,22 +57,24 @@ void main() {
       expect(h.api.callsOf('duplicateSummary'), hasLength(2));
     });
 
-    test('Undo restores the row in its place and asks the server to restore',
-        () async {
-      await h.open();
-      final row = h.row('a2|b2');
-      h.dup.setAside(row);
-      await pumpEventQueue();
-      h.dup.undo(row);
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      await pumpEventQueue();
-      expect(h.api.calls.where((c) => c.contains('Pair ')), [
-        'dismissPair a2,b2',
-        'restorePair a2,b2',
-      ]);
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      expect(h.dup.message, isNull);
-    });
+    test(
+      'Undo restores the row in its place and asks the server to restore',
+      () async {
+        await h.open();
+        final row = h.row('a2|b2');
+        h.dup.setAside(row);
+        await pumpEventQueue();
+        h.dup.undo(row);
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        await pumpEventQueue();
+        expect(h.api.calls.where((c) => c.contains('Pair ')), [
+          'dismissPair a2,b2',
+          'restorePair a2,b2',
+        ]);
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        expect(h.dup.message, isNull);
+      },
+    );
 
     test('Undo while the dismissal is in flight: the restore is sent after '
         'its answer', () async {
@@ -90,21 +94,23 @@ void main() {
       expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
     });
 
-    test('a failed dismissal puts the row back and says nothing changed',
-        () async {
-      await h.open();
-      h.api.onDismissPair = (a, b) async =>
-          throw apiError(500, 'internal', retryable: true);
-      h.dup.setAside(h.row('a2|b2'));
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      expect(
-        h.dup.message,
-        "Couldn't mark these as not duplicates. Nothing changed.",
-      );
-      h.dup.clearMessage();
-      expect(h.dup.message, isNull);
-    });
+    test(
+      'a failed dismissal puts the row back and says nothing changed',
+      () async {
+        await h.open();
+        h.api.onDismissPair = (a, b) async =>
+            throw apiError(500, 'internal', retryable: true);
+        h.dup.setAside(h.row('a2|b2'));
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        expect(
+          h.dup.message,
+          "Couldn't mark these as not duplicates. Nothing changed.",
+        );
+        h.dup.clearMessage();
+        expect(h.dup.message, isNull);
+      },
+    );
 
     test('a pair the server no longer has stays gone and says so', () async {
       await h.open();
@@ -116,22 +122,23 @@ void main() {
       expect(h.dup.message, 'This pair is no longer in your library.');
     });
 
-    test('a failed Undo takes the row out again and says where it is',
-        () async {
-      await h.open();
-      h.api.onRestorePair = (a, b) async =>
-          throw apiError(500, 'internal', retryable: true);
-      final row = h.row('a2|b2');
-      h.dup.setAside(row);
-      await pumpEventQueue();
-      h.dup.undo(row);
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a3|b3']);
-      expect(h.dup.message, "Couldn't undo. The pair stays under Dismissed.");
-    });
+    test(
+      'a failed Undo takes the row out again and says where it is',
+      () async {
+        await h.open();
+        h.api.onRestorePair = (a, b) async =>
+            throw apiError(500, 'internal', retryable: true);
+        final row = h.row('a2|b2');
+        h.dup.setAside(row);
+        await pumpEventQueue();
+        h.dup.undo(row);
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a3|b3']);
+        expect(h.dup.message, "Couldn't undo. The pair stays under Dismissed.");
+      },
+    );
 
-    test('Undo of a dismissal that already failed does nothing more',
-        () async {
+    test('Undo of a dismissal that already failed does nothing more', () async {
       await h.open();
       h.api.onDismissPair = (a, b) async =>
           throw apiError(500, 'internal', retryable: true);
@@ -177,21 +184,23 @@ void main() {
       ]);
     });
 
-    test('a failed restore puts the row back and says nothing changed',
-        () async {
-      h.pages['dismissed']![null] = dupPage([
-        dupPair('d1', 'e1', status: 'dismissed'),
-      ]);
-      h.api.onRestorePair = (a, b) async =>
-          throw apiError(500, 'internal', retryable: true);
-      await h.open();
-      h.dup.setFilter(DuplicatesFilter.dismissed);
-      await pumpEventQueue();
-      h.dup.setAside(h.row('d1|e1'));
-      await pumpEventQueue();
-      expect(h.keys(), ['d1|e1']);
-      expect(h.dup.message, "Couldn't restore this pair. Nothing changed.");
-    });
+    test(
+      'a failed restore puts the row back and says nothing changed',
+      () async {
+        h.pages['dismissed']![null] = dupPage([
+          dupPair('d1', 'e1', status: 'dismissed'),
+        ]);
+        h.api.onRestorePair = (a, b) async =>
+            throw apiError(500, 'internal', retryable: true);
+        await h.open();
+        h.dup.setFilter(DuplicatesFilter.dismissed);
+        await pumpEventQueue();
+        h.dup.setAside(h.row('d1|e1'));
+        await pumpEventQueue();
+        expect(h.keys(), ['d1|e1']);
+        expect(h.dup.message, "Couldn't restore this pair. Nothing changed.");
+      },
+    );
   });
 
   // A list reload racing an Undo must not lose the restored pair.
@@ -236,10 +245,9 @@ void main() {
       restore.complete(dupStatus('a2', 'b2', 'open'));
       await pumpEventQueue();
       // Answered from before the restore committed.
-      page.complete(dupPage([
-        dupPair('a1', 'b1'),
-        dupPair('a3', 'b3', band: 'strong'),
-      ]));
+      page.complete(
+        dupPage([dupPair('a1', 'b1'), dupPair('a3', 'b3', band: 'strong')]),
+      );
       await reload;
       await pumpEventQueue();
       expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
@@ -247,67 +255,71 @@ void main() {
 
     // A page answered after the server restored the pair
     // shows the server's row (fresh revisions), not the stale undone one.
-    test('a reload that lists the restored pair shows the server row',
-        () async {
-      await h.open();
-      final row = h.row('a2|b2');
-      h.dup.setAside(row);
-      await pumpEventQueue();
-      final restore = Completer<DuplicatePairStatusDto>();
-      h.api.onRestorePair = (a, b) => restore.future;
-      h.dup.undo(row);
-      await pumpEventQueue();
-      h.pages['open']![null] = dupPage([
-        dupPair('a1', 'b1'),
-        dupPair('a2', 'b2', trackB: dupTrack('b2', revision: 9)),
-        dupPair('a3', 'b3', band: 'strong'),
-      ]);
-      await h.dup.refresh();
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      expect(h.row('a2|b2').pair.trackB.revision, 9);
-      restore.complete(dupStatus('a2', 'b2', 'open'));
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-    });
+    test(
+      'a reload that lists the restored pair shows the server row',
+      () async {
+        await h.open();
+        final row = h.row('a2|b2');
+        h.dup.setAside(row);
+        await pumpEventQueue();
+        final restore = Completer<DuplicatePairStatusDto>();
+        h.api.onRestorePair = (a, b) => restore.future;
+        h.dup.undo(row);
+        await pumpEventQueue();
+        h.pages['open']![null] = dupPage([
+          dupPair('a1', 'b1'),
+          dupPair('a2', 'b2', trackB: dupTrack('b2', revision: 9)),
+          dupPair('a3', 'b3', band: 'strong'),
+        ]);
+        await h.dup.refresh();
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        expect(h.row('a2|b2').pair.trackB.revision, 9);
+        restore.complete(dupStatus('a2', 'b2', 'open'));
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      },
+    );
 
-    test('a failed restore after a reload leaves the pair out and says so',
-        () async {
-      await h.open();
-      final row = h.row('a2|b2');
-      h.dup.setAside(row);
-      await pumpEventQueue();
-      final restore = Completer<DuplicatePairStatusDto>();
-      h.api.onRestorePair = (a, b) => restore.future;
-      h.dup.undo(row);
-      await pumpEventQueue();
-      h.pages['open']![null] = dupPage([
-        dupPair('a1', 'b1'),
-        dupPair('a3', 'b3', band: 'strong'),
-      ]);
-      await h.dup.refresh();
-      await pumpEventQueue();
-      restore.completeError(apiError(503, 'unavailable', retryable: true));
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a3|b3']);
-      expect(h.dup.message, "Couldn't undo. The pair stays under Dismissed.");
-    });
+    test(
+      'a failed restore after a reload leaves the pair out and says so',
+      () async {
+        await h.open();
+        final row = h.row('a2|b2');
+        h.dup.setAside(row);
+        await pumpEventQueue();
+        final restore = Completer<DuplicatePairStatusDto>();
+        h.api.onRestorePair = (a, b) => restore.future;
+        h.dup.undo(row);
+        await pumpEventQueue();
+        h.pages['open']![null] = dupPage([
+          dupPair('a1', 'b1'),
+          dupPair('a3', 'b3', band: 'strong'),
+        ]);
+        await h.dup.refresh();
+        await pumpEventQueue();
+        restore.completeError(apiError(503, 'unavailable', retryable: true));
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a3|b3']);
+        expect(h.dup.message, "Couldn't undo. The pair stays under Dismissed.");
+      },
+    );
 
     // A failed Undo never brings the pair back on a later
     // page load (Load more, Retry, back online).
     test('after a failed restore, a later page load does not bring the '
         'pair back', () async {
-      h.pages['open']![null] = dupPage(
-        [dupPair('a1', 'b1'), dupPair('a2', 'b2')],
-        next: 'c1',
-      );
+      h.pages['open']![null] = dupPage([
+        dupPair('a1', 'b1'),
+        dupPair('a2', 'b2'),
+      ], next: 'c1');
       h.pages['open']!['c1'] = dupPage([dupPair('a3', 'b3', band: 'strong')]);
       await h.open();
       final row = h.row('a2|b2');
       h.dup.setAside(row);
       await pumpEventQueue();
-      h.api.onRestorePair =
-          (a, b) async => throw apiError(503, 'unavailable', retryable: true);
+      h.api.onRestorePair = (a, b) async =>
+          throw apiError(503, 'unavailable', retryable: true);
       h.dup.undo(row);
       await pumpEventQueue();
       expect(h.keys(), ['a1|b1']);
@@ -322,9 +334,10 @@ void main() {
   group('no pair twice', () {
     test('an Undo after a reload to page 1 (the pair now sorts past it) '
         'then Load more: listed once, in order', () async {
-      h.pages['open']![null] = dupPage(
-        [dupPair('a1', 'b1'), dupPair('a3', 'b3', band: 'strong')],
-      );
+      h.pages['open']![null] = dupPage([
+        dupPair('a1', 'b1'),
+        dupPair('a3', 'b3', band: 'strong'),
+      ]);
       await h.open();
       final row = h.row('a3|b3');
       h.dup.setAside(row);
@@ -370,23 +383,25 @@ void main() {
       expect(h.api.callsOf('listDuplicates'), ['listDuplicates open null']);
     });
 
-    test('Undo puts it back at once and keeps it after the restore answer',
-        () async {
-      await h.open();
-      final row = h.row('a3|b3');
-      h.dup.setAside(row);
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a2|b2']);
-      final restore = Completer<DuplicatePairStatusDto>();
-      h.api.onRestorePair = (a, b) => restore.future;
-      h.dup.undo(row);
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      await pumpEventQueue();
-      restore.complete(dupStatus('a3', 'b3', 'open'));
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-      expect(h.dup.message, isNull);
-    });
+    test(
+      'Undo puts it back at once and keeps it after the restore answer',
+      () async {
+        await h.open();
+        final row = h.row('a3|b3');
+        h.dup.setAside(row);
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a2|b2']);
+        final restore = Completer<DuplicatePairStatusDto>();
+        h.api.onRestorePair = (a, b) => restore.future;
+        h.dup.undo(row);
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        await pumpEventQueue();
+        restore.complete(dupStatus('a3', 'b3', 'open'));
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+        expect(h.dup.message, isNull);
+      },
+    );
 
     test('after it was dismissed, a failed dismissal of the pair before it '
         'puts that pair back', () async {
@@ -471,23 +486,24 @@ void main() {
       expect(h.keys(), ['a1|b1', 'a3|b3']);
     });
 
-    test('a page answered before the deletion does not list its pair',
-        () async {
-      h.pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'c1');
-      await h.open();
-      final page = Completer<DuplicatePairPageDto>();
-      h.api.onListDuplicates = (status, after, limit) => page.future;
-      final more = h.dup.loadMore();
-      await pumpEventQueue();
-      h.sync.runOnce(deleted: {'b2'});
-      await pumpEventQueue();
-      page.complete(dupPage([
-        dupPair('a2', 'b2'),
-        dupPair('a3', 'b3', band: 'strong'),
-      ]));
-      await more;
-      await pumpEventQueue();
-      expect(h.keys(), ['a1|b1', 'a3|b3']);
-    });
+    test(
+      'a page answered before the deletion does not list its pair',
+      () async {
+        h.pages['open']![null] = dupPage([dupPair('a1', 'b1')], next: 'c1');
+        await h.open();
+        final page = Completer<DuplicatePairPageDto>();
+        h.api.onListDuplicates = (status, after, limit) => page.future;
+        final more = h.dup.loadMore();
+        await pumpEventQueue();
+        h.sync.runOnce(deleted: {'b2'});
+        await pumpEventQueue();
+        page.complete(
+          dupPage([dupPair('a2', 'b2'), dupPair('a3', 'b3', band: 'strong')]),
+        );
+        await more;
+        await pumpEventQueue();
+        expect(h.keys(), ['a1|b1', 'a3|b3']);
+      },
+    );
   });
 }

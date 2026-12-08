@@ -98,8 +98,10 @@ class FakeLastfmApi implements LastfmApi {
 
   Future<LastfmStatus> Function() onStatus = () async => lastfmStatus();
   Future<LastfmAuthorization?> Function() onConnect = () async =>
-      LastfmAuthorization.fromJson(
-          {'authorization_url': fakeLastfmUrl, 'expires_at': 1800000600000});
+      LastfmAuthorization.fromJson({
+        'authorization_url': fakeLastfmUrl,
+        'expires_at': 1800000600000,
+      });
   Future<LastfmCompleted?> Function() onComplete = () async =>
       LastfmCompleted.fromJson({
         'connection_id': fakeConnectionId,

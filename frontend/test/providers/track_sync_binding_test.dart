@@ -122,8 +122,7 @@ void main() {
     final notifier = c.read(trackSyncProvider.notifier);
     final sync = notifier.sync(); // waits for verification
     var done = false;
-    final refresh =
-        notifier.refreshTrack('u1').whenComplete(() => done = true);
+    final refresh = notifier.refreshTrack('u1').whenComplete(() => done = true);
     await pumpEventQueue();
     expect(done, isTrue, reason: 'refused without waiting for the verdict');
     expect(await refresh, isFalse);
@@ -150,18 +149,23 @@ void main() {
     expect(published.where((s) => s.isSyncing || s.librarySyncing), isEmpty);
 
     var saved = false;
-    unawaited(c
-        .read(editOutboxProvider)
-        .enqueue(
-          uuidId: 'u1',
-          edit: const MetadataEdit.empty().set('title', 'Mine'),
-          writeMode: EditWriteMode.dbOnly,
-          baseRevision: 5,
-        )
-        .then((_) => saved = true));
+    unawaited(
+      c
+          .read(editOutboxProvider)
+          .enqueue(
+            uuidId: 'u1',
+            edit: const MetadataEdit.empty().set('title', 'Mine'),
+            writeMode: EditWriteMode.dbOnly,
+            baseRevision: 5,
+          )
+          .then((_) => saved = true),
+    );
     await pumpEventQueue();
-    expect(saved, isTrue,
-        reason: "the edit waited for the sync's verification");
+    expect(
+      saved,
+      isTrue,
+      reason: "the edit waited for the sync's verification",
+    );
     expect(await db.select(db.pendingEdits).get(), hasLength(1));
 
     await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
@@ -218,17 +222,20 @@ void main() {
       expect(changeRequests, 1);
     });
 
-    test("a user's fresh sync fails when the verdict is a different server",
-        () async {
-      await verifyThenReprobe();
-      final fresh =
-          c.read(trackSyncProvider.notifier).syncFreshForUserAction();
-      await pumpEventQueue();
-      reprobe.respond('inst-2');
-      await reconnecting;
-      expect(await fresh, SyncFreshOutcome.notRun);
-      expect(changeRequests, 0);
-    });
+    test(
+      "a user's fresh sync fails when the verdict is a different server",
+      () async {
+        await verifyThenReprobe();
+        final fresh = c
+            .read(trackSyncProvider.notifier)
+            .syncFreshForUserAction();
+        await pumpEventQueue();
+        reprobe.respond('inst-2');
+        await reconnecting;
+        expect(await fresh, SyncFreshOutcome.notRun);
+        expect(changeRequests, 0);
+      },
+    );
 
     test('the background fresh sync still fails at once', () async {
       await verifyThenReprobe();
@@ -242,7 +249,8 @@ void main() {
   // A final refusal is "refused" only when the library run finished during
   // the call; one an earlier run left says nothing about a call that ran none.
   group('a library sync refused by the server', () {
-    const sentence = "This account's music folder on the server is not "
+    const sentence =
+        "This account's music folder on the server is not "
         "usable. The server's admin needs to fix it.";
 
     test("a user's fresh sync the server refuses is refused, with its "
@@ -250,8 +258,9 @@ void main() {
       await verifyGate(controlled, url: 'http://s', instanceId: 'inst-1');
       await controlled.gate.awaitVerified();
       refusal = sentence;
-      final outcome =
-          await c.read(trackSyncProvider.notifier).syncFreshForUserAction();
+      final outcome = await c
+          .read(trackSyncProvider.notifier)
+          .syncFreshForUserAction();
       expect(outcome, SyncFreshOutcome.refused);
       expect(changeRequests, 1);
       expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
@@ -269,8 +278,9 @@ void main() {
       // A different server answers: the gate settles not verified.
       await verifyGate(controlled, url: 'http://s', instanceId: 'inst-2');
       expect(controlled.gate.state, isA<BindingDifferentServer>());
-      final outcome =
-          await c.read(trackSyncProvider.notifier).syncFreshForUserAction();
+      final outcome = await c
+          .read(trackSyncProvider.notifier)
+          .syncFreshForUserAction();
       expect(outcome, SyncFreshOutcome.notRun);
       expect(changeRequests, 1, reason: 'no run happened');
     });

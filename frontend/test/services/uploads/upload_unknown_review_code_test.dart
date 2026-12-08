@@ -46,8 +46,10 @@ void main() {
   for (final code in _codes) {
     group(code, () {
       test('the words are the generic ones for a failed import', () {
-        expect(uploadStatusText('review_ready', errorCode: code),
-            'Ready for review');
+        expect(
+          uploadStatusText('review_ready', errorCode: code),
+          'Ready for review',
+        );
         expect(uploadDetailText('review_ready', errorCode: code), _generic);
       });
 
@@ -69,7 +71,10 @@ void main() {
           'item read alone', () {
         for (final v in [
           ReviewItemView.of(
-              item: _item(), intent: _intent(code: code), online: true),
+            item: _item(),
+            intent: _intent(code: code),
+            online: true,
+          ),
           ReviewItemView.of(item: _item(code: code), online: true),
         ]) {
           expect(v.errorText, _generic);

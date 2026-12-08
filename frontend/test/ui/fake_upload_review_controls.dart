@@ -114,6 +114,7 @@ class FakeUploadReviewControls extends ChangeNotifier
     confirmTargets.add((itemUuid, reviewVersion));
     calls.add('confirm $writeTags');
   }
+
   @override
   Future<void> skip() async => calls.add('skip');
   @override

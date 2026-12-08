@@ -69,16 +69,17 @@ void main() {
     expect(states.last, isA<BindingDifferentServer>());
     expect(gate.maySendTokenTo(_url), isFalse);
     var released = false;
-    unawaited(gate
-        .awaitVerified()
-        .then((_) => released = true)
-        .catchError((Object _) => false)); // the tearDown disposal
+    unawaited(
+      gate
+          .awaitVerified()
+          .then((_) => released = true)
+          .catchError((Object _) => false),
+    ); // the tearDown disposal
     await pumpEventQueue();
     expect(released, isFalse, reason: 'runners wait for a new verdict');
   });
 
-  test('the bound server answering on the next connection clears it',
-      () async {
+  test('the bound server answering on the next connection clears it', () async {
     await verify();
     gate.reportDifferentInstance(connection, _changed());
     await pumpEventQueue();

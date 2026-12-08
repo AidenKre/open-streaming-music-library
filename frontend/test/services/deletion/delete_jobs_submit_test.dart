@@ -64,19 +64,24 @@ void main() {
       ('b', 3),
     ]);
     expect(job.items.map((i) => i.uuid), ['a', 'b']);
-    expect(job.items.map((i) => i.status), everyElement(DeleteItemStatus.pending));
+    expect(
+      job.items.map((i) => i.status),
+      everyElement(DeleteItemStatus.pending),
+    );
   });
 
-  test('a missing-master target is submitted like any confirmable one',
-      () async {
-    h.api.onPreview = (targets) async => DeletionPreviewDto.fromJson({
-      'targets': [previewTargetJson('a', 4, missingMaster: true)],
-    });
-    final op = await h.submitAll([('a', 4)]);
-    await h.pump();
-    expect(op, 'op-1');
-    expect(h.api.callsOf('createJob'), ['createJob op-1']);
-  });
+  test(
+    'a missing-master target is submitted like any confirmable one',
+    () async {
+      h.api.onPreview = (targets) async => DeletionPreviewDto.fromJson({
+        'targets': [previewTargetJson('a', 4, missingMaster: true)],
+      });
+      final op = await h.submitAll([('a', 4)]);
+      await h.pump();
+      expect(op, 'op-1');
+      expect(h.api.callsOf('createJob'), ['createJob op-1']);
+    },
+  );
 
   test('while the answer is outstanding the job is submitting', () async {
     final answer = Completer<DeletionJobDto>();
@@ -87,37 +92,41 @@ void main() {
     expect(h.job('op-1')!.phase, DeleteJobPhase.submitting);
     expect(h.job('op-1')!.items, isEmpty);
 
-    answer.complete(DeletionJobDto.fromJson(
-      deletionJobJson('op-1', [deletionItemJson('a')]),
-    ));
+    answer.complete(
+      DeletionJobDto.fromJson(deletionJobJson('op-1', [deletionItemJson('a')])),
+    );
     await h.pump();
     expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
   });
 
-  test('the same confirmation submitted twice is one operation, sent once',
-      () async {
-    final preview = await h.preview([('a', 1)]);
-    final first = await h.manager.submit(preview, confirmedCount: 1);
-    final second = await h.manager.submit(preview, confirmedCount: 1);
-    await h.pump();
-    final third = await h.manager.submit(preview, confirmedCount: 1);
-    await h.pump();
+  test(
+    'the same confirmation submitted twice is one operation, sent once',
+    () async {
+      final preview = await h.preview([('a', 1)]);
+      final first = await h.manager.submit(preview, confirmedCount: 1);
+      final second = await h.manager.submit(preview, confirmedCount: 1);
+      await h.pump();
+      final third = await h.manager.submit(preview, confirmedCount: 1);
+      await h.pump();
 
-    expect([first, second, third], ['op-1', 'op-1', 'op-1']);
-    expect(await h.submissions(), hasLength(1));
-    expect(h.api.callsOf('createJob'), ['createJob op-1']);
-  });
+      expect([first, second, third], ['op-1', 'op-1', 'op-1']);
+      expect(await h.submissions(), hasLength(1));
+      expect(h.api.callsOf('createJob'), ['createJob op-1']);
+    },
+  );
 
-  test('a new preview of the same tracks is a new, deliberate operation',
-      () async {
-    final first = await h.submitAll([('a', 1)]);
-    // Once the first is answered (a new preview while it still
-    // awaits its answer is refused: delete_jobs_awaiting_test.dart).
-    await h.pump();
-    final second = await h.submitAll([('a', 1)]);
-    await h.pump();
-    expect([first, second], ['op-1', 'op-2']);
-  });
+  test(
+    'a new preview of the same tracks is a new, deliberate operation',
+    () async {
+      final first = await h.submitAll([('a', 1)]);
+      // Once the first is answered (a new preview while it still
+      // awaits its answer is refused: delete_jobs_awaiting_test.dart).
+      await h.pump();
+      final second = await h.submitAll([('a', 1)]);
+      await h.pump();
+      expect([first, second], ['op-1', 'op-2']);
+    },
+  );
 
   group('refused before anything is written or sent', () {
     test('a preview that is not confirmable', () async {
@@ -138,15 +147,17 @@ void main() {
       expect(h.manager.jobs.value, isEmpty);
     });
 
-    test('an unknown revision, even though the server said no conflict',
-        () async {
-      final preview = await h.preview([('a', null)]);
-      await expectLater(
-        h.manager.submit(preview, confirmedCount: 1),
-        throwsA(isA<DeletionNotConfirmable>()),
-      );
-      expect(await h.submissions(), isEmpty);
-    });
+    test(
+      'an unknown revision, even though the server said no conflict',
+      () async {
+        final preview = await h.preview([('a', null)]);
+        await expectLater(
+          h.manager.submit(preview, confirmedCount: 1),
+          throwsA(isA<DeletionNotConfirmable>()),
+        );
+        expect(await h.submissions(), isEmpty);
+      },
+    );
 
     test('a typed count that is not the preview count', () async {
       final preview = await h.preview([('a', 1), ('b', 2), ('c', 3)]);
@@ -162,31 +173,41 @@ void main() {
       expect(h.api.callsOf('createJob'), isEmpty);
     });
 
-    test('the switch turned off, or only a cached block, since the preview',
-        () async {
-      final preview = await h.preview([('a', 1)]);
-      for (final feature in const [
-        AdvertisedFeature(
-          LibraryToolsFeature(version: 1, serverDelete: false, duplicateReview: false),
-          fromCache: false,
-        ),
-        AdvertisedFeature(
-          LibraryToolsFeature(version: 1, serverDelete: true, duplicateReview: false),
-          fromCache: true,
-        ),
-        null,
-      ]) {
-        h.feature = feature;
-        await expectLater(
-          h.manager.submit(preview, confirmedCount: 1),
-          throwsA(isA<DeleteJobsUnavailable>()),
-          reason: '$feature',
-        );
-      }
-      await h.pump();
-      expect(await h.submissions(), isEmpty);
-      expect(h.api.callsOf('createJob'), isEmpty);
-    });
+    test(
+      'the switch turned off, or only a cached block, since the preview',
+      () async {
+        final preview = await h.preview([('a', 1)]);
+        for (final feature in const [
+          AdvertisedFeature(
+            LibraryToolsFeature(
+              version: 1,
+              serverDelete: false,
+              duplicateReview: false,
+            ),
+            fromCache: false,
+          ),
+          AdvertisedFeature(
+            LibraryToolsFeature(
+              version: 1,
+              serverDelete: true,
+              duplicateReview: false,
+            ),
+            fromCache: true,
+          ),
+          null,
+        ]) {
+          h.feature = feature;
+          await expectLater(
+            h.manager.submit(preview, confirmedCount: 1),
+            throwsA(isA<DeleteJobsUnavailable>()),
+            reason: '$feature',
+          );
+        }
+        await h.pump();
+        expect(await h.submissions(), isEmpty);
+        expect(h.api.callsOf('createJob'), isEmpty);
+      },
+    );
   });
 
   // A stored request this app cannot read back (a damaged row) does not
@@ -195,8 +216,13 @@ void main() {
   // sent too.
   test('a stored request that cannot be read is sent as stored and does not '
       'stop the other submissions', () async {
-    final store = DurableSubmission(db: h.db, binding: h.binding, clock: h.clock);
-    const damaged = '{"operation_uuid":"op-bad","targets":[{"uuid_id":7}],'
+    final store = DurableSubmission(
+      db: h.db,
+      binding: h.binding,
+      clock: h.clock,
+    );
+    const damaged =
+        '{"operation_uuid":"op-bad","targets":[{"uuid_id":7}],'
         '"confirmed_count":1}';
     await store.prepare(
       kind: 'track_deletion',
@@ -240,16 +266,18 @@ void main() {
       await h.pump();
       expect(h.job('op-1')!.phase, DeleteJobPhase.submitting);
       expect(h.job('op-1')!.submittedAtMs, 9123);
-      answer.complete(DeletionJobDto.fromJson(
-        deletionJobJson('op-1', [deletionItemJson('a')]),
-      ));
+      answer.complete(
+        DeletionJobDto.fromJson(
+          deletionJobJson('op-1', [deletionItemJson('a')]),
+        ),
+      );
       await h.pump();
     });
 
     test('a refused job keeps it', () async {
       h.clock.advance(const Duration(milliseconds: 50));
-      h.api.onCreateJob =
-          (_) async => throw apiError(409, 'operation_conflict');
+      h.api.onCreateJob = (_) async =>
+          throw apiError(409, 'operation_conflict');
       await h.submitAll([('a', 1)]);
       h.clock.advance(const Duration(seconds: 5));
       await h.pump();
@@ -271,11 +299,9 @@ void main() {
       expect(h.job('op-1')!.submittedAtMs, 9070);
     });
 
-    test('an accepted job whose receipt could not be read keeps it',
-        () async {
+    test('an accepted job whose receipt could not be read keeps it', () async {
       h.clock.advance(const Duration(milliseconds: 80));
-      h.api.onCreateJob =
-          (_) async => throw const DeletionReceiptUnreadable();
+      h.api.onCreateJob = (_) async => throw const DeletionReceiptUnreadable();
       h.api.onGetJob = (_) async => throw const FormatException('unreadable');
       await h.submitAll([('a', 1)]);
       h.clock.advance(const Duration(seconds: 5));
@@ -288,15 +314,18 @@ void main() {
     test('after a relaunch, a stored submission being sent again carries '
         'the time it was stored at', () async {
       h.clock.advance(const Duration(milliseconds: 300));
-      await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock)
-          .prepare(
-            kind: 'track_deletion',
-            operationUuid: 'op-old',
-            frozenBodyJson:
-                '{"operation_uuid":"op-old","targets":[{"uuid_id":"a",'
-                '"base_revision":1}],"confirmed_count":1}',
-            bindingToken: h.token,
-          );
+      await DurableSubmission(
+        db: h.db,
+        binding: h.binding,
+        clock: h.clock,
+      ).prepare(
+        kind: 'track_deletion',
+        operationUuid: 'op-old',
+        frozenBodyJson:
+            '{"operation_uuid":"op-old","targets":[{"uuid_id":"a",'
+            '"base_revision":1}],"confirmed_count":1}',
+        bindingToken: h.token,
+      );
       await h.manager.quiesce();
       h.clock.advance(const Duration(seconds: 60));
       final answer = Completer<DeletionJobDto>();
@@ -306,28 +335,33 @@ void main() {
       await h.pump();
       expect(h.job('op-old')!.phase, DeleteJobPhase.submitting);
       expect(h.job('op-old')!.submittedAtMs, 9300);
-      answer.complete(DeletionJobDto.fromJson(
-        deletionJobJson('op-old', [deletionItemJson('a')]),
-      ));
+      answer.complete(
+        DeletionJobDto.fromJson(
+          deletionJobJson('op-old', [deletionItemJson('a')]),
+        ),
+      );
       await h.pump();
     });
 
     test('after a relaunch, a stored submission refused then keeps the time '
         'it was stored at', () async {
       h.clock.advance(const Duration(milliseconds: 400));
-      await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock)
-          .prepare(
-            kind: 'track_deletion',
-            operationUuid: 'op-old',
-            frozenBodyJson:
-                '{"operation_uuid":"op-old","targets":[{"uuid_id":"a",'
-                '"base_revision":1}],"confirmed_count":1}',
-            bindingToken: h.token,
-          );
+      await DurableSubmission(
+        db: h.db,
+        binding: h.binding,
+        clock: h.clock,
+      ).prepare(
+        kind: 'track_deletion',
+        operationUuid: 'op-old',
+        frozenBodyJson:
+            '{"operation_uuid":"op-old","targets":[{"uuid_id":"a",'
+            '"base_revision":1}],"confirmed_count":1}',
+        bindingToken: h.token,
+      );
       await h.manager.quiesce();
       h.clock.advance(const Duration(seconds: 60));
-      h.api.onCreateJob =
-          (_) async => throw apiError(409, 'operation_conflict');
+      h.api.onCreateJob = (_) async =>
+          throw apiError(409, 'operation_conflict');
       h.manager = h.build();
       h.manager.request('coldStart');
       await h.pump();
@@ -343,26 +377,28 @@ void main() {
       (422, 'validation_failed', null),
       (409, 'operation_conflict', true),
     ]) {
-      test('$status $code (retryable: $retryable): rejected, never resent',
-          () async {
-        h.api.onCreateJob = (_) async =>
-            throw apiError(status, code, retryable: retryable);
-        await h.submitAll([('a', 1)]);
-        await h.pump();
+      test(
+        '$status $code (retryable: $retryable): rejected, never resent',
+        () async {
+          h.api.onCreateJob = (_) async =>
+              throw apiError(status, code, retryable: retryable);
+          await h.submitAll([('a', 1)]);
+          await h.pump();
 
-        final job = h.job('op-1')!;
-        expect(job.phase, DeleteJobPhase.rejected);
-        expect(job.rejectionCode, code);
-        final row = (await h.submissions()).single;
-        expect(row['state'], 'rejected');
-        expect(row['error_code'], code);
+          final job = h.job('op-1')!;
+          expect(job.phase, DeleteJobPhase.rejected);
+          expect(job.rejectionCode, code);
+          final row = (await h.submissions()).single;
+          expect(row['state'], 'rejected');
+          expect(row['error_code'], code);
 
-        h.timers.fire();
-        h.manager.request('again', bypassBackoff: true);
-        await h.pump();
-        expect(h.api.callsOf('createJob'), ['createJob op-1']);
-        expect(h.api.callsOf('getJob'), isEmpty);
-      });
+          h.timers.fire();
+          h.manager.request('again', bypassBackoff: true);
+          await h.pump();
+          expect(h.api.callsOf('createJob'), ['createJob op-1']);
+          expect(h.api.callsOf('getJob'), isEmpty);
+        },
+      );
     }
   });
 
@@ -436,27 +472,30 @@ void main() {
     }
   });
 
-  test('the frozen body survives as stored text: a resend is byte-identical',
-      () async {
-    var first = true;
-    h.api.onCreateJob = (body) async {
-      if (first) {
-        first = false;
-        throw apiError(503, 'unavailable', retryable: true);
-      }
-      final m = jsonDecode(body) as Map<String, dynamic>;
-      return DeletionJobDto.fromJson(deletionJobJson(
-        m['operation_uuid'] as String,
-        [deletionItemJson('a')],
-      ));
-    };
-    await h.submitAll([('a', 1)]);
-    await h.pump();
-    h.timers.fire();
-    await h.pump();
+  test(
+    'the frozen body survives as stored text: a resend is byte-identical',
+    () async {
+      var first = true;
+      h.api.onCreateJob = (body) async {
+        if (first) {
+          first = false;
+          throw apiError(503, 'unavailable', retryable: true);
+        }
+        final m = jsonDecode(body) as Map<String, dynamic>;
+        return DeletionJobDto.fromJson(
+          deletionJobJson(m['operation_uuid'] as String, [
+            deletionItemJson('a'),
+          ]),
+        );
+      };
+      await h.submitAll([('a', 1)]);
+      await h.pump();
+      h.timers.fire();
+      await h.pump();
 
-    expect(h.api.createBodies, hasLength(2));
-    expect(h.api.createBodies[1], h.api.createBodies[0]);
-    expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
-  });
+      expect(h.api.createBodies, hasLength(2));
+      expect(h.api.createBodies[1], h.api.createBodies[0]);
+      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
+    },
+  );
 }

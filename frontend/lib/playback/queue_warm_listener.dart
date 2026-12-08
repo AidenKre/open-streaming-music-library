@@ -38,10 +38,15 @@ class QueueWarmListener {
 /// Kept alive by `playbackWiringProvider` once the session is ready.
 final queueWarmListenerProvider = Provider<QueueWarmListener>((ref) {
   final listener = QueueWarmListener(ref.read(queueWarmServiceProvider));
-  void update() =>
-      listener.update(ref.read(queuePlayerProvider), ref.read(streamQualityProvider));
-  ref.listen<AudioState>(queuePlayerProvider, (_, _) => update(),
-      fireImmediately: true);
+  void update() => listener.update(
+    ref.read(queuePlayerProvider),
+    ref.read(streamQualityProvider),
+  );
+  ref.listen<AudioState>(
+    queuePlayerProvider,
+    (_, _) => update(),
+    fireImmediately: true,
+  );
   ref.listen<String>(streamQualityProvider, (_, _) => update());
   return listener;
 });

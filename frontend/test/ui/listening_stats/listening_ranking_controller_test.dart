@@ -68,9 +68,10 @@ List<TrackEntry> tracks(int from, int to, {String? title}) => [
     ),
 ];
 
-SnapshotPage<TrackEntry, TrackCursor> page(List<TrackEntry> items,
-        {bool more = false}) =>
-    SnapshotPage(items, more ? items.last.cursor : null);
+SnapshotPage<TrackEntry, TrackCursor> page(
+  List<TrackEntry> items, {
+  bool more = false,
+}) => SnapshotPage(items, more ? items.last.cursor : null);
 
 const expired = SnapshotExpired<TrackEntry, TrackCursor>();
 
@@ -147,17 +148,19 @@ void main() {
       expect(await lastAfter(), isNull);
     });
 
-    test('page 1: cards in rank order, ranked 1…50, with their numbers',
-        () async {
-      await answer(page(tracks(1, 50), more: true));
-      expect(c.cards!.map(keyOf).take(2), ['track:t-001', 'track:t-002']);
-      expect(c.cards!.map((x) => x.rank), [for (var r = 1; r <= 50; r++) r]);
-      expect(c.cards!.first.listeningSeconds, 1999);
-      expect(c.cards!.first.qualifiedPlays, 1);
-      expect(c.hasMore, isTrue);
-      expect(c.expired, isFalse);
-      expect(notifications, greaterThan(0));
-    });
+    test(
+      'page 1: cards in rank order, ranked 1…50, with their numbers',
+      () async {
+        await answer(page(tracks(1, 50), more: true));
+        expect(c.cards!.map(keyOf).take(2), ['track:t-001', 'track:t-002']);
+        expect(c.cards!.map((x) => x.rank), [for (var r = 1; r <= 50; r++) r]);
+        expect(c.cards!.first.listeningSeconds, 1999);
+        expect(c.cards!.first.qualifiedPlays, 1);
+        expect(c.hasMore, isTrue);
+        expect(c.expired, isFalse);
+        expect(notifications, greaterThan(0));
+      },
+    );
 
     test('loadMore reads after the last cursor, one request at a time; '
         'ranks continue; the last page ends paging', () async {
@@ -178,34 +181,39 @@ void main() {
     test('same-title tracks stay two cards, one per uuid', () async {
       await answer(page(tracks(1, 2, title: 'Same')));
       expect(c.cards!.map(keyOf), ['track:t-001', 'track:t-002']);
-      expect(c.cards!.map((x) => (x.entity as TrackEntity).track.title),
-          ['Same', 'Same']);
+      expect(c.cards!.map((x) => (x.entity as TrackEntity).track.title), [
+        'Same',
+        'Same',
+      ]);
     });
 
-    test('an empty first page is the settled end (not loading, no more)',
-        () async {
-      await answer(page(const []));
-      expect(c.cards, isEmpty);
-      expect(c.hasMore, isFalse);
-      expect(c.expired, isFalse);
-    });
+    test(
+      'an empty first page is the settled end (not loading, no more)',
+      () async {
+        await answer(page(const []));
+        expect(c.cards, isEmpty);
+        expect(c.hasMore, isFalse);
+        expect(c.expired, isFalse);
+      },
+    );
 
     test('artists page through the artist ranking', () async {
       c.dispose();
       c = open(StatsRankingKind.artists);
       await snapshots.pageReads.last.fetch(1);
       expect(repo.rankingCalls.last.$1, 'artists');
-      await answer(SnapshotPage<RankedPageEntry<ArtistUI, int>,
-          RankCursor<int>>([
-        const RankedPageEntry(
-          RankedEntry(
-            entity: ArtistUI(id: 7, name: 'Ann'),
-            listeningSeconds: 60,
-            qualifiedPlays: 2,
+      await answer(
+        SnapshotPage<RankedPageEntry<ArtistUI, int>, RankCursor<int>>([
+          const RankedPageEntry(
+            RankedEntry(
+              entity: ArtistUI(id: 7, name: 'Ann'),
+              listeningSeconds: 60,
+              qualifiedPlays: 2,
+            ),
+            RankCursor(listeningMicros: 60000000, qualifiedPlays: 2, key: 7),
           ),
-          RankCursor(listeningMicros: 60000000, qualifiedPlays: 2, key: 7),
-        ),
-      ], null));
+        ], null),
+      );
       expect(c.cards!.map(keyOf), ['artist:7']);
     });
   });
@@ -224,19 +232,21 @@ void main() {
       expect(snapshots.captures, isEmpty, reason: 'never silently reloads');
     });
 
-    test('expiry on a later page keeps what is loaded and stops paging',
-        () async {
-      await answer(page(tracks(1, 50), more: true));
-      c.loadMore();
-      await answer(expired);
-      expect(c.cards, hasLength(50));
-      expect(c.cards!.first.rank, 1);
-      expect(c.expired, isTrue);
-      expect(c.hasMore, isFalse);
-      expect(c.notice, SnapshotStaleness.historyChanged);
-      c.loadMore();
-      expect(snapshots.pageReads, hasLength(2));
-    });
+    test(
+      'expiry on a later page keeps what is loaded and stops paging',
+      () async {
+        await answer(page(tracks(1, 50), more: true));
+        c.loadMore();
+        await answer(expired);
+        expect(c.cards, hasLength(50));
+        expect(c.cards!.first.rank, 1);
+        expect(c.expired, isTrue);
+        expect(c.hasMore, isFalse);
+        expect(c.notice, SnapshotStaleness.historyChanged);
+        c.loadMore();
+        expect(snapshots.pageReads, hasLength(2));
+      },
+    );
 
     test('Refresh captures a new token of the same range with the '
         'attribution counter and starts again at page 1', () async {
@@ -250,8 +260,11 @@ void main() {
       final cap = snapshots.captures.single;
       expect(cap.filterKey, StatsRange.last30Days);
       expect(cap.attribution, isTrue);
-      final fresh = tokenFor(StatsRange.last30Days, boundary: 99,
-          attribution: 6);
+      final fresh = tokenFor(
+        StatsRange.last30Days,
+        boundary: 99,
+        attribution: 6,
+      );
       cap.done.complete(fresh);
       await settle();
       expect(snapshots.pageReads, hasLength(2));
@@ -261,16 +274,18 @@ void main() {
       expect(c.cards!.map((x) => x.rank), [1, 2, 3]);
     });
 
-    test('a page of the old snapshot answering after Refresh is dropped',
-        () async {
-      await answer(page(tracks(1, 50), more: true));
-      c.loadMore();
-      final old = snapshots.pageReads.last;
-      c.refresh();
-      old.done.complete(page(tracks(51, 60)));
-      await settle();
-      expect(c.cards, isNull);
-    });
+    test(
+      'a page of the old snapshot answering after Refresh is dropped',
+      () async {
+        await answer(page(tracks(1, 50), more: true));
+        c.loadMore();
+        final old = snapshots.pageReads.last;
+        c.refresh();
+        old.done.complete(page(tracks(51, 60)));
+        await settle();
+        expect(c.cards, isNull);
+      },
+    );
   });
 
   group('failures', () {
@@ -317,23 +332,27 @@ void main() {
       expect(snapshots.pageReads, hasLength(2));
     });
 
-    test('a ranking-order error on page 1 is an error, not an empty list',
-        () async {
-      await answer(page([...tracks(2, 2), ...tracks(1, 1)]));
-      expect(c.failed, isTrue);
-      expect(c.cards, isNull);
-    });
+    test(
+      'a ranking-order error on page 1 is an error, not an empty list',
+      () async {
+        await answer(page([...tracks(2, 2), ...tracks(1, 1)]));
+        expect(c.failed, isTrue);
+        expect(c.cards, isNull);
+      },
+    );
 
-    test('a failed capture on Refresh is an error; Retry captures again',
-        () async {
-      await answer(expired);
-      c.refresh();
-      snapshots.captures.single.done.completeError(StateError('db'));
-      await settle();
-      expect(c.failed, isTrue);
-      c.retry();
-      expect(snapshots.captures, hasLength(2));
-    });
+    test(
+      'a failed capture on Refresh is an error; Retry captures again',
+      () async {
+        await answer(expired);
+        c.refresh();
+        snapshots.captures.single.done.completeError(StateError('db'));
+        await settle();
+        expect(c.failed, isTrue);
+        c.retry();
+        expect(snapshots.captures, hasLength(2));
+      },
+    );
   });
 
   group('freshness', () {
@@ -382,24 +401,28 @@ void main() {
         'across loadMore until the new watch emits; new cards are not '
         'unavailable meanwhile', () async {
       await answer(page(tracks(1, 50), more: true));
-      repo.currentWatches.single.emit(CurrentStatsEntities(
-        tracks: {
-          for (final e in tracks(2, 50))
-            e.entry.entity.uuidId: e.entry.entity,
-        },
-        artists: const {},
-        albums: const {},
-      ));
+      repo.currentWatches.single.emit(
+        CurrentStatsEntities(
+          tracks: {
+            for (final e in tracks(2, 50))
+              e.entry.entity.uuidId: e.entry.entity,
+          },
+          artists: const {},
+          albums: const {},
+        ),
+      );
       await settle();
       expect(c.cards!.first.unavailable, isTrue);
       c.loadMore();
       await answer(page(tracks(51, 52)));
       expect(repo.currentWatches, hasLength(2));
-      expect(c.cards!.first.unavailable, isTrue,
-          reason: 'what is known stays shown until the new watch says more');
+      expect(
+        c.cards!.first.unavailable,
+        isTrue,
+        reason: 'what is known stays shown until the new watch says more',
+      );
       expect(c.cards!.skip(1).any((x) => x.unavailable), isFalse);
-      expect(c.cards!.map((x) => x.rank),
-          [for (var r = 1; r <= 52; r++) r]);
+      expect(c.cards!.map((x) => x.rank), [for (var r = 1; r <= 52; r++) r]);
     });
 
     test('the loaded ids are watched; one that no longer resolves becomes '
@@ -407,11 +430,13 @@ void main() {
       await answer(page(tracks(1, 2)));
       final w = repo.currentWatches.single;
       expect(w.trackUuids, ['t-001', 't-002']);
-      w.emit(CurrentStatsEntities(
-        tracks: {'t-002': track('t-002')},
-        artists: const {},
-        albums: const {},
-      ));
+      w.emit(
+        CurrentStatsEntities(
+          tracks: {'t-002': track('t-002')},
+          artists: const {},
+          albums: const {},
+        ),
+      );
       await settle();
       expect(c.cards!.map((x) => x.unavailable), [true, false]);
       expect(c.cards!.first.rank, 1);
@@ -420,29 +445,33 @@ void main() {
 
     // A failing watch is not an error of the page: it is swallowed and the
     // numbers already shown stay.
-    test('a failing watch is swallowed; the shown cards and numbers stay',
-        () async {
-      await answer(page(tracks(1, 2)));
-      final w = repo.currentWatches.single;
-      w.emit(CurrentStatsEntities(
-        tracks: {'t-002': track('t-002')},
-        artists: const {},
-        albums: const {},
-      ));
-      await settle();
-      final shown = [
-        for (final x in c.cards!)
-          (x.rank, x.listeningSeconds, x.qualifiedPlays, x.unavailable),
-      ];
-      w.fail(StateError('read failed'));
-      await settle();
-      expect(c.failed, isFalse);
-      expect([
-        for (final x in c.cards!)
-          (x.rank, x.listeningSeconds, x.qualifiedPlays, x.unavailable),
-      ], shown);
-      expect(shown.map((x) => x.$4), [true, false]);
-    });
+    test(
+      'a failing watch is swallowed; the shown cards and numbers stay',
+      () async {
+        await answer(page(tracks(1, 2)));
+        final w = repo.currentWatches.single;
+        w.emit(
+          CurrentStatsEntities(
+            tracks: {'t-002': track('t-002')},
+            artists: const {},
+            albums: const {},
+          ),
+        );
+        await settle();
+        final shown = [
+          for (final x in c.cards!)
+            (x.rank, x.listeningSeconds, x.qualifiedPlays, x.unavailable),
+        ];
+        w.fail(StateError('read failed'));
+        await settle();
+        expect(c.failed, isFalse);
+        expect([
+          for (final x in c.cards!)
+            (x.rank, x.listeningSeconds, x.qualifiedPlays, x.unavailable),
+        ], shown);
+        expect(shown.map((x) => x.$4), [true, false]);
+      },
+    );
 
     test('a further page re-watches every loaded id; the old watch is '
         'cancelled', () async {
@@ -469,7 +498,8 @@ void main() {
       await answer(expired);
       c.refresh();
       snapshots.captures.single.done.complete(
-          tokenFor(StatsRange.last30Days, attribution: 6));
+        tokenFor(StatsRange.last30Days, attribution: 6),
+      );
       await settle();
       await answer(page(tracks(1, 2)));
       expect(actions.calls, isEmpty);

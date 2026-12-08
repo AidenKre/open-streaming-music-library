@@ -75,9 +75,9 @@ void main() {
 
   setUp(() async {
     db = _ProbingDb();
-    token = (await ServerBindingRepository(db)
-            .ensureProvisional('http://test:8080'))
-        .localBindingId;
+    token = (await ServerBindingRepository(
+      db,
+    ).ensureProvisional('http://test:8080')).localBindingId;
     pages = {};
   });
 
@@ -91,8 +91,11 @@ void main() {
         final after = int.parse(req.url.queryParameters['after_revision']!);
         final page = pages[after];
         if (page == null) return http.Response('no page for $after', 500);
-        return http.Response(jsonEncode(page), 200,
-            headers: {'content-type': 'application/json'});
+        return http.Response(
+          jsonEncode(page),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
       }),
     );
     return SyncService(
@@ -103,29 +106,37 @@ void main() {
     );
   }
 
-  test('a search during the index update still finds an indexed track',
-      () async {
-    pages[0] = {
-      'changes': [_upsert('u1', 1)],
-      'nextCursor': null,
-      'latestRevision': 1,
-    };
-    await (await service()).syncChanges();
+  test(
+    'a search during the index update still finds an indexed track',
+    () async {
+      pages[0] = {
+        'changes': [_upsert('u1', 1)],
+        'nextCursor': null,
+        'latestRevision': 1,
+      };
+      await (await service()).syncChanges();
 
-    // u1 comes again: its old entry is deleted before the new one is written.
-    pages[1] = {
-      'changes': [_upsert('u1', 2), _upsert('u2', 3)],
-      'nextCursor': null,
-      'latestRevision': 3,
-    };
-    db.probing = true;
-    await (await service()).syncChanges();
+      // u1 comes again: its old entry is deleted before the new one is written.
+      pages[1] = {
+        'changes': [_upsert('u1', 2), _upsert('u2', 3)],
+        'nextCursor': null,
+        'latestRevision': 3,
+      };
+      db.probing = true;
+      await (await service()).syncChanges();
 
-    expect(db.searchDuringRebuild, isNotNull,
-        reason: 'the index update ran and the probe searched');
-    expect(await db.searchDuringRebuild, 1,
-        reason: 'a search saw the index without u1 mid-update');
-  });
+      expect(
+        db.searchDuringRebuild,
+        isNotNull,
+        reason: 'the index update ran and the probe searched',
+      );
+      expect(
+        await db.searchDuringRebuild,
+        1,
+        reason: 'a search saw the index without u1 mid-update',
+      );
+    },
+  );
 
   // A sync that fails after a committed page: that page's index update ran
   // in the page's transaction too.
@@ -147,9 +158,15 @@ void main() {
     db.probing = true;
     await expectLater((await service()).syncChanges(), throwsA(anything));
 
-    expect(db.searchDuringRebuild, isNotNull,
-        reason: 'the committed page updated the index and the probe searched');
-    expect(await db.searchDuringRebuild, 1,
-        reason: 'a search saw the index without u1 mid-update');
+    expect(
+      db.searchDuringRebuild,
+      isNotNull,
+      reason: 'the committed page updated the index and the probe searched',
+    );
+    expect(
+      await db.searchDuringRebuild,
+      1,
+      reason: 'a search saw the index without u1 mid-update',
+    );
   });
 }

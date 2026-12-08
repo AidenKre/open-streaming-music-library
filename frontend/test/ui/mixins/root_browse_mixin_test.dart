@@ -132,12 +132,15 @@ void main() {
                     ),
           ),
           librarySearchControllerFactoryProvider.overrideWithValue(
-            ({required types, required limitPerType, required downloadedOnly}) =>
-                search = FakeLibrarySearchControls(
-                  types: types,
-                  limitPerType: limitPerType,
-                  downloadedOnly: downloadedOnly,
-                ),
+            ({
+              required types,
+              required limitPerType,
+              required downloadedOnly,
+            }) => search = FakeLibrarySearchControls(
+              types: types,
+              limitPerType: limitPerType,
+              downloadedOnly: downloadedOnly,
+            ),
           ),
         ],
         child: MaterialApp(
@@ -343,8 +346,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('an offline flip re-runs the window only when the page asks',
-        (tester) async {
+    testWidgets('an offline flip re-runs the window only when the page asks', (
+      tester,
+    ) async {
       await pumpHost(tester, controls: false);
       offline.set(true);
       await tester.pump();

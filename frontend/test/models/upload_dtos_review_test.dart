@@ -118,37 +118,46 @@ void main() {
     });
 
     test('tag_write_supported keeps false distinct from true', () {
-      expect(_wire({..._base(), 'tag_write_supported': false})
-          .tagWriteSupported, isFalse);
-      expect(_wire({..._base(), 'tag_write_supported': true})
-          .tagWriteSupported, isTrue);
+      expect(
+        _wire({..._base(), 'tag_write_supported': false}).tagWriteSupported,
+        isFalse,
+      );
+      expect(
+        _wire({..._base(), 'tag_write_supported': true}).tagWriteSupported,
+        isTrue,
+      );
     });
 
-    test('detected metadata: the audio facts and each tag, unknown tags null',
-        () {
-      final m = _wire({..._base(), 'detected_metadata': _detected()})
-          .detectedMetadata!;
-      expect(m.codec, 'flac');
-      expect(m.container, 'flac');
-      expect(m.durationS, 287.5);
-      expect(m.bitrateKbps, 920.0);
-      expect(m.sampleRateHz, 48000);
-      expect(m.channels, 2);
-      expect(m.tags.title, 'Airbag');
-      expect(m.tags.artist, 'Radiohead');
-      expect(m.tags.album, 'OK Computer');
-      expect(m.tags.albumArtist, isNull);
-      expect(m.tags.date, '1997-05-21');
-      expect(m.tags.year, 1997);
-      expect(m.tags.genre, isNull);
-      expect(m.tags.trackNumber, 1);
-      expect(m.tags.discNumber, isNull);
-    });
+    test(
+      'detected metadata: the audio facts and each tag, unknown tags null',
+      () {
+        final m = _wire({
+          ..._base(),
+          'detected_metadata': _detected(),
+        }).detectedMetadata!;
+        expect(m.codec, 'flac');
+        expect(m.container, 'flac');
+        expect(m.durationS, 287.5);
+        expect(m.bitrateKbps, 920.0);
+        expect(m.sampleRateHz, 48000);
+        expect(m.channels, 2);
+        expect(m.tags.title, 'Airbag');
+        expect(m.tags.artist, 'Radiohead');
+        expect(m.tags.album, 'OK Computer');
+        expect(m.tags.albumArtist, isNull);
+        expect(m.tags.date, '1997-05-21');
+        expect(m.tags.year, 1997);
+        expect(m.tags.genre, isNull);
+        expect(m.tags.trackNumber, 1);
+        expect(m.tags.discNumber, isNull);
+      },
+    );
 
     test('a detected tag is read by its editable field key', () {
-      final tags = _wire({..._base(), 'detected_metadata': _detected()})
-          .detectedMetadata!
-          .tags;
+      final tags = _wire({
+        ..._base(),
+        'detected_metadata': _detected(),
+      }).detectedMetadata!.tags;
       expect(tags.valueOf('title'), 'Airbag');
       expect(tags.valueOf('year'), 1997);
       expect(tags.valueOf('track_number'), 1);
@@ -156,30 +165,32 @@ void main() {
       expect(tags.valueOf('not_a_field'), isNull);
     });
 
-    test('detected metadata without audio facts keeps them unknown, never 0',
-        () {
-      final m = _wire({
-        ..._base(),
-        'detected_metadata': {
-          'v': 1,
-          'container': 'mp3',
-          'codec': 'mp3',
-          'mime': 'audio/mpeg',
-          'duration_s': null,
-          'bitrate_kbps': null,
-          'sample_rate_hz': null,
-          'channels': null,
-          'has_album_art': false,
-          'tags': {'title': null},
-        },
-      }).detectedMetadata!;
-      expect(m.durationS, isNull);
-      expect(m.bitrateKbps, isNull);
-      expect(m.sampleRateHz, isNull);
-      expect(m.channels, isNull);
-      expect(m.tags.title, isNull);
-      expect(m.tags.year, isNull);
-    });
+    test(
+      'detected metadata without audio facts keeps them unknown, never 0',
+      () {
+        final m = _wire({
+          ..._base(),
+          'detected_metadata': {
+            'v': 1,
+            'container': 'mp3',
+            'codec': 'mp3',
+            'mime': 'audio/mpeg',
+            'duration_s': null,
+            'bitrate_kbps': null,
+            'sample_rate_hz': null,
+            'channels': null,
+            'has_album_art': false,
+            'tags': {'title': null},
+          },
+        }).detectedMetadata!;
+        expect(m.durationS, isNull);
+        expect(m.bitrateKbps, isNull);
+        expect(m.sampleRateHz, isNull);
+        expect(m.channels, isNull);
+        expect(m.tags.title, isNull);
+        expect(m.tags.year, isNull);
+      },
+    );
 
     test('a wrong type in a detected tag is a FormatException', () {
       final bad = _detected();
@@ -201,8 +212,7 @@ void main() {
       expect(item.resultRevision, 7);
     });
 
-    test('a duplicate item says which kind of match it was closed against',
-        () {
+    test('a duplicate item says which kind of match it was closed against', () {
       final item = _wire({
         ..._base(),
         'state': 'duplicate',
@@ -265,12 +275,14 @@ void main() {
 
     test('an explicit null in the edits is sent (it clears the field); an '
         'untouched field is absent', () {
-      final edits = CommitBody(
-        baseReviewVersion: 1,
-        edits: const {'genre': null},
-        writeTags: false,
-        acknowledged: AcknowledgedDuplicates.none,
-      ).toJson()['edits'] as Map;
+      final edits =
+          CommitBody(
+                baseReviewVersion: 1,
+                edits: const {'genre': null},
+                writeTags: false,
+                acknowledged: AcknowledgedDuplicates.none,
+              ).toJson()['edits']
+              as Map;
       expect(edits.containsKey('genre'), isTrue);
       expect(edits['genre'], isNull);
       expect(edits.containsKey('title'), isFalse);
@@ -279,12 +291,14 @@ void main() {
     test('the same request freezes to the same text whatever the order of '
         'edits and acknowledgements', () {
       String frozen(Map<String, Object?> edits, AcknowledgedDuplicates acks) =>
-          jsonEncode(CommitBody(
-            baseReviewVersion: 2,
-            edits: edits,
-            writeTags: false,
-            acknowledged: acks,
-          ).toJson());
+          jsonEncode(
+            CommitBody(
+              baseReviewVersion: 2,
+              edits: edits,
+              writeTags: false,
+              acknowledged: acks,
+            ).toJson(),
+          );
       expect(
         frozen(
           {'title': 'A', 'album': 'B', 'year': 2001},
@@ -314,24 +328,23 @@ void main() {
 
     test('no acknowledgement is empty, and says so', () {
       expect(AcknowledgedDuplicates.none.isEmpty, isTrue);
-      expect(
-        AcknowledgedDuplicates(libraryTracks: {'t-1'}).isEmpty,
-        isFalse,
-      );
+      expect(AcknowledgedDuplicates(libraryTracks: {'t-1'}).isEmpty, isFalse);
     });
 
-    test('a resolve-duplicate body names the version and the existing track',
-        () {
-      expect(
-        const ResolveDuplicateBody(
-          expectedReviewVersion: 4,
-          existingTrackUuid: '33333333-3333-4333-8333-333333333333',
-        ).toJson(),
-        {
-          'expected_review_version': 4,
-          'existing_track_uuid': '33333333-3333-4333-8333-333333333333',
-        },
-      );
-    });
+    test(
+      'a resolve-duplicate body names the version and the existing track',
+      () {
+        expect(
+          const ResolveDuplicateBody(
+            expectedReviewVersion: 4,
+            existingTrackUuid: '33333333-3333-4333-8333-333333333333',
+          ).toJson(),
+          {
+            'expected_review_version': 4,
+            'existing_track_uuid': '33333333-3333-4333-8333-333333333333',
+          },
+        );
+      },
+    );
   });
 }

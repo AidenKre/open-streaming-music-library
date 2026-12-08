@@ -35,13 +35,20 @@ void main() {
     test('adds quality query param for transcode presets', () {
       for (final preset in qualityPresets.where((q) => q != originalQuality)) {
         final uri = buildTrackStreamUri(base, 'abc', quality: preset);
-        expect(uri.queryParameters['quality'], preset,
-            reason: 'expected quality=$preset in query');
+        expect(
+          uri.queryParameters['quality'],
+          preset,
+          reason: 'expected quality=$preset in query',
+        );
       }
     });
 
     test('preserves any base path on the API URL', () {
-      final uri = buildTrackStreamUri('http://test.local:9000/api/v2', 'xyz', quality: '256');
+      final uri = buildTrackStreamUri(
+        'http://test.local:9000/api/v2',
+        'xyz',
+        quality: '256',
+      );
       expect(uri.pathSegments, ['api', 'v2', 'tracks', 'xyz', 'stream']);
       expect(uri.queryParameters['quality'], '256');
     });

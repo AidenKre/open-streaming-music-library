@@ -15,8 +15,10 @@ class _Timers {
     return t;
   }
 
-  List<({Duration delay, void Function() fire, _T timer})> get active =>
-      [for (final t in all) if (t.timer.isActive) t];
+  List<({Duration delay, void Function() fire, _T timer})> get active => [
+    for (final t in all)
+      if (t.timer.isActive) t,
+  ];
 }
 
 class _T implements Timer {

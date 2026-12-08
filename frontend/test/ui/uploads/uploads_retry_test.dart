@@ -33,29 +33,28 @@ import '../../helpers/upload_manager_harness.dart' show overviewOfIntents;
 // can be sent again from here (Retry stays for such rows only).
 UploadIntentRecord _intent(String state, {String? code, bool? retryable}) =>
     intentRecord(
-  'i',
-  batchUuid: 'b',
-  displayName: 'a.flac',
-  state: state,
-  lastErrorCode: code,
-  lastErrorRetryable: retryable,
-  localBindingId: 'bind',
-  expectedSha256: 'abc',
-);
+      'i',
+      batchUuid: 'b',
+      displayName: 'a.flac',
+      state: state,
+      lastErrorCode: code,
+      lastErrorRetryable: retryable,
+      localBindingId: 'bind',
+      expectedSha256: 'abc',
+    );
 
 UploadRow _row(
   String state, {
   String? code,
   bool? retryable,
   bool online = true,
-}) =>
-    overviewOfIntents(
-      intents: [_intent(state, code: code, retryable: retryable)],
-      progress: const {},
-      availability: online
-          ? UploadsAvailability.available
-          : UploadsAvailability.offline,
-    ).rows.single;
+}) => overviewOfIntents(
+  intents: [_intent(state, code: code, retryable: retryable)],
+  progress: const {},
+  availability: online
+      ? UploadsAvailability.available
+      : UploadsAvailability.offline,
+).rows.single;
 
 class _Manager implements UploadManager {
   final calls = <String>[];
@@ -115,8 +114,11 @@ void main() {
       expect(refused.canCancel, isTrue);
       // The server's flag wins over the code: left at true it keeps Retry.
       expect(
-        _row('failed', code: 'upload_archive_children_held', retryable: true)
-            .offersRetry,
+        _row(
+          'failed',
+          code: 'upload_archive_children_held',
+          retryable: true,
+        ).offersRetry,
         isTrue,
       );
     });
@@ -185,38 +187,46 @@ void main() {
       c.dispose();
     });
 
-    test('files of an archive still held: the user is told what to do',
-        () async {
-      manager.outcome = RetryOutcome.archiveChildrenHeld;
-      final c = create();
-      await c.retry('i');
-      expect(
-        c.notice?.title,
-        'Some files from this archive are still held on the server. '
-        'Cancel the archive, then add it again.',
-      );
-      c.dispose();
-    });
+    test(
+      'files of an archive still held: the user is told what to do',
+      () async {
+        manager.outcome = RetryOutcome.archiveChildrenHeld;
+        final c = create();
+        await c.retry('i');
+        expect(
+          c.notice?.title,
+          'Some files from this archive are still held on the server. '
+          'Cancel the archive, then add it again.',
+        );
+        c.dispose();
+      },
+    );
 
     test('changed meanwhile: the user is told to look again', () async {
       manager.outcome = RetryOutcome.changed;
       final c = create();
       await c.retry('i');
-      expect(c.notice?.title,
-          'This file changed on the server. Check its status and try again.');
+      expect(
+        c.notice?.title,
+        'This file changed on the server. Check its status and try again.',
+      );
       c.dispose();
     });
 
-    test('an item this device has no record of: said so, no Try again',
-        () async {
-      manager.error = const UploadIntentMissing();
-      final c = create();
-      await c.retry('i');
-      expect(c.notice?.title,
+    test(
+      'an item this device has no record of: said so, no Try again',
+      () async {
+        manager.error = const UploadIntentMissing();
+        final c = create();
+        await c.retry('i');
+        expect(
+          c.notice?.title,
           "This file isn't in this device's list of uploads, so nothing "
-          'was sent.');
-      c.dispose();
-    });
+          'was sent.',
+        );
+        c.dispose();
+      },
+    );
 
     test('a failure is explained, never thrown', () async {
       manager.error = NetworkException('lost', attemptsMade: 1);
@@ -269,20 +279,25 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       fake = FakeUploadsControls(overview: overview);
-      await tester.pumpWidget(harness.wrap(
-        const UploadsPage(),
-        overrides: [
-          uploadsControllerFactoryProvider.overrideWithValue(() => fake),
-          sessionControlsProvider.overrideWithValue(FakeSessionControls()),
-        ],
-      ));
+      await tester.pumpWidget(
+        harness.wrap(
+          const UploadsPage(),
+          overrides: [
+            uploadsControllerFactoryProvider.overrideWithValue(() => fake),
+            sessionControlsProvider.overrideWithValue(FakeSessionControls()),
+          ],
+        ),
+      );
       await tester.pump();
     }
 
     testWidgets('Retry goes to the controller', (tester) async {
-      await pump(tester, fakeUploadsOverview([
-        fakeUploadRow('a', name: 'one.flac', retry: true, cancel: true),
-      ]));
+      await pump(
+        tester,
+        fakeUploadsOverview([
+          fakeUploadRow('a', name: 'one.flac', retry: true, cancel: true),
+        ]),
+      );
       expect(find.bySemanticsLabel('Retry one.flac'), findsOneWidget);
       await tester.tap(find.text('Retry'));
       await tester.pump();
@@ -291,9 +306,12 @@ void main() {
     });
 
     testWidgets('no Retry where the model offers none', (tester) async {
-      await pump(tester, fakeUploadsOverview([
-        fakeUploadRow('a', name: 'one.flac', cancel: true),
-      ]));
+      await pump(
+        tester,
+        fakeUploadsOverview([
+          fakeUploadRow('a', name: 'one.flac', cancel: true),
+        ]),
+      );
       expect(find.text('Retry'), findsNothing);
       await teardownTree(tester);
     });
@@ -301,13 +319,16 @@ void main() {
     testWidgets('offline, Retry is shown disabled', (tester) async {
       await pump(
         tester,
-        fakeUploadsOverview(
-          [fakeUploadRow('a', name: 'one.flac', retry: true, enabled: false)],
-          availability: UploadsAvailability.offline,
-        ),
+        fakeUploadsOverview([
+          fakeUploadRow('a', name: 'one.flac', retry: true, enabled: false),
+        ], availability: UploadsAvailability.offline),
       );
       final button = tester.widget<TextButton>(
-          find.ancestor(of: find.text('Retry'), matching: find.byType(TextButton)));
+        find.ancestor(
+          of: find.text('Retry'),
+          matching: find.byType(TextButton),
+        ),
+      );
       expect(button.onPressed, isNull);
       await tester.tap(find.text('Retry'), warnIfMissed: false);
       await tester.pump();

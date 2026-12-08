@@ -40,8 +40,11 @@ Map<String, dynamic> _child(
   'kind': 'audio',
 };
 
-UploadIntentRecord _record(String uuid, {String? parent, String state =
-    'review_ready'}) => intentRecord(
+UploadIntentRecord _record(
+  String uuid, {
+  String? parent,
+  String state = 'review_ready',
+}) => intentRecord(
   uuid,
   batchUuid: 'b-1',
   parentItemUuid: parent,
@@ -118,13 +121,14 @@ void main() {
   }
 
   Future<List<Map<String, Object?>>> rows() async => [
-    for (final r in await h.db
-        .customSelect(
-          'SELECT item_uuid, parent_item_uuid, batch_uuid, display_name, '
-          'last_state, source_path, local_binding_id '
-          'FROM upload_intents ORDER BY item_uuid',
-        )
-        .get())
+    for (final r
+        in await h.db
+            .customSelect(
+              'SELECT item_uuid, parent_item_uuid, batch_uuid, display_name, '
+              'last_state, source_path, local_binding_id '
+              'FROM upload_intents ORDER BY item_uuid',
+            )
+            .get())
       r.data,
   ];
 
@@ -152,43 +156,48 @@ void main() {
     expect(all['c-2']!['last_state'], 'review_ready');
   });
 
-  test('an adopted child is polled like any item: its new state is stored',
-      () async {
-    await startPolling();
-    addTearDown(endPolling);
-    serverLists([
-      itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
-      _child('c-1'),
-    ]);
-    await tick();
+  test(
+    'an adopted child is polled like any item: its new state is stored',
+    () async {
+      await startPolling();
+      addTearDown(endPolling);
+      serverLists([
+        itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
+        _child('c-1'),
+      ]);
+      await tick();
 
-    serverLists([
-      itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
-      _child('c-1', state: 'review_ready'),
-    ]);
-    await tick();
+      serverLists([
+        itemJson('u-2', batchUuid: 'u-1', state: 'expanded'),
+        _child('c-1', state: 'review_ready'),
+      ]);
+      await tick();
 
-    expect((await h.states())['c-1'], 'review_ready');
-  });
+      expect((await h.states())['c-1'], 'review_ready');
+    },
+  );
 
-  test('adopting again never overwrites a child that is already tracked',
-      () async {
-    final db = testDatabase();
-    final token = await seedTestBinding(db, reconciled: true);
-    final store = UploadIntentStore(
-      db: db,
-      binding: ServerBindingRepository(db),
-      clock: FakeClock(startUtcMs: 9000),
-    );
-    final child = UploadItem.fromJson(_child('c-1', state: 'review_ready'));
-    await store.adoptChildren(token, [child]);
-    await store.update(token, ['c-1'],
-        lastState: const Value('review_submitted'));
+  test(
+    'adopting again never overwrites a child that is already tracked',
+    () async {
+      final db = testDatabase();
+      final token = await seedTestBinding(db, reconciled: true);
+      final store = UploadIntentStore(
+        db: db,
+        binding: ServerBindingRepository(db),
+        clock: FakeClock(startUtcMs: 9000),
+      );
+      final child = UploadItem.fromJson(_child('c-1', state: 'review_ready'));
+      await store.adoptChildren(token, [child]);
+      await store.update(token, [
+        'c-1',
+      ], lastState: const Value('review_submitted'));
 
-    await store.adoptChildren(token, [child]);
+      await store.adoptChildren(token, [child]);
 
-    expect((await store.find(token, 'c-1'))!.lastState, 'review_submitted');
-  });
+      expect((await store.find(token, 'c-1'))!.lastState, 'review_submitted');
+    },
+  );
 
   test('items whose parent is not a local upload, and top-level items '
       'without an intent, are not adopted', () async {
@@ -213,8 +222,9 @@ void main() {
     h = await UploadHarness.create(visible: visible);
     addTearDown(endPolling);
     await h.verify();
-    await h.store.adoptChildren(
-        h.token, [UploadItem.fromJson(_child('c-1', state: 'allocated'))]);
+    await h.store.adoptChildren(h.token, [
+      UploadItem.fromJson(_child('c-1', state: 'allocated')),
+    ]);
     final putsBefore = h.api.openPuts.length;
     final openedBefore = h.opened.length;
 

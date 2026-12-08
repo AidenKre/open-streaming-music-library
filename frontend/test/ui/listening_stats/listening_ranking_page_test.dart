@@ -47,18 +47,22 @@ void main() {
   ];
 
   /// Opens the See all page for [kind] directly.
-  Future<void> openPage(WidgetTester tester,
-      {StatsRankingKind kind = StatsRankingKind.tracks,
-      Size? surface = const Size(1200, 2400)}) async {
+  Future<void> openPage(
+    WidgetTester tester, {
+    StatsRankingKind kind = StatsRankingKind.tracks,
+    Size? surface = const Size(1200, 2400),
+  }) async {
     if (surface != null) {
       tester.view.physicalSize = surface;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
     }
-    await tester.pumpWidget(h.browse.wrap(
-      ListeningRankingPage(kind: kind, token: token),
-      overrides: overrides(),
-    ));
+    await tester.pumpWidget(
+      h.browse.wrap(
+        ListeningRankingPage(kind: kind, token: token),
+        overrides: overrides(),
+      ),
+    );
     await tester.pump();
   }
 
@@ -109,11 +113,15 @@ void main() {
     await openPage(tester);
     await show(tester, cards: trackCards);
     expect(inCard('track:t-b', '#1'), findsOneWidget);
-    expect(inCard('track:t-b', '1 h 1 min · 4 qualified plays'),
-        findsOneWidget);
+    expect(
+      inCard('track:t-b', '1 h 1 min · 4 qualified plays'),
+      findsOneWidget,
+    );
     expect(inCard('track:t-a', '#2'), findsOneWidget);
-    expect(inCard('track:t-a', 'Under 1 min · 1 qualified play'),
-        findsOneWidget);
+    expect(
+      inCard('track:t-a', 'Under 1 min · 1 qualified play'),
+      findsOneWidget,
+    );
     expect(find.text('Same'), findsNWidgets(2));
     expect(find.text(nothingRanked), findsNothing);
     await teardownTree(tester);
@@ -146,10 +154,12 @@ void main() {
   testWidgets('expired: loaded cards stay, the page says history changed '
       'and offers Refresh; nothing else reloads', (tester) async {
     await openPage(tester);
-    await show(tester,
-        cards: trackCards,
-        expired: true,
-        notice: SnapshotStaleness.historyChanged);
+    await show(
+      tester,
+      cards: trackCards,
+      expired: true,
+      notice: SnapshotStaleness.historyChanged,
+    );
     expect(find.text('This page is out of date.'), findsOneWidget);
     expect(cardOf('track:t-a'), findsOneWidget);
     expect(fake.refreshes, 0);
@@ -159,13 +169,16 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('expired before any page: no empty-ranking message',
-      (tester) async {
+  testWidgets('expired before any page: no empty-ranking message', (
+    tester,
+  ) async {
     await openPage(tester);
-    await show(tester,
-        cards: const [],
-        expired: true,
-        notice: SnapshotStaleness.historyChanged);
+    await show(
+      tester,
+      cards: const [],
+      expired: true,
+      notice: SnapshotStaleness.historyChanged,
+    );
     expect(find.text('This page is out of date.'), findsOneWidget);
     expect(find.text(nothingRanked), findsNothing);
     await teardownTree(tester);
@@ -198,8 +211,11 @@ void main() {
   testWidgets('new listening activity: a notice with Refresh, cards '
       'unchanged', (tester) async {
     await openPage(tester);
-    await show(tester,
-        cards: trackCards, notice: SnapshotStaleness.newActivity);
+    await show(
+      tester,
+      cards: trackCards,
+      notice: SnapshotStaleness.newActivity,
+    );
     expect(find.text('New listening activity'), findsOneWidget);
     expect(cardOf('track:t-b'), findsOneWidget);
     await tester.tap(find.widgetWithText(TextButton, 'Refresh'));
@@ -275,20 +291,25 @@ void main() {
       h.fake.snapshotToken = token;
       fake = FakeListeningRankingControls(StatsRankingKind.artists, token);
       await h.open(tester, lists(), overrides: overrides());
-      await tester.tap(find.descendant(
-          of: section('artists'), matching: find.text('See all')));
+      await tester.tap(
+        find.descendant(of: section('artists'), matching: find.text('See all')),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(opened, hasLength(1));
       expect(opened.single.$1, StatsRankingKind.artists);
-      expect(identical(opened.single.$2, token), isTrue,
-          reason: 'the same snapshot as the top list');
+      expect(
+        identical(opened.single.$2, token),
+        isTrue,
+        reason: 'the same snapshot as the top list',
+      );
       expect(find.widgetWithText(AppBar, 'Top artists'), findsOneWidget);
       await teardownTree(tester);
     });
 
-    testWidgets('each non-empty list has See all; an empty one has none',
-        (tester) async {
+    testWidgets('each non-empty list has See all; an empty one has none', (
+      tester,
+    ) async {
       h.fake.snapshotToken = token;
       await h.open(tester, emptyLists, overrides: overrides());
       expect(find.text('See all'), findsNothing);
@@ -299,30 +320,36 @@ void main() {
   // The cell height (statsRankedCardHeight) leaves room for the rank and
   // numbers lines at large text sizes.
   for (final scale in [2.0, 3.0]) {
-    testWidgets('a ranked card at text scale $scale fits its cell',
-        (tester) async {
+    testWidgets('a ranked card at text scale $scale fits its cell', (
+      tester,
+    ) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      await tester.pumpWidget(h.browse.wrap(
-        Builder(
-          builder: (context) => MediaQuery(
-            data: MediaQuery.of(context)
-                .copyWith(textScaler: TextScaler.linear(scale)),
-            child: ListeningRankingPage(
-              kind: StatsRankingKind.tracks,
-              token: token,
+      await tester.pumpWidget(
+        h.browse.wrap(
+          Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(textScaler: TextScaler.linear(scale)),
+              child: ListeningRankingPage(
+                kind: StatsRankingKind.tracks,
+                token: token,
+              ),
             ),
           ),
+          overrides: overrides(),
         ),
-        overrides: overrides(),
-      ));
+      );
       await tester.pump();
       await show(tester, cards: trackCards);
       expect(tester.takeException(), isNull);
       expect(inCard('track:t-b', '#1'), findsOneWidget);
-      expect(inCard('track:t-b', '1 h 1 min · 4 qualified plays'),
-          findsOneWidget);
+      expect(
+        inCard('track:t-b', '1 h 1 min · 4 qualified plays'),
+        findsOneWidget,
+      );
       await teardownTree(tester);
     });
   }
@@ -336,10 +363,12 @@ void main() {
     ];
     await show(tester, cards: many);
     final position = tester
-        .state<ScrollableState>(find.descendant(
-          of: find.byType(CustomScrollView),
-          matching: find.byType(Scrollable),
-        ))
+        .state<ScrollableState>(
+          find.descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          ),
+        )
         .position;
     expect(position.maxScrollExtent, greaterThanOrEqualTo(100));
     position.jumpTo(100);

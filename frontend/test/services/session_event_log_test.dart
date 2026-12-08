@@ -28,19 +28,23 @@ void main() {
       SessionEventLogFile(at ?? dir, now: () => clock);
   File logFile() => File(p.join(dir.path, 'session_events.log'));
 
-  test('each event is one line: a UTC timestamp, a space, the message',
-      () async {
-    final l = log();
-    await l.append('Stored sign-in dropped at launch: reason=no_binding');
-    clock = clock.add(const Duration(seconds: 5));
-    await l.append('Stored sign-in dropped at launch: reason=no_saved_address');
-    expect(await logFile().readAsLines(), [
-      '2026-11-17T09:30:00.000Z Stored sign-in dropped at launch: '
-          'reason=no_binding',
-      '2026-11-17T09:30:05.000Z Stored sign-in dropped at launch: '
-          'reason=no_saved_address',
-    ]);
-  });
+  test(
+    'each event is one line: a UTC timestamp, a space, the message',
+    () async {
+      final l = log();
+      await l.append('Stored sign-in dropped at launch: reason=no_binding');
+      clock = clock.add(const Duration(seconds: 5));
+      await l.append(
+        'Stored sign-in dropped at launch: reason=no_saved_address',
+      );
+      expect(await logFile().readAsLines(), [
+        '2026-11-17T09:30:00.000Z Stored sign-in dropped at launch: '
+            'reason=no_binding',
+        '2026-11-17T09:30:05.000Z Stored sign-in dropped at launch: '
+            'reason=no_saved_address',
+      ]);
+    },
+  );
 
   test('a local clock reading is written in UTC', () async {
     clock = DateTime(2026, 11, 17, 9, 30);
@@ -61,8 +65,9 @@ void main() {
 
   test('a message with a line break stays one line', () async {
     await log().append('one\ntwo\r\nthree\rfour');
-    expect(await logFile().readAsLines(),
-        ['2026-11-17T09:30:00.000Z one two three four']);
+    expect(await logFile().readAsLines(), [
+      '2026-11-17T09:30:00.000Z one two three four',
+    ]);
   });
 
   group('the cap', () {
@@ -154,42 +159,50 @@ void main() {
       expect(logFile().existsSync(), isFalse);
     });
 
-    test('a write queued before the reset does not bring the file back',
-        () async {
-      final l = log();
-      final pending = l.append('event');
-      await l.resetLocalState();
-      await pending;
-      expect(logFile().existsSync(), isFalse);
-    });
+    test(
+      'a write queued before the reset does not bring the file back',
+      () async {
+        final l = log();
+        final pending = l.append('event');
+        await l.resetLocalState();
+        await pending;
+        expect(logFile().existsSync(), isFalse);
+      },
+    );
 
     // An undeletable log must not fail the wipe (a failed wipe keeps the
     // pending-reset marker and blocks every connect); the file holds nothing
     // that names a user, so it is left, and later events are still written.
-    test('a delete that fails is ignored, and later events are written',
-        skip: skipUnlessChmodDenies, () async {
-      final l = log();
-      await l.append('before');
-      await Process.run('chmod', ['555', dir.path]);
-      addTearDown(() => Process.run('chmod', ['755', dir.path]));
-      await expectLater(l.resetLocalState(), completes);
-      expect(logFile().existsSync(), isTrue, reason: 'the delete was refused');
-      await Process.run('chmod', ['755', dir.path]);
-      await l.append('after');
-      await expectLater(l.idle(), completes);
-      expect(await logFile().readAsLines(), [
-        '2026-11-17T09:30:00.000Z before',
-        '2026-11-17T09:30:00.000Z after',
-      ]);
-    });
+    test(
+      'a delete that fails is ignored, and later events are written',
+      skip: skipUnlessChmodDenies,
+      () async {
+        final l = log();
+        await l.append('before');
+        await Process.run('chmod', ['555', dir.path]);
+        addTearDown(() => Process.run('chmod', ['755', dir.path]));
+        await expectLater(l.resetLocalState(), completes);
+        expect(
+          logFile().existsSync(),
+          isTrue,
+          reason: 'the delete was refused',
+        );
+        await Process.run('chmod', ['755', dir.path]);
+        await l.append('after');
+        await expectLater(l.idle(), completes);
+        expect(await logFile().readAsLines(), [
+          '2026-11-17T09:30:00.000Z before',
+          '2026-11-17T09:30:00.000Z after',
+        ]);
+      },
+    );
 
     test('an event after the reset starts a new file', () async {
       final l = log();
       await l.append('before');
       await l.resetLocalState();
       await l.append('after');
-      expect(await logFile().readAsLines(),
-          ['2026-11-17T09:30:00.000Z after']);
+      expect(await logFile().readAsLines(), ['2026-11-17T09:30:00.000Z after']);
     });
   });
 }

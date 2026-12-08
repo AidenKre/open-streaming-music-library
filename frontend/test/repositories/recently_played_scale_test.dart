@@ -55,7 +55,9 @@ void main() {
       final rows = <HistoryEventsCompanion>[];
       for (var k = 0; k < 18000; k++) {
         final t = k % (albums * tracksPerAlbum);
-        rows.add(row('track', 't${t ~/ tracksPerAlbum + 1}-${t % tracksPerAlbum}', k));
+        rows.add(
+          row('track', 't${t ~/ tracksPerAlbum + 1}-${t % tracksPerAlbum}', k),
+        );
       }
       for (var k = 0; k < 1000; k++) {
         final id = k % albums + 1;
@@ -67,16 +69,19 @@ void main() {
       b.insertAll(db.historyEvents, rows);
     });
     final count = await db
-        .customSelect("SELECT COUNT(*) AS c FROM history_events "
-            "WHERE kind = 'clicked'")
+        .customSelect(
+          "SELECT COUNT(*) AS c FROM history_events "
+          "WHERE kind = 'clicked'",
+        )
         .getSingle();
     expect(count.read<int>('c'), 20000);
 
     final repo = RecentlyPlayedRepository(db, BrowseRepository(db));
-    final boundary = (await db
-            .customSelect('SELECT MAX(local_id) AS m FROM history_events')
-            .getSingle())
-        .read<int>('m');
+    final boundary =
+        (await db
+                .customSelect('SELECT MAX(local_id) AS m FROM history_events')
+                .getSingle())
+            .read<int>('m');
 
     Future<Duration> timed(bool downloadedOnly) async {
       final sw = Stopwatch()..start();
@@ -96,10 +101,12 @@ void main() {
         ..sort();
       final median = runs[2];
       // ignore: avoid_print
-      print('6B.1 scale (20k clicked, downloadedOnly: $downloadedOnly): '
-          'median ${median.inMicroseconds / 1000} ms, '
-          'runs ${runs.map((d) => d.inMicroseconds / 1000).join(', ')} ms '
-          '(budget ${_budget.inMilliseconds} ms)');
+      print(
+        '6B.1 scale (20k clicked, downloadedOnly: $downloadedOnly): '
+        'median ${median.inMicroseconds / 1000} ms, '
+        'runs ${runs.map((d) => d.inMicroseconds / 1000).join(', ')} ms '
+        '(budget ${_budget.inMilliseconds} ms)',
+      );
       expect(median, lessThan(_budget));
     }
   });

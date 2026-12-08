@@ -87,10 +87,7 @@ void _windowCases() {
     expect(result.batchUuids, hasLength(6));
     final stored = await _perBatch(h, UploadIntentState.allocating);
     final allocated = await _perBatch(h, UploadIntentState.allocated);
-    expect(
-      [...stored.values, ...allocated.values],
-      everyElement(100),
-    );
+    expect([...stored.values, ...allocated.values], everyElement(100));
     expect(allocated, hasLength(2));
     expect(stored, hasLength(4));
     expect(h.api.allocations, hasLength(2));
@@ -163,7 +160,9 @@ void _windowCases() {
       await _perBatch(h, UploadIntentState.allocated),
       containsPair(result.batchUuids.single, 1),
     );
-    expect((await h.runs.find(h.token, waiting.runId))!.state,
-        UploadRunState.needsFolder);
+    expect(
+      (await h.runs.find(h.token, waiting.runId))!.state,
+      UploadRunState.needsFolder,
+    );
   });
 }

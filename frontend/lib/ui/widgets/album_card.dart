@@ -12,11 +12,7 @@ class AlbumCard extends ConsumerWidget {
   final AlbumUI album;
   final VoidCallback onTap;
 
-  const AlbumCard({
-    super.key,
-    required this.album,
-    required this.onTap,
-  });
+  const AlbumCard({super.key, required this.album, required this.onTap});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

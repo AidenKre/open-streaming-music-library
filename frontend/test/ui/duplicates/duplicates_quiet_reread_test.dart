@@ -30,10 +30,10 @@ void main() {
 
   setUp(() async {
     h = DupHarness();
-    h.pages['open']![null] = dupPage(
-      [dupPair('a1', 'b1'), dupPair('a2', 'b2')],
-      next: 'c1',
-    );
+    h.pages['open']![null] = dupPage([
+      dupPair('a1', 'b1'),
+      dupPair('a2', 'b2'),
+    ], next: 'c1');
     h.pages['open']!['c1'] = dupPage([dupPair('a3', 'b3', band: 'strong')]);
     jobs = await DeleteJobsHarness.create();
     await jobs.verify();
@@ -101,35 +101,37 @@ void main() {
     h.dup.endDeleteCopy(review);
   });
 
-  test('a quiet re-read refused as not connected keeps the header; once the '
-      'binding verifies the list is not reloaded and the review stays',
-      () async {
-    final review = await openOnPage2();
-    // A resume cleared the verification while the sync was running.
-    h.api.bindingVerified = false;
-    h.sync.runOnce();
-    await pumpEventQueue();
-    await jobs.pump();
-    expectPlaceKept(review);
+  test(
+    'a quiet re-read refused as not connected keeps the header; once the '
+    'binding verifies the list is not reloaded and the review stays',
+    () async {
+      final review = await openOnPage2();
+      // A resume cleared the verification while the sync was running.
+      h.api.bindingVerified = false;
+      h.sync.runOnce();
+      await pumpEventQueue();
+      await jobs.pump();
+      expectPlaceKept(review);
 
-    // The counts may have changed meanwhile: the summary alone is read
-    // again once verified, still quietly.
-    h.summary = dupSummary(total: 12, exactPending: 1);
-    h.api.bindingVerified = true;
-    await pumpEventQueue();
-    await jobs.pump();
-    expect(h.dup.header!.scanLine, 'Checked 11 of 12 tracks');
-    expect(h.dup.summaryLoad, DuplicatesLoad.loaded);
-    expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
-    expect(h.dup.hasMore, isFalse);
-    expect(h.api.callsOf('listDuplicates'), [
-      'listDuplicates open null',
-      'listDuplicates open c1',
-    ]);
-    expect(review.canConfirm, isTrue);
-    expect(h.dup.message, isNull);
-    h.dup.endDeleteCopy(review);
-  });
+      // The counts may have changed meanwhile: the summary alone is read
+      // again once verified, still quietly.
+      h.summary = dupSummary(total: 12, exactPending: 1);
+      h.api.bindingVerified = true;
+      await pumpEventQueue();
+      await jobs.pump();
+      expect(h.dup.header!.scanLine, 'Checked 11 of 12 tracks');
+      expect(h.dup.summaryLoad, DuplicatesLoad.loaded);
+      expect(h.keys(), ['a1|b1', 'a2|b2', 'a3|b3']);
+      expect(h.dup.hasMore, isFalse);
+      expect(h.api.callsOf('listDuplicates'), [
+        'listDuplicates open null',
+        'listDuplicates open c1',
+      ]);
+      expect(review.canConfirm, isTrue);
+      expect(h.dup.message, isNull);
+      h.dup.endDeleteCopy(review);
+    },
+  );
 
   // A header that is not on show (a user's
   // reload is in flight and the page shows its spinner) is not kept by a

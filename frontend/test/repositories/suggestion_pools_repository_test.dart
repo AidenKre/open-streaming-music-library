@@ -44,19 +44,34 @@ void main() {
       expect(rediscoverOf(p), fixture.rediscover);
       // More than 20 candidates, and the hand-picked boundaries.
       expect(p.rediscover.length, greaterThan(20));
-      expect(rediscoverOf(p).keys, containsAll(['rd-at14', 'rd-unk',
-          'rd-future']));
-      expect(rediscoverOf(p).keys, isNot(anyOf(contains('rd-in14'),
-          contains('rd-one'), contains('rd-unk-short'), contains('rd-click'),
-          contains('t-gone'), contains('t-nometa'))));
+      expect(
+        rediscoverOf(p).keys,
+        containsAll(['rd-at14', 'rd-unk', 'rd-future']),
+      );
+      expect(
+        rediscoverOf(p).keys,
+        isNot(
+          anyOf(
+            contains('rd-in14'),
+            contains('rd-one'),
+            contains('rd-unk-short'),
+            contains('rd-click'),
+            contains('t-gone'),
+            contains('t-nometa'),
+          ),
+        ),
+      );
     });
 
     test('candidates carry the current catalog artist and title', () async {
       final p = await repo.load(fixture.boundary, fixture.capturedNowMs);
       for (final r in p.rediscover) {
         final (artistId, title) = fixture.catalogTrack(r.track.uuid);
-        expect((r.track.artistId, r.track.title), (artistId, title),
-            reason: r.track.uuid);
+        expect(
+          (r.track.artistId, r.track.title),
+          (artistId, title),
+          reason: r.track.uuid,
+        );
       }
     });
 
@@ -72,19 +87,25 @@ void main() {
       expect(rediscoverOf(later).keys, contains('rd-in14'));
     });
 
-    test('a listen that starts in the future does not count until its time',
-        () async {
-      // rd-future: two qualified plays at -40 d and -39 d, one at +1 d. At
-      // +1 d + 1 ms the third counts: its seconds join and it is the last
-      // qualified play (so the track is now too recent).
-      final now = fixture.capturedNowMs;
-      final p = await repo.load(fixture.boundary, now);
-      expect(fixture.rediscover['rd-future'], isNotNull);
-      expect(rediscoverOf(p)['rd-future'], (120000000, 2, now - 39 * _day,
-          false));
-      final later = await repo.load(fixture.boundary, now + _day + 1);
-      expect(rediscoverOf(later).keys, isNot(contains('rd-future')));
-    });
+    test(
+      'a listen that starts in the future does not count until its time',
+      () async {
+        // rd-future: two qualified plays at -40 d and -39 d, one at +1 d. At
+        // +1 d + 1 ms the third counts: its seconds join and it is the last
+        // qualified play (so the track is now too recent).
+        final now = fixture.capturedNowMs;
+        final p = await repo.load(fixture.boundary, now);
+        expect(fixture.rediscover['rd-future'], isNotNull);
+        expect(rediscoverOf(p)['rd-future'], (
+          120000000,
+          2,
+          now - 39 * _day,
+          false,
+        ));
+        final later = await repo.load(fixture.boundary, now + _day + 1);
+        expect(rediscoverOf(later).keys, isNot(contains('rd-future')));
+      },
+    );
 
     test('nothing at all before the first event', () async {
       final p = await repo.load(0, fixture.capturedNowMs);
@@ -148,13 +169,15 @@ void main() {
       expect(earlier.keys, containsAll([11, 12]));
     });
 
-    test('only short listens in the window do not make a recent artist',
-        () async {
-      final p = artistsOf(
-        await repo.load(fixture.boundary, fixture.capturedNowMs),
-      );
-      expect(p.keys, isNot(contains(13)));
-    });
+    test(
+      'only short listens in the window do not make a recent artist',
+      () async {
+        final p = artistsOf(
+          await repo.load(fixture.boundary, fixture.capturedNowMs),
+        );
+        expect(p.keys, isNot(contains(13)));
+      },
+    );
 
     test('a track listened to briefly is still unplayed; one qualified play '
         'long ago is not', () async {
@@ -174,14 +197,16 @@ void main() {
       expect(all, isNot(anyOf(contains('u-orph'), contains('u-none'))));
     });
 
-    test('a qualified play beyond the boundary is not in the snapshot',
-        () async {
-      final now = fixture.capturedNowMs;
-      final at = artistsOf(await repo.load(fixture.boundary, now));
-      expect(at[1]!.$3.keys, contains('u01-c'));
-      final all = artistsOf(await repo.load(fixture.events.length, now));
-      expect(all[1]!.$3.keys, isNot(contains('u01-c')));
-    });
+    test(
+      'a qualified play beyond the boundary is not in the snapshot',
+      () async {
+        final now = fixture.capturedNowMs;
+        final at = artistsOf(await repo.load(fixture.boundary, now));
+        expect(at[1]!.$3.keys, contains('u01-c'));
+        final all = artistsOf(await repo.load(fixture.events.length, now));
+        expect(all[1]!.$3.keys, isNot(contains('u01-c')));
+      },
+    );
 
     test('a tombstoned track drops out of the candidates', () async {
       // Catalog sync applies a tombstone by deleting the track's rows.
@@ -211,8 +236,10 @@ void main() {
         expect([for (final t in s.rediscover) t.uuid], c.rediscover);
         expect([for (final t in s.moreFromArtists) t.uuid], c.moreFromArtists);
         if (c.currentUuid case final current?) {
-          expect([...s.rediscover, ...s.moreFromArtists].map((t) => t.uuid),
-              isNot(contains(current)));
+          expect(
+            [...s.rediscover, ...s.moreFromArtists].map((t) => t.uuid),
+            isNot(contains(current)),
+          );
         }
       });
     }
@@ -223,11 +250,15 @@ void main() {
       expect(fixture.rediscover.length, greaterThan(20));
       expect(all.rediscover.length, 20);
       // Downloaded matches ranked outside the unfiltered 20.
-      expect(dl.rediscover.where((u) => !all.rediscover.contains(u)),
-          isNotEmpty);
+      expect(
+        dl.rediscover.where((u) => !all.rediscover.contains(u)),
+        isNotEmpty,
+      );
       // More than ten recent artists with candidates; ten taken.
-      expect(fixture.artists.values.where((a) => a.$3.isNotEmpty).length,
-          greaterThan(10));
+      expect(
+        fixture.artists.values.where((a) => a.$3.isNotEmpty).length,
+        greaterThan(10),
+      );
       expect(all.moreFromArtists.length, 20);
     });
   });

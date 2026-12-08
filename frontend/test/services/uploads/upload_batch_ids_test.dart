@@ -24,16 +24,20 @@ void main() {
       expect(id, matches(_v7));
     }
     for (var i = 1; i < made.length; i++) {
-      expect(made[i].compareTo(made[i - 1]), greaterThan(0),
-          reason: 'id $i is not greater than id ${i - 1}');
+      expect(
+        made[i].compareTo(made[i - 1]),
+        greaterThan(0),
+        reason: 'id $i is not greater than id ${i - 1}',
+      );
     }
     expect(made.toSet(), hasLength(made.length));
-    expect(made.first.replaceAll('-', '').substring(0, 12),
-        1800000000123.toRadixString(16).padLeft(12, '0'));
+    expect(
+      made.first.replaceAll('-', '').substring(0, 12),
+      1800000000123.toRadixString(16).padLeft(12, '0'),
+    );
   });
 
-  test('a later millisecond and a clock set back both give a greater id',
-      () {
+  test('a later millisecond and a clock set back both give a greater id', () {
     final clock = FakeClock(startUtcMs: 1800000000000);
     final ids = OrderedBatchIds(clock, random: Random(1));
     final first = ids.next();

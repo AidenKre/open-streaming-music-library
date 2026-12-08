@@ -21,10 +21,9 @@ const _values = <String, Object>{
 
 void main() {
   test('the fixture names every editable field', () {
-    expect(
-      {for (final f in defaultEditableTrackFields) f.key},
-      _values.keys.toSet(),
-    );
+    expect({
+      for (final f in defaultEditableTrackFields) f.key,
+    }, _values.keys.toSet());
   });
 
   test("every editable field resolves in Get info's values", () {
@@ -71,14 +70,18 @@ void main() {
       hasAlbumArt: false,
     );
     for (final f in defaultEditableTrackFields) {
-      expect(meta.editableValue(f.key), _values[f.key],
-          reason: f.key);
+      expect(meta.editableValue(f.key), _values[f.key], reason: f.key);
     }
     expect(meta.editableValue('composer'), isNull);
   });
 
   test('the fields with suggestions are editable text fields', () {
-    expect(suggestedEditableFields, {'artist', 'album_artist', 'album', 'genre'});
+    expect(suggestedEditableFields, {
+      'artist',
+      'album_artist',
+      'album',
+      'genre',
+    });
     final text = {
       for (final f in defaultEditableTrackFields)
         if (f.valueType == 'text') f.key,

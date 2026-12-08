@@ -21,7 +21,12 @@ import 'catalog_seed.dart';
 /// `type:id:label:art` per card, plus a track's download state as `1/1`
 /// (downloaded) or `0/1`: what a card shows.
 String _card(ResolvedRecent r) => switch (r.entity) {
-  TrackUI(:final uuidId, :final title, :final coverArtId, :final isDownloaded) =>
+  TrackUI(
+    :final uuidId,
+    :final title,
+    :final coverArtId,
+    :final isDownloaded,
+  ) =>
     'track:$uuidId:$title:$coverArtId:${isDownloaded ? 1 : 0}/1',
   AlbumUI(:final id, :final name, :final coverArtId) =>
     'album:$id:$name:$coverArtId',
@@ -71,7 +76,8 @@ class _Recorder {
 }
 
 bool listEquals(List<String> a, List<String> b) =>
-    a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
+    a.length == b.length &&
+    [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
 
 void main() {
   late AppDatabase db;
@@ -117,8 +123,9 @@ void main() {
     await local.until(['album:1:One:5', 'track:a:Song A:5:1/1']);
 
     // The shared clear path used by delete/reset.
-    await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-        .write(clearedDownloadColumns);
+    await (db.update(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('a'))).write(clearedDownloadColumns);
     await all.until(initial);
     await local.until(const []);
     await all.cancel();
@@ -158,18 +165,21 @@ void main() {
     await rec.cancel();
   });
 
-  test('a deleted member track disappears and the album card updates',
-      () async {
-    final rec = _Recorder(repo.watchRecent());
-    await rec.until(initial);
-    await db.transaction(() async {
-      await (db.delete(db.trackmetadata)..where((t) => t.uuidId.equals('a')))
-          .go();
-      await (db.delete(db.tracks)..where((t) => t.uuidId.equals('a'))).go();
-    });
-    await rec.until(['album:1:One:null']);
-    await rec.cancel();
-  });
+  test(
+    'a deleted member track disappears and the album card updates',
+    () async {
+      final rec = _Recorder(repo.watchRecent());
+      await rec.until(initial);
+      await db.transaction(() async {
+        await (db.delete(
+          db.trackmetadata,
+        )..where((t) => t.uuidId.equals('a'))).go();
+        await (db.delete(db.tracks)..where((t) => t.uuidId.equals('a'))).go();
+      });
+      await rec.until(['album:1:One:null']);
+      await rec.cancel();
+    },
+  );
 
   test('a readiness flip (server_binding) hides and restores collection '
       'recents', () async {

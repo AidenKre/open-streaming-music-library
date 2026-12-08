@@ -167,7 +167,10 @@ void main() {
         h.api.onGetJob = getJob; // 404 deletion_job_not_found
         h.timers.fire();
         await h.pump();
-        expect(h.api.callsOf('createJob'), ['createJob op-1', 'createJob op-1']);
+        expect(h.api.callsOf('createJob'), [
+          'createJob op-1',
+          'createJob op-1',
+        ]);
         expect(h.api.createBodies[1], h.api.createBodies[0]);
         expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
       });
@@ -224,7 +227,10 @@ void main() {
       servedBy: 'inst-2',
     );
     // As the real transport does before rethrowing (LibraryToolsApi).
-    h.gate.gate.reportDifferentInstance(h.gate.gate.verifiedConnection!, changed);
+    h.gate.gate.reportDifferentInstance(
+      h.gate.gate.verifiedConnection!,
+      changed,
+    );
     hold.completeError(changed);
     await h.pump();
 

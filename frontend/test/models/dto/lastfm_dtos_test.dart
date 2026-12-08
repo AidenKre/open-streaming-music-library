@@ -76,7 +76,13 @@ void main() {
     });
 
     test('null or not a string is not provided', () {
-      for (final odd in <Object?>[null, 42, true, ['OSML'], {'a': 1}]) {
+      for (final odd in <Object?>[
+        null,
+        42,
+        true,
+        ['OSML'],
+        {'a': 1},
+      ]) {
         expect(
           LastfmStatus.fromJson({..._status(), 'app_name': odd}).appName,
           isNull,
@@ -93,7 +99,10 @@ void main() {
         ('a' * 100, 'a' * 100),
         ('é' * 100, 'é' * 100),
         ('🎵' * 100, '🎵' * 100), // 100 runes, 200 UTF-16 units
-        ('<b>bold</b> [link](https://e.example)', '<b>bold</b> [link](https://e.example)'),
+        (
+          '<b>bold</b> [link](https://e.example)',
+          '<b>bold</b> [link](https://e.example)',
+        ),
       ]) {
         expect(
           LastfmStatus.fromJson({..._status(), 'app_name': raw}).appName,
@@ -128,9 +137,7 @@ void main() {
 
   group('status body', () {
     test('a connected, enabled user parses field by field', () {
-      final s = LastfmStatus.fromJson(_status(
-        recentProblems: [_problem()],
-      ));
+      final s = LastfmStatus.fromJson(_status(recentProblems: [_problem()]));
       expect(s.service, LastfmServerState.running);
       expect(s.state, LastfmAccountState.enabled);
       expect(s.needsReconnect, isFalse);
@@ -172,10 +179,16 @@ void main() {
         expect(LastfmStatus.fromJson(_status(state: e.key)).state, e.value);
       }
       for (final odd in <Object?>[null, 1, 'ENABLED', 'paused', true]) {
-        expect(LastfmStatus.fromJson(_status(service: odd)).service,
-            LastfmServerState.unknown, reason: '$odd');
-        expect(LastfmStatus.fromJson(_status(state: odd)).state,
-            LastfmAccountState.unknown, reason: '$odd');
+        expect(
+          LastfmStatus.fromJson(_status(service: odd)).service,
+          LastfmServerState.unknown,
+          reason: '$odd',
+        );
+        expect(
+          LastfmStatus.fromJson(_status(state: odd)).state,
+          LastfmAccountState.unknown,
+          reason: '$odd',
+        );
       }
     });
 
@@ -187,20 +200,31 @@ void main() {
         ('enabled', true),
         ('mystery', false),
       ]) {
-        expect(LastfmStatus.fromJson(_status(state: state)).isConnected,
-            connected, reason: state);
+        expect(
+          LastfmStatus.fromJson(_status(state: state)).isConnected,
+          connected,
+          reason: state,
+        );
       }
     });
 
     test('a user who never connected: nulls stay null, counts 0 as sent', () {
-      final s = LastfmStatus.fromJson(_status(
-        state: 'not_connected',
-        needsReconnect: null,
-        accountName: null,
-        connectionId: null,
-        counts: {'pending': 0, 'sent': 0, 'ignored': 0, 'failed': 0, 'dropped': 0},
-        lastSuccessAt: null,
-      ));
+      final s = LastfmStatus.fromJson(
+        _status(
+          state: 'not_connected',
+          needsReconnect: null,
+          accountName: null,
+          connectionId: null,
+          counts: {
+            'pending': 0,
+            'sent': 0,
+            'ignored': 0,
+            'failed': 0,
+            'dropped': 0,
+          },
+          lastSuccessAt: null,
+        ),
+      );
       expect(s.needsReconnect, isNull);
       expect(s.accountName, isNull);
       expect(s.connectionId, isNull);
@@ -211,21 +235,27 @@ void main() {
     });
 
     test('awaiting authorization carries the approval expiry', () {
-      final s = LastfmStatus.fromJson(_status(
-        state: 'awaiting_authorization',
-        approvalExpiresAt: 1800000600000,
-      ));
+      final s = LastfmStatus.fromJson(
+        _status(
+          state: 'awaiting_authorization',
+          approvalExpiresAt: 1800000600000,
+        ),
+      );
       expect(s.approvalExpiresAt, 1800000600000);
     });
 
     test('a missing or malformed count is unknown (null), never 0', () {
-      final s = LastfmStatus.fromJson(_status(counts: {
-        'pending': -1,
-        'sent': '4',
-        'ignored': 1.5,
-        'failed': null,
-        // dropped missing
-      }));
+      final s = LastfmStatus.fromJson(
+        _status(
+          counts: {
+            'pending': -1,
+            'sent': '4',
+            'ignored': 1.5,
+            'failed': null,
+            // dropped missing
+          },
+        ),
+      );
       expect(s.counts.pending, isNull);
       expect(s.counts.sent, isNull);
       expect(s.counts.ignored, isNull);
@@ -233,18 +263,23 @@ void main() {
       expect(s.counts.dropped, isNull);
       for (final odd in <Object?>[null, 'x', 3, const []]) {
         final c = LastfmStatus.fromJson(_status(counts: odd)).counts;
-        expect([c.pending, c.sent, c.ignored, c.failed, c.dropped],
-            everyElement(isNull), reason: '$odd');
+        expect(
+          [c.pending, c.sent, c.ignored, c.failed, c.dropped],
+          everyElement(isNull),
+          reason: '$odd',
+        );
       }
     });
 
     test('wrong-typed scalar fields are unknown, not coerced', () {
-      final s = LastfmStatus.fromJson(_status(
-        needsReconnect: 'false',
-        connectionId: 7,
-        approvalExpiresAt: '1800000600000',
-        lastSuccessAt: 1.0,
-      ));
+      final s = LastfmStatus.fromJson(
+        _status(
+          needsReconnect: 'false',
+          connectionId: 7,
+          approvalExpiresAt: '1800000600000',
+          lastSuccessAt: 1.0,
+        ),
+      );
       expect(s.needsReconnect, isNull);
       expect(s.connectionId, isNull);
       expect(s.approvalExpiresAt, isNull);
@@ -263,12 +298,14 @@ void main() {
         'nul\u0000', // Cc
         42,
       ]) {
-        expect(LastfmStatus.fromJson(_status(accountName: odd)).accountName,
-            isNull, reason: '$odd');
+        expect(
+          LastfmStatus.fromJson(_status(accountName: odd)).accountName,
+          isNull,
+          reason: '$odd',
+        );
       }
       for (final ok in ['a' * 64, 'RJ', 'Ünïcødé-名前', 'with space']) {
-        expect(LastfmStatus.fromJson(_status(accountName: ok)).accountName,
-            ok);
+        expect(LastfmStatus.fromJson(_status(accountName: ok)).accountName, ok);
       }
     });
 
@@ -278,8 +315,11 @@ void main() {
         'are kept', () {
       for (final odd in ['.', '..']) {
         expect(plausibleLastfmAccountName(odd), isNull, reason: odd);
-        expect(LastfmStatus.fromJson(_status(accountName: odd)).accountName,
-            isNull, reason: odd);
+        expect(
+          LastfmStatus.fromJson(_status(accountName: odd)).accountName,
+          isNull,
+          reason: odd,
+        );
         expect(
           LastfmCompleted.fromJson({
             'connection_id': 'x',
@@ -297,31 +337,41 @@ void main() {
 
     // The server lists a damaged listen with artist and
     // track null. Unknown is not "none": the row is kept, its names unknown.
-    test('a damaged row (artist and track null) is kept, its names unknown',
-        () {
-      final s = LastfmStatus.fromJson(_status(recentProblems: [
-        _problem(artist: null, track: null, status: 'failed', code: null),
-      ]));
-      expect(s.recentProblems, hasLength(1));
-      final p = s.recentProblems.single;
-      expect(p.artist, isNull);
-      expect(p.track, isNull);
-      expect(p.listenedAt, 1799990000000);
-      expect(p.status, 'failed');
-      expect(p.code, isNull);
-    });
+    test(
+      'a damaged row (artist and track null) is kept, its names unknown',
+      () {
+        final s = LastfmStatus.fromJson(
+          _status(
+            recentProblems: [
+              _problem(artist: null, track: null, status: 'failed', code: null),
+            ],
+          ),
+        );
+        expect(s.recentProblems, hasLength(1));
+        final p = s.recentProblems.single;
+        expect(p.artist, isNull);
+        expect(p.track, isNull);
+        expect(p.listenedAt, 1799990000000);
+        expect(p.status, 'failed');
+        expect(p.code, isNull);
+      },
+    );
 
     test('malformed problem rows are skipped; at most 20 are kept', () {
-      final s = LastfmStatus.fromJson(_status(recentProblems: [
-        _problem(artist: 3),
-        _problem(track: 3),
-        _problem(listenedAt: '1'),
-        _problem(status: null),
-        'not a row',
-        null,
-        _problem(code: null), // a row without a code is still a row
-        for (var i = 0; i < 25; i++) _problem(track: 'T$i'),
-      ]));
+      final s = LastfmStatus.fromJson(
+        _status(
+          recentProblems: [
+            _problem(artist: 3),
+            _problem(track: 3),
+            _problem(listenedAt: '1'),
+            _problem(status: null),
+            'not a row',
+            null,
+            _problem(code: null), // a row without a code is still a row
+            for (var i = 0; i < 25; i++) _problem(track: 'T$i'),
+          ],
+        ),
+      );
       expect(s.recentProblems, hasLength(20));
       expect(s.recentProblems.first.code, isNull);
       expect(s.recentProblems.first.track, 'Hoppípolla');
@@ -330,9 +380,16 @@ void main() {
     });
 
     test('recent_problems that is not a list is empty', () {
-      for (final odd in <Object?>[null, 'x', {'a': 1}]) {
-        expect(LastfmStatus.fromJson(_status(recentProblems: odd))
-            .recentProblems, isEmpty, reason: '$odd');
+      for (final odd in <Object?>[
+        null,
+        'x',
+        {'a': 1},
+      ]) {
+        expect(
+          LastfmStatus.fromJson(_status(recentProblems: odd)).recentProblems,
+          isEmpty,
+          reason: '$odd',
+        );
       }
     });
 
@@ -347,16 +404,20 @@ void main() {
 
   group('connect answer', () {
     test('a valid authorization URL and expiry', () {
-      final a = LastfmAuthorization.fromJson(
-          {'authorization_url': _url, 'expires_at': 1800000600000});
+      final a = LastfmAuthorization.fromJson({
+        'authorization_url': _url,
+        'expires_at': 1800000600000,
+      });
       expect(a, isNotNull);
       expect(a!.url.uri.queryParameters['token'], _token);
       expect(a.expiresAt, 1800000600000);
     });
 
     test('a missing or malformed expiry is unknown', () {
-      final a = LastfmAuthorization.fromJson(
-          {'authorization_url': _url, 'expires_at': 'soon'});
+      final a = LastfmAuthorization.fromJson({
+        'authorization_url': _url,
+        'expires_at': 'soon',
+      });
       expect(a!.expiresAt, isNull);
     });
 
@@ -367,15 +428,22 @@ void main() {
         'https://evil.example/api/auth/?api_key=$_key&token=$_token',
         '$_url#frag',
       ]) {
-        expect(LastfmAuthorization.fromJson(
-                {'authorization_url': odd, 'expires_at': 1}),
-            isNull, reason: '$odd');
+        expect(
+          LastfmAuthorization.fromJson({
+            'authorization_url': odd,
+            'expires_at': 1,
+          }),
+          isNull,
+          reason: '$odd',
+        );
       }
     });
 
     test('the parsed value never prints the URL or the token', () {
-      final a = LastfmAuthorization.fromJson(
-          {'authorization_url': _url, 'expires_at': 1})!;
+      final a = LastfmAuthorization.fromJson({
+        'authorization_url': _url,
+        'expires_at': 1,
+      })!;
       expect('$a'.contains(_token), isFalse);
       expect('$a'.contains(_key), isFalse);
     });
@@ -394,11 +462,14 @@ void main() {
     });
 
     test('a same-account repair can answer enabled', () {
-      expect(LastfmCompleted.fromJson({
-        'connection_id': 'x',
-        'account_name': 'listener_01',
-        'state': 'enabled',
-      })!.state, LastfmAccountState.enabled);
+      expect(
+        LastfmCompleted.fromJson({
+          'connection_id': 'x',
+          'account_name': 'listener_01',
+          'state': 'enabled',
+        })!.state,
+        LastfmAccountState.enabled,
+      );
     });
 
     test('missing, malformed or implausible fields: refused', () {

@@ -227,19 +227,24 @@ void main() {
       expect(losses.unsentReviews, 0);
     });
 
-    test('counts confirmed reviews and cancels the server has not answered',
-        () async {
-      await intent('review_submitted', draft: _draft); // a review, not a draft
-      await intent('review_submitted', pickedHere: false);
-      await intent('cancelling');
-      await intent('cancelling', pickedHere: false);
-      await intent('cancelling', zipChild: true);
-      final losses = await counter().count();
-      expect(losses.unsentReviews, 2);
-      expect(losses.reviewDrafts, 0);
-      expect(losses.unsentCancels, 3);
-      expect(losses.unsentUploads, 0);
-    });
+    test(
+      'counts confirmed reviews and cancels the server has not answered',
+      () async {
+        await intent(
+          'review_submitted',
+          draft: _draft,
+        ); // a review, not a draft
+        await intent('review_submitted', pickedHere: false);
+        await intent('cancelling');
+        await intent('cancelling', pickedHere: false);
+        await intent('cancelling', zipChild: true);
+        final losses = await counter().count();
+        expect(losses.unsentReviews, 2);
+        expect(losses.reviewDrafts, 0);
+        expect(losses.unsentCancels, 3);
+        expect(losses.unsentUploads, 0);
+      },
+    );
 
     test('counts deletions as the Disconnect confirmation does (the tracks '
         'of unanswered deletions, an unreadable one as 1), split into never '
@@ -291,20 +296,22 @@ void main() {
       expect(losses.lines, [_uncounted]);
     });
 
-    test('unreadable deletions are unknown; the uploads are still counted',
-        () async {
-      await intent('allocated');
-      final b = ServerBindingRepository(db);
-      final losses = await counter(
-        binding: b,
-        submissions: _UnreadableSubmissions(db: db, binding: b, clock: clock),
-      ).count();
-      expect(losses.unsentUploads, 1);
-      expect(losses.unsentDeletions, isNull);
-      expect(losses.unconfirmedDeletions, isNull);
-      expect(losses.isEmpty, isFalse);
-      expect(losses.lines, ["1 upload that didn't finish", _uncounted]);
-    });
+    test(
+      'unreadable deletions are unknown; the uploads are still counted',
+      () async {
+        await intent('allocated');
+        final b = ServerBindingRepository(db);
+        final losses = await counter(
+          binding: b,
+          submissions: _UnreadableSubmissions(db: db, binding: b, clock: clock),
+        ).count();
+        expect(losses.unsentUploads, 1);
+        expect(losses.unsentDeletions, isNull);
+        expect(losses.unconfirmedDeletions, isNull);
+        expect(losses.isEmpty, isFalse);
+        expect(losses.lines, ["1 upload that didn't finish", _uncounted]);
+      },
+    );
 
     test('the scope provider counts the scope database', () async {
       await intent('allocated');

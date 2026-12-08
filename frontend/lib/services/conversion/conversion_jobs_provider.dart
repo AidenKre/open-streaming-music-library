@@ -117,12 +117,14 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     required int? targetBitrateKbps,
     required int? baseRevision,
   }) async {
-    final job = await ref.read(jobsApiProvider).postConversionJob(
-      uuidId: uuidId,
-      targetCodec: targetCodec,
-      targetBitrateKbps: targetBitrateKbps,
-      baseRevision: baseRevision,
-    );
+    final job = await ref
+        .read(jobsApiProvider)
+        .postConversionJob(
+          uuidId: uuidId,
+          targetCodec: targetCodec,
+          targetBitrateKbps: targetBitrateKbps,
+          baseRevision: baseRevision,
+        );
     if (_disposed) return job;
     _publish(_merge(state, [job]));
     _consecutiveFailures = 0;
@@ -149,7 +151,9 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     if (!cancelled || _disposed) return;
     final existing = _findByJobId(jobId);
     if (existing != null) {
-      _publish(_merge(state, [existing.withStatus(const ConversionCancelled())]));
+      _publish(
+        _merge(state, [existing.withStatus(const ConversionCancelled())]),
+      );
     }
   }
 
@@ -178,7 +182,10 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     final job = _findByJobId(jobId);
     if (job == null || !job.isFailed) return;
     _dismissed.add(jobId);
-    _publish([for (final j in state) if (j.jobId != jobId) j]);
+    _publish([
+      for (final j in state)
+        if (j.jobId != jobId) j,
+    ]);
     if (_disposed) return;
     await _saveDismissal(jobId);
   }
@@ -325,8 +332,9 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
           failedCursor = next;
         }
         if (fetched.isNotEmpty) {
-          final stored =
-              await ref.read(dismissedConversionFailuresProvider).read();
+          final stored = await ref
+              .read(dismissedConversionFailuresProvider)
+              .read();
           if (_disposed) return true;
           failed.addAll(
             fetched.where((j) => j.isFailed && !stored.contains(j.jobId)),
@@ -382,9 +390,9 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     final superseded = <int>[];
     failed.removeWhere((j) {
       if (_dismissed.contains(j.jobId)) return true;
-      final later = state.followedBy(active).any(
-        (o) => o.uuidId == j.uuidId && o.jobId > j.jobId,
-      );
+      final later = state
+          .followedBy(active)
+          .any((o) => o.uuidId == j.uuidId && o.jobId > j.jobId);
       if (later) superseded.add(j.jobId);
       return later;
     });
@@ -405,7 +413,9 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     if (!_disposed && generation == _discoveryGeneration) {
       ref
           .read(conversionsReadProvider.notifier)
-          .set(failureLookupOk ? ConversionsRead.loaded : ConversionsRead.failed);
+          .set(
+            failureLookupOk ? ConversionsRead.loaded : ConversionsRead.failed,
+          );
     }
 
     // A finished conversion bumped the track's codec/revision server-side;
@@ -413,9 +423,7 @@ class ConversionJobsNotifier extends Notifier<List<ConversionJob>> {
     // see it. Once per poll, however many jobs finished together.
     if (finishedOne && !_disposed) {
       unawaited(
-        ref.read(trackSyncProvider.notifier).syncFresh().catchError((
-          Object e,
-        ) {
+        ref.read(trackSyncProvider.notifier).syncFresh().catchError((Object e) {
           debugPrint('Post-conversion sync failed: $e');
           return false;
         }),

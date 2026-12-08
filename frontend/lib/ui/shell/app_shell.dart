@@ -241,7 +241,8 @@ class AppShellState extends ConsumerState<AppShell> {
     final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     // In a landscape keyboard viewport the bar can leave less than one
     // input row. Give that space to the editor until the keyboard closes.
-    final compactKeyboard = keyboardUp &&
+    final compactKeyboard =
+        keyboardUp &&
         MediaQuery.sizeOf(context).height -
                 MediaQuery.viewInsetsOf(context).bottom <
             _topBarHeight + kMinInteractiveDimension + 16;

@@ -95,9 +95,7 @@ Future<AdvertisedFeature<T>?> readFeature<T>(
   FutureProvider<AdvertisedFeature<T>?> provider,
 ) async {
   try {
-    return await ref
-        .read(provider.future)
-        .timeout(const Duration(seconds: 10));
+    return await ref.read(provider.future).timeout(const Duration(seconds: 10));
   } catch (e) {
     throw FeatureUnread(e);
   }

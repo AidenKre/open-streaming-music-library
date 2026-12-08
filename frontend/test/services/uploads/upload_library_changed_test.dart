@@ -20,7 +20,8 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 import '../../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/zip_children_load_all.dart';
-import '../../helpers/upload_manager_harness.dart' show UploadsOverviewWithRows, overviewOfIntents;
+import '../../helpers/upload_manager_harness.dart'
+    show UploadsOverviewWithRows, overviewOfIntents;
 
 const _code = 'upload_library_changed';
 // A single file: Cancel removes the refused copy (added again without it,
@@ -94,8 +95,7 @@ void main() {
       availability: availability,
     );
 
-    test('it needs attention, offers Cancel, and neither review nor retry',
-        () {
+    test('it needs attention, offers Cancel, and neither review nor retry', () {
       final row = overview().rows.single;
       expect(row.statusText, "Can't be imported");
       expect(row.detailText, _words);
@@ -149,11 +149,13 @@ void main() {
 
     test('from the item read alone, the same', () {
       final v = ReviewItemView.of(
-        item: _item(error: {
-          'code': _code,
-          'message': 'raw server text',
-          'retryable': false,
-        }),
+        item: _item(
+          error: {
+            'code': _code,
+            'message': 'raw server text',
+            'retryable': false,
+          },
+        ),
         online: true,
       );
       expect(v.errorText, _words);
@@ -202,14 +204,22 @@ void main() {
     api.onListItems = (batch, after) async => UploadItemPage.fromJson({
       'items': [
         {
-          ...itemJson('c1', batchUuid: 'b-1', state: 'review_ready',
-              error: {'code': _code, 'message': 'x', 'retryable': false}),
+          ...itemJson(
+            'c1',
+            batchUuid: 'b-1',
+            state: 'review_ready',
+            error: {'code': _code, 'message': 'x', 'retryable': false},
+          ),
           'parent_item_uuid': 'zip',
           'member_order_key': 'd/01.flac',
         },
         {
-          ...itemJson('c2', batchUuid: 'b-1', state: 'review_ready',
-              selectionIndex: 1),
+          ...itemJson(
+            'c2',
+            batchUuid: 'b-1',
+            state: 'review_ready',
+            selectionIndex: 1,
+          ),
           'parent_item_uuid': 'zip',
           'member_order_key': 'd/02.flac',
         },

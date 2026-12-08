@@ -25,25 +25,30 @@ class _NoRecovery extends RecoveryService {
 /// The app root keeps playbackWiringProvider alive for the whole provider
 /// scope, from before StartupGate has connected.
 void main() {
-  testWidgets('the app root binds OS media input for the scope lifetime',
-      (tester) async {
+  testWidgets('the app root binds OS media input for the scope lifetime', (
+    tester,
+  ) async {
     SharedPreferences.setMockInitialValues({}); // login screen, no session
     final db = testDatabase();
     final bridge = AudioServiceBridge();
     final controls = FakePlayerControls();
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        apiClientProvider.overrideWithValue(testApiClient(
-          'http://localhost:8000',
-          MockClient((_) async => fail('login screen makes no requests')),
-        )),
-        databaseProvider.overrideWithValue(db),
-        audioServiceProvider.overrideWithValue(bridge),
-        playerControlsProvider.overrideWithValue(controls),
-        recoveryServiceProvider.overrideWith(_NoRecovery.new),
-      ],
-      child: const Frontend(),
-    ));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(
+            testApiClient(
+              'http://localhost:8000',
+              MockClient((_) async => fail('login screen makes no requests')),
+            ),
+          ),
+          databaseProvider.overrideWithValue(db),
+          audioServiceProvider.overrideWithValue(bridge),
+          playerControlsProvider.overrideWithValue(controls),
+          recoveryServiceProvider.overrideWith(_NoRecovery.new),
+        ],
+        child: const Frontend(),
+      ),
+    );
     await tester.pump();
     await bridge.play();
     expect(controls.calls, ['play']);

@@ -50,8 +50,7 @@ class _Seen {
   final String? authorization;
 
   bool get carriesToken =>
-      authorization != null ||
-      url.queryParameters.containsKey('access_token');
+      authorization != null || url.queryParameters.containsKey('access_token');
 
   @override
   String toString() =>
@@ -64,9 +63,11 @@ class _SpyArtCache extends Fake implements BaseCacheManager {
   final calls = <({String url, Map<String, String>? headers})>[];
 
   Iterable<({String url, Map<String, String>? headers})> withToken() =>
-      calls.where((c) => (c.headers ?? const {})
-          .keys
-          .any((k) => k.toLowerCase() == 'authorization'));
+      calls.where(
+        (c) => (c.headers ?? const {}).keys.any(
+          (k) => k.toLowerCase() == 'authorization',
+        ),
+      );
 
   @override
   Future<File> getSingleFile(
@@ -79,32 +80,37 @@ class _SpyArtCache extends Fake implements BaseCacheManager {
   }
 
   @override
-  Future<FileInfo?> getFileFromCache(String key,
-          {bool ignoreMemCache = false}) async =>
-      null;
+  Future<FileInfo?> getFileFromCache(
+    String key, {
+    bool ignoreMemCache = false,
+  }) async => null;
 }
 
-http.Response _json(Object body) => http.Response(jsonEncode(body), 200,
-    headers: {'content-type': 'application/json'});
+http.Response _json(Object body) => http.Response(
+  jsonEncode(body),
+  200,
+  headers: {'content-type': 'application/json'},
+);
 
 /// A server at the saved URL: healthy, reporting [instanceId]. With [hold],
 /// each identity probe waits for it before answering.
-Future<http.Response> Function(http.Request) _serverWith(String instanceId,
-        {Future<void> Function()? hold}) =>
-    (req) async {
-      switch (req.url.path) {
-        case '/' || '':
-          return _json({'message': 'Healthy'});
-        case '/app/info':
-          await hold?.call();
-          return _json({
-            'server': {'instance_id': instanceId},
-            'auth': {'version': 1, 'signup_enabled': false},
-          });
-        default:
-          return _json({});
-      }
-    };
+Future<http.Response> Function(http.Request) _serverWith(
+  String instanceId, {
+  Future<void> Function()? hold,
+}) => (req) async {
+  switch (req.url.path) {
+    case '/' || '':
+      return _json({'message': 'Healthy'});
+    case '/app/info':
+      await hold?.call();
+      return _json({
+        'server': {'instance_id': instanceId},
+        'auth': {'version': 1, 'signup_enabled': false},
+      });
+    default:
+      return _json({});
+  }
+};
 
 void main() {
   late AppDatabase db;
@@ -178,28 +184,37 @@ void main() {
 
     expect(start.kind, SessionStartKind.offline);
     expect(c.read(offlineModeProvider), isTrue);
-    expect(seen.where((r) => r.url.path == '/' || r.url.path.isEmpty).length,
-        greaterThan(1),
-        reason: 'the launch check and at least one offline poll were sent');
-    expect(seen.where((r) => r.url.path == '/app/info'), isNotEmpty,
-        reason: 'the gate tried to verify');
-    expect(c.read(serverBindingGateProvider).maySendTokenTo('http://s'),
-        isFalse);
+    expect(
+      seen.where((r) => r.url.path == '/' || r.url.path.isEmpty).length,
+      greaterThan(1),
+      reason: 'the launch check and at least one offline poll were sent',
+    );
+    expect(
+      seen.where((r) => r.url.path == '/app/info'),
+      isNotEmpty,
+      reason: 'the gate tried to verify',
+    );
+    expect(
+      c.read(serverBindingGateProvider).maySendTokenTo('http://s'),
+      isFalse,
+    );
     expect(withToken(), isEmpty);
   });
 
-  test('logout with the server unreachable sends no request with the token',
-      () async {
-    final c = scope();
-    await launch(c);
-    seen.clear();
+  test(
+    'logout with the server unreachable sends no request with the token',
+    () async {
+      final c = scope();
+      await launch(c);
+      seen.clear();
 
-    await c.read(sessionServiceProvider).logout();
-    await pumpEventQueue(times: 50);
+      await c.read(sessionServiceProvider).logout();
+      await pumpEventQueue(times: 50);
 
-    expect(withToken(), isEmpty);
-    expect(await store.read(), isNull);
-  });
+      expect(withToken(), isEmpty);
+      expect(await store.read(), isNull);
+    },
+  );
 
   // Covers the session, gate and logout requests only; cover art and app
   // info have their own tests below.
@@ -210,8 +225,10 @@ void main() {
 
     await launch(c);
     await pumpEventQueue(times: 50);
-    expect(c.read(serverBindingGateProvider).state,
-        isA<BindingDifferentServer>());
+    expect(
+      c.read(serverBindingGateProvider).state,
+      isA<BindingDifferentServer>(),
+    );
     await c.read(sessionServiceProvider).logout();
     await pumpEventQueue(times: 50);
 
@@ -219,52 +236,62 @@ void main() {
     expect(withToken(), isEmpty);
   });
 
-  test('control: once the bound server is verified, requests carry the token',
-      () async {
-    server = _serverWith('inst-A');
-    final c = scope();
+  test(
+    'control: once the bound server is verified, requests carry the token',
+    () async {
+      server = _serverWith('inst-A');
+      final c = scope();
 
-    await launch(c);
-    await pumpEventQueue(times: 50);
-    expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
+      await launch(c);
+      await pumpEventQueue(times: 50);
+      expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
 
-    await c.read(apiClientProvider).getJson(['tracks']);
+      await c.read(apiClientProvider).getJson(['tracks']);
 
-    expect(seen.last.url.path, '/tracks');
-    expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
-  });
+      expect(seen.last.url.path, '/tracks');
+      expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
+    },
+  );
 
   // A Wi-Fi sign-in page answering at the saved address at launch is "can't
   // reach your server": offline, the sign-in kept, and the page gets no token.
   // Once the real server answers, the session goes on without a new sign-in.
-  test('a Wi-Fi sign-in page at launch: offline, no token sent to it; the '
-      'real server later: the session continues with the kept sign-in',
-      () async {
-    server = (_) async => http.Response('<html>Wi-Fi: log in</html>', 200,
-        headers: {'content-type': 'text/html'});
-    final c = scope();
+  test(
+    'a Wi-Fi sign-in page at launch: offline, no token sent to it; the '
+    'real server later: the session continues with the kept sign-in',
+    () async {
+      server = (_) async => http.Response(
+        '<html>Wi-Fi: log in</html>',
+        200,
+        headers: {'content-type': 'text/html'},
+      );
+      final c = scope();
 
-    final start = await launch(c);
-    await pumpEventQueue(times: 50); // offline polls run (zero interval)
-    expect(start.kind, SessionStartKind.offline);
-    expect(c.read(offlineModeProvider), isTrue);
-    expect(await store.read(), testCredentials);
+      final start = await launch(c);
+      await pumpEventQueue(times: 50); // offline polls run (zero interval)
+      expect(start.kind, SessionStartKind.offline);
+      expect(c.read(offlineModeProvider), isTrue);
+      expect(await store.read(), testCredentials);
 
-    server = _serverWith('inst-A');
-    await pumpEventQueue(times: 50); // the next poll finds the server
-    expect(c.read(offlineModeProvider), isFalse);
-    // The app's networkRecovered edge starts a new verification.
-    unawaited(c.read(serverBindingGateProvider).startConnection('http://s'));
-    await pumpEventQueue(times: 50);
-    expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
-    final before = seen.length;
-    await c.read(apiClientProvider).getJson(['tracks']);
+      server = _serverWith('inst-A');
+      await pumpEventQueue(times: 50); // the next poll finds the server
+      expect(c.read(offlineModeProvider), isFalse);
+      // The app's networkRecovered edge starts a new verification.
+      unawaited(c.read(serverBindingGateProvider).startConnection('http://s'));
+      await pumpEventQueue(times: 50);
+      expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
+      final before = seen.length;
+      await c.read(apiClientProvider).getJson(['tracks']);
 
-    expect(seen.sublist(0, before).where((r) => r.carriesToken), isEmpty,
-        reason: 'nothing before the verification carried the token');
-    expect(seen.last.url.path, '/tracks');
-    expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
-  });
+      expect(
+        seen.sublist(0, before).where((r) => r.carriesToken),
+        isEmpty,
+        reason: 'nothing before the verification carried the token',
+      );
+      expect(seen.last.url.path, '/tracks');
+      expect(seen.last.authorization, 'Bearer ${testCredentials.token}');
+    },
+  );
 
   // Cover art goes through the cache manager, not the token client. It attaches
   // the token only while the gate allows it for the session URL: during the
@@ -275,10 +302,12 @@ void main() {
 
     ProviderContainer artScope() {
       art = _SpyArtCache();
-      final c = scope(extra: [
-        coverArtDiskCacheProvider.overrideWithValue(art),
-        coverArtDirectoryProvider.overrideWithValue(dir),
-      ]);
+      final c = scope(
+        extra: [
+          coverArtDiskCacheProvider.overrideWithValue(art),
+          coverArtDirectoryProvider.overrideWithValue(dir),
+        ],
+      );
       return c;
     }
 
@@ -292,8 +321,10 @@ void main() {
       final early = covers.resolveArtUri(hasAlbumArt: true, coverArtId: 2);
       await launch(c);
       await pumpEventQueue(times: 50);
-      expect(c.read(serverBindingGateProvider).state,
-          isA<BindingDifferentServer>());
+      expect(
+        c.read(serverBindingGateProvider).state,
+        isA<BindingDifferentServer>(),
+      );
 
       covers.prefetch([3]); // after the verdict
       final late = await covers.resolveArtUri(hasAlbumArt: true, coverArtId: 4);
@@ -344,8 +375,9 @@ void main() {
       expect(c.read(serverBindingGateProvider).state, isA<BindingVerified>());
 
       expect(art.calls.single.url, 'http://s/cover_art/1');
-      expect(art.calls.single.headers,
-          {'Authorization': 'Bearer ${testCredentials.token}'});
+      expect(art.calls.single.headers, {
+        'Authorization': 'Bearer ${testCredentials.token}',
+      });
     });
   });
 
@@ -367,8 +399,11 @@ void main() {
       unawaited(gate.startConnection('http://s')); // appResume edge
       final request = c.read(apiClientProvider).getJson(['tracks']);
       await pumpEventQueue(times: 20);
-      expect(seen.where((r) => r.url.path == '/tracks'), isEmpty,
-          reason: 'it waits for the re-probe');
+      expect(
+        seen.where((r) => r.url.path == '/tracks'),
+        isEmpty,
+        reason: 'it waits for the re-probe',
+      );
 
       hold.complete();
       await request;
@@ -386,11 +421,16 @@ void main() {
       await pumpEventQueue(times: 50);
       expect(c.read(serverBindingGateProvider).state, isA<BindingUnverified>());
 
-      await expectLater(c.read(apiClientProvider).getJson(['tracks']),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        c.read(apiClientProvider).getJson(['tracks']),
+        throwsA(isA<TokenWithheldException>()),
+      );
       expect(seen.where((r) => r.url.path == '/tracks'), isEmpty);
-      expect(c.read(offlineModeProvider), isFalse,
-          reason: 'a withheld request is not a lost connection');
+      expect(
+        c.read(offlineModeProvider),
+        isFalse,
+        reason: 'a withheld request is not a lost connection',
+      );
       expect(withToken(), isEmpty);
     });
 
@@ -399,11 +439,15 @@ void main() {
       final c = scope();
       await launch(c);
       await pumpEventQueue(times: 50);
-      expect(c.read(serverBindingGateProvider).state,
-          isA<BindingDifferentServer>());
+      expect(
+        c.read(serverBindingGateProvider).state,
+        isA<BindingDifferentServer>(),
+      );
 
-      await expectLater(c.read(apiClientProvider).getJson(['tracks']),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        c.read(apiClientProvider).getJson(['tracks']),
+        throwsA(isA<TokenWithheldException>()),
+      );
       expect(withToken(), isEmpty);
     });
 
@@ -416,19 +460,25 @@ void main() {
       c.read(offlineModeProvider.notifier).enterOffline();
       c.read(offlineModeProvider.notifier).cancelOfflinePolling();
 
-      await expectLater(c.read(apiClientProvider).getJson(['tracks']),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        c.read(apiClientProvider).getJson(['tracks']),
+        throwsA(isA<TokenWithheldException>()),
+      );
       expect(seen.where((r) => r.url.path == '/tracks'), isEmpty);
     });
 
-    test('before the gate has started (no check running): withheld at once',
-        () async {
-      server = _serverWith('inst-A');
-      final c = scope();
-      await expectLater(c.read(apiClientProvider).getJson(['tracks']),
-          throwsA(isA<TokenWithheldException>()));
-      expect(seen, isEmpty);
-    });
+    test(
+      'before the gate has started (no check running): withheld at once',
+      () async {
+        server = _serverWith('inst-A');
+        final c = scope();
+        await expectLater(
+          c.read(apiClientProvider).getJson(['tracks']),
+          throwsA(isA<TokenWithheldException>()),
+        );
+        expect(seen, isEmpty);
+      },
+    );
   });
 
   // /app/info is a public, user-independent path, so the capabilities read
@@ -454,8 +504,11 @@ void main() {
     await pumpEventQueue(times: 20);
 
     final reads = seen.where((r) => r.url.path == '/app/info');
-    expect(reads.length, greaterThan(early + 1),
-        reason: 'the gate probe and the re-read both went out');
+    expect(
+      reads.length,
+      greaterThan(early + 1),
+      reason: 'the gate probe and the re-read both went out',
+    );
     expect(reads.where((r) => r.carriesToken), isEmpty, reason: '$reads');
   });
 }

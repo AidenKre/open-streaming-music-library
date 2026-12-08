@@ -71,17 +71,17 @@ class TrackMetadataDto {
   /// The server's value of the editable field [key] (a key of
   /// `defaultEditableTrackFields`); null for an unknown key.
   Object? editableValue(String key) => switch (key) {
-        'title' => title,
-        'artist' => artist,
-        'album' => album,
-        'album_artist' => albumArtist,
-        'year' => year,
-        'date' => date,
-        'genre' => genre,
-        'track_number' => trackNumber,
-        'disc_number' => discNumber,
-        _ => null,
-      };
+    'title' => title,
+    'artist' => artist,
+    'album' => album,
+    'album_artist' => albumArtist,
+    'year' => year,
+    'date' => date,
+    'genre' => genre,
+    'track_number' => trackNumber,
+    'disc_number' => discNumber,
+    _ => null,
+  };
 
   /// Duration, sample rate and channels are never really 0: a pre-v10
   /// server sends 0 as its "unknown" stand-in, and its later

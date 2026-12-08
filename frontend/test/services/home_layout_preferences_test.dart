@@ -52,59 +52,72 @@ void main() {
     expect(prefs.isHidden(more), isFalse);
   });
 
-  test('hiding a section is visible at once and survives a new session',
-      () async {
-    final first = container();
-    await load(first);
-    await first
-        .read(homeLayoutPreferencesProvider.notifier)
-        .setHidden(rediscover, true);
-    final now = first.read(homeLayoutPreferencesProvider).value!;
-    expect(now.isHidden(rediscover), isTrue);
-    expect(now.isHidden(more), isFalse);
+  test(
+    'hiding a section is visible at once and survives a new session',
+    () async {
+      final first = container();
+      await load(first);
+      await first
+          .read(homeLayoutPreferencesProvider.notifier)
+          .setHidden(rediscover, true);
+      final now = first.read(homeLayoutPreferencesProvider).value!;
+      expect(now.isHidden(rediscover), isTrue);
+      expect(now.isHidden(more), isFalse);
 
-    // A new app session reads the stored preference.
-    final second = await load(container());
-    expect(second.isHidden(rediscover), isTrue);
-    expect(second.isHidden(more), isFalse);
-  });
+      // A new app session reads the stored preference.
+      final second = await load(container());
+      expect(second.isHidden(rediscover), isTrue);
+      expect(second.isHidden(more), isFalse);
+    },
+  );
 
-  test('showing a hidden section again removes it from the stored set',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'settings.homeHiddenSections': [rediscover, more],
-    });
-    final c = container();
-    final before = await load(c);
-    expect(before.hidden, {rediscover, more});
+  test(
+    'showing a hidden section again removes it from the stored set',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'settings.homeHiddenSections': [rediscover, more],
+      });
+      final c = container();
+      final before = await load(c);
+      expect(before.hidden, {rediscover, more});
 
-    await c.read(homeLayoutPreferencesProvider.notifier).setHidden(more, false);
-    expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {rediscover});
+      await c
+          .read(homeLayoutPreferencesProvider.notifier)
+          .setHidden(more, false);
+      expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {rediscover});
 
-    final again = await load(container());
-    expect(again.hidden, {rediscover});
-  });
+      final again = await load(container());
+      expect(again.hidden, {rediscover});
+    },
+  );
 
   // A refused save must not look saved. The toggle's error report
   // shows (the call throws) and the published state stays as stored.
-  test('a save the platform refuses throws and keeps the stored state',
-      () async {
-    final refusing = _RefusingPrefs([more]);
-    final c = ProviderContainer(overrides: [
-      sharedPreferencesProvider.overrideWith((_) async => refusing),
-    ]);
-    addTearDown(c.dispose);
-    await load(c);
+  test(
+    'a save the platform refuses throws and keeps the stored state',
+    () async {
+      final refusing = _RefusingPrefs([more]);
+      final c = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWith((_) async => refusing),
+        ],
+      );
+      addTearDown(c.dispose);
+      await load(c);
 
-    final error = await c
-        .read(homeLayoutPreferencesProvider.notifier)
-        .setHidden(rediscover, true)
-        .then<Object?>((_) => null, onError: (Object e) => e);
-    expect(refusing.writes, hasLength(1), reason: 'the save was attempted');
-    expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {more},
-        reason: 'the rail is still shown');
-    expect(error, isNotNull, reason: 'the toggle reports the failed save');
-  });
+      final error = await c
+          .read(homeLayoutPreferencesProvider.notifier)
+          .setHidden(rediscover, true)
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect(refusing.writes, hasLength(1), reason: 'the save was attempted');
+      expect(
+        c.read(homeLayoutPreferencesProvider).value!.hidden,
+        {more},
+        reason: 'the rail is still shown',
+      );
+      expect(error, isNotNull, reason: 'the toggle reports the failed save');
+    },
+  );
 
   test('setting the same value twice changes nothing', () async {
     final c = container();
@@ -112,8 +125,9 @@ void main() {
     final notifier = c.read(homeLayoutPreferencesProvider.notifier);
     await notifier.setHidden(more, true);
     await notifier.setHidden(more, true);
-    final stored = (await SharedPreferences.getInstance())
-        .getStringList('settings.homeHiddenSections');
+    final stored = (await SharedPreferences.getInstance()).getStringList(
+      'settings.homeHiddenSections',
+    );
     expect(stored, [more]);
     await notifier.setHidden(rediscover, false);
     expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {more});
@@ -128,7 +142,10 @@ void main() {
       notifier.setHidden(rediscover, true),
       notifier.setHidden(more, true),
     ]);
-    expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {rediscover, more});
+    expect(c.read(homeLayoutPreferencesProvider).value!.hidden, {
+      rediscover,
+      more,
+    });
     final again = await load(container());
     expect(again.hidden, {rediscover, more});
   });

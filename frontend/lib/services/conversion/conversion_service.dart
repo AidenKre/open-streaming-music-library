@@ -144,9 +144,7 @@ class ConversionService {
         ? _ref.read(appInfoProvider.future)
         : appInfoBeforeSync);
     if (!_advertisesConvert(appInfo)) {
-      return const ConversionRefused(
-        "This server doesn't support conversion.",
-      );
+      return const ConversionRefused("This server doesn't support conversion.");
     }
     final allowedTargets = appInfo.conversion.allowedFor(current.codec);
     if (allowedTargets.isEmpty) {
@@ -343,7 +341,8 @@ String conversionErrorMessage(Object error) {
       return 'Track or its file was not found on the server.';
     case 507:
       return switch (error.errorCode) {
-        'free_space_unknown' => 'Could not start the conversion. Try again later.',
+        'free_space_unknown' =>
+          'Could not start the conversion. Try again later.',
         _ => 'Not enough disk space on the server.',
       };
     case 503:

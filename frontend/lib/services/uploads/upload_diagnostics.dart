@@ -36,61 +36,62 @@ class UploadDiagnostics {
 }
 
 /// Emits on every change to the upload intents; zeros without a binding.
-final uploadDiagnosticsProvider =
-    StreamProvider.autoDispose<UploadDiagnostics>((ref) async* {
-  final db = ref.read(databaseProvider);
-  final token = (await ref.read(serverBindingRepositoryProvider).current())
-      ?.localBindingId;
-  if (token == null) {
-    yield const UploadDiagnostics(
-      pending: 0,
-      quarantined: 0,
-      waitingForFolder: 0,
-      preparing: 0,
-      earlierSignIn: 0,
-    );
-    return;
-  }
-  yield* db
-      .customSelect(
-        "SELECT 'intent' AS kind, local_binding_id, last_state AS state, "
-        'COUNT(*) AS n '
-        'FROM upload_intents GROUP BY local_binding_id, last_state '
-        'UNION ALL '
-        "SELECT 'run' AS kind, local_binding_id, state, COUNT(*) AS n "
-        'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
-        "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
-        'GROUP BY local_binding_id, state',
-        readsFrom: {db.uploadIntents, db.uploadRuns},
-        variables: [Variable<String>(token)],
-      )
-      .watch()
-      .map((rows) {
-        var pending = 0, quarantined = 0, earlier = 0;
-        var waitingForFolder = 0, preparing = 0;
-        for (final r in rows) {
-          final n = r.read<int>('n');
-          final state = r.read<String>('state');
-          if (r.read<String>('kind') == 'run') {
-            if (state == UploadRunState.preparing) {
-              preparing += n;
-            } else if (state == UploadRunState.needsFolder) {
-              waitingForFolder += n;
+final uploadDiagnosticsProvider = StreamProvider.autoDispose<UploadDiagnostics>(
+  (ref) async* {
+    final db = ref.read(databaseProvider);
+    final token = (await ref.read(serverBindingRepositoryProvider).current())
+        ?.localBindingId;
+    if (token == null) {
+      yield const UploadDiagnostics(
+        pending: 0,
+        quarantined: 0,
+        waitingForFolder: 0,
+        preparing: 0,
+        earlierSignIn: 0,
+      );
+      return;
+    }
+    yield* db
+        .customSelect(
+          "SELECT 'intent' AS kind, local_binding_id, last_state AS state, "
+          'COUNT(*) AS n '
+          'FROM upload_intents GROUP BY local_binding_id, last_state '
+          'UNION ALL '
+          "SELECT 'run' AS kind, local_binding_id, state, COUNT(*) AS n "
+          'FROM upload_runs WHERE local_binding_id = ?1 AND state IN '
+          "('${UploadRunState.preparing}', '${UploadRunState.needsFolder}') "
+          'GROUP BY local_binding_id, state',
+          readsFrom: {db.uploadIntents, db.uploadRuns},
+          variables: [Variable<String>(token)],
+        )
+        .watch()
+        .map((rows) {
+          var pending = 0, quarantined = 0, earlier = 0;
+          var waitingForFolder = 0, preparing = 0;
+          for (final r in rows) {
+            final n = r.read<int>('n');
+            final state = r.read<String>('state');
+            if (r.read<String>('kind') == 'run') {
+              if (state == UploadRunState.preparing) {
+                preparing += n;
+              } else if (state == UploadRunState.needsFolder) {
+                waitingForFolder += n;
+              }
+            } else if (r.read<String>('local_binding_id') != token) {
+              earlier += n;
+            } else if (pendingStates.contains(state)) {
+              pending += n;
+            } else if (quarantinedStates.contains(state)) {
+              quarantined += n;
             }
-          } else if (r.read<String>('local_binding_id') != token) {
-            earlier += n;
-          } else if (pendingStates.contains(state)) {
-            pending += n;
-          } else if (quarantinedStates.contains(state)) {
-            quarantined += n;
           }
-        }
-        return UploadDiagnostics(
-          pending: pending,
-          quarantined: quarantined,
-          waitingForFolder: waitingForFolder,
-          preparing: preparing,
-          earlierSignIn: earlier,
-        );
-      });
-});
+          return UploadDiagnostics(
+            pending: pending,
+            quarantined: quarantined,
+            waitingForFolder: waitingForFolder,
+            preparing: preparing,
+            earlierSignIn: earlier,
+          );
+        });
+  },
+);

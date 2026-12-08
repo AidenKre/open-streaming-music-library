@@ -22,8 +22,15 @@ import '../../helpers/test_database.dart';
 
 Future<List<Map<String, Object?>>> _rows(AppDatabase db) =>
     ownedFileCleanupRows(db, const [
-      'id', 'path', 'root_kind', 'size', 'mtime',
-      'local_binding_id', 'attempts', 'last_error', 'created_at',
+      'id',
+      'path',
+      'root_kind',
+      'size',
+      'mtime',
+      'local_binding_id',
+      'attempts',
+      'last_error',
+      'created_at',
     ]);
 
 void main() {
@@ -82,7 +89,8 @@ void main() {
     List<int> ids, {
     String? binding,
     bool noBinding = false,
-  }) => cleanup.cleanRows(ids, bindingToken: noBinding ? null : binding ?? token);
+  }) =>
+      cleanup.cleanRows(ids, bindingToken: noBinding ? null : binding ?? token);
 
   group('enqueue', () {
     test('records the path, root, identity, binding and time', () async {
@@ -113,25 +121,24 @@ void main() {
       expect((row['size'], row['mtime']), (null, null));
     });
 
-    test('a symlink is recorded with unknown identity (never followed)',
-        () async {
-      final target = File(p.join(docs.path, 'target.m4a'))
-        ..writeAsBytesSync([1, 2, 3]);
-      final link = Link(p.join(tracks.path, 'link.m4a'))
-        ..createSync(target.path);
-      await enqueue([link.path]);
-      final row = (await _rows(db)).single;
-      expect((row['size'], row['mtime']), (null, null));
-    });
+    test(
+      'a symlink is recorded with unknown identity (never followed)',
+      () async {
+        final target = File(p.join(docs.path, 'target.m4a'))
+          ..writeAsBytesSync([1, 2, 3]);
+        final link = Link(p.join(tracks.path, 'link.m4a'))
+          ..createSync(target.path);
+        await enqueue([link.path]);
+        final row = (await _rows(db)).single;
+        expect((row['size'], row['mtime']), (null, null));
+      },
+    );
 
     test('rolls back with the caller transaction', () async {
       final f = download('u1.m4a');
       await expectLater(
         db.transaction(() async {
-          await cleanup.enqueueInTransaction(
-            [f.path],
-            localBindingId: token,
-          );
+          await cleanup.enqueueInTransaction([f.path], localBindingId: token);
           throw StateError('caller failed');
         }),
         throwsStateError,
@@ -228,8 +235,7 @@ void main() {
       });
     });
 
-    test('a symlink in the root is retired; link and target survive',
-        () async {
+    test('a symlink in the root is retired; link and target survive', () async {
       final target = File(p.join(docs.path, 'target.m4a'))
         ..writeAsBytesSync([1, 2, 3]);
       final link = Link(p.join(tracks.path, 'link.m4a'))
@@ -250,15 +256,17 @@ void main() {
       expect(await _rows(db), isEmpty);
     });
 
-    test('the same size with a different mtime is retired and survives',
-        () async {
-      final f = download('u1.m4a');
-      final ids = await enqueue([f.path]);
-      f.deleteSync();
-      download('u1.m4a').setLastModifiedSync(DateTime.utc(2020));
-      expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
-      expect(f.existsSync(), isTrue);
-    });
+    test(
+      'the same size with a different mtime is retired and survives',
+      () async {
+        final f = download('u1.m4a');
+        final ids = await enqueue([f.path]);
+        f.deleteSync();
+        download('u1.m4a').setLastModifiedSync(DateTime.utc(2020));
+        expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
+        expect(f.existsSync(), isTrue);
+      },
+    );
 
     test('unknown identity never matches: a file that appeared later '
         'survives', () async {
@@ -270,32 +278,36 @@ void main() {
     });
 
     for (final column in ['file_path', 'damaged_file_path']) {
-      test('a track row referencing the path ($column) keeps the file',
-          () async {
-        final f = download('u1.m4a');
-        final ids = await enqueue([f.path]);
-        await db.customStatement(
-          'INSERT INTO tracks '
-          '(uuid_id, $column, created_at, last_updated, revision) '
-          "VALUES ('u1', ?, 1, 1, 1)",
-          [f.path],
-        );
-        expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
-        expect(f.existsSync(), isTrue);
-        expect(await _rows(db), isEmpty);
-      });
+      test(
+        'a track row referencing the path ($column) keeps the file',
+        () async {
+          final f = download('u1.m4a');
+          final ids = await enqueue([f.path]);
+          await db.customStatement(
+            'INSERT INTO tracks '
+            '(uuid_id, $column, created_at, last_updated, revision) '
+            "VALUES ('u1', ?, 1, 1, 1)",
+            [f.path],
+          );
+          expect(await clean(ids), {ids.single: OwnedCleanupOutcome.retired});
+          expect(f.existsSync(), isTrue);
+          expect(await _rows(db), isEmpty);
+        },
+      );
     }
 
-    test('a rotated binding fences the attempt: no unlink, row unchanged',
-        () async {
-      final f = download('u1.m4a');
-      final ids = await enqueue([f.path]);
-      final before = await _rows(db);
-      await ServerBindingRepository(db).rotate();
-      expect(await clean(ids), {ids.single: OwnedCleanupOutcome.fenced});
-      expect(f.existsSync(), isTrue);
-      expect(await _rows(db), before);
-    });
+    test(
+      'a rotated binding fences the attempt: no unlink, row unchanged',
+      () async {
+        final f = download('u1.m4a');
+        final ids = await enqueue([f.path]);
+        final before = await _rows(db);
+        await ServerBindingRepository(db).rotate();
+        expect(await clean(ids), {ids.single: OwnedCleanupOutcome.fenced});
+        expect(f.existsSync(), isTrue);
+        expect(await _rows(db), before);
+      },
+    );
 
     test('a deleted binding row (reset) fences the attempt', () async {
       final f = download('u1.m4a');
@@ -313,10 +325,10 @@ void main() {
       final f = download('u1.m4a');
       final g = download('u2.m4a');
       final ids = await db.transaction(
-        () => cleanup.enqueueInTransaction(
-          [f.path, g.path],
-          localBindingId: null,
-        ),
+        () => cleanup.enqueueInTransaction([
+          f.path,
+          g.path,
+        ], localBindingId: null),
       );
       expect(await clean([ids.first], noBinding: true), {
         ids.first: OwnedCleanupOutcome.deleted,
@@ -373,10 +385,9 @@ void main() {
       locks: OwnedPathLocks(),
       clock: clock,
     );
-    expect(
-      await broken.cleanRows(ids, bindingToken: token),
-      {ids.single: OwnedCleanupOutcome.failed},
-    );
+    expect(await broken.cleanRows(ids, bindingToken: token), {
+      ids.single: OwnedCleanupOutcome.failed,
+    });
     expect(f.existsSync(), isTrue);
     expect((await _rows(db)).single['path'], f.path);
   });
@@ -398,23 +409,27 @@ void main() {
 
     setUp(() => rootAsked = 0);
 
-    test('one attempt over 50 rows asks for the documents directory once',
-        () async {
-      final ids = await gone(50);
-      rootAsked = 0;
-      final outcomes = await counting().cleanRows(ids, bindingToken: token);
-      expect(outcomes.values, everyElement(OwnedCleanupOutcome.absent));
-      expect(rootAsked, 1);
-    });
+    test(
+      'one attempt over 50 rows asks for the documents directory once',
+      () async {
+        final ids = await gone(50);
+        rootAsked = 0;
+        final outcomes = await counting().cleanRows(ids, bindingToken: token);
+        expect(outcomes.values, everyElement(OwnedCleanupOutcome.absent));
+        expect(rootAsked, 1);
+      },
+    );
 
-    test('a pass of two batches asks for the documents directory once',
-        () async {
-      await gone(150);
-      rootAsked = 0;
-      expect(await counting().runPass({'test'}), isA<PassDone>());
-      expect(await _rows(db), isEmpty);
-      expect(rootAsked, 1);
-    });
+    test(
+      'a pass of two batches asks for the documents directory once',
+      () async {
+        await gone(150);
+        rootAsked = 0;
+        expect(await counting().runPass({'test'}), isA<PassDone>());
+        expect(await _rows(db), isEmpty);
+        expect(rootAsked, 1);
+      },
+    );
 
     test('the lookup of a referencing track is served by an index on each '
         'path column', () async {
@@ -434,8 +449,7 @@ void main() {
   group('runPass', () {
     // A pass needs a binding row to fence on; with none (a reset under way, no
     // session) it does nothing and the rows wait.
-    test('with no binding row it deletes nothing and keeps the rows',
-        () async {
+    test('with no binding row it deletes nothing and keeps the rows', () async {
       final a = download('a.m4a');
       await enqueue([a.path]);
       await db.customStatement('DELETE FROM server_binding');
@@ -444,15 +458,17 @@ void main() {
       expect(await _rows(db), hasLength(1));
     });
 
-    test('cleans every row with the current binding and reports done',
-        () async {
-      final a = download('a.m4a');
-      final b = download('b.m4a');
-      await enqueue([a.path, b.path]);
-      expect(await cleanup.runPass({'test'}), isA<PassDone>());
-      expect((a.existsSync(), b.existsSync()), (false, false));
-      expect(await _rows(db), isEmpty);
-    });
+    test(
+      'cleans every row with the current binding and reports done',
+      () async {
+        final a = download('a.m4a');
+        final b = download('b.m4a');
+        await enqueue([a.path, b.path]);
+        expect(await cleanup.runPass({'test'}), isA<PassDone>());
+        expect((a.existsSync(), b.existsSync()), (false, false));
+        expect(await _rows(db), isEmpty);
+      },
+    );
 
     test('rows written under an earlier binding are still cleaned', () async {
       final a = download('a.m4a');
@@ -479,9 +495,11 @@ void main() {
     // it (and rebuilds the scope), so a retry cannot help: the runner parks
     // instead of re-reading it every 30 s while the refusal screen shows.
     test('a database of another version parks the runner', () async {
-      final refused = AppDatabase(NativeDatabase.memory(
-        setup: (raw) => raw.execute('PRAGMA user_version = 8'),
-      ));
+      final refused = AppDatabase(
+        NativeDatabase.memory(
+          setup: (raw) => raw.execute('PRAGMA user_version = 8'),
+        ),
+      );
       addTearDown(refused.close);
       final pass = OwnedFileCleanup(
         db: refused,
@@ -502,8 +520,11 @@ void main() {
         locks: OwnedPathLocks(),
         clock: clock,
       ).runPass;
-      await expectLater(pass({'coldStart'}), throwsA(anything),
-          reason: 'the runner turns a thrown pass into a retry');
+      await expectLater(
+        pass({'coldStart'}),
+        throwsA(anything),
+        reason: 'the runner turns a thrown pass into a retry',
+      );
     });
   });
 }

@@ -34,13 +34,16 @@ void main() {
   tearDown(() => h.dispose());
 
   Future<void> prepareOld(String token, {String state = 'prepared'}) async {
-    await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock)
-        .prepare(
-          kind: 'track_deletion',
-          operationUuid: 'op-old',
-          frozenBodyJson: _frozenOld,
-          bindingToken: token,
-        );
+    await DurableSubmission(
+      db: h.db,
+      binding: h.binding,
+      clock: h.clock,
+    ).prepare(
+      kind: 'track_deletion',
+      operationUuid: 'op-old',
+      frozenBodyJson: _frozenOld,
+      bindingToken: token,
+    );
     if (state != 'prepared') {
       await h.db.customStatement(
         "UPDATE durable_submissions SET state = '$state' "
@@ -101,9 +104,13 @@ void main() {
       final rowBefore = (await h.submissions()).single;
 
       await h.binding.fence(); // step 1
-      hold.complete(DeletionJobDto.fromJson(deletionJobJson('op-1', [
-        deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
-      ], status: 'succeeded')));
+      hold.complete(
+        DeletionJobDto.fromJson(
+          deletionJobJson('op-1', [
+            deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
+          ], status: 'succeeded'),
+        ),
+      );
       await h.pump();
 
       expect((await h.submissions()).single, rowBefore);
@@ -124,36 +131,44 @@ void main() {
       await h.pump();
 
       await h.binding.fence();
-      hold.complete(DeletionJobDto.fromJson(deletionJobJson('op-1', [
-        deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
-      ], status: 'succeeded')));
+      hold.complete(
+        DeletionJobDto.fromJson(
+          deletionJobJson('op-1', [
+            deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
+          ], status: 'succeeded'),
+        ),
+      );
       await h.pump();
 
       expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
       expect(h.syncRequests, 0);
     });
 
-    test('quiesce after the fence ends the pass; nothing more is sent',
-        () async {
-      final hold = Completer<DeletionJobDto>();
-      h.api.onCreateJob = (_) => hold.future;
-      await h.submitAll([('a', 1)]);
-      await h.pump();
+    test(
+      'quiesce after the fence ends the pass; nothing more is sent',
+      () async {
+        final hold = Completer<DeletionJobDto>();
+        h.api.onCreateJob = (_) => hold.future;
+        await h.submitAll([('a', 1)]);
+        await h.pump();
 
-      await h.binding.fence();
-      await h.manager.quiesce().timeout(const Duration(seconds: 5));
-      hold.complete(DeletionJobDto.fromJson(
-        deletionJobJson('op-1', [deletionItemJson('a')]),
-      ));
-      await h.pump();
+        await h.binding.fence();
+        await h.manager.quiesce().timeout(const Duration(seconds: 5));
+        hold.complete(
+          DeletionJobDto.fromJson(
+            deletionJobJson('op-1', [deletionItemJson('a')]),
+          ),
+        );
+        await h.pump();
 
-      expect(h.syncRequests, 0);
-      expect(h.manager.isClosed, isTrue);
-      h.manager.request('networkRecovered', bypassBackoff: true);
-      h.timers.fire();
-      await h.pump();
-      expect(h.api.calls, ['preview a', 'createJob op-1']);
-    });
+        expect(h.syncRequests, 0);
+        expect(h.manager.isClosed, isTrue);
+        h.manager.request('networkRecovered', bypassBackoff: true);
+        h.timers.fire();
+        await h.pump();
+        expect(h.api.calls, ['preview a', 'createJob op-1']);
+      },
+    );
   });
 
   test('a same-user log-out (the token rotates) in the middle of a poll is '
@@ -166,9 +181,13 @@ void main() {
     await h.pump();
 
     await h.binding.rotate();
-    hold.complete(DeletionJobDto.fromJson(deletionJobJson('op-1', [
-      deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
-    ], status: 'succeeded')));
+    hold.complete(
+      DeletionJobDto.fromJson(
+        deletionJobJson('op-1', [
+          deletionItemJson('a', status: 'deleted', tombstoneRevision: 5),
+        ], status: 'succeeded'),
+      ),
+    );
     await h.pump();
 
     expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
@@ -176,17 +195,19 @@ void main() {
   });
 
   group('quiesce', () {
-    test('ends a pass waiting at an unverified gate; nothing is sent',
-        () async {
-      await prepareOld(h.token);
-      final fresh = await DeleteJobsHarness.create();
-      addTearDown(fresh.dispose);
-      // `fresh` never verifies its gate.
-      fresh.manager.request('coldStart');
-      await fresh.pump();
-      await fresh.manager.quiesce().timeout(const Duration(seconds: 5));
-      expect(fresh.api.calls, isEmpty);
-    });
+    test(
+      'ends a pass waiting at an unverified gate; nothing is sent',
+      () async {
+        await prepareOld(h.token);
+        final fresh = await DeleteJobsHarness.create();
+        addTearDown(fresh.dispose);
+        // `fresh` never verifies its gate.
+        fresh.manager.request('coldStart');
+        await fresh.pump();
+        await fresh.manager.quiesce().timeout(const Duration(seconds: 5));
+        expect(fresh.api.calls, isEmpty);
+      },
+    );
 
     test('is idempotent; preview and submit are then unavailable', () async {
       final preview = await h.preview([('a', 1)]);
@@ -195,11 +216,13 @@ void main() {
 
       await expectLater(
         h.manager.submit(preview, confirmedCount: 1),
-        throwsA(isA<DeleteJobsUnavailable>().having(
-          (e) => e.reason,
-          'reason',
-          DeleteJobsUnavailableReason.closed,
-        )),
+        throwsA(
+          isA<DeleteJobsUnavailable>().having(
+            (e) => e.reason,
+            'reason',
+            DeleteJobsUnavailableReason.closed,
+          ),
+        ),
       );
       await expectLater(
         h.preview([('a', 1)]),
@@ -230,18 +253,20 @@ void main() {
       expect(job.targets.single.uuidId, 'a');
     });
 
-    test('a submission frozen but never sent is sent once, as stored',
-        () async {
-      await prepareOld(h.token);
-      await h.manager.quiesce();
-      h.manager = h.build();
-      h.manager.request('coldStart');
-      await h.pump();
+    test(
+      'a submission frozen but never sent is sent once, as stored',
+      () async {
+        await prepareOld(h.token);
+        await h.manager.quiesce();
+        h.manager = h.build();
+        h.manager.request('coldStart');
+        await h.pump();
 
-      expect(h.api.callsOf('createJob'), ['createJob op-old']);
-      expect(h.api.createBodies.single, _frozenOld);
-      expect(h.job('op-old')!.phase, DeleteJobPhase.accepted);
-    });
+        expect(h.api.callsOf('createJob'), ['createJob op-old']);
+        expect(h.api.createBodies.single, _frozenOld);
+        expect(h.job('op-old')!.phase, DeleteJobPhase.accepted);
+      },
+    );
 
     test('an earlier sign-in\'s rows are never sent (a same-user log-out '
         'rotates the token)', () async {

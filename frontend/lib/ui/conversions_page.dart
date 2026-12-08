@@ -15,8 +15,10 @@ import 'package:frontend/ui/convert_flow.dart';
 /// this looks the track up locally instead. A live DB watch, so a track
 /// that isn't synced yet gets its title as soon as a pull lands it (and a
 /// renamed one updates); auto-disposed once no row shows it.
-final _trackByUuidProvider =
-    StreamProvider.autoDispose.family((ref, String uuidId) {
+final _trackByUuidProvider = StreamProvider.autoDispose.family((
+  ref,
+  String uuidId,
+) {
   return ref.watch(browseRepositoryProvider).watchTrack(uuidId);
 });
 
@@ -39,24 +41,24 @@ class ConversionsPage extends ConsumerWidget {
     // PAGE's context/ref: a row can unmount mid-flow (scrolled away, or its
     // job moved sections), which would otherwise silently abort the flow.
     Widget tile(ConversionJob job) => _ConversionTile(
-          key: ValueKey(job.jobId),
-          job: job,
-          onRetry: () async {
-            // Read before the flow: the page may be gone when it ends.
-            final controls = ref.read(conversionControlsProvider);
-            final started = await startConversion(
-              context,
-              ref,
-              job.uuidId,
-              presetCodec: job.targetCodec,
-              presetBitrateKbps: job.targetBitrate,
-            );
-            // The accepted new job supersedes this failure: hide it as
-            // Dismiss does, so it does not come back after a restart.
-            if (started) await controls.dismiss(job.jobId);
-            return started;
-          },
+      key: ValueKey(job.jobId),
+      job: job,
+      onRetry: () async {
+        // Read before the flow: the page may be gone when it ends.
+        final controls = ref.read(conversionControlsProvider);
+        final started = await startConversion(
+          context,
+          ref,
+          job.uuidId,
+          presetCodec: job.targetCodec,
+          presetBitrateKbps: job.targetBitrate,
         );
+        // The accepted new job supersedes this failure: hide it as
+        // Dismiss does, so it does not come back after a restart.
+        if (started) await controls.dismiss(job.jobId);
+        return started;
+      },
+    );
 
     return Scaffold(
       appBar: AppBar(title: const Text('Conversions')),
@@ -137,11 +139,7 @@ class _ConversionTile extends ConsumerStatefulWidget {
   /// Runs the convert flow for this job's track (see [ConversionsPage]).
   final Future<bool> Function() onRetry;
 
-  const _ConversionTile({
-    super.key,
-    required this.job,
-    required this.onRetry,
-  });
+  const _ConversionTile({super.key, required this.job, required this.onRetry});
 
   @override
   ConsumerState<_ConversionTile> createState() => _ConversionTileState();
@@ -172,7 +170,8 @@ class _ConversionTileState extends ConsumerState<_ConversionTile> {
     final trackAsync = ref.watch(_trackByUuidProvider(job.uuidId));
     // Never the internal ID.
     final title = trackTitleOrUnknown(trackAsync.value?.title);
-    final targetLabel = job.targetCodec.toUpperCase() +
+    final targetLabel =
+        job.targetCodec.toUpperCase() +
         (job.targetBitrate != null ? ' • ${job.targetBitrate} kbps' : '');
 
     final status = job.status;
@@ -186,46 +185,48 @@ class _ConversionTileState extends ConsumerState<_ConversionTile> {
     };
 
     Widget cancelButton() => IconButton(
-          icon: const Icon(Icons.close),
-          tooltip: 'Cancel',
-          onPressed: () => cancelConversion(context, ref, job.jobId),
-        );
+      icon: const Icon(Icons.close),
+      tooltip: 'Cancel',
+      onPressed: () => cancelConversion(context, ref, job.jobId),
+    );
 
     final trailing = switch (status) {
       ConversionQueued() => cancelButton(),
       ConversionRunning() => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(
-              width: 80,
-              child: LinearProgressIndicator(value: null),
-            ),
-            cancelButton(),
-          ],
-        ),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 80,
+            child: LinearProgressIndicator(value: null),
+          ),
+          cancelButton(),
+        ],
+      ),
       ConversionDone() => Icon(Icons.check_circle, color: colors.primary),
       ConversionFailed(:final retryable) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Unknown (null) offers Retry; only a false hides it.
-            if (retryable == false)
-              Icon(Icons.error_outline, color: colors.error)
-            else
-              IconButton(
-                icon: Icon(Icons.error_outline, color: colors.error),
-                tooltip: 'Retry',
-                onPressed: _retrying ? null : _retry,
-              ),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Unknown (null) offers Retry; only a false hides it.
+          if (retryable == false)
+            Icon(Icons.error_outline, color: colors.error)
+          else
             IconButton(
-              icon: const Icon(Icons.clear),
-              tooltip: 'Dismiss',
-              onPressed: () =>
-                  ref.read(conversionControlsProvider).dismiss(job.jobId),
+              icon: Icon(Icons.error_outline, color: colors.error),
+              tooltip: 'Retry',
+              onPressed: _retrying ? null : _retry,
             ),
-          ],
-        ),
-      ConversionCancelled() =>
-        Icon(Icons.cancel_outlined, color: colors.onSurfaceVariant),
+          IconButton(
+            icon: const Icon(Icons.clear),
+            tooltip: 'Dismiss',
+            onPressed: () =>
+                ref.read(conversionControlsProvider).dismiss(job.jobId),
+          ),
+        ],
+      ),
+      ConversionCancelled() => Icon(
+        Icons.cancel_outlined,
+        color: colors.onSurfaceVariant,
+      ),
     };
 
     return ListTile(

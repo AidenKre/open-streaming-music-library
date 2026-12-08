@@ -17,13 +17,19 @@ import 'package:frontend/playback/playback_target_resolver.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/playback/queue_window.dart';
 
-final queueOrderManagerProvider = Provider<QueueOrderManager>((ref) =>
-    QueueOrderManager(
-        ref.read(queueRepositoryProvider), ref.read(queueRandomProvider)));
+final queueOrderManagerProvider = Provider<QueueOrderManager>(
+  (ref) => QueueOrderManager(
+    ref.read(queueRepositoryProvider),
+    ref.read(queueRandomProvider),
+  ),
+);
 
-final playbackTargetResolverProvider = Provider<PlaybackTargetResolver>((ref) =>
-    PlaybackTargetResolver(ref.read(queueRepositoryProvider),
-        localSources: ref.read(localSourcePolicyProvider)));
+final playbackTargetResolverProvider = Provider<PlaybackTargetResolver>(
+  (ref) => PlaybackTargetResolver(
+    ref.read(queueRepositoryProvider),
+    localSources: ref.read(localSourcePolicyProvider),
+  ),
+);
 
 /// The playback core's window proposer, used by `QueuePlayer`. Like the
 /// engine, it is owned and disposed by this provider's scope.
@@ -33,8 +39,9 @@ final queueWindowProvider = Provider<QueueWindow>((ref) {
   return window;
 });
 
-final audioSessionPortProvider =
-    Provider<AudioSessionPort>((ref) => AudioSessionAdapter());
+final audioSessionPortProvider = Provider<AudioSessionPort>(
+  (ref) => AudioSessionAdapter(),
+);
 
 final audioFocusProvider = Provider<AudioFocus>((ref) {
   final focus = AudioFocus(ref.read(audioSessionPortProvider));
@@ -51,7 +58,8 @@ final playbackEngineProvider = Provider<PlaybackEngine>((ref) {
     // An advance onto a stream while the server check failed is handled like
     // offline: the queue player's unavailable-advance rescue.
     isOfflineFn: ref.read(streamsUnavailableProvider),
-    beforePlay: () => ref.read(audioFocusProvider).beforePlay(AudioOutput.queue),
+    beforePlay: () =>
+        ref.read(audioFocusProvider).beforePlay(AudioOutput.queue),
     localSources: ref.read(localSourcePolicyProvider),
   );
   ref.onDispose(engine.dispose);

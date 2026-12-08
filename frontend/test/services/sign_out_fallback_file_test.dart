@@ -68,7 +68,8 @@ void main() {
       sessionUrl: 'http://s',
       overrides: [
         httpClientProvider.overrideWithValue(
-            MockClient((_) async => http.Response('', 204))),
+          MockClient((_) async => http.Response('', 204)),
+        ),
         credentialStoreProvider.overrideWithValue(store),
         localQuiescablesProvider.overrideWithValue(const []),
         localResettablesProvider.overrideWithValue([store]),
@@ -92,31 +93,42 @@ void main() {
 
     // The next launch: a new process reads what is on disk.
     final nextLaunch = CredentialStore(secure: secure, directory: dir);
-    expect(await nextLaunch.read(), isNull,
-        reason: 'the log-out is not undone at the next launch');
-    final start = await scope(nextLaunch, signedIn: false)
-        .read(sessionServiceProvider)
-        .resumeSavedSession();
+    expect(
+      await nextLaunch.read(),
+      isNull,
+      reason: 'the log-out is not undone at the next launch',
+    );
+    final start = await scope(
+      nextLaunch,
+      signedIn: false,
+    ).read(sessionServiceProvider).resumeSavedSession();
     expect(start.kind, SessionStartKind.logIn);
     expect(start.error, isNull);
   });
 
-  test('the marker cannot be written either: the next scope says the '
-      'sign-in could not be removed', () async {
-    final store = CredentialStore(
-      secure: secure,
-      directory: dir,
-      deleteFile: throwingDelete,
-      runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
-    );
-    await expectLater(
-        scope(store).read(sessionServiceProvider).logout(), throwsA(anything));
-    final start = await scope(store, signedIn: false)
-        .read(sessionServiceProvider)
-        .resumeSavedSession();
-    expect(start.kind, SessionStartKind.logIn);
-    expect(start.error, _notice);
-  }, skip: !(Platform.isMacOS || Platform.isLinux)
-      ? 'the marker write runs chmod only on macOS and Linux'
-      : false);
+  test(
+    'the marker cannot be written either: the next scope says the '
+    'sign-in could not be removed',
+    () async {
+      final store = CredentialStore(
+        secure: secure,
+        directory: dir,
+        deleteFile: throwingDelete,
+        runProcess: (_, _) async => ProcessResult(0, 1, '', 'denied'),
+      );
+      await expectLater(
+        scope(store).read(sessionServiceProvider).logout(),
+        throwsA(anything),
+      );
+      final start = await scope(
+        store,
+        signedIn: false,
+      ).read(sessionServiceProvider).resumeSavedSession();
+      expect(start.kind, SessionStartKind.logIn);
+      expect(start.error, _notice);
+    },
+    skip: !(Platform.isMacOS || Platform.isLinux)
+        ? 'the marker write runs chmod only on macOS and Linux'
+        : false,
+  );
 }

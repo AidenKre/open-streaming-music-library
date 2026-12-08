@@ -18,8 +18,9 @@ final coverArtDiskCacheProvider = Provider<BaseCacheManager?>((ref) => null);
 /// How often the connection has come back (offline to online) in this
 /// scope. A cover tile whose load failed uses it as its retry counter, so it
 /// loads again when the connection returns.
-final coverArtReconnectsProvider =
-    NotifierProvider<CoverArtReconnects, int>(CoverArtReconnects.new);
+final coverArtReconnectsProvider = NotifierProvider<CoverArtReconnects, int>(
+  CoverArtReconnects.new,
+);
 
 class CoverArtReconnects extends Notifier<int> {
   @override
@@ -124,11 +125,7 @@ class CoverArtCacheManager implements LocalResettable {
     final cache = _cache;
     final ImageProvider provider = cache == null
         ? NetworkImage(url)
-        : CoverArtImageProvider(
-            url,
-            () => _fetch(cache, url),
-            retry: retry,
-          );
+        : CoverArtImageProvider(url, () => _fetch(cache, url), retry: retry);
     return ResizeImage.resizeIfNeeded(cacheWidth, cacheHeight, provider);
   }
 

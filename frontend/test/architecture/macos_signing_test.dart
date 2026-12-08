@@ -32,8 +32,9 @@ List<String> _keychainGroups(String plist) {
   ).firstMatch(plist);
   if (array == null) return const [];
   return [
-    for (final m in RegExp(r'<string>\s*([^<]*?)\s*</string>')
-        .allMatches(array.group(1)!))
+    for (final m in RegExp(
+      r'<string>\s*([^<]*?)\s*</string>',
+    ).allMatches(array.group(1)!))
       m.group(1)!,
   ];
 }
@@ -92,17 +93,21 @@ void main() {
     expect(_namesTeam('\t\t\t\tDEVELOPMENT_TEAM = AB12CD34EF;'), isTrue);
     expect(_namesTeam('\t\t\t\tDEVELOPMENT_TEAM = "";'), isFalse);
     expect(
-      _namesTeam('#include "Warnings.xcconfig"\nDEVELOPMENT_TEAM = AB12CD34EF\n'),
+      _namesTeam(
+        '#include "Warnings.xcconfig"\nDEVELOPMENT_TEAM = AB12CD34EF\n',
+      ),
       isTrue,
     );
     expect(_namesTeam('// DEVELOPMENT_TEAM is set in Xcode\n'), isFalse);
   });
 
   group('the signing rule', () {
-    const keychain = '<dict><key>keychain-access-groups</key><array>'
+    const keychain =
+        '<dict><key>keychain-access-groups</key><array>'
         r'<string>$(AppIdentifierPrefix)com.example.app</string>'
         '</array></dict>';
-    const foreignGroup = '<dict><key>keychain-access-groups</key><array>'
+    const foreignGroup =
+        '<dict><key>keychain-access-groups</key><array>'
         '<string>shared.group</string></array></dict>';
 
     test('ad-hoc: a keychain group is refused', () {
@@ -138,11 +143,13 @@ void main() {
   });
 
   test('the macOS project states one deployment target, 12.0 or later', () {
-    final project =
-        File('macos/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+    final project = File(
+      'macos/Runner.xcodeproj/project.pbxproj',
+    ).readAsStringSync();
     final targets = [
-      for (final m in RegExp(r'MACOSX_DEPLOYMENT_TARGET\s*=\s*([0-9.]+)\s*;')
-          .allMatches(project))
+      for (final m in RegExp(
+        r'MACOSX_DEPLOYMENT_TARGET\s*=\s*([0-9.]+)\s*;',
+      ).allMatches(project))
         m.group(1)!,
     ];
     expect(targets.length, greaterThanOrEqualTo(3));
@@ -150,7 +157,10 @@ void main() {
     final parts = targets.first.split('.').map(int.parse).toList();
     final major = parts[0];
     final minor = parts.length > 1 ? parts[1] : 0;
-    expect(major > 12 || (major == 12 && minor >= 0), isTrue,
-        reason: 'deployment target ${targets.first} is below 12.0');
+    expect(
+      major > 12 || (major == 12 && minor >= 0),
+      isTrue,
+      reason: 'deployment target ${targets.first} is below 12.0',
+    );
   });
 }

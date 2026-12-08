@@ -12,8 +12,9 @@ abstract interface class PreviewControls {
   Future<void> close();
 }
 
-final previewControlsProvider =
-    Provider<PreviewControls>((ref) => PreviewController(ref));
+final previewControlsProvider = Provider<PreviewControls>(
+  (ref) => PreviewController(ref),
+);
 
 /// Forwards each intent to the preview model.
 class PreviewController implements PreviewControls {
@@ -42,8 +43,8 @@ class PreviewController implements PreviewControls {
 
 /// What the user is told for a preview status, or null when nothing.
 String? previewStatusMessage(PreviewStatus status) => switch (status) {
-      PreviewStatus.needsConnection => 'Preview needs a connection',
-      PreviewStatus.unavailable => 'Preview unavailable',
-      PreviewStatus.failed => "Preview couldn't play",
-      _ => null,
-    };
+  PreviewStatus.needsConnection => 'Preview needs a connection',
+  PreviewStatus.unavailable => 'Preview unavailable',
+  PreviewStatus.failed => "Preview couldn't play",
+  _ => null,
+};

@@ -103,7 +103,11 @@ class ReviewItemView {
     // Uploads page's X; everything else needs transfers moving.
     final moving = online && !transfersPaused;
     final cancellable = reviewableStates.contains(state);
-    final duplicates = DuplicateBanners.of(item, chosen: chosen, sameUpload: sameUpload);
+    final duplicates = DuplicateBanners.of(
+      item,
+      chosen: chosen,
+      sameUpload: sameUpload,
+    );
     final conflict = state == ServerItemState.duplicateConflict
         ? DuplicateConflictView.of(item)
         : null;

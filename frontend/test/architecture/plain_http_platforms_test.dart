@@ -22,7 +22,8 @@ const _androidMain = 'android/app/src/main/AndroidManifest.xml';
 /// build type or flavor added later).
 List<String> _androidOverlays() => [
   for (final dir in Directory('android/app/src').listSync())
-    if (dir is Directory && File('${dir.path}/AndroidManifest.xml').existsSync())
+    if (dir is Directory &&
+        File('${dir.path}/AndroidManifest.xml').existsSync())
       '${dir.path}/AndroidManifest.xml',
 ]..removeWhere((p) => p.endsWith('/main/AndroidManifest.xml'));
 const _applePlists = ['ios/Runner/Info.plist', 'macos/Runner/Info.plist'];

@@ -176,18 +176,24 @@ class ManageLibraryController extends ChangeNotifier
     selection.addListener(_onSelection);
     review.addListener(_onReview);
     _manager.jobs.addListener(_onJobs);
-    _subs.add(_ref.container.listen(libraryToolsFeatureProvider, (_, _) => _poke()));
-    _subs.add(_ref.container.listen(offlineModeProvider, (prev, next) {
-      if (next == true) _receiptsRefusal = null;
-      _poke();
-      if (next == false && _receiptsLoad == ReceiptsLoad.needsConnection) {
-        unawaited(retryReceipts());
-      }
-    }));
-    _subs.add(_ref.container.listen(
-      libraryToolsServerBlockedProvider,
-      (_, _) => _poke(),
-    ));
+    _subs.add(
+      _ref.container.listen(libraryToolsFeatureProvider, (_, _) => _poke()),
+    );
+    _subs.add(
+      _ref.container.listen(offlineModeProvider, (prev, next) {
+        if (next == true) _receiptsRefusal = null;
+        _poke();
+        if (next == false && _receiptsLoad == ReceiptsLoad.needsConnection) {
+          unawaited(retryReceipts());
+        }
+      }),
+    );
+    _subs.add(
+      _ref.container.listen(
+        libraryToolsServerBlockedProvider,
+        (_, _) => _poke(),
+      ),
+    );
     _onSelection();
     _onJobs();
   }
@@ -281,7 +287,9 @@ class ManageLibraryController extends ChangeNotifier
   Future<Map<String, TrackUI>> _hydrate(Iterable<String> uuids) async {
     final wanted = uuids.toSet().toList();
     if (wanted.isEmpty) return const {};
-    final rows = await _ref.read(browseRepositoryProvider).getTracksByUuids(wanted);
+    final rows = await _ref
+        .read(browseRepositoryProvider)
+        .getTracksByUuids(wanted);
     return {for (final t in rows) t.uuidId: t};
   }
 
@@ -343,6 +351,7 @@ class ManageLibraryController extends ChangeNotifier
       if (a2 != b2) return a2.compareTo(b2);
       return a3.compareTo(b3);
     }
+
     final ordered = jobs.values.toList()..sort(byKey);
     // Only the jobs that are new or changed since their tracks were last
     // read are read again; the others keep what was read for them.
@@ -390,10 +399,8 @@ class ManageLibraryController extends ChangeNotifier
         serverArtist: item?.serverArtist,
       );
     }
-    _jobs = [
-      for (final j in ordered)
-        _viewOf(j, (u) => names(j, u)),
-    ];
+
+    _jobs = [for (final j in ordered) _viewOf(j, (u) => names(j, u))];
     // The receipt a failed follow asked for is shown: its failure line goes.
     final followed = _failedFollow;
     if (followed != null && jobs.containsKey(followed)) {
@@ -413,7 +420,11 @@ class ManageLibraryController extends ChangeNotifier
     final rows = job.items.isNotEmpty
         ? [
             for (final i in job.items)
-              (uuid: i.uuid, outcome: deleteItemOutcomeText(i), deleted: i.isGone),
+              (
+                uuid: i.uuid,
+                outcome: deleteItemOutcomeText(i),
+                deleted: i.isGone,
+              ),
           ]
         : [
             for (final t in job.targets)
@@ -428,10 +439,7 @@ class ManageLibraryController extends ChangeNotifier
       phase: job.phase,
       phaseText: jobPhaseText(job.phase),
       refusal: job.phase == DeleteJobPhase.rejected
-          ? deletionErrorText(
-              job.rejectionCode,
-              sentence: job.rejectionMessage,
-            )
+          ? deletionErrorText(job.rejectionCode, sentence: job.rejectionMessage)
           : null,
       targets: [
         for (final r in rows)

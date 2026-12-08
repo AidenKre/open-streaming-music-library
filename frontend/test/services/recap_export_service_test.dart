@@ -85,23 +85,48 @@ void main() {
     final timestamp = RegExp(r'^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$');
     final month = RegExp(r'^\d{4}-\d\d$');
     const allowedKeys = {
-      'schema', 'kind', 'year', 'year_so_far', 'time_zone', 'range',
-      'start_utc', 'end_utc', 'counted_until_utc', 'generated_at_utc',
-      'metrics', 'listening_seconds', 'qualified_plays', 'unique_tracks',
-      'active_days', 'unavailable', 'busiest_month', 'month', 'months',
-      'top_tracks', 'top_artists', 'top_albums', 'rank', 'uuid', 'id',
-      'title', 'artist', 'album', 'name', 'notes',
+      'schema',
+      'kind',
+      'year',
+      'year_so_far',
+      'time_zone',
+      'range',
+      'start_utc',
+      'end_utc',
+      'counted_until_utc',
+      'generated_at_utc',
+      'metrics',
+      'listening_seconds',
+      'qualified_plays',
+      'unique_tracks',
+      'active_days',
+      'unavailable',
+      'busiest_month',
+      'month',
+      'months',
+      'top_tracks',
+      'top_artists',
+      'top_albums',
+      'rank',
+      'uuid',
+      'id',
+      'title',
+      'artist',
+      'album',
+      'name',
+      'notes',
     };
 
     for (final c in fixture.cases) {
       test('${c.name}: nothing else, even with a downloaded file', () async {
         // Local facts that must never leave: a file path, a codec.
-        await (db.update(db.tracks)..where((t) => t.uuidId.equals('t-a')))
-            .write(
-              const TracksCompanion(
-                filePath: Value('/Users/someone/Music/OSML/t-a-secret.flac'),
-              ),
-            );
+        await (db.update(
+          db.tracks,
+        )..where((t) => t.uuidId.equals('t-a'))).write(
+          const TracksCompanion(
+            filePath: Value('/Users/someone/Music/OSML/t-a-secret.flac'),
+          ),
+        );
         final text = export.buildJson(await recapOf(c));
         final notes = <String>{};
         final golden =
@@ -153,8 +178,7 @@ void main() {
     }
   });
 
-  test('an unknown label is null, never an empty string or a made-up name',
-      () {
+  test('an unknown label is null, never an empty string or a made-up name', () {
     final range = StatsRange.year(2025);
     final now = DateTime.utc(2026, 3, 15, 12).millisecondsSinceEpoch;
     final stats = listeningStatsOf(

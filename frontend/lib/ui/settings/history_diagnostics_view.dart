@@ -42,8 +42,11 @@ String _summaryText(HistoryDiagnostics d) {
   }
   if (d.lastError != null) return 'Last sync failed';
   if (d.frozenListens > 0) {
-    return countText(d.frozenListens, '1 listen waiting to be saved',
-        'listens waiting to be saved');
+    return countText(
+      d.frozenListens,
+      '1 listen waiting to be saved',
+      'listens waiting to be saved',
+    );
   }
   if (d.listenError != null) return 'A listen could not be saved';
   return 'Up to date';
@@ -103,8 +106,7 @@ class _HistorySyncDetail extends ConsumerWidget {
           if (d.lastError != null) const Text('Last sync failed'),
           if (d.frozenListens > 0)
             Text('Listens waiting to be saved: ${d.frozenListens}'),
-          if (d.listenError != null)
-            const Text('A listen could not be saved'),
+          if (d.listenError != null) const Text('A listen could not be saved'),
           const Text(
             'Listening time is saved as you play. If the app is closed '
             'unexpectedly, about the last 5 seconds of playback may not be '

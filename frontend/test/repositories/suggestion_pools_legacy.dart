@@ -45,21 +45,25 @@ Future<List<ArtistPool>> legacyArtistPools(
   int nowMs,
 ) async {
   final vars = legacyVars(boundary, nowMs);
-  final recent =
-      await db.customSelect(legacyRecentArtistsSql, variables: vars).get();
-  final rows =
-      await db.customSelect(legacyArtistCandidatesSql, variables: vars).get();
+  final recent = await db
+      .customSelect(legacyRecentArtistsSql, variables: vars)
+      .get();
+  final rows = await db
+      .customSelect(legacyArtistCandidatesSql, variables: vars)
+      .get();
   final byArtist = <int, List<SuggestionCandidate>>{};
   for (final r in rows) {
     final id = r.read<int>('artist_id');
-    byArtist.putIfAbsent(id, () => []).add(
-      SuggestionCandidate(
-        uuid: r.read<String>('uuid'),
-        artistId: id,
-        title: r.read<String?>('title'),
-        isDownloaded: r.read<int>('downloaded') != 0,
-      ),
-    );
+    byArtist
+        .putIfAbsent(id, () => [])
+        .add(
+          SuggestionCandidate(
+            uuid: r.read<String>('uuid'),
+            artistId: id,
+            title: r.read<String?>('title'),
+            isDownloaded: r.read<int>('downloaded') != 0,
+          ),
+        );
   }
   return [
     for (final r in recent)

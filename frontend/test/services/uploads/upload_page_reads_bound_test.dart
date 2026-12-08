@@ -76,17 +76,22 @@ void main() {
   }
 
   void watch(Future<Object?> read) {
-    unawaited(read.then<void>(
-      (_) => done = true,
-      onError: (Object e) {
-        error = e;
-        done = true;
-      },
-    ));
+    unawaited(
+      read.then<void>(
+        (_) => done = true,
+        onError: (Object e) {
+          error = e;
+          done = true;
+        },
+      ),
+    );
   }
 
-  final notYet = isA<BindingNotVerified>()
-      .having((e) => e.reason, 'reason', BindingRefusal.notYet);
+  final notYet = isA<BindingNotVerified>().having(
+    (e) => e.reason,
+    'reason',
+    BindingRefusal.notYet,
+  );
 
   final reads = <String, Future<Object?> Function()>{
     'Files in this archive': () =>
@@ -148,8 +153,9 @@ void main() {
       await tester.runAsync(closeRig);
     });
 
-    testWidgets('$name: no check started yet: the same bound, no longer',
-        (tester) async {
+    testWidgets('$name: no check started yet: the same bound, no longer', (
+      tester,
+    ) async {
       await tester.runAsync(openRig);
       expect(gate.state, isA<BindingIdle>());
       watch(read());

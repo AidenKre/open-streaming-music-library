@@ -55,9 +55,10 @@ class _Review implements UploadReview {
   final snap = [_item('a', index: 0), _item('b', index: 1)];
 
   @override
-  Future<List<UploadItem>> snapshot(String batchUuid,
-          {Set<String> keep = const {}}) async =>
-      [...snap];
+  Future<List<UploadItem>> snapshot(
+    String batchUuid, {
+    Set<String> keep = const {},
+  }) async => [...snap];
 
   @override
   Future<UploadItem> item(String itemUuid) async =>
@@ -84,13 +85,16 @@ class _Home extends StatelessWidget {
   const _Home();
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: TextButton(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) =>
-                  const UploadReviewPage(batchUuid: 'b-1', startAt: 'a'))),
-          child: const Text('open review'),
+    body: TextButton(
+      onPressed: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              const UploadReviewPage(batchUuid: 'b-1', startAt: 'a'),
         ),
-      );
+      ),
+      child: const Text('open review'),
+    ),
+  );
 }
 
 void main() {
@@ -121,39 +125,48 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final review = _Review();
-    await tester.pumpWidget(harness.wrap(
-      const _Home(),
-      appInfo: defaultAppInfo(),
-      overrides: [
-        uploadReviewProvider.overrideWithValue(review),
-        uploadReviewIntentsProvider.overrideWithValue((_) => intents.stream),
-        uploadsOverviewProvider
-            .overrideWith((ref) => fakeUploadsOverview(const [])),
-        uploadedTrackProvider
-            .overrideWith((ref, uuid) => const Stream<TrackUI?>.empty()),
-        audioFocusProvider.overrideWithValue(focus),
-        previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
-          baseUrl: 'http://srv:1',
-          mediaToken: 'mt',
-          mayAttachToken: () async => true,
-          isOffline: () => false,
-        )),
-        previewEngineFactoryProvider.overrideWithValue(() {
-          final e = FakePreviewEngine();
-          engines.add(e);
-          return e;
-        }),
-      ],
-    ));
+    await tester.pumpWidget(
+      harness.wrap(
+        const _Home(),
+        appInfo: defaultAppInfo(),
+        overrides: [
+          uploadReviewProvider.overrideWithValue(review),
+          uploadReviewIntentsProvider.overrideWithValue((_) => intents.stream),
+          uploadsOverviewProvider.overrideWith(
+            (ref) => fakeUploadsOverview(const []),
+          ),
+          uploadedTrackProvider.overrideWith(
+            (ref, uuid) => const Stream<TrackUI?>.empty(),
+          ),
+          audioFocusProvider.overrideWithValue(focus),
+          previewSourceUrisProvider.overrideWithValue(
+            PreviewSourceUris(
+              baseUrl: 'http://srv:1',
+              mediaToken: 'mt',
+              mayAttachToken: () async => true,
+              isOffline: () => false,
+            ),
+          ),
+          previewEngineFactoryProvider.overrideWithValue(() {
+            final e = FakePreviewEngine();
+            engines.add(e);
+            return e;
+          }),
+        ],
+      ),
+    );
     await tester.pump();
     await tester.tap(find.text('open review'));
     await tester.pumpAndSettle();
     expect(find.byType(UploadReviewPage), findsOneWidget);
-    return ProviderScope.containerOf(tester.element(find.byType(_Home, skipOffstage: false)));
+    return ProviderScope.containerOf(
+      tester.element(find.byType(_Home, skipOffstage: false)),
+    );
   }
 
-  testWidgets('7-L-10 leaving the review page with no preview raises nothing',
-      (tester) async {
+  testWidgets('7-L-10 leaving the review page with no preview raises nothing', (
+    tester,
+  ) async {
     await openReview(tester);
     await tester.pageBack();
     await tester.pumpAndSettle();

@@ -8,8 +8,10 @@ class DuplicateSummary {
   /// [sameUpload]: the batches shown as this same upload (a review across an
   /// upload's batches); a staged match in one of them counts as within this
   /// upload.
-  factory DuplicateSummary.of(List<UploadItem> items,
-      {Set<String> sameUpload = const {}}) {
+  factory DuplicateSummary.of(
+    List<UploadItem> items, {
+    Set<String> sameUpload = const {},
+  }) {
     if (items.isEmpty) {
       return const DuplicateSummary._(line: null, footnotes: []);
     }
@@ -38,14 +40,23 @@ class DuplicateSummary {
       if (library > 0)
         '$library of ${items.length} files may already be in your library',
       if (within > 0)
-        plural(within, '1 is a duplicate within this upload',
-            '$within are duplicates within this upload'),
+        plural(
+          within,
+          '1 is a duplicate within this upload',
+          '$within are duplicates within this upload',
+        ),
       if (other > 0)
-        plural(other, '1 matches a file in another upload',
-            '$other match files in other uploads'),
+        plural(
+          other,
+          '1 matches a file in another upload',
+          '$other match files in other uploads',
+        ),
       if (notChecked > 0)
-        plural(notChecked, '1 file not checked for duplicates yet',
-            '$notChecked files not checked for duplicates yet'),
+        plural(
+          notChecked,
+          '1 file not checked for duplicates yet',
+          '$notChecked files not checked for duplicates yet',
+        ),
       if (failed > 0)
         "the duplicate check couldn't run for $failed "
             '${failed == 1 ? 'file' : 'files'}',

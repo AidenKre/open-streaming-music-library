@@ -50,13 +50,12 @@ Future<LastfmAccount> _account(ProviderContainer c) {
 Future<AsyncValue<LastfmAccount>> _known(
   ProviderContainer c, {
   FutureOr<void> Function()? trigger,
-}) =>
-    waitForEmission<AsyncValue<LastfmAccount>>(
-      subscribe: (onValue) =>
-          c.listen(lastfmServiceProvider, (_, next) => onValue(next)).close,
-      matches: (v) => v is AsyncData<LastfmAccount> && v.value is LastfmKnown,
-      trigger: trigger,
-    );
+}) => waitForEmission<AsyncValue<LastfmAccount>>(
+  subscribe: (onValue) =>
+      c.listen(lastfmServiceProvider, (_, next) => onValue(next)).close,
+  matches: (v) => v is AsyncData<LastfmAccount> && v.value is LastfmKnown,
+  trigger: trigger,
+);
 
 void main() {
   group('account state', () {
@@ -67,28 +66,31 @@ void main() {
       expect(api.calls, isEmpty);
     });
 
-    test('a block without a lastfm entry: not offered, nothing sent',
-        () async {
+    test('a block without a lastfm entry: not offered, nothing sent', () async {
       final api = FakeLastfmApi();
-      final c = _scope(api,
-          block: const AdvertisedFeature(
-            IntegrationsFeature(version: 1),
-            fromCache: false,
-          ));
+      final c = _scope(
+        api,
+        block: const AdvertisedFeature(
+          IntegrationsFeature(version: 1),
+          fromCache: false,
+        ),
+      );
       expect(await _account(c), isA<LastfmNotOffered>());
       expect(api.calls, isEmpty);
     });
 
     test('only a cached block: unreachable, nothing sent', () async {
       final api = FakeLastfmApi();
-      final c = _scope(api,
-          block: const AdvertisedFeature(
-            IntegrationsFeature(
-              version: 1,
-              lastfm: LastfmIntegration(available: true),
-            ),
-            fromCache: true,
-          ));
+      final c = _scope(
+        api,
+        block: const AdvertisedFeature(
+          IntegrationsFeature(
+            version: 1,
+            lastfm: LastfmIntegration(available: true),
+          ),
+          fromCache: true,
+        ),
+      );
       final account = await _account(c);
       expect(account, isA<LastfmUnreachable>());
       expect((account as LastfmUnreachable).available, isTrue);
@@ -97,16 +99,24 @@ void main() {
 
     test('nothing known about the server: unreachable, nothing sent', () async {
       final api = FakeLastfmApi();
-      final c = testContainer(overrides: [
-        lastfmApiProvider.overrideWithValue(api),
-        integrationsFeatureProvider
-            .overrideWith((ref) async => throw const FeatureInfoUnknown()),
-      ]);
+      final c = testContainer(
+        overrides: [
+          lastfmApiProvider.overrideWithValue(api),
+          integrationsFeatureProvider.overrideWith(
+            (ref) async => throw const FeatureInfoUnknown(),
+          ),
+        ],
+      );
       expect(await _account(c), isA<LastfmUnreachable>());
       await expectLater(
         c.read(lastfmServiceProvider.notifier).connect(),
-        throwsA(isA<LastfmException>()
-            .having((e) => e.problem, 'problem', LastfmProblem.unreachable)),
+        throwsA(
+          isA<LastfmException>().having(
+            (e) => e.problem,
+            'problem',
+            LastfmProblem.unreachable,
+          ),
+        ),
       );
       expect(api.calls, isEmpty);
     });
@@ -124,18 +134,20 @@ void main() {
       expect(api.calls, ['status']);
     });
 
-    test('available false still reads the status (status and Disconnect)',
-        () async {
-      final api = FakeLastfmApi()
-        ..onStatus = () async =>
-            LastfmStatus.fromJson({'service': 'off', 'state': 'enabled'});
-      final c = _scope(api, block: liveIntegrations(available: false));
-      final known = await _account(c) as LastfmKnown;
-      expect(known.available, isFalse);
-      expect(known.status.service, LastfmServerState.off);
-      expect(known.status.isConnected, isTrue);
-      expect(api.calls, ['status']);
-    });
+    test(
+      'available false still reads the status (status and Disconnect)',
+      () async {
+        final api = FakeLastfmApi()
+          ..onStatus = () async =>
+              LastfmStatus.fromJson({'service': 'off', 'state': 'enabled'});
+        final c = _scope(api, block: liveIntegrations(available: false));
+        final known = await _account(c) as LastfmKnown;
+        expect(known.available, isFalse);
+        expect(known.status.service, LastfmServerState.off);
+        expect(known.status.isConnected, isTrue);
+        expect(api.calls, ['status']);
+      },
+    );
 
     test('a failed status read is a typed error', () async {
       final api = FakeLastfmApi()
@@ -145,8 +157,13 @@ void main() {
       c.listen(lastfmServiceProvider, (_, _) {});
       await expectLater(
         c.read(lastfmServiceProvider.future),
-        throwsA(isA<LastfmException>()
-            .having((e) => e.problem, 'problem', LastfmProblem.unavailable)),
+        throwsA(
+          isA<LastfmException>().having(
+            (e) => e.problem,
+            'problem',
+            LastfmProblem.unavailable,
+          ),
+        ),
       );
     });
   });
@@ -156,8 +173,9 @@ void main() {
   // verified connection; nothing polls, and a disposed scope reads nothing
   // more.
   group('re-read on the next verified connection', () {
-    testWidgets('not verified: needs a connection, then read when verified',
-        (tester) async {
+    testWidgets('not verified: needs a connection, then read when verified', (
+      tester,
+    ) async {
       var reads = 0;
       final api = FakeLastfmApi()
         ..onStatus = () async {
@@ -169,8 +187,13 @@ void main() {
       c.listen(lastfmServiceProvider, (_, _) {});
       final failed = expectLater(
         c.read(lastfmServiceProvider.future),
-        throwsA(isA<LastfmException>().having(
-            (e) => e.problem, 'problem', LastfmProblem.needsConnection)),
+        throwsA(
+          isA<LastfmException>().having(
+            (e) => e.problem,
+            'problem',
+            LastfmProblem.needsConnection,
+          ),
+        ),
       );
       await tester.pump(Duration.zero);
       await failed;
@@ -188,34 +211,38 @@ void main() {
       expect(api.calls, hasLength(2), reason: 'known: no further read');
     });
 
-    test('a failed read (502) is read again on the next verified connection',
-        () async {
-      var reads = 0;
-      final api = FakeLastfmApi()
-        ..onStatus = () async {
-          reads++;
-          if (reads == 1) throw ApiException(502, 'bad gateway');
-          return lastfmStatus();
-        };
-      final c = _scope(api);
-      c.listen(lastfmServiceProvider, (_, _) {});
-      await expectLater(
-        c.read(lastfmServiceProvider.future),
-        throwsA(isA<LastfmException>()),
-      );
-      expect(api.verifiedListeners, 1, reason: 'one re-read armed');
-      await _known(c, trigger: api.verifyAgain);
-      expect(api.calls, ['status', 'status']);
-      final account = c.read(lastfmServiceProvider).value;
-      expect(account, isA<LastfmKnown>());
-      expect((account as LastfmKnown).status.state, LastfmAccountState.enabled);
-      expect(api.verifiedListeners, 0, reason: 'known: nothing armed');
-    });
+    test(
+      'a failed read (502) is read again on the next verified connection',
+      () async {
+        var reads = 0;
+        final api = FakeLastfmApi()
+          ..onStatus = () async {
+            reads++;
+            if (reads == 1) throw ApiException(502, 'bad gateway');
+            return lastfmStatus();
+          };
+        final c = _scope(api);
+        c.listen(lastfmServiceProvider, (_, _) {});
+        await expectLater(
+          c.read(lastfmServiceProvider.future),
+          throwsA(isA<LastfmException>()),
+        );
+        expect(api.verifiedListeners, 1, reason: 'one re-read armed');
+        await _known(c, trigger: api.verifyAgain);
+        expect(api.calls, ['status', 'status']);
+        final account = c.read(lastfmServiceProvider).value;
+        expect(account, isA<LastfmKnown>());
+        expect(
+          (account as LastfmKnown).status.state,
+          LastfmAccountState.enabled,
+        );
+        expect(api.verifiedListeners, 0, reason: 'known: nothing armed');
+      },
+    );
 
     // The gate verified between the fast fail and the arming of the re-read:
     // its edge is gone, so the re-read happens at once.
-    test('verified again before the re-read was armed: read at once',
-        () async {
+    test('verified again before the re-read was armed: read at once', () async {
       var reads = 0;
       final api = FakeLastfmApi();
       api.onStatus = () async {
@@ -240,8 +267,9 @@ void main() {
       expect(api.verifiedListeners, 0, reason: 'known: nothing armed');
     });
 
-    testWidgets('a 502 while verified does not re-read in a loop',
-        (tester) async {
+    testWidgets('a 502 while verified does not re-read in a loop', (
+      tester,
+    ) async {
       var reads = 0;
       final api = FakeLastfmApi()
         ..verifiedNow = true
@@ -266,8 +294,9 @@ void main() {
     // Verified but offline, the status read is withheld; it reads as needing a
     // connection and waits for the next verified edge (the reconnect), never
     // re-reading in a loop.
-    testWidgets('a withheld status read: needs a connection, no re-read loop',
-        (tester) async {
+    testWidgets('a withheld status read: needs a connection, no re-read loop', (
+      tester,
+    ) async {
       var reads = 0;
       final api = FakeLastfmApi()
         ..verifiedNow = true
@@ -281,8 +310,13 @@ void main() {
       c.listen(lastfmServiceProvider, (_, _) {});
       final failed = expectLater(
         c.read(lastfmServiceProvider.future),
-        throwsA(isA<LastfmException>().having(
-            (e) => e.problem, 'problem', LastfmProblem.needsConnection)),
+        throwsA(
+          isA<LastfmException>().having(
+            (e) => e.problem,
+            'problem',
+            LastfmProblem.needsConnection,
+          ),
+        ),
       );
       await tester.pump(Duration.zero);
       await failed;
@@ -292,8 +326,7 @@ void main() {
 
     // A build that was superseded while its read ran does not arm a re-read
     // when that read fails late.
-    testWidgets('a superseded build failing late arms nothing',
-        (tester) async {
+    testWidgets('a superseded build failing late arms nothing', (tester) async {
       final first = Completer<LastfmStatus>();
       final entered = Completer<void>();
       var reads = 0;
@@ -310,21 +343,28 @@ void main() {
       c.listen(lastfmServiceProvider, (_, _) {});
       await tester.pump(Duration.zero);
       await entered.future;
-      final replaced =
-          _known(c, trigger: () => c.invalidate(lastfmServiceProvider));
+      final replaced = _known(
+        c,
+        trigger: () => c.invalidate(lastfmServiceProvider),
+      );
       await tester.pump(Duration.zero);
       await replaced;
       expect(c.read(lastfmServiceProvider).value, isA<LastfmKnown>());
       first.completeError(ApiException(502, 'late'));
       await tester.pump(Duration.zero);
-      expect(api.verifiedListeners, 0, reason: 'the late failure armed nothing');
+      expect(
+        api.verifiedListeners,
+        0,
+        reason: 'the late failure armed nothing',
+      );
       api.verifyAgain();
       await tester.pump(Duration.zero);
       expect(api.calls, ['status', 'status']);
     });
 
-    testWidgets('a disposed scope reads nothing on a later verification',
-        (tester) async {
+    testWidgets('a disposed scope reads nothing on a later verification', (
+      tester,
+    ) async {
       final api = FakeLastfmApi()
         ..onStatus = () async => throw const BindingNotVerified();
       final c = testContainer(
@@ -355,43 +395,63 @@ void main() {
         'lastfm_stopped': (503, LastfmProblem.stopped, false),
         'lastfm_unavailable': (503, LastfmProblem.unavailable, true),
         'lastfm_too_soon': (429, LastfmProblem.tooSoon, true),
-        'lastfm_not_authorized_yet': (409, LastfmProblem.notAuthorizedYet, true),
+        'lastfm_not_authorized_yet': (
+          409,
+          LastfmProblem.notAuthorizedYet,
+          true,
+        ),
         'lastfm_approval_expired': (410, LastfmProblem.approvalExpired, false),
         'lastfm_account_mismatch': (409, LastfmProblem.accountMismatch, false),
         'lastfm_not_connected': (409, LastfmProblem.notConnected, false),
-        'lastfm_connection_changed':
-            (409, LastfmProblem.connectionChanged, false),
-        'lastfm_reconnect_required':
-            (409, LastfmProblem.reconnectRequired, false),
+        'lastfm_connection_changed': (
+          409,
+          LastfmProblem.connectionChanged,
+          false,
+        ),
+        'lastfm_reconnect_required': (
+          409,
+          LastfmProblem.reconnectRequired,
+          false,
+        ),
       };
       for (final e in table.entries) {
         final (status, problem, retryable) = e.value;
         final x = LastfmException.from(
-            lastfmApiError(status, e.key, retryable: retryable));
+          lastfmApiError(status, e.key, retryable: retryable),
+        );
         expect(x.problem, problem, reason: e.key);
         expect(x.retryable, retryable, reason: e.key);
       }
     });
 
-    test('a mismatch carries both account names; implausible ones are dropped',
-        () {
-      final x = LastfmException.from(lastfmApiError(
-        409,
-        'lastfm_account_mismatch',
-        extra: {'stored_account': 'listener_01', 'approved_account': 'other_02'},
-      ));
-      expect(x.storedAccount, 'listener_01');
-      expect(x.approvedAccount, 'other_02');
+    test(
+      'a mismatch carries both account names; implausible ones are dropped',
+      () {
+        final x = LastfmException.from(
+          lastfmApiError(
+            409,
+            'lastfm_account_mismatch',
+            extra: {
+              'stored_account': 'listener_01',
+              'approved_account': 'other_02',
+            },
+          ),
+        );
+        expect(x.storedAccount, 'listener_01');
+        expect(x.approvedAccount, 'other_02');
 
-      final odd = LastfmException.from(lastfmApiError(
-        409,
-        'lastfm_account_mismatch',
-        extra: {'stored_account': 'a\u202Eb', 'approved_account': 7},
-      ));
-      expect(odd.problem, LastfmProblem.accountMismatch);
-      expect(odd.storedAccount, isNull);
-      expect(odd.approvedAccount, isNull);
-    });
+        final odd = LastfmException.from(
+          lastfmApiError(
+            409,
+            'lastfm_account_mismatch',
+            extra: {'stored_account': 'a\u202Eb', 'approved_account': 7},
+          ),
+        );
+        expect(odd.problem, LastfmProblem.accountMismatch);
+        expect(odd.storedAccount, isNull);
+        expect(odd.approvedAccount, isNull);
+      },
+    );
 
     test('an unknown code or a plain error is "failed", never a guess', () {
       for (final e in [
@@ -400,69 +460,102 @@ void main() {
         ApiException(401, '{"detail": {"error": "invalid_token"}}'),
         ApiException(404, '{"detail": "Not Found"}'),
       ]) {
-        expect(LastfmException.from(e).problem, LastfmProblem.failed,
-            reason: '$e');
+        expect(
+          LastfmException.from(e).problem,
+          LastfmProblem.failed,
+          reason: '$e',
+        );
       }
-      expect(LastfmException.from(StateError('x')).problem,
-          LastfmProblem.failed);
+      expect(
+        LastfmException.from(StateError('x')).problem,
+        LastfmProblem.failed,
+      );
     });
 
     test('a timeout is "timed out", not "unreachable" (§7.8)', () {
-      final timeout = NetworkException('timeout',
-          cause: TimeoutException('x'), attemptsMade: 1);
-      final refused = NetworkException('refused',
-          cause: http.ClientException('refused'), attemptsMade: 1);
+      final timeout = NetworkException(
+        'timeout',
+        cause: TimeoutException('x'),
+        attemptsMade: 1,
+      );
+      final refused = NetworkException(
+        'refused',
+        cause: http.ClientException('refused'),
+        attemptsMade: 1,
+      );
       expect(LastfmException.from(timeout).problem, LastfmProblem.timedOut);
       expect(LastfmException.from(refused).problem, LastfmProblem.unreachable);
     });
 
     test('another server answering is its own problem', () {
       final e = ServerInstanceChangedException(
-          boundInstanceId: 'a', servedBy: 'b');
+        boundInstanceId: 'a',
+        servedBy: 'b',
+      );
       expect(LastfmException.from(e).problem, LastfmProblem.serverChanged);
     });
 
     test('the binding not verified now is "needs a connection"', () {
-      expect(LastfmException.from(const BindingNotVerified()).problem,
-          LastfmProblem.needsConnection);
-      expect(lastfmProblemText(LastfmProblem.needsConnection),
-          'Last.fm settings need a connection to your server. They load '
-          'again once the app reconnects.');
+      expect(
+        LastfmException.from(const BindingNotVerified()).problem,
+        LastfmProblem.needsConnection,
+      );
+      expect(
+        lastfmProblemText(LastfmProblem.needsConnection),
+        'Last.fm settings need a connection to your server. They load '
+        'again once the app reconnects.',
+      );
     });
 
     // A request the token client withheld (not verified, or the app offline)
     // needs a connection, in the existing words; not "Something went wrong".
     test('a withheld token is "needs a connection"', () {
-      expect(LastfmException.from(const TokenWithheldException()).problem,
-          LastfmProblem.needsConnection);
+      expect(
+        LastfmException.from(const TokenWithheldException()).problem,
+        LastfmProblem.needsConnection,
+      );
     });
 
     // "They load again once the app reconnects" is said only when that can
     // happen; a different server and no session say what is true.
     test('a different server and no session have their own words', () {
       expect(
-          LastfmException.from(
-                  const BindingNotVerified(BindingRefusal.differentServer))
-              .problem,
-          LastfmProblem.differentServer);
+        LastfmException.from(
+          const BindingNotVerified(BindingRefusal.differentServer),
+        ).problem,
+        LastfmProblem.differentServer,
+      );
       expect(
-          LastfmException.from(
-                  const BindingNotVerified(BindingRefusal.noSession))
-              .problem,
-          LastfmProblem.signedOut);
+        LastfmException.from(
+          const BindingNotVerified(BindingRefusal.noSession),
+        ).problem,
+        LastfmProblem.signedOut,
+      );
       expect(
-          LastfmException.from(const BindingNotVerified(BindingRefusal.notYet))
-              .problem,
-          LastfmProblem.needsConnection);
-      expect(lastfmProblemText(LastfmProblem.differentServer),
-          'A different server answers at this address now, so Last.fm '
-          "settings can't load here.");
-      expect(lastfmProblemText(LastfmProblem.signedOut),
-          "You're not signed in to this server, so Last.fm settings can't "
-          'load. Sign in again.');
-      for (final p in [LastfmProblem.differentServer, LastfmProblem.signedOut]) {
-        expect(lastfmProblemText(p), isNot(contains('reconnects')),
-            reason: '$p: reconnecting alone does not fix it');
+        LastfmException.from(
+          const BindingNotVerified(BindingRefusal.notYet),
+        ).problem,
+        LastfmProblem.needsConnection,
+      );
+      expect(
+        lastfmProblemText(LastfmProblem.differentServer),
+        'A different server answers at this address now, so Last.fm '
+        "settings can't load here.",
+      );
+      expect(
+        lastfmProblemText(LastfmProblem.signedOut),
+        "You're not signed in to this server, so Last.fm settings can't "
+        'load. Sign in again.',
+      );
+      for (final p in [
+        LastfmProblem.differentServer,
+        LastfmProblem.signedOut,
+      ]) {
+        expect(
+          lastfmProblemText(p),
+          isNot(contains('reconnects')),
+          reason: '$p: reconnecting alone does not fix it',
+        );
       }
     });
 
@@ -478,16 +571,23 @@ void main() {
         expect(text.contains('lastfm_'), isFalse, reason: '$p');
         expect(text.contains('never shown'), isFalse, reason: '$p');
       }
-      expect(lastfmProblemText(LastfmProblem.stopped),
-          'Scrobbling is stopped on this server. Ask whoever runs it.');
+      expect(
+        lastfmProblemText(LastfmProblem.stopped),
+        'Scrobbling is stopped on this server. Ask whoever runs it.',
+      );
     });
 
     test('toString names only the problem', () {
-      final x = LastfmException.from(lastfmApiError(
-        409,
-        'lastfm_account_mismatch',
-        extra: {'stored_account': 'listener_01', 'approved_account': 'other_02'},
-      ));
+      final x = LastfmException.from(
+        lastfmApiError(
+          409,
+          'lastfm_account_mismatch',
+          extra: {
+            'stored_account': 'listener_01',
+            'approved_account': 'other_02',
+          },
+        ),
+      );
       expect('$x'.contains('listener_01'), isFalse);
       expect('$x'.contains('never shown'), isFalse);
       expect('$x', contains('accountMismatch'));

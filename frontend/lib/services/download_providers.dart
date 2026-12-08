@@ -232,11 +232,8 @@ final artistDownloadCountsProvider =
 ///
 /// Auto-dispose and keyed by value-equal scopes, so rebuilt cards reuse one
 /// element instead of leaking one per rebuild.
-final playbackAvailabilityProvider =
-    Provider.autoDispose.family<PlaybackAvailability, LibraryScope>((
-      ref,
-      scope,
-    ) {
+final playbackAvailabilityProvider = Provider.autoDispose
+    .family<PlaybackAvailability, LibraryScope>((ref, scope) {
       // Under a failed server check a track that is not downloaded shows what
       // it shows offline.
       final offline = ref.watch(streamsUnavailableNowProvider);
@@ -245,11 +242,13 @@ final playbackAvailabilityProvider =
       switch (scope) {
         case AlbumScope(:final albumId):
           final map = ref.watch(_albumDownloadCountsMapProvider).value;
-          if (map == null) return PlaybackAvailability.unknown(offline: offline);
+          if (map == null)
+            return PlaybackAvailability.unknown(offline: offline);
           counts = map[albumId];
         case ArtistScope(:final artistId):
           final map = ref.watch(_artistDownloadCountsMapProvider).value;
-          if (map == null) return PlaybackAvailability.unknown(offline: offline);
+          if (map == null)
+            return PlaybackAvailability.unknown(offline: offline);
           counts = map[artistId];
         // A download in a codec this device can't decode is still a
         // download (Delete applies) but doesn't play offline.
@@ -258,13 +257,16 @@ final playbackAvailabilityProvider =
         case TrackScope(:final track):
           final codecs = ref.watch(codecSupportProvider);
           counts = (total: 1, downloaded: track.isDownloaded ? 1 : 0);
-          undecodable = track.isDownloaded && !codecs.playsDownload(track) ? 1 : 0;
+          undecodable = track.isDownloaded && !codecs.playsDownload(track)
+              ? 1
+              : 0;
         case TracksScope(:final tracks):
           final codecs = ref.watch(codecSupportProvider);
           final downloaded = tracks.where((t) => t.isDownloaded).toList();
           counts = (total: tracks.length, downloaded: downloaded.length);
-          undecodable =
-              downloaded.where((t) => !codecs.playsDownload(t)).length;
+          undecodable = downloaded
+              .where((t) => !codecs.playsDownload(t))
+              .length;
       }
       if (counts == null) return PlaybackAvailability.unknown(offline: offline);
       return PlaybackAvailability.of(

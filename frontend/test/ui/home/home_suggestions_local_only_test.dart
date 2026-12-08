@@ -21,57 +21,62 @@ import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
 void main() {
-  test('every suggestion path runs with no HTTP or API client in the graph',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final db = testDatabase();
-    final seed = CatalogSeed(db);
-    await seed.artist(1, 'One');
-    await seed.track('t1', artistId: 1, title: 'a', downloaded: true);
-    await seed.track('t2', artistId: 1, title: 'b');
-    await seed.click('track', 't1', at: 1, kind: 'play', eventUuid: 'e1');
+  test(
+    'every suggestion path runs with no HTTP or API client in the graph',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final db = testDatabase();
+      final seed = CatalogSeed(db);
+      await seed.artist(1, 'One');
+      await seed.track('t1', artistId: 1, title: 'a', downloaded: true);
+      await seed.track('t2', artistId: 1, title: 'b');
+      await seed.click('track', 't1', at: 1, kind: 'play', eventUuid: 'e1');
 
-    final chip = FakeHomeControls(const HomeRecentsEmpty(filtered: false));
-    final container = testContainer(
-      db: db,
-      overrides: [
-        homeControlsProvider.overrideWithValue(chip),
-        currentTrackProvider.overrideWithValue(null),
-      ],
-    );
-    final prefs = container.listen(homeLayoutPreferencesProvider, (_, _) {});
-    addTearDown(prefs.close);
-    await container.read(homeLayoutPreferencesProvider.future);
+      final chip = FakeHomeControls(const HomeRecentsEmpty(filtered: false));
+      final container = testContainer(
+        db: db,
+        overrides: [
+          homeControlsProvider.overrideWithValue(chip),
+          currentTrackProvider.overrideWithValue(null),
+        ],
+      );
+      final prefs = container.listen(homeLayoutPreferencesProvider, (_, _) {});
+      addTearDown(prefs.close);
+      await container.read(homeLayoutPreferencesProvider.future);
 
-    final controls = container.read(homeSuggestionsControlsProvider);
-    await pumpEventQueue();
-    expect(controls.stateOf(SuggestionRail.rediscover), isA<SuggestionRailReady>());
+      final controls = container.read(homeSuggestionsControlsProvider);
+      await pumpEventQueue();
+      expect(
+        controls.stateOf(SuggestionRail.rediscover),
+        isA<SuggestionRailReady>(),
+      );
 
-    // New history, a filter change, Home hidden and shown, a scrolled rail,
-    // its notice, a download change, a hide.
-    await seed.click('track', 't2', at: 2, kind: 'play', eventUuid: 'e2');
-    await pumpEventQueue();
-    chip.setDownloaded(true);
-    await pumpEventQueue();
-    controls.setHomeVisible(false);
-    controls.setHomeVisible(true);
-    controls.setRailEngagement(
-      SuggestionRail.moreFromArtists,
-      const RailEngagement(atStart: false, pointerDown: false),
-    );
-    await seed.click('track', 't2', at: 3, kind: 'play', eventUuid: 'e3');
-    await pumpEventQueue();
-    controls.refreshRail(SuggestionRail.moreFromArtists);
-    await seed.track('t3', artistId: 1, title: 'c', downloaded: true);
-    await pumpEventQueue();
-    await container
-        .read(homeLayoutPreferencesProvider.notifier)
-        .setHidden('home.rediscover', true);
-    await pumpEventQueue();
+      // New history, a filter change, Home hidden and shown, a scrolled rail,
+      // its notice, a download change, a hide.
+      await seed.click('track', 't2', at: 2, kind: 'play', eventUuid: 'e2');
+      await pumpEventQueue();
+      chip.setDownloaded(true);
+      await pumpEventQueue();
+      controls.setHomeVisible(false);
+      controls.setHomeVisible(true);
+      controls.setRailEngagement(
+        SuggestionRail.moreFromArtists,
+        const RailEngagement(atStart: false, pointerDown: false),
+      );
+      await seed.click('track', 't2', at: 3, kind: 'play', eventUuid: 'e3');
+      await pumpEventQueue();
+      controls.refreshRail(SuggestionRail.moreFromArtists);
+      await seed.track('t3', artistId: 1, title: 'c', downloaded: true);
+      await pumpEventQueue();
+      await container
+          .read(homeLayoutPreferencesProvider.notifier)
+          .setHidden('home.rediscover', true);
+      await pumpEventQueue();
 
-    expect(container.exists(httpClientProvider), isFalse);
-    expect(container.exists(apiClientProvider), isFalse);
-    expect(container.exists(publicApiClientProvider), isFalse);
-    expect(container.exists(boundApiClientProvider), isFalse);
-  });
+      expect(container.exists(httpClientProvider), isFalse);
+      expect(container.exists(apiClientProvider), isFalse);
+      expect(container.exists(publicApiClientProvider), isFalse);
+      expect(container.exists(boundApiClientProvider), isFalse);
+    },
+  );
 }

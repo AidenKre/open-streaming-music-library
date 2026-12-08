@@ -111,14 +111,16 @@ void main() {
     expect(s.waits, [const Duration(seconds: 1)]);
   });
 
-  test('a second busy answer is sent again once more, and a third is final',
-      () async {
-    final s = scope([_busy(), _busy(), _busy()]);
-    final error = await s.service.submit(_draft, _choice);
-    expect(error, _busyMessage);
-    expect(s.jobs.sends, 3, reason: 'the first send and at most two repeats');
-    expect(s.waits, hasLength(2));
-  });
+  test(
+    'a second busy answer is sent again once more, and a third is final',
+    () async {
+      final s = scope([_busy(), _busy(), _busy()]);
+      final error = await s.service.submit(_draft, _choice);
+      expect(error, _busyMessage);
+      expect(s.jobs.sends, 3, reason: 'the first send and at most two repeats');
+      expect(s.waits, hasLength(2));
+    },
+  );
 
   test('the second repeat can succeed', () async {
     final s = scope([_busy(), _busy(), null]);
@@ -149,39 +151,43 @@ void main() {
     expect(s.jobs.refreshes, 1);
   });
 
-  test('a wait above the client cap is not waited and the busy sentence shows',
-      () async {
-    final s = scope([_busy(retryAfterS: 30), null]);
-    final error = await s.service.submit(_draft, _choice);
-    expect(error, _busyMessage);
-    expect(s.jobs.sends, 1);
-    expect(s.waits, isEmpty);
-  });
+  test(
+    'a wait above the client cap is not waited and the busy sentence shows',
+    () async {
+      final s = scope([_busy(retryAfterS: 30), null]);
+      final error = await s.service.submit(_draft, _choice);
+      expect(error, _busyMessage);
+      expect(s.jobs.sends, 1);
+      expect(s.waits, isEmpty);
+    },
+  );
 
-  test('a track loaded in the player during the wait is not converted',
-      () async {
-    final s = scope(
-      [_busy(), null],
-      onWait: (setPlaying) => setPlaying(
-        const TrackUI(
-          uuidId: 'u1',
-          createdAt: 0,
-          lastUpdated: 0,
-          title: 'T',
-          artist: 'A',
-          album: 'B',
-          codec: 'flac',
-          duration: 200,
-          bitrateKbps: 900,
-          sampleRateHz: 44100,
-          channels: 2,
-          hasAlbumArt: false,
+  test(
+    'a track loaded in the player during the wait is not converted',
+    () async {
+      final s = scope(
+        [_busy(), null],
+        onWait: (setPlaying) => setPlaying(
+          const TrackUI(
+            uuidId: 'u1',
+            createdAt: 0,
+            lastUpdated: 0,
+            title: 'T',
+            artist: 'A',
+            album: 'B',
+            codec: 'flac',
+            duration: 200,
+            bitrateKbps: 900,
+            sampleRateHz: 44100,
+            channels: 2,
+            hasAlbumArt: false,
+          ),
         ),
-      ),
-    );
-    final error = await s.service.submit(_draft, _choice);
-    expect(error, convertWhilePlayingMessage);
-    expect(s.jobs.sends, 1);
-    expect(s.waits, [const Duration(seconds: 1)]);
-  });
+      );
+      final error = await s.service.submit(_draft, _choice);
+      expect(error, convertWhilePlayingMessage);
+      expect(s.jobs.sends, 1);
+      expect(s.waits, [const Duration(seconds: 1)]);
+    },
+  );
 }

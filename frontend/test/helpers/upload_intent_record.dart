@@ -94,24 +94,26 @@ Future<void> seedUploadRun(
   int? alreadyOnServer,
   int? leftOut,
   int? notSentLimit,
-}) => db.into(db.uploadRuns).insert(
-  UploadRunsCompanion.insert(
-    runId: runId,
-    localBindingId: bindingToken,
-    kind: kind,
-    label: label,
-    autoImport: autoImport,
-    state: state,
-    createdAt: createdAt,
-    updatedAt: updatedAt,
-    filesFound: Value.absentIfNull(filesFound),
-    bytesFound: Value.absentIfNull(bytesFound),
-    filesPrepared: Value.absentIfNull(filesPrepared),
-    alreadyOnServer: Value.absentIfNull(alreadyOnServer),
-    leftOut: Value.absentIfNull(leftOut),
-    notSentLimit: Value.absentIfNull(notSentLimit),
-  ),
-);
+}) => db
+    .into(db.uploadRuns)
+    .insert(
+      UploadRunsCompanion.insert(
+        runId: runId,
+        localBindingId: bindingToken,
+        kind: kind,
+        label: label,
+        autoImport: autoImport,
+        state: state,
+        createdAt: createdAt,
+        updatedAt: updatedAt,
+        filesFound: Value.absentIfNull(filesFound),
+        bytesFound: Value.absentIfNull(bytesFound),
+        filesPrepared: Value.absentIfNull(filesPrepared),
+        alreadyOnServer: Value.absentIfNull(alreadyOnServer),
+        leftOut: Value.absentIfNull(leftOut),
+        notSentLimit: Value.absentIfNull(notSentLimit),
+      ),
+    );
 
 /// One file row of an unpacked ZIP's file list.
 UploadChildRow uploadChildRow(

@@ -39,32 +39,42 @@ void main() {
     await db.close();
   });
 
-  testWidgets('a failed queue read settles and Retry loads the rows',
-      (tester) async {
+  testWidgets('a failed queue read settles and Retry loads the rows', (
+    tester,
+  ) async {
     await _seedQueueTracks(db, ['a']);
     final sessionId = await repo.createSessionFromExplicitList(
-      sourceType: 'test', trackUuids: const ['a'],
+      sourceType: 'test',
+      trackUuids: const ['a'],
     );
     final snapshot = (await repo.getSessionSnapshot(sessionId))!;
     final failingRepo = _FailOnceQueueRepository(db);
-    final container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      queueRepositoryProvider.overrideWithValue(failingRepo),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      queuePlayerProvider.overrideWith(() => _TestQueuePlayer(_audioStateFor(
-        sessionId: sessionId,
-        currentItemId: snapshot.currentItem!.itemId,
-        currentPlayPosition: 0,
-        totalCount: 1,
-        currentTrack: _track('a'),
-      ))),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        queueRepositoryProvider.overrideWithValue(failingRepo),
+        playerControlsProvider.overrideWithValue(FakePlayerControls()),
+        queuePlayerProvider.overrideWith(
+          () => _TestQueuePlayer(
+            _audioStateFor(
+              sessionId: sessionId,
+              currentItemId: snapshot.currentItem!.itemId,
+              currentPlayPosition: 0,
+              totalCount: 1,
+              currentTrack: _track('a'),
+            ),
+          ),
+        ),
+      ],
+    );
     addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(home: Scaffold(body: FullPlayer())),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: FullPlayer())),
+      ),
+    );
     await tester.tap(find.text('Queue'));
     await tester.pumpAndSettle();
     expect(find.text('Error loading queue'), findsOneWidget);
@@ -81,29 +91,36 @@ void main() {
       'Retry above the rows', (tester) async {
     await _seedQueueTracks(db, ['a', 'b', 'c']);
     final sessionId = await repo.createSessionFromExplicitList(
-      sourceType: 'test', trackUuids: const ['a', 'b', 'c'],
+      sourceType: 'test',
+      trackUuids: const ['a', 'b', 'c'],
     );
     final snapshot = (await repo.getSessionSnapshot(sessionId))!;
     final failingRepo = _FailNextPageQueueRepository(db);
-    final notifier = _MutableTestQueuePlayer(_audioStateFor(
-      sessionId: sessionId,
-      currentItemId: snapshot.currentItem!.itemId,
-      currentPlayPosition: 0,
-      totalCount: 3,
-      currentTrack: _track('a'),
-    ));
-    final container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      queueRepositoryProvider.overrideWithValue(failingRepo),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      queuePlayerProvider.overrideWith(() => notifier),
-    ]);
+    final notifier = _MutableTestQueuePlayer(
+      _audioStateFor(
+        sessionId: sessionId,
+        currentItemId: snapshot.currentItem!.itemId,
+        currentPlayPosition: 0,
+        totalCount: 3,
+        currentTrack: _track('a'),
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        queueRepositoryProvider.overrideWithValue(failingRepo),
+        playerControlsProvider.overrideWithValue(FakePlayerControls()),
+        queuePlayerProvider.overrideWith(() => notifier),
+      ],
+    );
     addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(home: Scaffold(body: FullPlayer())),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: FullPlayer())),
+      ),
+    );
     await tester.tap(find.text('Queue'));
     await tester.pumpAndSettle();
     expect(find.text('Track B'), findsOneWidget);
@@ -111,16 +128,20 @@ void main() {
 
     // A queue edit re-reads the visible rows; that read fails.
     failingRepo.failNextPage = true;
-    notifier.setQueueState(notifier.state.queue
-        .copyWith(queueVersion: notifier.state.queue.queueVersion + 1));
+    notifier.setQueueState(
+      notifier.state.queue.copyWith(
+        queueVersion: notifier.state.queue.queueVersion + 1,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Error loading queue'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Track B'), findsOneWidget, reason: 'the rows stay');
     expect(
-        tester.getTopLeft(find.text('Error loading queue')).dy,
-        lessThan(tester.getTopLeft(find.text('Track A')).dy),
-        reason: 'above the rows');
+      tester.getTopLeft(find.text('Error loading queue')).dy,
+      lessThan(tester.getTopLeft(find.text('Track A')).dy),
+      reason: 'above the rows',
+    );
 
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
@@ -137,56 +158,81 @@ void main() {
     ];
     await _seedQueueTracks(db, uuids);
     final sessionId = await repo.createSessionFromExplicitList(
-      sourceType: 'test', trackUuids: uuids,
+      sourceType: 'test',
+      trackUuids: uuids,
     );
     final snapshot = (await repo.getSessionSnapshot(sessionId))!;
     final failingRepo = _FailNextPageQueueRepository(db);
-    final notifier = _MutableTestQueuePlayer(_audioStateFor(
-      sessionId: sessionId,
-      currentItemId: snapshot.currentItem!.itemId,
-      currentPlayPosition: 0,
-      totalCount: 200,
-      currentTrack: _track('t000'),
-    ));
-    final container = ProviderContainer(overrides: [
-      databaseProvider.overrideWithValue(db),
-      coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-      queueRepositoryProvider.overrideWithValue(failingRepo),
-      playerControlsProvider.overrideWithValue(FakePlayerControls()),
-      queuePlayerProvider.overrideWith(() => notifier),
-    ]);
+    final notifier = _MutableTestQueuePlayer(
+      _audioStateFor(
+        sessionId: sessionId,
+        currentItemId: snapshot.currentItem!.itemId,
+        currentPlayPosition: 0,
+        totalCount: 200,
+        currentTrack: _track('t000'),
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        databaseProvider.overrideWithValue(db),
+        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+        queueRepositoryProvider.overrideWithValue(failingRepo),
+        playerControlsProvider.overrideWithValue(FakePlayerControls()),
+        queuePlayerProvider.overrideWith(() => notifier),
+      ],
+    );
     addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: const MaterialApp(home: Scaffold(body: FullPlayer())),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: FullPlayer())),
+      ),
+    );
     await tester.tap(find.text('Queue'));
     await tester.pumpAndSettle();
     final position = tester
-        .state<ScrollableState>(find.descendant(
+        .state<ScrollableState>(
+          find.descendant(
             of: find.byKey(const ValueKey('queue rows')),
-            matching: find.byType(Scrollable)))
+            matching: find.byType(Scrollable),
+          ),
+        )
         .position;
     position.jumpTo(2000); // reading rows around the 30th
     await tester.pumpAndSettle();
-    expect(find.text('Track T000'), findsNothing,
-        reason: 'precondition: the playing track is out of view');
+    expect(
+      find.text('Track T000'),
+      findsNothing,
+      reason: 'precondition: the playing track is out of view',
+    );
 
     // A queue edit re-reads the rows on screen; that read fails.
     failingRepo.failNextPage = true;
-    notifier.setQueueState(notifier.state.queue
-        .copyWith(queueVersion: notifier.state.queue.queueVersion + 1));
+    notifier.setQueueState(
+      notifier.state.queue.copyWith(
+        queueVersion: notifier.state.queue.queueVersion + 1,
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Error loading queue'), findsOneWidget);
-    expect(position.pixels, closeTo(2000, 1),
-        reason: 'precondition: the rows stay where they were');
+    expect(
+      position.pixels,
+      closeTo(2000, 1),
+      reason: 'precondition: the rows stay where they were',
+    );
 
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('Error loading queue'), findsNothing,
-        reason: 'the rows on screen were read again');
-    expect(position.pixels, closeTo(2000, 1),
-        reason: 'no jump back to the playing track');
+    expect(
+      find.text('Error loading queue'),
+      findsNothing,
+      reason: 'the rows on screen were read again',
+    );
+    expect(
+      position.pixels,
+      closeTo(2000, 1),
+      reason: 'no jump back to the playing track',
+    );
     expect(find.text('Track T000'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -207,45 +253,58 @@ void main() {
       ];
       await _seedQueueTracks(db, uuids);
       final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'test', trackUuids: uuids,
+        sourceType: 'test',
+        trackUuids: uuids,
       );
       entries = await repo.getPlaybackEntries(sessionId);
       pages = _HeldPageQueueRepository(db);
-      notifier = _MutableTestQueuePlayer(_audioStateFor(
-        sessionId: sessionId,
-        currentItemId: entries[0].itemId,
-        currentPlayPosition: 0,
-        totalCount: 160,
-        currentTrack: _track('t000'),
-      ));
-      final container = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queueRepositoryProvider.overrideWithValue(pages),
-        playerControlsProvider.overrideWithValue(FakePlayerControls()),
-        queuePlayerProvider.overrideWith(() => notifier),
-      ]);
+      notifier = _MutableTestQueuePlayer(
+        _audioStateFor(
+          sessionId: sessionId,
+          currentItemId: entries[0].itemId,
+          currentPlayPosition: 0,
+          totalCount: 160,
+          currentTrack: _track('t000'),
+        ),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+          queueRepositoryProvider.overrideWithValue(pages),
+          playerControlsProvider.overrideWithValue(FakePlayerControls()),
+          queuePlayerProvider.overrideWith(() => notifier),
+        ],
+      );
       addTearDown(container.dispose);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(home: Scaffold(body: FullPlayer())),
-      ));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: FullPlayer())),
+        ),
+      );
       await tester.tap(find.text('Queue'));
       await tester.pumpAndSettle();
       expect(playingRowShown(), isTrue, reason: 'precondition: at open');
       return tester
-          .state<ScrollableState>(find.descendant(
+          .state<ScrollableState>(
+            find.descendant(
               of: find.byKey(const ValueKey('queue rows')),
-              matching: find.byType(Scrollable)))
+              matching: find.byType(Scrollable),
+            ),
+          )
           .position;
     }
 
     /// One skip: the playing track becomes the one at [playPosition]; a frame
     /// 40 ms later (the live driver's pace).
     Future<void> skipTo(WidgetTester tester, int playPosition) async {
-      notifier.setQueueState(notifier.state.queue.copyWith(
+      notifier.setQueueState(
+        notifier.state.queue.copyWith(
           currentItemId: entries[playPosition].itemId,
-          currentPlayPosition: playPosition));
+          currentPlayPosition: playPosition,
+        ),
+      );
       await tester.pump(const Duration(milliseconds: 40));
     }
 
@@ -257,8 +316,11 @@ void main() {
         await skipTo(tester, p);
       }
       await tester.pumpAndSettle();
-      expect(playingRowShown(), isTrue,
-          reason: 'track 71 plays: its row is on screen');
+      expect(
+        playingRowShown(),
+        isTrue,
+        reason: 'track 71 plays: its row is on screen',
+      );
       expect(find.text('Track T070'), findsOneWidget);
       expect(pages.pageReads - readsAtOpen, 0, reason: 'no read per skip');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -271,19 +333,31 @@ void main() {
       final readsAtOpen = pages.pageReads;
       await skipTo(tester, 70);
       await tester.pumpAndSettle();
-      expect(find.text('Track T070'), findsOneWidget,
-          reason: 'precondition: the jump stays inside the loaded rows');
-      expect(pages.pageReads, readsAtOpen,
-          reason: 'precondition: the jump read nothing');
+      expect(
+        find.text('Track T070'),
+        findsOneWidget,
+        reason: 'precondition: the jump stays inside the loaded rows',
+      );
+      expect(
+        pages.pageReads,
+        readsAtOpen,
+        reason: 'precondition: the jump read nothing',
+      );
       final readsBefore = pages.pageReads;
       for (var p = 71; p <= 135; p++) {
         await skipTo(tester, p);
       }
       await tester.pumpAndSettle();
-      expect(find.text('Track T135'), findsOneWidget,
-          reason: 'the rows around the playing track are loaded and built');
-      expect(playingRowShown(), isTrue,
-          reason: 'track 136 plays: its row is on screen');
+      expect(
+        find.text('Track T135'),
+        findsOneWidget,
+        reason: 'the rows around the playing track are loaded and built',
+      );
+      expect(
+        playingRowShown(),
+        isTrue,
+        reason: 'track 136 plays: its row is on screen',
+      );
       expect(pages.pageReads - readsBefore, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -295,10 +369,16 @@ void main() {
       final readsAtOpen = pages.pageReads;
       await skipTo(tester, 70);
       await tester.pumpAndSettle();
-      expect(find.text('Track T070'), findsOneWidget,
-          reason: 'precondition: the jump stays inside the loaded rows');
-      expect(pages.pageReads, readsAtOpen,
-          reason: 'precondition: the jump read nothing');
+      expect(
+        find.text('Track T070'),
+        findsOneWidget,
+        reason: 'precondition: the jump stays inside the loaded rows',
+      );
+      expect(
+        pages.pageReads,
+        readsAtOpen,
+        reason: 'precondition: the jump read nothing',
+      );
       final readsBefore = pages.pageReads;
       // The next read is held while the playing track passes the last
       // loaded row (the 101st) and nine more skips arrive; it completes in
@@ -308,20 +388,33 @@ void main() {
         await skipTo(tester, p);
       }
       expect(held.isCompleted, isFalse);
-      expect(pages.hold == null, isTrue,
-          reason: 'precondition: a read is in flight');
+      expect(
+        pages.hold == null,
+        isTrue,
+        reason: 'precondition: a read is in flight',
+      );
       held.complete();
       for (var p = 111; p <= 135; p++) {
         await skipTo(tester, p);
       }
       await tester.pumpAndSettle();
-      expect(find.text('Track T135'), findsOneWidget,
-          reason: 'the rows around the playing track are loaded and built');
-      expect(playingRowShown(), isTrue,
-          reason: 'track 136 plays: its row is on screen');
-      expect(pages.pageReads - readsBefore, lessThanOrEqualTo(2),
-          reason: 'the held read and at most one load around the playing '
-              'track; never one per skip');
+      expect(
+        find.text('Track T135'),
+        findsOneWidget,
+        reason: 'the rows around the playing track are loaded and built',
+      );
+      expect(
+        playingRowShown(),
+        isTrue,
+        reason: 'track 136 plays: its row is on screen',
+      );
+      expect(
+        pages.pageReads - readsBefore,
+        lessThanOrEqualTo(2),
+        reason:
+            'the held read and at most one load around the playing '
+            'track; never one per skip',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
@@ -343,21 +436,31 @@ void main() {
       for (var p = 129; p >= 90; p--) {
         await skipTo(tester, p);
       }
-      expect(pages.pageReads - readsBefore, 1,
-          reason: 'precondition: only the read of the rows above, in flight');
+      expect(
+        pages.pageReads - readsBefore,
+        1,
+        reason: 'precondition: only the read of the rows above, in flight',
+      );
       expect(playingRowShown(), isTrue, reason: 'followed up to here');
       held.complete();
       await tester.pumpAndSettle();
-      expect(playingRowShown(), isTrue,
-          reason: 'track 91 plays: its row is on screen');
-      expect(position.maxScrollExtent, greaterThan(extentBefore + 1000),
-          reason: 'with the rows read meanwhile above it');
+      expect(
+        playingRowShown(),
+        isTrue,
+        reason: 'track 91 plays: its row is on screen',
+      );
+      expect(
+        position.maxScrollExtent,
+        greaterThan(extentBefore + 1000),
+        reason: 'with the rows read meanwhile above it',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
     testWidgets('a person who scrolled the playing row out of view is left '
-        'where they are: skips inside the loaded rows move nothing',
-        (tester) async {
+        'where they are: skips inside the loaded rows move nothing', (
+      tester,
+    ) async {
       final position = await openLongQueue(tester);
       position.jumpTo(2600); // reading rows around the 40th
       await tester.pumpAndSettle();
@@ -386,34 +489,46 @@ void main() {
       ];
       await _seedQueueTracks(db, uuids);
       final sessionId = await repo.createSessionFromExplicitList(
-        sourceType: 'test', trackUuids: uuids,
+        sourceType: 'test',
+        trackUuids: uuids,
       );
       final snapshot = (await repo.getSessionSnapshot(sessionId))!;
       final failingRepo = _FailNextPageQueueRepository(db);
-      final container = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(db),
-        coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-        queueRepositoryProvider.overrideWithValue(failingRepo),
-        playerControlsProvider.overrideWithValue(FakePlayerControls()),
-        queuePlayerProvider.overrideWith(() => _TestQueuePlayer(_audioStateFor(
-          sessionId: sessionId,
-          currentItemId: snapshot.currentItem!.itemId,
-          currentPlayPosition: 0,
-          totalCount: 200,
-          currentTrack: _track('t000'),
-        ))),
-      ]);
+      final container = ProviderContainer(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+          queueRepositoryProvider.overrideWithValue(failingRepo),
+          playerControlsProvider.overrideWithValue(FakePlayerControls()),
+          queuePlayerProvider.overrideWith(
+            () => _TestQueuePlayer(
+              _audioStateFor(
+                sessionId: sessionId,
+                currentItemId: snapshot.currentItem!.itemId,
+                currentPlayPosition: 0,
+                totalCount: 200,
+                currentTrack: _track('t000'),
+              ),
+            ),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: const MaterialApp(home: Scaffold(body: FullPlayer())),
-      ));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: Scaffold(body: FullPlayer())),
+        ),
+      );
       await tester.tap(find.text('Queue'));
       await tester.pumpAndSettle();
       final position = tester
-          .state<ScrollableState>(find.descendant(
+          .state<ScrollableState>(
+            find.descendant(
               of: find.byKey(const ValueKey('queue rows')),
-              matching: find.byType(Scrollable)))
+              matching: find.byType(Scrollable),
+            ),
+          )
           .position;
       firstWindowExtent = position.maxScrollExtent;
       failingRepo.failNextPage = true;
@@ -428,8 +543,11 @@ void main() {
       final position = await scrolledToFailedPage(tester);
       position.jumpTo(position.maxScrollExtent - 5);
       await tester.pumpAndSettle();
-      expect(position.maxScrollExtent, greaterThan(firstWindowExtent + 1000),
-          reason: 'the next rows loaded');
+      expect(
+        position.maxScrollExtent,
+        greaterThan(firstWindowExtent + 1000),
+        reason: 'the next rows loaded',
+      );
       expect(find.text('Error loading queue'), findsNothing);
       expect(find.text('Retry'), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -443,10 +561,16 @@ void main() {
       await tester.tap(find.text('Retry'));
       await tester.pumpAndSettle();
       expect(find.text('Error loading queue'), findsNothing);
-      expect(position.maxScrollExtent, greaterThan(firstWindowExtent + 1000),
-          reason: 'the rows that failed are loaded');
-      expect(position.pixels, closeTo(place, 1),
-          reason: 'no jump back to the current track');
+      expect(
+        position.maxScrollExtent,
+        greaterThan(firstWindowExtent + 1000),
+        reason: 'the rows that failed are loaded',
+      );
+      expect(
+        position.pixels,
+        closeTo(place, 1),
+        reason: 'no jump back to the current track',
+      );
       await tester.pumpWidget(const SizedBox.shrink());
     });
   });
@@ -663,14 +787,14 @@ void main() {
     }
 
     TrackTile tileFor(WidgetTester tester, String title) {
-      return tester.widget<TrackTile>(find.ancestor(
-        of: find.text(title),
-        matching: find.byType(TrackTile),
-      ));
+      return tester.widget<TrackTile>(
+        find.ancestor(of: find.text(title), matching: find.byType(TrackTile)),
+      );
     }
 
-    testWidgets('offline: streaming-only row dimmed, downloaded row normal',
-        (tester) async {
+    testWidgets('offline: streaming-only row dimmed, downloaded row normal', (
+      tester,
+    ) async {
       await pumpQueue(tester, offline: true);
 
       expect(tileFor(tester, 'Track A').isDimmed, isFalse);
@@ -686,13 +810,9 @@ void main() {
   });
 
   group('cover art', () {
-    setUpAll(() {
-    });
+    setUpAll(() {});
 
-    Future<void> pumpFullPlayer(
-      WidgetTester tester,
-      TrackUI track,
-    ) async {
+    Future<void> pumpFullPlayer(WidgetTester tester, TrackUI track) async {
       await _seedQueueTracks(db, ['test-track']);
       final sessionId = await repo.createSessionFromExplicitList(
         sourceType: 'test',
@@ -731,43 +851,40 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets(
-      'track without art shows music note placeholder',
-      (tester) async {
-        await pumpFullPlayer(tester, _track('no-art'));
+    testWidgets('track without art shows music note placeholder', (
+      tester,
+    ) async {
+      await pumpFullPlayer(tester, _track('no-art'));
 
-        expect(find.byIcon(Icons.music_note), findsWidgets);
-        expect(find.byType(Image), findsNothing);
-      },
-    );
+      expect(find.byIcon(Icons.music_note), findsWidgets);
+      expect(find.byType(Image), findsNothing);
+    });
 
-    testWidgets(
-      'track with art shows CoverArtImage',
-      (tester) async {
-        final trackWithArt = TrackUI(
-          uuidId: 'with-art',
-          createdAt: 1,
-          lastUpdated: 1,
-          title: 'Art Track',
-          artist: 'Artist',
-          album: 'Album',
-          duration: 180,
-          bitrateKbps: 320,
-          sampleRateHz: 44100,
-          channels: 2,
-          hasAlbumArt: true,
-          coverArtId: 99,
-        );
-        await pumpFullPlayer(tester, trackWithArt);
+    testWidgets('track with art shows CoverArtImage', (tester) async {
+      final trackWithArt = TrackUI(
+        uuidId: 'with-art',
+        createdAt: 1,
+        lastUpdated: 1,
+        title: 'Art Track',
+        artist: 'Artist',
+        album: 'Album',
+        duration: 180,
+        bitrateKbps: 320,
+        sampleRateHz: 44100,
+        channels: 2,
+        hasAlbumArt: true,
+        coverArtId: 99,
+      );
+      await pumpFullPlayer(tester, trackWithArt);
 
-        expect(find.byType(CoverArtImage), findsOneWidget);
-        expect(find.byType(Image), findsOneWidget);
-      },
-    );
+      expect(find.byType(CoverArtImage), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+    });
   });
 
-  testWidgets('queue row tap and remove go to PlayerControls (SC-27)',
-      (tester) async {
+  testWidgets('queue row tap and remove go to PlayerControls (SC-27)', (
+    tester,
+  ) async {
     await _seedQueueTracks(db, ['a', 'b', 'c']);
     final sessionId = await repo.createSessionFromExplicitList(
       sourceType: 'search',
@@ -808,16 +925,22 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Track C'));
-    final rowB = find.ancestor(of: find.text('Track B'), matching: find.byType(TrackTile));
-    await tester.tap(find.descendant(of: rowB, matching: find.byIcon(Icons.close)));
+    final rowB = find.ancestor(
+      of: find.text('Track B'),
+      matching: find.byType(TrackTile),
+    );
+    await tester.tap(
+      find.descendant(of: rowB, matching: find.byIcon(Icons.close)),
+    );
     expect(controls.calls, [
       'skipTo ${entries[2].itemId}',
       'remove ${entries[1].itemId}',
     ]);
   });
 
-  testWidgets('an empty-queue Queue tab can be left without errors',
-      (tester) async {
+  testWidgets('an empty-queue Queue tab can be left without errors', (
+    tester,
+  ) async {
     final container = ProviderContainer(
       overrides: [
         databaseProvider.overrideWithValue(db),
@@ -961,13 +1084,18 @@ class _FailOnceQueueRepository extends QueueRepository {
   int pageReads = 0;
 
   @override
-  Future<List<QueueTrackEntry>> getSessionTracksPage(int sessionId, {
+  Future<List<QueueTrackEntry>> getSessionTracksPage(
+    int sessionId, {
     required int startPlayPosition,
     required int limit,
   }) {
-    if (++pageReads == 1) return Future.error(StateError('temporary read failure'));
-    return super.getSessionTracksPage(sessionId,
-        startPlayPosition: startPlayPosition, limit: limit);
+    if (++pageReads == 1)
+      return Future.error(StateError('temporary read failure'));
+    return super.getSessionTracksPage(
+      sessionId,
+      startPlayPosition: startPlayPosition,
+      limit: limit,
+    );
   }
 }
 
@@ -976,7 +1104,8 @@ class _FailNextPageQueueRepository extends QueueRepository {
   bool failNextPage = false;
 
   @override
-  Future<List<QueueTrackEntry>> getSessionTracksPage(int sessionId, {
+  Future<List<QueueTrackEntry>> getSessionTracksPage(
+    int sessionId, {
     required int startPlayPosition,
     required int limit,
   }) {
@@ -984,8 +1113,11 @@ class _FailNextPageQueueRepository extends QueueRepository {
       failNextPage = false;
       return Future.error(StateError('temporary read failure'));
     }
-    return super.getSessionTracksPage(sessionId,
-        startPlayPosition: startPlayPosition, limit: limit);
+    return super.getSessionTracksPage(
+      sessionId,
+      startPlayPosition: startPlayPosition,
+      limit: limit,
+    );
   }
 }
 
@@ -1003,7 +1135,8 @@ class _HeldPageQueueRepository extends QueueRepository {
   Completer<void>? hold;
 
   @override
-  Future<List<QueueTrackEntry>> getSessionTracksPage(int sessionId, {
+  Future<List<QueueTrackEntry>> getSessionTracksPage(
+    int sessionId, {
     required int startPlayPosition,
     required int limit,
   }) async {
@@ -1013,8 +1146,11 @@ class _HeldPageQueueRepository extends QueueRepository {
       hold = null;
       await held.future;
     }
-    return super.getSessionTracksPage(sessionId,
-        startPlayPosition: startPlayPosition, limit: limit);
+    return super.getSessionTracksPage(
+      sessionId,
+      startPlayPosition: startPlayPosition,
+      limit: limit,
+    );
   }
 }
 

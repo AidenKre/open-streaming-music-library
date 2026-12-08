@@ -41,40 +41,43 @@ void main() {
   // A blocked session (signed out or a different server) cancels polling while
   // a poll may be in flight. That poll's healthy answer must not bring the app
   // back online.
-  testWidgets('a poll in flight when polling is cancelled cannot exit offline',
-      (tester) async {
-    final release = Completer<void>();
-    var polls = 0;
-    final api = testApiClient(
-      'http://localhost:8000',
-      MockClient((_) async {
-        polls++;
-        await release.future;
-        return http.Response('{"message": "Healthy"}', 200);
-      }),
-    );
-    final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(api)],
-    );
-    addTearDown(container.dispose);
-    final notifier = container.read(offlineModeProvider.notifier);
+  testWidgets(
+    'a poll in flight when polling is cancelled cannot exit offline',
+    (tester) async {
+      final release = Completer<void>();
+      var polls = 0;
+      final api = testApiClient(
+        'http://localhost:8000',
+        MockClient((_) async {
+          polls++;
+          await release.future;
+          return http.Response('{"message": "Healthy"}', 200);
+        }),
+      );
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(api)],
+      );
+      addTearDown(container.dispose);
+      final notifier = container.read(offlineModeProvider.notifier);
 
-    notifier.enterOffline();
-    await _waitFor(tester, () => polls == 1);
-    notifier.cancelOfflinePolling();
-    release.complete();
-    await tester.pump(); // flush the released poll's continuation
+      notifier.enterOffline();
+      await _waitFor(tester, () => polls == 1);
+      notifier.cancelOfflinePolling();
+      release.complete();
+      await tester.pump(); // flush the released poll's continuation
 
-    expect(container.read(offlineModeProvider), isTrue);
-    expect(notifier.isPolling, isFalse);
-  });
+      expect(container.read(offlineModeProvider), isTrue);
+      expect(notifier.isPolling, isFalse);
+    },
+  );
 
   // A poll hangs; the session leaves and re-enters offline (a cleared block,
   // then a new network failure); the re-armed poll fires while the old check
   // still hangs. Polling must go on, so the app comes back online once the
   // server answers.
-  testWidgets('a poll that fires while an older check hangs keeps polling',
-      (tester) async {
+  testWidgets('a poll that fires while an older check hangs keeps polling', (
+    tester,
+  ) async {
     final hung = Completer<http.Response>();
     var polls = 0;
     final api = testApiClient(
@@ -105,8 +108,11 @@ void main() {
     for (var i = 0; i < 5; i++) {
       await tester.pump(OfflineModeNotifier.pollInterval);
     }
-    expect(container.read(offlineModeProvider), isFalse,
-        reason: 'the offline check must not stop for good');
+    expect(
+      container.read(offlineModeProvider),
+      isFalse,
+      reason: 'the offline check must not stop for good',
+    );
   });
 
   testWidgets('a passing health check exits offline mode', (tester) async {
@@ -126,8 +132,9 @@ void main() {
     expect(container.read(offlineModeProvider), isFalse);
   });
 
-  testWidgets('an HTTP 500 during polling does NOT exit offline mode',
-      (tester) async {
+  testWidgets('an HTTP 500 during polling does NOT exit offline mode', (
+    tester,
+  ) async {
     final api = testApiClient(
       'http://localhost:8000',
       MockClient((_) async => http.Response('boom', 500)),
@@ -182,8 +189,8 @@ void main() {
         }),
       );
       final container = ProviderContainer(
-      overrides: [apiClientProvider.overrideWithValue(api)],
-    );
+        overrides: [apiClientProvider.overrideWithValue(api)],
+      );
       addTearDown(container.dispose);
       final notifier = container.read(offlineModeProvider.notifier);
 
@@ -208,7 +215,9 @@ void main() {
   // the health poll, in one call.
   group('enterOffline(poll: false)', () {
     (ProviderContainer, OfflineModeNotifier) scope(
-        Future<http.Response> Function() answer, void Function() onRequest) {
+      Future<http.Response> Function() answer,
+      void Function() onRequest,
+    ) {
       final api = testApiClient(
         'http://localhost:8000',
         MockClient((_) async {
@@ -226,8 +235,9 @@ void main() {
     Future<http.Response> healthy() async =>
         http.Response('{"message": "Healthy"}', 200);
 
-    testWidgets('from online: offline, and no health poll runs',
-        (tester) async {
+    testWidgets('from online: offline, and no health poll runs', (
+      tester,
+    ) async {
       var requests = 0;
       final (container, notifier) = scope(healthy, () => requests++);
       notifier.enterOffline(poll: false);
@@ -238,8 +248,9 @@ void main() {
       expect(container.read(offlineModeProvider), isTrue);
     });
 
-    testWidgets('already offline with a poll scheduled: the poll is stopped',
-        (tester) async {
+    testWidgets('already offline with a poll scheduled: the poll is stopped', (
+      tester,
+    ) async {
       var requests = 0;
       final (container, notifier) = scope(healthy, () => requests++);
       notifier.enterOffline();
@@ -251,8 +262,9 @@ void main() {
       expect(container.read(offlineModeProvider), isTrue);
     });
 
-    testWidgets('a poll in flight cannot bring the app back online',
-        (tester) async {
+    testWidgets('a poll in flight cannot bring the app back online', (
+      tester,
+    ) async {
       final release = Completer<void>();
       var polls = 0;
       final (container, notifier) = scope(() async {

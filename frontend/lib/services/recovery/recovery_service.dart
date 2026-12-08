@@ -105,13 +105,10 @@ class RecoveryService {
     release();
     // NB: a statement body, not an arrow — `Map.remove` returns the phase
     // future itself, and whenComplete would then wait on it (self-deadlock).
-    await (_networkPhase[trigger] ??= _runNetworked(
-      trigger,
-      gate,
-      networked,
-    ).whenComplete(() {
-      _networkPhase.remove(trigger);
-    }));
+    await (_networkPhase[trigger] ??= _runNetworked(trigger, gate, networked)
+        .whenComplete(() {
+          _networkPhase.remove(trigger);
+        }));
   }
 
   Future<void> _runNetworked(
@@ -220,8 +217,10 @@ class _SyncRecoverable implements RecoverableService {
   int get recoveryPriority => RecoveryPriority.sync;
 
   @override
-  Set<RecoveryTrigger> get triggers =>
-      const {RecoveryTrigger.networkRecovered, RecoveryTrigger.appResume};
+  Set<RecoveryTrigger> get triggers => const {
+    RecoveryTrigger.networkRecovered,
+    RecoveryTrigger.appResume,
+  };
 
   @override
   Future<void> recover(RecoveryTrigger trigger) =>
@@ -279,8 +278,10 @@ class _ResumeDownloadsRecoverable implements RecoverableService {
   int get recoveryPriority => RecoveryPriority.resumeDownloads;
 
   @override
-  Set<RecoveryTrigger> get triggers =>
-      const {RecoveryTrigger.networkRecovered, RecoveryTrigger.boundServerBack};
+  Set<RecoveryTrigger> get triggers => const {
+    RecoveryTrigger.networkRecovered,
+    RecoveryTrigger.boundServerBack,
+  };
 
   @override
   Future<void> recover(RecoveryTrigger trigger) async {
@@ -336,8 +337,10 @@ class _ReconcileDownloadsRecoverable implements RecoverableService {
   int get recoveryPriority => RecoveryPriority.reconcileDownloads;
 
   @override
-  Set<RecoveryTrigger> get triggers =>
-      const {RecoveryTrigger.coldStart, RecoveryTrigger.appResume};
+  Set<RecoveryTrigger> get triggers => const {
+    RecoveryTrigger.coldStart,
+    RecoveryTrigger.appResume,
+  };
 
   @override
   Future<void> recover(RecoveryTrigger trigger) =>
@@ -388,8 +391,10 @@ class _OwnedFileCleanupRecoverable implements RecoverableService {
   int get recoveryPriority => RecoveryPriority.ownedFileCleanup;
 
   @override
-  Set<RecoveryTrigger> get triggers =>
-      const {RecoveryTrigger.coldStart, RecoveryTrigger.appResume};
+  Set<RecoveryTrigger> get triggers => const {
+    RecoveryTrigger.coldStart,
+    RecoveryTrigger.appResume,
+  };
 
   @override
   Future<void> recover(RecoveryTrigger trigger) async {

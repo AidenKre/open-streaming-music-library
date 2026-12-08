@@ -9,7 +9,8 @@ final queuePlayerProvider = NotifierProvider<QueuePlayer, AudioState>(
 );
 
 final currentTrackProvider = Provider<TrackUI?>(
-  (ref) => ref.watch(queuePlayerProvider.select((s) => s.playback.currentTrack)),
+  (ref) =>
+      ref.watch(queuePlayerProvider.select((s) => s.playback.currentTrack)),
 );
 
 final audioPositionProvider = Provider<Duration>(
@@ -23,7 +24,8 @@ final audioDurationProvider = Provider<Duration?>(
 
 /// Desired transport: what the play/pause control shows and toggles.
 final audioPlayWhenReadyProvider = Provider<bool>(
-  (ref) => ref.watch(queuePlayerProvider.select((s) => s.playback.playWhenReady)),
+  (ref) =>
+      ref.watch(queuePlayerProvider.select((s) => s.playback.playWhenReady)),
 );
 
 final audioVolumeProvider = Provider<double>(
@@ -39,7 +41,8 @@ final repeatModeProvider = Provider<QueueRepeatMode>(
 );
 
 final queueCurrentPlayPositionProvider = Provider<int>(
-  (ref) => ref.watch(queuePlayerProvider.select((s) => s.queue.currentPlayPosition)),
+  (ref) =>
+      ref.watch(queuePlayerProvider.select((s) => s.queue.currentPlayPosition)),
 );
 
 final queueCurrentItemIdProvider = Provider<int?>(

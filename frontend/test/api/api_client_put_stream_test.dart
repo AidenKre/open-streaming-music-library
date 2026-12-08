@@ -107,8 +107,10 @@ void main() {
       expect(transport.requests, hasLength(1));
       final request = transport.requests.single;
       expect(request.method, 'PUT');
-      expect(request.url.toString(),
-          'http://s/api/tracks/uploads/items/i1/content');
+      expect(
+        request.url.toString(),
+        'http://s/api/tracks/uploads/items/i1/content',
+      );
       expect(request.contentLength, 3000);
       expect(request.headers['Content-Type'], 'application/octet-stream');
       expect(request.headers['Accept'], 'application/json');
@@ -133,22 +135,25 @@ void main() {
       expect(progress.last, 2000);
     });
 
-    test('progress follows what the transport has read, not what exists',
-        () async {
-      final progress = <int>[];
-      final seenAtChunk = <int>[];
-      transport.onChunk = (i) async => seenAtChunk.add(progress.lastOrNull ?? 0);
+    test(
+      'progress follows what the transport has read, not what exists',
+      () async {
+        final progress = <int>[];
+        final seenAtChunk = <int>[];
+        transport.onChunk = (i) async =>
+            seenAtChunk.add(progress.lastOrNull ?? 0);
 
-      await client.putStream(
-        ['x'],
-        body: _chunks(4, 100),
-        length: 400,
-        onProgress: progress.add,
-      );
+        await client.putStream(
+          ['x'],
+          body: _chunks(4, 100),
+          length: 400,
+          onProgress: progress.add,
+        );
 
-      // When the transport had read chunk i, progress said (i + 1) * 100.
-      expect(seenAtChunk, [100, 200, 300, 400]);
-    });
+        // When the transport had read chunk i, progress said (i + 1) * 100.
+        expect(seenAtChunk, [100, 200, 300, 400]);
+      },
+    );
 
     test('a long transfer is not cut by the per-attempt timeout', () async {
       // Zero-length timers run in order: with a zero per-attempt timeout any
@@ -171,26 +176,32 @@ void main() {
   });
 
   group('putStream failures', () {
-    test('an error answer is an ApiException with the SC-22 envelope',
-        () async {
-      transport.respond = (_) async => _json(409, {
-        'detail': {
-          'error': 'upload_transfer_in_progress',
-          'message': 'busy',
-          'retryable': true,
-        },
-      });
+    test(
+      'an error answer is an ApiException with the SC-22 envelope',
+      () async {
+        transport.respond = (_) async => _json(409, {
+          'detail': {
+            'error': 'upload_transfer_in_progress',
+            'message': 'busy',
+            'retryable': true,
+          },
+        });
 
-      await expectLater(
-        client.putStream(['x'], body: _chunks(1, 10), length: 10),
-        throwsA(
-          isA<ApiException>()
-              .having((e) => e.statusCode, 'status', 409)
-              .having((e) => e.errorCode, 'code', 'upload_transfer_in_progress')
-              .having((e) => e.retryable, 'retryable', true),
-        ),
-      );
-    });
+        await expectLater(
+          client.putStream(['x'], body: _chunks(1, 10), length: 10),
+          throwsA(
+            isA<ApiException>()
+                .having((e) => e.statusCode, 'status', 409)
+                .having(
+                  (e) => e.errorCode,
+                  'code',
+                  'upload_transfer_in_progress',
+                )
+                .having((e) => e.retryable, 'retryable', true),
+          ),
+        );
+      },
+    );
 
     test('a busy answer (503) is not retried: one request only', () async {
       transport.respond = (_) async => _json(
@@ -217,28 +228,34 @@ void main() {
       expect(transport.requests, hasLength(1));
     });
 
-    test('a transport failure is a NetworkException after one attempt',
-        () async {
-      transport.respond = (_) async => throw const SocketException('reset');
-      var offline = 0;
-      client.addNetworkFailureListener(() => offline++);
+    test(
+      'a transport failure is a NetworkException after one attempt',
+      () async {
+        transport.respond = (_) async => throw const SocketException('reset');
+        var offline = 0;
+        client.addNetworkFailureListener(() => offline++);
 
-      await expectLater(
-        client.putStream(['x'], body: _chunks(1, 10), length: 10),
-        throwsA(
-          isA<NetworkException>()
-              .having((e) => e.attemptsMade, 'attempts', 1),
-        ),
-      );
-      expect(transport.requests, hasLength(1));
-      expect(offline, 1);
-    });
+        await expectLater(
+          client.putStream(['x'], body: _chunks(1, 10), length: 10),
+          throwsA(
+            isA<NetworkException>().having(
+              (e) => e.attemptsMade,
+              'attempts',
+              1,
+            ),
+          ),
+        );
+        expect(transport.requests, hasLength(1));
+        expect(offline, 1);
+      },
+    );
 
     test('an error from the body stream surfaces as itself', () async {
       Stream<List<int>> failing() async* {
         yield [1, 2, 3];
         throw const _SourceGone();
       }
+
       final body = failing();
 
       await expectLater(
@@ -258,7 +275,11 @@ void main() {
         throwsA(
           isA<ApiException>()
               .having((e) => e.statusCode, 'status', 500)
-              .having((e) => e.message.length, 'kept', lessThanOrEqualTo(1 << 20)),
+              .having(
+                (e) => e.message.length,
+                'kept',
+                lessThanOrEqualTo(1 << 20),
+              ),
         ),
       );
     });
@@ -269,7 +290,8 @@ void main() {
         'not a network failure', () async {
       final abort = Completer<void>();
       final answer = StreamController<List<int>>();
-      transport.respond = (_) async => http.StreamedResponse(answer.stream, 200);
+      transport.respond = (_) async =>
+          http.StreamedResponse(answer.stream, 200);
       var offline = 0;
       client.addNetworkFailureListener(() => offline++);
 
@@ -307,29 +329,31 @@ void main() {
       await expectLater(result, throwsA(isA<UploadTransferAborted>()));
     });
 
-    test('an abort mid-body stops the body and is UploadTransferAborted',
-        () async {
-      final abort = Completer<void>();
-      final blocked = Completer<void>();
-      transport.onChunk = (i) async {
-        if (i == 0) {
-          abort.complete();
-          await blocked.future; // a socket that stopped draining
-        }
-      };
-      final body = _TrackedBody(10, 100);
+    test(
+      'an abort mid-body stops the body and is UploadTransferAborted',
+      () async {
+        final abort = Completer<void>();
+        final blocked = Completer<void>();
+        transport.onChunk = (i) async {
+          if (i == 0) {
+            abort.complete();
+            await blocked.future; // a socket that stopped draining
+          }
+        };
+        final body = _TrackedBody(10, 100);
 
-      final result = client.putStream(
-        ['x'],
-        body: body.stream,
-        length: 1000,
-        abortTrigger: abort.future,
-      );
+        final result = client.putStream(
+          ['x'],
+          body: body.stream,
+          length: 1000,
+          abortTrigger: abort.future,
+        );
 
-      await expectLater(result, throwsA(isA<UploadTransferAborted>()));
-      expect(body.cancelled, isTrue);
-      expect(transport.received.length, lessThan(1000));
-    });
+        await expectLater(result, throwsA(isA<UploadTransferAborted>()));
+        expect(body.cancelled, isTrue);
+        expect(transport.received.length, lessThan(1000));
+      },
+    );
 
     test('an abort while the server holds the answer ends the call', () async {
       final abort = Completer<void>();
@@ -348,65 +372,73 @@ void main() {
       await expectLater(result, throwsA(isA<UploadTransferAborted>()));
     });
 
-    test('an abort before the transport reads anything sends no bytes',
-        () async {
-      final abort = Completer<void>()..complete();
-      final body = _TrackedBody(3, 10);
-      transport.ignoreBody = true;
-      transport.respond = (_) => Completer<http.StreamedResponse>().future;
+    test(
+      'an abort before the transport reads anything sends no bytes',
+      () async {
+        final abort = Completer<void>()..complete();
+        final body = _TrackedBody(3, 10);
+        transport.ignoreBody = true;
+        transport.respond = (_) => Completer<http.StreamedResponse>().future;
 
-      await expectLater(
-        client.putStream(
+        await expectLater(
+          client.putStream(
+            ['x'],
+            body: body.stream,
+            length: 30,
+            abortTrigger: abort.future,
+          ),
+          throwsA(isA<UploadTransferAborted>()),
+        );
+        expect(transport.received, isEmpty);
+      },
+    );
+
+    test(
+      'the request handed to the transport carries the abort trigger',
+      () async {
+        final abort = Completer<void>();
+
+        await client.putStream(
           ['x'],
-          body: body.stream,
-          length: 30,
+          body: _chunks(1, 10),
+          length: 10,
           abortTrigger: abort.future,
-        ),
-        throwsA(isA<UploadTransferAborted>()),
-      );
-      expect(transport.received, isEmpty);
-    });
+        );
 
-    test('the request handed to the transport carries the abort trigger',
-        () async {
-      final abort = Completer<void>();
-
-      await client.putStream(
-        ['x'],
-        body: _chunks(1, 10),
-        length: 10,
-        abortTrigger: abort.future,
-      );
-
-      expect(transport.requests.single, isA<http.Abortable>());
-      expect(
-        (transport.requests.single as http.Abortable).abortTrigger,
-        isNotNull,
-      );
-    });
+        expect(transport.requests.single, isA<http.Abortable>());
+        expect(
+          (transport.requests.single as http.Abortable).abortTrigger,
+          isNotNull,
+        );
+      },
+    );
   });
 
   group('putStream instance stamp (SC-01 rule 6)', () {
-    test('a foreign stamp throws the check error, never an ApiException',
-        () async {
-      final checked = <String>[];
-      final bound = client.withInstanceCheck((stamp) async {
-        checked.add(stamp);
-        throw const _Foreign();
-      });
-      transport.respond = (_) async => _json(
-        409,
-        {'detail': {'error': 'x', 'retryable': true}},
-        headers: {'x-server-instance-id': 'other'},
-      );
+    test(
+      'a foreign stamp throws the check error, never an ApiException',
+      () async {
+        final checked = <String>[];
+        final bound = client.withInstanceCheck((stamp) async {
+          checked.add(stamp);
+          throw const _Foreign();
+        });
+        transport.respond = (_) async => _json(
+          409,
+          {
+            'detail': {'error': 'x', 'retryable': true},
+          },
+          headers: {'x-server-instance-id': 'other'},
+        );
 
-      await expectLater(
-        bound.putStream(['x'], body: _chunks(1, 10), length: 10),
-        throwsA(isA<_Foreign>()),
-      );
-      expect(checked, ['other']);
-      expect(transport.requests, hasLength(1));
-    });
+        await expectLater(
+          bound.putStream(['x'], body: _chunks(1, 10), length: 10),
+          throwsA(isA<_Foreign>()),
+        );
+        expect(checked, ['other']);
+        expect(transport.requests, hasLength(1));
+      },
+    );
 
     test('a matching stamp returns the body', () async {
       final bound = client.withInstanceCheck((_) async {});
@@ -416,8 +448,11 @@ void main() {
         headers: {'x-server-instance-id': 'mine'},
       );
 
-      final result =
-          await bound.putStream(['x'], body: _chunks(1, 10), length: 10);
+      final result = await bound.putStream(
+        ['x'],
+        body: _chunks(1, 10),
+        length: 10,
+      );
 
       expect(result['state'], 'validating');
     });

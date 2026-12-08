@@ -19,7 +19,8 @@ import '../../helpers/fake_clock.dart';
 import '../../helpers/server_binding.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/upload_intent_record.dart';
-import '../../helpers/upload_manager_harness.dart' show UploadsOverviewWithRows, overviewOfIntents;
+import '../../helpers/upload_manager_harness.dart'
+    show UploadsOverviewWithRows, overviewOfIntents;
 
 const _mb = 1024 * 1024;
 
@@ -89,11 +90,27 @@ UploadRow _row(
 ).rows.single;
 
 const _allStates = [
-  'allocating', 'allocated', 'transferring', 'receiving', 'validating',
-  'review_ready', 'committing', 'imported', 'duplicate', 'expanded',
-  'failed', 'duplicate_conflict', 'expired', 'cancelled', 'cancelling',
-  'source_changed', 'needs_reselect', 'rejected', 'on_other_device',
-  'review_submitted', 'teleporting',
+  'allocating',
+  'allocated',
+  'transferring',
+  'receiving',
+  'validating',
+  'review_ready',
+  'committing',
+  'imported',
+  'duplicate',
+  'expanded',
+  'failed',
+  'duplicate_conflict',
+  'expired',
+  'cancelled',
+  'cancelling',
+  'source_changed',
+  'needs_reselect',
+  'rejected',
+  'on_other_device',
+  'review_submitted',
+  'teleporting',
 ];
 
 void main() {
@@ -166,9 +183,18 @@ void main() {
   group('actions per state, online', () {
     test('cancel: every unfinished item the server can still cancel', () {
       const cancellable = {
-        'allocating', 'allocated', 'transferring', 'receiving',
-        'validating', 'review_ready', 'failed', 'duplicate_conflict',
-        'source_changed', 'needs_reselect', 'rejected', 'on_other_device',
+        'allocating',
+        'allocated',
+        'transferring',
+        'receiving',
+        'validating',
+        'review_ready',
+        'failed',
+        'duplicate_conflict',
+        'source_changed',
+        'needs_reselect',
+        'rejected',
+        'on_other_device',
       };
       for (final s in _allStates) {
         expect(_row(s).canCancel, cancellable.contains(s), reason: s);
@@ -188,8 +214,11 @@ void main() {
     test('Review tags for ready items and items that need a duplicate '
         'decision', () {
       for (final s in _allStates) {
-        expect(_row(s).canReviewTags,
-            s == 'review_ready' || s == 'duplicate_conflict', reason: s);
+        expect(
+          _row(s).canReviewTags,
+          s == 'review_ready' || s == 'duplicate_conflict',
+          reason: s,
+        );
       }
     });
     test('an unpacked ZIP lists its files', () {
@@ -199,8 +228,12 @@ void main() {
     });
     test('needs attention: failed, refused, or waiting for the user', () {
       const attention = {
-        'failed', 'rejected', 'needs_reselect', 'source_changed',
-        'duplicate_conflict', 'on_other_device',
+        'failed',
+        'rejected',
+        'needs_reselect',
+        'source_changed',
+        'duplicate_conflict',
+        'on_other_device',
       };
       for (final s in _allStates) {
         expect(_row(s).needsAttention, attention.contains(s), reason: s);
@@ -265,8 +298,11 @@ void main() {
       final row = _row('receiving', sha256: 'abc', otherDeviceSending: {'b-1'});
       expect(row.statusText, 'Uploading');
       expect(row.detailText, isNull);
-      final waiting =
-          _row('allocated', sha256: 'abc', otherDeviceSending: {'b-1'});
+      final waiting = _row(
+        'allocated',
+        sha256: 'abc',
+        otherDeviceSending: {'b-1'},
+      );
       expect(waiting.statusText, 'Queued');
       expect(waiting.detailText, isNull);
     });
@@ -279,9 +315,11 @@ void main() {
     // Nothing of this upload is arriving (no other device sending it, or
     // this device added it and lost its record), so the true step, with no
     // hedge.
-    expect(row.detailText,
-        "This device cannot find this file, so it can't send it. Cancel it "
-        'and add it again.');
+    expect(
+      row.detailText,
+      "This device cannot find this file, so it can't send it. Cancel it "
+      'and add it again.',
+    );
     expect(row.offersCancel, isTrue);
     expect(row.canCancel, isTrue);
     expect(row.offersReselect, isFalse);
@@ -291,8 +329,10 @@ void main() {
     expect(row.sending, isFalse);
     expect(row.needsAttention, isTrue);
     expect(
-      _row('on_other_device', availability: UploadsAvailability.offline)
-          .canCancel,
+      _row(
+        'on_other_device',
+        availability: UploadsAvailability.offline,
+      ).canCancel,
       isTrue,
     );
   });
@@ -330,18 +370,15 @@ void main() {
         // The cached status is still shown.
         expect(row.statusText, isNotEmpty);
       }
-      final overview = UploadsOverview.of(
-        availability: a,
-      );
+      final overview = UploadsOverview.of(availability: a);
       expect(overview.canAddFiles, isFalse);
       expect(overview.unavailableText, isNotNull);
     }
   });
 
   test('the explanation for disabled actions', () {
-    String? text(UploadsAvailability a) => UploadsOverview.of(
-      availability: a,
-    ).unavailableText;
+    String? text(UploadsAvailability a) =>
+        UploadsOverview.of(availability: a).unavailableText;
     expect(text(UploadsAvailability.available), isNull);
     expect(text(UploadsAvailability.offline), 'Unavailable while offline');
     expect(
@@ -363,13 +400,7 @@ void main() {
       final busy = _row('allocated', code: 'upload_slots_busy');
       expect(busy.statusText, 'Waiting for the server');
       final failed = overviewOfIntents(
-        intents: [
-          _intent(
-            'i',
-            'failed',
-            code: 'upload_write_failed',
-          ),
-        ],
+        intents: [_intent('i', 'failed', code: 'upload_write_failed')],
         progress: const {},
         availability: UploadsAvailability.available,
       ).rows.single;
@@ -453,10 +484,10 @@ void main() {
         availability: UploadsAvailability.available,
       );
       expect([for (final r in overview.rows) r.itemUuid], ['a', 'b']);
-      expect([for (final r in overview.rows) r.displayName], [
-        'one.flac',
-        'two.mp3',
-      ]);
+      expect(
+        [for (final r in overview.rows) r.displayName],
+        ['one.flac', 'two.mp3'],
+      );
       expect(overview.rows.last.batchUuid, 'b-2');
     });
   });
@@ -464,9 +495,7 @@ void main() {
   group('counts', () {
     test('every item lands in its group; total counts everything', () {
       final overview = overviewOfIntents(
-        intents: [
-          for (final (i, s) in _allStates.indexed) _intent('i$i', s),
-        ],
+        intents: [for (final (i, s) in _allStates.indexed) _intent('i$i', s)],
         progress: const {},
         availability: UploadsAvailability.available,
       );
@@ -496,7 +525,10 @@ void main() {
         cancelled: 0,
         expired: 0,
       );
-      expect(c.summaryText, '5 files · 2 in progress · 1 needs attention · 2 done');
+      expect(
+        c.summaryText,
+        '5 files · 2 in progress · 1 needs attention · 2 done',
+      );
       const one = UploadCounts(
         total: 1,
         inProgress: 0,
@@ -571,20 +603,22 @@ void main() {
       expect(overview.runs.last.rows, 7);
     });
 
-    test('a run listed as waiting for the server says so; the others do not',
-        () {
-      final overview = UploadsOverview.of(
-        availability: UploadsAvailability.available,
-        runs: [
-          _run('r1', state: 'preparing'),
-          _run('r2', state: 'preparing'),
-        ],
-        runsWaitingForServer: {'r1'},
-      );
-      final byId = {for (final r in overview.runs) r.runId: r};
-      expect(byId['r1']!.waitingForServer, isTrue);
-      expect(byId['r2']!.waitingForServer, isFalse);
-    });
+    test(
+      'a run listed as waiting for the server says so; the others do not',
+      () {
+        final overview = UploadsOverview.of(
+          availability: UploadsAvailability.available,
+          runs: [
+            _run('r1', state: 'preparing'),
+            _run('r2', state: 'preparing'),
+          ],
+          runsWaitingForServer: {'r1'},
+        );
+        final byId = {for (final r in overview.runs) r.runId: r};
+        expect(byId['r1']!.waitingForServer, isTrue);
+        expect(byId['r2']!.waitingForServer, isFalse);
+      },
+    );
 
     test('the flag also reaches a run summary that has its tally reads', () {
       final overview = UploadsOverview.of(
@@ -618,8 +652,7 @@ void main() {
       expect(overview.runs.map((r) => r.runId), ['r2', 'r3', 'r1']);
     });
 
-    test('an item with no run (adopted from the server) is still counted',
-        () {
+    test('an item with no run (adopted from the server) is still counted', () {
       final overview = UploadsOverview.of(
         availability: UploadsAvailability.available,
         topLevelCounts: {'imported': 1, 'failed': 1},
@@ -711,27 +744,27 @@ void main() {
     test('says nothing more when the files found are unknown, all held, or '
         'the run is still preparing', () {
       expect(
-        UploadRunSummary(_run('r1', state: 'cancelled'), {'imported': 2})
-            .notAddedLine,
+        UploadRunSummary(_run('r1', state: 'cancelled'), {
+          'imported': 2,
+        }).notAddedLine,
         isNull,
       );
       expect(
-        UploadRunSummary(
-          _run('r1', filesFound: 2, state: 'cancelled'),
-          {'imported': 2},
-        ).notAddedLine,
+        UploadRunSummary(_run('r1', filesFound: 2, state: 'cancelled'), {
+          'imported': 2,
+        }).notAddedLine,
         isNull,
       );
       expect(
-        UploadRunSummary(_run('r1', filesFound: 9), {'imported': 2})
-            .notAddedLine,
+        UploadRunSummary(_run('r1', filesFound: 9), {
+          'imported': 2,
+        }).notAddedLine,
         '7 files were not added.',
       );
       expect(
-        UploadRunSummary(
-          _run('r1', filesFound: 9, state: 'preparing'),
-          {'imported': 2},
-        ).notAddedLine,
+        UploadRunSummary(_run('r1', filesFound: 9, state: 'preparing'), {
+          'imported': 2,
+        }).notAddedLine,
         isNull,
       );
     });
@@ -752,10 +785,9 @@ void main() {
         '3 files were not added.',
       );
       expect(
-        UploadRunSummary(
-          _run('r1', filesFound: 1001, filesPrepared: 1),
-          {'allocated': 1},
-        ).notAddedLine,
+        UploadRunSummary(_run('r1', filesFound: 1001, filesPrepared: 1), {
+          'allocated': 1,
+        }).notAddedLine,
         '1,000 files were not added.',
       );
       expect(
@@ -776,12 +808,15 @@ void main() {
   });
 
   group('a run waiting for its folder', () {
-    const waiting = ['needs_reselect', 'allocated', 'transferring', 'allocating'];
+    const waiting = [
+      'needs_reselect',
+      'allocated',
+      'transferring',
+      'allocating',
+    ];
 
     UploadsOverviewWithRows overviewOf(String runState) => overviewOfIntents(
-      intents: [
-        for (final s in waiting) _intent(s, s, runId: 'r1'),
-      ],
+      intents: [for (final s in waiting) _intent(s, s, runId: 'r1')],
       progress: const {},
       availability: UploadsAvailability.available,
       runCounts: {
@@ -1023,9 +1058,7 @@ void main() {
   test('network actions are on only when uploads are available', () {
     for (final a in UploadsAvailability.values) {
       expect(
-        UploadsOverview.of(
-          availability: a,
-        ).networkActionsEnabled,
+        UploadsOverview.of(availability: a).networkActionsEnabled,
         a == UploadsAvailability.available,
         reason: '$a',
       );
@@ -1040,19 +1073,24 @@ void main() {
     // [picked] is false (adopted: no digest).
     UploadRow failed(String code, {bool? retryable, bool picked = true}) =>
         overviewOfIntents(
-      intents: [
-        _intent('i', 'failed',
-            code: code,
-            sha256: picked ? 'abc' : null,
-            retryable: retryable),
-      ],
-      progress: const {},
-      availability: UploadsAvailability.available,
-    ).rows.single;
+          intents: [
+            _intent(
+              'i',
+              'failed',
+              code: code,
+              sha256: picked ? 'abc' : null,
+              retryable: retryable,
+            ),
+          ],
+          progress: const {},
+          availability: UploadsAvailability.available,
+        ).rows.single;
 
     test('retryable on the server: Retry, whatever the code', () {
-      expect(failed('a_code_this_app_does_not_know', retryable: true)
-          .canRetry, isTrue);
+      expect(
+        failed('a_code_this_app_does_not_know', retryable: true).canRetry,
+        isTrue,
+      );
     });
 
     test('not retryable on the server: no Retry, even for a listed code', () {
@@ -1079,27 +1117,33 @@ void main() {
     // waiting for the bytes, which only a device that has them can send.
     // Retry here would strand it.
     group('the server lost the received file', () {
-      test('picked on this device: Retry, and the text says to try again',
-          () {
+      test('picked on this device: Retry, and the text says to try again', () {
         final row = failed('upload_source_missing', retryable: true);
         expect(row.offersRetry, isTrue);
-        expect(row.detailText,
-            'The server no longer has the received file. Try again to send '
-            'it.');
+        expect(
+          row.detailText,
+          'The server no longer has the received file. Try again to send '
+          'it.',
+        );
       });
 
       test('not on this device: no Retry, Cancel, and the true step', () {
-        final row =
-            failed('upload_source_missing', retryable: true, picked: false);
+        final row = failed(
+          'upload_source_missing',
+          retryable: true,
+          picked: false,
+        );
         expect(row.offersRetry, isFalse);
         expect(row.canRetry, isFalse);
         expect(row.offersCancel, isTrue);
         // No "unless another device retries it": the device that added it
         // often can't (it lost its record, or its row never learns of the
         // failure).
-        expect(row.detailText,
-            'The server no longer has the received file, and this device '
-            'cannot find it. Add the file again to upload it.');
+        expect(
+          row.detailText,
+          'The server no longer has the received file, and this device '
+          'cannot find it. Add the file again to upload it.',
+        );
       });
 
       // The two rules agree: a lost file is failed, not waiting, so another
@@ -1108,8 +1152,12 @@ void main() {
           'lost-file text, Cancel, no Retry', () {
         final row = overviewOfIntents(
           intents: [
-            _intent('i', 'failed',
-                code: 'upload_source_missing', retryable: true),
+            _intent(
+              'i',
+              'failed',
+              code: 'upload_source_missing',
+              retryable: true,
+            ),
             _intent('j', 'on_other_device'),
           ],
           progress: const {},
@@ -1117,9 +1165,11 @@ void main() {
           otherDeviceSending: {'b-1'},
         ).rows.first;
         expect(row.statusText, 'Failed');
-        expect(row.detailText,
-            'The server no longer has the received file, and this device '
-            'cannot find it. Add the file again to upload it.');
+        expect(
+          row.detailText,
+          'The server no longer has the received file, and this device '
+          'cannot find it. Add the file again to upload it.',
+        );
         expect(row.offersRetry, isFalse);
         expect(row.offersCancel, isTrue);
         expect(row.needsAttention, isTrue);
@@ -1127,15 +1177,20 @@ void main() {
 
       test('not on this device, no flag known: no Retry either', () {
         expect(
-            failed('upload_source_missing', picked: false).offersRetry,
-            isFalse);
+          failed('upload_source_missing', picked: false).offersRetry,
+          isFalse,
+        );
       });
 
-      test('other retryable codes still offer Retry without the bytes here',
-          () {
-        expect(failed('probe_timeout', retryable: true, picked: false)
-            .offersRetry, isTrue);
-      });
+      test(
+        'other retryable codes still offer Retry without the bytes here',
+        () {
+          expect(
+            failed('probe_timeout', retryable: true, picked: false).offersRetry,
+            isTrue,
+          );
+        },
+      );
     });
   });
 
@@ -1161,8 +1216,10 @@ void main() {
     });
 
     test('a limit and some sizes unknown', () {
-      expect(usageLineText(usage(librarySizesUnknown: 3)),
-          'At least $used of $limitText used');
+      expect(
+        usageLineText(usage(librarySizesUnknown: 3)),
+        'At least $used of $limitText used',
+      );
     });
 
     test('no limit', () {
@@ -1171,7 +1228,9 @@ void main() {
 
     test('no limit and some sizes unknown', () {
       expect(
-        usageLineText(usage(limit: const SizeLimitNone(), librarySizesUnknown: 1)),
+        usageLineText(
+          usage(limit: const SizeLimitNone(), librarySizesUnknown: 1),
+        ),
         'At least $used used',
       );
     });
@@ -1191,24 +1250,35 @@ void main() {
       );
 
       test('with a limit', () {
-        expect(usageLineText(queued()),
-            '7.50 GB of 10.00 GB used, 2.00 GB queued to upload');
+        expect(
+          usageLineText(queued()),
+          '7.50 GB of 10.00 GB used, 2.00 GB queued to upload',
+        );
       });
 
       test('with no limit', () {
-        expect(usageLineText(queued(limit: const SizeLimitNone())),
-            '7.50 GB used, 2.00 GB queued to upload');
+        expect(
+          usageLineText(queued(limit: const SizeLimitNone())),
+          '7.50 GB used, 2.00 GB queued to upload',
+        );
       });
 
       test('with some sizes unknown', () {
-        expect(usageLineText(queued(librarySizesUnknown: 1)),
-            'At least 7.50 GB of 10.00 GB used, 2.00 GB queued to upload');
+        expect(
+          usageLineText(queued(librarySizesUnknown: 1)),
+          'At least 7.50 GB of 10.00 GB used, 2.00 GB queued to upload',
+        );
       });
 
       test('a queued figure of 0 or an unknown one adds nothing', () {
-        expect(usageLineText(queued(queuedBytes: 0)), '7.50 GB of 10.00 GB used');
-        expect(usageLineText(queued(queuedBytes: null)),
-            '7.50 GB of 10.00 GB used');
+        expect(
+          usageLineText(queued(queuedBytes: 0)),
+          '7.50 GB of 10.00 GB used',
+        );
+        expect(
+          usageLineText(queued(queuedBytes: null)),
+          '7.50 GB of 10.00 GB used',
+        );
       });
 
       test('an unknown limit stays null whatever is queued', () {
@@ -1223,10 +1293,9 @@ void main() {
       expect(usageLineText(usage(librarySizesUnknown: null)), isNull);
       expect(usageLineText(usage(limit: const SizeLimitUnknown())), isNull);
       expect(
-        usageLineText(usage(
-          limit: const SizeLimitUnknown(),
-          librarySizesUnknown: 2,
-        )),
+        usageLineText(
+          usage(limit: const SizeLimitUnknown(), librarySizesUnknown: 2),
+        ),
         isNull,
       );
     });
@@ -1377,7 +1446,12 @@ void main() {
       // Rows here still read transferring for 4 files the server imported.
       final o = overview(
         runs: [
-          _run('r1', filesFound: 400, filesPrepared: 300, state: 'needs_folder'),
+          _run(
+            'r1',
+            filesFound: 400,
+            filesPrepared: 300,
+            state: 'needs_folder',
+          ),
         ],
         runCounts: {
           'r1': {'allocating': 100, 'allocated': 196, 'transferring': 4},
@@ -1390,7 +1464,12 @@ void main() {
       expect(o.runs.single.waitingForBytes, 300);
       final noReads = overview(
         runs: [
-          _run('r1', filesFound: 400, filesPrepared: 300, state: 'needs_folder'),
+          _run(
+            'r1',
+            filesFound: 400,
+            filesPrepared: 300,
+            state: 'needs_folder',
+          ),
         ],
         runCounts: {
           'r1': {'allocating': 100, 'allocated': 196, 'imported': 4},
@@ -1490,7 +1569,9 @@ void main() {
         runs: [
           _run('r1', filesFound: 100, filesPrepared: 60, state: 'preparing'),
         ],
-        batches: [batch('b1', tally: tally(imported: 45, queued: 10, uploading: 5))],
+        batches: [
+          batch('b1', tally: tally(imported: 45, queued: 10, uploading: 5)),
+        ],
         batchRuns: {'b1': 'r1'},
       );
       expect(o.runs.single.cancelCount, 40 + 15);
@@ -1498,7 +1579,9 @@ void main() {
       // box counts only the queued and the uploading.
       final sending = overview(
         runs: [_run('r1', filesFound: 100, filesPrepared: 60)],
-        batches: [batch('b1', tally: tally(imported: 45, queued: 10, uploading: 5))],
+        batches: [
+          batch('b1', tally: tally(imported: 45, queued: 10, uploading: 5)),
+        ],
         batchRuns: {'b1': 'r1'},
       );
       expect(sending.runs.single.cancelCount, 15);
@@ -1550,7 +1633,9 @@ void main() {
     test('the line counts what is kept: the server\'s groups and the files '
         'already on the server', () {
       final o = overview(
-        runs: [_run('r1', filesFound: 100, filesPrepared: 100, alreadyOnServer: 3)],
+        runs: [
+          _run('r1', filesFound: 100, filesPrepared: 100, alreadyOnServer: 3),
+        ],
         batches: [
           batch(
             'b1',
@@ -1624,15 +1709,21 @@ void main() {
         UploadTally? held,
         Map<String, int> byState = const {},
       }) => overview(
-        runs: [_run('r1', filesFound: found, filesPrepared: prepared, state: state)],
+        runs: [
+          _run('r1', filesFound: found, filesPrepared: prepared, state: state),
+        ],
         runCounts: {'r1': byState},
         batches: [if (held != null) batch('b1', tally: held)],
         batchRuns: {'b1': 'r1'},
       ).runs.single;
 
       expect(
-        summaryOf('done', found: 4, prepared: 4, held: tally(imported: 4))
-            .nothingLeftToCancel,
+        summaryOf(
+          'done',
+          found: 4,
+          prepared: 4,
+          held: tally(imported: 4),
+        ).nothingLeftToCancel,
         isTrue,
       );
       expect(
@@ -1646,18 +1737,30 @@ void main() {
         isTrue,
       );
       expect(
-        summaryOf('preparing', found: 4, prepared: 4, held: tally(imported: 4))
-            .nothingLeftToCancel,
+        summaryOf(
+          'preparing',
+          found: 4,
+          prepared: 4,
+          held: tally(imported: 4),
+        ).nothingLeftToCancel,
         isTrue,
       );
       expect(
-        summaryOf('needs_folder', found: 4, prepared: 4, held: tally(imported: 4))
-            .nothingLeftToCancel,
+        summaryOf(
+          'needs_folder',
+          found: 4,
+          prepared: 4,
+          held: tally(imported: 4),
+        ).nothingLeftToCancel,
         isTrue,
       );
       expect(
-        summaryOf('preparing', found: 9, prepared: 4, held: tally(imported: 4))
-            .nothingLeftToCancel,
+        summaryOf(
+          'preparing',
+          found: 9,
+          prepared: 4,
+          held: tally(imported: 4),
+        ).nothingLeftToCancel,
         isFalse,
       );
       expect(
@@ -1675,8 +1778,12 @@ void main() {
         isFalse,
       );
       expect(
-        summaryOf('cancelled', found: 4, prepared: 4, held: tally(imported: 4))
-            .nothingLeftToCancel,
+        summaryOf(
+          'cancelled',
+          found: 4,
+          prepared: 4,
+          held: tally(imported: 4),
+        ).nothingLeftToCancel,
         isFalse,
       );
     });
@@ -1882,7 +1989,10 @@ void main() {
     test('a held batch with no tally, or no reads yet, gives the run no '
         'line', () {
       final noTally = overview(
-        batches: [batch('b1'), batch('b2', tally: tally(imported: 1))],
+        batches: [
+          batch('b1'),
+          batch('b2', tally: tally(imported: 1)),
+        ],
         batchRuns: {'b1': 'r1', 'b2': 'r1'},
       );
       expect(noTally.runs.single.tallyLine, isNull);
@@ -1924,18 +2034,16 @@ void main() {
         ],
         batchRuns: {'old': null, 'mine': 'r1', 'adopted': null},
       );
-      expect(o.otherBatches.map((b) => b.batchUuid), [
-        'new',
-        'adopted',
-        'old',
-      ]);
+      expect(o.otherBatches.map((b) => b.batchUuid), ['new', 'adopted', 'old']);
       expect(o.otherBatches.map((b) => b.title), [
         'Phone upload',
         'Other upload',
         'Other upload',
       ]);
-      expect(o.otherBatches.first.tallyLine,
-          '15 files · 10 imported · 1 needs review · 4 expired');
+      expect(
+        o.otherBatches.first.tallyLine,
+        '15 files · 10 imported · 1 needs review · 4 expired',
+      );
       expect(o.otherBatches.last.tallyLine, '3 files · 2 imported · 1 failed');
     });
 
@@ -2143,8 +2251,7 @@ void main() {
     });
 
     test('files a Cancel ended before the server had them are counted once, '
-        'so the line and the not-added count account for every file found',
-        () {
+        'so the line and the not-added count account for every file found', () {
       final o = overview(
         runs: [
           _run('r1', filesFound: 400, filesPrepared: 150, state: 'cancelled'),
@@ -2155,7 +2262,10 @@ void main() {
         batches: [batch('b1', tally: tally(imported: 125))],
         batchRuns: {'b1': 'r1'},
       );
-      expect(o.runs.single.tallyLine, '400 files · 125 imported · 25 cancelled');
+      expect(
+        o.runs.single.tallyLine,
+        '400 files · 125 imported · 25 cancelled',
+      );
       expect(o.runs.single.notAddedLine, '250 files were not added.');
       // The server's own cancelled files are not added to them again.
       final mixed = overview(
@@ -2240,10 +2350,7 @@ void main() {
         batches: [batch('b1', tally: tally(queued: 2, cancelled: 1))],
         batchRuns: {'b1': 'r1'},
       );
-      expect(
-        counted.runs.single.tallyLine,
-        '3 files · 2 queued · 1 cancelled',
-      );
+      expect(counted.runs.single.tallyLine, '3 files · 2 queued · 1 cancelled');
       expect(counted.runs.single.cancelCount, 2);
       // No batch read yet: the run's own rows count it.
       final unread = overview(
@@ -2265,10 +2372,7 @@ void main() {
           batch('b2', tally: tally(cancelled: 1)),
         ],
         batchRuns: {'b1': 'r1', 'b2': 'r2'},
-        selfCancelled: {
-          'r1': (all: 1, failed: 0),
-          'r2': (all: 3, failed: 0),
-        },
+        selfCancelled: {'r1': (all: 1, failed: 0), 'r2': (all: 3, failed: 0)},
       );
       expect(o.runs.first.tallyLine, '10 files · 2 cancelled');
       expect(o.runs.last.tallyLine, '5 files');
@@ -2294,21 +2398,15 @@ void main() {
 
     test('a batch whose only waiting file changed on the device is counted, '
         'as Cancel would cancel it', () async {
-      await store.insertAll(
-        token,
-        [newIntent('i-1', batch: 'b-changed', runId: 'r1')],
-        state: UploadIntentState.sourceChanged,
-      );
-      await store.insertAll(
-        token,
-        [newIntent('i-2', batch: 'b-sent', runId: 'r1')],
-        state: UploadIntentState.allocated,
-      );
-      await store.insertAll(
-        token,
-        [newIntent('i-3', batch: 'b-done', runId: 'r1')],
-        state: ServerItemState.imported,
-      );
+      await store.insertAll(token, [
+        newIntent('i-1', batch: 'b-changed', runId: 'r1'),
+      ], state: UploadIntentState.sourceChanged);
+      await store.insertAll(token, [
+        newIntent('i-2', batch: 'b-sent', runId: 'r1'),
+      ], state: UploadIntentState.allocated);
+      await store.insertAll(token, [
+        newIntent('i-3', batch: 'b-done', runId: 'r1'),
+      ], state: ServerItemState.imported);
 
       expect(await store.unsentBatchRuns(token), {
         'b-changed': 'r1',

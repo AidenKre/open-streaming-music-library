@@ -75,7 +75,8 @@ class _ServerBlockedBannerState extends ConsumerState<ServerBlockedBanner> {
                             style: TextButton.styleFrom(
                               foregroundColor: onBanner,
                             ),
-                            onPressed: () => unawaited(session.logOutKeepingUnsent()),
+                            onPressed: () =>
+                                unawaited(session.logOutKeepingUnsent()),
                             child: const Text('Log in'),
                           )
                         else ...[
@@ -133,10 +134,7 @@ class _ServerBlockedBannerState extends ConsumerState<ServerBlockedBanner> {
         if (confirmed) unawaited(session.resetBlockedServer());
       });
 
-  Future<void> _disconnect(
-    BuildContext context,
-    SessionControls session,
-  ) =>
+  Future<void> _disconnect(BuildContext context, SessionControls session) =>
       _oneAtATime(() async {
         final losses = await session.pendingLossSummaries();
         if (!context.mounted) return;

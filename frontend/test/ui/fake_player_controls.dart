@@ -31,5 +31,6 @@ class FakePlayerControls implements PlayerControls {
   @override
   Future<void> setVolume(double volume) async => calls.add('volume $volume');
   @override
-  Future<void> click(MediaButton button) async => calls.add('click ${button.name}');
+  Future<void> click(MediaButton button) async =>
+      calls.add('click ${button.name}');
 }

@@ -72,7 +72,10 @@ class _CounterPools implements SuggestionPoolsRepository {
   int? seenHistoryContent;
 
   @override
-  Future<SuggestionPools> load(int boundaryLocalId, int capturedNowUtcMs) async {
+  Future<SuggestionPools> load(
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) async {
     final row = await db
         .customSelect(
           "SELECT COALESCE((SELECT value FROM local_counters WHERE key = "
@@ -173,13 +176,17 @@ void main() {
     final hBefore = await _counter(db, 'history_content');
     final aBefore = await _counter(db, 'catalog_attribution');
     writeAfterCapture();
-    final snap = await ListeningStatsService(repo, snapshots)
-        .snapshot(seven.range);
+    final snap = await ListeningStatsService(
+      repo,
+      snapshots,
+    ).snapshot(seven.range);
     await writing;
     expect(snap.token.historyContentVersion, hBefore);
     expect(snap.token.catalogAttributionVersion, aBefore);
-    expect(snap.stats.totals.listeningSeconds,
-        closeTo(seven.listeningSeconds, _eps));
+    expect(
+      snap.stats.totals.listeningSeconds,
+      closeTo(seven.listeningSeconds, _eps),
+    );
     expect(
       [for (final e in snap.stats.topTracks) e.entity.uuidId],
       [for (final w in seven.ranked('topTracks')) w.$1],
@@ -193,16 +200,17 @@ void main() {
       workbook.maxLocalId,
       seven.capturedNowMs,
     );
-    expect(after.totals.listeningSeconds,
-        isNot(closeTo(seven.listeningSeconds, _eps)));
+    expect(
+      after.totals.listeningSeconds,
+      isNot(closeTo(seven.listeningSeconds, _eps)),
+    );
   });
 
   // F903-O-10: a statement failing inside the statistics load (every read
   // made under the token fails) ends the snapshot with that error; the
   // sibling reads of Future.wait leave no unhandled error behind, and the
   // database answers the next snapshot.
-  test('statistics: a failing read under the token is a clean error',
-      () async {
+  test('statistics: a failing read under the token is a clean error', () async {
     final service = ListeningStatsService(repo, snapshots);
     final unhandled = <Object>[];
     Object? thrown;
@@ -220,8 +228,10 @@ void main() {
     expect(thrown, isA<_InjectedFailure>());
     expect(unhandled, isEmpty);
     final snap = await service.snapshot(seven.range);
-    expect(snap.stats.totals.listeningSeconds,
-        closeTo(seven.listeningSeconds, _eps));
+    expect(
+      snap.stats.totals.listeningSeconds,
+      closeTo(seven.listeningSeconds, _eps),
+    );
   });
 
   test('annual recap: recap, years and token from one snapshot', () async {
@@ -237,17 +247,21 @@ void main() {
     await writing;
     expect(snap.recap.year, year);
     expect(snap.recap.token.historyContentVersion, hBefore);
-    expect(snap.recap.totals.listeningSeconds,
-        closeTo(expected.totals.listeningSeconds, _eps));
+    expect(
+      snap.recap.totals.listeningSeconds,
+      closeTo(expected.totals.listeningSeconds, _eps),
+    );
     expect(snap.years, contains(year));
     final after = await repo.load(
       StatsRange.year(year),
       workbook.maxLocalId,
       seven.capturedNowMs,
     );
-    expect(after.totals.listeningSeconds,
-        isNot(closeTo(expected.totals.listeningSeconds, _eps)),
-        reason: 'the writer changes this year');
+    expect(
+      after.totals.listeningSeconds,
+      isNot(closeTo(expected.totals.listeningSeconds, _eps)),
+      reason: 'the writer changes this year',
+    );
   });
 
   // See all's Refresh captures a token and reads the first page in one
@@ -257,8 +271,14 @@ void main() {
     writeAfterCapture();
     final (token, page) = await pager.first(seven.range, 50);
     await writing;
-    expect(page, isA<SnapshotPage<RankedPageEntry<Object, String>, Object>>()
-        .having((p) => p.items, 'items', isNotEmpty));
+    expect(
+      page,
+      isA<SnapshotPage<RankedPageEntry<Object, String>, Object>>().having(
+        (p) => p.items,
+        'items',
+        isNotEmpty,
+      ),
+    );
     expect(token.filterKey, seven.range);
   });
 

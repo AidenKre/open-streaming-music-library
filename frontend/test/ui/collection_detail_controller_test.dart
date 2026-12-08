@@ -45,9 +45,9 @@ void main() {
 
   setUp(() {
     actions = _GatedActions();
-    container = ProviderContainer(overrides: [
-      libraryActionsProvider.overrideWithValue(actions),
-    ]);
+    container = ProviderContainer(
+      overrides: [libraryActionsProvider.overrideWithValue(actions)],
+    );
   });
 
   tearDown(() => container.dispose());
@@ -59,17 +59,19 @@ void main() {
   }
 
   group('busy', () {
-    test('Play calls LibraryActions.play once and is busy until it answers',
-        () async {
-      final c = controls();
-      actions.gate = Completer<void>();
-      final pending = c.play();
-      expect(c.busy, isTrue);
-      expect(actions.calls, ['play album(1,2)']);
-      actions.gate!.complete();
-      await pending;
-      expect(c.busy, isFalse);
-    });
+    test(
+      'Play calls LibraryActions.play once and is busy until it answers',
+      () async {
+        final c = controls();
+        actions.gate = Completer<void>();
+        final pending = c.play();
+        expect(c.busy, isTrue);
+        expect(actions.calls, ['play album(1,2)']);
+        actions.gate!.complete();
+        await pending;
+        expect(c.busy, isFalse);
+      },
+    );
 
     test('Shuffle calls LibraryActions.shuffle', () async {
       final c = controls(const ArtistScope(artistId: 4));
@@ -89,8 +91,10 @@ void main() {
       actions.gate!.complete();
       await first;
       await c.shuffle();
-      expect(actions.calls, ['play album(1,2)', 'shuffle album(1,2)'],
-          reason: 'a submit after the first settles is accepted');
+      expect(actions.calls, [
+        'play album(1,2)',
+        'shuffle album(1,2)',
+      ], reason: 'a submit after the first settles is accepted');
     });
 
     test('busy clears after a Failed outcome', () async {
@@ -123,8 +127,7 @@ void main() {
       expect(identical(a, other), isFalse);
     });
 
-    test('two surfaces on the same collection can not submit twice',
-        () async {
+    test('two surfaces on the same collection can not submit twice', () async {
       final a = controls(const AlbumScope(artistId: 1, albumId: 2));
       final b = controls(const AlbumScope(artistId: 1, albumId: 2));
       actions.gate = Completer<void>();
@@ -158,10 +161,18 @@ void main() {
     final cases = <(String, PlaybackOutcome, String?, bool)>[
       ('Accepted', const Accepted(3), null, false),
       ('Superseded', const Superseded(), null, false),
-      ('RejectedEmpty', const RejectedEmpty(),
-          'Nothing to play here right now.', false),
-      ('RejectedUnplayableOffline', const RejectedUnplayableOffline(),
-          'Nothing here plays offline.', false),
+      (
+        'RejectedEmpty',
+        const RejectedEmpty(),
+        'Nothing to play here right now.',
+        false,
+      ),
+      (
+        'RejectedUnplayableOffline',
+        const RejectedUnplayableOffline(),
+        'Nothing here plays offline.',
+        false,
+      ),
       ('Failed', Failed(StateError('x')), failedCopy, true),
     ];
     for (final (label, outcome, copy, retry) in cases) {
@@ -200,33 +211,37 @@ void main() {
   });
 
   group('retry', () {
-    test('Retry re-runs the action that failed (Shuffle stays Shuffle)',
-        () async {
-      final c = controls();
-      actions.next = Failed(StateError('x'));
-      await c.shuffle();
-      actions.next = const Accepted(5);
-      await c.retry();
-      expect(actions.calls, ['shuffle album(1,2)', 'shuffle album(1,2)']);
-      expect(c.message, isNull);
-      expect(c.canRetry, isFalse);
-    });
+    test(
+      'Retry re-runs the action that failed (Shuffle stays Shuffle)',
+      () async {
+        final c = controls();
+        actions.next = Failed(StateError('x'));
+        await c.shuffle();
+        actions.next = const Accepted(5);
+        await c.retry();
+        expect(actions.calls, ['shuffle album(1,2)', 'shuffle album(1,2)']);
+        expect(c.message, isNull);
+        expect(c.canRetry, isFalse);
+      },
+    );
 
     // A retry cannot change these two answers.
     for (final outcome in const <PlaybackOutcome>[
       RejectedUnplayableOffline(),
       RejectedEmpty(),
     ]) {
-      test('after $outcome there is nothing to retry: retry submits nothing',
-          () async {
-        final c = controls();
-        actions.next = outcome;
-        await c.play();
-        expect(c.message, isNotNull, reason: 'the explanation stays');
-        expect(c.canRetry, isFalse);
-        await c.retry();
-        expect(actions.calls, ['play album(1,2)']);
-      });
+      test(
+        'after $outcome there is nothing to retry: retry submits nothing',
+        () async {
+          final c = controls();
+          actions.next = outcome;
+          await c.play();
+          expect(c.message, isNotNull, reason: 'the explanation stays');
+          expect(c.canRetry, isFalse);
+          await c.retry();
+          expect(actions.calls, ['play album(1,2)']);
+        },
+      );
     }
 
     test('a rejection after a failure leaves nothing to retry', () async {

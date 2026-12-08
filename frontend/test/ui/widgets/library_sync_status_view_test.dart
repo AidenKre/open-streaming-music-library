@@ -20,8 +20,7 @@ void main() {
   late BrowseHarness h;
   late FakeSessionControls session;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
   setUp(() async {
     db = testDatabase();
     h = await BrowseHarness.create(db);
@@ -93,8 +92,10 @@ void main() {
       session.lossSummaries = const ['2 unsent history events'];
       await pump(t, LibrarySyncStatus.serverRestored);
       expect(
-        find.text("The server's library looks restored from an older "
-            "backup. This device can't sync with it until it is reset."),
+        find.text(
+          "The server's library looks restored from an older "
+          "backup. This device can't sync with it until it is reset.",
+        ),
         findsOneWidget,
       );
       expect(find.text("Couldn't sync your library."), findsNothing);
@@ -112,8 +113,9 @@ void main() {
       await teardownTree(t);
     });
 
-    testWidgets('$name: a restored server: confirming the sheet disconnects',
-        (t) async {
+    testWidgets('$name: a restored server: confirming the sheet disconnects', (
+      t,
+    ) async {
       await pump(t, LibrarySyncStatus.serverRestored);
       await t.tap(find.widgetWithText(TextButton, 'Reset…'));
       await t.pump();

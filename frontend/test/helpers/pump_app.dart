@@ -25,12 +25,14 @@ Future<void> pumpApp(
     addTearDown(tester.view.reset);
   }
   final page = scaffold ? Scaffold(body: home) : home;
-  await tester.pumpWidget(wrap != null
-      ? wrap(page, overrides)
-      : ProviderScope(
-          overrides: overrides,
-          child: MaterialApp(home: page),
-        ));
+  await tester.pumpWidget(
+    wrap != null
+        ? wrap(page, overrides)
+        : ProviderScope(
+            overrides: overrides,
+            child: MaterialApp(home: page),
+          ),
+  );
 }
 
 /// Unmounting a page cancels a drift stream subscription, which schedules a

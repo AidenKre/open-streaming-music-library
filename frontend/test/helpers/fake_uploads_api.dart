@@ -80,8 +80,13 @@ ApiException apiError(
 
 /// One content PUT the fake received; the test settles it.
 class FakePut {
-  FakePut(this.itemUuid, this.expectedLength, this.expectedSha256,
-      this.onProgress, this.abortTrigger);
+  FakePut(
+    this.itemUuid,
+    this.expectedLength,
+    this.expectedSha256,
+    this.onProgress,
+    this.abortTrigger,
+  );
   final String itemUuid;
   final int expectedLength;
   final String expectedSha256;
@@ -95,8 +100,16 @@ class FakePut {
   /// The server stored the body: answers the item in [state].
   void complete({String state = 'validating', String batchUuid = 'b-1'}) {
     if (!_done.isCompleted) {
-      _done.complete(UploadItem.fromJson(itemJson(itemUuid,
-          batchUuid: batchUuid, state: state, receivedBytes: expectedLength)));
+      _done.complete(
+        UploadItem.fromJson(
+          itemJson(
+            itemUuid,
+            batchUuid: batchUuid,
+            state: state,
+            receivedBytes: expectedLength,
+          ),
+        ),
+      );
     }
   }
 
@@ -133,7 +146,10 @@ class FakeUploadsApi implements UploadsApi {
   /// reached it, so its success arrives late.
   bool putsIgnoreAbort = false;
 
-  List<FakePut> get openPuts => [for (final p in puts) if (!p.isSettled) p];
+  List<FakePut> get openPuts => [
+    for (final p in puts)
+      if (!p.isSettled) p,
+  ];
 
   final _putWaiters =
       <({String? itemUuid, int count, Completer<FakePut> done})>[];
@@ -180,12 +196,14 @@ class FakeUploadsApi implements UploadsApi {
           'batch': batchJson(batch, itemCount: items.length),
           'items': [
             for (final (i, it) in items.indexed)
-              itemJson(it['item_uuid'] as String,
-                  batchUuid: batch,
-                  selectionIndex: i,
-                  filename: it['filename'] as String,
-                  expectedBytes: it['byte_length'] as int,
-                  expectedSha256: it['sha256'] as String),
+              itemJson(
+                it['item_uuid'] as String,
+                batchUuid: batch,
+                selectionIndex: i,
+                filename: it['filename'] as String,
+                expectedBytes: it['byte_length'] as int,
+                expectedSha256: it['sha256'] as String,
+              ),
           ],
           'limits': <String, dynamic>{},
         });
@@ -200,13 +218,14 @@ class FakeUploadsApi implements UploadsApi {
       throw apiError(404, 'upload_batch_not_found', retryable: false);
 
   /// Default: no batches.
-  Future<UploadBatchPage> Function(String? after) onListBatches = (after) async =>
-      UploadBatchPage.fromJson({'batches': <Object>[], 'next_after': null});
+  Future<UploadBatchPage> Function(String? after) onListBatches =
+      (after) async =>
+          UploadBatchPage.fromJson({'batches': <Object>[], 'next_after': null});
 
   /// Default: an empty page.
-  Future<UploadItemPage> Function(String batchUuid, String? after)
-  onListItems = (batch, after) async =>
-      UploadItemPage.fromJson({'items': <Object>[], 'next_after': null});
+  Future<UploadItemPage> Function(String batchUuid, String? after) onListItems =
+      (batch, after) async =>
+          UploadItemPage.fromJson({'items': <Object>[], 'next_after': null});
 
   /// Default: the item is `cancelled`.
   Future<UploadItem> Function(String itemUuid) onCancel = (item) async =>
@@ -214,9 +233,13 @@ class FakeUploadsApi implements UploadsApi {
 
   /// Default: the commit is accepted (`committing`).
   Future<UploadItem> Function(String itemUuid, Map<String, dynamic> body)
-  onCommit = (item, body) async => UploadItem.fromJson(itemJson(item,
+  onCommit = (item, body) async => UploadItem.fromJson(
+    itemJson(
+      item,
       state: 'committing',
-      reviewVersion: body['base_review_version'] as int? ?? 0));
+      reviewVersion: body['base_review_version'] as int? ?? 0,
+    ),
+  );
 
   /// Default: the item is closed as `duplicate`.
   Future<UploadItem> Function(String itemUuid, Map<String, dynamic> body)
@@ -226,7 +249,8 @@ class FakeUploadsApi implements UploadsApi {
   /// Default: the item is `validating` at the next review version.
   Future<UploadItem> Function(String itemUuid, int expectedReviewVersion)
   onRetry = (item, version) async => UploadItem.fromJson(
-      itemJson(item, state: 'validating', reviewVersion: version + 1));
+    itemJson(item, state: 'validating', reviewVersion: version + 1),
+  );
 
   /// Default: every count 0 and no limit.
   Future<UploadUsage> Function() onUsage = () async => UploadUsage(
@@ -242,14 +266,18 @@ class FakeUploadsApi implements UploadsApi {
   Future<T> _abortable<T>(Future<T> answer, Future<void>? abortTrigger) {
     if (abortTrigger == null) return answer;
     final out = Completer<T>();
-    answer.then((v) {
-      if (!out.isCompleted) out.complete(v);
-    }, onError: (Object e, StackTrace st) {
-      if (!out.isCompleted) out.completeError(e, st);
-    });
+    answer.then(
+      (v) {
+        if (!out.isCompleted) out.complete(v);
+      },
+      onError: (Object e, StackTrace st) {
+        if (!out.isCompleted) out.completeError(e, st);
+      },
+    );
     void abort(Object? _) {
       if (!out.isCompleted) out.completeError(const UploadTransferAborted());
     }
+
     abortTrigger.then(abort, onError: abort);
     return out.future;
   }
@@ -269,7 +297,10 @@ class FakeUploadsApi implements UploadsApi {
         (jsonDecode(frozenBodyJson) as Map<String, dynamic>)['batch_uuid'];
     _record('allocate $batch');
     allocations.add(frozenBodyJson);
-    return _abortable(Future.sync(() => onAllocate(frozenBodyJson)), abortTrigger);
+    return _abortable(
+      Future.sync(() => onAllocate(frozenBodyJson)),
+      abortTrigger,
+    );
   }
 
   @override
@@ -316,7 +347,10 @@ class FakeUploadsApi implements UploadsApi {
     listItemsWaits.add(wait);
     listItemsLimits.add(limit);
     _record('listItems $batchUuid');
-    return _abortable(Future.sync(() => onListItems(batchUuid, after)), abortTrigger);
+    return _abortable(
+      Future.sync(() => onListItems(batchUuid, after)),
+      abortTrigger,
+    );
   }
 
   @override
@@ -352,32 +386,52 @@ class FakeUploadsApi implements UploadsApi {
   }
 
   @override
-  Future<UploadItem> commit(String itemUuid, String frozenBodyJson,
-      {Future<void>? abortTrigger}) {
+  Future<UploadItem> commit(
+    String itemUuid,
+    String frozenBodyJson, {
+    Future<void>? abortTrigger,
+  }) {
     _record('commit $itemUuid');
     return _abortable(
-        Future.sync(() => onCommit(
-            itemUuid, jsonDecode(frozenBodyJson) as Map<String, dynamic>)),
-        abortTrigger);
+      Future.sync(
+        () => onCommit(
+          itemUuid,
+          jsonDecode(frozenBodyJson) as Map<String, dynamic>,
+        ),
+      ),
+      abortTrigger,
+    );
   }
 
   @override
-  Future<UploadItem> resolveDuplicate(String itemUuid, String frozenBodyJson,
-      {Future<void>? abortTrigger}) {
+  Future<UploadItem> resolveDuplicate(
+    String itemUuid,
+    String frozenBodyJson, {
+    Future<void>? abortTrigger,
+  }) {
     _record('resolveDuplicate $itemUuid');
     return _abortable(
-        Future.sync(() => onResolveDuplicate(
-            itemUuid, jsonDecode(frozenBodyJson) as Map<String, dynamic>)),
-        abortTrigger);
+      Future.sync(
+        () => onResolveDuplicate(
+          itemUuid,
+          jsonDecode(frozenBodyJson) as Map<String, dynamic>,
+        ),
+      ),
+      abortTrigger,
+    );
   }
 
   @override
-  Future<UploadItem> retry(String itemUuid,
-      {required int expectedReviewVersion, Future<void>? abortTrigger}) {
+  Future<UploadItem> retry(
+    String itemUuid, {
+    required int expectedReviewVersion,
+    Future<void>? abortTrigger,
+  }) {
     _record('retry $itemUuid');
     return _abortable(
-        Future.sync(() => onRetry(itemUuid, expectedReviewVersion)),
-        abortTrigger);
+      Future.sync(() => onRetry(itemUuid, expectedReviewVersion)),
+      abortTrigger,
+    );
   }
 
   @override
@@ -391,17 +445,25 @@ class FakeUploadsApi implements UploadsApi {
   }) {
     _record('putContent $itemUuid');
     final put = FakePut(
-        itemUuid, expectedLength, expectedSha256, onProgress, abortTrigger);
+      itemUuid,
+      expectedLength,
+      expectedSha256,
+      onProgress,
+      abortTrigger,
+    );
     puts.add(put);
     _putMade();
     if (putsIgnoreAbort) return put._done.future;
-    abortTrigger?.then((_) {
-      put.aborted = true;
-      put.fail(const UploadTransferAborted());
-    }, onError: (Object _) {
-      put.aborted = true;
-      put.fail(const UploadTransferAborted());
-    });
+    abortTrigger?.then(
+      (_) {
+        put.aborted = true;
+        put.fail(const UploadTransferAborted());
+      },
+      onError: (Object _) {
+        put.aborted = true;
+        put.fail(const UploadTransferAborted());
+      },
+    );
     return put._done.future;
   }
 }

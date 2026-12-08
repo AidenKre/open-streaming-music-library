@@ -47,9 +47,12 @@ class CollectionPlayer extends QueuePlayer {
   AudioState build() => AudioState(queue: QueueSlice(sessionId: sessionId));
 
   @override
-  Future<EnqueueResult> enqueue(List<String> uuids, EnqueuePosition position,
-      {required int expectedSessionId,
-      MonotonicStopwatch? sinceSubmitted}) async {
+  Future<EnqueueResult> enqueue(
+    List<String> uuids,
+    EnqueuePosition position, {
+    required int expectedSessionId,
+    MonotonicStopwatch? sinceSubmitted,
+  }) async {
     enqueued.add(uuids);
     return EnqueueResult.applied;
   }
@@ -66,8 +69,10 @@ class CollectionPlayer extends QueuePlayer {
   }
 
   @override
-  Future<void> reportIssues(Iterable<Object?> issues,
-      {bool publish = true}) async {}
+  Future<void> reportIssues(
+    Iterable<Object?> issues, {
+    bool publish = true,
+  }) async {}
 }
 
 /// A page in a scope with the real collection playback path; [overrides]
@@ -86,12 +91,14 @@ Widget collectionPlaybackScope({
       databaseProvider.overrideWithValue(db),
       coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
       localCoverArtStoreProvider.overrideWithValue(covers),
-      downloadManagerProvider.overrideWithValue(DownloadManager(
-        db: db,
-        coverArtStore: covers,
-        directoryProvider: () async => dir,
-        apiClient: noServerApi(),
-      )),
+      downloadManagerProvider.overrideWithValue(
+        DownloadManager(
+          db: db,
+          coverArtStore: covers,
+          directoryProvider: () async => dir,
+          apiClient: noServerApi(),
+        ),
+      ),
       offlineModeProvider.overrideWith(() => TestOffline(offline)),
       trackSyncProvider.overrideWith(StubTrackSync.new),
       appInfoProvider.overrideWith((ref) async => const AppInfo()),
@@ -109,7 +116,10 @@ Widget collectionPlaybackScope({
 /// With [settle] it first lets pending writes run; a caller that has joined
 /// [SpyClickRecorder.writes] already passes `settle: false`.
 Future<List<(String, String)>> recordedClicks(
-    WidgetTester tester, AppDatabase db, {bool settle = true}) async {
+  WidgetTester tester,
+  AppDatabase db, {
+  bool settle = true,
+}) async {
   final rows = await tester.runAsync(() async {
     if (settle) await pumpEventQueue();
     return (db.select(db.historyEvents)
@@ -122,11 +132,9 @@ Future<List<(String, String)>> recordedClicks(
 
 /// Whether a click row has been written. Reads the database directly, so it
 /// runs in real async (inside `runAsyncUntil`'s condition).
-Future<bool> clickRecorded(AppDatabase db) async =>
-    (await (db.select(db.historyEvents)
-              ..where((e) => e.kind.equals('clicked')))
-            .get())
-        .isNotEmpty;
+Future<bool> clickRecorded(AppDatabase db) async => (await (db.select(
+  db.historyEvents,
+)..where((e) => e.kind.equals('clicked'))).get()).isNotEmpty;
 
 /// The app's click recorder, also counting each click at the moment it is
 /// submitted. The write itself is not awaited by playback, so a check that
@@ -134,11 +142,11 @@ Future<bool> clickRecorded(AppDatabase db) async =>
 /// has an outcome, instead of racing the database write.
 class SpyClickRecorder extends ClickRecorder {
   SpyClickRecorder(Ref ref)
-      : super(
-          history: ref.read(historyRepositoryProvider),
-          binding: ref.read(serverBindingRepositoryProvider),
-          clock: ref.read(clockProvider),
-        );
+    : super(
+        history: ref.read(historyRepositoryProvider),
+        binding: ref.read(serverBindingRepositoryProvider),
+        clock: ref.read(clockProvider),
+      );
 
   final submitted = <HistoryIntent>[];
 
@@ -157,5 +165,7 @@ class SpyClickRecorder extends ClickRecorder {
 
 /// The scope's [SpyClickRecorder].
 SpyClickRecorder clickSpy(WidgetTester tester) =>
-    ProviderScope.containerOf(tester.element(find.byType(MaterialApp)))
-        .read(clickRecorderProvider) as SpyClickRecorder;
+    ProviderScope.containerOf(
+          tester.element(find.byType(MaterialApp)),
+        ).read(clickRecorderProvider)
+        as SpyClickRecorder;

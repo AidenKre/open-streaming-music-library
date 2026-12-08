@@ -62,7 +62,9 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     final originalSyncTimeout = SettingsNotifier.backendSyncTimeout;
-    addTearDown(() => SettingsNotifier.backendSyncTimeout = originalSyncTimeout);
+    addTearDown(
+      () => SettingsNotifier.backendSyncTimeout = originalSyncTimeout,
+    );
     SettingsNotifier.backendSyncTimeout = const Duration(milliseconds: 200);
   });
 
@@ -106,8 +108,9 @@ void main() {
           find.byKey(const ValueKey('settings.section.notifications')),
         )
         .dy;
-    final home =
-        tester.getTopLeft(find.byKey(const ValueKey('settings.section.home'))).dy;
+    final home = tester
+        .getTopLeft(find.byKey(const ValueKey('settings.section.home')))
+        .dy;
     final tools = tester
         .getTopLeft(
           find.byKey(const ValueKey('settings.section.library_tools')),
@@ -155,7 +158,9 @@ void main() {
   ) async {
     await pumpSettings(
       tester,
-      overrides: [settingsControlsProvider.overrideWithValue(_FailingSettings())],
+      overrides: [
+        settingsControlsProvider.overrideWithValue(_FailingSettings()),
+      ],
     );
     await tester.tap(find.widgetWithText(SwitchListTile, _showRediscover));
     await tester.pumpAndSettle();

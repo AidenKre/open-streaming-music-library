@@ -29,25 +29,29 @@ void main() {
   }
 
   group('NativeUploadSourcePicker', () {
-    test('each picked file becomes a source with its name and length',
-        () async {
-      final a = await write('a.flac', 10);
-      final b = await write('b.mp3', 20);
-      final picker = NativeUploadSourcePicker(
-        // On dart:io XFile.name is the path's last segment (cross_file
-        // ignores the name argument there); the panel's name is used as is.
-        openFiles: () async => [XFile(a), XFile(b)],
-      );
+    test(
+      'each picked file becomes a source with its name and length',
+      () async {
+        final a = await write('a.flac', 10);
+        final b = await write('b.mp3', 20);
+        final picker = NativeUploadSourcePicker(
+          // On dart:io XFile.name is the path's last segment (cross_file
+          // ignores the name argument there); the panel's name is used as is.
+          openFiles: () async => [XFile(a), XFile(b)],
+        );
 
-      final selection = await picker.pick();
+        final selection = await picker.pick();
 
-      expect(selection.sources.map((s) => s.displayName),
-          ['a.flac', 'b.mp3']);
-      expect(selection.sources.map((s) => s.length), [10, 20]);
-      expect(selection.sources.map((s) => s.path), [a, b]);
-      expect(selection.unavailable, isEmpty);
-      expect(selection.isEmpty, isFalse);
-    });
+        expect(selection.sources.map((s) => s.displayName), [
+          'a.flac',
+          'b.mp3',
+        ]);
+        expect(selection.sources.map((s) => s.length), [10, 20]);
+        expect(selection.sources.map((s) => s.path), [a, b]);
+        expect(selection.unavailable, isEmpty);
+        expect(selection.isEmpty, isFalse);
+      },
+    );
 
     test('a cancelled panel is an empty selection', () async {
       final picker = NativeUploadSourcePicker(openFiles: () async => []);
@@ -59,36 +63,43 @@ void main() {
       expect(selection.isEmpty, isTrue);
     });
 
-    test('a picked file that cannot be opened is named, not dropped silently',
-        () async {
-      final a = await write('a.flac', 10);
-      final picker = NativeUploadSourcePicker(
-        openFiles: () async => [
-          XFile(a),
-          XFile('${dir.path}/vanished.flac', name: 'vanished.flac'),
-        ],
-      );
+    test(
+      'a picked file that cannot be opened is named, not dropped silently',
+      () async {
+        final a = await write('a.flac', 10);
+        final picker = NativeUploadSourcePicker(
+          openFiles: () async => [
+            XFile(a),
+            XFile('${dir.path}/vanished.flac', name: 'vanished.flac'),
+          ],
+        );
 
-      final selection = await picker.pick();
+        final selection = await picker.pick();
 
-      expect(selection.sources.single.displayName, 'a.flac');
-      expect(selection.unavailable, ['vanished.flac']);
-    });
+        expect(selection.sources.single.displayName, 'a.flac');
+        expect(selection.unavailable, ['vanished.flac']);
+      },
+    );
 
-    test('the selection order is kept (it becomes the selection index)',
-        () async {
-      final paths = [
-        for (final n in ['c', 'a', 'b']) await write('$n.flac', 1),
-      ];
-      final picker = NativeUploadSourcePicker(
-        openFiles: () async => [for (final p in paths) XFile(p)],
-      );
+    test(
+      'the selection order is kept (it becomes the selection index)',
+      () async {
+        final paths = [
+          for (final n in ['c', 'a', 'b']) await write('$n.flac', 1),
+        ];
+        final picker = NativeUploadSourcePicker(
+          openFiles: () async => [for (final p in paths) XFile(p)],
+        );
 
-      final selection = await picker.pick();
+        final selection = await picker.pick();
 
-      expect(selection.sources.map((s) => s.displayName),
-          ['c.flac', 'a.flac', 'b.flac']);
-    });
+        expect(selection.sources.map((s) => s.displayName), [
+          'c.flac',
+          'a.flac',
+          'b.flac',
+        ]);
+      },
+    );
   });
 
   group('NativeUploadSourcePicker folders', () {
@@ -106,32 +117,35 @@ void main() {
     });
 
     test('a cancelled folder panel answers no folder', () async {
-      final picker = NativeUploadSourcePicker(getDirectoryPath: () async => null);
+      final picker = NativeUploadSourcePicker(
+        getDirectoryPath: () async => null,
+      );
 
       expect(await picker.pickFolder(), isNull);
     });
   });
 
   group('FakeUploadSourcePicker folders', () {
-    test('answers queued folders in order, then null, and counts the calls',
-        () async {
-      final picker = FakeUploadSourcePicker()
-        ..enqueueFolder('/a/Music')
-        ..enqueueFolder(null)
-        ..enqueueFolder('/b/Music');
+    test(
+      'answers queued folders in order, then null, and counts the calls',
+      () async {
+        final picker = FakeUploadSourcePicker()
+          ..enqueueFolder('/a/Music')
+          ..enqueueFolder(null)
+          ..enqueueFolder('/b/Music');
 
-      expect(await picker.pickFolder(), '/a/Music');
-      expect(await picker.pickFolder(), isNull);
-      expect(await picker.pickFolder(), '/b/Music');
-      expect(await picker.pickFolder(), isNull);
-      expect(picker.folderPicks, 4);
-      expect(picker.picks, 0);
-    });
+        expect(await picker.pickFolder(), '/a/Music');
+        expect(await picker.pickFolder(), isNull);
+        expect(await picker.pickFolder(), '/b/Music');
+        expect(await picker.pickFolder(), isNull);
+        expect(picker.folderPicks, 4);
+        expect(picker.picks, 0);
+      },
+    );
   });
 
   group('FakeUploadSourcePicker', () {
-    test('answers queued real files in order, then empty selections',
-        () async {
+    test('answers queued real files in order, then empty selections', () async {
       final a = await write('a.flac', 3);
       final b = await write('b.flac', 4);
       final picker = FakeUploadSourcePicker()
@@ -148,8 +162,7 @@ void main() {
       expect(picker.picks, 3);
     });
 
-    test('a queued path that does not exist is reported unavailable',
-        () async {
+    test('a queued path that does not exist is reported unavailable', () async {
       final picker = FakeUploadSourcePicker()
         ..enqueue(['${dir.path}/missing.flac']);
 
@@ -160,17 +173,22 @@ void main() {
     });
   });
 
-  test('the scope picker is the native one; tests and the gate override it',
-      () {
-    final c = ProviderContainer();
-    addTearDown(c.dispose);
-    expect(c.read(uploadSourcePickerProvider), isA<NativeUploadSourcePicker>());
+  test(
+    'the scope picker is the native one; tests and the gate override it',
+    () {
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      expect(
+        c.read(uploadSourcePickerProvider),
+        isA<NativeUploadSourcePicker>(),
+      );
 
-    final fake = FakeUploadSourcePicker();
-    final overridden = ProviderContainer(
-      overrides: [uploadSourcePickerProvider.overrideWithValue(fake)],
-    );
-    addTearDown(overridden.dispose);
-    expect(overridden.read(uploadSourcePickerProvider), same(fake));
-  });
+      final fake = FakeUploadSourcePicker();
+      final overridden = ProviderContainer(
+        overrides: [uploadSourcePickerProvider.overrideWithValue(fake)],
+      );
+      addTearDown(overridden.dispose);
+      expect(overridden.read(uploadSourcePickerProvider), same(fake));
+    },
+  );
 }

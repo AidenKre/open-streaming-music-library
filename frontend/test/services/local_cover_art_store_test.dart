@@ -17,8 +17,9 @@ void main() {
   late Directory tempDirectory;
 
   setUp(() async {
-    tempDirectory =
-        await Directory.systemTemp.createTemp('local-cover-art-store-test');
+    tempDirectory = await Directory.systemTemp.createTemp(
+      'local-cover-art-store-test',
+    );
   });
 
   tearDown(() async {
@@ -93,8 +94,11 @@ void main() {
     );
 
     await store.download(99);
-    expect(store.directory.listSync(), isEmpty,
-        reason: 'no temporary file is left behind');
+    expect(
+      store.directory.listSync(),
+      isEmpty,
+      reason: 'no temporary file is left behind',
+    );
     expect(store.has(99), isFalse);
   });
 
@@ -114,8 +118,11 @@ void main() {
     expect(ok, isFalse);
     expect(calls, 1);
     expect(store.has(42), isFalse);
-    expect(store.directory.listSync(), isEmpty,
-        reason: 'no temporary file is left behind');
+    expect(
+      store.directory.listSync(),
+      isEmpty,
+      reason: 'no temporary file is left behind',
+    );
   });
 
   test('download returns false and cleans up when persistence fails', () async {
@@ -131,8 +138,10 @@ void main() {
     final ok = await store.download(77);
     expect(ok, isFalse);
     expect(
-        store.directory.listSync().map((e) => p.basename(e.path)), ['77.bin'],
-        reason: 'the temporary file must be cleaned up on filesystem failure');
+      store.directory.listSync().map((e) => p.basename(e.path)),
+      ['77.bin'],
+      reason: 'the temporary file must be cleaned up on filesystem failure',
+    );
   });
 
   // Two downloads of one cover (two tiles, or a track download and a tile) used
@@ -158,8 +167,10 @@ void main() {
     expect(await Future.wait([first, second]), [true, true]);
     expect(await store.fileFor(5).readAsBytes(), [5, 6, 7]);
     expect(
-        store.directory.listSync().map((e) => p.basename(e.path)), ['5.bin'],
-        reason: 'no temporary file is left behind');
+      store.directory.listSync().map((e) => p.basename(e.path)),
+      ['5.bin'],
+      reason: 'no temporary file is left behind',
+    );
   });
 
   // A reset does not wait for ever on a download worker, and a worker may be
@@ -182,8 +193,11 @@ void main() {
     release.complete();
 
     expect(await download, isFalse);
-    expect(store.directory.listSync(), isEmpty,
-        reason: 'the previous library\'s cover was written after the reset');
+    expect(
+      store.directory.listSync(),
+      isEmpty,
+      reason: 'the previous library\'s cover was written after the reset',
+    );
   });
 
   test('remove deletes the on-disk file', () async {
@@ -206,8 +220,11 @@ void main() {
     expect(store.has(4), isTrue);
     expect(await store.removeIfUnused(4, () async => false), isTrue);
     expect(store.has(4), isFalse);
-    expect(await store.removeIfUnused(4, () async => false), isFalse,
-        reason: 'nothing to remove');
+    expect(
+      await store.removeIfUnused(4, () async => false),
+      isFalse,
+      reason: 'nothing to remove',
+    );
   });
 
   // A download committed while its cover is being removed must not skip the
@@ -255,12 +272,15 @@ void main() {
     );
     await store.download(42);
     final cache = PaintingBinding.instance.imageCache;
-    addTearDown(() => cache
-      ..clear()
-      ..clearLiveImages());
+    addTearDown(
+      () => cache
+        ..clear()
+        ..clearLiveImages(),
+    );
     final key = FileImage(store.fileFor(42));
-    final completer =
-        OneFrameImageStreamCompleter(Completer<ImageInfo>().future);
+    final completer = OneFrameImageStreamCompleter(
+      Completer<ImageInfo>().future,
+    );
     final listener = ImageStreamListener((_, _) {});
     cache.putIfAbsent(key, () => completer);
     // A cover on screen: its stream has a listener, so it is a live image.
@@ -271,10 +291,16 @@ void main() {
 
     await store.resetLocalState();
 
-    expect(cache.containsKey(key), isFalse,
-        reason: 'the previous library\'s decoded cover is still cached');
-    expect(cache.liveImageCount, 0,
-        reason: 'a cover on screen keeps its decoded image cached');
+    expect(
+      cache.containsKey(key),
+      isFalse,
+      reason: 'the previous library\'s decoded cover is still cached',
+    );
+    expect(
+      cache.liveImageCount,
+      0,
+      reason: 'a cover on screen keeps its decoded image cached',
+    );
   });
 
   test('downloads and removals leave the image cache alone', () async {
@@ -282,12 +308,15 @@ void main() {
       client: MockClient((_) async => http.Response.bytes([1, 2], 200)),
     );
     final cache = PaintingBinding.instance.imageCache;
-    addTearDown(() => cache
-      ..clear()
-      ..clearLiveImages());
+    addTearDown(
+      () => cache
+        ..clear()
+        ..clearLiveImages(),
+    );
     final key = FileImage(store.fileFor(7));
-    final completer =
-        OneFrameImageStreamCompleter(Completer<ImageInfo>().future);
+    final completer = OneFrameImageStreamCompleter(
+      Completer<ImageInfo>().future,
+    );
     cache.putIfAbsent(key, () => completer);
     final listener = ImageStreamListener((_, _) {});
     completer.addListener(listener);

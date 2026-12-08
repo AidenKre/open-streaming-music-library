@@ -34,7 +34,8 @@ import 'fake_library_actions.dart';
 import 'fake_library_search_controls.dart';
 import '../helpers/no_server_api.dart';
 import '../helpers/run_async_until.dart';
-import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/library_seed.dart'
+    show SeedTrack, markDownloaded, seedLibrary;
 
 void main() {
   testWidgets(
@@ -192,8 +193,10 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       // Real turns and frames only: fake time stays short of the debounce.
       await runAsyncUntil(
-          tester, () => find.byType(TrackCard).evaluate().isNotEmpty,
-          reason: 'the search lands before the debounce would fire');
+        tester,
+        () => find.byType(TrackCard).evaluate().isNotEmpty,
+        reason: 'the search lands before the debounce would fire',
+      );
       expect(find.byType(TrackCard), findsWidgets);
       // The debounce timer from typing was cancelled; nothing re-runs.
       await tester.pump(const Duration(milliseconds: 350));
@@ -429,27 +432,45 @@ void main() {
     // Search's album and artist cards follow the same one availability rule
     // as every other surface.
     testWidgets('offline with the chip off: a remote-only album dims and '
-        'still opens; a partly downloaded album does not dim', (
-      tester,
-    ) async {
+        'still opens; a partly downloaded album does not dim', (tester) async {
       await seedLibrary(libDb, [
-        const SeedTrack(uuid: 'n1', title: 'Orbit', artistId: 60,
-            artist: 'Nova', albumId: 60, album: 'Nebula'),
-        const SeedTrack(uuid: 'm1', title: 'Moon', artistId: 61,
-            artist: 'Mira', albumId: 61, album: 'Nebula Live'),
-        const SeedTrack(uuid: 'm2', title: 'Tide', artistId: 61,
-            artist: 'Mira', albumId: 61, album: 'Nebula Live',
-            trackNumber: 2, downloaded: true),
+        const SeedTrack(
+          uuid: 'n1',
+          title: 'Orbit',
+          artistId: 60,
+          artist: 'Nova',
+          albumId: 60,
+          album: 'Nebula',
+        ),
+        const SeedTrack(
+          uuid: 'm1',
+          title: 'Moon',
+          artistId: 61,
+          artist: 'Mira',
+          albumId: 61,
+          album: 'Nebula Live',
+        ),
+        const SeedTrack(
+          uuid: 'm2',
+          title: 'Tide',
+          artistId: 61,
+          artist: 'Mira',
+          albumId: 61,
+          album: 'Nebula Live',
+          trackNumber: 2,
+          downloaded: true,
+        ),
       ]);
       await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
       await search(tester, 'Nebula');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
 
-      Finder albumCard(int id) => find.byWidgetPredicate(
-          (w) => w is AlbumCard && w.album.id == id);
+      Finder albumCard(int id) =>
+          find.byWidgetPredicate((w) => w is AlbumCard && w.album.id == id);
       LibraryCard cardOf(int id) => tester.widget<LibraryCard>(
-          find.descendant(of: albumCard(id), matching: find.byType(LibraryCard)));
+        find.descendant(of: albumCard(id), matching: find.byType(LibraryCard)),
+      );
       expect(cardOf(60).dimmed, isTrue);
       expect(cardOf(61).dimmed, isFalse);
       await tester.ensureVisible(albumCard(60));
@@ -465,15 +486,25 @@ void main() {
     testWidgets('offline with the chip off: a remote-only artist dims and '
         'still opens', (tester) async {
       await seedLibrary(libDb, [
-        const SeedTrack(uuid: 'q1', title: 'Quiet One', artistId: 50,
-            artist: 'Quasar', albumId: 50, album: 'Far'),
+        const SeedTrack(
+          uuid: 'q1',
+          title: 'Quiet One',
+          artistId: 50,
+          artist: 'Quasar',
+          albumId: 50,
+          album: 'Far',
+        ),
       ]);
       await tester.pumpWidget(h.wrap(const SearchPage(), offline: true));
       await search(tester, 'Quasar');
       await tester.tap(find.byKey(FilterBar.downloadedChipKey)); // OFF
       await tester.pumpAndSettle();
-      final artist = tester.widget<LibraryCard>(find.descendant(
-          of: find.byType(ArtistCard), matching: find.byType(LibraryCard)));
+      final artist = tester.widget<LibraryCard>(
+        find.descendant(
+          of: find.byType(ArtistCard),
+          matching: find.byType(LibraryCard),
+        ),
+      );
       expect(artist.dimmed, isTrue);
       await tester.tap(find.byType(ArtistCard));
       await tester.pumpAndSettle();

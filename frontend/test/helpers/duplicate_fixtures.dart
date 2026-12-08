@@ -80,6 +80,9 @@ DuplicateSummaryDto dupSummary({
     lowInformation: 0,
     failed: 0,
   ),
-  matchCoverage: MatchCoverageDto(pending: exactPending, current: total - exactPending),
+  matchCoverage: MatchCoverageDto(
+    pending: exactPending,
+    current: total - exactPending,
+  ),
   fingerprinter: fingerprinter,
 );

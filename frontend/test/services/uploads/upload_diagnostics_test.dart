@@ -17,21 +17,27 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
-Future<void> _insert(AppDatabase db, String item, String state,
-        {required String token}) =>
-    db.customStatement(
-      "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
-      "display_name, last_state, local_binding_id, created_at, updated_at) "
-      "VALUES ('$item', 'b', 0, '$item.flac', '$state', '$token', 1, 1)",
-    );
+Future<void> _insert(
+  AppDatabase db,
+  String item,
+  String state, {
+  required String token,
+}) => db.customStatement(
+  "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
+  "display_name, last_state, local_binding_id, created_at, updated_at) "
+  "VALUES ('$item', 'b', 0, '$item.flac', '$state', '$token', 1, 1)",
+);
 
-Future<void> _insertRun(AppDatabase db, String id, String state,
-        {required String token}) =>
-    db.customStatement(
-      "INSERT INTO upload_runs (run_id, local_binding_id, kind, label, "
-      "auto_import, state, created_at, updated_at) "
-      "VALUES ('$id', '$token', 'folder', '$id', 0, '$state', 1, 1)",
-    );
+Future<void> _insertRun(
+  AppDatabase db,
+  String id,
+  String state, {
+  required String token,
+}) => db.customStatement(
+  "INSERT INTO upload_runs (run_id, local_binding_id, kind, label, "
+  "auto_import, state, created_at, updated_at) "
+  "VALUES ('$id', '$token', 'folder', '$id', 0, '$state', 1, 1)",
+);
 
 void main() {
   group('counts', () {
@@ -65,13 +71,9 @@ void main() {
       await _insert(db, 'old', 'allocated', token: 'earlier-token');
 
       final seen = <UploadDiagnostics>[];
-      final sub = c.listen(
-        uploadDiagnosticsProvider,
-        (_, next) {
-          if (next.value != null) seen.add(next.value!);
-        },
-        fireImmediately: true,
-      );
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!);
+      }, fireImmediately: true);
       addTearDown(sub.close);
       await pumpEventQueue();
 
@@ -81,8 +83,7 @@ void main() {
       expect(d.earlierSignIn, 1);
     });
 
-    test(
-        'runs preparing or waiting for their folder are counted; other states '
+    test('runs preparing or waiting for their folder are counted; other states '
         'and other sign-ins are not', () async {
       await _insertRun(db, 'r1', 'preparing', token: token);
       await _insertRun(db, 'r2', 'needs_folder', token: token);
@@ -92,13 +93,9 @@ void main() {
       await _insertRun(db, 'r6', 'preparing', token: 'earlier-token');
 
       final seen = <UploadDiagnostics>[];
-      final sub = c.listen(
-        uploadDiagnosticsProvider,
-        (_, next) {
-          if (next.value != null) seen.add(next.value!);
-        },
-        fireImmediately: true,
-      );
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!);
+      }, fireImmediately: true);
       addTearDown(sub.close);
       await pumpEventQueue();
 
@@ -112,13 +109,9 @@ void main() {
 
     test('follows run writes', () async {
       final seen = <int>[];
-      final sub = c.listen(
-        uploadDiagnosticsProvider,
-        (_, next) {
-          if (next.value != null) seen.add(next.value!.preparing);
-        },
-        fireImmediately: true,
-      );
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!.preparing);
+      }, fireImmediately: true);
       addTearDown(sub.close);
       await pumpEventQueue();
       // A write through the database API notifies the stream.
@@ -151,28 +144,26 @@ void main() {
 
     test('follows writes', () async {
       final seen = <int>[];
-      final sub = c.listen(
-        uploadDiagnosticsProvider,
-        (_, next) {
-          if (next.value != null) seen.add(next.value!.pending);
-        },
-        fireImmediately: true,
-      );
+      final sub = c.listen(uploadDiagnosticsProvider, (_, next) {
+        if (next.value != null) seen.add(next.value!.pending);
+      }, fireImmediately: true);
       addTearDown(sub.close);
       await pumpEventQueue();
       // A Drift write through the database API notifies the stream.
-      await db.into(db.uploadIntents).insert(
-        UploadIntentsCompanion.insert(
-          itemUuid: 'n',
-          batchUuid: 'b',
-          selectionIndex: 0,
-          displayName: 'n.flac',
-          lastState: 'allocated',
-          localBindingId: token,
-          createdAt: 1,
-          updatedAt: 1,
-        ),
-      );
+      await db
+          .into(db.uploadIntents)
+          .insert(
+            UploadIntentsCompanion.insert(
+              itemUuid: 'n',
+              batchUuid: 'b',
+              selectionIndex: 0,
+              displayName: 'n.flac',
+              lastState: 'allocated',
+              localBindingId: token,
+              createdAt: 1,
+              updatedAt: 1,
+            ),
+          );
       await pumpEventQueue();
       expect(seen.first, 0);
       expect(seen.last, 1);
@@ -201,94 +192,112 @@ void main() {
       );
     });
 
-    testWidgets('summary: held-back files first, then files to send',
-        (tester) async {
-      await pump(tester, uploadDiagnosticsRow.buildSummary,
-          const UploadDiagnostics(
-            pending: 2,
-            quarantined: 1,
-            waitingForFolder: 0,
-            preparing: 0,
-            earlierSignIn: 0,
-          ));
+    testWidgets('summary: held-back files first, then files to send', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        uploadDiagnosticsRow.buildSummary,
+        const UploadDiagnostics(
+          pending: 2,
+          quarantined: 1,
+          waitingForFolder: 0,
+          preparing: 0,
+          earlierSignIn: 0,
+        ),
+      );
       await tester.pump();
       expect(find.text('Uploads'), findsOneWidget);
       expect(find.text('1 upload needs your attention'), findsOneWidget);
       await teardownTree(tester);
 
-      await pump(tester, uploadDiagnosticsRow.buildSummary,
-          const UploadDiagnostics(
-            pending: 2,
-            quarantined: 0,
-            waitingForFolder: 0,
-            preparing: 0,
-            earlierSignIn: 0,
-          ));
+      await pump(
+        tester,
+        uploadDiagnosticsRow.buildSummary,
+        const UploadDiagnostics(
+          pending: 2,
+          quarantined: 0,
+          waitingForFolder: 0,
+          preparing: 0,
+          earlierSignIn: 0,
+        ),
+      );
       await tester.pump();
       expect(find.text('2 uploads waiting to send'), findsOneWidget);
       await teardownTree(tester);
 
-      await pump(tester, uploadDiagnosticsRow.buildSummary,
-          const UploadDiagnostics(
-            pending: 0,
-            quarantined: 0,
-            waitingForFolder: 0,
-            preparing: 0,
-            earlierSignIn: 0,
-          ));
+      await pump(
+        tester,
+        uploadDiagnosticsRow.buildSummary,
+        const UploadDiagnostics(
+          pending: 0,
+          quarantined: 0,
+          waitingForFolder: 0,
+          preparing: 0,
+          earlierSignIn: 0,
+        ),
+      );
       await tester.pump();
       expect(find.text('Nothing waiting to send'), findsOneWidget);
       await teardownTree(tester);
     });
 
     testWidgets(
-        'summary: a run being prepared or waiting for its folder, only when '
-        'nothing else is shown', (tester) async {
-      Future<void> expectText(
-        int pending,
-        int waitingForFolder,
-        int preparing,
-        String text,
-      ) async {
-        await pump(
-          tester,
-          uploadDiagnosticsRow.buildSummary,
-          UploadDiagnostics(
-            pending: pending,
-            quarantined: 0,
-            waitingForFolder: waitingForFolder,
-            preparing: preparing,
-            earlierSignIn: 0,
-          ),
-        );
-        await tester.pump();
-        expect(find.text(text), findsOneWidget);
-        await teardownTree(tester);
-      }
+      'summary: a run being prepared or waiting for its folder, only when '
+      'nothing else is shown',
+      (tester) async {
+        Future<void> expectText(
+          int pending,
+          int waitingForFolder,
+          int preparing,
+          String text,
+        ) async {
+          await pump(
+            tester,
+            uploadDiagnosticsRow.buildSummary,
+            UploadDiagnostics(
+              pending: pending,
+              quarantined: 0,
+              waitingForFolder: waitingForFolder,
+              preparing: preparing,
+              earlierSignIn: 0,
+            ),
+          );
+          await tester.pump();
+          expect(find.text(text), findsOneWidget);
+          await teardownTree(tester);
+        }
 
-      await expectText(0, 0, 1, '1 upload being prepared');
-      await expectText(0, 0, 3, '3 uploads being prepared');
-      await expectText(0, 2, 1, '2 uploads waiting for their folders');
-      await expectText(0, 1, 0, '1 upload waiting for its folder');
-      await expectText(2, 1, 1, '2 uploads waiting to send');
-    });
+        await expectText(0, 0, 1, '1 upload being prepared');
+        await expectText(0, 0, 3, '3 uploads being prepared');
+        await expectText(0, 2, 1, '2 uploads waiting for their folders');
+        await expectText(0, 1, 0, '1 upload waiting for its folder');
+        await expectText(2, 1, 1, '2 uploads waiting to send');
+      },
+    );
 
-    testWidgets('detail shows every count, including an earlier sign-in',
-        (tester) async {
-      await pump(tester, uploadDiagnosticsRow.buildDetail,
-          const UploadDiagnostics(
-            pending: 3,
-            quarantined: 2,
-            waitingForFolder: 4,
-            preparing: 5,
-            earlierSignIn: 1,
-          ));
+    testWidgets('detail shows every count, including an earlier sign-in', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        uploadDiagnosticsRow.buildDetail,
+        const UploadDiagnostics(
+          pending: 3,
+          quarantined: 2,
+          waitingForFolder: 4,
+          preparing: 5,
+          earlierSignIn: 1,
+        ),
+      );
       await tester.pump();
       expect(find.textContaining('Waiting to send: 3'), findsOneWidget);
       expect(find.textContaining('Need your attention: 2'), findsOneWidget);
       expect(find.textContaining('Uploads being prepared: 5'), findsOneWidget);
-      expect(find.textContaining('Uploads waiting for their folder: 4'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Uploads waiting for their folder: 4'),
+        findsOneWidget,
+      );
       expect(find.textContaining('From an earlier sign-in: 1'), findsOneWidget);
       await teardownTree(tester);
     });

@@ -16,7 +16,6 @@ import 'package:frontend/services/session_service.dart';
 
 import '../helpers/revoked_session.dart';
 
-
 void main() {
   late RevokedSession s;
   late ProviderContainer c;
@@ -30,25 +29,29 @@ void main() {
 
   SessionService service() => s.session;
 
-  test('a 401 response sets signedOut; no network-failure listener fires',
-      () async {
-    var networkFailures = 0;
-    c.read(apiClientProvider).addNetworkFailureListener(() => networkFailures++);
-    final offlineWatch = c.listen(offlineModeProvider, (_, _) {});
-    addTearDown(offlineWatch.close);
-    // The token goes only to a verified server (fixture).
-    await s.verify();
+  test(
+    'a 401 response sets signedOut; no network-failure listener fires',
+    () async {
+      var networkFailures = 0;
+      c
+          .read(apiClientProvider)
+          .addNetworkFailureListener(() => networkFailures++);
+      final offlineWatch = c.listen(offlineModeProvider, (_, _) {});
+      addTearDown(offlineWatch.close);
+      // The token goes only to a verified server (fixture).
+      await s.verify();
 
-    await expectLater(
-      c.read(apiClientProvider).getJson(['tracks']),
-      throwsA(anything),
-    );
-    await pumpEventQueue(); // the bound server's identity is read again first
-    expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
-    expect(networkFailures, 0, reason: 'offline comes from the reason only');
-    expect(c.read(offlineModeProvider), isTrue);
-    expect(await s.store.read(), isNotNull, reason: 'credentials are kept');
-  });
+      await expectLater(
+        c.read(apiClientProvider).getJson(['tracks']),
+        throwsA(anything),
+      );
+      await pumpEventQueue(); // the bound server's identity is read again first
+      expect(service().serverBlocked.value, ServerBlockedReason.signedOut);
+      expect(networkFailures, 0, reason: 'offline comes from the reason only');
+      expect(c.read(offlineModeProvider), isTrue);
+      expect(await s.store.read(), isNotNull, reason: 'credentials are kept');
+    },
+  );
 
   test('a resumed session with a revoked token: signed out at the first '
       'request, then no runner request leaves (no loop)', () async {

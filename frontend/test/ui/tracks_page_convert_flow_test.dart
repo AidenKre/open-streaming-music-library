@@ -121,7 +121,9 @@ class _RecordingConversionJobs extends ConversionJobsNotifier {
   }
 }
 
-const _trackEntity = {'track': EntityInfo(actions: ['convert'])};
+const _trackEntity = {
+  'track': EntityInfo(actions: ['convert']),
+};
 
 const _capabilities = AppInfo(
   entities: _trackEntity,
@@ -184,22 +186,25 @@ Future<void> _insertTrack(
   await db.into(db.tracks).insert(rows.track);
   await db.into(db.trackmetadata).insert(rows.metadata);
   if (filePath != null) {
-    await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-        .write(TracksCompanion(filePath: Value(filePath)));
+    await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+      TracksCompanion(filePath: Value(filePath)),
+    );
   }
 }
 
 Future<void> _markPending(AppDatabase db, String uuid) async {
-  await db.into(db.pendingEdits).insert(
-    PendingEditsCompanion.insert(
-      uuidId: uuid,
-      writeMode: 'db_only',
-      status: const Value('pending'),
-      valuesJson: '{}',
-      baseRevision: const Value(1),
-      updatedAt: 1000,
-    ),
-  );
+  await db
+      .into(db.pendingEdits)
+      .insert(
+        PendingEditsCompanion.insert(
+          uuidId: uuid,
+          writeMode: 'db_only',
+          status: const Value('pending'),
+          valuesJson: '{}',
+          baseRevision: const Value(1),
+          updatedAt: 1000,
+        ),
+      );
 }
 
 TrackUI _loadedTrack(String uuid) => TrackUI(
@@ -279,8 +284,9 @@ void main() {
   }
 
   group('startConversion', () {
-    testWidgets('awaits a fresh sync and enqueues the post-sync revision',
-        (tester) async {
+    testWidgets('awaits a fresh sync and enqueues the post-sync revision', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc', codec: 'flac', revision: 7);
       final jobs = _RecordingConversionJobs();
       final sync = _StubTrackSync(db: db, bumpUuid: 'abc', bumpRevisionTo: 8);
@@ -303,8 +309,9 @@ void main() {
       ]);
     });
 
-    testWidgets('a pending edit blocks the flow with a snackbar',
-        (tester) async {
+    testWidgets('a pending edit blocks the flow with a snackbar', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc', codec: 'flac', revision: 1);
       await _markPending(db, 'abc');
       final jobs = _RecordingConversionJobs();
@@ -314,28 +321,35 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-        find.text("Finish syncing this track's pending edit before converting."),
+        find.text(
+          "Finish syncing this track's pending edit before converting.",
+        ),
         findsOneWidget,
       );
       expect(find.text('Convert to'), findsNothing);
       expect(jobs.enqueueCalls, isEmpty);
     });
 
-    testWidgets('a failed sync aborts with a snackbar before any sheet',
-        (tester) async {
+    testWidgets('a failed sync aborts with a snackbar before any sheet', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        sync: _StubTrackSync(result: false),
-      ));
+      await tester.pumpWidget(
+        harness(
+          uuidId: 'abc',
+          jobsNotifier: jobs,
+          sync: _StubTrackSync(result: false),
+        ),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
-      expect(find.text("Couldn't sync with the server. Try again."),
-          findsOneWidget);
+      expect(
+        find.text("Couldn't sync with the server. Try again."),
+        findsOneWidget,
+      );
       expect(find.text('Convert to'), findsNothing);
       expect(jobs.enqueueCalls, isEmpty);
     });
@@ -345,12 +359,9 @@ void main() {
       final jobs = _RecordingConversionJobs();
       final sync = _StubTrackSync();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        sync: sync,
-        offline: true,
-      ));
+      await tester.pumpWidget(
+        harness(uuidId: 'abc', jobsNotifier: jobs, sync: sync, offline: true),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
@@ -361,18 +372,21 @@ void main() {
 
     // Temporary guard (see _isLoadedInPlayer): the track loaded in the
     // player can't be converted.
-    testWidgets('the track loaded in the player is refused before any sync',
-        (tester) async {
+    testWidgets('the track loaded in the player is refused before any sync', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs();
       final sync = _StubTrackSync();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        sync: sync,
-        playing: _loadedTrack('abc'),
-      ));
+      await tester.pumpWidget(
+        harness(
+          uuidId: 'abc',
+          jobsNotifier: jobs,
+          sync: sync,
+          playing: _loadedTrack('abc'),
+        ),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
@@ -381,16 +395,19 @@ void main() {
       expect(jobs.enqueueCalls, isEmpty);
     });
 
-    testWidgets('a different track loaded in the player does not block',
-        (tester) async {
+    testWidgets('a different track loaded in the player does not block', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        playing: _loadedTrack('other'),
-      ));
+      await tester.pumpWidget(
+        harness(
+          uuidId: 'abc',
+          jobsNotifier: jobs,
+          playing: _loadedTrack('other'),
+        ),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
@@ -402,16 +419,20 @@ void main() {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        capabilities: AppInfo(conversion: _capabilities.conversion),
-      ));
+      await tester.pumpWidget(
+        harness(
+          uuidId: 'abc',
+          jobsNotifier: jobs,
+          capabilities: AppInfo(conversion: _capabilities.conversion),
+        ),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
-      expect(find.text("This server doesn't support conversion."),
-          findsOneWidget);
+      expect(
+        find.text("This server doesn't support conversion."),
+        findsOneWidget,
+      );
       expect(find.text('Convert to'), findsNothing);
     });
 
@@ -465,9 +486,16 @@ void main() {
       },
     );
 
-    testWidgets('a lossless target skips the bitrate sheet and sends null',
-        (tester) async {
-      await _insertTrack(db, uuid: 'abc', codec: 'mp3', bitrateKbps: 320, revision: 3);
+    testWidgets('a lossless target skips the bitrate sheet and sends null', (
+      tester,
+    ) async {
+      await _insertTrack(
+        db,
+        uuid: 'abc',
+        codec: 'mp3',
+        bitrateKbps: 320,
+        revision: 3,
+      );
       final jobs = _RecordingConversionJobs();
 
       await tester.pumpWidget(harness(uuidId: 'abc', jobsNotifier: jobs));
@@ -490,17 +518,20 @@ void main() {
       expect(jobs.enqueueCalls.single['baseRevision'], 3);
     });
 
-    testWidgets('a preset target skips the target sheet (Retry path)',
-        (tester) async {
+    testWidgets('a preset target skips the target sheet (Retry path)', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc', codec: 'flac', revision: 2);
       final jobs = _RecordingConversionJobs();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        presetCodec: 'aac',
-        presetBitrateKbps: 256,
-      ));
+      await tester.pumpWidget(
+        harness(
+          uuidId: 'abc',
+          jobsNotifier: jobs,
+          presetCodec: 'aac',
+          presetBitrateKbps: 256,
+        ),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
@@ -514,24 +545,28 @@ void main() {
       expect(jobs.enqueueCalls.single['targetBitrateKbps'], 256);
     });
 
-    testWidgets('a preset that is no longer allowed falls back to the sheet',
-        (tester) async {
+    testWidgets('a preset that is no longer allowed falls back to the sheet', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc', codec: 'flac');
       final jobs = _RecordingConversionJobs();
 
-      await tester.pumpWidget(harness(
-        uuidId: 'abc',
-        jobsNotifier: jobs,
-        presetCodec: 'flac', // now the source codec -> hard no-op
-      ));
+      await tester.pumpWidget(
+        harness(
+          uuidId: 'abc',
+          jobsNotifier: jobs,
+          presetCodec: 'flac', // now the source codec -> hard no-op
+        ),
+      );
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
       expect(find.text('Convert to'), findsOneWidget);
     });
 
-    testWidgets('409 job_active shows a readable snackbar and refreshes jobs',
-        (tester) async {
+    testWidgets('409 job_active shows a readable snackbar and refreshes jobs', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs(
         error: _apiError(409, {'error': 'job_active', 'job_id': 4}),
@@ -542,20 +577,23 @@ void main() {
       await tester.pumpAndSettle();
       await pickAac192AndConfirm(tester);
 
-      expect(find.text('A conversion for this track is already in progress.'),
-          findsOneWidget);
+      expect(
+        find.text('A conversion for this track is already in progress.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('ApiException'), findsNothing);
       expect(jobs.refreshAllCalls, 1);
     });
 
-    testWidgets('409 revision_conflict shows a readable snackbar',
-        (tester) async {
+    testWidgets('409 revision_conflict shows a readable snackbar', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs(
-        error: _apiError(
-          409,
-          {'error': 'revision_conflict', 'current_revision': 9},
-        ),
+        error: _apiError(409, {
+          'error': 'revision_conflict',
+          'current_revision': 9,
+        }),
       );
 
       await tester.pumpWidget(harness(uuidId: 'abc', jobsNotifier: jobs));
@@ -563,13 +601,16 @@ void main() {
       await tester.pumpAndSettle();
       await pickAac192AndConfirm(tester);
 
-      expect(find.text('This track changed on the server. Try again.'),
-          findsOneWidget);
+      expect(
+        find.text('This track changed on the server. Try again.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('ApiException'), findsNothing);
     });
 
-    testWidgets('409 pending_recovery shows the server-recovery message',
-        (tester) async {
+    testWidgets('409 pending_recovery shows the server-recovery message', (
+      tester,
+    ) async {
       await _insertTrack(db, uuid: 'abc');
       final jobs = _RecordingConversionJobs(
         error: _apiError(409, {'error': 'pending_recovery'}),
@@ -581,8 +622,10 @@ void main() {
       await pickAac192AndConfirm(tester);
 
       expect(
-        find.text('The server has not finished an earlier change to this '
-            'track. The server checks this track at its next start.'),
+        find.text(
+          'The server has not finished an earlier change to this '
+          'track. The server checks this track at its next start.',
+        ),
         findsOneWidget,
       );
       // Trying again does not help: nothing offers it.
@@ -592,38 +635,48 @@ void main() {
     });
 
     testWidgets(
-        'a second start for the same track while one is running is ignored '
-        '(double-tap guard)', (tester) async {
-      await _insertTrack(db, uuid: 'abc', codec: 'flac', revision: 5);
-      final jobs = _RecordingConversionJobs();
-      final gate = Completer<void>();
-      final sync = _StubTrackSync(gate: gate);
+      'a second start for the same track while one is running is ignored '
+      '(double-tap guard)',
+      (tester) async {
+        await _insertTrack(db, uuid: 'abc', codec: 'flac', revision: 5);
+        final jobs = _RecordingConversionJobs();
+        final gate = Completer<void>();
+        final sync = _StubTrackSync(gate: gate);
 
-      await tester.pumpWidget(
-        harness(uuidId: 'abc', jobsNotifier: jobs, sync: sync),
-      );
-      await tester.tap(find.text('Start'));
-      await tester.pump();
-      await tester.tap(find.text('Start')); // double-tap while syncing
-      await tester.pump();
-      expect(sync.syncFreshCalls, 1, reason: 'the second call returned early');
+        await tester.pumpWidget(
+          harness(uuidId: 'abc', jobsNotifier: jobs, sync: sync),
+        );
+        await tester.tap(find.text('Start'));
+        await tester.pump();
+        await tester.tap(find.text('Start')); // double-tap while syncing
+        await tester.pump();
+        expect(
+          sync.syncFreshCalls,
+          1,
+          reason: 'the second call returned early',
+        );
 
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(find.text('Convert to'), findsOneWidget,
-          reason: 'exactly one target sheet');
-      await pickAac192AndConfirm(tester);
-      expect(jobs.enqueueCalls, hasLength(1));
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Convert to'),
+          findsOneWidget,
+          reason: 'exactly one target sheet',
+        );
+        await pickAac192AndConfirm(tester);
+        expect(jobs.enqueueCalls, hasLength(1));
 
-      // The guard is released once the flow finishes: a later start runs.
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
-      expect(sync.syncFreshCalls, 2);
-      expect(find.text('Convert to'), findsOneWidget);
-    });
+        // The guard is released once the flow finishes: a later start runs.
+        await tester.tap(find.text('Start'));
+        await tester.pumpAndSettle();
+        expect(sync.syncFreshCalls, 2);
+        expect(find.text('Convert to'), findsOneWidget);
+      },
+    );
 
-    testWidgets('a track that no longer exists is a safe no-op',
-        (tester) async {
+    testWidgets('a track that no longer exists is a safe no-op', (
+      tester,
+    ) async {
       final jobs = _RecordingConversionJobs();
 
       await tester.pumpWidget(
@@ -667,7 +720,12 @@ void main() {
       bool offline = false,
     }) async {
       // Downloaded, so the row stays interactive while offline.
-      await _insertTrack(db, uuid: 'abc', codec: 'flac', filePath: '/x/abc.flac');
+      await _insertTrack(
+        db,
+        uuid: 'abc',
+        codec: 'flac',
+        filePath: '/x/abc.flac',
+      );
       final manager = DownloadManager(
         apiClient: api,
         db: db,
@@ -696,8 +754,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('is shown when online, advertised, and a target is allowed',
-        (tester) async {
+    testWidgets('is shown when online, advertised, and a target is allowed', (
+      tester,
+    ) async {
       await pumpPage(tester);
       expect(find.text('Convert…'), findsOneWidget);
       await teardownTree(tester);
@@ -710,8 +769,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('is hidden when the convert action is not advertised',
-        (tester) async {
+    testWidgets('is hidden when the convert action is not advertised', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         capabilities: AppInfo(conversion: _capabilities.conversion),
@@ -722,11 +782,11 @@ void main() {
     });
 
     testWidgets(
-        'tapping a row\'s Convert… completes the flow through to POST /jobs, '
-        'even when the row is scrolled away (unmounted) during the sync',
-        (tester) async {
-      final posts = <Map<String, dynamic>>[];
-      transport.inner = MockClient((req) async {
+      'tapping a row\'s Convert… completes the flow through to POST /jobs, '
+      'even when the row is scrolled away (unmounted) during the sync',
+      (tester) async {
+        final posts = <Map<String, dynamic>>[];
+        transport.inner = MockClient((req) async {
           if (req.method == 'POST' && req.url.path == '/jobs') {
             posts.add(jsonDecode(req.body) as Map<String, dynamic>);
             return http.Response(
@@ -750,125 +810,141 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         });
-      // 'aaa' sorts first (equal artist/album/disc/track; uuid tiebreak).
-      final rows = [
-        _trackRows(uuid: 'aaa', title: 'Target', revision: 4),
-        for (var i = 0; i < 20; i++)
-          _trackRows(
-            uuid: 'u${i.toString().padLeft(2, '0')}',
-            title: 'Other $i',
+        // 'aaa' sorts first (equal artist/album/disc/track; uuid tiebreak).
+        final rows = [
+          _trackRows(uuid: 'aaa', title: 'Target', revision: 4),
+          for (var i = 0; i < 20; i++)
+            _trackRows(
+              uuid: 'u${i.toString().padLeft(2, '0')}',
+              title: 'Other $i',
+            ),
+        ];
+        await db.batch((batch) {
+          for (final r in rows) {
+            batch.insert(db.tracks, r.track);
+            batch.insert(db.trackmetadata, r.metadata);
+          }
+        });
+        final manager = DownloadManager(
+          apiClient: api,
+          db: db,
+          coverArtStore: coverStore,
+          directoryProvider: () async => tempDir,
+        );
+        final gate = Completer<void>();
+        final sync = _StubTrackSync(gate: gate);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              apiClientProvider.overrideWithValue(api),
+              ...signedInOverrides,
+              databaseProvider.overrideWithValue(db),
+              coverArtCacheProvider.overrideWithValue(
+                CoverArtCacheManager.noop(),
+              ),
+              currentTrackProvider.overrideWithValue(null),
+              downloadManagerProvider.overrideWithValue(manager),
+              trackSyncProvider.overrideWith(() => sync),
+              appInfoProvider.overrideWith((ref) async => _capabilities),
+              // The REAL jobs notifier, so the flow ends in an actual POST.
+              offlineModeProvider.overrideWith(() => TestOffline(false)),
+            ],
+            child: const MaterialApp(home: Scaffold(body: TracksPage())),
           ),
-      ];
-      await db.batch((batch) {
-        for (final r in rows) {
-          batch.insert(db.tracks, r.track);
-          batch.insert(db.trackmetadata, r.metadata);
-        }
-      });
-      final manager = DownloadManager(
-        apiClient: api,
-        db: db,
-        coverArtStore: coverStore,
-        directoryProvider: () async => tempDir,
-      );
-      final gate = Completer<void>();
-      final sync = _StubTrackSync(gate: gate);
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          apiClientProvider.overrideWithValue(api),
-          ...signedInOverrides,
-          databaseProvider.overrideWithValue(db),
-          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          currentTrackProvider.overrideWithValue(null),
-          downloadManagerProvider.overrideWithValue(manager),
-          trackSyncProvider.overrideWith(() => sync),
-          appInfoProvider.overrideWith((ref) async => _capabilities),
-          // The REAL jobs notifier, so the flow ends in an actual POST.
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-        ],
-        child: const MaterialApp(home: Scaffold(body: TracksPage())),
-      ));
-      await tester.pumpAndSettle();
+        );
+        await tester.pumpAndSettle();
 
-      final targetRow = find.ancestor(
-        of: find.text('Target'),
-        matching: find.byType(TrackTile),
-      );
-      await tester.tap(
-        find.descendant(of: targetRow, matching: find.byIcon(Icons.more_vert)),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Convert…'));
-      await tester.pump(); // flow starts; syncFresh is held on the gate
-      await sync.entered.future;
+        final targetRow = find.ancestor(
+          of: find.text('Target'),
+          matching: find.byType(TrackTile),
+        );
+        await tester.tap(
+          find.descendant(
+            of: targetRow,
+            matching: find.byIcon(Icons.more_vert),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Convert…'));
+        await tester.pump(); // flow starts; syncFresh is held on the gate
+        await sync.entered.future;
 
-      // Jump the list to its bottom so ListView.builder disposes the row.
-      final scroll = tester.widget<ListView>(find.byType(ListView)).controller!;
-      scroll.jumpTo(scroll.position.maxScrollExtent);
-      await tester.pump();
-      expect(find.text('Target', skipOffstage: false), findsNothing,
-          reason: 'the row that started the flow is unmounted');
+        // Jump the list to its bottom so ListView.builder disposes the row.
+        final scroll = tester
+            .widget<ListView>(find.byType(ListView))
+            .controller!;
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+        await tester.pump();
+        expect(
+          find.text('Target', skipOffstage: false),
+          findsNothing,
+          reason: 'the row that started the flow is unmounted',
+        );
 
-      gate.complete();
-      await tester.pumpAndSettle();
-      expect(find.text('Convert to'), findsOneWidget,
-          reason: 'the flow survived its row unmounting');
-      await pickAac192AndConfirm(tester);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Convert to'),
+          findsOneWidget,
+          reason: 'the flow survived its row unmounting',
+        );
+        await pickAac192AndConfirm(tester);
 
-      expect(posts, [
-        {
-          'type': 'conversion',
-          'uuid_id': 'aaa',
-          'params': {'target_codec': 'aac', 'target_bitrate_kbps': 192},
-          'base_revision': 4,
-        },
-      ]);
-      await teardownTree(tester);
-    });
+        expect(posts, [
+          {
+            'type': 'conversion',
+            'uuid_id': 'aaa',
+            'params': {'target_codec': 'aac', 'target_bitrate_kbps': 192},
+            'base_revision': 4,
+          },
+        ]);
+        await teardownTree(tester);
+      },
+    );
 
     /// TracksPage over the REAL jobs notifier and a fake `/jobs` backend
     /// holding one running job for track 'abc'. [deleteStatus] is the
     /// DELETE's HTTP status (200 confirms the cancel).
     Future<({List<String> deletes, ProviderContainer container})>
-        pumpWithRunningJob(WidgetTester tester, {int deleteStatus = 200}) async {
+    pumpWithRunningJob(WidgetTester tester, {int deleteStatus = 200}) async {
       var status = 'running';
       final deletes = <String>[];
       transport.inner = MockClient((req) async {
-          if (req.method == 'DELETE') {
-            deletes.add(req.url.path);
-            if (deleteStatus != 200) return http.Response('boom', deleteStatus);
-            status = 'cancelled';
-            return http.Response(jsonEncode({'cancelled': true}), 200);
-          }
-          if (req.url.queryParameters['status'] == failedJobStatus) {
-            return http.Response(
-              jsonEncode({'data': [], 'nextCursor': null}),
-              200,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          final wantsActive =
-              req.url.queryParameters['status'] == activeJobStatuses;
-          final job = {
-            'job_id': 7,
-            'uuid_id': 'abc',
-            'target_codec': 'aac',
-            'target_container': 'm4a',
-            'target_bitrate': 192,
-            'status': status,
-            'created_at': 1,
-            'updated_at': 1,
-          };
-          final isActive = status == 'queued' || status == 'running';
+        if (req.method == 'DELETE') {
+          deletes.add(req.url.path);
+          if (deleteStatus != 200) return http.Response('boom', deleteStatus);
+          status = 'cancelled';
+          return http.Response(jsonEncode({'cancelled': true}), 200);
+        }
+        if (req.url.queryParameters['status'] == failedJobStatus) {
           return http.Response(
-            jsonEncode({
-              'data': [if (!wantsActive || isActive) job],
-              'nextCursor': null,
-            }),
+            jsonEncode({'data': [], 'nextCursor': null}),
             200,
             headers: {'content-type': 'application/json'},
           );
-        });
+        }
+        final wantsActive =
+            req.url.queryParameters['status'] == activeJobStatuses;
+        final job = {
+          'job_id': 7,
+          'uuid_id': 'abc',
+          'target_codec': 'aac',
+          'target_container': 'm4a',
+          'target_bitrate': 192,
+          'status': status,
+          'created_at': 1,
+          'updated_at': 1,
+        };
+        final isActive = status == 'queued' || status == 'running';
+        return http.Response(
+          jsonEncode({
+            'data': [if (!wantsActive || isActive) job],
+            'nextCursor': null,
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      });
       await _insertTrack(db, uuid: 'abc', codec: 'flac', title: 'Song');
       final manager = DownloadManager(
         apiClient: api,
@@ -876,24 +952,29 @@ void main() {
         coverArtStore: coverStore,
         directoryProvider: () async => tempDir,
       );
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          apiClientProvider.overrideWithValue(api),
-          ...signedInOverrides,
-          databaseProvider.overrideWithValue(db),
-          coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
-          currentTrackProvider.overrideWithValue(null),
-          downloadManagerProvider.overrideWithValue(manager),
-          trackSyncProvider.overrideWith(() => _StubTrackSync()),
-          appInfoProvider.overrideWith((ref) async => _capabilities),
-          // The REAL jobs notifier, so the menu goes through DELETE /jobs.
-          offlineModeProvider.overrideWith(() => TestOffline(false)),
-        ],
-        child: const MaterialApp(home: Scaffold(body: TracksPage())),
-      ));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            apiClientProvider.overrideWithValue(api),
+            ...signedInOverrides,
+            databaseProvider.overrideWithValue(db),
+            coverArtCacheProvider.overrideWithValue(
+              CoverArtCacheManager.noop(),
+            ),
+            currentTrackProvider.overrideWithValue(null),
+            downloadManagerProvider.overrideWithValue(manager),
+            trackSyncProvider.overrideWith(() => _StubTrackSync()),
+            appInfoProvider.overrideWith((ref) async => _capabilities),
+            // The REAL jobs notifier, so the menu goes through DELETE /jobs.
+            offlineModeProvider.overrideWith(() => TestOffline(false)),
+          ],
+          child: const MaterialApp(home: Scaffold(body: TracksPage())),
+        ),
+      );
       await tester.pumpAndSettle();
-      final container =
-          ProviderScope.containerOf(tester.element(find.byType(TracksPage)));
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TracksPage)),
+      );
       await container.read(conversionJobsProvider.notifier).refreshAll();
       await tester.pump();
       return (deletes: deletes, container: container);
@@ -907,53 +988,68 @@ void main() {
     Future<void> tapCancelInMenu(WidgetTester tester) async {
       await tester.tap(find.byIcon(Icons.more_vert));
       await tester.pumpAndSettle();
-      expect(find.text('Convert…'), findsNothing,
-          reason: 'an active job swaps Convert… for Cancel conversion');
+      expect(
+        find.text('Convert…'),
+        findsNothing,
+        reason: 'an active job swaps Convert… for Cancel conversion',
+      );
       await tester.tap(find.text('Cancel conversion'));
       await tester.pumpAndSettle();
     }
 
     testWidgets(
-        'the row menu\'s Cancel conversion sends DELETE /jobs/{id} and clears '
-        'the row badge', (tester) async {
-      final h = await pumpWithRunningJob(tester);
-      expect(rowBadge(), findsOneWidget, reason: 'running job badge');
+      'the row menu\'s Cancel conversion sends DELETE /jobs/{id} and clears '
+      'the row badge',
+      (tester) async {
+        final h = await pumpWithRunningJob(tester);
+        expect(rowBadge(), findsOneWidget, reason: 'running job badge');
 
-      await tapCancelInMenu(tester);
+        await tapCancelInMenu(tester);
 
-      expect(h.deletes, ['/jobs/7']);
-      expect(
-        h.container.read(conversionJobsProvider).single.isCancelled,
-        isTrue,
-      );
-      expect(rowBadge(), findsNothing);
-      expect(find.text("Couldn't cancel the conversion. Try again."),
-          findsNothing);
+        expect(h.deletes, ['/jobs/7']);
+        expect(
+          h.container.read(conversionJobsProvider).single.isCancelled,
+          isTrue,
+        );
+        expect(rowBadge(), findsNothing);
+        expect(
+          find.text("Couldn't cancel the conversion. Try again."),
+          findsNothing,
+        );
 
-      // The poll scheduled by refreshAll fires once, finds nothing active,
-      // and stops.
-      await tester.pump(ConversionJobsNotifier.pollInterval);
-      await teardownTree(tester);
-    });
+        // The poll scheduled by refreshAll fires once, finds nothing active,
+        // and stops.
+        await tester.pump(ConversionJobsNotifier.pollInterval);
+        await teardownTree(tester);
+      },
+    );
 
     testWidgets(
-        'a failed DELETE from the row menu shows a snackbar and keeps the '
-        'badge', (tester) async {
-      final h = await pumpWithRunningJob(tester, deleteStatus: 404);
-      expect(rowBadge(), findsOneWidget);
+      'a failed DELETE from the row menu shows a snackbar and keeps the '
+      'badge',
+      (tester) async {
+        final h = await pumpWithRunningJob(tester, deleteStatus: 404);
+        expect(rowBadge(), findsOneWidget);
 
-      await tapCancelInMenu(tester);
+        await tapCancelInMenu(tester);
 
-      expect(h.deletes, ['/jobs/7']);
-      expect(find.text("Couldn't cancel the conversion. Try again."),
-          findsOneWidget);
-      expect(h.container.read(conversionJobsProvider).single.isRunning, isTrue);
-      expect(rowBadge(), findsOneWidget);
-      await teardownTree(tester); // disposing the scope stops polling
-    });
+        expect(h.deletes, ['/jobs/7']);
+        expect(
+          find.text("Couldn't cancel the conversion. Try again."),
+          findsOneWidget,
+        );
+        expect(
+          h.container.read(conversionJobsProvider).single.isRunning,
+          isTrue,
+        );
+        expect(rowBadge(), findsOneWidget);
+        await teardownTree(tester); // disposing the scope stops polling
+      },
+    );
 
-    testWidgets('is hidden when no target is allowed for the codec',
-        (tester) async {
+    testWidgets('is hidden when no target is allowed for the codec', (
+      tester,
+    ) async {
       await pumpPage(
         tester,
         capabilities: const AppInfo(
@@ -977,7 +1073,9 @@ void main() {
         ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            coverArtCacheProvider.overrideWithValue(CoverArtCacheManager.noop()),
+            coverArtCacheProvider.overrideWithValue(
+              CoverArtCacheManager.noop(),
+            ),
             currentTrackProvider.overrideWithValue(null),
             conversionJobsProvider.overrideWith(_RecordingConversionJobs.new),
           ],
@@ -998,8 +1096,11 @@ void main() {
 
       await tester.tap(find.byTooltip('Settings'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Conversions'), 200,
-          scrollable: find.byType(Scrollable).last);
+      await tester.scrollUntilVisible(
+        find.text('Conversions'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
       await tester.tap(find.text('Conversions'));
       await tester.pumpAndSettle();
 

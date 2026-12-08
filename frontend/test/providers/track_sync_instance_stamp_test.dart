@@ -48,14 +48,16 @@ void main() {
     historyStamp = null;
     final api = testApiClient(
       'http://s',
-      MockClient((req) async => http.Response(
-        jsonEncode({'changes': [], 'latestRevision': 0, 'nextCursor': null}),
-        200,
-        headers: {
-          'content-type': 'application/json',
-          'x-server-instance-id': ?catalogStamp,
-        },
-      )),
+      MockClient(
+        (req) async => http.Response(
+          jsonEncode({'changes': [], 'latestRevision': 0, 'nextCursor': null}),
+          200,
+          headers: {
+            'content-type': 'application/json',
+            'x-server-instance-id': ?catalogStamp,
+          },
+        ),
+      ),
     );
     c = testContainer(
       db: db,
@@ -76,7 +78,9 @@ void main() {
           ),
         ),
         appInfoProvider.overrideWith(
-          (ref) async => AppInfo.fromJson({'history': {'version': 1}}),
+          (ref) async => AppInfo.fromJson({
+            'history': {'version': 1},
+          }),
         ),
       ],
       disposeAtEnd: false,
@@ -92,25 +96,33 @@ void main() {
     await db.close();
   });
 
-  test('a catalog page from another instance blocks as a different server',
-      () async {
-    catalogStamp = _other;
+  test(
+    'a catalog page from another instance blocks as a different server',
+    () async {
+      catalogStamp = _other;
 
-    final ran = await c.read(trackSyncProvider.notifier).sync().then((_) => true);
-    await pumpEventQueue();
+      final ran = await c
+          .read(trackSyncProvider.notifier)
+          .sync()
+          .then((_) => true);
+      await pumpEventQueue();
 
-    expect(ran, isTrue);
-    expect(
-      controlled.gate.state,
-      isA<BindingDifferentServer>()
-          .having((s) => s.serverInstanceId, 'server', _other),
-    );
-    final state = c.read(trackSyncProvider).value!;
-    expect(state.isSyncing, isFalse);
-    expect(state.libraryError, isNull);
-    expect(state.error ?? '', isNot(contains(_other)));
-    expect(state.error ?? '', isNot(contains(_bound)));
-  });
+      expect(ran, isTrue);
+      expect(
+        controlled.gate.state,
+        isA<BindingDifferentServer>().having(
+          (s) => s.serverInstanceId,
+          'server',
+          _other,
+        ),
+      );
+      final state = c.read(trackSyncProvider).value!;
+      expect(state.isSyncing, isFalse);
+      expect(state.libraryError, isNull);
+      expect(state.error ?? '', isNot(contains(_other)));
+      expect(state.error ?? '', isNot(contains(_bound)));
+    },
+  );
 
   test('a legacy catalog page (no stamp) syncs and stays verified', () async {
     await c.read(trackSyncProvider.notifier).sync();
@@ -119,17 +131,22 @@ void main() {
     expect(c.read(trackSyncProvider).value!.libraryError, isNull);
   });
 
-  test('a history page from another instance blocks as a different server',
-      () async {
-    historyStamp = _other;
+  test(
+    'a history page from another instance blocks as a different server',
+    () async {
+      historyStamp = _other;
 
-    final out = await c.read(historySyncServiceProvider).runPass({'poll'});
+      final out = await c.read(historySyncServiceProvider).runPass({'poll'});
 
-    expect(out, isA<PassFailed>());
-    expect(
-      controlled.gate.state,
-      isA<BindingDifferentServer>()
-          .having((s) => s.serverInstanceId, 'server', _other),
-    );
-  });
+      expect(out, isA<PassFailed>());
+      expect(
+        controlled.gate.state,
+        isA<BindingDifferentServer>().having(
+          (s) => s.serverInstanceId,
+          'server',
+          _other,
+        ),
+      );
+    },
+  );
 }

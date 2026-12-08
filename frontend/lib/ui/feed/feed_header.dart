@@ -58,7 +58,10 @@ class FeedHeader extends StatelessWidget {
               borderRadius: BorderRadius.circular(28),
               onTap: activate,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 14,
+                ),
                 child: Row(
                   children: [
                     Icon(Icons.search, color: colors.onSurfaceVariant),

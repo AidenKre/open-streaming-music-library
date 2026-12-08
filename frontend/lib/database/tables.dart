@@ -425,9 +425,8 @@ class OwnedFileCleanupEntries extends Table {
   /// Which owned root the file lives under. Only downloads for now. Raw
   /// constraint (not `.check`) so the fresh DDL is byte-identical to the
   /// version-1 schema snapshot's.
-  TextColumn get rootKind => text().customConstraint(
-    "NOT NULL CHECK (root_kind IN ('downloads'))",
-  )();
+  TextColumn get rootKind =>
+      text().customConstraint("NOT NULL CHECK (root_kind IN ('downloads'))")();
 
   /// Bytes; NULL = unknown (never 0).
   IntColumn get size => integer().nullable()();
@@ -565,16 +564,14 @@ class UploadRuns extends Table {
   TextColumn get localBindingId => text()();
 
   /// Raw constraint (not `.check`) so the DDL is stable.
-  TextColumn get kind => text().customConstraint(
-    "NOT NULL CHECK (kind IN ('folder','files'))",
-  )();
+  TextColumn get kind =>
+      text().customConstraint("NOT NULL CHECK (kind IN ('folder','files'))")();
   TextColumn get label => text()();
 
   /// The picked folder; NULL for a file selection. Never sent or logged.
   TextColumn get rootPath => text().nullable()();
-  BoolColumn get autoImport => boolean().customConstraint(
-    'NOT NULL CHECK ("auto_import" IN (0, 1))',
-  )();
+  BoolColumn get autoImport =>
+      boolean().customConstraint('NOT NULL CHECK ("auto_import" IN (0, 1))')();
   TextColumn get state => text().customConstraint(
     "NOT NULL CHECK (state IN ('preparing','needs_folder','sending',"
     "'stopped_at_limit','done','cancelled'))",

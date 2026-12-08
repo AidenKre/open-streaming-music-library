@@ -37,24 +37,37 @@ void main() {
     final seed = CatalogSeed(db);
     await seed.artist(1, 'One');
     await seed.album(1, artistId: 1);
-    await seed.track('t-1', artistId: 1, albumId: 1, trackNumber: 1,
-        art: _remoteArt);
-    await seed.track('t-2', artistId: 1, albumId: 1, trackNumber: 2,
-        art: _localArt, downloaded: true);
+    await seed.track(
+      't-1',
+      artistId: 1,
+      albumId: 1,
+      trackNumber: 1,
+      art: _remoteArt,
+    );
+    await seed.track(
+      't-2',
+      artistId: 1,
+      albumId: 1,
+      trackNumber: 2,
+      art: _localArt,
+      downloaded: true,
+    );
     var i = 0;
     for (final ref in ['t-1', 't-2']) {
-      await db.into(db.historyEvents).insert(
-        HistoryEventsCompanion.insert(
-          eventUuid: 'p-${i++}',
-          kind: 'play',
-          entityType: 'track',
-          entityRef: ref,
-          occurredAt: _now - 3600000,
-          secondsPlayed: const Value(120.0),
-          trackLength: const Value(180.0),
-          pendingUpload: false,
-        ),
-      );
+      await db
+          .into(db.historyEvents)
+          .insert(
+            HistoryEventsCompanion.insert(
+              eventUuid: 'p-${i++}',
+              kind: 'play',
+              entityType: 'track',
+              entityRef: ref,
+              occurredAt: _now - 3600000,
+              secondsPlayed: const Value(120.0),
+              trackLength: const Value(180.0),
+              pendingUpload: false,
+            ),
+          );
     }
   });
 
@@ -72,10 +85,18 @@ void main() {
     test('See all pages, $label', () async {
       offline = isOffline;
       final r = repo();
-      final albums =
-          await r.albumRanking(StatsRange.allTime, 1 << 40, _now, limit: 10);
-      final artists =
-          await r.artistRanking(StatsRange.allTime, 1 << 40, _now, limit: 10);
+      final albums = await r.albumRanking(
+        StatsRange.allTime,
+        1 << 40,
+        _now,
+        limit: 10,
+      );
+      final artists = await r.artistRanking(
+        StatsRange.allTime,
+        1 << 40,
+        _now,
+        limit: 10,
+      );
       expect(albums.single.entry.entity.coverArtId, art);
       expect(artists.single.entry.entity.coverArtId, art);
     });
@@ -83,8 +104,11 @@ void main() {
     test('current entities, $label', () async {
       offline = isOffline;
       final current = await repo()
-          .watchCurrent(trackUuids: const [], artistIds: const [1],
-              albumIds: const [1])
+          .watchCurrent(
+            trackUuids: const [],
+            artistIds: const [1],
+            albumIds: const [1],
+          )
           .first;
       expect(current.albums[1]!.coverArtId, art);
       expect(current.artists[1]!.coverArtId, art);

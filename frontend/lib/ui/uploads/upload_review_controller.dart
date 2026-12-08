@@ -43,18 +43,19 @@ enum ReviewLoad { loading, failed, ready }
 
 /// What the review page says when its load failed for [reason]; without a
 /// reason, the server's own [refusal] sentence when it gave one.
-String reviewLoadFailedText(LibraryToolsUnreachable? reason,
-        {String? refusal}) =>
-    switch (reason) {
-      LibraryToolsUnreachable.needsConnection =>
-        'The files to review need a connection.',
-      LibraryToolsUnreachable.differentServer =>
-        'The files to review are not available: a different server answers '
-            'at this address.',
-      LibraryToolsUnreachable.signedOut =>
-        'The files to review are not available: you are signed out.',
-      null => refusal ?? "Couldn't load the files to review.",
-    };
+String reviewLoadFailedText(
+  LibraryToolsUnreachable? reason, {
+  String? refusal,
+}) => switch (reason) {
+  LibraryToolsUnreachable.needsConnection =>
+    'The files to review need a connection.',
+  LibraryToolsUnreachable.differentServer =>
+    'The files to review are not available: a different server answers '
+        'at this address.',
+  LibraryToolsUnreachable.signedOut =>
+    'The files to review are not available: you are signed out.',
+  null => refusal ?? "Couldn't load the files to review.",
+};
 
 class ReviewImported {
   const ReviewImported(
@@ -249,9 +250,8 @@ class UploadReviewController extends ChangeNotifier
   @override
   int get total => _order.length;
   @override
-  String get positionText => total == 0
-      ? ''
-      : '${formatCount(_position + 1)}/${formatCount(total)}';
+  String get positionText =>
+      total == 0 ? '' : '${formatCount(_position + 1)}/${formatCount(total)}';
   String? get _currentUuid => _order.isEmpty ? null : _order[_position];
   UploadItem? get _currentItem => _items[_currentUuid];
 
@@ -310,6 +310,7 @@ class UploadReviewController extends ChangeNotifier
         if (!_batchSet.contains(b)) b,
     ];
   }
+
   @override
   TrackUI? get currentTrack {
     final uuid = _currentItem?.resultTrackUuid;
@@ -378,14 +379,14 @@ class UploadReviewController extends ChangeNotifier
       // Every failed load follows the block: while there is one, its reason
       // is the page's and Try again cannot help.
       if (_blockedSub == null && !_disposed) {
-        _blockedSub = _ref.listen(
-          libraryToolsServerBlockedProvider,
-          (_, blocked) {
-            // The block cleared: the stored refusal no longer says why.
-            if (blocked == ServerBlockedReason.none) _loadRefusal = null;
-            _notify();
-          },
-        );
+        _blockedSub = _ref.listen(libraryToolsServerBlockedProvider, (
+          _,
+          blocked,
+        ) {
+          // The block cleared: the stored refusal no longer says why.
+          if (blocked == ServerBlockedReason.none) _loadRefusal = null;
+          _notify();
+        });
         _subs.add(_blockedSub!);
       }
     }
@@ -477,9 +478,12 @@ class UploadReviewController extends ChangeNotifier
     // Started alongside the local draft load, never awaited: a gated or hung
     // read cannot hold the move. It only refreshes the item, never _position.
     unawaited(
-      _reread(uuid).then((_) => _notify(), onError: (_) {
-        // The item stays as last read.
-      }),
+      _reread(uuid).then(
+        (_) => _notify(),
+        onError: (_) {
+          // The item stays as last read.
+        },
+      ),
     );
     await _loadDraft(uuid);
     final at = _order.indexOf(uuid);
@@ -734,8 +738,9 @@ class UploadReviewController extends ChangeNotifier
 
   @override
   DuplicateSummary? get duplicateSummary => _load == ReviewLoad.ready
-      ? DuplicateSummary.of([for (final u in _order) _items[u]!],
-          sameUpload: _batchSet)
+      ? DuplicateSummary.of([
+          for (final u in _order) _items[u]!,
+        ], sameUpload: _batchSet)
       : null;
 
   @override
@@ -759,8 +764,7 @@ class UploadReviewController extends ChangeNotifier
   );
 
   @override
-  Future<void> backToReview() =>
-      _retryItem((v) => v.canBackToReview);
+  Future<void> backToReview() => _retryItem((v) => v.canBackToReview);
 
   @override
   Future<void> tryAgain() => switch (current?.tryAgain) {
@@ -789,9 +793,7 @@ class UploadReviewController extends ChangeNotifier
         // Not awaited, like the read of a move (_goTo): a gated or hung read
         // cannot hold the buttons. The next intent change reads the item
         // again if this one fails.
-        unawaited(
-          _reread(uuid).then((_) => _notify(), onError: (_) {}),
-        );
+        unawaited(_reread(uuid).then((_) => _notify(), onError: (_) {}));
       } else {
         _notice = retryOutcomeText(outcome);
       }

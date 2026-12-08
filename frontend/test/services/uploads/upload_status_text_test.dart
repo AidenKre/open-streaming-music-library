@@ -84,15 +84,16 @@ const _codes = <String?>[
 ];
 
 /// Text a user must never see: a snake_case code, a path, a UUID.
-final _leak = RegExp(
-  r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-',
-);
+final _leak = RegExp(r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-');
 
 void main() {
   group('the reason a file is held', () {
     test('each reason has its own line for a review_ready item', () {
       expect(
-        uploadStatusText('review_ready', holdReason: UploadHoldReason.needsTags),
+        uploadStatusText(
+          'review_ready',
+          holdReason: UploadHoldReason.needsTags,
+        ),
         'Missing a title or an artist',
       );
       expect(
@@ -460,7 +461,11 @@ void main() {
     expect(uploadStatusText('receiving', paused: true), 'Paused');
     expect(uploadStatusText('review_ready', paused: true), 'Ready for review');
     expect(
-      uploadStatusText('allocated', errorCode: 'upload_slots_busy', paused: true),
+      uploadStatusText(
+        'allocated',
+        errorCode: 'upload_slots_busy',
+        paused: true,
+      ),
       'Waiting for the server',
     );
   });
@@ -469,44 +474,48 @@ void main() {
   // again on its own (paced); it says so, never a bare "Queued".
   group('TR-UPLOAD-02 a transfer waiting for space', () {
     test('status and detail per storage refusal', () {
-      for (final code in [
-        'insufficient_storage',
-        'free_space_unknown',
-      ]) {
-        expect(uploadStatusText('allocated', errorCode: code),
-            'Waiting for space', reason: code);
+      for (final code in ['insufficient_storage', 'free_space_unknown']) {
+        expect(
+          uploadStatusText('allocated', errorCode: code),
+          'Waiting for space',
+          reason: code,
+        );
       }
       expect(
         uploadDetailText('allocated', errorCode: 'insufficient_storage'),
         "The server doesn't have enough free space right now. This file "
-            'will be sent when space is free.',
+        'will be sent when space is free.',
       );
       // Unknown is not a shortage.
       expect(
         uploadDetailText('allocated', errorCode: 'free_space_unknown'),
         "The server can't check its free space right now. This file will "
-            'be sent when it can.',
+        'be sent when it can.',
       );
     });
-
   });
 
   // A failed file the server lost and this device cannot find has no Cancel
   // to follow: it is added again.
-  test('a lost server copy with no local file says to add the file again',
-      () {
-    const text = 'The server no longer has the received file, and this '
+  test('a lost server copy with no local file says to add the file again', () {
+    const text =
+        'The server no longer has the received file, and this '
         'device cannot find it. Add the file again to upload it.';
     expect(
-      uploadDetailText('failed',
-          errorCode: 'upload_source_missing', bytesHere: false),
+      uploadDetailText(
+        'failed',
+        errorCode: 'upload_source_missing',
+        bytesHere: false,
+      ),
       text,
     );
     expect(
-      uploadDetailText('failed',
-          errorCode: 'upload_source_missing',
-          bytesHere: false,
-          retryOffered: false),
+      uploadDetailText(
+        'failed',
+        errorCode: 'upload_source_missing',
+        bytesHere: false,
+        retryOffered: false,
+      ),
       text,
     );
   });
@@ -522,19 +531,27 @@ void main() {
     ]) {
       test(code, () {
         final withRetry = uploadDetailText('failed', errorCode: code)!;
-        final without =
-            uploadDetailText('failed', errorCode: code, retryOffered: false)!;
+        final without = uploadDetailText(
+          'failed',
+          errorCode: code,
+          retryOffered: false,
+        )!;
         expect(withRetry, contains('Try again'));
         expect(without, isNot(contains('Try again')));
-        expect(without,
-            uploadDetailText('failed', errorCode: code, fromArchive: true));
+        expect(
+          without,
+          uploadDetailText('failed', errorCode: code, fromArchive: true),
+        );
       });
     }
 
     test('a lost server copy with the bytes here', () {
       expect(
-        uploadDetailText('failed',
-            errorCode: 'upload_source_missing', retryOffered: false),
+        uploadDetailText(
+          'failed',
+          errorCode: 'upload_source_missing',
+          retryOffered: false,
+        ),
         'The server no longer has the received file.',
       );
       expect(
@@ -548,24 +565,26 @@ void main() {
   // Retry button is the same whether the sentence names it or not.
   group('the row of a failed lost server copy with the bytes here', () {
     UploadRow rowOf(UploadsAvailability availability) => overviewOfIntents(
-          intents: [
-            intentRecord(
-              'i-1',
-              state: 'failed',
-              lastErrorCode: 'upload_source_missing',
-              localBindingId: 'bind-1',
-              expectedLength: 3,
-              expectedSha256: 'ab' * 32,
-            ),
-          ],
-          progress: const {},
-          availability: availability,
-        ).rows.single;
+      intents: [
+        intentRecord(
+          'i-1',
+          state: 'failed',
+          lastErrorCode: 'upload_source_missing',
+          localBindingId: 'bind-1',
+          expectedLength: 3,
+          expectedSha256: 'ab' * 32,
+        ),
+      ],
+      progress: const {},
+      availability: availability,
+    ).rows.single;
 
     test('online it says Try again to send it', () {
       final row = rowOf(UploadsAvailability.available);
-      expect(row.detailText,
-          'The server no longer has the received file. Try again to send it.');
+      expect(
+        row.detailText,
+        'The server no longer has the received file. Try again to send it.',
+      );
       expect(row.canRetry, isTrue);
     });
 
@@ -627,20 +646,24 @@ void main() {
   // imported.
   test('TR-UPLOAD-05 r4 a forgotten batch does not claim the file was never '
       'imported', () {
-    expect(uploadStatusText('expired', errorCode: 'upload_batch_not_found'),
-        'Expired');
+    expect(
+      uploadStatusText('expired', errorCode: 'upload_batch_not_found'),
+      'Expired',
+    );
     expect(
       uploadDetailText('expired', errorCode: 'upload_batch_not_found'),
       'The server no longer has a record of this upload. Check your '
-          "library, and add the file again if it isn't there.",
+      "library, and add the file again if it isn't there.",
     );
   });
 
   // A transfer the server could not store stays `allocated` and is sent
   // again on its own; it says so, never a bare "Queued".
   test('TR-UPLOAD-02 r4 a transfer the server could not store', () {
-    expect(uploadStatusText('allocated', errorCode: 'upload_write_failed'),
-        'Waiting for the server');
+    expect(
+      uploadStatusText('allocated', errorCode: 'upload_write_failed'),
+      'Waiting for the server',
+    );
     expect(
       uploadDetailText('allocated', errorCode: 'upload_write_failed'),
       "The server couldn't store the file. It will be sent again.",
@@ -653,24 +676,23 @@ void main() {
       int? found = 5012,
       int? prepared = 340,
       int? notSent,
-    }) =>
-        UploadRun(
-          runId: 'r-1',
-          localBindingId: 'bind',
-          kind: 'files',
-          label: 'Selected files',
-          rootPath: null,
-          autoImport: false,
-          state: state,
-          filesFound: found,
-          bytesFound: null,
-          filesPrepared: prepared,
-          alreadyOnServer: null,
-          leftOut: null,
-          notSentLimit: notSent,
-          createdAt: 0,
-          updatedAt: 0,
-        );
+    }) => UploadRun(
+      runId: 'r-1',
+      localBindingId: 'bind',
+      kind: 'files',
+      label: 'Selected files',
+      rootPath: null,
+      autoImport: false,
+      state: state,
+      filesFound: found,
+      bytesFound: null,
+      filesPrepared: prepared,
+      alreadyOnServer: null,
+      leftOut: null,
+      notSentLimit: notSent,
+      createdAt: 0,
+      updatedAt: 0,
+    );
 
     // The line of a run as the page words it: from the run's summary.
     String? lineOf(
@@ -699,38 +721,52 @@ void main() {
         'for the server to answer"', () {
       final r = run('preparing', found: 1, prepared: 0);
       expect(
-        runLine(UploadRunSummary(r, const {}, waitingForServer: true),
-            connected: true),
+        runLine(
+          UploadRunSummary(r, const {}, waitingForServer: true),
+          connected: true,
+        ),
         'Waiting for the server to answer',
       );
       expect(
-        runLine(UploadRunSummary(r, const {}, waitingForServer: true),
-            connected: false),
+        runLine(
+          UploadRunSummary(r, const {}, waitingForServer: true),
+          connected: false,
+        ),
         'Paused: not connected to the server',
       );
       expect(
-        runLine(UploadRunSummary(r, const {}, waitingForServer: false),
-            connected: true),
+        runLine(
+          UploadRunSummary(r, const {}, waitingForServer: false),
+          connected: true,
+        ),
         'Preparing 0 of 1',
       );
     });
 
-    test('preparing and connected: the progress, with a thousands separator',
-        () {
-      expect(lineOf(run('preparing'), connected: true),
-          'Preparing 340 of 5,012');
-    });
+    test(
+      'preparing and connected: the progress, with a thousands separator',
+      () {
+        expect(
+          lineOf(run('preparing'), connected: true),
+          'Preparing 340 of 5,012',
+        );
+      },
+    );
 
     test('a recount never shows more prepared than found', () {
-      expect(lineOf(run('preparing', found: 4800, prepared: 5000),
-          connected: true), 'Preparing 4,800 of 4,800');
+      expect(
+        lineOf(run('preparing', found: 4800, prepared: 5000), connected: true),
+        'Preparing 4,800 of 4,800',
+      );
     });
 
     test('preparing or sending and not connected: the paused line', () {
       for (final state in ['preparing', 'sending']) {
-        expect(lineOf(run(state), connected: false, rows: {'allocated': 1}),
-            'Paused: not connected to the server',
-            reason: state);
+        expect(
+          lineOf(run(state), connected: false, rows: {'allocated': 1}),
+          'Paused: not connected to the server',
+          reason: state,
+        );
       }
     });
 
@@ -743,12 +779,18 @@ void main() {
     });
 
     test('stopped at the limit: how many files were not uploaded', () {
-      expect(lineOf(run('stopped_at_limit', notSent: 1), connected: true),
-          'Not uploaded, over your storage limit: 1 file');
-      expect(lineOf(run('stopped_at_limit', notSent: 12345), connected: true),
-          'Not uploaded, over your storage limit: 12,345 files');
-      expect(lineOf(run('stopped_at_limit', notSent: 12345), connected: false),
-          'Not uploaded, over your storage limit: 12,345 files');
+      expect(
+        lineOf(run('stopped_at_limit', notSent: 1), connected: true),
+        'Not uploaded, over your storage limit: 1 file',
+      );
+      expect(
+        lineOf(run('stopped_at_limit', notSent: 12345), connected: true),
+        'Not uploaded, over your storage limit: 12,345 files',
+      );
+      expect(
+        lineOf(run('stopped_at_limit', notSent: 12345), connected: false),
+        'Not uploaded, over your storage limit: 12,345 files',
+      );
     });
 
     test('a count not known yet is not shown as a number at the limit', () {
@@ -758,18 +800,22 @@ void main() {
     test('a sending or done run with files refused at the limit shows the '
         'limit line', () {
       for (final state in ['sending', 'done']) {
-        expect(lineOf(run(state, notSent: 1), connected: true),
-            'Not uploaded, over your storage limit: 1 file',
-            reason: state);
+        expect(
+          lineOf(run(state, notSent: 1), connected: true),
+          'Not uploaded, over your storage limit: 1 file',
+          reason: state,
+        );
       }
       expect(lineOf(run('done', notSent: 0), connected: true), isNull);
     });
 
     test('a preparing run does not show the limit line', () {
       for (final state in ['preparing']) {
-        expect(lineOf(run(state, notSent: 3), connected: true),
-            isNot(contains('storage limit')),
-            reason: state);
+        expect(
+          lineOf(run(state, notSent: 3), connected: true),
+          isNot(contains('storage limit')),
+          reason: state,
+        );
       }
     });
 
@@ -833,25 +879,19 @@ void main() {
         Map<String, int> rows, {
         List<UploadTally?>? tallies,
         bool connected = true,
-      }) => runLine(
-        summaryOf(r, rows, tallies: tallies),
-        connected: connected,
-      );
+      }) => runLine(summaryOf(r, rows, tallies: tallies), connected: connected);
 
-      test('counts the files waiting for bytes and those not prepared yet',
-          () {
+      test('counts the files waiting for bytes and those not prepared yet', () {
         expect(
-          folderLine(
-            run('needs_folder', found: 1300, prepared: 100),
-            {'allocated': 40},
-          ),
+          folderLine(run('needs_folder', found: 1300, prepared: 100), {
+            'allocated': 40,
+          }),
           'Choose the folder again to continue (1,240 files left)',
         );
         expect(
-          folderLine(
-            run('needs_folder', found: 10, prepared: 10),
-            {'allocated': 1},
-          ),
+          folderLine(run('needs_folder', found: 10, prepared: 10), {
+            'allocated': 1,
+          }),
           'Choose the folder again to continue (1 file left)',
         );
         expect(
@@ -865,28 +905,27 @@ void main() {
         // Killed while preparing: the stored count lags the rows already
         // stored (325 rows, 300 waiting for bytes, 75 files never reached).
         expect(
-          folderLine(
-            run('needs_folder', found: 400, prepared: 300),
-            {'allocated': 300, 'imported': 25},
-          ),
+          folderLine(run('needs_folder', found: 400, prepared: 300), {
+            'allocated': 300,
+            'imported': 25,
+          }),
           'Choose the folder again to continue (375 files left)',
         );
         // The counts agree: 20 imported, 130 waiting, 250 never prepared.
         expect(
-          folderLine(
-            run('needs_folder', found: 400, prepared: 150),
-            {'allocated': 130, 'imported': 20},
-          ),
+          folderLine(run('needs_folder', found: 400, prepared: 150), {
+            'allocated': 130,
+            'imported': 20,
+          }),
           'Choose the folder again to continue (380 files left)',
         );
       });
 
       test('no count when the files found are unknown or none is left', () {
         expect(
-          folderLine(
-            run('needs_folder', found: null, prepared: null),
-            {'allocated': 7},
-          ),
+          folderLine(run('needs_folder', found: null, prepared: null), {
+            'allocated': 7,
+          }),
           'Choose the folder again to continue',
         );
         expect(
@@ -898,11 +937,10 @@ void main() {
       test('no batch of the run read yet: the files left are this device\'s '
           'rows, not a tally of nothing', () {
         expect(
-          folderLine(
-            folderRun(),
-            {'allocated': 296, 'transferring': 4},
-            tallies: const [],
-          ),
+          folderLine(folderRun(), {
+            'allocated': 296,
+            'transferring': 4,
+          }, tallies: const []),
           'Choose the folder again to continue (400 files left)',
         );
       });
@@ -1060,21 +1098,18 @@ void main() {
           'Choose the folder again to continue (1 file left)',
         );
         expect(
-          folderLine(
-            run('needs_folder', found: 1300, prepared: 100),
-            {'allocated': 40},
-          ),
+          folderLine(run('needs_folder', found: 1300, prepared: 100), {
+            'allocated': 40,
+          }),
           'Choose the folder again to continue (1,240 files left)',
         );
       });
 
       test('the same line while not connected', () {
         expect(
-          folderLine(
-            run('needs_folder', found: 1300, prepared: 100),
-            {'allocated': 40},
-            connected: false,
-          ),
+          folderLine(run('needs_folder', found: 1300, prepared: 100), {
+            'allocated': 40,
+          }, connected: false),
           'Choose the folder again to continue (1,240 files left)',
         );
         final r = folderRun(prepared: 120, leftOut: 4);
@@ -1105,18 +1140,24 @@ void main() {
   test('retryFailedImportsText says how many files were sent again', () {
     expect(retryFailedImportsText(0), 'No failed import could be sent again.');
     expect(retryFailedImportsText(1), '1 file was sent to be imported again.');
-    expect(retryFailedImportsText(1200),
-        '1,200 files were sent to be imported again.');
+    expect(
+      retryFailedImportsText(1200),
+      '1,200 files were sent to be imported again.',
+    );
   });
 
   test('retryFailedImportsText also says how many files with edits were kept '
       'for review', () {
-    expect(retryFailedImportsText(2, kept: 1),
-        '2 files were sent to be imported again. 1 file you started editing '
-        'was kept for review.');
-    expect(retryFailedImportsText(0, kept: 1200),
-        'No failed import could be sent again. 1,200 files you started '
-        'editing were kept for review.');
+    expect(
+      retryFailedImportsText(2, kept: 1),
+      '2 files were sent to be imported again. 1 file you started editing '
+      'was kept for review.',
+    );
+    expect(
+      retryFailedImportsText(0, kept: 1200),
+      'No failed import could be sent again. 1,200 files you started '
+      'editing were kept for review.',
+    );
   });
 
   group('a failed review action names its cause', () {
@@ -1136,34 +1177,50 @@ void main() {
     });
 
     test('a 503 is the server being busy', () {
-      expect(reviewActionFailedText(refused(503, 'database_busy')),
-          'The server is busy. Try again in a moment.');
+      expect(
+        reviewActionFailedText(refused(503, 'database_busy')),
+        'The server is busy. Try again in a moment.',
+      );
     });
 
     test('a 507 is not called busy', () {
-      expect(reviewActionFailedText(refused(507, 'insufficient_storage')),
-          "The server doesn't have enough free space to import this file "
-          'right now.');
-      expect(reviewActionFailedText(refused(507, null)),
-          'Something went wrong. Try again.');
+      expect(
+        reviewActionFailedText(refused(507, 'insufficient_storage')),
+        "The server doesn't have enough free space to import this file "
+        'right now.',
+      );
+      expect(
+        reviewActionFailedText(refused(507, null)),
+        'Something went wrong. Try again.',
+      );
     });
 
     test('a refusal code with a text reads that text', () {
-      expect(reviewActionFailedText(refused(409, 'upload_review_version_conflict')),
-          'This file changed on the server since you opened it. Check it and '
-          'confirm again.');
-      expect(reviewActionFailedText(refused(409, 'tag_write_unsupported')),
-          "This file type can't take written tags. Import without writing "
-          'tags.');
+      expect(
+        reviewActionFailedText(refused(409, 'upload_review_version_conflict')),
+        'This file changed on the server since you opened it. Check it and '
+        'confirm again.',
+      );
+      expect(
+        reviewActionFailedText(refused(409, 'tag_write_unsupported')),
+        "This file type can't take written tags. Import without writing "
+        'tags.',
+      );
     });
 
     test('a code with no text, and an unknown error, read the catch-all', () {
-      expect(reviewActionFailedText(refused(500, 'something_new')),
-          'Something went wrong. Try again.');
-      expect(reviewActionFailedText(refused(409, 'upload_library_changed')),
-          'Something went wrong. Try again.');
-      expect(reviewActionFailedText(Exception('boom')),
-          'Something went wrong. Try again.');
+      expect(
+        reviewActionFailedText(refused(500, 'something_new')),
+        'Something went wrong. Try again.',
+      );
+      expect(
+        reviewActionFailedText(refused(409, 'upload_library_changed')),
+        'Something went wrong. Try again.',
+      );
+      expect(
+        reviewActionFailedText(Exception('boom')),
+        'Something went wrong. Try again.',
+      );
       expect(
         uploadDetailText('review_ready', errorCode: 'some_future_code'),
         "The import couldn't be finished. Try again.",
@@ -1174,73 +1231,98 @@ void main() {
       expect(reviewRefusalText(null), isNull);
       expect(reviewRefusalText('upload_library_changed'), isNull);
       expect(reviewRefusalText('something_new'), isNull);
-      expect(reviewRefusalText('operation_conflict'),
-          'This import was already sent with other choices. Check the file '
-          'and confirm again.');
+      expect(
+        reviewRefusalText('operation_conflict'),
+        'This import was already sent with other choices. Check the file '
+        'and confirm again.',
+      );
     });
 
     test('the review_ready detail reads as before', () {
       expect(uploadDetailText('review_ready'), isNull);
-      expect(uploadDetailText('review_ready', errorCode: 'something_new'),
-          "The import couldn't be finished. Try again.");
       expect(
-          uploadDetailText('review_ready', errorCode: 'probe_timeout'),
-          "The server couldn't check this file right now. Try again.");
+        uploadDetailText('review_ready', errorCode: 'something_new'),
+        "The import couldn't be finished. Try again.",
+      );
       expect(
-          uploadDetailText('review_ready',
-              errorCode: 'upload_library_changed'),
-          startsWith('This file could not be imported:'));
+        uploadDetailText('review_ready', errorCode: 'probe_timeout'),
+        "The server couldn't check this file right now. Try again.",
+      );
+      expect(
+        uploadDetailText('review_ready', errorCode: 'upload_library_changed'),
+        startsWith('This file could not be imported:'),
+      );
     });
   });
 
-  group('an import that met a permission refusal reads the server\'s sentence',
-      () {
-    const sentence =
-        "The server doesn't have permission to read this music. The server's "
-        'admin needs to fix it.';
+  group(
+    'an import that met a permission refusal reads the server\'s sentence',
+    () {
+      const sentence =
+          "The server doesn't have permission to read this music. The server's "
+          'admin needs to fix it.';
 
-    test('the app holds the server\'s sentence under the server\'s code', () {
-      expect(libraryPermissionDeniedCode, 'permission_refused');
-      expect(libraryPermissionText, sentence);
-    });
+      test('the app holds the server\'s sentence under the server\'s code', () {
+        expect(libraryPermissionDeniedCode, 'permission_refused');
+        expect(libraryPermissionText, sentence);
+      });
 
-    test('the review_ready line reads it, with and without an archive', () {
-      expect(
-          uploadDetailText('review_ready',
-              errorCode: libraryPermissionDeniedCode),
-          sentence);
-      expect(
-          uploadDetailText('review_ready',
-              errorCode: libraryPermissionDeniedCode, fromArchive: true),
-          sentence);
-    });
-
-    test('the review page reads it for a refused review action', () {
-      expect(reviewRefusalText(libraryPermissionDeniedCode), sentence);
-      expect(reviewActionFailedText(
-              ApiException(409, '{"detail": {"error": "permission_refused"}}')),
-          sentence);
-    });
-
-    test('a failed or rejected item reads it, with and without an archive', () {
-      for (final state in ['failed', 'rejected']) {
+      test('the review_ready line reads it, with and without an archive', () {
         expect(
-            uploadDetailText(state, errorCode: libraryPermissionDeniedCode),
-            sentence,
-            reason: state);
+          uploadDetailText(
+            'review_ready',
+            errorCode: libraryPermissionDeniedCode,
+          ),
+          sentence,
+        );
         expect(
-            uploadDetailText(state,
-                errorCode: libraryPermissionDeniedCode, fromArchive: true),
-            sentence,
-            reason: state);
-      }
-    });
+          uploadDetailText(
+            'review_ready',
+            errorCode: libraryPermissionDeniedCode,
+            fromArchive: true,
+          ),
+          sentence,
+        );
+      });
 
-    test('it never says Try again and shows no code', () {
-      expect(libraryPermissionText, isNot(contains('Try again')));
-      expect(libraryPermissionText, isNot(contains('permission_refused')));
-    });
-  });
+      test('the review page reads it for a refused review action', () {
+        expect(reviewRefusalText(libraryPermissionDeniedCode), sentence);
+        expect(
+          reviewActionFailedText(
+            ApiException(409, '{"detail": {"error": "permission_refused"}}'),
+          ),
+          sentence,
+        );
+      });
+
+      test(
+        'a failed or rejected item reads it, with and without an archive',
+        () {
+          for (final state in ['failed', 'rejected']) {
+            expect(
+              uploadDetailText(state, errorCode: libraryPermissionDeniedCode),
+              sentence,
+              reason: state,
+            );
+            expect(
+              uploadDetailText(
+                state,
+                errorCode: libraryPermissionDeniedCode,
+                fromArchive: true,
+              ),
+              sentence,
+              reason: state,
+            );
+          }
+        },
+      );
+
+      test('it never says Try again and shows no code', () {
+        expect(libraryPermissionText, isNot(contains('Try again')));
+        expect(libraryPermissionText, isNot(contains('permission_refused')));
+      });
+    },
+  );
 
   group('folder notices', () {
     test('no audio files names the folder', () {
@@ -1248,20 +1330,25 @@ void main() {
     });
 
     test('no audio files says how many archives are not included', () {
-      expect(noAudioFilesText('Music', archives: 1),
-          'No audio files in Music. 1 archive is not included.');
-      expect(noAudioFilesText('Music', archives: 2),
-          'No audio files in Music. 2 archives are not included.');
+      expect(
+        noAudioFilesText('Music', archives: 1),
+        'No audio files in Music. 1 archive is not included.',
+      );
+      expect(
+        noAudioFilesText('Music', archives: 2),
+        'No audio files in Music. 2 archives are not included.',
+      );
       expect(archivesNotIncludedText(1000), '1,000 archives are not included.');
     });
 
     test('an unreadable folder names the folder', () {
-      expect(folderUnreadableText('Music'),
-          "The folder Music couldn't be read.");
+      expect(
+        folderUnreadableText('Music'),
+        "The folder Music couldn't be read.",
+      );
     });
 
-    test('more left-out files, singular and plural with a thousands comma',
-        () {
+    test('more left-out files, singular and plural with a thousands comma', () {
       expect(moreLeftOutText(1), 'and 1 more file');
       expect(moreLeftOutText(5), 'and 5 more files');
       expect(moreLeftOutText(1500), 'and 1,500 more files');

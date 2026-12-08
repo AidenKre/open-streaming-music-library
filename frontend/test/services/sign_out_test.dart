@@ -65,7 +65,7 @@ class _SpyRepo extends ServerBindingRepository {
 
 class _SpyStore extends TestCredentialStore {
   _SpyStore({Directory? dir, FakeSecureBackend? secure})
-      : super(secure: secure ?? FakeSecureBackend(), directory: dir);
+    : super(secure: secure ?? FakeSecureBackend(), directory: dir);
   @override
   Future<void> delete() async {
     _events.add('store.delete');
@@ -75,15 +75,17 @@ class _SpyStore extends TestCredentialStore {
 
 class _SpyDeadRecords extends DeadSignInRecords {
   _SpyDeadRecords(AppDatabase db, {this.fail = false})
-      : _repo = ServerBindingRepository(db),
-        super(db: db, binding: ServerBindingRepository(db));
+    : _repo = ServerBindingRepository(db),
+      super(db: db, binding: ServerBindingRepository(db));
   final ServerBindingRepository _repo;
   final bool fail;
   @override
   Future<void> removeAllBut(String currentToken) async {
     final current = (await _repo.current())?.localBindingId;
-    _events.add('remove dead records '
-        '${currentToken == current ? '(current token)' : '(other token)'}');
+    _events.add(
+      'remove dead records '
+      '${currentToken == current ? '(current token)' : '(other token)'}',
+    );
     if (fail) throw StateError('database is locked');
     await super.removeAllBut(currentToken);
   }
@@ -104,8 +106,10 @@ void main() {
 
   setUp(() async {
     _events.clear();
-    SharedPreferences.setMockInitialValues(
-        {'serverUrl': 'http://s', 'settings.x': 'A'});
+    SharedPreferences.setMockInitialValues({
+      'serverUrl': 'http://s',
+      'settings.x': 'A',
+    });
     db = testDatabase(closeAtEnd: false);
     controlled = ControlledGate(db);
     store = _SpyStore();
@@ -135,8 +139,10 @@ void main() {
   }) {
     final transport = MockClient((req) async {
       final auth = req.headers['Authorization'];
-      _events.add('${req.method} ${req.url.path}'
-          '${auth == null ? '' : ' [$auth]'}');
+      _events.add(
+        '${req.method} ${req.url.path}'
+        '${auth == null ? '' : ' [$auth]'}',
+      );
       return server(req);
     });
     return testContainer(
@@ -147,17 +153,22 @@ void main() {
       overrides: [
         httpClientProvider.overrideWithValue(transport),
         credentialStoreProvider.overrideWithValue(store),
-        serverBindingRepositoryProvider
-            .overrideWithValue(repository ?? _SpyRepo(db)),
+        serverBindingRepositoryProvider.overrideWithValue(
+          repository ?? _SpyRepo(db),
+        ),
         localQuiescablesProvider.overrideWithValue([
           _Quiesce('playback'),
           _Quiesce('listens'),
           _Quiesce('history'),
         ]),
-        localResettablesProvider.overrideWithValue(
-            [_Wipe(), store, if (sessionLog != null) sessionLog]),
-        onSessionChangedProvider
-            .overrideWithValue(() async => _events.add('onSessionChanged')),
+        localResettablesProvider.overrideWithValue([
+          _Wipe(),
+          store,
+          if (sessionLog != null) sessionLog,
+        ]),
+        onSessionChangedProvider.overrideWithValue(
+          () async => _events.add('onSessionChanged'),
+        ),
         if (deadRecords != null)
           deadSignInRecordsProvider.overrideWithValue(deadRecords),
         if (sessionLog != null)
@@ -178,8 +189,11 @@ void main() {
       verifyGate(controlled, url: 'http://s', instanceId: instanceId);
 
   Future<String> seedRow() async {
-    final token = await seedTestBinding(db,
-        baseUrl: 'http://s', instanceId: 'inst-1');
+    final token = await seedTestBinding(
+      db,
+      baseUrl: 'http://s',
+      instanceId: 'inst-1',
+    );
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
       "updated_at) VALUES ('a', '{}', 'db_only', 'pending', 1)",
@@ -202,9 +216,11 @@ void main() {
         'POST /auth/logout [Bearer ${testCredentials.token}]',
         'store.delete',
       ]);
-      await expectLater(controlled.gate.awaitVerified(),
-          throwsA(isA<BindingGateClosedException>()),
-          reason: 'the gate is closed for the rest of this scope');
+      await expectLater(
+        controlled.gate.awaitVerified(),
+        throwsA(isA<BindingGateClosedException>()),
+        reason: 'the gate is closed for the rest of this scope',
+      );
     });
 
     test('bumps the in-memory generation', () async {
@@ -227,10 +243,11 @@ void main() {
       expect(prefs.getBool(LocalResetService.resetPendingKey), isNull);
       expect(prefs.getString('serverUrl'), 'http://s');
       expect(prefs.getString('settings.x'), 'A');
-      final n = (await db
-              .customSelect('SELECT COUNT(*) AS n FROM pending_edits')
-              .getSingle())
-          .read<int>('n');
+      final n =
+          (await db
+                  .customSelect('SELECT COUNT(*) AS n FROM pending_edits')
+                  .getSingle())
+              .read<int>('n');
       expect(n, 1, reason: 'unsent edits stay for the next same-user login');
       final row = (await repo().current())!;
       expect(row.userId, testUserId);
@@ -248,18 +265,23 @@ void main() {
       );
     });
 
-    test('a 401 on the revoke means already logged out: still signed out',
-        () async {
-      await seedRow();
-      await verify('inst-1');
-      server = (_) async => http.Response(
-          '{"detail":{"error":"invalid_token","message":"x"}}', 401);
-      final c = scope();
-      await c.read(localResetServiceProvider).signOut();
-      expect(tokenRequests(),
-          ['POST /auth/logout [Bearer ${testCredentials.token}]']);
-      expect(await store.read(), isNull);
-    });
+    test(
+      'a 401 on the revoke means already logged out: still signed out',
+      () async {
+        await seedRow();
+        await verify('inst-1');
+        server = (_) async => http.Response(
+          '{"detail":{"error":"invalid_token","message":"x"}}',
+          401,
+        );
+        final c = scope();
+        await c.read(localResetServiceProvider).signOut();
+        expect(tokenRequests(), [
+          'POST /auth/logout [Bearer ${testCredentials.token}]',
+        ]);
+        expect(await store.read(), isNull);
+      },
+    );
 
     test('an unreachable server still signs out locally', () async {
       await seedRow();
@@ -267,8 +289,9 @@ void main() {
       server = (_) async => throw const SocketException('down');
       final c = scope();
       await c.read(localResetServiceProvider).signOut();
-      expect(tokenRequests(),
-          ['POST /auth/logout [Bearer ${testCredentials.token}]']);
+      expect(tokenRequests(), [
+        'POST /auth/logout [Bearer ${testCredentials.token}]',
+      ]);
       expect(await store.read(), isNull);
       expect(_events, contains('rotate'));
     });
@@ -284,9 +307,10 @@ void main() {
         await seedRow();
         final log = SessionEventLogFile(await tempDir());
         await log.append('Stored sign-in dropped at launch: reason=x');
-        await scope(deadRecords: _SpyDeadRecords(db), sessionLog: log)
-            .read(sessionServiceProvider)
-            .logout(keepUnsent: keep);
+        await scope(
+          deadRecords: _SpyDeadRecords(db),
+          sessionLog: log,
+        ).read(sessionServiceProvider).logout(keepUnsent: keep);
         await log.idle();
         expect(log.file.existsSync(), isTrue);
         expect(await log.file.readAsLines(), hasLength(1));
@@ -313,22 +337,27 @@ void main() {
       expect(await store.read(), isNotNull);
     });
 
-    test('a counter that cannot be built is unknown, never nothing to lose',
-        () async {
-      await seedRow();
-      final c = ProviderContainer(
-        overrides: [
-          databaseProvider.overrideWithValue(db),
-          logoutLossCounterProvider
-              .overrideWith((ref) => throw StateError('database is locked')),
-        ],
-      );
-      addTearDown(c.dispose);
-      final losses = await c.read(sessionServiceProvider).pendingLogoutLosses();
-      expect(losses.unsentUploads, isNull);
-      expect(losses.unconfirmedDeletions, isNull);
-      expect(losses.isEmpty, isFalse);
-    });
+    test(
+      'a counter that cannot be built is unknown, never nothing to lose',
+      () async {
+        await seedRow();
+        final c = ProviderContainer(
+          overrides: [
+            databaseProvider.overrideWithValue(db),
+            logoutLossCounterProvider.overrideWith(
+              (ref) => throw StateError('database is locked'),
+            ),
+          ],
+        );
+        addTearDown(c.dispose);
+        final losses = await c
+            .read(sessionServiceProvider)
+            .pendingLogoutLosses();
+        expect(losses.unsentUploads, isNull);
+        expect(losses.unconfirmedDeletions, isNull);
+        expect(losses.isEmpty, isFalse);
+      },
+    );
   });
 
   // After the token changes, the upload and deletion records of earlier
@@ -336,39 +365,37 @@ void main() {
   // touched (no request), and plays, edits and pending file clean-ups keep
   // their behaviour.
   group('log-out removes the dead upload and deletion records', () {
-    Future<int> rows(String table) async => (await db
-            .customSelect('SELECT COUNT(*) AS n FROM $table')
-            .getSingle())
-        .read<int>('n');
+    Future<int> rows(String table) async =>
+        (await db.customSelect('SELECT COUNT(*) AS n FROM $table').getSingle())
+            .read<int>('n');
 
     Future<void> intent(String uuid, String token) => db.customStatement(
-          'INSERT INTO upload_intents (item_uuid, batch_uuid, '
-          'selection_index, display_name, expected_sha256, last_state, '
-          'draft_json, local_binding_id, created_at, updated_at) VALUES '
-          "(?, 'b-1', 0, 'a.flac', 'abc', 'transferring', "
-          "'{\"v\":1,\"edits\":{\"title\":\"T\"}}', ?, 1, 1)",
-          [uuid, token],
-        );
+      'INSERT INTO upload_intents (item_uuid, batch_uuid, '
+      'selection_index, display_name, expected_sha256, last_state, '
+      'draft_json, local_binding_id, created_at, updated_at) VALUES '
+      "(?, 'b-1', 0, 'a.flac', 'abc', 'transferring', "
+      "'{\"v\":1,\"edits\":{\"title\":\"T\"}}', ?, 1, 1)",
+      [uuid, token],
+    );
 
     Future<void> submission(
       String op,
       String kind,
       String state,
       String token,
-    ) =>
-        db.customStatement(
-          'INSERT INTO durable_submissions (operation_uuid, kind, '
-          'local_binding_id, frozen_body_json, state, created_at, '
-          "updated_at) VALUES (?, ?, ?, '{}', ?, 1, 1)",
-          [op, kind, token, state],
-        );
+    ) => db.customStatement(
+      'INSERT INTO durable_submissions (operation_uuid, kind, '
+      'local_binding_id, frozen_body_json, state, created_at, '
+      "updated_at) VALUES (?, ?, ?, '{}', ?, 1, 1)",
+      [op, kind, token, state],
+    );
 
     Future<void> run(String id, String token) => db.customStatement(
-          'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
-          "auto_import, state, created_at, updated_at) VALUES (?, ?, 'folder', "
-          "'Music', 0, 'sending', 1, 1)",
-          [id, token],
-        );
+      'INSERT INTO upload_runs (run_id, local_binding_id, kind, label, '
+      "auto_import, state, created_at, updated_at) VALUES (?, ?, 'folder', "
+      "'Music', 0, 'sending', 1, 1)",
+      [id, token],
+    );
 
     test('every upload intent and submission of an earlier sign-in is '
         'removed; plays, edits and file clean-ups stay', () async {
@@ -396,12 +423,16 @@ void main() {
       expect(await rows('durable_submissions'), 0);
       expect(await rows('pending_edits'), 1, reason: 'edits are kept');
       expect(await rows('history_events'), 1, reason: 'plays are kept');
-      expect(await rows('owned_file_cleanup'), 1,
-          reason: 'pending file clean-ups are kept');
+      expect(
+        await rows('owned_file_cleanup'),
+        1,
+        reason: 'pending file clean-ups are kept',
+      );
       expect(
         _events.where((e) => e.startsWith('POST') || e.startsWith('DELETE')),
         isEmpty,
-        reason: 'never verified: nothing is sent, nothing on the server '
+        reason:
+            'never verified: nothing is sent, nothing on the server '
             'is cancelled or deleted',
       );
     });
@@ -411,10 +442,17 @@ void main() {
       final oldToken = await seedRow();
       final clock = FakeClock();
       final run = await UploadRunStore(db: db, binding: repo(), clock: clock)
-          .create(oldToken,
-              kind: 'files', label: 'Selected files', autoImport: false);
-      await UploadIntentStore(db: db, binding: repo(), clock: clock)
-          .insertAll(oldToken, [
+          .create(
+            oldToken,
+            kind: 'files',
+            label: 'Selected files',
+            autoImport: false,
+          );
+      await UploadIntentStore(
+        db: db,
+        binding: repo(),
+        clock: clock,
+      ).insertAll(oldToken, [
         NewUploadIntent(
           itemUuid: 'i-run',
           batchUuid: 'b-run',
@@ -438,17 +476,18 @@ void main() {
     });
 
     // The signed-out banner's Log in keeps them for the same user's next login.
-    test('a log-out that keeps the unsent changes removes nothing',
-        () async {
+    test('a log-out that keeps the unsent changes removes nothing', () async {
       final oldToken = await seedRow();
       await intent('u-1', oldToken);
       await submission('op-1', 'track_deletion', 'prepared', oldToken);
-      await scope(deadRecords: _SpyDeadRecords(db))
-          .read(sessionServiceProvider)
-          .logout(keepUnsent: true);
+      await scope(
+        deadRecords: _SpyDeadRecords(db),
+      ).read(sessionServiceProvider).logout(keepUnsent: true);
       expect(_events, contains('rotate'), reason: 'still fenced');
-      expect(_events.where((e) => e.startsWith('remove dead records')),
-          isEmpty);
+      expect(
+        _events.where((e) => e.startsWith('remove dead records')),
+        isEmpty,
+      );
       expect(await rows('upload_intents'), 1);
       expect(await rows('durable_submissions'), 1);
       expect(await store.read(), isNull, reason: 'still signed out');
@@ -456,9 +495,9 @@ void main() {
 
     test('removed under the new token, after the rotate', () async {
       await seedRow();
-      await scope(deadRecords: _SpyDeadRecords(db))
-          .read(localResetServiceProvider)
-          .signOut();
+      await scope(
+        deadRecords: _SpyDeadRecords(db),
+      ).read(localResetServiceProvider).signOut();
       expect(
         _events.indexOf('remove dead records (current token)'),
         greaterThan(_events.indexOf('rotate')),
@@ -468,66 +507,83 @@ void main() {
     test('a removal that fails does not stop the log-out', () async {
       final oldToken = await seedRow();
       await intent('u-1', oldToken);
-      await scope(deadRecords: _SpyDeadRecords(db, fail: true))
-          .read(localResetServiceProvider)
-          .signOut();
+      await scope(
+        deadRecords: _SpyDeadRecords(db, fail: true),
+      ).read(localResetServiceProvider).signOut();
       expect(_events, contains('rotate'));
       expect(_events, contains('store.delete'));
       expect(await store.read(), isNull);
       expect(await rows('upload_intents'), 1, reason: 'left dead, as before');
     });
 
-    test("keeps the current sign-in's rows; a stale token removes nothing",
-        () async {
-      final current = await seedRow();
-      await intent('u-1', current);
-      await intent('u-0', 'an-older-sign-in');
-      await submission('op-1', 'track_deletion', 'prepared', current);
-      await submission('op-0', 'track_deletion', 'prepared', 'an-older-sign-in');
-      await run('r-1', current);
-      await run('r-0', 'an-older-sign-in');
-      final records = DeadSignInRecords(db: db, binding: repo());
+    test(
+      "keeps the current sign-in's rows; a stale token removes nothing",
+      () async {
+        final current = await seedRow();
+        await intent('u-1', current);
+        await intent('u-0', 'an-older-sign-in');
+        await submission('op-1', 'track_deletion', 'prepared', current);
+        await submission(
+          'op-0',
+          'track_deletion',
+          'prepared',
+          'an-older-sign-in',
+        );
+        await run('r-1', current);
+        await run('r-0', 'an-older-sign-in');
+        final records = DeadSignInRecords(db: db, binding: repo());
 
-      await expectLater(
-        records.removeAllBut('an-older-sign-in'),
-        throwsA(isA<BindingFencedException>()),
-      );
-      expect(await rows('upload_intents'), 2);
-      expect(await rows('durable_submissions'), 2);
-      expect(await rows('upload_runs'), 2);
+        await expectLater(
+          records.removeAllBut('an-older-sign-in'),
+          throwsA(isA<BindingFencedException>()),
+        );
+        expect(await rows('upload_intents'), 2);
+        expect(await rows('durable_submissions'), 2);
+        expect(await rows('upload_runs'), 2);
 
-      await records.removeAllBut(current);
-      final runs = await db
-          .customSelect('SELECT run_id AS r FROM upload_runs')
-          .get();
-      expect([for (final r in runs) r.read<String>('r')], ['r-1'],
-          reason: "another sign-in's runs are deleted, the current one's kept");
-      final left = await db
-          .customSelect('SELECT local_binding_id AS t FROM upload_intents '
-              'UNION ALL SELECT local_binding_id FROM durable_submissions')
-          .get();
-      expect([for (final r in left) r.read<String>('t')], [current, current]);
-    });
+        await records.removeAllBut(current);
+        final runs = await db
+            .customSelect('SELECT run_id AS r FROM upload_runs')
+            .get();
+        expect(
+          [for (final r in runs) r.read<String>('r')],
+          ['r-1'],
+          reason: "another sign-in's runs are deleted, the current one's kept",
+        );
+        final left = await db
+            .customSelect(
+              'SELECT local_binding_id AS t FROM upload_intents '
+              'UNION ALL SELECT local_binding_id FROM durable_submissions',
+            )
+            .get();
+        expect([for (final r in left) r.read<String>('t')], [current, current]);
+      },
+    );
   });
 
   group('SessionService.logout', () {
-    test('signs out, then rebuilds the scope; the next launch is Log in',
-        () async {
-      await seedRow();
-      final c = scope();
-      await c.read(sessionServiceProvider).logout();
-      expect(_events.last, 'onSessionChanged');
-      expect(_events.indexOf('store.delete'),
-          lessThan(_events.indexOf('onSessionChanged')));
+    test(
+      'signs out, then rebuilds the scope; the next launch is Log in',
+      () async {
+        await seedRow();
+        final c = scope();
+        await c.read(sessionServiceProvider).logout();
+        expect(_events.last, 'onSessionChanged');
+        expect(
+          _events.indexOf('store.delete'),
+          lessThan(_events.indexOf('onSessionChanged')),
+        );
 
-      // The rebuilt scope: the URL is kept and there are no credentials,
-      // also when the server cannot be reached.
-      server = (_) async => throw const SocketException('down');
-      final next = scope(signedIn: false);
-      final start =
-          await next.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.logIn);
-    });
+        // The rebuilt scope: the URL is kept and there are no credentials,
+        // also when the server cannot be reached.
+        server = (_) async => throw const SocketException('down');
+        final next = scope(signedIn: false);
+        final start = await next
+            .read(sessionServiceProvider)
+            .resumeSavedSession();
+        expect(start.kind, SessionStartKind.logIn);
+      },
+    );
   });
 
   // The secure delete AND the signed-out marker write both fail. Logout still
@@ -541,7 +597,8 @@ void main() {
 
     setUp(() async {
       dir = await tempDir();
-      final blocker = File('${dir.path}/not-a-directory')..writeAsStringSync('x');
+      final blocker = File('${dir.path}/not-a-directory')
+        ..writeAsStringSync('x');
       secure = FakeSecureBackend();
       store = _SpyStore(dir: Directory(blocker.path), secure: secure);
       await store.save(testCredentials);
@@ -563,68 +620,99 @@ void main() {
         contains(CredentialStore),
       );
       expect(_events, contains('rotate'));
-      expect(_events.where((e) => e.startsWith('POST /auth/logout')), hasLength(1));
-      await expectLater(controlled.gate.awaitVerified(),
-          throwsA(isA<BindingGateClosedException>()));
+      expect(
+        _events.where((e) => e.startsWith('POST /auth/logout')),
+        hasLength(1),
+      );
+      await expectLater(
+        controlled.gate.awaitVerified(),
+        throwsA(isA<BindingGateClosedException>()),
+      );
     });
 
     test('logout rethrows, still rebuilds, and the next scope opens at Log in '
         'saying the sign-in could not be removed', () async {
       await seedRow();
       final c = scope();
-      await expectLater(c.read(sessionServiceProvider).logout(), throwsA(anything));
+      await expectLater(
+        c.read(sessionServiceProvider).logout(),
+        throwsA(anything),
+      );
       expect(_events.last, 'onSessionChanged');
 
       // This run reads signed out although the keychain still holds it.
       expect(await store.read(), isNull);
       expect(secure.values, isNotEmpty);
       final next = scope(signedIn: false);
-      final start = await next.read(sessionServiceProvider).resumeSavedSession();
+      final start = await next
+          .read(sessionServiceProvider)
+          .resumeSavedSession();
       expect(start.kind, SessionStartKind.logIn);
-      expect(start.error, isNotNull,
-          reason: 'the user is told the stored sign-in could not be removed');
+      expect(
+        start.error,
+        isNotNull,
+        reason: 'the user is told the stored sign-in could not be removed',
+      );
     });
 
     // The keychain still holds the sign-in, and the next launch (a new process,
     // no in-memory "signed out") reads it. If the revoke never ran (offline, or
     // never verified) that launch signs the user back in. The notice says so
     // instead of promising a cleanup.
-    test('the notice says the next start may sign you back in, which it can',
-        () async {
-      await seedRow();
-      await expectLater(scope().read(sessionServiceProvider).logout(),
-          throwsA(anything));
-      expect(_events.where((e) => e.contains('/auth/logout')), isEmpty,
-          reason: 'never verified: the server session was not revoked');
-      final start = await scope(signedIn: false)
-          .read(sessionServiceProvider)
-          .resumeSavedSession();
-      expect(
-        start.error,
-        'You are logged out, but your sign-in could not be removed from this '
-        "device's storage. The next time the app starts, it may find it and "
-        'sign you in again; if it does, log out again.',
-      );
-      final nextProcess = CredentialStore(
-          secure: secure, directory: Directory('${dir.path}/not-a-directory'));
-      expect(await nextProcess.read(), testCredentials,
-          reason: 'the next launch still finds the sign-in');
-    });
+    test(
+      'the notice says the next start may sign you back in, which it can',
+      () async {
+        await seedRow();
+        await expectLater(
+          scope().read(sessionServiceProvider).logout(),
+          throwsA(anything),
+        );
+        expect(
+          _events.where((e) => e.contains('/auth/logout')),
+          isEmpty,
+          reason: 'never verified: the server session was not revoked',
+        );
+        final start = await scope(
+          signedIn: false,
+        ).read(sessionServiceProvider).resumeSavedSession();
+        expect(
+          start.error,
+          'You are logged out, but your sign-in could not be removed from this '
+          "device's storage. The next time the app starts, it may find it and "
+          'sign you in again; if it does, log out again.',
+        );
+        final nextProcess = CredentialStore(
+          secure: secure,
+          directory: Directory('${dir.path}/not-a-directory'),
+        );
+        expect(
+          await nextProcess.read(),
+          testCredentials,
+          reason: 'the next launch still finds the sign-in',
+        );
+      },
+    );
 
-    test("the signed-out banner's Log in (a second logout) ends at Log in too",
-        () async {
-      await seedRow();
-      await expectLater(scope().read(sessionServiceProvider).logout(),
-          throwsA(anything));
-      _events.clear();
-      await expectLater(scope().read(sessionServiceProvider).logout(),
-          throwsA(anything));
-      expect(_events.last, 'onSessionChanged');
-      final start = await scope(signedIn: false)
-          .read(sessionServiceProvider)
-          .resumeSavedSession();
-      expect(start.kind, SessionStartKind.logIn);
-    });
+    test(
+      "the signed-out banner's Log in (a second logout) ends at Log in too",
+      () async {
+        await seedRow();
+        await expectLater(
+          scope().read(sessionServiceProvider).logout(),
+          throwsA(anything),
+        );
+        _events.clear();
+        await expectLater(
+          scope().read(sessionServiceProvider).logout(),
+          throwsA(anything),
+        );
+        expect(_events.last, 'onSessionChanged');
+        final start = await scope(
+          signedIn: false,
+        ).read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.logIn);
+      },
+    );
   });
 
   // Logout closes the gate for good, so no recovery edge can restart it and
@@ -684,9 +772,11 @@ void main() {
         await reverifyInFlight();
         await c.read(localResetServiceProvider).signOut();
         expect(
-            _events.where((e) =>
-                e == 'POST /auth/logout [Bearer ${testCredentials.token}]'),
-            hasLength(1));
+          _events.where(
+            (e) => e == 'POST /auth/logout [Bearer ${testCredentials.token}]',
+          ),
+          hasLength(1),
+        );
       });
 
       // A failed check means the host at the URL is in doubt, so nothing is
@@ -735,16 +825,18 @@ void main() {
         expect(_events, contains('wipe'));
       });
 
-      test('a failed re-probe is not forgotten by the retry in flight',
-          () async {
-        await seedRow();
-        final c = scope();
-        await verify('inst-1');
-        await reprobeAnswersWithoutInstanceId();
-        await reverifyInFlight(); // the next attempt is probing again
-        await c.read(localResetServiceProvider).signOut();
-        expect(tokenRequests(), isEmpty);
-      });
+      test(
+        'a failed re-probe is not forgotten by the retry in flight',
+        () async {
+          await seedRow();
+          final c = scope();
+          await verify('inst-1');
+          await reprobeAnswersWithoutInstanceId();
+          await reverifyInFlight(); // the next attempt is probing again
+          await c.read(localResetServiceProvider).signOut();
+          expect(tokenRequests(), isEmpty);
+        },
+      );
 
       test('verified again after a failure revokes again', () async {
         await seedRow();
@@ -762,8 +854,10 @@ void main() {
         await verify('inst-1');
         await reverifyInFlight();
         await c.read(sessionServiceProvider).resetLocalData();
-        expect(_events.where((e) => e.startsWith('POST /auth/logout')),
-            hasLength(1));
+        expect(
+          _events.where((e) => e.startsWith('POST /auth/logout')),
+          hasLength(1),
+        );
       });
 
       test('a different server answering since then sends nothing', () async {
@@ -783,10 +877,15 @@ void main() {
     // switch can put another host there), so the revoke is not sent while
     // offline.
     for (final (name, act) in [
-      ('logout', (ProviderContainer c) =>
-          c.read(localResetServiceProvider).signOut()),
-      ('Disconnect', (ProviderContainer c) =>
-          c.read(sessionServiceProvider).resetLocalData()),
+      (
+        'logout',
+        (ProviderContainer c) => c.read(localResetServiceProvider).signOut(),
+      ),
+      (
+        'Disconnect',
+        (ProviderContainer c) =>
+            c.read(sessionServiceProvider).resetLocalData(),
+      ),
     ]) {
       test('$name while offline sends nothing', () async {
         await seedRow();
@@ -811,36 +910,44 @@ void main() {
     // What counts is the URL the gate verified, not just its state. A
     // connection verified at another URL proves nothing about the scope's own
     // server.
-    test('a gate verified at another URL than the scope client sends nothing',
-        () async {
-      await seedRow();
-      final c = scope();
-      await verifyGate(controlled,
-          url: 'http://elsewhere', instanceId: 'inst-1');
-      expect(controlled.gate.state, isA<BindingVerified>());
-      await c.read(localResetServiceProvider).signOut();
-      expect(tokenRequests(), isEmpty);
-    });
+    test(
+      'a gate verified at another URL than the scope client sends nothing',
+      () async {
+        await seedRow();
+        final c = scope();
+        await verifyGate(
+          controlled,
+          url: 'http://elsewhere',
+          instanceId: 'inst-1',
+        );
+        expect(controlled.gate.state, isA<BindingVerified>());
+        await c.read(localResetServiceProvider).signOut();
+        expect(tokenRequests(), isEmpty);
+      },
+    );
   });
 
   group('Disconnect also revokes (best effort)', () {
     // The revoke runs inside the reset, after the fence and the quiesce
     // (old-scope runners are stopped) and before the wipe.
-    test('the session is revoked after the fence and quiesce, before the wipe',
-        () async {
-      await seedRow();
-      await verify('inst-1');
-      final c = scope();
-      final failure = await c.read(sessionServiceProvider).resetLocalData();
-      expect(failure, isNull);
-      final revoke = _events
-          .indexOf('POST /auth/logout [Bearer ${testCredentials.token}]');
-      expect(revoke, greaterThan(_events.indexOf('fence')));
-      expect(revoke, greaterThan(_events.indexOf('quiesce history')));
-      expect(revoke, lessThan(_events.indexOf('wipe')));
-      expect(_events.indexOf('fence'), greaterThanOrEqualTo(0));
-      expect(await store.read(), isNull);
-    });
+    test(
+      'the session is revoked after the fence and quiesce, before the wipe',
+      () async {
+        await seedRow();
+        await verify('inst-1');
+        final c = scope();
+        final failure = await c.read(sessionServiceProvider).resetLocalData();
+        expect(failure, isNull);
+        final revoke = _events.indexOf(
+          'POST /auth/logout [Bearer ${testCredentials.token}]',
+        );
+        expect(revoke, greaterThan(_events.indexOf('fence')));
+        expect(revoke, greaterThan(_events.indexOf('quiesce history')));
+        expect(revoke, lessThan(_events.indexOf('wipe')));
+        expect(_events.indexOf('fence'), greaterThanOrEqualTo(0));
+        expect(await store.read(), isNull);
+      },
+    );
 
     test('an aborted reset (the fence failed) revokes nothing', () async {
       await seedRow();
@@ -848,8 +955,11 @@ void main() {
       final c = scope(repository: FailingFenceRepository(db));
       await c.read(sessionServiceProvider).resetLocalData();
       expect(_events.where((e) => e.contains('/auth/logout')), isEmpty);
-      expect(await store.read(), testCredentials,
-          reason: 'still signed in: nothing was reset');
+      expect(
+        await store.read(),
+        testCredentials,
+        reason: 'still signed in: nothing was reset',
+      );
     });
 
     test('a failed revoke does not stop the reset', () async {
@@ -859,8 +969,9 @@ void main() {
       final c = scope();
       final failure = await c.read(sessionServiceProvider).resetLocalData();
       expect(failure, isNull);
-      expect(tokenRequests(),
-          ['POST /auth/logout [Bearer ${testCredentials.token}]']);
+      expect(tokenRequests(), [
+        'POST /auth/logout [Bearer ${testCredentials.token}]',
+      ]);
       expect(_events, contains('wipe'));
       expect(await store.read(), isNull);
     });

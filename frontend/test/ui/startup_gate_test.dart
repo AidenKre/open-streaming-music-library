@@ -41,9 +41,14 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({}); // no saved serverUrl
-    final mock = MockClient((req) async => req.url.path.endsWith('/app/info')
-        ? http.Response('{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}', 200)
-        : http.Response('{"message": "Healthy"}', 200));
+    final mock = MockClient(
+      (req) async => req.url.path.endsWith('/app/info')
+          ? http.Response(
+              '{"server":{"instance_id":"inst-1"},"auth":{"version":1,"signup_enabled":true}}',
+              200,
+            )
+          : http.Response('{"message": "Healthy"}', 200),
+    );
     // Connect writes the binding row and verifies the server's identity
     // through the binding gate (probe answered immediately).
     final container = testContainer(
@@ -73,8 +78,9 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    final mock =
-        MockClient((_) async => throw const SocketException('unreachable'));
+    final mock = MockClient(
+      (_) async => throw const SocketException('unreachable'),
+    );
     // Real notifier — starts online. The health check must not flip it.
     final container = testContainer(
       overrides: [
@@ -117,14 +123,16 @@ void main() {
     expect(
       attempts,
       1,
-      reason: 'retry: false must collapse the default 3-attempt retry '
+      reason:
+          'retry: false must collapse the default 3-attempt retry '
           'policy to a single attempt — otherwise a hanging saved URL holds '
           'the splash for ~30s before showing downloaded content',
     );
     expect(
       sw.elapsed,
       lessThan(const Duration(seconds: 5)),
-      reason: 'a single-attempt unreachable health check returns immediately, '
+      reason:
+          'a single-attempt unreachable health check returns immediately, '
           'far below the 3×10s retry budget',
     );
   });

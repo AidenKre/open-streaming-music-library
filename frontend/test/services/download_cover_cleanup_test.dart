@@ -63,24 +63,32 @@ void main() {
         ..writeAsBytesSync([1, 2, 3]);
       path = file.path;
     }
-    await db.into(db.tracks).insert(TracksCompanion.insert(
-          uuidId: uuid,
-          createdAt: 0,
-          lastUpdated: 0,
-          revision: 1,
-          filePath: Value(path),
-          damagedFilePath: Value(damaged ? path : null),
-          downloadedQuality: Value(path == null ? null : '320'),
-        ));
-    await db.into(db.trackmetadata).insert(TrackmetadataCompanion.insert(
-          uuidId: uuid,
-          duration: const Value(120),
-          bitrateKbps: const Value(320),
-          sampleRateHz: const Value(44100),
-          channels: const Value(2),
-          hasAlbumArt: const Value(true),
-          coverArtId: Value(cover),
-        ));
+    await db
+        .into(db.tracks)
+        .insert(
+          TracksCompanion.insert(
+            uuidId: uuid,
+            createdAt: 0,
+            lastUpdated: 0,
+            revision: 1,
+            filePath: Value(path),
+            damagedFilePath: Value(damaged ? path : null),
+            downloadedQuality: Value(path == null ? null : '320'),
+          ),
+        );
+    await db
+        .into(db.trackmetadata)
+        .insert(
+          TrackmetadataCompanion.insert(
+            uuidId: uuid,
+            duration: const Value(120),
+            bitrateKbps: const Value(320),
+            sampleRateHz: const Value(44100),
+            channels: const Value(2),
+            hasAlbumArt: const Value(true),
+            coverArtId: Value(cover),
+          ),
+        );
   }
 
   void storeCover(int id) => store.fileFor(id).writeAsBytesSync([9]);

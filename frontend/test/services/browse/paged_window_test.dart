@@ -83,8 +83,9 @@ void main() {
     expect(limits.last, 2);
   });
 
-  testWidgets('a restart tells its listeners with the state already reset',
-      (tester) async {
+  testWidgets('a restart tells its listeners with the state already reset', (
+    tester,
+  ) async {
     window.start();
     windows.last.addError(StateError('x')); // failed, nothing loaded
     await tester.pump();

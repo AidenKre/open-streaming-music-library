@@ -5,7 +5,8 @@ import 'package:frontend/ui/feed/feed.dart';
 import 'package:frontend/ui/feed/feed_header.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_sections.dart';
-import 'package:frontend/repositories/home_suggestions_service.dart' show SuggestionRail;
+import 'package:frontend/repositories/home_suggestions_service.dart'
+    show SuggestionRail;
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
@@ -194,18 +195,18 @@ FeedSection _suggestionsSection(
 /// shown whenever recents is registered, even with no history.
 final homeFiltersSectionSpec = HomeSectionSpec(
   id: HomeSectionIds.filters,
-  build: (context, ref) =>
-      _HomeControlsSection(HomeSectionIds.filters, ref.watch(homeControlsProvider), (
-        context,
-        controls,
-      ) {
-        return SliverToBoxAdapter(
-          child: FilterBar(
-            filters: controls.filters,
-            onDownloadedChanged: controls.setDownloaded,
-          ),
-        );
-      }),
+  build: (context, ref) => _HomeControlsSection(
+    HomeSectionIds.filters,
+    ref.watch(homeControlsProvider),
+    (context, controls) {
+      return SliverToBoxAdapter(
+        child: FilterBar(
+          filters: controls.filters,
+          onDownloadedChanged: controls.setDownloaded,
+        ),
+      );
+    },
+  ),
 );
 
 /// Recently played: a live rail over [HomeControls.recents].

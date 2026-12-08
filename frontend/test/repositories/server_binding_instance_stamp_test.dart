@@ -43,9 +43,11 @@ void main() {
         ran = true;
         await writeCursor();
       }, servedBy: _other),
-      throwsA(isA<ServerInstanceChangedException>()
-          .having((e) => e.boundInstanceId, 'bound', _bound)
-          .having((e) => e.servedBy, 'servedBy', _other)),
+      throwsA(
+        isA<ServerInstanceChangedException>()
+            .having((e) => e.boundInstanceId, 'bound', _bound)
+            .having((e) => e.servedBy, 'servedBy', _other),
+      ),
     );
 
     expect(ran, isFalse);
@@ -56,7 +58,11 @@ void main() {
       'the body would make', () async {
     // Proven through the public seam: the stamp is compared before the body,
     // and the binding row is untouched by the attempt.
-    final token = await seedTestBinding(db, instanceId: _bound, reconciled: true);
+    final token = await seedTestBinding(
+      db,
+      instanceId: _bound,
+      reconciled: true,
+    );
 
     await expectLater(
       repo.runFenced(token, () async {
@@ -88,8 +94,11 @@ void main() {
   test('case and surrounding whitespace do not make a mismatch', () async {
     final token = await seedTestBinding(db, instanceId: _bound);
 
-    await repo.runFenced(token, writeCursor,
-        servedBy: '  ${_bound.toUpperCase()}\t');
+    await repo.runFenced(
+      token,
+      writeCursor,
+      servedBy: '  ${_bound.toUpperCase()}\t',
+    );
 
     expect(await cursors.read(SyncStream.catalog), 7);
   });
@@ -103,27 +112,34 @@ void main() {
     expect(await cursors.read(SyncStream.catalog), 7);
   });
 
-  test('a binding without a known instance (legacy-unbound) is not checked',
-      () async {
-    final token = await seedTestBinding(db, instanceId: null);
+  test(
+    'a binding without a known instance (legacy-unbound) is not checked',
+    () async {
+      final token = await seedTestBinding(db, instanceId: null);
 
-    await repo.runFenced(token, writeCursor, servedBy: _other);
+      await repo.runFenced(token, writeCursor, servedBy: _other);
 
-    expect(await cursors.read(SyncStream.catalog), 7);
-    expect((await repo.current())!.instanceId, isNull,
-        reason: 'a stamp never fills or rebinds the instance id');
-  });
+      expect(await cursors.read(SyncStream.catalog), 7);
+      expect(
+        (await repo.current())!.instanceId,
+        isNull,
+        reason: 'a stamp never fills or rebinds the instance id',
+      );
+    },
+  );
 
-  test('the fence wins over the stamp: a fenced token is BindingFenced',
-      () async {
-    final token = await seedTestBinding(db, instanceId: _bound);
-    await repo.rotate();
+  test(
+    'the fence wins over the stamp: a fenced token is BindingFenced',
+    () async {
+      final token = await seedTestBinding(db, instanceId: _bound);
+      await repo.rotate();
 
-    await expectLater(
-      repo.runFenced(token, writeCursor, servedBy: _other),
-      throwsA(isA<BindingFencedException>()),
-    );
-  });
+      await expectLater(
+        repo.runFenced(token, writeCursor, servedBy: _other),
+        throwsA(isA<BindingFencedException>()),
+      );
+    },
+  );
 
   test("the exception's text names neither instance id", () {
     final e = ServerInstanceChangedException(

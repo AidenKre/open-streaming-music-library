@@ -64,7 +64,10 @@ void main() {
 
     setUp(() {
       inner = SpyInnerClient();
-      api = testApiClient('http://srv:1', AuthenticatedClient(inner, _alice, permit: _allowAll));
+      api = testApiClient(
+        'http://srv:1',
+        AuthenticatedClient(inner, _alice, permit: _allowAll),
+      );
     });
 
     test('on every JSON verb', () async {
@@ -115,14 +118,16 @@ void main() {
       expect(inner.requests, isEmpty);
     });
 
-    test("accepts a request that already carries the scope's own header",
-        () async {
-      await api.getJson(
-        ['tracks'],
-        headers: {'authorization': 'Bearer api-token-A'},
-      );
-      expect(_auth(inner.requests.single), 'Bearer api-token-A');
-    });
+    test(
+      "accepts a request that already carries the scope's own header",
+      () async {
+        await api.getJson(
+          ['tracks'],
+          headers: {'authorization': 'Bearer api-token-A'},
+        );
+        expect(_auth(inner.requests.single), 'Bearer api-token-A');
+      },
+    );
 
     test('never in the URL', () async {
       await api.getJson(['tracks'], query: {'after': '3'});
@@ -161,7 +166,12 @@ void main() {
       var calls = 0;
       final api = testApiClient(
         'http://srv:1',
-        AuthenticatedClient(inner, _alice, permit: _allowAll, onUnauthorized: (_) => calls++),
+        AuthenticatedClient(
+          inner,
+          _alice,
+          permit: _allowAll,
+          onUnauthorized: (_) => calls++,
+        ),
       );
       await expectLater(
         api.getJson(['tracks']),
@@ -288,38 +298,49 @@ void main() {
       api.addNetworkFailureListener(() => networkFailures++);
     });
 
-    test('a refused request is withheld: nothing reaches the transport',
-        () async {
-      await expectLater(
-        AuthenticatedClient(inner, _alice, permit: permit)
-            .send(http.Request('GET', Uri.parse('http://srv:1/tracks'))),
-        throwsA(isA<TokenWithheldException>()),
-      );
-      expect(inner.requests, isEmpty);
-      expect(permit.asked.single, Uri.parse('http://srv:1/tracks'));
-    });
+    test(
+      'a refused request is withheld: nothing reaches the transport',
+      () async {
+        await expectLater(
+          AuthenticatedClient(
+            inner,
+            _alice,
+            permit: permit,
+          ).send(http.Request('GET', Uri.parse('http://srv:1/tracks'))),
+          throwsA(isA<TokenWithheldException>()),
+        );
+        expect(inner.requests, isEmpty);
+        expect(permit.asked.single, Uri.parse('http://srv:1/tracks'));
+      },
+    );
 
-    test('through ApiClient: its own error, no retry, no offline signal',
-        () async {
-      await expectLater(
-        api.getJson(['tracks']), // retries by default
-        throwsA(isA<TokenWithheldException>()),
-      );
-      await expectLater(
-        api.putJson(['settings', 'quality'], body: {'q': '1'}, retry: true),
-        throwsA(isA<TokenWithheldException>()),
-      );
-      await expectLater(
-        api.send(() => http.Request(
-            'GET', Uri.parse('http://srv:1/tracks/u1/stream'))),
-        throwsA(isA<TokenWithheldException>()),
-      );
-      await expectLater(api.getBytes(['cover_art', '1']),
-          throwsA(isA<TokenWithheldException>()));
-      expect(inner.requests, isEmpty);
-      expect(permit.asked, hasLength(4), reason: 'asked once each: no retry');
-      expect(networkFailures, 0);
-    });
+    test(
+      'through ApiClient: its own error, no retry, no offline signal',
+      () async {
+        await expectLater(
+          api.getJson(['tracks']), // retries by default
+          throwsA(isA<TokenWithheldException>()),
+        );
+        await expectLater(
+          api.putJson(['settings', 'quality'], body: {'q': '1'}, retry: true),
+          throwsA(isA<TokenWithheldException>()),
+        );
+        await expectLater(
+          api.send(
+            () =>
+                http.Request('GET', Uri.parse('http://srv:1/tracks/u1/stream')),
+          ),
+          throwsA(isA<TokenWithheldException>()),
+        );
+        await expectLater(
+          api.getBytes(['cover_art', '1']),
+          throwsA(isA<TokenWithheldException>()),
+        );
+        expect(inner.requests, isEmpty);
+        expect(permit.asked, hasLength(4), reason: 'asked once each: no retry');
+        expect(networkFailures, 0);
+      },
+    );
 
     test('a permit that throws is a no (fail closed)', () async {
       permit
@@ -344,13 +365,18 @@ void main() {
       api.setPerAttemptTimeoutForTest(Duration.zero);
       Object? error;
       var done = false;
-      unawaited(api
-          .getJson(['tracks'])
-          .then((_) => done = true, onError: (Object e) => error = e));
+      unawaited(
+        api
+            .getJson(['tracks'])
+            .then((_) => done = true, onError: (Object e) => error = e),
+      );
       await pumpEventQueue(times: 20);
       expect(done, isFalse);
-      expect(error, isNull,
-          reason: 'the wait is not an attempt: no timeout, no retry');
+      expect(
+        error,
+        isNull,
+        reason: 'the wait is not an attempt: no timeout, no retry',
+      );
       expect(inner.requests, isEmpty);
       expect(permit.asked, isEmpty, reason: 'decided only after the verdict');
       expect(permit.settledCalls, 1);
@@ -360,24 +386,26 @@ void main() {
       expect(inner.requests, isEmpty);
     });
 
-    test('after the wait: allowed goes with the token, refused is withheld',
-        () async {
-      permit.settle = Completer<void>();
-      final allowed = api.getJson(['tracks']);
-      await pumpEventQueue();
-      permit.allow = true;
-      permit.settle!.complete();
-      await allowed;
-      expect(_auth(inner.requests.single), 'Bearer api-token-A');
+    test(
+      'after the wait: allowed goes with the token, refused is withheld',
+      () async {
+        permit.settle = Completer<void>();
+        final allowed = api.getJson(['tracks']);
+        await pumpEventQueue();
+        permit.allow = true;
+        permit.settle!.complete();
+        await allowed;
+        expect(_auth(inner.requests.single), 'Bearer api-token-A');
 
-      permit
-        ..allow = false
-        ..settle = Completer<void>();
-      final refused = api.getJson(['tracks']);
-      permit.settle!.complete();
-      await expectLater(refused, throwsA(isA<TokenWithheldException>()));
-      expect(inner.requests, hasLength(1));
-    });
+        permit
+          ..allow = false
+          ..settle = Completer<void>();
+        final refused = api.getJson(['tracks']);
+        permit.settle!.complete();
+        await expectLater(refused, throwsA(isA<TokenWithheldException>()));
+        expect(inner.requests, hasLength(1));
+      },
+    );
 
     test('a token-free client never asks the permit or waits', () async {
       final bare = api.withoutToken();
@@ -419,18 +447,24 @@ void main() {
     test('a second request through it is refused', () async {
       final revoker = api.revokeOnceClient()!;
       await revoker.postJson(['auth', 'logout']);
-      await expectLater(revoker.postJson(['auth', 'logout']),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        revoker.postJson(['auth', 'logout']),
+        throwsA(isA<TokenWithheldException>()),
+      );
       expect(inner.requests, hasLength(1));
     });
 
     test('anything but POST /auth/logout is refused, and does not use up '
         'the one revoke', () async {
       final revoker = api.revokeOnceClient()!;
-      await expectLater(revoker.getJson(['tracks']),
-          throwsA(isA<TokenWithheldException>()));
-      await expectLater(revoker.getJson(['auth', 'logout']),
-          throwsA(isA<TokenWithheldException>()));
+      await expectLater(
+        revoker.getJson(['tracks']),
+        throwsA(isA<TokenWithheldException>()),
+      );
+      await expectLater(
+        revoker.getJson(['auth', 'logout']),
+        throwsA(isA<TokenWithheldException>()),
+      );
       await expectLater(
         AuthenticatedClient(inner, _alice, permit: permit)
             .revokeExemption(Uri.parse('http://srv:1/auth/logout'))
@@ -444,8 +478,10 @@ void main() {
 
     test('no exemption without a token client', () {
       expect(api.withoutToken().revokeOnceClient(), isNull);
-      expect(UnauthenticatedClient.forUrl('http://srv:1', inner)
-          .revokeOnceClient(), isNull);
+      expect(
+        UnauthenticatedClient.forUrl('http://srv:1', inner).revokeOnceClient(),
+        isNull,
+      );
     });
   });
 
@@ -459,8 +495,10 @@ void main() {
       await api.postJson(['auth', 'login'], body: {'username': 'a'});
       expect(inner.requests.map((r) => r.url.host), ['new', 'new']);
       for (final r in inner.requests) {
-        expect(r.headers.keys.map((k) => k.toLowerCase()),
-            isNot(contains('authorization')));
+        expect(
+          r.headers.keys.map((k) => k.toLowerCase()),
+          isNot(contains('authorization')),
+        );
       }
     });
 

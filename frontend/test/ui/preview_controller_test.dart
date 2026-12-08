@@ -33,7 +33,8 @@ void main() {
   setUp(() {
     model = _RecordingPreview();
     c = ProviderContainer(
-        overrides: [previewPlayerProvider.overrideWith(() => model)]);
+      overrides: [previewPlayerProvider.overrideWith(() => model)],
+    );
     c.listen(previewPlayerProvider, (_, _) {});
   });
 
@@ -58,16 +59,21 @@ void main() {
   test('the controller provider can be overridden with a fake', () {
     final fake = RecordingPreviewControls();
     final o = ProviderContainer(
-        overrides: [previewControlsProvider.overrideWithValue(fake)]);
+      overrides: [previewControlsProvider.overrideWithValue(fake)],
+    );
     addTearDown(o.dispose);
     expect(o.read(previewControlsProvider), same(fake));
   });
 
   test('what the user is told for each refusal (O11, OPEN-M-11)', () {
-    expect(previewStatusMessage(PreviewStatus.needsConnection),
-        'Preview needs a connection');
-    expect(previewStatusMessage(PreviewStatus.unavailable),
-        'Preview unavailable');
+    expect(
+      previewStatusMessage(PreviewStatus.needsConnection),
+      'Preview needs a connection',
+    );
+    expect(
+      previewStatusMessage(PreviewStatus.unavailable),
+      'Preview unavailable',
+    );
     expect(previewStatusMessage(PreviewStatus.failed), "Preview couldn't play");
     for (final quiet in [
       PreviewStatus.idle,

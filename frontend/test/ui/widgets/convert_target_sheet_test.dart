@@ -33,7 +33,9 @@ Widget _harness(void Function(ConvertTargetChoice? choice) onResult) {
 }
 
 void main() {
-  testWidgets('picking a lossy codec then a bitrate returns both', (tester) async {
+  testWidgets('picking a lossy codec then a bitrate returns both', (
+    tester,
+  ) async {
     ConvertTargetChoice? result;
     await tester.pumpWidget(_harness((c) => result = c));
 
@@ -54,7 +56,9 @@ void main() {
     expect(result!.bitrateKbps, 192);
   });
 
-  testWidgets('picking a lossless codec skips the bitrate step', (tester) async {
+  testWidgets('picking a lossless codec skips the bitrate step', (
+    tester,
+  ) async {
     ConvertTargetChoice? result;
     await tester.pumpWidget(_harness((c) => result = c));
 
@@ -70,7 +74,10 @@ void main() {
   });
 
   testWidgets('dismissing the codec step returns null', (tester) async {
-    ConvertTargetChoice? result = const ConvertTargetChoice(codec: 'unset', bitrateKbps: null);
+    ConvertTargetChoice? result = const ConvertTargetChoice(
+      codec: 'unset',
+      bitrateKbps: null,
+    );
     await tester.pumpWidget(_harness((c) => result = c));
 
     await tester.tap(find.text('Convert'));
@@ -83,20 +90,26 @@ void main() {
     expect(result, isNull);
   });
 
-  testWidgets('dismissing the bitrate step returns null (not a partial choice)', (tester) async {
-    ConvertTargetChoice? result = const ConvertTargetChoice(codec: 'unset', bitrateKbps: null);
-    await tester.pumpWidget(_harness((c) => result = c));
+  testWidgets(
+    'dismissing the bitrate step returns null (not a partial choice)',
+    (tester) async {
+      ConvertTargetChoice? result = const ConvertTargetChoice(
+        codec: 'unset',
+        bitrateKbps: null,
+      );
+      await tester.pumpWidget(_harness((c) => result = c));
 
-    await tester.tap(find.text('Convert'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('AAC'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Convert'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AAC'));
+      await tester.pumpAndSettle();
 
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
 
-    expect(result, isNull);
-  });
+      expect(result, isNull);
+    },
+  );
 
   testWidgets('lossless targets show a "Lossless" subtitle', (tester) async {
     await tester.pumpWidget(_harness((_) {}));

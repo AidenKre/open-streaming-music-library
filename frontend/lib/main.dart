@@ -41,7 +41,12 @@ Future<void> main() async {
   // Process-wide disk cache for cover art, shared by every provider scope.
   // Its requests go through the live scope's token client at send time.
   final scopeTokenRoute = ScopeTokenRoute();
-  final coverArtDiskCache = CacheManager(Config(DefaultCacheManager.key, fileService: HttpFileService(httpClient: scopeTokenRoute.client)));
+  final coverArtDiskCache = CacheManager(
+    Config(
+      DefaultCacheManager.key,
+      fileService: HttpFileService(httpClient: scopeTokenRoute.client),
+    ),
+  );
   final audioHandler = await AudioService.init<AudioServiceBridge>(
     builder: () => AudioServiceBridge(),
     config: const AudioServiceConfig(
@@ -159,8 +164,8 @@ class _FrontendAppState extends State<FrontendApp> {
     Credentials? credentials;
     var unavailable = false;
     try {
-      credentials = await (widget.loadCredentials ??
-          widget.credentialStore.read)();
+      credentials =
+          await (widget.loadCredentials ?? widget.credentialStore.read)();
     } catch (e) {
       unavailable = true;
       developer.log(

@@ -42,9 +42,12 @@ void main() {
   });
 
   test('retryable true', () {
-    expect(_ex(503, {
-      'detail': {'error': 'busy', 'message': 'm', 'retryable': true},
-    }).retryable, isTrue);
+    expect(
+      _ex(503, {
+        'detail': {'error': 'busy', 'message': 'm', 'retryable': true},
+      }).retryable,
+      isTrue,
+    );
   });
 
   test('string detail: no code, message is the string', () {
@@ -58,8 +61,16 @@ void main() {
   test('FastAPI validation list detail joins the msgs', () {
     final e = _ex(422, {
       'detail': [
-        {'loc': ['body', 'x'], 'msg': 'field required', 'type': 'missing'},
-        {'loc': ['body', 'y'], 'msg': 'too long', 'type': 'string_too_long'},
+        {
+          'loc': ['body', 'x'],
+          'msg': 'field required',
+          'type': 'missing',
+        },
+        {
+          'loc': ['body', 'y'],
+          'msg': 'too long',
+          'type': 'string_too_long',
+        },
       ],
     });
     expect(e.errorCode, isNull);

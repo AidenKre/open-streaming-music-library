@@ -77,9 +77,9 @@ void main() {
       });
 
       test('holds exactly its listed entitlements, each granted', () {
-        final keys = _keysOf(plist)
-            .where((k) => k != _optionalEntitlement)
-            .toList();
+        final keys = _keysOf(
+          plist,
+        ).where((k) => k != _optionalEntitlement).toList();
         expect(keys.toSet(), _allowedEntitlements[path]);
         expect(keys, hasLength(_allowedEntitlements[path]!.length));
         for (final key in keys) {
@@ -89,10 +89,11 @@ void main() {
 
       test('never asks for the microphone', () {
         expect(plist.contains('com.apple.security.audio-input'), isFalse);
-        expect(plist.contains('com.apple.security.device.audio-input'),
-            isFalse);
-        expect(plist.contains('com.apple.security.device.microphone'),
-            isFalse);
+        expect(
+          plist.contains('com.apple.security.device.audio-input'),
+          isFalse,
+        );
+        expect(plist.contains('com.apple.security.device.microphone'), isFalse);
       });
     });
   }

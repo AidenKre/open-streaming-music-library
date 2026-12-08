@@ -32,8 +32,13 @@ void main() {
     seq = 0;
   });
 
-  Future<void> listen(double seconds, {int at = _now - _hour, String ref = 't-a'}) =>
-      db.into(db.historyEvents).insert(
+  Future<void> listen(
+    double seconds, {
+    int at = _now - _hour,
+    String ref = 't-a',
+  }) => db
+      .into(db.historyEvents)
+      .insert(
         HistoryEventsCompanion.insert(
           eventUuid: 'p-${seq++}',
           kind: 'play',

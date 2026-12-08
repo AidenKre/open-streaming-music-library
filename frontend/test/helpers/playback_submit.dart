@@ -25,30 +25,36 @@ Future<void> playFromQueue(
   int? albumId,
   List<OrderParameter> orderParams = const [],
   bool downloadedOnly = false,
-}) =>
-    _submit(
-        c,
-        PlayQuery(
-          source:
-              BrowseSource(sourceType, artistId: artistId, albumId: albumId),
-          currentUuid: track.uuidId,
-          order: orderParams,
-          downloadedOnly: downloadedOnly,
-        ));
+}) => _submit(
+  c,
+  PlayQuery(
+    source: BrowseSource(sourceType, artistId: artistId, albumId: albumId),
+    currentUuid: track.uuidId,
+    order: orderParams,
+    downloadedOnly: downloadedOnly,
+  ),
+);
 
 Future<void> playFromTrackList(
   ProviderContainer c,
   List<String> uuids,
   TrackUI startTrack, {
   required String sourceType,
-}) =>
-    _submit(
-        c,
-        PlayList(uuids, max(0, uuids.indexOf(startTrack.uuidId)),
-            ListSource(sourceType)));
+}) => _submit(
+  c,
+  PlayList(
+    uuids,
+    max(0, uuids.indexOf(startTrack.uuidId)),
+    ListSource(sourceType),
+  ),
+);
 
 Future<void> playNext(ProviderContainer c, List<TrackUI> tracks) => _submit(
-    c, Enqueue([for (final t in tracks) t.uuidId], EnqueuePosition.next));
+  c,
+  Enqueue([for (final t in tracks) t.uuidId], EnqueuePosition.next),
+);
 
 Future<void> addToQueue(ProviderContainer c, List<TrackUI> tracks) => _submit(
-    c, Enqueue([for (final t in tracks) t.uuidId], EnqueuePosition.end));
+  c,
+  Enqueue([for (final t in tracks) t.uuidId], EnqueuePosition.end),
+);

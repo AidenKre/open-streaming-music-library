@@ -37,8 +37,12 @@ void main() {
 
     test('an empty rail has no anchor', () {
       expect(
-        RailAnchor.capture(keys: const [], offset: 50, itemExtent: w,
-            padding: pad),
+        RailAnchor.capture(
+          keys: const [],
+          offset: 50,
+          itemExtent: w,
+          padding: pad,
+        ),
         isNull,
       );
     });

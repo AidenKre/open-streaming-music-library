@@ -3,8 +3,9 @@ import 'package:frontend/models/track_selection.dart';
 
 /// The selection is an ordered set of (uuid, base revision) pairs.
 void main() {
-  List<(String, int?)> pairs(TrackSelection s) =>
-      [for (final e in s.entries) (e.uuid, e.baseRevision)];
+  List<(String, int?)> pairs(TrackSelection s) => [
+    for (final e in s.entries) (e.uuid, e.baseRevision),
+  ];
 
   test('empty selection has nothing in it', () {
     const s = TrackSelection.empty();
@@ -46,7 +47,10 @@ void main() {
   });
 
   test('an unknown revision stays unknown (null), never 0', () {
-    final s = const TrackSelection.empty().toggled(uuid: 'a', baseRevision: null);
+    final s = const TrackSelection.empty().toggled(
+      uuid: 'a',
+      baseRevision: null,
+    );
     expect(s.contains('a'), isTrue);
     expect(s.entries.single.baseRevision, isNull);
   });
@@ -102,11 +106,19 @@ void main() {
 
     test('withRevision replaces one revision in place, keeping position', () {
       expect(pairs(abc().withRevision('b', 9)), [('a', 1), ('b', 9), ('c', 3)]);
-      expect(pairs(abc().withRevision('a', 2)), [('a', 2), ('b', null), ('c', 3)]);
+      expect(pairs(abc().withRevision('a', 2)), [
+        ('a', 2),
+        ('b', null),
+        ('c', 3),
+      ]);
     });
 
     test('withRevision never selects an unselected uuid', () {
-      expect(pairs(abc().withRevision('zz', 4)), [('a', 1), ('b', null), ('c', 3)]);
+      expect(pairs(abc().withRevision('zz', 4)), [
+        ('a', 1),
+        ('b', null),
+        ('c', 3),
+      ]);
     });
   });
 }

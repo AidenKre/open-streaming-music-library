@@ -113,51 +113,67 @@ void main() {
       if (verifiedGate) autoVerifiedGateOverride(),
       if (runner != null) historyRunnerProvider.overrideWithValue(runner),
       if (offline != null) offlineModeProvider.overrideWith(() => offline),
-      appInfoProvider.overrideWith((ref) async => info ?? const AppInfo(features: FeatureBlocks(history: HistoryFeature(version: 1)))),
+      appInfoProvider.overrideWith(
+        (ref) async =>
+            info ??
+            const AppInfo(
+              features: FeatureBlocks(history: HistoryFeature(version: 1)),
+            ),
+      ),
     ],
   );
 
-  test('the recovery member requests a pass; edges bypass the backoff', () async {
-    final runner = _RecordingRunner();
-    final c = scope(
-      runner: runner,
-      gate: FixedGate(
-        const BindingVerified(token: 'token', instanceId: testInstanceId),
-        allowsToken: true,
-      ),
-    );
-    final member = c
-        .read(recoverablesProvider)
-        .singleWhere((m) => m.recoveryPriority == RecoveryPriority.history);
-    expect(member.requiresBinding, isTrue);
-    expect(member.triggers, RecoveryTrigger.values.toSet());
-    expect(RecoveryPriority.history, lessThan(RecoveryPriority.appInfo),
-        reason: 'runs after capabilities are refreshed');
-    await member.recover(RecoveryTrigger.coldStart);
-    await member.recover(RecoveryTrigger.networkRecovered);
-    await member.recover(RecoveryTrigger.appResume);
-    expect(runner.requests, [
-      ('coldStart', false),
-      ('networkRecovered', true),
-      ('appResume', true),
-    ]);
-  });
+  test(
+    'the recovery member requests a pass; edges bypass the backoff',
+    () async {
+      final runner = _RecordingRunner();
+      final c = scope(
+        runner: runner,
+        gate: FixedGate(
+          const BindingVerified(token: 'token', instanceId: testInstanceId),
+          allowsToken: true,
+        ),
+      );
+      final member = c
+          .read(recoverablesProvider)
+          .singleWhere((m) => m.recoveryPriority == RecoveryPriority.history);
+      expect(member.requiresBinding, isTrue);
+      expect(member.triggers, RecoveryTrigger.values.toSet());
+      expect(
+        RecoveryPriority.history,
+        lessThan(RecoveryPriority.appInfo),
+        reason: 'runs after capabilities are refreshed',
+      );
+      await member.recover(RecoveryTrigger.coldStart);
+      await member.recover(RecoveryTrigger.networkRecovered);
+      await member.recover(RecoveryTrigger.appResume);
+      expect(runner.requests, [
+        ('coldStart', false),
+        ('networkRecovered', true),
+        ('appResume', true),
+      ]);
+    },
+  );
 
-  test('reset quiesces history after playback and listen recording',
-      () async {
+  test('reset quiesces history after playback and listen recording', () async {
     final runner = _RecordingRunner();
     final c = scope(runner: runner);
     final participants = c.read(localQuiescablesProvider);
     // Only this participant's place; the full list is pinned once, in
     // local_reset_service_test.dart.
-    expect(participants.map((p) => p.quiesceName),
-        containsAllInOrder(['playback', 'listens', 'history']));
+    expect(
+      participants.map((p) => p.quiesceName),
+      containsAllInOrder(['playback', 'listens', 'history']),
+    );
     final history = participants.singleWhere((p) => p.quiesceName == 'history');
     await history.quiesce();
-    expect(runner.quiesced, 0, reason: 'nothing built: nothing to stop (branch audit 5A N1)');
+    expect(
+      runner.quiesced,
+      0,
+      reason: 'nothing built: nothing to stop (branch audit 5A N1)',
+    );
     c.read(historyRunnerProvider); // the app builds it at startup
-    await participants.singleWhere((p) => p.quiesceName == 'history')
-        .quiesce();
+    await participants.singleWhere((p) => p.quiesceName == 'history').quiesce();
     expect(runner.quiesced, 1);
   });
 
@@ -172,15 +188,25 @@ void main() {
     expect(await reset.pendingLossSummaries(), ['1 unsent history event']);
     await repo.insertLocal(token, _event('b'));
     await repo.recordFailure(token, 'b', reason: 'conflict');
-    expect(await reset.pendingLossSummaries(), ['2 unsent history events'],
-        reason: 'quarantined events are unsent too');
+    expect(
+      await reset.pendingLossSummaries(),
+      ['2 unsent history events'],
+      reason: 'quarantined events are unsent too',
+    );
     // Listens not yet saved as events are unsent too.
-    await repo.checkpointDraft(token, const ListenDraft(
-      listenUuid: '66666666-6666-4666-8666-666666666666',
-      queueSessionId: 1, queueItemId: 1, trackUuid: 't-1',
-      startedAt: 1000, durationSeconds: null,
-      accumulatedMicros: 3000000, lastCheckpointAt: 4000,
-    ));
+    await repo.checkpointDraft(
+      token,
+      const ListenDraft(
+        listenUuid: '66666666-6666-4666-8666-666666666666',
+        queueSessionId: 1,
+        queueItemId: 1,
+        trackUuid: 't-1',
+        startedAt: 1000,
+        durationSeconds: null,
+        accumulatedMicros: 3000000,
+        lastCheckpointAt: 4000,
+      ),
+    );
     expect(await reset.pendingLossSummaries(), ['3 unsent history events']);
   });
 
@@ -200,52 +226,63 @@ void main() {
     });
   });
 
-  test('end to end: a requested pass uploads a local event and clears it',
-      () async {
-    final db = testDatabase();
-    final token = await seedTestBinding(db);
-    final posted = <List<String>>[];
-    final api = testApiClient(
-      'http://test',
-      MockClient((req) async {
-        if (req.method == 'POST' && req.url.path == '/history') {
-          final events = (jsonDecode(req.body)['events'] as List)
-              .map((e) => (e as Map)['event_uuid'] as String)
-              .toList();
-          posted.add(events);
-          return http.Response(jsonEncode({'acknowledged': events}), 200,
-              headers: {'content-type': 'application/json'});
-        }
-        if (req.url.path == '/history/changes') {
-          return http.Response(
-            jsonEncode({'events': [], 'nextCursor': null, 'latestRevision': 0}),
-            200,
-            headers: {'content-type': 'application/json'},
-          );
-        }
-        return http.Response('not found', 404);
-      }),
-    );
-    // The insert arms the 1 s debounce; it is held, so the one requested
-    // pass below is the only one that can run.
-    final timers = ManualTimers();
-    await _withHeldTriggerTimers(timers, () async {
-      final c = scope(db: db, api: api, verifiedGate: true);
-      // App info is NOT pre-loaded (as on a cold start); the pass must load
-      // it rather than read "unsupported" from a loading value.
-      await c.read(serverBindingGateProvider).awaitVerified();
-      final repo = c.read(historyRepositoryProvider);
-      await repo.insertLocal(token, _event('a'));
-      final runner = c.read(historyRunnerProvider);
-      runner.request('test', bypassBackoff: true);
-      await runner.whenIdle();
-    });
-    expect(posted, [
-      ['a'],
-    ]);
-    final row = await db.customSelect('SELECT pending_upload FROM history_events').getSingle();
-    expect(row.read<int>('pending_upload'), 0);
-  });
+  test(
+    'end to end: a requested pass uploads a local event and clears it',
+    () async {
+      final db = testDatabase();
+      final token = await seedTestBinding(db);
+      final posted = <List<String>>[];
+      final api = testApiClient(
+        'http://test',
+        MockClient((req) async {
+          if (req.method == 'POST' && req.url.path == '/history') {
+            final events = (jsonDecode(req.body)['events'] as List)
+                .map((e) => (e as Map)['event_uuid'] as String)
+                .toList();
+            posted.add(events);
+            return http.Response(
+              jsonEncode({'acknowledged': events}),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          if (req.url.path == '/history/changes') {
+            return http.Response(
+              jsonEncode({
+                'events': [],
+                'nextCursor': null,
+                'latestRevision': 0,
+              }),
+              200,
+              headers: {'content-type': 'application/json'},
+            );
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+      // The insert arms the 1 s debounce; it is held, so the one requested
+      // pass below is the only one that can run.
+      final timers = ManualTimers();
+      await _withHeldTriggerTimers(timers, () async {
+        final c = scope(db: db, api: api, verifiedGate: true);
+        // App info is NOT pre-loaded (as on a cold start); the pass must load
+        // it rather than read "unsupported" from a loading value.
+        await c.read(serverBindingGateProvider).awaitVerified();
+        final repo = c.read(historyRepositoryProvider);
+        await repo.insertLocal(token, _event('a'));
+        final runner = c.read(historyRunnerProvider);
+        runner.request('test', bypassBackoff: true);
+        await runner.whenIdle();
+      });
+      expect(posted, [
+        ['a'],
+      ]);
+      final row = await db
+          .customSelect('SELECT pending_upload FROM history_events')
+          .getSingle();
+      expect(row.read<int>('pending_upload'), 0);
+    },
+  );
 
   test('a pass with nothing known about the server fails to retry; a server '
       'answering without the block is a missing capability', () async {
@@ -257,12 +294,15 @@ void main() {
       info: const AppInfo().asBuiltInDefault(),
     );
     await unknown.read(serverBindingGateProvider).awaitVerified();
-    final unknownPass = await unknown
-        .read(historySyncServiceProvider)
-        .runPass({'test'});
+    final unknownPass = await unknown.read(historySyncServiceProvider).runPass({
+      'test',
+    });
     expect(unknownPass, isA<PassFailed>());
-    expect((unknownPass as PassFailed).reason, BackoffReason.transient,
-        reason: 'unknown (null), not "not offered"');
+    expect(
+      (unknownPass as PassFailed).reason,
+      BackoffReason.transient,
+      reason: 'unknown (null), not "not offered"',
+    );
 
     final answered = scope(db: db, verifiedGate: true, info: const AppInfo());
     await answered.read(serverBindingGateProvider).awaitVerified();
@@ -270,25 +310,40 @@ void main() {
         .read(historySyncServiceProvider)
         .runPass({'test'});
     expect(answeredPass, isA<PassFailed>());
-    expect((answeredPass as PassFailed).reason, BackoffReason.capabilityMissing,
-        reason: 'false: the server answered without the block');
+    expect(
+      (answeredPass as PassFailed).reason,
+      BackoffReason.capabilityMissing,
+      reason: 'false: the server answered without the block',
+    );
   });
 
-  test('a committed local insert notifies the debounce; failed inserts do not', () async {
-    final db = testDatabase();
-    final token = await seedTestBinding(db);
-    final triggers = _InsertTriggers();
-    final c = testContainer(
-      db: db,
-      overrides: [historySyncTriggersProvider.overrideWithValue(triggers)],
-    );
-    final repo = c.read(historyRepositoryProvider);
-    await repo.insertLocal(token, _event('debounced'));
-    expect(triggers.inserts, 1);
-    expect(await repo.localPayload('debounced'), _event('debounced'));
-    await expectLater(repo.insertLocal(token, _event('debounced')), throwsA(anything));
-    await expectLater(repo.insertLocal('stale-binding', _event('fenced')),
-        throwsA(anything));
-    expect(triggers.inserts, 1, reason: 'notify only durable successful inserts');
-  });
+  test(
+    'a committed local insert notifies the debounce; failed inserts do not',
+    () async {
+      final db = testDatabase();
+      final token = await seedTestBinding(db);
+      final triggers = _InsertTriggers();
+      final c = testContainer(
+        db: db,
+        overrides: [historySyncTriggersProvider.overrideWithValue(triggers)],
+      );
+      final repo = c.read(historyRepositoryProvider);
+      await repo.insertLocal(token, _event('debounced'));
+      expect(triggers.inserts, 1);
+      expect(await repo.localPayload('debounced'), _event('debounced'));
+      await expectLater(
+        repo.insertLocal(token, _event('debounced')),
+        throwsA(anything),
+      );
+      await expectLater(
+        repo.insertLocal('stale-binding', _event('fenced')),
+        throwsA(anything),
+      );
+      expect(
+        triggers.inserts,
+        1,
+        reason: 'notify only durable successful inserts',
+      );
+    },
+  );
 }

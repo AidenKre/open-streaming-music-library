@@ -28,21 +28,36 @@ import 'fake_session_controls.dart';
 
 void main() {
   LocalResetFailure quiesce() => LocalResetFailure(
-      int, TimeoutException('history pass in flight'), StackTrace.empty,
-      quiesce: true);
+    int,
+    TimeoutException('history pass in flight'),
+    StackTrace.empty,
+    quiesce: true,
+  );
   LocalResetFailure wipe() => LocalResetFailure(
-      int, StateError('wipe failed'), StackTrace.empty,
-      participant: Object());
+    int,
+    StateError('wipe failed'),
+    StackTrace.empty,
+    participant: Object(),
+  );
   // The gate reads no participant; the subsystem names the database.
   LocalResetFailure database() => LocalResetFailure(
-      AppDatabase, StateError('db wipe failed'), StackTrace.empty);
+    AppDatabase,
+    StateError('db wipe failed'),
+    StackTrace.empty,
+  );
   LocalResetFailure aborted() => LocalResetFailure(
-      LocalResetService, StateError('fence failed'), StackTrace.empty);
+    LocalResetService,
+    StateError('fence failed'),
+    StackTrace.empty,
+  );
   LocalResetFailure notSaved() =>
       SignInNotSavedFailure(StateError('keychain'), StackTrace.empty);
   LocalResetFailure downloadsLeft() => LocalResetFailure(
-      DownloadManager, const DownloadsLeftByReset(1), StackTrace.empty,
-      participant: Object());
+    DownloadManager,
+    const DownloadsLeftByReset(1),
+    StackTrace.empty,
+    participant: Object(),
+  );
 
   Future<FakeSessionControls> finish(
     WidgetTester tester,
@@ -71,7 +86,9 @@ void main() {
   for (final MapEntry(key: name, value: failures) in noDialog.entries) {
     testWidgets('$name: no dialog, the reset is acknowledged', (tester) async {
       final fake = await finish(
-          tester, failures == null ? null : LocalResetException(failures()));
+        tester,
+        failures == null ? null : LocalResetException(failures()),
+      );
       expect(find.byType(AlertDialog), findsNothing);
       expect(fake.calls, contains('acknowledgeReset'));
       await tester.pumpWidget(const SizedBox.shrink());
@@ -83,20 +100,28 @@ void main() {
     'the database wipe failed': () => [database()],
     'the fence failed': () => [aborted()],
     'stopping and a wipe step failed': () => [quiesce(), wipe()],
-    'a wipe step failed and the sign-in was not saved': () =>
-        [wipe(), notSaved()],
-    'downloads were left and another wipe step failed': () =>
-        [downloadsLeft(), wipe()],
+    'a wipe step failed and the sign-in was not saved': () => [
+      wipe(),
+      notSaved(),
+    ],
+    'downloads were left and another wipe step failed': () => [
+      downloadsLeft(),
+      wipe(),
+    ],
   };
   for (final MapEntry(key: name, value: failures) in incomplete.entries) {
     testWidgets('$name: "Reset incomplete" with one fixed sentence, then the '
         'acknowledgement', (tester) async {
       final failure = LocalResetException(failures());
       final fake = await finish(tester, failure);
-      expect(find.widgetWithText(AlertDialog, 'Reset incomplete'),
-          findsOneWidget);
-      expect(find.text('Some local data could not be cleared.'),
-          findsOneWidget);
+      expect(
+        find.widgetWithText(AlertDialog, 'Reset incomplete'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Some local data could not be cleared.'),
+        findsOneWidget,
+      );
       expect(find.textContaining('LocalResetException'), findsNothing);
       expect(find.textContaining('failed'), findsNothing);
       expect(fake.calls, isNot(contains('acknowledgeReset')));
@@ -111,15 +136,20 @@ void main() {
   // The downloads sentence alone, without the exception's class names.
   final downloads = <String, List<LocalResetFailure> Function()>{
     'only downloads were left': () => [downloadsLeft()],
-    'stopping failed and downloads were left': () =>
-        [quiesce(), downloadsLeft()],
+    'stopping failed and downloads were left': () => [
+      quiesce(),
+      downloadsLeft(),
+    ],
   };
   for (final MapEntry(key: name, value: failures) in downloads.entries) {
-    testWidgets('$name: "Reset incomplete" with the downloads sentence alone',
-        (tester) async {
+    testWidgets('$name: "Reset incomplete" with the downloads sentence alone', (
+      tester,
+    ) async {
       final fake = await finish(tester, LocalResetException(failures()));
-      expect(find.widgetWithText(AlertDialog, 'Reset incomplete'),
-          findsOneWidget);
+      expect(
+        find.widgetWithText(AlertDialog, 'Reset incomplete'),
+        findsOneWidget,
+      );
       expect(find.text(downloadsLeftByResetMessage), findsOneWidget);
       expect(find.textContaining('LocalResetException'), findsNothing);
       expect(find.textContaining('DownloadManager'), findsNothing);
@@ -133,17 +163,24 @@ void main() {
 
   final signInNotSaved = <String, List<LocalResetFailure> Function()>{
     'only the sign-in was not saved': () => [notSaved()],
-    'stopping failed and the sign-in was not saved': () =>
-        [quiesce(), notSaved()],
+    'stopping failed and the sign-in was not saved': () => [
+      quiesce(),
+      notSaved(),
+    ],
   };
   for (final MapEntry(key: name, value: failures) in signInNotSaved.entries) {
-    testWidgets('$name: "Sign-in not saved", then the acknowledgement',
-        (tester) async {
+    testWidgets('$name: "Sign-in not saved", then the acknowledgement', (
+      tester,
+    ) async {
       final fake = await finish(tester, LocalResetException(failures()));
-      expect(find.widgetWithText(AlertDialog, 'Sign-in not saved'),
-          findsOneWidget);
-      expect(find.text('Could not save the sign-in on this device.'),
-          findsOneWidget);
+      expect(
+        find.widgetWithText(AlertDialog, 'Sign-in not saved'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Could not save the sign-in on this device.'),
+        findsOneWidget,
+      );
       expect(find.text('Reset incomplete'), findsNothing);
       await tester.tap(find.text('OK'));
       await tester.pump();

@@ -113,17 +113,21 @@ void main() {
     return FileUploadSource.open(f.path);
   }
 
-  Future<UploadRun> newRun(int files) => runs.create(token,
-      kind: 'files',
-      label: 'Selected files',
-      autoImport: false,
-      filesFound: files);
+  Future<UploadRun> newRun(int files) => runs.create(
+    token,
+    kind: 'files',
+    label: 'Selected files',
+    autoImport: false,
+    filesFound: files,
+  );
 
-  Future<UploadRun> newAutoRun(int files) => runs.create(token,
-      kind: 'files',
-      label: 'Selected files',
-      autoImport: true,
-      filesFound: files);
+  Future<UploadRun> newAutoRun(int files) => runs.create(
+    token,
+    kind: 'files',
+    label: 'Selected files',
+    autoImport: true,
+    filesFound: files,
+  );
 
   UploadPreparation build({
     UploadLimits limits = const UploadLimits(),
@@ -150,59 +154,69 @@ void main() {
   }
 
   Future<List<Map<String, Object?>>> intents() async => [
-    for (final r in await db
-        .customSelect(
-          'SELECT item_uuid, batch_uuid, selection_index, display_name, '
-          'expected_sha256, expected_length, last_state, run_id '
-          'FROM upload_intents ORDER BY item_uuid',
-        )
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT item_uuid, batch_uuid, selection_index, display_name, '
+              'expected_sha256, expected_length, last_state, run_id '
+              'FROM upload_intents ORDER BY item_uuid',
+            )
+            .get())
       r.data,
   ];
 
   Future<List<List<String>>> batches() async => [
-    for (final r in await db
-        .customSelect(
-          'SELECT frozen_body_json FROM durable_submissions '
-          "WHERE kind = 'upload_allocation' ORDER BY operation_uuid",
-        )
-        .get())
+    for (final r
+        in await db
+            .customSelect(
+              'SELECT frozen_body_json FROM durable_submissions '
+              "WHERE kind = 'upload_allocation' ORDER BY operation_uuid",
+            )
+            .get())
       [
-        for (final item in (jsonDecode(r.data['frozen_body_json'] as String)
-            as Map)['items'] as List)
+        for (final item
+            in (jsonDecode(r.data['frozen_body_json'] as String)
+                    as Map)['items']
+                as List)
           (item as Map)['filename'] as String,
       ],
   ];
 
-  test('files are prepared in order and every unknown file is queued',
-      () async {
-    final sources = [
-      await file('a.flac', 'abc'),
-      await file('b.flac', 'abcd'),
-      await file('c.flac', 'abcde'),
-    ];
-    final run = await newRun(3);
+  test(
+    'files are prepared in order and every unknown file is queued',
+    () async {
+      final sources = [
+        await file('a.flac', 'abc'),
+        await file('b.flac', 'abcd'),
+        await file('c.flac', 'abcde'),
+      ];
+      final run = await newRun(3);
 
-    await build(limits: const UploadLimits(maxFilesPerBatch: 2))
-        .run(run, sources);
+      await build(
+        limits: const UploadLimits(maxFilesPerBatch: 2),
+      ).run(run, sources);
 
-    expect(shortcut.asked, [for (final s in sources) s.path]);
-    expect(await batches(), [
-      ['a.flac', 'b.flac'],
-      ['c.flac'],
-    ]);
-    final rows = await intents();
-    expect(rows.map((r) => r['display_name']),
-        ['a.flac', 'b.flac', 'c.flac']);
-    expect(rows.map((r) => r['run_id']).toSet(), {run.runId});
-    expect(rows.map((r) => r['last_state']).toSet(), {'allocating'});
-    expect(rows.first['expected_sha256'], _shaAbc);
-    expect(rows[1]['expected_sha256'], _shaAbcd);
-    expect(passesRequested, 2);
-    final stored = await runs.find(token, run.runId);
-    expect(stored!.filesPrepared, 3);
-    expect(stored.leftOut, 0);
-  });
+      expect(shortcut.asked, [for (final s in sources) s.path]);
+      expect(await batches(), [
+        ['a.flac', 'b.flac'],
+        ['c.flac'],
+      ]);
+      final rows = await intents();
+      expect(rows.map((r) => r['display_name']), [
+        'a.flac',
+        'b.flac',
+        'c.flac',
+      ]);
+      expect(rows.map((r) => r['run_id']).toSet(), {run.runId});
+      expect(rows.map((r) => r['last_state']).toSet(), {'allocating'});
+      expect(rows.first['expected_sha256'], _shaAbc);
+      expect(rows[1]['expected_sha256'], _shaAbcd);
+      expect(passesRequested, 2);
+      final stored = await runs.find(token, run.runId);
+      expect(stored!.filesPrepared, 3);
+      expect(stored.leftOut, 0);
+    },
+  );
 
   test('batches made in the same millisecond list in the order they were '
       'made', () async {
@@ -226,8 +240,10 @@ void main() {
           'GROUP BY batch_uuid ORDER BY MIN(created_at), batch_uuid',
         )
         .get();
-    expect([for (final r in rows) r.data['first']],
-        ['a.flac', 'c.flac', 'e.flac', 'g.flac']);
+    expect(
+      [for (final r in rows) r.data['first']],
+      ['a.flac', 'c.flac', 'e.flac', 'g.flac'],
+    );
     final stored = await intents();
     expect(stored, hasLength(7));
     for (final r in stored) {
@@ -246,8 +262,10 @@ void main() {
 
     await build().run(run, sources);
 
-    expect((await intents()).map((r) => r['display_name']),
-        ['a.flac', 'b.flac']);
+    expect((await intents()).map((r) => r['display_name']), [
+      'a.flac',
+      'b.flac',
+    ]);
     final stored = await runs.find(token, run.runId);
     expect(stored!.leftOut, 1);
     expect(stored.filesPrepared, 3);
@@ -258,18 +276,23 @@ void main() {
     expect(await source.unchangedSinceSelected(), isTrue);
 
     final unknownTime = FileUploadSource(
-        path: source.path, displayName: 'a.flac', length: source.length);
+      path: source.path,
+      displayName: 'a.flac',
+      length: source.length,
+    );
     expect(await unknownTime.unchangedSinceSelected(), isTrue);
 
     final otherLength = FileUploadSource(
-        path: source.path,
-        displayName: 'a.flac',
-        length: source.length + 1,
-        mtimeMs: source.mtimeMs);
+      path: source.path,
+      displayName: 'a.flac',
+      length: source.length + 1,
+      mtimeMs: source.mtimeMs,
+    );
     expect(await otherLength.unchangedSinceSelected(), isFalse);
 
     File(source.path).setLastModifiedSync(
-        DateTime.fromMillisecondsSinceEpoch(source.mtimeMs! + 5000));
+      DateTime.fromMillisecondsSinceEpoch(source.mtimeMs! + 5000),
+    );
     expect(await source.unchangedSinceSelected(), isFalse);
     expect(await unknownTime.unchangedSinceSelected(), isTrue);
 
@@ -277,19 +300,22 @@ void main() {
     expect(await source.unchangedSinceSelected(), isFalse);
   });
 
-  test('a file whose modification time changed while it was read is left out',
-      () async {
-    final changed = await file('a.flac', 'abc');
-    File(changed.path).setLastModifiedSync(
-        DateTime.fromMillisecondsSinceEpoch(changed.mtimeMs! + 5000));
-    final sources = [changed, await file('b.flac', 'abcd')];
-    final run = await newRun(2);
+  test(
+    'a file whose modification time changed while it was read is left out',
+    () async {
+      final changed = await file('a.flac', 'abc');
+      File(changed.path).setLastModifiedSync(
+        DateTime.fromMillisecondsSinceEpoch(changed.mtimeMs! + 5000),
+      );
+      final sources = [changed, await file('b.flac', 'abcd')];
+      final run = await newRun(2);
 
-    await build().run(run, sources);
+      await build().run(run, sources);
 
-    expect((await intents()).map((r) => r['display_name']), ['b.flac']);
-    expect((await runs.find(token, run.runId))!.leftOut, 1);
-  });
+      expect((await intents()).map((r) => r['display_name']), ['b.flac']);
+      expect((await runs.find(token, run.runId))!.leftOut, 1);
+    },
+  );
 
   test('a file whose length changed while it was read is left out', () async {
     final changed = await file('a.flac', 'abc');
@@ -314,7 +340,9 @@ void main() {
     ];
     final run = await newRun(4);
 
-    await build(limits: const UploadLimits(maxFileBytes: SizeLimitBytes(5))).run(run, sources);
+    await build(
+      limits: const UploadLimits(maxFileBytes: SizeLimitBytes(5)),
+    ).run(run, sources);
 
     expect((await intents()).map((r) => r['display_name']), ['ok.flac']);
     final stored = await runs.find(token, run.runId);
@@ -328,7 +356,8 @@ void main() {
     File(gone.path).deleteSync();
     final changed = await file('changed.flac', 'abcd');
     File(changed.path).setLastModifiedSync(
-        DateTime.fromMillisecondsSinceEpoch(changed.mtimeMs! + 5000));
+      DateTime.fromMillisecondsSinceEpoch(changed.mtimeMs! + 5000),
+    );
     final sources = [
       await file('empty.flac', ''),
       await file('large.flac', 'abcdef'),
@@ -340,7 +369,9 @@ void main() {
     final run = await newRun(6);
     final reported = <(String, LeftOutReason)>[];
 
-    await build(limits: const UploadLimits(maxFileBytes: SizeLimitBytes(5))).run(
+    await build(
+      limits: const UploadLimits(maxFileBytes: SizeLimitBytes(5)),
+    ).run(
       run,
       sources,
       onLeftOut: (f) => reported.add((f.displayName, f.reason)),
@@ -365,8 +396,9 @@ void main() {
     final run = await newRun(3);
     final reported = <String>[];
 
-    await build(limits: const UploadLimits(maxFilesPerBatch: 2))
-        .run(run, sources, onBatchUuid: reported.add);
+    await build(
+      limits: const UploadLimits(maxFilesPerBatch: 2),
+    ).run(run, sources, onBatchUuid: reported.add);
 
     final stored = await db
         .customSelect(
@@ -378,23 +410,26 @@ void main() {
     expect(reported, ['u-0001', 'u-0004']);
   });
 
-  test('a batch is stored when full, split by the advertised byte limit',
-      () async {
-    final sources = [
-      await file('a.flac', 'abc'),
-      await file('b.flac', 'xyz'),
-      await file('c.flac', 'abcd'),
-    ];
-    final run = await newRun(3);
+  test(
+    'a batch is stored when full, split by the advertised byte limit',
+    () async {
+      final sources = [
+        await file('a.flac', 'abc'),
+        await file('b.flac', 'xyz'),
+        await file('c.flac', 'abcd'),
+      ];
+      final run = await newRun(3);
 
-    await build(limits: const UploadLimits(maxBatchBytes: 6))
-        .run(run, sources);
+      await build(
+        limits: const UploadLimits(maxBatchBytes: 6),
+      ).run(run, sources);
 
-    expect(await batches(), [
-      ['a.flac', 'b.flac'],
-      ['c.flac'],
-    ]);
-  });
+      expect(await batches(), [
+        ['a.flac', 'b.flac'],
+        ['c.flac'],
+      ]);
+    },
+  );
 
   test('the server known statuses are counted and not queued', () async {
     final sources = [
@@ -448,29 +483,31 @@ void main() {
     expect((await runs.find(token, run.runId))!.leftOut, 2);
   });
 
-  test('a file that takes over a waiting row of another run is counted in '
-      'a group of this run, so its groups add up to what was prepared',
-      () async {
-    final sources = [
-      await file('a.flac', 'abc'),
-      await file('b.flac', 'abcd'),
-    ];
-    final run = await newRun(2);
-    final reported = <(String, LeftOutReason)>[];
+  test(
+    'a file that takes over a waiting row of another run is counted in '
+    'a group of this run, so its groups add up to what was prepared',
+    () async {
+      final sources = [
+        await file('a.flac', 'abc'),
+        await file('b.flac', 'abcd'),
+      ];
+      final run = await newRun(2);
+      final reported = <(String, LeftOutReason)>[];
 
-    await build(reattach: _ReattachOf({_shaAbc: 'other-runs-row'})).run(
-      run,
-      sources,
-      onLeftOut: (f) => reported.add((f.displayName, f.reason)),
-    );
+      await build(reattach: _ReattachOf({_shaAbc: 'other-runs-row'})).run(
+        run,
+        sources,
+        onLeftOut: (f) => reported.add((f.displayName, f.reason)),
+      );
 
-    expect((await intents()).map((r) => r['display_name']), ['b.flac']);
-    final stored = await runs.find(token, run.runId);
-    expect(stored!.filesPrepared, 2);
-    expect(stored.leftOut, 1);
-    // A count of a left-out file always comes with a line naming it.
-    expect(reported, [('a.flac', LeftOutReason.sentWithEarlierUpload)]);
-  });
+      expect((await intents()).map((r) => r['display_name']), ['b.flac']);
+      final stored = await runs.find(token, run.runId);
+      expect(stored!.filesPrepared, 2);
+      expect(stored.leftOut, 1);
+      // A count of a left-out file always comes with a line naming it.
+      expect(reported, [('a.flac', LeftOutReason.sentWithEarlierUpload)]);
+    },
+  );
 
   test('a withheld token queues none of the call\'s files; the next files are '
       'still hashed; after askAgain the same files are asked first', () async {
@@ -488,11 +525,13 @@ void main() {
     };
 
     var finished = false;
-    final running = build(limits: const UploadLimits(maxFilesPerBatch: 2))
-        .run(run, sources)
-        .then((_) => finished = true);
-    await turnsUntil(() => askAgain.waits.isNotEmpty,
-        reason: 'the preparation waits to ask again');
+    final running = build(
+      limits: const UploadLimits(maxFilesPerBatch: 2),
+    ).run(run, sources).then((_) => finished = true);
+    await turnsUntil(
+      () => askAgain.waits.isNotEmpty,
+      reason: 'the preparation waits to ask again',
+    );
 
     expect(known.calls, hasLength(1));
     expect(shortcut.asked, [for (final s in sources) s.path]);
@@ -517,8 +556,14 @@ void main() {
     final sources = <FileUploadSource>[];
     for (var i = 0; i < 250; i++) {
       final path = '${dir.path}/never-read-$i.flac';
-      sources.add(FileUploadSource(
-          path: path, displayName: 'f$i.flac', length: i + 1, mtimeMs: 1));
+      sources.add(
+        FileUploadSource(
+          path: path,
+          displayName: 'f$i.flac',
+          length: i + 1,
+          mtimeMs: 1,
+        ),
+      );
       shortcut.digests[path] = (sha256: 'h$i', length: i + 1);
     }
     final run = await newRun(250);
@@ -528,10 +573,13 @@ void main() {
       return {};
     };
 
-    final running = build(limits: const UploadLimits(maxFilesPerBatch: 2))
-        .run(run, sources);
-    await turnsUntil(() => shortcut.asked.length == 250,
-        reason: 'every file is hashed while the server cannot be asked');
+    final running = build(
+      limits: const UploadLimits(maxFilesPerBatch: 2),
+    ).run(run, sources);
+    await turnsUntil(
+      () => shortcut.asked.length == 250,
+      reason: 'every file is hashed while the server cannot be asked',
+    );
 
     expect(shortcut.asked, [for (final s in sources) s.path]);
     expect(askAgain.waits.single.isCompleted, isFalse);
@@ -555,16 +603,22 @@ void main() {
       return {};
     };
     final running = build().run(run, [await file('a.flac', 'abc')]);
-    await turnsUntil(() => known.calls.isNotEmpty,
-        reason: 'the first call is made');
+    await turnsUntil(
+      () => known.calls.isNotEmpty,
+      reason: 'the first call is made',
+    );
     throws = false;
-    await turnsUntil(() => askAgain.waits.isNotEmpty,
-        reason: 'the preparation waits to ask again');
+    await turnsUntil(
+      () => askAgain.waits.isNotEmpty,
+      reason: 'the preparation waits to ask again',
+    );
 
     clock.advance(knownFilesRetryDelay - const Duration(seconds: 1));
     askAgain.waits[0].complete();
-    await turnsUntil(() => askAgain.waits.length == 2,
-        reason: 'a pass before the delay does not count');
+    await turnsUntil(
+      () => askAgain.waits.length == 2,
+      reason: 'a pass before the delay does not count',
+    );
     expect(known.calls, hasLength(1));
 
     clock.advance(const Duration(seconds: 1));
@@ -580,8 +634,10 @@ void main() {
     known.answer = (_) async => throw const TokenWithheldException();
     final preparation = build();
     final running = preparation.run(run, [await file('a.flac', 'abc')]);
-    await turnsUntil(() => askAgain.waits.isNotEmpty,
-        reason: 'the preparation waits to ask again');
+    await turnsUntil(
+      () => askAgain.waits.isNotEmpty,
+      reason: 'the preparation waits to ask again',
+    );
 
     preparation.stop();
     await running;
@@ -595,8 +651,14 @@ void main() {
     final sources = <FileUploadSource>[];
     for (var i = 0; i < 450; i++) {
       final path = '${dir.path}/never-read-$i.flac';
-      sources.add(FileUploadSource(
-          path: path, displayName: 'f$i.flac', length: i + 1, mtimeMs: 1));
+      sources.add(
+        FileUploadSource(
+          path: path,
+          displayName: 'f$i.flac',
+          length: i + 1,
+          mtimeMs: 1,
+        ),
+      );
       shortcut.digests[path] = (sha256: 'h$i', length: i + 1);
     }
     final run = await newRun(450);
@@ -620,11 +682,14 @@ void main() {
     final preparedBeforeEach = <int?>[];
     shortcut.onLookup = (_) async {
       batchesBeforeEach.add((await batches()).length);
-      preparedBeforeEach.add((await runs.find(token, run.runId))!.filesPrepared);
+      preparedBeforeEach.add(
+        (await runs.find(token, run.runId))!.filesPrepared,
+      );
     };
 
-    await build(limits: const UploadLimits(maxFilesPerBatch: 1))
-        .run(run, sources);
+    await build(
+      limits: const UploadLimits(maxFilesPerBatch: 1),
+    ).run(run, sources);
 
     expect(batchesBeforeEach.last, greaterThanOrEqualTo(1));
     expect(preparedBeforeEach.last, greaterThanOrEqualTo(1));
@@ -661,38 +726,49 @@ void main() {
       ),
   ];
 
-  test('an automatic run puts auto_import true in the frozen allocation',
-      () async {
-    final sources = [await file('a.flac', 'abc'), await file('b.flac', 'abcd')];
-    final run = await newAutoRun(2);
+  test(
+    'an automatic run puts auto_import true in the frozen allocation',
+    () async {
+      final sources = [
+        await file('a.flac', 'abc'),
+        await file('b.flac', 'abcd'),
+      ];
+      final run = await newAutoRun(2);
 
-    await build().run(run, sources);
+      await build().run(run, sources);
 
-    final rows = await db
-        .customSelect('SELECT frozen_body_json FROM durable_submissions '
-            "WHERE kind = 'upload_allocation'")
-        .get();
-    expect(rows, hasLength(1));
-    final body = jsonDecode(rows.single.data['frozen_body_json'] as String)
-        as Map;
-    expect(body['auto_import'], isTrue);
-  });
+      final rows = await db
+          .customSelect(
+            'SELECT frozen_body_json FROM durable_submissions '
+            "WHERE kind = 'upload_allocation'",
+          )
+          .get();
+      expect(rows, hasLength(1));
+      final body =
+          jsonDecode(rows.single.data['frozen_body_json'] as String) as Map;
+      expect(body['auto_import'], isTrue);
+    },
+  );
 
-  test('a run that is not automatic leaves auto_import out of the allocation',
-      () async {
-    final sources = [await file('a.flac', 'abc')];
-    final run = await newRun(1);
+  test(
+    'a run that is not automatic leaves auto_import out of the allocation',
+    () async {
+      final sources = [await file('a.flac', 'abc')];
+      final run = await newRun(1);
 
-    await build().run(run, sources);
+      await build().run(run, sources);
 
-    final rows = await db
-        .customSelect('SELECT frozen_body_json FROM durable_submissions '
-            "WHERE kind = 'upload_allocation'")
-        .get();
-    final body = jsonDecode(rows.single.data['frozen_body_json'] as String)
-        as Map;
-    expect(body.containsKey('auto_import'), isFalse);
-  });
+      final rows = await db
+          .customSelect(
+            'SELECT frozen_body_json FROM durable_submissions '
+            "WHERE kind = 'upload_allocation'",
+          )
+          .get();
+      final body =
+          jsonDecode(rows.single.data['frozen_body_json'] as String) as Map;
+      expect(body.containsKey('auto_import'), isFalse);
+    },
+  );
 
   test('the body built again from the same run and intents is equal', () async {
     final auto = await newAutoRun(2);
@@ -704,12 +780,16 @@ void main() {
     expect(again, first);
     expect(jsonDecode(first)['auto_import'], isTrue);
     expect(
-        jsonDecode(allocationRequestOf(plain, intents).toFrozenJson())
-            .containsKey('auto_import'),
-        isFalse);
+      jsonDecode(
+        allocationRequestOf(plain, intents).toFrozenJson(),
+      ).containsKey('auto_import'),
+      isFalse,
+    );
     expect(
-        jsonDecode(allocationRequestOf(null, intents).toFrozenJson())
-            .containsKey('auto_import'),
-        isFalse);
+      jsonDecode(
+        allocationRequestOf(null, intents).toFrozenJson(),
+      ).containsKey('auto_import'),
+      isFalse,
+    );
   });
 }

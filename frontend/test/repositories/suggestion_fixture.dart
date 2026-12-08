@@ -54,7 +54,10 @@ class SuggestionFixture {
         a['qualifiedPlays'] as int,
         {
           for (final c in (a['candidates']! as List).cast<Map>())
-            c['uuid'] as String: (c['title'] as String?, c['downloaded'] as bool),
+            c['uuid'] as String: (
+              c['title'] as String?,
+              c['downloaded'] as bool,
+            ),
         },
       ),
   };
@@ -97,19 +100,21 @@ class SuggestionFixture {
       await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
     }
     for (final e in events) {
-      await db.into(db.historyEvents).insert(
-        HistoryEventsCompanion.insert(
-          localId: Value(e['localId']! as int),
-          eventUuid: 'ev-${e['localId']}',
-          kind: e['kind']! as String,
-          entityType: e['entityType']! as String,
-          entityRef: e['ref']! as String,
-          occurredAt: e['atMs']! as int,
-          secondsPlayed: Value((e['seconds'] as num?)?.toDouble()),
-          trackLength: Value((e['length'] as num?)?.toDouble()),
-          pendingUpload: false,
-        ),
-      );
+      await db
+          .into(db.historyEvents)
+          .insert(
+            HistoryEventsCompanion.insert(
+              localId: Value(e['localId']! as int),
+              eventUuid: 'ev-${e['localId']}',
+              kind: e['kind']! as String,
+              entityType: e['entityType']! as String,
+              entityRef: e['ref']! as String,
+              occurredAt: e['atMs']! as int,
+              secondsPlayed: Value((e['seconds'] as num?)?.toDouble()),
+              trackLength: Value((e['length'] as num?)?.toDouble()),
+              pendingUpload: false,
+            ),
+          );
     }
   }
 }

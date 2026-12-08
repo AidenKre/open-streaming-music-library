@@ -66,18 +66,20 @@ void main() {
     expect(fired, 0);
   });
 
-  test('dispose leaves the shared inner client open for newer clients',
-      () async {
-    final inner = SpyInnerClient();
-    final old = ApiClient('http://a', inner);
-    final current = ApiClient('http://b', inner);
+  test(
+    'dispose leaves the shared inner client open for newer clients',
+    () async {
+      final inner = SpyInnerClient();
+      final old = ApiClient('http://a', inner);
+      final current = ApiClient('http://b', inner);
 
-    old.dispose();
+      old.dispose();
 
-    expect(inner.closed, isFalse);
-    expect(await current.getJson(['tracks']), isEmpty);
-    expect(inner.requests, hasLength(1));
-  });
+      expect(inner.closed, isFalse);
+      expect(await current.getJson(['tracks']), isEmpty);
+      expect(inner.requests, hasLength(1));
+    },
+  );
 
   test('an instance keeps its own base URL', () async {
     final seen = <Uri>[];

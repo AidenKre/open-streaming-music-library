@@ -89,26 +89,36 @@ void main() {
   // The one adapter both deletion pages read the server's block through.
   group('from the block as its provider holds it', () {
     test('still loading: checking', () {
-      expect(serverDeleteAvailabilityOf(const AsyncLoading(), offline: false),
-          ServerDeleteAvailability.checking);
+      expect(
+        serverDeleteAvailabilityOf(const AsyncLoading(), offline: false),
+        ServerDeleteAvailability.checking,
+      );
     });
     test('a failed read with no value: unknown, not "not offered"', () {
       expect(
-          serverDeleteAvailabilityOf(
-              AsyncError(StateError('x'), StackTrace.empty),
-              offline: false),
-          ServerDeleteAvailability.unreachable);
+        serverDeleteAvailabilityOf(
+          AsyncError(StateError('x'), StackTrace.empty),
+          offline: false,
+        ),
+        ServerDeleteAvailability.unreachable,
+      );
     });
     test('no block: not offered', () {
-      expect(serverDeleteAvailabilityOf(const AsyncData(null), offline: false),
-          ServerDeleteAvailability.notOffered);
+      expect(
+        serverDeleteAvailabilityOf(const AsyncData(null), offline: false),
+        ServerDeleteAvailability.notOffered,
+      );
     });
     test('a live block, online: enabled; offline: unreachable', () {
       final live = AsyncData(_adv(serverDelete: true));
-      expect(serverDeleteAvailabilityOf(live, offline: false),
-          ServerDeleteAvailability.enabled);
-      expect(serverDeleteAvailabilityOf(live, offline: true),
-          ServerDeleteAvailability.unreachable);
+      expect(
+        serverDeleteAvailabilityOf(live, offline: false),
+        ServerDeleteAvailability.enabled,
+      );
+      expect(
+        serverDeleteAvailabilityOf(live, offline: true),
+        ServerDeleteAvailability.unreachable,
+      );
     });
   });
 }

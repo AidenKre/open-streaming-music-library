@@ -10,7 +10,10 @@ void main() {
     expect(formatBytes(1023), '1,023 bytes');
     expect(formatBytes(1536), '1.5 KB');
     expect(formatBytes(5 * 1024 * 1024 * 1024), '5.00 GB');
-    expect(formatBytes((1.25 * 1024 * 1024 * 1024 * 1024).toInt()), '1280.00 GB');
+    expect(
+      formatBytes((1.25 * 1024 * 1024 * 1024 * 1024).toInt()),
+      '1280.00 GB',
+    );
   });
 
   test('a size under 1 KB is a number of bytes', () {

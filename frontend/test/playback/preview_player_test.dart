@@ -31,7 +31,9 @@ import '../helpers/test_container.dart';
 FixedGate _gate({required bool allowed}) => allowed
     ? FixedGate(
         const BindingVerified(
-            token: 'preview-bind', instanceId: 'preview-instance'),
+          token: 'preview-bind',
+          instanceId: 'preview-instance',
+        ),
         allowsToken: true,
       )
     : FixedGate(const BindingIdle());
@@ -43,64 +45,74 @@ void main() {
       bool allowed = true,
       String? token = 'mt',
       List<String>? asked,
-    }) =>
-        PreviewSourceUris(
-          baseUrl: 'http://srv:1/base',
-          mediaToken: token,
-          mayAttachToken: () async {
-            asked?.add('asked');
-            return allowed;
-          },
-          isOffline: () => offline,
-        );
+    }) => PreviewSourceUris(
+      baseUrl: 'http://srv:1/base',
+      mediaToken: token,
+      mayAttachToken: () async {
+        asked?.add('asked');
+        return allowed;
+      },
+      isOffline: () => offline,
+    );
 
     test('a staged item previews through its media-token route', () async {
       final r = await uris().resolve(const StagedUploadPreview('i1'));
       expect(r.refusal, isNull);
-      expect(r.uri.toString(),
-          'http://srv:1/base/tracks/uploads/items/i1/preview?access_token=mt');
+      expect(
+        r.uri.toString(),
+        'http://srv:1/base/tracks/uploads/items/i1/preview?access_token=mt',
+      );
     });
 
     test('a library track previews through its normal stream URL', () async {
       final r = await uris().resolve(const LibraryTrackPreview('t1'));
-      expect(r.uri.toString(),
-          'http://srv:1/base/tracks/t1/stream?access_token=mt');
+      expect(
+        r.uri.toString(),
+        'http://srv:1/base/tracks/t1/stream?access_token=mt',
+      );
     });
 
     test('offline, preview needs a connection and asks nothing', () async {
       final asked = <String>[];
-      final r = await uris(offline: true, asked: asked)
-          .resolve(const StagedUploadPreview('i1'));
+      final r = await uris(
+        offline: true,
+        asked: asked,
+      ).resolve(const StagedUploadPreview('i1'));
       expect(r.uri, isNull);
       expect(r.refusal, PreviewStatus.needsConnection);
       expect(asked, isEmpty);
     });
 
     test('the token may not go to this server: unavailable, no URI', () async {
-      final r = await uris(allowed: false)
-          .resolve(const LibraryTrackPreview('t1'));
+      final r = await uris(
+        allowed: false,
+      ).resolve(const LibraryTrackPreview('t1'));
       expect(r.uri, isNull);
       expect(r.refusal, PreviewStatus.unavailable);
     });
 
     test('no media token: unavailable', () async {
-      final r = await uris(token: null).resolve(const StagedUploadPreview('i1'));
+      final r = await uris(
+        token: null,
+      ).resolve(const StagedUploadPreview('i1'));
       expect(r.uri, isNull);
       expect(r.refusal, PreviewStatus.unavailable);
     });
 
     test('the staged URI builder keeps the base path', () {
       expect(
-          buildStagedPreviewUri('http://h/x/', 'i', mediaToken: 'm').toString(),
-          'http://h/x/tracks/uploads/items/i/preview?access_token=m');
+        buildStagedPreviewUri('http://h/x/', 'i', mediaToken: 'm').toString(),
+        'http://h/x/tracks/uploads/items/i/preview?access_token=m',
+      );
     });
 
-    test('the scope provider asks the gate about the scope base URL',
-        () async {
+    test('the scope provider asks the gate about the scope base URL', () async {
       final gate = _gate(allowed: true);
       final c = testContainer(
-        api: testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500))),
+        api: testApiClient(
+          'http://srv:1',
+          MockClient((_) async => http.Response('', 500)),
+        ),
         credentials: testCredentials,
         gate: gate,
       );
@@ -108,15 +120,19 @@ void main() {
           .read(previewSourceUrisProvider)
           .resolve(const StagedUploadPreview('i1'));
       expect(gate.asked, ['http://srv:1']);
-      expect(r.uri?.queryParameters['access_token'],
-          testCredentials.mediaToken);
+      expect(
+        r.uri?.queryParameters['access_token'],
+        testCredentials.mediaToken,
+      );
     });
 
     test('the scope provider reads the offline flag', () async {
       final gate = _gate(allowed: true);
       final c = testContainer(
-        api: testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500))),
+        api: testApiClient(
+          'http://srv:1',
+          MockClient((_) async => http.Response('', 500)),
+        ),
         credentials: testCredentials,
         gate: gate,
         offline: true,
@@ -134,8 +150,10 @@ void main() {
         'connection', () async {
       final gate = _gate(allowed: false);
       final c = testContainer(
-        api: testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500))),
+        api: testApiClient(
+          'http://srv:1',
+          MockClient((_) async => http.Response('', 500)),
+        ),
         credentials: testCredentials,
         gate: gate,
         overrides: [streamsUnavailableProvider.overrideWithValue(() => true)],
@@ -153,31 +171,32 @@ void main() {
   // device cannot decode streams at the transcoded fallback, as the queue
   // plays it.
   group('7-R1-25: a library preview follows the device codec rule', () {
-    const noFlac =
-        CodecSupport({AudioCodecFamily.mp3, AudioCodecFamily.aac});
+    const noFlac = CodecSupport({AudioCodecFamily.mp3, AudioCodecFamily.aac});
 
     PreviewSourceUris uris({
       required CodecSupport codecs,
       String? codec,
       List<String>? looked,
       bool offline = false,
-    }) =>
-        PreviewSourceUris(
-          baseUrl: 'http://srv:1/base',
-          mediaToken: 'mt',
-          mayAttachToken: () async => true,
-          isOffline: () => offline,
-          localSources: LocalSourcePolicy(codecs: codecs),
-          sourceCodecOf: (uuid) async {
-            looked?.add(uuid);
-            return codec;
-          },
-        );
+    }) => PreviewSourceUris(
+      baseUrl: 'http://srv:1/base',
+      mediaToken: 'mt',
+      mayAttachToken: () async => true,
+      isOffline: () => offline,
+      localSources: LocalSourcePolicy(codecs: codecs),
+      sourceCodecOf: (uuid) async {
+        looked?.add(uuid);
+        return codec;
+      },
+    );
 
     test('a codec the device cannot decode streams transcoded', () async {
       final looked = <String>[];
-      final r = await uris(codecs: noFlac, codec: 'flac', looked: looked)
-          .resolve(const LibraryTrackPreview('t1'));
+      final r = await uris(
+        codecs: noFlac,
+        codec: 'flac',
+        looked: looked,
+      ).resolve(const LibraryTrackPreview('t1'));
       expect(looked, ['t1']);
       expect(r.uri!.path, '/base/tracks/t1/stream');
       expect(r.uri!.queryParameters['quality'], transcodedFallbackQuality);
@@ -185,39 +204,55 @@ void main() {
     });
 
     test('a codec the device decodes streams the original', () async {
-      final r = await uris(codecs: noFlac, codec: 'mp3')
-          .resolve(const LibraryTrackPreview('t1'));
-      expect(r.uri.toString(),
-          'http://srv:1/base/tracks/t1/stream?access_token=mt');
+      final r = await uris(
+        codecs: noFlac,
+        codec: 'mp3',
+      ).resolve(const LibraryTrackPreview('t1'));
+      expect(
+        r.uri.toString(),
+        'http://srv:1/base/tracks/t1/stream?access_token=mt',
+      );
     });
 
     test('an unknown codec streams the original (unknown is never '
         'unsupported)', () async {
-      final r = await uris(codecs: noFlac, codec: null)
-          .resolve(const LibraryTrackPreview('t1'));
+      final r = await uris(
+        codecs: noFlac,
+        codec: null,
+      ).resolve(const LibraryTrackPreview('t1'));
       expect(r.uri!.queryParameters.containsKey('quality'), isFalse);
     });
 
     test('a device whose codecs are unknown streams the original', () async {
-      final r = await uris(codecs: const CodecSupport.unknown(), codec: 'flac')
-          .resolve(const LibraryTrackPreview('t1'));
+      final r = await uris(
+        codecs: const CodecSupport.unknown(),
+        codec: 'flac',
+      ).resolve(const LibraryTrackPreview('t1'));
       expect(r.uri!.queryParameters.containsKey('quality'), isFalse);
     });
 
     test('a staged item never asks for a track codec', () async {
       final looked = <String>[];
-      final r = await uris(codecs: noFlac, codec: 'flac', looked: looked)
-          .resolve(const StagedUploadPreview('i1'));
+      final r = await uris(
+        codecs: noFlac,
+        codec: 'flac',
+        looked: looked,
+      ).resolve(const StagedUploadPreview('i1'));
       expect(looked, isEmpty);
-      expect(r.uri.toString(),
-          'http://srv:1/base/tracks/uploads/items/i1/preview?access_token=mt');
+      expect(
+        r.uri.toString(),
+        'http://srv:1/base/tracks/uploads/items/i1/preview?access_token=mt',
+      );
     });
 
     test('a refused preview asks for nothing', () async {
       final looked = <String>[];
       final r = await uris(
-              codecs: noFlac, codec: 'flac', looked: looked, offline: true)
-          .resolve(const LibraryTrackPreview('t1'));
+        codecs: noFlac,
+        codec: 'flac',
+        looked: looked,
+        offline: true,
+      ).resolve(const LibraryTrackPreview('t1'));
       expect(r.refusal, PreviewStatus.needsConnection);
       expect(looked, isEmpty);
     });
@@ -233,39 +268,48 @@ void main() {
         sourceCodecOf: (_) async => throw StateError('database closed'),
       ).resolve(const LibraryTrackPreview('t1'));
       expect(r.refusal, isNull);
-      expect(r.uri.toString(),
-          'http://srv:1/base/tracks/t1/stream?access_token=mt');
-    });
-
-    test('the scope provider uses the shared rule and the local catalog codec',
-        () async {
-      final c = testContainer(
-        api: testApiClient('http://srv:1',
-            MockClient((_) async => http.Response('', 500))),
-        credentials: testCredentials,
-        gate: _gate(allowed: true),
-        overrides: [
-          codecSupportProvider.overrideWithValue(noFlac),
-          browseRepositoryProvider
-              .overrideWithValue(_CatalogCodecs({'t1': 'flac', 't2': 'mp3'})),
-        ],
+      expect(
+        r.uri.toString(),
+        'http://srv:1/base/tracks/t1/stream?access_token=mt',
       );
-      final flac = await c
-          .read(previewSourceUrisProvider)
-          .resolve(const LibraryTrackPreview('t1'));
-      expect(flac.uri!.queryParameters['quality'], transcodedFallbackQuality);
-      final mp3 = await c
-          .read(previewSourceUrisProvider)
-          .resolve(const LibraryTrackPreview('t2'));
-      expect(mp3.uri!.queryParameters.containsKey('quality'), isFalse);
-      final absent = await c
-          .read(previewSourceUrisProvider)
-          .resolve(const LibraryTrackPreview('not-synced'));
-      expect(absent.uri!.queryParameters.containsKey('quality'), isFalse,
-          reason: 'a track not in the local catalog has an unknown codec');
     });
-  });
 
+    test(
+      'the scope provider uses the shared rule and the local catalog codec',
+      () async {
+        final c = testContainer(
+          api: testApiClient(
+            'http://srv:1',
+            MockClient((_) async => http.Response('', 500)),
+          ),
+          credentials: testCredentials,
+          gate: _gate(allowed: true),
+          overrides: [
+            codecSupportProvider.overrideWithValue(noFlac),
+            browseRepositoryProvider.overrideWithValue(
+              _CatalogCodecs({'t1': 'flac', 't2': 'mp3'}),
+            ),
+          ],
+        );
+        final flac = await c
+            .read(previewSourceUrisProvider)
+            .resolve(const LibraryTrackPreview('t1'));
+        expect(flac.uri!.queryParameters['quality'], transcodedFallbackQuality);
+        final mp3 = await c
+            .read(previewSourceUrisProvider)
+            .resolve(const LibraryTrackPreview('t2'));
+        expect(mp3.uri!.queryParameters.containsKey('quality'), isFalse);
+        final absent = await c
+            .read(previewSourceUrisProvider)
+            .resolve(const LibraryTrackPreview('not-synced'));
+        expect(
+          absent.uri!.queryParameters.containsKey('quality'),
+          isFalse,
+          reason: 'a track not in the local catalog has an unknown codec',
+        );
+      },
+    );
+  });
 
   group('PreviewPlayer (spec §5 Preview, SC-27 inv. 5)', () {
     late FakeTimers timers;
@@ -290,23 +334,27 @@ void main() {
     tearDown(() => focus.dispose());
 
     ProviderContainer container() {
-      final c = testContainer(overrides: [
-        audioFocusProvider.overrideWithValue(focus),
-        previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
-          baseUrl: 'http://srv:1',
-          mediaToken: 'mt',
-          mayAttachToken: () async {
-            await gate?.future;
-            return allowed;
-          },
-          isOffline: () => offline,
-        )),
-        previewEngineFactoryProvider.overrideWithValue(() {
-          final engine = FakePreviewEngine();
-          engines.add(engine);
-          return engine;
-        }),
-      ]);
+      final c = testContainer(
+        overrides: [
+          audioFocusProvider.overrideWithValue(focus),
+          previewSourceUrisProvider.overrideWithValue(
+            PreviewSourceUris(
+              baseUrl: 'http://srv:1',
+              mediaToken: 'mt',
+              mayAttachToken: () async {
+                await gate?.future;
+                return allowed;
+              },
+              isOffline: () => offline,
+            ),
+          ),
+          previewEngineFactoryProvider.overrideWithValue(() {
+            final engine = FakePreviewEngine();
+            engines.add(engine);
+            return engine;
+          }),
+        ],
+      );
       c.listen(previewPlayerProvider, (_, _) {});
       return c;
     }
@@ -317,8 +365,10 @@ void main() {
 
     /// Starts [source] and lets the library acknowledge; the load is left
     /// pending.
-    Future<FakePreviewEngine> loading(ProviderContainer c,
-        [PreviewSource source = const StagedUploadPreview('i1')]) async {
+    Future<FakePreviewEngine> loading(
+      ProviderContainer c, [
+      PreviewSource source = const StagedUploadPreview('i1'),
+    ]) async {
       unawaited(player(c).play(source));
       await pumpEventQueue();
       library.acknowledge();
@@ -330,7 +380,9 @@ void main() {
       final engine = await loading(c);
       engine.finishLoad(const Duration(seconds: 30));
       await pumpEventQueue();
-      engine.emit(const EngineTransportState(true, EngineProcessingState.ready));
+      engine.emit(
+        const EngineTransportState(true, EngineProcessingState.ready),
+      );
       await pumpEventQueue();
       return engine;
     }
@@ -343,13 +395,18 @@ void main() {
       expect(state(c).status, PreviewStatus.loading);
       expect(state(c).source, const StagedUploadPreview('i1'));
       expect(library.relinquishes, 1);
-      expect(engines.expand((e) => e.loads), isEmpty,
-          reason: 'nothing loads before the library acknowledged');
+      expect(
+        engines.expand((e) => e.loads),
+        isEmpty,
+        reason: 'nothing loads before the library acknowledged',
+      );
       library.acknowledge();
       await pumpEventQueue();
       final engine = engines.single;
-      expect(engine.loads.single.toString(),
-          'http://srv:1/tracks/uploads/items/i1/preview?access_token=mt');
+      expect(
+        engine.loads.single.toString(),
+        'http://srv:1/tracks/uploads/items/i1/preview?access_token=mt',
+      );
       expect(engine.plays, 0);
       engine.finishLoad(const Duration(seconds: 30));
       await pumpEventQueue();
@@ -359,8 +416,7 @@ void main() {
       expect(focus.holder, AudioOutput.preview);
     });
 
-    test('a library that never acknowledges: nothing loads or plays',
-        () async {
+    test('a library that never acknowledges: nothing loads or plays', () async {
       final c = container();
       unawaited(player(c).play(const StagedUploadPreview('i1')));
       await pumpEventQueue();
@@ -371,15 +427,17 @@ void main() {
       expect(engines.fold<int>(0, (n, e) => n + e.plays), 0);
     });
 
-    test('offline: "needs a connection", and the library is not paused',
-        () async {
-      offline = true;
-      final c = container();
-      await player(c).play(const StagedUploadPreview('i1'));
-      expect(state(c).status, PreviewStatus.needsConnection);
-      expect(library.relinquishes, 0);
-      expect(engines, isEmpty);
-    });
+    test(
+      'offline: "needs a connection", and the library is not paused',
+      () async {
+        offline = true;
+        final c = container();
+        await player(c).play(const StagedUploadPreview('i1'));
+        expect(state(c).status, PreviewStatus.needsConnection);
+        expect(library.relinquishes, 0);
+        expect(engines, isEmpty);
+      },
+    );
 
     test('the token may not go to this server: unavailable, library not '
         'paused', () async {
@@ -462,8 +520,11 @@ void main() {
       gate!.complete();
       gate = null;
       await pumpEventQueue();
-      expect(library.relinquishes, 0,
-          reason: 'a preview paused before it started never takes the output');
+      expect(
+        library.relinquishes,
+        0,
+        reason: 'a preview paused before it started never takes the output',
+      );
       expect(focus.holder, isNot(AudioOutput.preview));
       expect(state(c).status, PreviewStatus.paused);
       expect(state(c).source, const StagedUploadPreview('i1'));
@@ -673,7 +734,8 @@ void main() {
         final back = focus.beforePlay(AudioOutput.queue);
         await pumpEventQueue();
         engine.emit(
-            const EngineTransportState(false, EngineProcessingState.idle));
+          const EngineTransportState(false, EngineProcessingState.idle),
+        );
         expect(await back, isTrue);
         unawaited(player(c).play(const LibraryTrackPreview('t2')));
         await pumpEventQueue();
@@ -741,7 +803,9 @@ void main() {
       expect(engine.stops, 1);
       expect(state(c).status, PreviewStatus.idle);
       expect(granted, isNull, reason: 'the engine still reports playing');
-      engine.emit(const EngineTransportState(false, EngineProcessingState.idle));
+      engine.emit(
+        const EngineTransportState(false, EngineProcessingState.idle),
+      );
       await pumpEventQueue();
       expect(granted, isTrue);
     });
@@ -764,7 +828,9 @@ void main() {
       final engine = await playing(c);
       final back = focus.beforePlay(AudioOutput.queue);
       await pumpEventQueue();
-      engine.emit(const EngineTransportState(false, EngineProcessingState.idle));
+      engine.emit(
+        const EngineTransportState(false, EngineProcessingState.idle),
+      );
       expect(await back, isTrue);
       unawaited(player(c).resume());
       await pumpEventQueue();
@@ -791,16 +857,19 @@ void main() {
       expect(library.calls, isEmpty);
       expect(state(c).status, PreviewStatus.idle);
       expect(state(c).source, isNull);
-      expect(focus.yieldedBy(AudioOutput.queue), isTrue,
-          reason: 'the library stays paused for the user to resume');
+      expect(
+        focus.yieldedBy(AudioOutput.queue),
+        isTrue,
+        reason: 'the library stays paused for the user to resume',
+      );
     });
 
-    test('a finished preview reports completed and keeps the output',
-        () async {
+    test('a finished preview reports completed and keeps the output', () async {
       final c = container();
       final engine = await playing(c);
       engine.emit(
-          const EngineTransportState(true, EngineProcessingState.completed));
+        const EngineTransportState(true, EngineProcessingState.completed),
+      );
       await pumpEventQueue();
       expect(state(c).status, PreviewStatus.completed);
       expect(focus.holder, AudioOutput.preview);
@@ -816,8 +885,11 @@ void main() {
       engine.finishLoad(null);
       await pumpEventQueue();
       expect(engines.fold<int>(0, (n, e) => n + e.plays), 0);
-      expect(engines.expand((e) => e.loads), hasLength(1),
-          reason: 'nothing admitted after quiesce');
+      expect(
+        engines.expand((e) => e.loads),
+        hasLength(1),
+        reason: 'nothing admitted after quiesce',
+      );
       expect(engine.disposed, isTrue);
       expect(focus.holder, isNull);
       expect(state(c).status, PreviewStatus.idle);
@@ -854,7 +926,8 @@ void main() {
       final c = container();
       final engine = await playing(c);
       engine.emit(
-          const EngineTransportState(true, EngineProcessingState.completed));
+        const EngineTransportState(true, EngineProcessingState.completed),
+      );
       await pumpEventQueue();
       unawaited(player(c).resume());
       await pumpEventQueue();
@@ -867,37 +940,42 @@ void main() {
 
     // The stop before a new load reports the old source's `completed`; that
     // must not strand the new preview.
-    test('U19-A-06 a preview of another item after a finished one plays',
-        () async {
-      final c = container();
-      final engine = await playing(c);
-      engine.emit(
-          const EngineTransportState(true, EngineProcessingState.completed));
-      await pumpEventQueue();
-      expect(state(c).status, PreviewStatus.completed);
+    test(
+      'U19-A-06 a preview of another item after a finished one plays',
+      () async {
+        final c = container();
+        final engine = await playing(c);
+        engine.emit(
+          const EngineTransportState(true, EngineProcessingState.completed),
+        );
+        await pumpEventQueue();
+        expect(state(c).status, PreviewStatus.completed);
 
-      unawaited(player(c).play(const StagedUploadPreview('i2')));
-      await pumpEventQueue();
-      engines.last.finishLoad(null);
-      await pumpEventQueue();
-      expect(state(c).status, PreviewStatus.playing);
-      expect(state(c).source, const StagedUploadPreview('i2'));
-      expect(engines.last.plays, greaterThanOrEqualTo(2));
-    });
+        unawaited(player(c).play(const StagedUploadPreview('i2')));
+        await pumpEventQueue();
+        engines.last.finishLoad(null);
+        await pumpEventQueue();
+        expect(state(c).status, PreviewStatus.playing);
+        expect(state(c).source, const StagedUploadPreview('i2'));
+        expect(engines.last.plays, greaterThanOrEqualTo(2));
+      },
+    );
 
     test('U19-A-06 a finished preview still reports completed after a later '
         'one finishes too', () async {
       final c = container();
       final engine = await playing(c);
       engine.emit(
-          const EngineTransportState(true, EngineProcessingState.completed));
+        const EngineTransportState(true, EngineProcessingState.completed),
+      );
       await pumpEventQueue();
       unawaited(player(c).play(const StagedUploadPreview('i2')));
       await pumpEventQueue();
       engines.last.finishLoad(null);
       await pumpEventQueue();
       engines.last.emit(
-          const EngineTransportState(true, EngineProcessingState.completed));
+        const EngineTransportState(true, EngineProcessingState.completed),
+      );
       await pumpEventQueue();
       expect(state(c).status, PreviewStatus.completed);
     });
@@ -946,21 +1024,25 @@ void main() {
     });
 
     Future<(ProviderContainer, PreviewPlayer, FakePreviewEngine)>
-        playing() async {
-      final c = testContainer(overrides: [
-        audioFocusProvider.overrideWithValue(focus),
-        previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
-          baseUrl: 'http://srv:1',
-          mediaToken: 'mt',
-          mayAttachToken: () async => true,
-          isOffline: () => false,
-        )),
-        previewEngineFactoryProvider.overrideWithValue(() {
-          final engine = FakePreviewEngine();
-          engines.add(engine);
-          return engine;
-        }),
-      ]);
+    playing() async {
+      final c = testContainer(
+        overrides: [
+          audioFocusProvider.overrideWithValue(focus),
+          previewSourceUrisProvider.overrideWithValue(
+            PreviewSourceUris(
+              baseUrl: 'http://srv:1',
+              mediaToken: 'mt',
+              mayAttachToken: () async => true,
+              isOffline: () => false,
+            ),
+          ),
+          previewEngineFactoryProvider.overrideWithValue(() {
+            final engine = FakePreviewEngine();
+            engines.add(engine);
+            return engine;
+          }),
+        ],
+      );
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
       unawaited(player.play(const StagedUploadPreview('i1')));
@@ -1043,8 +1125,9 @@ void main() {
       final c = testContainer();
       // Only this participant's place; the full list is pinned once, in
       // local_reset_service_test.dart.
-      expect([for (final q in c.read(localQuiescablesProvider)) q.quiesceName],
-          containsAllInOrder(['listens', 'preview', 'history']));
+      expect([
+        for (final q in c.read(localQuiescablesProvider)) q.quiesceName,
+      ], containsAllInOrder(['listens', 'preview', 'history']));
     });
 
     test('quiescing never builds a preview player', () async {
@@ -1060,20 +1143,24 @@ void main() {
       final focus = AudioFocus(_NoSession(), timer: FakeTimers().create);
       addTearDown(focus.dispose);
       final engines = <FakePreviewEngine>[];
-      final c = testContainer(overrides: [
-        audioFocusProvider.overrideWithValue(focus),
-        previewSourceUrisProvider.overrideWithValue(PreviewSourceUris(
-          baseUrl: 'http://srv:1',
-          mediaToken: 'mt',
-          mayAttachToken: () async => true,
-          isOffline: () => false,
-        )),
-        previewEngineFactoryProvider.overrideWithValue(() {
-          final engine = FakePreviewEngine();
-          engines.add(engine);
-          return engine;
-        }),
-      ]);
+      final c = testContainer(
+        overrides: [
+          audioFocusProvider.overrideWithValue(focus),
+          previewSourceUrisProvider.overrideWithValue(
+            PreviewSourceUris(
+              baseUrl: 'http://srv:1',
+              mediaToken: 'mt',
+              mayAttachToken: () async => true,
+              isOffline: () => false,
+            ),
+          ),
+          previewEngineFactoryProvider.overrideWithValue(() {
+            final engine = FakePreviewEngine();
+            engines.add(engine);
+            return engine;
+          }),
+        ],
+      );
       c.listen(previewPlayerProvider, (_, _) {});
       final player = c.read(previewPlayerProvider.notifier);
       unawaited(player.play(const StagedUploadPreview('i1')));

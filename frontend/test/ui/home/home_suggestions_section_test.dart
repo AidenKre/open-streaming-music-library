@@ -119,7 +119,9 @@ void main() {
       harness.wrap(
         inScaffold ? const Scaffold(body: HomePage()) : const HomePage(),
         overrides: [
-          homeControlsProvider.overrideWithValue(FakeHomeControls(const HomeRecentsEmpty(filtered: false))),
+          homeControlsProvider.overrideWithValue(
+            FakeHomeControls(const HomeRecentsEmpty(filtered: false)),
+          ),
           homeSuggestionsControlsProvider.overrideWithValue(fake),
         ],
       ),
@@ -151,7 +153,10 @@ void main() {
       expect(ids.indexOf(HomeSectionIds.moreFromArtists), recents + 2);
       final keys = {for (final s in specs) s.id: s.hidePreferenceKey};
       expect(keys[HomeSectionIds.rediscover], HomeSectionIds.rediscover);
-      expect(keys[HomeSectionIds.moreFromArtists], HomeSectionIds.moreFromArtists);
+      expect(
+        keys[HomeSectionIds.moreFromArtists],
+        HomeSectionIds.moreFromArtists,
+      );
       expect(keys[HomeSectionIds.recents], isNull);
     });
 
@@ -195,7 +200,9 @@ void main() {
   });
 
   group('states', () {
-    testWidgets('loading keeps the rail extent under the title', (tester) async {
+    testWidgets('loading keeps the rail extent under the title', (
+      tester,
+    ) async {
       await pumpHome(tester, settle: false);
       expect(find.text('Rediscover'), findsOneWidget);
       expect(_body(HomeSectionIds.rediscover), findsOneWidget);
@@ -232,8 +239,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('emptied by the Downloaded chip keeps the title and says so',
-        (tester) async {
+    testWidgets('emptied by the Downloaded chip keeps the title and says so', (
+      tester,
+    ) async {
       fake.set(_rd, _ready(const [], emptiedByFilter: true));
       fake.set(_more, _ready(const []));
       await pumpHome(tester);
@@ -309,7 +317,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a pointer on a rail is reported for that rail', (tester) async {
+    testWidgets('a pointer on a rail is reported for that rail', (
+      tester,
+    ) async {
       fake.set(_rd, _ready(['a', 'b']));
       fake.set(_more, _ready(['c']));
       await pumpHome(tester);
@@ -317,16 +327,16 @@ void main() {
         tester.getCenter(find.byKey(const ValueKey('track:c'))),
       );
       await tester.pump();
-      expect(
-        fake.engagement.last,
-        (_more, const RailEngagement(atStart: true, pointerDown: true)),
-      );
+      expect(fake.engagement.last, (
+        _more,
+        const RailEngagement(atStart: true, pointerDown: true),
+      ));
       await gesture.up();
       await tester.pump();
-      expect(
-        fake.engagement.last,
-        (_more, const RailEngagement(atStart: true, pointerDown: false)),
-      );
+      expect(fake.engagement.last, (
+        _more,
+        const RailEngagement(atStart: true, pointerDown: false),
+      ));
       await teardownTree(tester);
     });
   });

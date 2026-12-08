@@ -50,8 +50,9 @@ void main() {
   late TestOffline offline;
   var seq = 0;
 
-  Future<void> listen(String ref, double seconds) =>
-      db.into(db.historyEvents).insert(
+  Future<void> listen(String ref, double seconds) => db
+      .into(db.historyEvents)
+      .insert(
         HistoryEventsCompanion.insert(
           eventUuid: 'p-${(seq++).toString().padLeft(5, '0')}',
           kind: 'play',
@@ -76,8 +77,13 @@ void main() {
       await seed.album(10, artistId: 1, name: 'One');
       await seed.album(20, artistId: 2, name: 'Two');
       // Two leaders with the same title, then 120 tied tracks (100 s each).
-      await seed.track('same-a', artistId: 1, albumId: 10, title: 'Same',
-          downloaded: true);
+      await seed.track(
+        'same-a',
+        artistId: 1,
+        albumId: 10,
+        title: 'Same',
+        downloaded: true,
+      );
       await seed.track('same-b', artistId: 2, albumId: 20, title: 'Same');
       await listen('same-a', 500);
       await listen('same-b', 400);
@@ -108,26 +114,30 @@ void main() {
     await pumpEventQueue();
     final rows = await db.select(db.historyEvents).get();
     final counter = await db
-        .customSelect("SELECT value FROM local_counters "
-            "WHERE key = 'history_content'")
+        .customSelect(
+          "SELECT value FROM local_counters "
+          "WHERE key = 'history_content'",
+        )
         .getSingleOrNull();
     return (rows.length, counter?.read<int>('value'));
   }
 
   Future<List<(String, String)>> clicks() async {
     await pumpEventQueue();
-    final rows = await (db.select(db.historyEvents)
-          ..where((e) => e.kind.equals('clicked'))
-          ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
-        .get();
+    final rows =
+        await (db.select(db.historyEvents)
+              ..where((e) => e.kind.equals('clicked'))
+              ..orderBy([(e) => OrderingTerm(expression: e.localId)]))
+            .get();
     return [for (final r in rows) (r.entityType, r.entityRef)];
   }
 
   Future<List<String>> activatedQueue() async {
-    final rows = await (db.select(db.queueSessionItems)
-          ..where((i) => i.sessionId.equals(player.activated.last))
-          ..orderBy([(i) => OrderingTerm(expression: i.position)]))
-        .get();
+    final rows =
+        await (db.select(db.queueSessionItems)
+              ..where((i) => i.sessionId.equals(player.activated.last))
+              ..orderBy([(i) => OrderingTerm(expression: i.position)]))
+            .get();
     return [for (final r in rows) r.uuidId];
   }
 
@@ -148,13 +158,18 @@ void main() {
   Future<ListeningStatsControls> openStats() async {
     final c = container.read(listeningStatsControllerFactoryProvider)();
     addTearDown(c.dispose);
-    await until(c, () => c.state is StatsReady && c.topLists != null,
-        'stats never ready');
+    await until(
+      c,
+      () => c.state is StatsReady && c.topLists != null,
+      'stats never ready',
+    );
     return c;
   }
 
-  ListeningRankingControls openRanking(StatsRankingKind kind,
-      ListeningStatsControls stats) {
+  ListeningRankingControls openRanking(
+    StatsRankingKind kind,
+    ListeningStatsControls stats,
+  ) {
     final r = container.read(listeningRankingControllerFactoryProvider)(
       kind,
       stats.token!,
@@ -171,8 +186,11 @@ void main() {
       if (++guard > 5) fail('paging did not end');
       final before = r.cards!.length;
       r.loadMore();
-      await until(r, () => r.cards!.length > before || r.failed || r.expired,
-          'no further page');
+      await until(
+        r,
+        () => r.cards!.length > before || r.failed || r.expired,
+        'no further page',
+      );
     }
     expect(r.failed, isFalse);
     return [for (final c in r.cards!) _key(c)];
@@ -194,8 +212,10 @@ void main() {
     expect(keys.skip(2), [
       for (var i = 0; i < 120; i++) 'track:tie-${i.toString().padLeft(3, '0')}',
     ], reason: 'ties by uuid, complete, no gap');
-    expect([for (final c in ranking.cards!) c.rank],
-        [for (var r = 1; r <= 122; r++) r]);
+    expect(
+      [for (final c in ranking.cards!) c.rank],
+      [for (var r = 1; r <= 122; r++) r],
+    );
     expect(await historyState(), before);
     expect(player.activated, isEmpty);
   });
@@ -204,8 +224,7 @@ void main() {
     final stats = await openStats();
     final ranking = openRanking(StatsRankingKind.tracks, stats);
     await until(ranking, () => ranking.cards != null, 'no first page');
-    expect(ranking.cards!.take(10).map(_key),
-        stats.topLists!.tracks.map(_key));
+    expect(ranking.cards!.take(10).map(_key), stats.topLists!.tracks.map(_key));
   });
 
   test('a rename after the snapshot expires See all: the page keeps what it '
@@ -247,8 +266,10 @@ void main() {
     final stats = await openStats();
     final tracks = stats.topLists!.tracks;
     expect(tracks.take(2).map(_key), ['track:same-a', 'track:same-b']);
-    expect(tracks.take(2).map((c) => (c.entity as TrackEntity).track.title),
-        ['Same', 'Same']);
+    expect(tracks.take(2).map((c) => (c.entity as TrackEntity).track.title), [
+      'Same',
+      'Same',
+    ]);
   });
 
   test('offline: the statistics load from local history', () async {

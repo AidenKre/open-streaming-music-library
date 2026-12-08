@@ -227,9 +227,18 @@ class ListeningRankingController
     _watch = _ref
         .read(listeningStatsRepositoryProvider)
         .watchCurrent(
-          trackUuids: [for (final e in ids) if (e is TrackUI) e.uuidId],
-          artistIds: [for (final e in ids) if (e is ArtistUI) e.id],
-          albumIds: [for (final e in ids) if (e is AlbumUI) e.id],
+          trackUuids: [
+            for (final e in ids)
+              if (e is TrackUI) e.uuidId,
+          ],
+          artistIds: [
+            for (final e in ids)
+              if (e is ArtistUI) e.id,
+          ],
+          albumIds: [
+            for (final e in ids)
+              if (e is AlbumUI) e.id,
+          ],
         )
         .listen((current) {
           _current = current;

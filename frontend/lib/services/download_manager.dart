@@ -3,8 +3,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 
-import 'package:drift/drift.dart'
-    show TableUpdate, UpdateKind, Variable;
+import 'package:drift/drift.dart' show TableUpdate, UpdateKind, Variable;
 import 'package:flutter/foundation.dart';
 
 import 'package:frontend/api/api_client.dart';
@@ -148,6 +147,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     CodecSupport Function()? codecSupportFn,
     OwnedFileCleanup? ownedFileCleanup,
     void Function()? onOwnedCleanupPending,
+
     /// Test seam: replaces the downloader the manager would build. When it
     /// is given, `apiClient`, `onNetworkFailure`, `directoryProvider`,
     /// `ownedFileCleanup` and `onOwnedCleanupPending` are not used for the
@@ -170,13 +170,17 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
        _streamQualityFn = streamQualityFn,
        _codecSupportFn = codecSupportFn {
     if (deleteChunkSize < 1 || deleteChunkSize > maxDeleteChunkSize) {
-      throw ArgumentError.value(deleteChunkSize, 'deleteChunkSize',
-          'must be from 1 to $maxDeleteChunkSize');
+      throw ArgumentError.value(
+        deleteChunkSize,
+        'deleteChunkSize',
+        'must be from 1 to $maxDeleteChunkSize',
+      );
     }
     _status = DownloadStatusReader();
     _queue = DownloadQueue();
     _queue.addListener(notifyListeners);
-    _downloader = downloader ??
+    _downloader =
+        downloader ??
         TrackDownloader(
           db: db,
           coverArtStore: coverArtStore,
@@ -243,8 +247,8 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       if (seenUuids.contains(t.uuidId)) continue;
       // A damaged download is replaced like a re-download: the
       // kept file stays until the new one is committed.
-      final replaces = replacements[t.uuidId] ??
-          (t.isDownloadDamaged ? t.filePath : null);
+      final replaces =
+          replacements[t.uuidId] ?? (t.isDownloadDamaged ? t.filePath : null);
       if (replaces == null &&
           t.isDownloaded &&
           await File(t.filePath!).exists()) {
@@ -254,9 +258,8 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
       // A damaged download is replaced at the quality it was downloaded at
       // (kept with the mark), unless a quality was explicitly chosen.
       final stored = t.downloadedQuality;
-      final requested = !explicitQuality &&
-              t.isDownloadDamaged &&
-              isValidQuality(stored)
+      final requested =
+          !explicitQuality && t.isDownloadDamaged && isValidQuality(stored)
           ? stored!
           : quality;
       final delivered = _deliveredQuality(t, requested);
@@ -327,7 +330,9 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     for (final t in tracks) {
       final hasFile = t.filePath != null && await File(t.filePath!).exists();
       // A damaged download is never "already at this quality".
-      if (hasFile && !force && !t.isDownloadDamaged &&
+      if (hasFile &&
+          !force &&
+          !t.isDownloadDamaged &&
           _qualityMatches(t, _deliveredQuality(t, quality).quality)) {
         continue; // already at the requested quality
       }
@@ -372,8 +377,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   Future<int> redownloadStale(
     List<TrackUI> tracks, {
     required String fallbackQuality,
-  }) =>
-      _redownloadAtStoredQuality(tracks, fallbackQuality: fallbackQuality);
+  }) => _redownloadAtStoredQuality(tracks, fallbackQuality: fallbackQuality);
 
   /// Replaces damaged downloads at the quality each was
   /// downloaded at (kept with the mark), [fallbackQuality] when unknown.
@@ -382,8 +386,7 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   Future<int> redownloadDamaged(
     List<TrackUI> tracks, {
     required String fallbackQuality,
-  }) =>
-      _redownloadAtStoredQuality(tracks, fallbackQuality: fallbackQuality);
+  }) => _redownloadAtStoredQuality(tracks, fallbackQuality: fallbackQuality);
 
   Future<int> _redownloadAtStoredQuality(
     List<TrackUI> tracks, {
@@ -398,7 +401,11 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     var failed = 0;
     for (final entry in byQuality.entries) {
       try {
-        await enqueueTracksAtQuality(entry.value, quality: entry.key, force: true);
+        await enqueueTracksAtQuality(
+          entry.value,
+          quality: entry.key,
+          force: true,
+        );
       } catch (e) {
         failed += entry.value.length;
         developer.log(
@@ -450,8 +457,9 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
   /// `_commitDownload` can't restore the row after we null it out.
   Future<void> deleteDownload(String uuidId) async {
     await _pool.fenceUuid(uuidId);
-    final token = (await ServerBindingRepository(_db).current())
-        ?.localBindingId;
+    final token = (await ServerBindingRepository(
+      _db,
+    ).current())?.localBindingId;
     final pending = await _dropDownloads([uuidId], token);
     if (pending) _onOwnedCleanupPending?.call();
     _status.bumpVersion();
@@ -467,8 +475,9 @@ class DownloadManager extends ChangeNotifier implements LocalResettable {
     await _pool.fenceUuids(uuidList);
     if (_disposed) return;
 
-    final token = (await ServerBindingRepository(_db).current())
-        ?.localBindingId;
+    final token = (await ServerBindingRepository(
+      _db,
+    ).current())?.localBindingId;
     var pending = false;
     final chunkSize = _deleteChunkSize;
     try {

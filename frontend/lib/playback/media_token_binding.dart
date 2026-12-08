@@ -45,25 +45,26 @@ enum MediaTokenAction {
 }
 
 MediaTokenAction mediaTokenActionFor(BindingGateState state) => switch (state) {
-      BindingVerified() => MediaTokenAction.refresh,
-      BindingDifferentServer() => MediaTokenAction.releaseAll,
-      BindingUnverified() ||
-      BindingSignedOut() ||
-      BindingNoSession() =>
-        MediaTokenAction.releaseAhead,
-      BindingIdle() || BindingVerifying() => MediaTokenAction.none,
-    };
+  BindingVerified() => MediaTokenAction.refresh,
+  BindingDifferentServer() => MediaTokenAction.releaseAll,
+  BindingUnverified() ||
+  BindingSignedOut() ||
+  BindingNoSession() => MediaTokenAction.releaseAhead,
+  BindingIdle() || BindingVerifying() => MediaTokenAction.none,
+};
 
 /// Whether remote streams cannot be played now (offline, or the server check
 /// failed), read at call time. The playback core and the engine treat a
 /// stream then like a non-downloaded item offline.
-final streamsUnavailableProvider = Provider<bool Function()>((ref) => () =>
-    _streamsUnavailable(
-      offline: ref.read(offlineModeProvider),
-      gateState: () => ref.read(serverBindingGateProvider).state,
-      lastVerdictFailed: () =>
-          ref.read(serverBindingGateProvider).lastVerdictFailed,
-    ));
+final streamsUnavailableProvider = Provider<bool Function()>(
+  (ref) =>
+      () => _streamsUnavailable(
+        offline: ref.read(offlineModeProvider),
+        gateState: () => ref.read(serverBindingGateProvider).state,
+        lastVerdictFailed: () =>
+            ref.read(serverBindingGateProvider).lastVerdictFailed,
+      ),
+);
 
 /// The reactive form of [streamsUnavailableProvider], for the screens to
 /// watch: it rebuilds on offline changes and on every gate state. A pending

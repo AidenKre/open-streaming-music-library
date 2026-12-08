@@ -18,8 +18,10 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/api/authenticated_client.dart' show TokenWithheldException;
-import 'package:frontend/api/library_tools_api.dart' show LibraryToolsRequestAborted;
+import 'package:frontend/api/authenticated_client.dart'
+    show TokenWithheldException;
+import 'package:frontend/api/library_tools_api.dart'
+    show LibraryToolsRequestAborted;
 import 'package:frontend/models/dto/library_tools_dtos.dart';
 import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
@@ -87,14 +89,13 @@ void main() {
 
   /// What the server answers to the next previews: per uuid, its current
   /// revision and flags (default: live at the base sent).
-  void serverSays(
-    Map<String, Map<String, dynamic> Function(int base)> byUuid,
-  ) {
+  void serverSays(Map<String, Map<String, dynamic> Function(int base)> byUuid) {
     h.api.onPreview = (targets) async => DeletionPreviewDto.fromJson({
       'targets': [
         for (final t in targets)
-          (byUuid[t.uuidId] ??
-              (base) => previewTargetJson(t.uuidId, base))(t.baseRevision),
+          (byUuid[t.uuidId] ?? (base) => previewTargetJson(t.uuidId, base))(
+            t.baseRevision,
+          ),
       ],
     });
   }
@@ -124,7 +125,9 @@ void main() {
         'server decides (sign-off OPEN-8-07 row 2)', () async {
       select('a', 1);
       select('b', 2);
-      serverSays({'a': (base) => previewTargetJson('a', base, fileUnchecked: true)});
+      serverSays({
+        'a': (base) => previewTargetJson('a', base, fileUnchecked: true),
+      });
       final p = await previewed();
       expect(p.targets.first.verdict, PreviewVerdict.fileStatusUnknown);
       expect(review.canConfirm, isTrue);
@@ -164,25 +167,27 @@ void main() {
       expect(review.canConfirm, isFalse);
     });
 
-    test('an answer for a selection that changed meanwhile is dropped',
-        () async {
-      final answer = Completer<DeletionPreviewDto>();
-      h.api.onPreview = (_) => answer.future;
-      select('a', 1);
-      final pending = review.requestPreview();
-      await h.pump();
-      expect(review.stage, ReviewStage.previewing);
-      select('b', 2);
-      answer.complete(
-        DeletionPreviewDto.fromJson({
-          'targets': [previewTargetJson('a', 1)],
-        }),
-      );
-      await pending;
-      await h.pump();
-      expect(review.preview, isNull);
-      expect(review.canConfirm, isFalse);
-    });
+    test(
+      'an answer for a selection that changed meanwhile is dropped',
+      () async {
+        final answer = Completer<DeletionPreviewDto>();
+        h.api.onPreview = (_) => answer.future;
+        select('a', 1);
+        final pending = review.requestPreview();
+        await h.pump();
+        expect(review.stage, ReviewStage.previewing);
+        select('b', 2);
+        answer.complete(
+          DeletionPreviewDto.fromJson({
+            'targets': [previewTargetJson('a', 1)],
+          }),
+        );
+        await pending;
+        await h.pump();
+        expect(review.preview, isNull);
+        expect(review.canConfirm, isFalse);
+      },
+    );
 
     // Only a sync that touched the selection makes the preview
     // stale; a no-op sync (every resume, every macOS refocus) or one that
@@ -205,7 +210,9 @@ void main() {
     test('a sync that deleted other tracks keeps the preview', () async {
       select('a', 1);
       final shown = await previewed();
-      (c.read(trackSyncProvider.notifier) as RunOnceTrackSync).runOnce(deleted: {'z'});
+      (c.read(trackSyncProvider.notifier) as RunOnceTrackSync).runOnce(
+        deleted: {'z'},
+      );
       await h.pump();
       expect(review.preview, same(shown));
       expect(review.message, isNull);
@@ -215,7 +222,9 @@ void main() {
         'stale and says so', () async {
       select('a', 1);
       await previewed();
-      (c.read(trackSyncProvider.notifier) as RunOnceTrackSync).runOnce(deleted: {'a'});
+      (c.read(trackSyncProvider.notifier) as RunOnceTrackSync).runOnce(
+        deleted: {'a'},
+      );
       await h.pump();
       expect(review.preview, isNull);
       expect(review.canConfirm, isFalse);
@@ -244,26 +253,28 @@ void main() {
       expect(review.message, serverSentence);
     });
 
-    test('the switch known to be off: nothing sent, the reason shown',
-        () async {
-      h.feature = const AdvertisedFeature(
-        LibraryToolsFeature(
-          version: 1,
-          serverDelete: false,
-          duplicateReview: false,
-        ),
-        fromCache: false,
-      );
-      select('a', 1);
-      await review.requestPreview();
-      await h.pump();
-      expect(h.api.calls, isEmpty);
-      expect(review.stage, ReviewStage.failed);
-      expect(
-        review.message,
-        unavailableText(DeleteJobsUnavailableReason.switchedOff),
-      );
-    });
+    test(
+      'the switch known to be off: nothing sent, the reason shown',
+      () async {
+        h.feature = const AdvertisedFeature(
+          LibraryToolsFeature(
+            version: 1,
+            serverDelete: false,
+            duplicateReview: false,
+          ),
+          fromCache: false,
+        );
+        select('a', 1);
+        await review.requestPreview();
+        await h.pump();
+        expect(h.api.calls, isEmpty);
+        expect(review.stage, ReviewStage.failed);
+        expect(
+          review.message,
+          unavailableText(DeleteJobsUnavailableReason.switchedOff),
+        );
+      },
+    );
 
     test('a network failure: no preview, a plain message', () async {
       h.api.onPreview = (_) async =>
@@ -379,10 +390,12 @@ void main() {
       // Not an answer from the server: the session closed while the preview
       // was waiting, so "unexpected answer" would be untrue; it keeps the
       // generic words.
-      test('a request stopped as the session closed keeps today\'s words',
-          () async {
-        expect(await messageWhen(const LibraryToolsRequestAborted()), reach);
-      });
+      test(
+        'a request stopped as the session closed keeps today\'s words',
+        () async {
+          expect(await messageWhen(const LibraryToolsRequestAborted()), reach);
+        },
+      );
     });
   });
 
@@ -428,15 +441,17 @@ void main() {
       expect(review.canConfirm, isTrue);
     });
 
-    test('Refresh of a ready target changes nothing and sends nothing',
-        () async {
-      select('a', 1);
-      await previewed();
-      await review.refreshTarget('a');
-      await h.pump();
-      expect(selected(), [('a', 1)]);
-      expect(h.api.callsOf('preview'), hasLength(1));
-    });
+    test(
+      'Refresh of a ready target changes nothing and sends nothing',
+      () async {
+        select('a', 1);
+        await previewed();
+        await review.refreshTarget('a');
+        await h.pump();
+        expect(selected(), [('a', 1)]);
+        expect(h.api.callsOf('preview'), hasLength(1));
+      },
+    );
 
     test('Remove drops the track and previews the rest', () async {
       serverSays({'b': (base) => previewTargetJson('b', base, busy: true)});
@@ -485,8 +500,7 @@ void main() {
       expect(h.job('op-1'), isNotNull);
     });
 
-    test('a preview that is no longer the current one sends nothing',
-        () async {
+    test('a preview that is no longer the current one sends nothing', () async {
       select('a', 1);
       final old = await previewed();
       await review.requestPreview(); // a newer preview of the same selection
@@ -513,11 +527,12 @@ void main() {
     });
 
     test('a sync that deleted the track finished while the confirmation was '
-        'open: nothing sent',
-        () async {
+        'open: nothing sent', () async {
       select('a', 1);
       final shown = await previewed();
-      (c.read(trackSyncProvider.notifier) as RunOnceTrackSync).runOnce(deleted: {'a'});
+      (c.read(trackSyncProvider.notifier) as RunOnceTrackSync).runOnce(
+        deleted: {'a'},
+      );
       await h.pump();
       expect(await review.confirm(shown, confirmedCount: 1), isFalse);
       await h.pump();
@@ -538,19 +553,20 @@ void main() {
       expect(h.api.callsOf('createJob'), ['createJob op-1']);
     });
 
-    test('a count that is not the preview\'s is refused with nothing written',
-        () async {
-      select('a', 1);
-      select('b', 2);
-      final shown = await previewed();
-      expect(await review.confirm(shown, confirmedCount: 3), isFalse);
-      await h.pump();
-      expect(await h.submissions(), isEmpty);
-      expect(selected(), [('a', 1), ('b', 2)]);
-    });
+    test(
+      'a count that is not the preview\'s is refused with nothing written',
+      () async {
+        select('a', 1);
+        select('b', 2);
+        final shown = await previewed();
+        expect(await review.confirm(shown, confirmedCount: 3), isFalse);
+        await h.pump();
+        expect(await h.submissions(), isEmpty);
+        expect(selected(), [('a', 1), ('b', 2)]);
+      },
+    );
 
-    test('a not-confirmable preview is refused with nothing written',
-        () async {
+    test('a not-confirmable preview is refused with nothing written', () async {
       serverSays({'a': (base) => previewTargetJson('a', base, busy: true)});
       select('a', 1);
       await review.requestPreview();
@@ -596,8 +612,10 @@ void main() {
       expect(await review.confirm(shown, confirmedCount: 1), isFalse);
       await h.pump();
       expect(review.stage, ReviewStage.ready);
-      expect(review.message,
-          "This device couldn't start the deletion. Nothing was sent.");
+      expect(
+        review.message,
+        "This device couldn't start the deletion. Nothing was sent.",
+      );
       expect(h.api.callsOf('createJob'), isEmpty);
     });
 

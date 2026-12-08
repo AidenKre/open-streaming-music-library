@@ -23,9 +23,7 @@ void main() {
     tester.view.physicalSize = const Size(800, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(home: DeleteJobsPage(controls: fake)),
-    );
+    await tester.pumpWidget(MaterialApp(home: DeleteJobsPage(controls: fake)));
     await tester.pump();
   }
 
@@ -145,7 +143,10 @@ void main() {
         find.descendant(of: row, matching: find.textContaining('ID ')),
         findsNothing,
       );
-      expect(find.descendant(of: row, matching: find.text('Deleted')), findsOne);
+      expect(
+        find.descendant(of: row, matching: find.text('Deleted')),
+        findsOne,
+      );
       await teardownTree(tester);
     });
 
@@ -211,7 +212,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('an unconfirmed job says the answer is unknown', (tester) async {
+    testWidgets('an unconfirmed job says the answer is unknown', (
+      tester,
+    ) async {
       fake.jobs = [
         DeleteJobView(
           operationUuid: 'op1',
@@ -250,7 +253,10 @@ void main() {
         ),
       ];
       await pumpPage(tester);
-      expect(find.text(deletionErrorText('library_delete_disabled')), findsNothing);
+      expect(
+        find.text(deletionErrorText('library_delete_disabled')),
+        findsNothing,
+      );
       expect(find.text(deletionErrorText(null)), findsNothing);
       await teardownTree(tester);
     });

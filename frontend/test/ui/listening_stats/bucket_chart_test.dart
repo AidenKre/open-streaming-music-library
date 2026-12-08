@@ -26,9 +26,11 @@ void main() {
   group('bar geometry', () {
     test('heights are proportional to the values, bottoms on the baseline, '
         'one slot per bucket in order', () {
-      final rects = BucketChartPainter(const [0, 30, 60]).barRects(
-        const Size(300, 100),
-      );
+      final rects = BucketChartPainter(const [
+        0,
+        30,
+        60,
+      ]).barRects(const Size(300, 100));
       expect(rects, hasLength(3));
       expect([for (final r in rects) r.height], [0, 50, 100]);
       for (final r in rects) {
@@ -42,21 +44,27 @@ void main() {
     });
 
     test('an all-zero range draws no bar height (nothing invented)', () {
-      final rects = BucketChartPainter(const [0, 0, 0, 0]).barRects(
-        const Size(400, 120),
-      );
+      final rects = BucketChartPainter(const [
+        0,
+        0,
+        0,
+        0,
+      ]).barRects(const Size(400, 120));
       expect([for (final r in rects) r.height], [0, 0, 0, 0]);
     });
 
     test('no buckets, no bars', () {
-      expect(BucketChartPainter(const []).barRects(const Size(100, 100)),
-          isEmpty);
+      expect(
+        BucketChartPainter(const []).barRects(const Size(100, 100)),
+        isEmpty,
+      );
     });
 
     test('a tiny value next to a big one still scales linearly', () {
-      final rects = BucketChartPainter(const [1, 1000]).barRects(
-        const Size(200, 1000),
-      );
+      final rects = BucketChartPainter(const [
+        1,
+        1000,
+      ]).barRects(const Size(200, 1000));
       expect(rects[0].height, closeTo(1, 1e-9));
       expect(rects[1].height, closeTo(1000, 1e-9));
     });
@@ -136,8 +144,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the chart tells screen readers where the values are',
-      (tester) async {
+  testWidgets('the chart tells screen readers where the values are', (
+    tester,
+  ) async {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(
       MaterialApp(

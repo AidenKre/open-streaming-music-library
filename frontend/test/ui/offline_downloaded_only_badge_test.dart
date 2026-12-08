@@ -54,29 +54,33 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('ArtistsPage hides DownloadedOnlyBadge when online',
-      (tester) async {
+  testWidgets('ArtistsPage hides DownloadedOnlyBadge when online', (
+    tester,
+  ) async {
     await pumpPage(tester, const ArtistsPage(), offline: false, seeded: true);
     expect(find.byType(DownloadedOnlyBadge), findsNothing);
     await teardownTree(tester);
   });
 
-  testWidgets('AlbumsPage shows DownloadedOnlyBadge when offline',
-      (tester) async {
+  testWidgets('AlbumsPage shows DownloadedOnlyBadge when offline', (
+    tester,
+  ) async {
     await pumpPage(tester, const AlbumsPage(), offline: true, seeded: true);
     expect(find.byType(DownloadedOnlyBadge), findsOneWidget);
     await teardownTree(tester);
   });
 
-  testWidgets('AlbumsPage hides DownloadedOnlyBadge when online',
-      (tester) async {
+  testWidgets('AlbumsPage hides DownloadedOnlyBadge when online', (
+    tester,
+  ) async {
     await pumpPage(tester, const AlbumsPage(), offline: false, seeded: true);
     expect(find.byType(DownloadedOnlyBadge), findsNothing);
     await teardownTree(tester);
   });
 
-  testWidgets('SearchPage hides DownloadedOnlyBadge when online',
-      (tester) async {
+  testWidgets('SearchPage hides DownloadedOnlyBadge when online', (
+    tester,
+  ) async {
     await pumpPage(tester, const SearchPage(), offline: false);
     expect(find.byType(DownloadedOnlyBadge), findsNothing);
     await teardownTree(tester);

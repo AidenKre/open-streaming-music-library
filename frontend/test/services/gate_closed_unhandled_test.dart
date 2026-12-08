@@ -336,26 +336,28 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('a send that waits for the check without a limit', () {
-    test('without an abort trigger: only its caller gets the closed gate',
-        () async {
-      final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
-        final gate = _WatchedGate(db);
-        var sent = 0;
-        final send = sendWhenVerified(
-          gate,
-          () async => ++sent,
-          wait: BindingWait.untilVerified,
-        );
-        await gate.waiterPresent;
-        gate.dispose();
-        await expectLater(send, throwsA(isA<BindingGateClosedException>()));
-        await _afterQueuedWork();
-        expect(sent, 0);
-        await db.close();
-      });
-      expect(errors, isEmpty);
-    });
+    test(
+      'without an abort trigger: only its caller gets the closed gate',
+      () async {
+        final errors = await _unhandled(() async {
+          final db = AppDatabase(NativeDatabase.memory());
+          final gate = _WatchedGate(db);
+          var sent = 0;
+          final send = sendWhenVerified(
+            gate,
+            () async => ++sent,
+            wait: BindingWait.untilVerified,
+          );
+          await gate.waiterPresent;
+          gate.dispose();
+          await expectLater(send, throwsA(isA<BindingGateClosedException>()));
+          await _afterQueuedWork();
+          expect(sent, 0);
+          await db.close();
+        });
+        expect(errors, isEmpty);
+      },
+    );
 
     test('with an abort trigger that has not fired: only its caller gets the '
         'closed gate', () async {
@@ -429,21 +431,23 @@ void main() {
   });
 
   group("a manager's wait for the check", () {
-    test('closed while waiting: only its caller gets the closed gate',
-        () async {
-      final errors = await _unhandled(() async {
-        final db = AppDatabase(NativeDatabase.memory());
-        final gate = _WatchedGate(db);
-        final wait = GateWait(gate: gate, closing: Completer<void>().future);
-        final token = wait.token();
-        await gate.waiterPresent;
-        gate.dispose();
-        await expectLater(token, throwsA(isA<BindingGateClosedException>()));
-        await _afterQueuedWork();
-        await db.close();
-      });
-      expect(errors, isEmpty);
-    });
+    test(
+      'closed while waiting: only its caller gets the closed gate',
+      () async {
+        final errors = await _unhandled(() async {
+          final db = AppDatabase(NativeDatabase.memory());
+          final gate = _WatchedGate(db);
+          final wait = GateWait(gate: gate, closing: Completer<void>().future);
+          final token = wait.token();
+          await gate.waiterPresent;
+          gate.dispose();
+          await expectLater(token, throwsA(isA<BindingGateClosedException>()));
+          await _afterQueuedWork();
+          await db.close();
+        });
+        expect(errors, isEmpty);
+      },
+    );
 
     test('ended by its closing first: the later close is handled', () async {
       final errors = await _unhandled(() async {
@@ -549,7 +553,9 @@ void main() {
           await seedTestBinding(db);
           final c = _scope(
             db,
-            extra: [recoverablesProvider.overrideWithValue([member])],
+            extra: [
+              recoverablesProvider.overrideWithValue([member]),
+            ],
           );
           final gate = c.read(serverBindingGateProvider) as _WatchedGate;
           unawaited(
@@ -614,9 +620,8 @@ void main() {
           final gate = _WatchedGate(db);
           final h = DupHarness();
           h.pages['open']![null] = dupPage([dupPair('a1', 'b1')]);
-          h.api.onDismissPair = (a, b) => gate
-              .awaitVerified()
-              .then((_) => dupStatus(a, b, 'dismissed'));
+          h.api.onDismissPair = (a, b) =>
+              gate.awaitVerified().then((_) => dupStatus(a, b, 'dismissed'));
           final dup = await h.open();
           expect(dup.setAside(dup.pairs.first), isTrue);
           await gate.waiterPresent;

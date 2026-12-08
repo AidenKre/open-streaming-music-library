@@ -84,12 +84,14 @@ void main() {
     });
 
     test('bitrateKbps: null means unknown, 0 is kept as a real value', () {
-      final unknown = TrackMetadataDto.fromJson(
-        {..._minimalMetadataJson(), 'bitrate_kbps': null},
-      );
-      final zero = TrackMetadataDto.fromJson(
-        {..._minimalMetadataJson(), 'bitrate_kbps': 0},
-      );
+      final unknown = TrackMetadataDto.fromJson({
+        ..._minimalMetadataJson(),
+        'bitrate_kbps': null,
+      });
+      final zero = TrackMetadataDto.fromJson({
+        ..._minimalMetadataJson(),
+        'bitrate_kbps': 0,
+      });
       expect(unknown.bitrateKbps, isNull);
       expect(zero.bitrateKbps, 0.0);
     });

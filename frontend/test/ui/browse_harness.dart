@@ -71,32 +71,32 @@ class RecordingRequests extends PlaybackRequests {
     audio.intents.add(request.intent);
     audio.calls.add(switch (request) {
       PlayQuery() => {
-          'method': 'playFromQueue',
-          'uuid': request.currentUuid,
-          'sourceType': request.source.sourceType,
-          'artistId': request.source.artistId,
-          'albumId': request.source.albumId,
-          'orderParams': request.order,
-          'downloadedOnly': request.downloadedOnly,
-        },
+        'method': 'playFromQueue',
+        'uuid': request.currentUuid,
+        'sourceType': request.source.sourceType,
+        'artistId': request.source.artistId,
+        'albumId': request.source.albumId,
+        'orderParams': request.order,
+        'downloadedOnly': request.downloadedOnly,
+      },
       PlayList() => {
-          'method': 'playFromTrackList',
-          'uuids': request.uuids,
-          'uuid': request.uuids[request.startIndex],
-          'sourceType': request.source.sourceType,
-        },
+        'method': 'playFromTrackList',
+        'uuids': request.uuids,
+        'uuid': request.uuids[request.startIndex],
+        'sourceType': request.source.sourceType,
+      },
       Enqueue() => {
-          'method': request.position == EnqueuePosition.next
-              ? 'playNext'
-              : 'addToQueue',
-          'uuids': request.uuids,
-        },
+        'method': request.position == EnqueuePosition.next
+            ? 'playNext'
+            : 'addToQueue',
+        'uuids': request.uuids,
+      },
       PlayCollection() => {
-          'method': 'playCollection',
-          'collection': request.collection,
-          'uuids': request.uuids,
-          'shuffle': request.shuffle,
-        },
+        'method': 'playCollection',
+        'collection': request.collection,
+        'uuids': request.uuids,
+        'shuffle': request.shuffle,
+      },
     });
     return const Accepted(1);
   }
@@ -107,7 +107,12 @@ class RecordingRequests extends PlaybackRequests {
 /// the production path, which bumps `downloadStatusVersionProvider`.
 class BrowseHarness {
   BrowseHarness._(
-      this.db, this.tempDir, this.coverStore, this.manager, this._ownsDirectory);
+    this.db,
+    this.tempDir,
+    this.coverStore,
+    this.manager,
+    this._ownsDirectory,
+  );
 
   final AppDatabase db;
   final Directory tempDir;
@@ -120,8 +125,10 @@ class BrowseHarness {
   /// With [directory] the harness borrows it: [dispose] leaves it in place
   /// and empties it, so the next case starts from an empty directory.
   /// Without one the harness makes its own and [dispose] deletes it.
-  static Future<BrowseHarness> create(AppDatabase db,
-      {Directory? directory}) async {
+  static Future<BrowseHarness> create(
+    AppDatabase db, {
+    Directory? directory,
+  }) async {
     final tempDir =
         directory ?? await Directory.systemTemp.createTemp('browse-harness');
     final coverStore = await LocalCoverArtStore.create(
@@ -168,8 +175,9 @@ class BrowseHarness {
         appInfoProvider.overrideWith((ref) async => appInfo),
         conversionJobsProvider.overrideWith(EmptyConversionJobs.new),
         queuePlayerProvider.overrideWith(() => audio),
-        playbackRequestsProvider
-            .overrideWith((ref) => RecordingRequests(ref, audio)),
+        playbackRequestsProvider.overrideWith(
+          (ref) => RecordingRequests(ref, audio),
+        ),
         if (repository != null)
           browseRepositoryProvider.overrideWithValue(repository),
         ...overrides,

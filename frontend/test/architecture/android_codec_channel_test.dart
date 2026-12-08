@@ -16,10 +16,9 @@ void main() {
   final kotlin = File(_mainActivity).readAsStringSync();
 
   test("the Kotlin channel is CodecSupport's channel", () {
-    final names = RegExp(r'MethodChannel\([^,]+,\s*"([^"]+)"\)')
-        .allMatches(kotlin)
-        .map((m) => m.group(1))
-        .toList();
+    final names = RegExp(
+      r'MethodChannel\([^,]+,\s*"([^"]+)"\)',
+    ).allMatches(kotlin).map((m) => m.group(1)).toList();
     expect(names, [CodecSupport.channel.name]);
   });
 
@@ -32,33 +31,41 @@ void main() {
       return <String>[];
     });
     addTearDown(
-        () => messenger.setMockMethodCallHandler(CodecSupport.channel, null));
+      () => messenger.setMockMethodCallHandler(CodecSupport.channel, null),
+    );
     await CodecSupport.probe(isWeb: false, platform: TargetPlatform.android);
-    final handled = RegExp(r'call\.method == "([^"]+)"')
-        .allMatches(kotlin)
-        .map((m) => m.group(1))
-        .toList();
+    final handled = RegExp(
+      r'call\.method == "([^"]+)"',
+    ).allMatches(kotlin).map((m) => m.group(1)).toList();
     expect(asked, isNotEmpty);
     expect(handled, asked.toSet().toList());
   });
 
-  test('every codec key the Kotlin side can answer is an AudioCodecFamily name',
-      () {
-    final keys = [
-      ...RegExp(r'mutableListOf\(([^)]*)\)')
-          .allMatches(kotlin)
-          .expand((m) => RegExp(r'"([^"]+)"').allMatches(m.group(1)!))
-          .map((m) => m.group(1)!),
-      ...RegExp(r'"([^"]+)" to "audio/')
-          .allMatches(kotlin)
-          .map((m) => m.group(1)!),
-    ];
-    expect(keys, isNotEmpty);
-    final families = {for (final f in AudioCodecFamily.values) f.name};
-    expect([for (final k in keys) if (!families.contains(k)) k], isEmpty,
-        reason: 'keys: $keys');
-    for (final k in keys) {
-      expect(AudioCodecFamily.of(k)?.name, k, reason: k);
-    }
-  });
+  test(
+    'every codec key the Kotlin side can answer is an AudioCodecFamily name',
+    () {
+      final keys = [
+        ...RegExp(r'mutableListOf\(([^)]*)\)')
+            .allMatches(kotlin)
+            .expand((m) => RegExp(r'"([^"]+)"').allMatches(m.group(1)!))
+            .map((m) => m.group(1)!),
+        ...RegExp(
+          r'"([^"]+)" to "audio/',
+        ).allMatches(kotlin).map((m) => m.group(1)!),
+      ];
+      expect(keys, isNotEmpty);
+      final families = {for (final f in AudioCodecFamily.values) f.name};
+      expect(
+        [
+          for (final k in keys)
+            if (!families.contains(k)) k,
+        ],
+        isEmpty,
+        reason: 'keys: $keys',
+      );
+      for (final k in keys) {
+        expect(AudioCodecFamily.of(k)?.name, k, reason: k);
+      }
+    },
+  );
 }

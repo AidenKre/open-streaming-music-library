@@ -77,19 +77,14 @@ Widget buildCard(
           total: effectiveCounts.total,
         ),
       ),
-      libraryActionsProvider.overrideWithValue(
-        actions ?? FakeLibraryActions(),
-      ),
+      libraryActionsProvider.overrideWithValue(actions ?? FakeLibraryActions()),
     ],
     child: MaterialApp(
       home: Scaffold(
         body: SizedBox(
           width: 200,
           height: 280,
-          child: AlbumCard(
-            album: album,
-            onTap: () {},
-          ),
+          child: AlbumCard(album: album, onTap: () {}),
         ),
       ),
     ),
@@ -98,24 +93,18 @@ Widget buildCard(
 
 void main() {
   group('AlbumCard cover art', () {
-    testWidgets(
-      'shows fallback album icon when no cover art',
-      (tester) async {
-        await tester.pumpWidget(buildCard(_album));
+    testWidgets('shows fallback album icon when no cover art', (tester) async {
+      await tester.pumpWidget(buildCard(_album));
 
-        expect(find.byIcon(Icons.album), findsOneWidget);
-        expect(find.byType(Image), findsNothing);
-      },
-    );
+      expect(find.byIcon(Icons.album), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+    });
 
-    testWidgets(
-      'shows Image when coverArtId is set',
-      (tester) async {
-        await tester.pumpWidget(buildCard(_albumWithArt));
+    testWidgets('shows Image when coverArtId is set', (tester) async {
+      await tester.pumpWidget(buildCard(_albumWithArt));
 
-        expect(find.byType(Image), findsOneWidget);
-      },
-    );
+      expect(find.byType(Image), findsOneWidget);
+    });
 
     testWidgets(
       'single album shows library_music_outlined fallback icon when no art',
@@ -126,14 +115,11 @@ void main() {
       },
     );
 
-    testWidgets(
-      'displays album name correctly',
-      (tester) async {
-        await tester.pumpWidget(buildCard(_album));
+    testWidgets('displays album name correctly', (tester) async {
+      await tester.pumpWidget(buildCard(_album));
 
-        expect(find.text('Test Album'), findsOneWidget);
-      },
-    );
+      expect(find.text('Test Album'), findsOneWidget);
+    });
   });
 
   group('AlbumCard download state', () {
@@ -144,22 +130,22 @@ void main() {
       expect(find.byIcon(Icons.download_done), findsOneWidget);
     });
 
-    testWidgets('omits downloaded badge when not fully downloaded',
-        (tester) async {
+    testWidgets('omits downloaded badge when not fully downloaded', (
+      tester,
+    ) async {
       await tester.pumpWidget(buildCard(_album, downloaded: false));
       await tester.pumpAndSettle();
 
       expect(find.byIcon(Icons.download_done), findsNothing);
     });
 
-    testWidgets('long-press menu shows Download for un-downloaded album',
-        (tester) async {
+    testWidgets('long-press menu shows Download for un-downloaded album', (
+      tester,
+    ) async {
       final actions = FakeLibraryActions();
-      await tester.pumpWidget(buildCard(
-        actions: actions,
-        _album,
-        downloaded: false,
-      ));
+      await tester.pumpWidget(
+        buildCard(actions: actions, _album, downloaded: false),
+      );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.byType(AlbumCard));
@@ -173,14 +159,13 @@ void main() {
       expect(actions.calls, ['download album(3,7)']);
     });
 
-    testWidgets('long-press menu shows Delete downloads when downloaded',
-        (tester) async {
+    testWidgets('long-press menu shows Delete downloads when downloaded', (
+      tester,
+    ) async {
       final actions = FakeLibraryActions();
-      await tester.pumpWidget(buildCard(
-        actions: actions,
-        _album,
-        downloaded: true,
-      ));
+      await tester.pumpWidget(
+        buildCard(actions: actions, _album, downloaded: true),
+      );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.byType(AlbumCard));
@@ -194,14 +179,17 @@ void main() {
       expect(actions.calls, ['deleteDownloads album(3,7)']);
     });
 
-    testWidgets('offline: no Download row (downloading needs the server)',
-          (tester) async {
-      await tester.pumpWidget(buildCard(
-        _album,
-        downloaded: false,
-        offline: true,
-        counts: (downloaded: 0, total: 10),
-      ));
+    testWidgets('offline: no Download row (downloading needs the server)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildCard(
+          _album,
+          downloaded: false,
+          offline: true,
+          counts: (downloaded: 0, total: 10),
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.byType(AlbumCard));
@@ -212,10 +200,7 @@ void main() {
     });
 
     testWidgets('split tile shows chevron icon', (tester) async {
-      await tester.pumpWidget(buildCard(
-        _album,
-        downloaded: false,
-      ));
+      await tester.pumpWidget(buildCard(_album, downloaded: false));
       await tester.pumpAndSettle();
 
       await tester.longPress(find.byType(AlbumCard));
@@ -225,14 +210,13 @@ void main() {
       expect(find.byIcon(Icons.chevron_right), findsOneWidget);
     });
 
-    testWidgets('chevron opens quality sheet and downloads at that quality',
-        (tester) async {
+    testWidgets('chevron opens quality sheet and downloads at that quality', (
+      tester,
+    ) async {
       final actions = FakeLibraryActions();
-      await tester.pumpWidget(buildCard(
-        actions: actions,
-        _album,
-        downloaded: false,
-      ));
+      await tester.pumpWidget(
+        buildCard(actions: actions, _album, downloaded: false),
+      );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.byType(AlbumCard));
@@ -257,24 +241,26 @@ void main() {
       // Partial plays its downloads offline.
       'partially downloaded: queue actions enabled, delete available',
       (tester) async {
-        await tester.pumpWidget(buildCard(
-          _album,
-          offline: true,
-          counts: (downloaded: 3, total: 10),
-        ));
+        await tester.pumpWidget(
+          buildCard(_album, offline: true, counts: (downloaded: 3, total: 10)),
+        );
         await tester.pumpAndSettle();
 
         await tester.longPress(find.byType(AlbumCard));
         await tester.pumpAndSettle();
 
-        final playNext = tester.widget<ListTile>(find.ancestor(
-          of: find.text('Play Next'),
-          matching: find.byType(ListTile),
-        ));
-        final addToQueue = tester.widget<ListTile>(find.ancestor(
-          of: find.text('Add to Queue'),
-          matching: find.byType(ListTile),
-        ));
+        final playNext = tester.widget<ListTile>(
+          find.ancestor(
+            of: find.text('Play Next'),
+            matching: find.byType(ListTile),
+          ),
+        );
+        final addToQueue = tester.widget<ListTile>(
+          find.ancestor(
+            of: find.text('Add to Queue'),
+            matching: find.byType(ListTile),
+          ),
+        );
         expect(playNext.enabled, isTrue);
         expect(addToQueue.enabled, isTrue);
         expect(find.text('Delete downloads'), findsOneWidget);
@@ -282,20 +268,20 @@ void main() {
     );
 
     testWidgets('fully downloaded: queue actions enabled', (tester) async {
-      await tester.pumpWidget(buildCard(
-        _album,
-        offline: true,
-        counts: (downloaded: 10, total: 10),
-      ));
+      await tester.pumpWidget(
+        buildCard(_album, offline: true, counts: (downloaded: 10, total: 10)),
+      );
       await tester.pumpAndSettle();
 
       await tester.longPress(find.byType(AlbumCard));
       await tester.pumpAndSettle();
 
-      final playNext = tester.widget<ListTile>(find.ancestor(
-        of: find.text('Play Next'),
-        matching: find.byType(ListTile),
-      ));
+      final playNext = tester.widget<ListTile>(
+        find.ancestor(
+          of: find.text('Play Next'),
+          matching: find.byType(ListTile),
+        ),
+      );
       expect(playNext.enabled, isTrue);
     });
   });
@@ -319,8 +305,10 @@ void main() {
     final handle = tester.ensureSemantics();
     await tester.pumpWidget(buildCard(_album));
     await tester.pumpAndSettle();
-    expect(find.bySemanticsLabel(RegExp(r'^Album, Test Album, by Test Artist')),
-        findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'^Album, Test Album, by Test Artist')),
+      findsOneWidget,
+    );
     handle.dispose();
   });
 }

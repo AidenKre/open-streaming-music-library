@@ -25,9 +25,7 @@ class AppLifecycleService {
   final Ref _ref;
 
   void changed(AppLifecycleState state) {
-    _ref
-        .read(historySyncTriggersProvider)
-        .setForeground(_isForeground(state));
+    _ref.read(historySyncTriggersProvider).setForeground(_isForeground(state));
     if (state == AppLifecycleState.resumed) {
       unawaited(
         _ref.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume),
@@ -40,21 +38,20 @@ class AppLifecycleService {
 }
 
 bool _isForeground(AppLifecycleState state) => switch (state) {
-      AppLifecycleState.resumed => true,
-      AppLifecycleState.inactive => _isDesktop,
-      AppLifecycleState.hidden ||
-      AppLifecycleState.paused ||
-      AppLifecycleState.detached =>
-        false,
-    };
+  AppLifecycleState.resumed => true,
+  AppLifecycleState.inactive => _isDesktop,
+  AppLifecycleState.hidden ||
+  AppLifecycleState.paused ||
+  AppLifecycleState.detached => false,
+};
 
 bool get _isDesktop => switch (defaultTargetPlatform) {
-      TargetPlatform.macOS ||
-      TargetPlatform.windows ||
-      TargetPlatform.linux =>
-        true,
-      _ => false,
-    };
+  TargetPlatform.macOS ||
+  TargetPlatform.windows ||
+  TargetPlatform.linux => true,
+  _ => false,
+};
 
-final appLifecycleServiceProvider =
-    Provider<AppLifecycleService>((ref) => AppLifecycleService(ref));
+final appLifecycleServiceProvider = Provider<AppLifecycleService>(
+  (ref) => AppLifecycleService(ref),
+);

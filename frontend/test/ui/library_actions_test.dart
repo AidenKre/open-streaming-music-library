@@ -23,7 +23,8 @@ import 'package:frontend/ui/library_actions.dart';
 import 'browse_harness.dart';
 import '../helpers/no_server_api.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/library_seed.dart'
+    show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
@@ -42,7 +43,10 @@ class _RecordingDownloads extends DownloadManager {
   final calls = <String>[];
 
   @override
-  Future<void> enqueueTracks(List<TrackUI> tracks, {required String quality}) async =>
+  Future<void> enqueueTracks(
+    List<TrackUI> tracks, {
+    required String quality,
+  }) async =>
       calls.add('enqueue:${tracks.map((t) => t.uuidId).join(',')}:$quality');
 
   @override
@@ -50,7 +54,8 @@ class _RecordingDownloads extends DownloadManager {
     List<TrackUI> tracks, {
     required String quality,
     bool force = false,
-  }) async => calls.add('atQuality:${tracks.map((t) => t.uuidId).join(',')}:$quality');
+  }) async =>
+      calls.add('atQuality:${tracks.map((t) => t.uuidId).join(',')}:$quality');
 
   @override
   Future<void> deleteDownloadsForUuids(Iterable<String> uuids) async =>
@@ -95,12 +100,35 @@ void main() {
   // Album 2 (2010) is first in artist 1's grid; its tracks are inserted out
   // of order.
   const seed = [
-    SeedTrack(uuid: 'a1', title: 'a1', artistId: 1, artist: 'Ann',
-        albumId: 1, album: 'Old', albumYear: 2001),
-    SeedTrack(uuid: 'n2', title: 'n2', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'New', albumYear: 2010, trackNumber: 2),
-    SeedTrack(uuid: 'n1', title: 'n1', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'New', albumYear: 2010, trackNumber: 1),
+    SeedTrack(
+      uuid: 'a1',
+      title: 'a1',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 1,
+      album: 'Old',
+      albumYear: 2001,
+    ),
+    SeedTrack(
+      uuid: 'n2',
+      title: 'n2',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'New',
+      albumYear: 2010,
+      trackNumber: 2,
+    ),
+    SeedTrack(
+      uuid: 'n1',
+      title: 'n1',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'New',
+      albumYear: 2010,
+      trackNumber: 1,
+    ),
   ];
 
   setUp(() async {
@@ -123,8 +151,9 @@ void main() {
         browseRepositoryProvider.overrideWithValue(repo),
         downloadManagerProvider.overrideWithValue(downloads),
         queuePlayerProvider.overrideWith(() => audio),
-        playbackRequestsProvider
-            .overrideWith((ref) => RecordingRequests(ref, audio)),
+        playbackRequestsProvider.overrideWith(
+          (ref) => RecordingRequests(ref, audio),
+        ),
         offlineModeProvider.overrideWith(() => offline),
         downloadQualityProvider.overrideWithValue('320'),
       ],
@@ -142,41 +171,59 @@ void main() {
     for (final t in await repo.watchTracks().first) t.uuidId: t,
   };
 
-  for (final (label, command) in <(String, Future<void> Function(LibraryActionControls))>[
-    ('Play Next', (a) => a.playNext(const ArtistScope(artistId: 1))),
-    ('Add to Queue', (a) => a.addToQueue(const ArtistScope(artistId: 1))),
-    ('Download', (a) => a.download(const ArtistScope(artistId: 1))),
-    ('Download at quality', (a) => a.downloadAtQuality(const ArtistScope(artistId: 1), '128')),
-    ('Delete downloads', (a) => a.deleteDownloads(const ArtistScope(artistId: 1))),
-  ]) {
-    test('$label stops if its session ends during the membership read', () async {
-      final tracks = await tracksByUuid();
-      repo.pendingMembers = Completer<List<TrackUI>>();
-      final pending = command(actions());
-      expect(repo.offlineArgs, [false], reason: 'membership is in flight');
-      disposeContainer();
-      final completion = expectLater(pending, completes);
-      repo.pendingMembers!.complete(tracks.values.toList());
-      await completion;
-      expect(audio.calls, isEmpty);
-      expect(downloads.calls, isEmpty);
-    });
+  for (final (label, command)
+      in <(String, Future<void> Function(LibraryActionControls))>[
+        ('Play Next', (a) => a.playNext(const ArtistScope(artistId: 1))),
+        ('Add to Queue', (a) => a.addToQueue(const ArtistScope(artistId: 1))),
+        ('Download', (a) => a.download(const ArtistScope(artistId: 1))),
+        (
+          'Download at quality',
+          (a) => a.downloadAtQuality(const ArtistScope(artistId: 1), '128'),
+        ),
+        (
+          'Delete downloads',
+          (a) => a.deleteDownloads(const ArtistScope(artistId: 1)),
+        ),
+      ]) {
+    test(
+      '$label stops if its session ends during the membership read',
+      () async {
+        final tracks = await tracksByUuid();
+        repo.pendingMembers = Completer<List<TrackUI>>();
+        final pending = command(actions());
+        expect(repo.offlineArgs, [false], reason: 'membership is in flight');
+        disposeContainer();
+        final completion = expectLater(pending, completes);
+        repo.pendingMembers!.complete(tracks.values.toList());
+        await completion;
+        expect(audio.calls, isEmpty);
+        expect(downloads.calls, isEmpty);
+      },
+    );
   }
 
   test('Play next on an album queues its tracks in album order', () async {
     await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
     expect(audio.calls, [
-      {'method': 'playNext', 'uuids': ['n1', 'n2']},
+      {
+        'method': 'playNext',
+        'uuids': ['n1', 'n2'],
+      },
     ]);
   });
 
-  test('Add to queue on an artist follows the grid, then album order',
-      () async {
-    await actions().addToQueue(const ArtistScope(artistId: 1));
-    expect(audio.calls, [
-      {'method': 'addToQueue', 'uuids': ['n1', 'n2', 'a1']},
-    ]);
-  });
+  test(
+    'Add to queue on an artist follows the grid, then album order',
+    () async {
+      await actions().addToQueue(const ArtistScope(artistId: 1));
+      expect(audio.calls, [
+        {
+          'method': 'addToQueue',
+          'uuids': ['n1', 'n2', 'a1'],
+        },
+      ]);
+    },
+  );
 
   test('a scope with no members submits nothing', () async {
     await actions().playNext(const AlbumScope(artistId: 1, albumId: 99));
@@ -184,73 +231,86 @@ void main() {
     expect(audio.calls, isEmpty);
   });
 
-  test('the controller passes the observed offline state to the model',
-      () async {
-    container.read(offlineModeProvider);
-    offline.set(true);
-    await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
-    offline.set(false);
-    await actions().download(const AlbumScope(artistId: 1, albumId: 2));
-    expect(repo.offlineArgs, [true, false]);
-  });
+  test(
+    'the controller passes the observed offline state to the model',
+    () async {
+      container.read(offlineModeProvider);
+      offline.set(true);
+      await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
+      offline.set(false);
+      await actions().download(const AlbumScope(artistId: 1, albumId: 2));
+      expect(repo.offlineArgs, [true, false]);
+    },
+  );
 
-  test('offline, Play next on an album queues only its downloads (6A.1a)',
-      () async {
-    await markDownloaded(db, 'n2');
-    container.read(offlineModeProvider);
-    offline.set(true);
-    await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
-    await actions().addToQueue(const ArtistScope(artistId: 1));
-    expect(audio.calls, [
-      {'method': 'playNext', 'uuids': ['n2']},
-      {'method': 'addToQueue', 'uuids': ['n2']},
-    ]);
-  });
+  test(
+    'offline, Play next on an album queues only its downloads (6A.1a)',
+    () async {
+      await markDownloaded(db, 'n2');
+      container.read(offlineModeProvider);
+      offline.set(true);
+      await actions().playNext(const AlbumScope(artistId: 1, albumId: 2));
+      await actions().addToQueue(const ArtistScope(artistId: 1));
+      expect(audio.calls, [
+        {
+          'method': 'playNext',
+          'uuids': ['n2'],
+        },
+        {
+          'method': 'addToQueue',
+          'uuids': ['n2'],
+        },
+      ]);
+    },
+  );
 
   // A guard for the offline narrowing above: Delete must still reach every
   // member's file (a damaged download included) and fence every member's
   // queued download, and Download every missing member.
-  test('offline, Download and Delete act on the whole collection (6A.1a)',
-      () async {
-    await markDownloaded(db, 'n1');
-    await (db.update(db.tracks)..where((t) => t.uuidId.equals('n2'))).write(
-      const TracksCompanion(
-        filePath: Value('/downloads/n2.flac'),
-        damagedFilePath: Value('/downloads/n2.bad'),
-      ),
-    );
-    container.read(offlineModeProvider);
-    offline.set(true);
-    await actions().deleteDownloads(const ArtistScope(artistId: 1));
-    await actions().download(const AlbumScope(artistId: 1, albumId: 2));
-    await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
-    expect(downloads.calls, [
-      'delete:n1,n2,a1',
-      'enqueue:n1,n2:320',
-      'atQuality:n1,n2,a1:128',
-    ]);
-  });
+  test(
+    'offline, Download and Delete act on the whole collection (6A.1a)',
+    () async {
+      await markDownloaded(db, 'n1');
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals('n2'))).write(
+        const TracksCompanion(
+          filePath: Value('/downloads/n2.flac'),
+          damagedFilePath: Value('/downloads/n2.bad'),
+        ),
+      );
+      container.read(offlineModeProvider);
+      offline.set(true);
+      await actions().deleteDownloads(const ArtistScope(artistId: 1));
+      await actions().download(const AlbumScope(artistId: 1, albumId: 2));
+      await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
+      expect(downloads.calls, [
+        'delete:n1,n2,a1',
+        'enqueue:n1,n2:320',
+        'atQuality:n1,n2,a1:128',
+      ]);
+    },
+  );
 
-  test('Play from a list starts the explicit list at the chosen track',
-      () async {
-    final t = await tracksByUuid();
-    await actions().playFromList(
-      [t['n2']!, t['a1']!, t['n1']!],
-      1,
-      source: 'search',
-    );
-    expect(audio.calls, [
-      {
-        'method': 'playFromTrackList',
-        'uuids': ['n2', 'a1', 'n1'],
-        'uuid': 'a1',
-        'sourceType': 'search',
-      },
-    ]);
-  });
+  test(
+    'Play from a list starts the explicit list at the chosen track',
+    () async {
+      final t = await tracksByUuid();
+      await actions().playFromList(
+        [t['n2']!, t['a1']!, t['n1']!],
+        1,
+        source: 'search',
+      );
+      expect(audio.calls, [
+        {
+          'method': 'playFromTrackList',
+          'uuids': ['n2', 'a1', 'n1'],
+          'uuid': 'a1',
+          'sourceType': 'search',
+        },
+      ]);
+    },
+  );
 
-  test('a row tap in an album queues the album query in album order',
-      () async {
+  test('a row tap in an album queues the album query in album order', () async {
     final t = await tracksByUuid();
     await actions().playQuery(
       t['n2']!,
@@ -263,69 +323,98 @@ void main() {
     expect(call['sourceType'], 'album');
     expect(call['artistId'], 1);
     expect(call['albumId'], 2);
-    expect(identical(call['orderParams'], CollectionOrdering.albumTracks),
-        isTrue);
+    expect(
+      identical(call['orderParams'], CollectionOrdering.albumTracks),
+      isTrue,
+    );
     expect(call['downloadedOnly'], false);
   });
 
-  test('a row tap in the library queues the library query, filter kept',
-      () async {
-    final t = await tracksByUuid();
-    await actions().playQuery(t['a1']!, downloadedOnly: true);
-    final call = audio.calls.single;
-    expect(call['sourceType'], 'library');
-    expect(call['artistId'], isNull);
-    expect(call['albumId'], isNull);
-    expect(identical(call['orderParams'], CollectionOrdering.libraryTracks),
-        isTrue);
-    expect(call['downloadedOnly'], true);
-  });
+  test(
+    'a row tap in the library queues the library query, filter kept',
+    () async {
+      final t = await tracksByUuid();
+      await actions().playQuery(t['a1']!, downloadedOnly: true);
+      final call = audio.calls.single;
+      expect(call['sourceType'], 'library');
+      expect(call['artistId'], isNull);
+      expect(call['albumId'], isNull);
+      expect(
+        identical(call['orderParams'], CollectionOrdering.libraryTracks),
+        isTrue,
+      );
+      expect(call['downloadedOnly'], true);
+    },
+  );
 
-  test('Download uses the default quality; Download at quality overrides it',
-      () async {
-    await actions().download(const AlbumScope(artistId: 1, albumId: 2));
-    await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
-    expect(downloads.calls, [
-      'enqueue:n1,n2:320',
-      'atQuality:n1,n2,a1:128',
-    ]);
-  });
+  test(
+    'Download uses the default quality; Download at quality overrides it',
+    () async {
+      await actions().download(const AlbumScope(artistId: 1, albumId: 2));
+      await actions().downloadAtQuality(const ArtistScope(artistId: 1), '128');
+      expect(downloads.calls, ['enqueue:n1,n2:320', 'atQuality:n1,n2,a1:128']);
+    },
+  );
 
-  test('Delete downloads deletes every member, a single track included',
-      () async {
-    final t = await tracksByUuid();
-    await actions().deleteDownloads(const AlbumScope(artistId: 1, albumId: 2));
-    await actions().deleteDownloads(TrackScope(t['a1']!));
-    await actions().deleteDownloads(const AlbumScope(artistId: 1, albumId: 99));
-    expect(downloads.calls, [
-      'delete:n1,n2',
-      'delete:a1',
-    ]);
-  });
+  test(
+    'Delete downloads deletes every member, a single track included',
+    () async {
+      final t = await tracksByUuid();
+      await actions().deleteDownloads(
+        const AlbumScope(artistId: 1, albumId: 2),
+      );
+      await actions().deleteDownloads(TrackScope(t['a1']!));
+      await actions().deleteDownloads(
+        const AlbumScope(artistId: 1, albumId: 99),
+      );
+      expect(downloads.calls, ['delete:n1,n2', 'delete:a1']);
+    },
+  );
 
-  test('Play from a list ignores an empty list or an out-of-range start',
-      () async {
-    final t = await tracksByUuid();
-    await actions().playFromList(const [], 0, source: 'search');
-    await actions().playFromList([t['a1']!], 1, source: 'search');
-    await actions().playFromList([t['a1']!], -1, source: 'search');
-    expect(audio.calls, isEmpty);
-  });
+  test(
+    'Play from a list ignores an empty list or an out-of-range start',
+    () async {
+      final t = await tracksByUuid();
+      await actions().playFromList(const [], 0, source: 'search');
+      await actions().playFromList([t['a1']!], 1, source: 'search');
+      await actions().playFromList([t['a1']!], -1, source: 'search');
+      expect(audio.calls, isEmpty);
+    },
+  );
 
-  test('Play next on a compilation queues track order, not artist order',
-      () async {
-    await seedLibrary(db, const [
-      // Artist, title and uuid orders all disagree with track numbers.
-      SeedTrack(uuid: 'c-a', title: 'Aa', artistId: 9, artist: 'Amy',
-          albumId: 5, album: 'Hits', trackNumber: 2),
-      SeedTrack(uuid: 'c-z', title: 'Zz', artistId: 9, artist: 'Zed',
-          albumId: 5, album: 'Hits', trackNumber: 1),
-    ]);
-    await actions().playNext(const AlbumScope(artistId: 9, albumId: 5));
-    expect(audio.calls, [
-      {'method': 'playNext', 'uuids': ['c-z', 'c-a']},
-    ]);
-  });
+  test(
+    'Play next on a compilation queues track order, not artist order',
+    () async {
+      await seedLibrary(db, const [
+        // Artist, title and uuid orders all disagree with track numbers.
+        SeedTrack(
+          uuid: 'c-a',
+          title: 'Aa',
+          artistId: 9,
+          artist: 'Amy',
+          albumId: 5,
+          album: 'Hits',
+          trackNumber: 2,
+        ),
+        SeedTrack(
+          uuid: 'c-z',
+          title: 'Zz',
+          artistId: 9,
+          artist: 'Zed',
+          albumId: 5,
+          album: 'Hits',
+          trackNumber: 1,
+        ),
+      ]);
+      await actions().playNext(const AlbumScope(artistId: 9, albumId: 5));
+      expect(audio.calls, [
+        {
+          'method': 'playNext',
+          'uuids': ['c-z', 'c-a'],
+        },
+      ]);
+    },
+  );
 
   group('6A.2: collection Play and Shuffle', () {
     const album = AlbumScope(artistId: 1, albumId: 2);
@@ -343,39 +432,50 @@ void main() {
       ]);
     });
 
-    test('Shuffle submits the artist in grid order, from a random start',
-        () async {
-      expect(await actions().shuffle(artist), isA<Accepted>());
-      expect(audio.calls, [
-        {
-          'method': 'playCollection',
-          'collection': artist,
-          'uuids': ['n1', 'n2', 'a1'],
-          'shuffle': ShuffleStart.random,
-        },
-      ]);
-    });
+    test(
+      'Shuffle submits the artist in grid order, from a random start',
+      () async {
+        expect(await actions().shuffle(artist), isA<Accepted>());
+        expect(audio.calls, [
+          {
+            'method': 'playCollection',
+            'collection': artist,
+            'uuids': ['n1', 'n2', 'a1'],
+            'shuffle': ShuffleStart.random,
+          },
+        ]);
+      },
+    );
 
-    test('offline, Play and Shuffle submit only the downloaded members',
-        () async {
-      await markDownloaded(db, 'a1');
-      await markDownloaded(db, 'n2');
-      container.read(offlineModeProvider);
-      offline.set(true);
-      await actions().play(artist);
-      await actions().shuffle(album);
-      expect(repo.offlineArgs, [true, true]);
-      expect([for (final c in audio.calls) c['uuids']], [
-        ['n2', 'a1'],
-        ['n2'],
-      ]);
-    });
+    test(
+      'offline, Play and Shuffle submit only the downloaded members',
+      () async {
+        await markDownloaded(db, 'a1');
+        await markDownloaded(db, 'n2');
+        container.read(offlineModeProvider);
+        offline.set(true);
+        await actions().play(artist);
+        await actions().shuffle(album);
+        expect(repo.offlineArgs, [true, true]);
+        expect(
+          [for (final c in audio.calls) c['uuids']],
+          [
+            ['n2', 'a1'],
+            ['n2'],
+          ],
+        );
+      },
+    );
 
     test('a collection with no members submits nothing', () async {
-      expect(await actions().play(const AlbumScope(artistId: 1, albumId: 99)),
-          isA<RejectedEmpty>());
-      expect(await actions().shuffle(const ArtistScope(artistId: 42)),
-          isA<RejectedEmpty>());
+      expect(
+        await actions().play(const AlbumScope(artistId: 1, albumId: 99)),
+        isA<RejectedEmpty>(),
+      );
+      expect(
+        await actions().shuffle(const ArtistScope(artistId: 42)),
+        isA<RejectedEmpty>(),
+      );
       expect(audio.calls, isEmpty);
     });
 
@@ -404,49 +504,58 @@ void main() {
       ]);
     });
 
-    for (final (label, command) in <(String,
-        Future<PlaybackOutcome> Function(LibraryActionControls))>[
-      ('Play', (a) => a.play(album)),
-      ('Shuffle', (a) => a.shuffle(artist)),
-    ]) {
-      test('$label stops if its session ends during the membership read',
-          () async {
-        final tracks = await tracksByUuid();
-        repo.pendingMembers = Completer<List<TrackUI>>();
-        final pending = command(actions());
-        disposeContainer();
-        final completion = expectLater(pending, completes);
-        repo.pendingMembers!.complete(tracks.values.toList());
-        await completion;
-        expect(audio.calls, isEmpty);
-      });
+    for (final (label, command)
+        in <(String, Future<PlaybackOutcome> Function(LibraryActionControls))>[
+          ('Play', (a) => a.play(album)),
+          ('Shuffle', (a) => a.shuffle(artist)),
+        ]) {
+      test(
+        '$label stops if its session ends during the membership read',
+        () async {
+          final tracks = await tracksByUuid();
+          repo.pendingMembers = Completer<List<TrackUI>>();
+          final pending = command(actions());
+          disposeContainer();
+          final completion = expectLater(pending, completes);
+          repo.pendingMembers!.complete(tracks.values.toList());
+          await completion;
+          expect(audio.calls, isEmpty);
+        },
+      );
     }
   });
 
   group('5B.1: accepted intents and outcomes', () {
-    Future<TrackUI> trackOf(String uuid) async =>
-        (await repo.getTracksForScope(const ArtistScope(artistId: 1), offline: false))
-            .firstWhere((t) => t.uuidId == uuid);
+    Future<TrackUI> trackOf(String uuid) async => (await repo.getTracksForScope(
+      const ArtistScope(artistId: 1),
+      offline: false,
+    )).firstWhere((t) => t.uuidId == uuid);
 
     test('a one-track scope carries a track click intent', () async {
       final track = await trackOf('n1');
       await container.read(libraryActionsProvider).playNext(TrackScope(track));
-      await container.read(libraryActionsProvider).addToQueue(TrackScope(track));
+      await container
+          .read(libraryActionsProvider)
+          .addToQueue(TrackScope(track));
       expect(audio.intents, const [
         HistoryIntent.track('n1'),
         HistoryIntent.track('n1'),
       ]);
     });
 
-    test('album and artist scopes carry no click before readiness (6A.1a)',
-        () async {
-      await seedTestBinding(db, instanceId: 'srv-1'); // not reconciled
-      await container
-          .read(libraryActionsProvider)
-          .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
-      await container.read(libraryActionsProvider).playNext(const ArtistScope(artistId: 1));
-      expect(audio.intents, [null, null]);
-    });
+    test(
+      'album and artist scopes carry no click before readiness (6A.1a)',
+      () async {
+        await seedTestBinding(db, instanceId: 'srv-1'); // not reconciled
+        await container
+            .read(libraryActionsProvider)
+            .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
+        await container
+            .read(libraryActionsProvider)
+            .playNext(const ArtistScope(artistId: 1));
+        expect(audio.intents, [null, null]);
+      },
+    );
 
     test('under readiness, album and artist scopes carry one collection '
         'intent (6A.1a)', () async {
@@ -454,7 +563,9 @@ void main() {
       await container
           .read(libraryActionsProvider)
           .addToQueue(const AlbumScope(artistId: 1, albumId: 2));
-      await container.read(libraryActionsProvider).playNext(const ArtistScope(artistId: 1));
+      await container
+          .read(libraryActionsProvider)
+          .playNext(const ArtistScope(artistId: 1));
       expect(audio.intents, const [
         HistoryIntent('album', 'srv-1:2'),
         HistoryIntent('artist', 'srv-1:1'),
@@ -462,14 +573,15 @@ void main() {
     });
 
     test('row taps click the tapped track and surface the outcome', () async {
-      final tracks = await repo.getTracksForScope(const ArtistScope(artistId: 1),
-          offline: false);
+      final tracks = await repo.getTracksForScope(
+        const ArtistScope(artistId: 1),
+        offline: false,
+      );
       final outcome = await container
           .read(libraryActionsProvider)
           .playFromList(tracks, 1, source: 'search');
       expect(outcome, isA<Accepted>());
-      expect(audio.intents.single,
-          HistoryIntent.track(tracks[1].uuidId));
+      expect(audio.intents.single, HistoryIntent.track(tracks[1].uuidId));
       final query = await container
           .read(libraryActionsProvider)
           .playQuery(tracks[0], downloadedOnly: false);

@@ -54,11 +54,14 @@ final manifest = [for (var i = 0; i < count; i++) 'track:${uuidAt(i)}'];
 bool downloadedAt(int i) => i % 4 == 0;
 
 /// `entities` keys, or null while loading.
-List<String>? keysOf(SeeAllRecentsControls c) => c.entities?.map(keyOf).toList();
+List<String>? keysOf(SeeAllRecentsControls c) =>
+    c.entities?.map(keyOf).toList();
 
 class _RecordingFilters extends ChangeNotifier implements BrowseFilterControls {
   _RecordingFilters(this.policy, bool? initial)
-    : _filters = BrowseFilters(policy: policy).userSetDownloaded(initial ?? false),
+    : _filters = BrowseFilters(
+        policy: policy,
+      ).userSetDownloaded(initial ?? false),
       initial = initial;
   final OfflineFilterPolicy policy;
   final bool? initial;
@@ -102,9 +105,24 @@ void main() {
     await seed.album(1, artistId: 1, name: 'One');
     if (history) {
       for (var i = 0; i < count; i++) {
-        await seed.track(uuidAt(i), artistId: 1, albumId: 1, downloaded: downloadedAt(i));
-        await seed.click('track', uuidAt(i), at: 10 + i, eventUuid: 'o-${eventOf(i)}');
-        await seed.click('track', uuidAt(i), at: atOf(i), eventUuid: eventOf(i));
+        await seed.track(
+          uuidAt(i),
+          artistId: 1,
+          albumId: 1,
+          downloaded: downloadedAt(i),
+        );
+        await seed.click(
+          'track',
+          uuidAt(i),
+          at: 10 + i,
+          eventUuid: 'o-${eventOf(i)}',
+        );
+        await seed.click(
+          'track',
+          uuidAt(i),
+          at: atOf(i),
+          eventUuid: eventOf(i),
+        );
       }
     }
     offline = TestOffline(isOffline);
@@ -220,13 +238,14 @@ void main() {
       final filters = <_RecordingFilters>[];
       await start(
         overrides: [
-          browseFilterControllerFactoryProvider.overrideWithValue(
-            ({policy = OfflineFilterPolicy.autoApply, initial}) {
-              final f = _RecordingFilters(policy, initial);
-              filters.add(f);
-              return f;
-            },
-          ),
+          browseFilterControllerFactoryProvider.overrideWithValue(({
+            policy = OfflineFilterPolicy.autoApply,
+            initial,
+          }) {
+            final f = _RecordingFilters(policy, initial);
+            filters.add(f);
+            return f;
+          }),
         ],
       );
       final c = open(initialDownloaded: true);
@@ -265,17 +284,19 @@ void main() {
   });
 
   group('paging', () {
-    test('loading, then the first 50 in manifest order with more to come',
-        () async {
-      await start();
-      final c = open();
-      expect(c.entities, isNull);
-      expect(c.failed, isFalse);
-      await loaded(c, 50);
-      expect(keysOf(c), manifest.take(50).toList());
-      expect(c.hasMore, isTrue);
-      expect(c.notice, SnapshotStaleness.fresh);
-    });
+    test(
+      'loading, then the first 50 in manifest order with more to come',
+      () async {
+        await start();
+        final c = open();
+        expect(c.entities, isNull);
+        expect(c.failed, isFalse);
+        await loaded(c, 50);
+        expect(keysOf(c), manifest.take(50).toList());
+        expect(c.hasMore, isTrue);
+        expect(c.notice, SnapshotStaleness.fresh);
+      },
+    );
 
     test('more than 100 entries over three pages: exactly the manifest, no '
         'duplicates or skips, and nothing more after the last page', () async {
@@ -364,49 +385,59 @@ void main() {
       expect(c.notice, SnapshotStaleness.fresh);
 
       await seed.click('track', uuidAt(10), at: 999999, eventUuid: 'z-new');
-      await until(c, (c) => c.notice == SnapshotStaleness.newActivity, 'notice');
-    });
-
-    test('a newer click on an existing entity and an old-time pulled event '
-        'keep the order and raise New activity; Refresh captures both',
-        () async {
-      await start();
-      await seed.track('late', artistId: 1, albumId: 1);
-      final c = open();
-      await loaded(c, 50);
-
-      await seed.click('track', uuidAt(10), at: 999999, eventUuid: 'z-new');
-      await HistoryRepository(db).applyPage(
-        binding,
-        requestedAfter: 0,
-        page: pulledPage([
-          serverEvent(
-            HistoryEventPayload(
-              eventUuid: 'z-pulled',
-              kind: 'clicked',
-              entityType: 'track',
-              entityRef: 'late',
-              occurredAt: atOf(20),
-              secondsPlayed: null,
-              trackLength: null,
-            ),
-            1,
-          ),
-        ]),
+      await until(
+        c,
+        (c) => c.notice == SnapshotStaleness.newActivity,
+        'notice',
       );
-      await until(c, (c) => c.notice == SnapshotStaleness.newActivity, 'notice');
-      expect(keysOf(c), manifest.take(50).toList(), reason: 'no reorder');
-      expect(await loadAll(c), manifest, reason: 'old representative kept');
-
-      final epoch = c.snapshotEpoch;
-      c.refresh();
-      expect(c.snapshotEpoch, isNot(epoch));
-      final fresh = await loadAll(c);
-      expect(c.notice, SnapshotStaleness.fresh);
-      expect(fresh.first, manifest[10]);
-      expect(fresh, contains('track:late'));
-      expect(fresh, hasLength(count + 1));
     });
+
+    test(
+      'a newer click on an existing entity and an old-time pulled event '
+      'keep the order and raise New activity; Refresh captures both',
+      () async {
+        await start();
+        await seed.track('late', artistId: 1, albumId: 1);
+        final c = open();
+        await loaded(c, 50);
+
+        await seed.click('track', uuidAt(10), at: 999999, eventUuid: 'z-new');
+        await HistoryRepository(db).applyPage(
+          binding,
+          requestedAfter: 0,
+          page: pulledPage([
+            serverEvent(
+              HistoryEventPayload(
+                eventUuid: 'z-pulled',
+                kind: 'clicked',
+                entityType: 'track',
+                entityRef: 'late',
+                occurredAt: atOf(20),
+                secondsPlayed: null,
+                trackLength: null,
+              ),
+              1,
+            ),
+          ]),
+        );
+        await until(
+          c,
+          (c) => c.notice == SnapshotStaleness.newActivity,
+          'notice',
+        );
+        expect(keysOf(c), manifest.take(50).toList(), reason: 'no reorder');
+        expect(await loadAll(c), manifest, reason: 'old representative kept');
+
+        final epoch = c.snapshotEpoch;
+        c.refresh();
+        expect(c.snapshotEpoch, isNot(epoch));
+        final fresh = await loadAll(c);
+        expect(c.notice, SnapshotStaleness.fresh);
+        expect(fresh.first, manifest[10]);
+        expect(fresh, contains('track:late'));
+        expect(fresh, hasLength(count + 1));
+      },
+    );
 
     test('a Keep server version past page one stops the continuation with '
         'History changed and keeps the loaded rows', () async {
@@ -453,7 +484,8 @@ void main() {
       await start();
       final c = open();
       await loaded(c, 50);
-      await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals(uuidAt(5))))
+      await (db.update(db.trackmetadata)
+            ..where((t) => t.uuidId.equals(uuidAt(5))))
           .write(const TrackmetadataCompanion(title: Value('Renamed')));
       await until(
         c,
@@ -476,7 +508,11 @@ void main() {
       await setDownload(uuidAt(1), on: true);
       await pumpEventQueue();
       await setDownload(uuidAt(4), on: false);
-      await until(c, (c) => !keysOf(c)!.contains(manifest[4]), 'second removal');
+      await until(
+        c,
+        (c) => !keysOf(c)!.contains(manifest[4]),
+        'second removal',
+      );
       expect(keysOf(c), isNot(contains(manifest[1])));
       c.refresh();
       final fresh = await loadAll(c);

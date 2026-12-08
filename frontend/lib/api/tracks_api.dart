@@ -29,7 +29,9 @@ class TracksApi {
       'limit': limit.toString(),
     };
 
-    final response = await _apiClient.getJsonResponse(['changes'], query: query);
+    final response = await _apiClient.getJsonResponse([
+      'changes',
+    ], query: query);
     return GetChangesResponseDto.fromJson(
       response.body,
       servedBy: instanceStampFrom(response.headers),

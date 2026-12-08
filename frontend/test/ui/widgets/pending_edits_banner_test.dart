@@ -19,8 +19,9 @@ import '../../helpers/test_database.dart';
 import '../../helpers/stamped_server.dart' show seedTrackRow;
 
 void main() {
-  testWidgets('rejected edit is visible with its reason and dismissible',
-      (tester) async {
+  testWidgets('rejected edit is visible with its reason and dismissible', (
+    tester,
+  ) async {
     final api = testApiClient(
       'http://localhost:8000',
       MockClient((_) async => http.Response('', 404)),
@@ -91,7 +92,9 @@ void main() {
     expect(find.text('Review'), findsNothing);
     expect(
       find.descendant(
-          of: find.byType(PendingEditsBanner), matching: find.byType(Text)),
+        of: find.byType(PendingEditsBanner),
+        matching: find.byType(Text),
+      ),
       findsOneWidget,
     );
     expect(_bannerColor(tester), _colors(tester).secondaryContainer);
@@ -102,9 +105,11 @@ void main() {
 
   // An edit the server refused with a sentence of its own (its admin must
   // act) waits: the banner shows the count and, under it, each sentence once.
-  testWidgets("waiting edits show the server's sentences once each",
-      (tester) async {
-    const s1 = "The server doesn't have permission to read this music. "
+  testWidgets("waiting edits show the server's sentences once each", (
+    tester,
+  ) async {
+    const s1 =
+        "The server doesn't have permission to read this music. "
         "The server's admin needs to fix it.";
     const s2 = 'Another sentence.';
     final db = testDatabase();
@@ -174,7 +179,7 @@ void main() {
     Future<AppDatabase> openDb() async {
       final db = testDatabase();
       await seedTestBinding(db); // queue/outbox writes are fenced
-        return db;
+      return db;
     }
 
     Future<void> insertEdit(
@@ -183,25 +188,30 @@ void main() {
       required String status,
       String values = '{"genre":"Jazz"}',
       String? original,
-    }) =>
-        db.customStatement(
-          'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
-          'status, server_revision, original_values_json, updated_at) '
-          "VALUES (?, ?, 'db_only', ?, 9, ?, 0)",
-          [uuid, values, status, original],
-        );
+    }) => db.customStatement(
+      'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
+      'status, server_revision, original_values_json, updated_at) '
+      "VALUES (?, ?, 'db_only', ?, 9, ?, 0)",
+      [uuid, values, status, original],
+    );
 
-    Future<void> pumpBanner(WidgetTester tester, AppDatabase db,
-        {EditControls? edits, bool trackLookupFails = false}) async {
+    Future<void> pumpBanner(
+      WidgetTester tester,
+      AppDatabase db, {
+      EditControls? edits,
+      bool trackLookupFails = false,
+    }) async {
       await pumpApp(
         tester,
         const PendingEditsBanner(),
         scaffold: true,
         overrides: [
-          apiClientProvider.overrideWithValue(testApiClient(
-            'http://localhost:8000',
-            MockClient((_) async => http.Response('', 404)),
-          )),
+          apiClientProvider.overrideWithValue(
+            testApiClient(
+              'http://localhost:8000',
+              MockClient((_) async => http.Response('', 404)),
+            ),
+          ),
           databaseProvider.overrideWithValue(db),
           if (edits != null) editControlsProvider.overrideWithValue(edits),
           if (trackLookupFails)
@@ -216,8 +226,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('the banner counts in words, singular and plural',
-        (tester) async {
+    testWidgets('the banner counts in words, singular and plural', (
+      tester,
+    ) async {
       final db = await openDb();
       await insertEdit(db, 'p1', status: 'pending');
       await insertEdit(db, 'p2', status: 'pending');
@@ -240,42 +251,47 @@ void main() {
       ('Decide later', <String>[]),
     ]) {
       testWidgets(
-          'a conflict reads "Title — Artist" from this device; $button',
-          (tester) async {
-        final db = await openDb();
-        await seedTrackRow(db, id, title: 'Song'); // artist 'OldA'
-        await insertEdit(db, id, status: 'conflicted');
-        final calls = <String>[];
-        await pumpBanner(tester, db, edits: _RecordingEdits(calls));
-        await openSheet(tester);
+        'a conflict reads "Title — Artist" from this device; $button',
+        (tester) async {
+          final db = await openDb();
+          await seedTrackRow(db, id, title: 'Song'); // artist 'OldA'
+          await insertEdit(db, id, status: 'conflicted');
+          final calls = <String>[];
+          await pumpBanner(tester, db, edits: _RecordingEdits(calls));
+          await openSheet(tester);
 
-        expect(find.text('Song — OldA'), findsOneWidget);
-        expect(find.textContaining(id), findsNothing);
+          expect(find.text('Song — OldA'), findsOneWidget);
+          expect(find.textContaining(id), findsNothing);
 
-        await tester.tap(find.text('Song — OldA'));
-        await tester.pumpAndSettle();
-        expect(
-          find.textContaining('“Song — OldA” changed on the server since '
-              'you edited it.'),
-          findsOneWidget,
-        );
-        expect(find.textContaining(id), findsNothing);
+          await tester.tap(find.text('Song — OldA'));
+          await tester.pumpAndSettle();
+          expect(
+            find.textContaining(
+              '“Song — OldA” changed on the server since '
+              'you edited it.',
+            ),
+            findsOneWidget,
+          );
+          expect(find.textContaining(id), findsNothing);
 
-        await tester.tap(find.text(button));
-        await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(calls, expected);
-        await teardownTree(tester);
-      });
+          await tester.tap(find.text(button));
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing);
+          expect(calls, expected);
+          await teardownTree(tester);
+        },
+      );
     }
 
-    testWidgets(
-        'without the track on this device, the edit\'s original values '
+    testWidgets('without the track on this device, the edit\'s original values '
         'name it', (tester) async {
       final db = await openDb();
-      await insertEdit(db, id,
-          status: 'conflicted',
-          original: '{"title":"Before","artist":"Band"}');
+      await insertEdit(
+        db,
+        id,
+        status: 'conflicted',
+        original: '{"title":"Before","artist":"Band"}',
+      );
       await pumpBanner(tester, db);
       await openSheet(tester);
       expect(find.text('Before — Band'), findsOneWidget);
@@ -291,16 +307,24 @@ void main() {
       ('Take server', ['take $id']),
       ('Decide later', <String>[]),
     ]) {
-      testWidgets('a failed track lookup still lists the conflict; $button',
-          (tester) async {
+      testWidgets('a failed track lookup still lists the conflict; $button', (
+        tester,
+      ) async {
         final db = await openDb();
         await seedTrackRow(db, id, title: 'Song');
-        await insertEdit(db, id,
-            status: 'conflicted',
-            original: '{"title":"Before","artist":"Band"}');
+        await insertEdit(
+          db,
+          id,
+          status: 'conflicted',
+          original: '{"title":"Before","artist":"Band"}',
+        );
         final calls = <String>[];
-        await pumpBanner(tester, db,
-            edits: _RecordingEdits(calls), trackLookupFails: true);
+        await pumpBanner(
+          tester,
+          db,
+          edits: _RecordingEdits(calls),
+          trackLookupFails: true,
+        );
         await openSheet(tester);
 
         expect(find.text('Nothing to review'), findsNothing);
@@ -316,8 +340,7 @@ void main() {
       });
     }
 
-    testWidgets(
-        'a failed track lookup with no original values reads "Unknown '
+    testWidgets('a failed track lookup with no original values reads "Unknown '
         'track"', (tester) async {
       final db = await openDb();
       await insertEdit(db, id, status: 'rejected', values: '{"genre":"Rock"}');
@@ -328,8 +351,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('with neither, "Unknown track", never the ID',
-        (tester) async {
+    testWidgets('with neither, "Unknown track", never the ID', (tester) async {
       final db = await openDb();
       await insertEdit(db, id, status: 'rejected', values: '{"genre":"Rock"}');
       await pumpBanner(tester, db);
@@ -345,11 +367,14 @@ ColorScheme _colors(WidgetTester tester) =>
     Theme.of(tester.element(find.byType(PendingEditsBanner))).colorScheme;
 
 Color? _bannerColor(WidgetTester tester) => tester
-    .widget<Material>(find
-        .descendant(
+    .widget<Material>(
+      find
+          .descendant(
             of: find.byType(PendingEditsBanner),
-            matching: find.byType(Material))
-        .first)
+            matching: find.byType(Material),
+          )
+          .first,
+    )
     .color;
 
 class _RecordingEdits implements EditControls {
@@ -361,17 +386,26 @@ class _RecordingEdits implements EditControls {
   Future<List<String>> suggestions(String fieldKey, String query) async =>
       const [];
   @override
-  Future<EditSavePlan> planSave(TrackUI t, MetadataEdit e, EditWriteMode m) async =>
-      EditSavePlan.ready;
+  Future<EditSavePlan> planSave(
+    TrackUI t,
+    MetadataEdit e,
+    EditWriteMode m,
+  ) async => EditSavePlan.ready;
   @override
-  Future<EditSubmitted> submit(TrackUI t, MetadataEdit e, EditWriteMode m) async =>
-      EditSubmitted.online;
+  Future<EditSubmitted> submit(
+    TrackUI t,
+    MetadataEdit e,
+    EditWriteMode m,
+  ) async => EditSubmitted.online;
   @override
-  Future<void> resolveKeepMine(String uuidId) async => calls.add('keep $uuidId');
+  Future<void> resolveKeepMine(String uuidId) async =>
+      calls.add('keep $uuidId');
   @override
-  Future<void> resolveTakeServer(String uuidId) async => calls.add('take $uuidId');
+  Future<void> resolveTakeServer(String uuidId) async =>
+      calls.add('take $uuidId');
   @override
-  Future<void> dismissRejected(String uuidId) async => calls.add('dismiss $uuidId');
+  Future<void> dismissRejected(String uuidId) async =>
+      calls.add('dismiss $uuidId');
 }
 
 /// The local track read fails (a database error).

@@ -32,7 +32,11 @@ final _driftWrite = RegExp(
 final _dynamicDelete = RegExp(r'DELETE FROM \$\{');
 
 /// Drift's generated managers API on one of the tables.
-final _managerWrite = RegExp(r'\bmanagers\.' '$_tables' r'\b');
+final _managerWrite = RegExp(
+  r'\bmanagers\.'
+  '$_tables'
+  r'\b',
+);
 
 /// Every write, as `path: statement`, and what keeps the search index in step.
 const _known = {
@@ -60,7 +64,8 @@ const _known = {
       'applyTrackFtsDelta',
   // Reset: resetLocalData empties every search table ('delete-all') in the
   // transaction that deletes every table.
-  r'lib/database/database.dart: DELETE FROM ${': 'reset wipes the search tables',
+  r'lib/database/database.dart: DELETE FROM ${':
+      'reset wipes the search tables',
 };
 
 void main() {
@@ -71,7 +76,12 @@ void main() {
       if (key.endsWith('.g.dart')) continue;
       // Docs that name a table don't count.
       final code = sourceWithoutLineComments(source);
-      for (final pattern in [_sqlWrite, _driftWrite, _dynamicDelete, _managerWrite]) {
+      for (final pattern in [
+        _sqlWrite,
+        _driftWrite,
+        _dynamicDelete,
+        _managerWrite,
+      ]) {
         for (final m in pattern.allMatches(code)) {
           final statement = m.group(0)!.replaceAll(RegExp(r'\s+'), ' ');
           found.add('lib/$key: $statement');

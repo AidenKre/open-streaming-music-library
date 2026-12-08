@@ -85,7 +85,11 @@ Set<DuplicateField> differingFields(
     if (_differs(a, b, f)) f,
 };
 
-bool _differs(DuplicatePairTrackDto a, DuplicatePairTrackDto b, DuplicateField f) {
+bool _differs(
+  DuplicatePairTrackDto a,
+  DuplicatePairTrackDto b,
+  DuplicateField f,
+) {
   final x = _knownFieldText(a, f);
   final y = _knownFieldText(b, f);
   return x != null && y != null && x != y;
@@ -113,9 +117,9 @@ String? copyFileStatusText(DuplicatePairTrackDto track) =>
 /// descending (an exact pair, whose score is null, ranks as 1.0), then
 /// `uuid_a`, then `uuid_b`.
 int compareDuplicatePairs(DuplicatePairDto x, DuplicatePairDto y) {
-  final byBand = duplicateBandOf(x.band).index.compareTo(
-    duplicateBandOf(y.band).index,
-  );
+  final byBand = duplicateBandOf(
+    x.band,
+  ).index.compareTo(duplicateBandOf(y.band).index);
   if (byBand != 0) return byBand;
   final byScore = (y.score ?? 1.0).compareTo(x.score ?? 1.0);
   if (byScore != 0) return byScore;

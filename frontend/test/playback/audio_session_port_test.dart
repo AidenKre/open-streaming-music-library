@@ -8,16 +8,21 @@ void main() {
   test('maps audio_session interruptions onto model events', () {
     AudioSessionEvent map(bool begin, session.AudioInterruptionType type) =>
         AudioSessionAdapter.eventFrom(
-            session.AudioInterruptionEvent(begin, type));
+          session.AudioInterruptionEvent(begin, type),
+        );
     final began = map(true, session.AudioInterruptionType.pause);
     expect(began, isA<AudioInterruptionBegan>());
     expect((began as AudioInterruptionBegan).kind, AudioInterruptionKind.pause);
     final ended = map(false, session.AudioInterruptionType.unknown);
     expect(ended, isA<AudioInterruptionEnded>());
-    expect((ended as AudioInterruptionEnded).kind,
-        AudioInterruptionKind.unknown);
-    expect((map(true, session.AudioInterruptionType.duck)
-            as AudioInterruptionBegan).kind,
-        AudioInterruptionKind.duck);
+    expect(
+      (ended as AudioInterruptionEnded).kind,
+      AudioInterruptionKind.unknown,
+    );
+    expect(
+      (map(true, session.AudioInterruptionType.duck) as AudioInterruptionBegan)
+          .kind,
+      AudioInterruptionKind.duck,
+    );
   });
 }

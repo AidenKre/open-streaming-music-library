@@ -98,57 +98,62 @@ class _DownloadTile extends StatelessWidget {
     final refusalSentence = status is Failed ? status.serverSentence : null;
     final subtitle = status is Failed
         ? (status.serverSentence ?? downloadJobFailedMessage)
-        : [artistPart, sizePart].where((s) => s != null && s.isNotEmpty).join(' \u2022 ');
+        : [
+            artistPart,
+            sizePart,
+          ].where((s) => s != null && s.isNotEmpty).join(' \u2022 ');
 
     // "Original" of a codec this device can't play downloads transcoded.
     final quality = job.unsupportedCodec == null
         ? job.quality
         : '${job.quality} (this device can’t play ${job.unsupportedCodec})';
     return ListTile(
-      title: Text(trackTitleOrUnknown(job.title), maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text(
+        trackTitleOrUnknown(job.title),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       // The server's sentence says who has to act, so it wraps and is never
       // cut; the quality goes on its own line below it.
       subtitle: refusalSentence != null
           ? Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(refusalSentence),
-                Text('Quality: $quality'),
-              ],
+              children: [Text(refusalSentence), Text('Quality: $quality')],
             )
           : subtitle.isEmpty
-              ? Text('Quality: $quality')
-              : Text(
-                  '$subtitle • $quality',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+          ? Text('Quality: $quality')
+          : Text(
+              '$subtitle • $quality',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
       isThreeLine: refusalSentence != null,
       trailing: switch (status) {
         Active(:final progress) => Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 80,
-                child: LinearProgressIndicator(
-                  value: progress > 0 ? progress : null,
-                ),
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 80,
+              child: LinearProgressIndicator(
+                value: progress > 0 ? progress : null,
               ),
-              if (onCancel != null)
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: onCancel,
-                  tooltip: 'Cancel',
-                ),
-            ],
-          ),
-        Queued() => onCancel != null
-            ? IconButton(
+            ),
+            if (onCancel != null)
+              IconButton(
                 icon: const Icon(Icons.close),
                 onPressed: onCancel,
                 tooltip: 'Cancel',
-              )
-            : const Icon(Icons.schedule),
+              ),
+          ],
+        ),
+        Queued() =>
+          onCancel != null
+              ? IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: onCancel,
+                  tooltip: 'Cancel',
+                )
+              : const Icon(Icons.schedule),
         Completed() => Icon(Icons.check_circle, color: colors.primary),
         Failed() => Icon(Icons.error_outline, color: colors.error),
       },

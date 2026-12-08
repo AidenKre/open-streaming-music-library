@@ -4,17 +4,17 @@ import 'package:frontend/models/ui/track_ui.dart';
 
 TrackUI _track(String uuid, {String? filePath, String? damagedFilePath}) =>
     TrackUI(
-  uuidId: uuid,
-  filePath: filePath,
-  damagedFilePath: damagedFilePath,
-  createdAt: 0,
-  lastUpdated: 0,
-  duration: 1,
-  bitrateKbps: null,
-  sampleRateHz: 44100,
-  channels: 2,
-  hasAlbumArt: false,
-);
+      uuidId: uuid,
+      filePath: filePath,
+      damagedFilePath: damagedFilePath,
+      createdAt: 0,
+      lastUpdated: 0,
+      duration: 1,
+      bitrateKbps: null,
+      sampleRateHz: 44100,
+      channels: 2,
+      hasAlbumArt: false,
+    );
 
 void main() {
   group('LibraryScope value equality (family keys must not leak)', () {
@@ -28,18 +28,21 @@ void main() {
       expect(a == const AlbumScope(artistId: 1, albumId: 8), isFalse);
     });
 
-    test('ArtistScope is equal by artist id, and never equals an AlbumScope', () {
-      final a = ArtistScope(artistId: int.parse('7'));
-      expect(a, const ArtistScope(artistId: 7));
-      expect(a.hashCode, const ArtistScope(artistId: 7).hashCode);
-      expect(a == const ArtistScope(artistId: 8), isFalse);
-      // Artist 7 and album 7 are different entities.
-      expect(
-        const ArtistScope(artistId: 7) as LibraryScope ==
-            const AlbumScope(artistId: 7, albumId: 7),
-        isFalse,
-      );
-    });
+    test(
+      'ArtistScope is equal by artist id, and never equals an AlbumScope',
+      () {
+        final a = ArtistScope(artistId: int.parse('7'));
+        expect(a, const ArtistScope(artistId: 7));
+        expect(a.hashCode, const ArtistScope(artistId: 7).hashCode);
+        expect(a == const ArtistScope(artistId: 8), isFalse);
+        // Artist 7 and album 7 are different entities.
+        expect(
+          const ArtistScope(artistId: 7) as LibraryScope ==
+              const AlbumScope(artistId: 7, albumId: 7),
+          isFalse,
+        );
+      },
+    );
 
     test('TrackScope is equal by uuid and download state', () {
       final a = TrackScope(_track('u1'));

@@ -56,7 +56,8 @@ class Workbook {
         albumName: t['albumName'] as String?,
       );
     }
-    for (final uuid in (_catalog['tracksWithoutMetadata']! as List).cast<String>()) {
+    for (final uuid
+        in (_catalog['tracksWithoutMetadata']! as List).cast<String>()) {
       final dto = ClientTrackDto.fromJson({
         'uuid_id': uuid,
         'created_at': 1700000000,
@@ -67,29 +68,33 @@ class Workbook {
       await db.into(db.tracks).insert(tracksCompanionFromDto(dto));
     }
     for (final e in events) {
-      await db.into(db.historyEvents).insert(
-        HistoryEventsCompanion.insert(
-          localId: Value(e['localId']! as int),
-          eventUuid: e['uuid']! as String,
-          kind: e['kind']! as String,
-          entityType: e['entityType']! as String,
-          entityRef: e['ref']! as String,
-          occurredAt: e['atMs']! as int,
-          secondsPlayed: Value(_num(e['seconds'])),
-          trackLength: Value(_num(e['length'])),
-          serverRevision: Value(e['serverRevision'] as int?),
-          pendingUpload: e['pendingUpload']! as bool,
-        ),
-      );
+      await db
+          .into(db.historyEvents)
+          .insert(
+            HistoryEventsCompanion.insert(
+              localId: Value(e['localId']! as int),
+              eventUuid: e['uuid']! as String,
+              kind: e['kind']! as String,
+              entityType: e['entityType']! as String,
+              entityRef: e['ref']! as String,
+              occurredAt: e['atMs']! as int,
+              secondsPlayed: Value(_num(e['seconds'])),
+              trackLength: Value(_num(e['length'])),
+              serverRevision: Value(e['serverRevision'] as int?),
+              pendingUpload: e['pendingUpload']! as bool,
+            ),
+          );
     }
   }
 
   int get maxLocalId => events.length;
 
   /// The catalog title of track [uuid].
-  String trackTitle(String uuid) => (_catalog['tracks']! as List)
-      .cast<Map>()
-      .firstWhere((t) => t['uuid'] == uuid)['title'] as String;
+  String trackTitle(String uuid) =>
+      (_catalog['tracks']! as List).cast<Map>().firstWhere(
+            (t) => t['uuid'] == uuid,
+          )['title']
+          as String;
 }
 
 double? _num(Object? v) => switch (v) {
@@ -107,7 +112,8 @@ class WorkbookCase {
   String get name => json['name']! as String;
   int get capturedNowMs => json['capturedNowMs']! as int;
   int? get boundary => json['boundary'] as int?;
-  Map<String, Object?> get expected => json['expected']! as Map<String, Object?>;
+  Map<String, Object?> get expected =>
+      json['expected']! as Map<String, Object?>;
 
   StatsRange get range {
     final r = json['range']! as Map<String, Object?>;

@@ -186,17 +186,19 @@ void main() {
       expect(m.receiptsRetryHelps, isFalse);
     });
 
-    test('the block arriving while open, then clearing: Retry follows',
-        () async {
-      await open(offline: true);
-      expect(m.receiptsRetryHelps, isTrue);
-      blocked.value = ServerBlockedReason.differentServer;
-      await pumpEventQueue();
-      expect(m.receiptsRetryHelps, isFalse);
-      blocked.value = ServerBlockedReason.none;
-      await pumpEventQueue();
-      expect(m.receiptsRetryHelps, isTrue);
-    });
+    test(
+      'the block arriving while open, then clearing: Retry follows',
+      () async {
+        await open(offline: true);
+        expect(m.receiptsRetryHelps, isTrue);
+        blocked.value = ServerBlockedReason.differentServer;
+        await pumpEventQueue();
+        expect(m.receiptsRetryHelps, isFalse);
+        blocked.value = ServerBlockedReason.none;
+        await pumpEventQueue();
+        expect(m.receiptsRetryHelps, isTrue);
+      },
+    );
 
     for (final reason in BindingRefusal.values) {
       test('only a refused read (${reason.name}): Retry helps', () async {

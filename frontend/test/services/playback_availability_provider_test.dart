@@ -10,9 +10,9 @@ import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/services/download_providers.dart';
-import '../helpers/library_seed.dart' show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/library_seed.dart'
+    show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/test_offline.dart';
-
 
 /// Real in-memory DB whose batched count queries can be held open and are
 /// counted, to prove "unknown while loading" and "one grouped query".
@@ -56,14 +56,41 @@ void main() {
   // Album 1 (artist 1): fully downloaded. Album 2 (artist 1): 1 of 2.
   // Album 3 (artist 2): nothing downloaded.
   const seed = [
-    SeedTrack(uuid: 'a', title: 'a', artistId: 1, artist: 'Ann', albumId: 1,
-        album: 'One', downloaded: true),
-    SeedTrack(uuid: 'b', title: 'b', artistId: 1, artist: 'Ann', albumId: 2,
-        album: 'Two', downloaded: true),
-    SeedTrack(uuid: 'c', title: 'c', artistId: 1, artist: 'Ann', albumId: 2,
-        album: 'Two', trackNumber: 2),
-    SeedTrack(uuid: 'd', title: 'd', artistId: 2, artist: 'Bo', albumId: 3,
-        album: 'Three'),
+    SeedTrack(
+      uuid: 'a',
+      title: 'a',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 1,
+      album: 'One',
+      downloaded: true,
+    ),
+    SeedTrack(
+      uuid: 'b',
+      title: 'b',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Two',
+      downloaded: true,
+    ),
+    SeedTrack(
+      uuid: 'c',
+      title: 'c',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Two',
+      trackNumber: 2,
+    ),
+    SeedTrack(
+      uuid: 'd',
+      title: 'd',
+      artistId: 2,
+      artist: 'Bo',
+      albumId: 3,
+      album: 'Three',
+    ),
   ];
 
   setUp(() async {
@@ -96,9 +123,7 @@ void main() {
 
   /// Keeps the auto-dispose family element alive and lets it settle.
   Future<PlaybackAvailability> settle(LibraryScope scope) async {
-    cards.add(
-      container.listen(playbackAvailabilityProvider(scope), (_, _) {}),
-    );
+    cards.add(container.listen(playbackAvailabilityProvider(scope), (_, _) {}));
     final counts = switch (scope) {
       AlbumScope(:final albumId) => albumDownloadCountsProvider(albumId),
       ArtistScope(:final artistId) => artistDownloadCountsProvider(artistId),
@@ -183,34 +208,55 @@ void main() {
       LocalCoverage.downloaded,
     );
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'n1', title: 'n1', artistId: 3, artist: 'Cy',
-          albumId: 4, album: 'Four', downloaded: true),
-      SeedTrack(uuid: 'n2', title: 'n2', artistId: 3, artist: 'Cy',
-          albumId: 4, album: 'Four', trackNumber: 2),
+      SeedTrack(
+        uuid: 'n1',
+        title: 'n1',
+        artistId: 3,
+        artist: 'Cy',
+        albumId: 4,
+        album: 'Four',
+        downloaded: true,
+      ),
+      SeedTrack(
+        uuid: 'n2',
+        title: 'n2',
+        artistId: 3,
+        artist: 'Cy',
+        albumId: 4,
+        album: 'Four',
+        trackNumber: 2,
+      ),
     ]);
     await runSync();
     expect(
       (await settle(const AlbumScope(artistId: 3, albumId: 4))).coverage,
       LocalCoverage.partial,
     );
-    expect(
-      container.read(albumDownloadCountsProvider(4)).value,
-      (downloaded: 1, total: 2),
-    );
+    expect(container.read(albumDownloadCountsProvider(4)).value, (
+      downloaded: 1,
+      total: 2,
+    ));
     expect(
       (await settle(const ArtistScope(artistId: 3))).coverage,
       LocalCoverage.partial,
     );
-    expect(
-      container.read(artistDownloadCountsProvider(3)).value,
-      (downloaded: 1, total: 2),
-    );
+    expect(container.read(artistDownloadCountsProvider(3)).value, (
+      downloaded: 1,
+      total: 2,
+    ));
   });
 
   /// Album 1 (artist 1) gains a track that is not downloaded.
   Future<void> addTrackToAlbumOne() => seedLibrary(db, const [
-    SeedTrack(uuid: 'e', title: 'e', artistId: 1, artist: 'Ann',
-        albumId: 1, album: 'One', trackNumber: 2),
+    SeedTrack(
+      uuid: 'e',
+      title: 'e',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 1,
+      album: 'One',
+      trackNumber: 2,
+    ),
   ]);
 
   test('an album that gains a track is no longer all downloaded', () async {
@@ -218,58 +264,62 @@ void main() {
     const artist = ArtistScope(artistId: 1);
     expect((await settle(scope)).coverage, LocalCoverage.downloaded);
     await settle(artist);
-    expect(
-      container.read(artistDownloadCountsProvider(1)).value,
-      (downloaded: 2, total: 3),
-    );
+    expect(container.read(artistDownloadCountsProvider(1)).value, (
+      downloaded: 2,
+      total: 3,
+    ));
     await addTrackToAlbumOne();
     await runSync();
     expect((await settle(scope)).coverage, LocalCoverage.partial);
-    expect(
-      container.read(albumDownloadCountsProvider(1)).value,
-      (downloaded: 1, total: 2),
-    );
+    expect(container.read(albumDownloadCountsProvider(1)).value, (
+      downloaded: 1,
+      total: 2,
+    ));
     await settle(artist);
-    expect(
-      container.read(artistDownloadCountsProvider(1)).value,
-      (downloaded: 2, total: 4),
-    );
+    expect(container.read(artistDownloadCountsProvider(1)).value, (
+      downloaded: 2,
+      total: 4,
+    ));
   });
 
-  test('a sync that ends while no card is listening is seen on return',
-      () async {
-    const scope = AlbumScope(artistId: 1, albumId: 1);
-    expect((await settle(scope)).coverage, LocalCoverage.downloaded);
-    // The cards are covered (another page is open): their providers pause.
-    for (final card in cards) {
-      card.pause();
-    }
-    await container.pump();
-    final queries = db.albumCountQueries;
-    await addTrackToAlbumOne();
-    await runSync();
-    // Paused: nothing is recomputed while no card listens.
-    expect(db.albumCountQueries, queries);
-    for (final card in cards) {
-      card.resume();
-    }
-    await container.pump();
-    expect(db.albumCountQueries, queries + 1);
-    expect((await settle(scope)).coverage, LocalCoverage.partial);
-  });
+  test(
+    'a sync that ends while no card is listening is seen on return',
+    () async {
+      const scope = AlbumScope(artistId: 1, albumId: 1);
+      expect((await settle(scope)).coverage, LocalCoverage.downloaded);
+      // The cards are covered (another page is open): their providers pause.
+      for (final card in cards) {
+        card.pause();
+      }
+      await container.pump();
+      final queries = db.albumCountQueries;
+      await addTrackToAlbumOne();
+      await runSync();
+      // Paused: nothing is recomputed while no card listens.
+      expect(db.albumCountQueries, queries);
+      for (final card in cards) {
+        card.resume();
+      }
+      await container.pump();
+      expect(db.albumCountQueries, queries + 1);
+      expect((await settle(scope)).coverage, LocalCoverage.partial);
+    },
+  );
 
-  test('while counts reload after a sync, the last known value holds',
-      () async {
-    const scope = AlbumScope(artistId: 1, albumId: 1);
-    expect((await settle(scope)).coverage, LocalCoverage.downloaded);
-    db.gate = Completer<void>();
-    await addTrackToAlbumOne();
-    await runSync();
-    // Previous data while reloading: known and unchanged, never unknown.
-    expect(read(scope).coverage, LocalCoverage.downloaded);
-    db.gate!.complete();
-    expect((await settle(scope)).coverage, LocalCoverage.partial);
-  });
+  test(
+    'while counts reload after a sync, the last known value holds',
+    () async {
+      const scope = AlbumScope(artistId: 1, albumId: 1);
+      expect((await settle(scope)).coverage, LocalCoverage.downloaded);
+      db.gate = Completer<void>();
+      await addTrackToAlbumOne();
+      await runSync();
+      // Previous data while reloading: known and unchanged, never unknown.
+      expect(read(scope).coverage, LocalCoverage.downloaded);
+      db.gate!.complete();
+      expect((await settle(scope)).coverage, LocalCoverage.partial);
+    },
+  );
 
   test('one grouped query per finished sync, none per card', () async {
     await settle(const AlbumScope(artistId: 1, albumId: 1));
@@ -288,10 +338,7 @@ void main() {
       await settle(const AlbumScope(artistId: 1, albumId: 99)),
       const PlaybackAvailability.unknown(offline: true),
     );
-    expect(
-      container.read(albumDownloadCountsProvider(99)).value,
-      isNull,
-    );
+    expect(container.read(albumDownloadCountsProvider(99)).value, isNull);
   });
 
   test('track scopes are computed from the rows', () async {
@@ -312,19 +359,24 @@ void main() {
     expect((await settle(scope)).canPlay, isTrue);
   });
 
-  test('while counts reload after a download, the last known value holds',
-      () async {
-    const scope = AlbumScope(artistId: 2, albumId: 3);
-    expect((await settle(scope)).coverage, LocalCoverage.remote);
-    db.gate = Completer<void>();
-    await markDownloaded(db, 'd');
-    versions.add(1);
-    await container.read(downloadStatusVersionProvider.future);
-    await container.pump();
-    final during = read(scope);
-    // Previous data while reloading: known and unchanged, never a fresh 0/0.
-    expect(during, PlaybackAvailability.of(offline: true, downloaded: 0, total: 1));
-    db.gate!.complete();
-    expect((await settle(scope)).coverage, LocalCoverage.downloaded);
-  });
+  test(
+    'while counts reload after a download, the last known value holds',
+    () async {
+      const scope = AlbumScope(artistId: 2, albumId: 3);
+      expect((await settle(scope)).coverage, LocalCoverage.remote);
+      db.gate = Completer<void>();
+      await markDownloaded(db, 'd');
+      versions.add(1);
+      await container.read(downloadStatusVersionProvider.future);
+      await container.pump();
+      final during = read(scope);
+      // Previous data while reloading: known and unchanged, never a fresh 0/0.
+      expect(
+        during,
+        PlaybackAvailability.of(offline: true, downloaded: 0, total: 1),
+      );
+      db.gate!.complete();
+      expect((await settle(scope)).coverage, LocalCoverage.downloaded);
+    },
+  );
 }

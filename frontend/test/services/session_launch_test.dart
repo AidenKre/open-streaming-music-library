@@ -43,7 +43,7 @@ import '../helpers/test_credentials.dart';
 /// Neither secure storage nor the signed-out marker file can be written.
 class _ThrowingDeleteStore extends CredentialStore {
   _ThrowingDeleteStore(Directory dir)
-      : super(secure: FakeSecureBackend(), directory: dir);
+    : super(secure: FakeSecureBackend(), directory: dir);
   @override
   Future<void> delete() async => throw StateError('keychain locked');
 }
@@ -91,9 +91,9 @@ void main() {
 
   /// Every request any client of the scope sends is recorded.
   http.Client spy() => MockClient((req) async {
-        requests.add(req.url);
-        return server(req);
-      });
+    requests.add(req.url);
+    return server(req);
+  });
 
   ProviderContainer scope({
     Credentials? credentials,
@@ -112,8 +112,9 @@ void main() {
           unauthenticated: (url) => testApiClient(url, transport),
         ),
         ...sessionOverrides(store: store, onSessionChanged: onSessionChanged),
-        credentialsUnavailableProvider
-            .overrideWithValue(credentialsUnavailable),
+        credentialsUnavailableProvider.overrideWithValue(
+          credentialsUnavailable,
+        ),
         // The app's own sink when a log file is given; otherwise the lines are
         // captured.
         if (logFile != null)
@@ -149,8 +150,11 @@ void main() {
     });
 
     test('a kept binding row is left exactly as it was', () async {
-      final token = await seedTestBinding(db,
-          baseUrl: 'http://s', instanceId: 'inst-1');
+      final token = await seedTestBinding(
+        db,
+        baseUrl: 'http://s',
+        instanceId: 'inst-1',
+      );
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       final c = scope();
       await c.read(sessionServiceProvider).resumeSavedSession();
@@ -168,8 +172,7 @@ void main() {
   });
 
   group('credentials that could not be read', () {
-    test('a retry state, not Log in; nothing sent, the sign-in kept',
-        () async {
+    test('a retry state, not Log in; nothing sent, the sign-in kept', () async {
       await store.save(testCredentials);
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       final c = scope(credentialsUnavailable: true);
@@ -177,19 +180,26 @@ void main() {
       expect(start.kind, SessionStartKind.credentialsUnavailable);
       await pumpEventQueue();
       expect(requests, isEmpty);
-      expect(await store.read(), testCredentials,
-          reason: 'unknown is not absent: nothing is deleted');
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://s');
+      expect(
+        await store.read(),
+        testCredentials,
+        reason: 'unknown is not absent: nothing is deleted',
+      );
+      expect(
+        (await SharedPreferences.getInstance()).getString('serverUrl'),
+        'http://s',
+      );
     });
 
-    test('without a saved URL it is the server-address screen as usual',
-        () async {
-      SharedPreferences.setMockInitialValues({});
-      final c = scope(credentialsUnavailable: true);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
-    });
+    test(
+      'without a saved URL it is the server-address screen as usual',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final c = scope(credentialsUnavailable: true);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.serverAddress);
+      },
+    );
   });
 
   // The retry screen's "Log in again" is the user's explicit choice to drop an
@@ -210,10 +220,15 @@ void main() {
       expect(secure.calls, contains('delete ${CredentialStore.secureKey}'));
       expect(secure.values, isEmpty);
       expect(rebuilds, 1);
-      expect(await store.read(), isNull,
-          reason: 'signed out for this run although the read still fails');
+      expect(
+        await store.read(),
+        isNull,
+        reason: 'signed out for this run although the read still fails',
+      );
       final next = scope(credentials: await store.read());
-      final start = await next.read(sessionServiceProvider).resumeSavedSession();
+      final start = await next
+          .read(sessionServiceProvider)
+          .resumeSavedSession();
       expect(start.kind, SessionStartKind.logIn);
       expect(start.serverUrl, 'http://s');
       await pumpEventQueue();
@@ -291,73 +306,82 @@ void main() {
 
     // The app's sink keeps the same line in the log file, after a timestamp,
     // and nothing else.
-    test('the log file keeps the same line after a timestamp, no secrets',
-        () async {
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      final logFile = SessionEventLogFile(dir);
-      final c = scope(credentials: testCredentials, logFile: logFile);
-      await c.read(sessionServiceProvider).resumeSavedSession();
-      await logFile.idle();
-      final lines =
-          await File('${dir.path}/session_events.log').readAsLines();
-      expect(lines, hasLength(1));
-      final match = RegExp(r'^(\S+) (.*)$').firstMatch(lines.single)!;
-      expect(DateTime.parse(match.group(1)!).isUtc, isTrue);
-      expect(match.group(2), droppedLine('no_binding'));
-      expectNoSecretsLogged(lines);
-      expect(lines.single, isNot(contains(dir.path)));
-    });
+    test(
+      'the log file keeps the same line after a timestamp, no secrets',
+      () async {
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        final logFile = SessionEventLogFile(dir);
+        final c = scope(credentials: testCredentials, logFile: logFile);
+        await c.read(sessionServiceProvider).resumeSavedSession();
+        await logFile.idle();
+        final lines = await File(
+          '${dir.path}/session_events.log',
+        ).readAsLines();
+        expect(lines, hasLength(1));
+        final match = RegExp(r'^(\S+) (.*)$').firstMatch(lines.single)!;
+        expect(DateTime.parse(match.group(1)!).isUtc, isTrue);
+        expect(match.group(2), droppedLine('no_binding'));
+        expectNoSecretsLogged(lines);
+        expect(lines.single, isNot(contains(dir.path)));
+      },
+    );
 
-    test('no saved URL: the server-address screen, the credentials deleted',
-        () async {
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({});
-      final c = scope(credentials: testCredentials);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.serverAddress);
-      expect(start.error, loggedOutNotice);
-      expect(logLines, [droppedLine('no_saved_address')]);
-      expectNoSecretsLogged();
-      expect(await nextLaunchStore().read(), isNull);
-    });
+    test(
+      'no saved URL: the server-address screen, the credentials deleted',
+      () async {
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({});
+        final c = scope(credentials: testCredentials);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.serverAddress);
+        expect(start.error, loggedOutNotice);
+        expect(logLines, [droppedLine('no_saved_address')]);
+        expectNoSecretsLogged();
+        expect(await nextLaunchStore().read(), isNull);
+      },
+    );
 
-    test('a device with neither a URL nor a sign-in shows no notice',
-        () async {
+    test('a device with neither a URL nor a sign-in shows no notice', () async {
       SharedPreferences.setMockInitialValues({});
-      final start =
-          await scope().read(sessionServiceProvider).resumeSavedSession();
+      final start = await scope()
+          .read(sessionServiceProvider)
+          .resumeSavedSession();
       expect(start.kind, SessionStartKind.serverAddress);
       expect(start.error, isNull);
       expect(logLines, isEmpty);
     });
 
-    test("the reviewer's scenario: credentials with no URL and no row, a "
-        'connect to another server, a relaunch: the token goes nowhere',
-        () async {
-      await store.save(testCredentials); // issued by server S1
-      SharedPreferences.setMockInitialValues({});
-      server = (req) async => req.url.path == '/app/info'
-          ? http.Response(
-              '{"server":{"instance_id":"inst-x"},'
-              '"auth":{"version":1,"signup_enabled":true}}',
-              200)
-          : http.Response('{"message":"Healthy"}', 200);
-      final first = scope(credentials: await nextLaunchStore().read());
-      final service = first.read(sessionServiceProvider);
-      await service.resumeSavedSession();
-      expect(await service.connect('http://x'), isA<ConnectSucceeded>());
+    test(
+      "the reviewer's scenario: credentials with no URL and no row, a "
+      'connect to another server, a relaunch: the token goes nowhere',
+      () async {
+        await store.save(testCredentials); // issued by server S1
+        SharedPreferences.setMockInitialValues({});
+        server = (req) async => req.url.path == '/app/info'
+            ? http.Response(
+                '{"server":{"instance_id":"inst-x"},'
+                '"auth":{"version":1,"signup_enabled":true}}',
+                200,
+              )
+            : http.Response('{"message":"Healthy"}', 200);
+        final first = scope(credentials: await nextLaunchStore().read());
+        final service = first.read(sessionServiceProvider);
+        await service.resumeSavedSession();
+        expect(await service.connect('http://x'), isA<ConnectSucceeded>());
 
-      requests.clear();
-      final relaunch = scope(credentials: await nextLaunchStore().read());
-      final start =
-          await relaunch.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.logIn);
-      await pumpEventQueue();
-      expect(requests, isEmpty);
-      expect(controlled.pendingProbes, 0, reason: 'the gate never probes');
-      expect(await repo().current(), isNull);
-    });
+        requests.clear();
+        final relaunch = scope(credentials: await nextLaunchStore().read());
+        final start = await relaunch
+            .read(sessionServiceProvider)
+            .resumeSavedSession();
+        expect(start.kind, SessionStartKind.logIn);
+        await pumpEventQueue();
+        expect(requests, isEmpty);
+        expect(controlled.pendingProbes, 0, reason: 'the gate never probes');
+        expect(await repo().current(), isNull);
+      },
+    );
   });
 
   // Credentials for another user than the binding row's never stall silently:
@@ -369,33 +393,49 @@ void main() {
   // switch").
   group('credentials for another user than the binding row', () {
     for (final (name, rowUser, reason) in [
-      ('a row for another user', testCredentials.userId + 1,
-          'binding_other_user'),
+      (
+        'a row for another user',
+        testCredentials.userId + 1,
+        'binding_other_user',
+      ),
       ('a row with an unknown (NULL) user', null, 'binding_other_user'),
     ]) {
-      test('$name: Log in with a notice, nothing sent, credentials deleted',
-          () async {
-        final token = await seedTestBinding(db,
-            baseUrl: 'http://s', instanceId: 'inst-1', userId: rowUser);
-        await store.save(testCredentials);
-        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-        final c = scope(credentials: testCredentials);
-        final start =
-            await c.read(sessionServiceProvider).resumeSavedSession();
-        expect(start.kind, SessionStartKind.logIn);
-        expect(start.serverUrl, 'http://s');
-        expect(start.error, loggedOutNotice);
-        expect(logLines, [droppedLine(reason)]);
-        expectNoSecretsLogged();
-        await pumpEventQueue();
-        expect(requests, isEmpty);
-        expect(controlled.pendingProbes, 0);
-        expect(
-            await CredentialStore(secure: secure, directory: dir).read(), isNull);
-        final row = (await repo().current())!;
-        expect(row.localBindingId, token, reason: 'the row is kept as it was');
-        expect(row.userId, rowUser);
-      });
+      test(
+        '$name: Log in with a notice, nothing sent, credentials deleted',
+        () async {
+          final token = await seedTestBinding(
+            db,
+            baseUrl: 'http://s',
+            instanceId: 'inst-1',
+            userId: rowUser,
+          );
+          await store.save(testCredentials);
+          SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+          final c = scope(credentials: testCredentials);
+          final start = await c
+              .read(sessionServiceProvider)
+              .resumeSavedSession();
+          expect(start.kind, SessionStartKind.logIn);
+          expect(start.serverUrl, 'http://s');
+          expect(start.error, loggedOutNotice);
+          expect(logLines, [droppedLine(reason)]);
+          expectNoSecretsLogged();
+          await pumpEventQueue();
+          expect(requests, isEmpty);
+          expect(controlled.pendingProbes, 0);
+          expect(
+            await CredentialStore(secure: secure, directory: dir).read(),
+            isNull,
+          );
+          final row = (await repo().current())!;
+          expect(
+            row.localBindingId,
+            token,
+            reason: 'the row is kept as it was',
+          );
+          expect(row.userId, rowUser);
+        },
+      );
     }
   });
 
@@ -405,24 +445,31 @@ void main() {
   group('a database of another schema version', () {
     late AppDatabase stamped;
     setUp(() {
-      stamped = AppDatabase(NativeDatabase.memory(
-          setup: (raw) => raw.execute('PRAGMA user_version = 8')));
+      stamped = AppDatabase(
+        NativeDatabase.memory(
+          setup: (raw) => raw.execute('PRAGMA user_version = 8'),
+        ),
+      );
     });
     tearDown(() => stamped.close());
 
     ProviderContainer stampedScope({Credentials? credentials}) {
       final transport = spy();
-      final c = ProviderContainer(overrides: [
-        apiClientProvider
-            .overrideWithValue(testApiClient('http://s', transport)),
-        unauthenticatedApiClientProvider
-            .overrideWithValue((url) => testApiClient(url, transport)),
-        databaseProvider.overrideWithValue(stamped),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
-        credentialsProvider.overrideWithValue(credentials),
-        credentialStoreProvider.overrideWithValue(store),
-        sessionEventLogProvider.overrideWithValue(logLines.add),
-      ]);
+      final c = ProviderContainer(
+        overrides: [
+          apiClientProvider.overrideWithValue(
+            testApiClient('http://s', transport),
+          ),
+          unauthenticatedApiClientProvider.overrideWithValue(
+            (url) => testApiClient(url, transport),
+          ),
+          databaseProvider.overrideWithValue(stamped),
+          serverBindingGateProvider.overrideWithValue(controlled.gate),
+          credentialsProvider.overrideWithValue(credentials),
+          credentialStoreProvider.overrideWithValue(store),
+          sessionEventLogProvider.overrideWithValue(logLines.add),
+        ],
+      );
       addTearDown(c.dispose);
       return c;
     }
@@ -435,39 +482,46 @@ void main() {
       await store.save(testCredentials);
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       final c = stampedScope(credentials: testCredentials);
-      await expectLater(c.read(sessionServiceProvider).resumeSavedSession(),
-          throwsA(isA<DatabaseVersionRefused>()));
+      await expectLater(
+        c.read(sessionServiceProvider).resumeSavedSession(),
+        throwsA(isA<DatabaseVersionRefused>()),
+      );
       expect(logLines, [refusedLine]);
-      expect(await store.read(), testCredentials,
-          reason: 'nothing is deleted');
+      expect(await store.read(), testCredentials, reason: 'nothing is deleted');
       expect(requests, isEmpty);
     });
 
     // The app's own setup: a file on a background isolate, whose errors
     // arrive wrapped (DriftRemoteException).
-    test('a file on the background isolate: the log names the refusal too',
-        () async {
-      final file = File('${dir.path}/database.db');
-      final old = AppDatabase(NativeDatabase(file));
-      await old.customSelect('SELECT 1').get();
-      await old.customStatement('PRAGMA user_version = 8');
-      await old.close();
-      final real = AppDatabase(AppDatabaseConnection(() async => file));
-      addTearDown(real.close);
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      final c = ProviderContainer(overrides: [
-        databaseProvider.overrideWithValue(real),
-        serverBindingGateProvider.overrideWithValue(controlled.gate),
-        credentialsProvider.overrideWithValue(testCredentials),
-        credentialStoreProvider.overrideWithValue(store),
-        sessionEventLogProvider.overrideWithValue(logLines.add),
-      ]);
-      addTearDown(c.dispose);
-      await expectLater(
-          c.read(sessionServiceProvider).resumeSavedSession(), throwsA(anything));
-      expect(logLines, [refusedLine]);
-    });
+    test(
+      'a file on the background isolate: the log names the refusal too',
+      () async {
+        final file = File('${dir.path}/database.db');
+        final old = AppDatabase(NativeDatabase(file));
+        await old.customSelect('SELECT 1').get();
+        await old.customStatement('PRAGMA user_version = 8');
+        await old.close();
+        final real = AppDatabase(AppDatabaseConnection(() async => file));
+        addTearDown(real.close);
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        final c = ProviderContainer(
+          overrides: [
+            databaseProvider.overrideWithValue(real),
+            serverBindingGateProvider.overrideWithValue(controlled.gate),
+            credentialsProvider.overrideWithValue(testCredentials),
+            credentialStoreProvider.overrideWithValue(store),
+            sessionEventLogProvider.overrideWithValue(logLines.add),
+          ],
+        );
+        addTearDown(c.dispose);
+        await expectLater(
+          c.read(sessionServiceProvider).resumeSavedSession(),
+          throwsA(anything),
+        );
+        expect(logLines, [refusedLine]);
+      },
+    );
 
     test('connect without a sign-in: the connect fails and the log names the '
         'refusal', () async {
@@ -476,11 +530,14 @@ void main() {
           ? http.Response(
               '{"server":{"instance_id":"inst-x"},'
               '"auth":{"version":1,"signup_enabled":true}}',
-              200)
+              200,
+            )
           : http.Response('{"message":"Healthy"}', 200);
       final c = stampedScope();
-      await expectLater(c.read(sessionServiceProvider).connect('http://x'),
-          throwsA(isA<DatabaseVersionRefused>()));
+      await expectLater(
+        c.read(sessionServiceProvider).connect('http://x'),
+        throwsA(isA<DatabaseVersionRefused>()),
+      );
       expect(logLines, [refusedLine]);
     });
   });
@@ -488,44 +545,59 @@ void main() {
   group('saved URL and credentials', () {
     // Stored credentials are used only with a binding row for their user;
     // login creates it.
-    setUp(() => seedTestBinding(db,
-        baseUrl: 'http://s', userId: testCredentials.userId));
+    setUp(
+      () => seedTestBinding(
+        db,
+        baseUrl: 'http://s',
+        userId: testCredentials.userId,
+      ),
+    );
 
-    test('resumes online as today, the row carrying the signed-in user',
-        () async {
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      final c = scope(credentials: testCredentials);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.online);
-      expect(start.error, isNull);
-      expect(logLines, isEmpty, reason: 'nothing was dropped');
-      final row = (await repo().current())!;
-      expect(row.userId, testCredentials.userId);
-      expect(row.lastBaseUrl, 'http://s');
-    });
+    test(
+      'resumes online as today, the row carrying the signed-in user',
+      () async {
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        final c = scope(credentials: testCredentials);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.online);
+        expect(start.error, isNull);
+        expect(logLines, isEmpty, reason: 'nothing was dropped');
+        final row = (await repo().current())!;
+        expect(row.userId, testCredentials.userId);
+        expect(row.lastBaseUrl, 'http://s');
+      },
+    );
 
     // A server-side error (5xx, or 429) at launch is "unreachable": offline,
     // the URL and the sign-in kept. A foreign server is still caught by the
     // identity check.
     for (final code in [500, 502, 503, 504, 429]) {
-      test('a $code answer opens offline and keeps the URL and the sign-in',
-          () async {
-        await store.save(testCredentials);
-        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-        server = (_) async => http.Response('Bad Gateway', code);
-        final c = scope(credentials: testCredentials);
-        final start =
-            await c.read(sessionServiceProvider).resumeSavedSession();
-        expect(start.kind, SessionStartKind.offline);
-        expect(start.error, isNull);
-        expect(c.read(offlineModeProvider), isTrue);
-        expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-            'http://s');
-        expect(await store.read(), testCredentials);
-        expect(controlled.pendingProbes, 0,
-            reason: 'like unreachable: no identity probe at launch');
-      });
+      test(
+        'a $code answer opens offline and keeps the URL and the sign-in',
+        () async {
+          await store.save(testCredentials);
+          SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+          server = (_) async => http.Response('Bad Gateway', code);
+          final c = scope(credentials: testCredentials);
+          final start = await c
+              .read(sessionServiceProvider)
+              .resumeSavedSession();
+          expect(start.kind, SessionStartKind.offline);
+          expect(start.error, isNull);
+          expect(c.read(offlineModeProvider), isTrue);
+          expect(
+            (await SharedPreferences.getInstance()).getString('serverUrl'),
+            'http://s',
+          );
+          expect(await store.read(), testCredentials);
+          expect(
+            controlled.pendingProbes,
+            0,
+            reason: 'like unreachable: no identity probe at launch',
+          );
+        },
+      );
     }
 
     // A 404 at the saved address (a proxy while the server is down) keeps
@@ -550,19 +622,27 @@ void main() {
           httpClientProvider.overrideWithValue(transport),
           sessionUrlProvider.overrideWithValue('http://s'),
           credentialsProvider.overrideWithValue(testCredentials),
-          unauthenticatedApiClientProvider
-              .overrideWithValue((url) => testApiClient(url, transport)),
+          unauthenticatedApiClientProvider.overrideWithValue(
+            (url) => testApiClient(url, transport),
+          ),
           databaseProvider.overrideWithValue(db),
           serverBindingGateProvider.overrideWithValue(controlled.gate),
           credentialStoreProvider.overrideWithValue(store),
           sessionEventLogProvider.overrideWithValue(logLines.add),
-          recoverablesProvider.overrideWith((ref) => [
-                _NetworkedProbe(() async {
-                  ran.add('networked');
-                  await ref.read(apiClientProvider).getBytes(['tracks'],
-                      retry: false, triggerOfflineHook: false);
-                }),
-              ]),
+          recoverablesProvider.overrideWith(
+            (ref) => [
+              _NetworkedProbe(() async {
+                ran.add('networked');
+                await ref
+                    .read(apiClientProvider)
+                    .getBytes(
+                      ['tracks'],
+                      retry: false,
+                      triggerOfflineHook: false,
+                    );
+              }),
+            ],
+          ),
         ],
       );
       addTearDown(c.dispose);
@@ -570,24 +650,39 @@ void main() {
       final start = await c.read(sessionServiceProvider).resumeSavedSession();
       expect(start.kind, SessionStartKind.offline);
       expect(await store.read(), testCredentials);
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://s');
-      expect(controlled.probedUrls, isEmpty,
-          reason: 'no identity probe at launch');
-      expect(authorizations.whereType<String>(), isEmpty,
-          reason: 'no request carried the sign-in');
+      expect(
+        (await SharedPreferences.getInstance()).getString('serverUrl'),
+        'http://s',
+      );
+      expect(
+        controlled.probedUrls,
+        isEmpty,
+        reason: 'no identity probe at launch',
+      );
+      expect(
+        authorizations.whereType<String>(),
+        isEmpty,
+        reason: 'no request carried the sign-in',
+      );
 
       // An app resume while the proxy still answers 404: the gate has not
       // verified the server, no networked runner ran and no request carried
       // the sign-in.
       unawaited(
-          c.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume));
+        c.read(recoveryServiceProvider).runFor(RecoveryTrigger.appResume),
+      );
       await pumpEventQueue();
-      expect(controlled.gate.state, isNot(isA<BindingVerified>()),
-          reason: 'the server has not answered the identity probe');
+      expect(
+        controlled.gate.state,
+        isNot(isA<BindingVerified>()),
+        reason: 'the server has not answered the identity probe',
+      );
       expect(ran, isEmpty, reason: 'no networked runner ran');
-      expect(authorizations.whereType<String>(), isEmpty,
-          reason: 'no request carried the sign-in before the server verified');
+      expect(
+        authorizations.whereType<String>(),
+        isEmpty,
+        reason: 'no request carried the sign-in before the server verified',
+      );
 
       // The server answers again and the identity probe returns the bound
       // server: only now is the sign-in allowed.
@@ -601,43 +696,54 @@ void main() {
     // address (a hotel or airport Wi-Fi sign-in page: the portal's redirect is
     // followed for GET) counts as "can't reach your server": offline, the
     // address and the sign-in kept.
-    test('a 2xx HTML answer at launch keeps the address and the sign-in',
-        () async {
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      server = (_) async => http.Response(
-          '<html><body>Hotel Wi-Fi: log in</body></html>', 200,
-          headers: {'content-type': 'text/html'});
-      final c = scope(credentials: testCredentials);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.offline);
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://s');
-      expect(await store.read(), testCredentials);
-    });
+    test(
+      'a 2xx HTML answer at launch keeps the address and the sign-in',
+      () async {
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        server = (_) async => http.Response(
+          '<html><body>Hotel Wi-Fi: log in</body></html>',
+          200,
+          headers: {'content-type': 'text/html'},
+        );
+        final c = scope(credentials: testCredentials);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.offline);
+        expect(
+          (await SharedPreferences.getInstance()).getString('serverUrl'),
+          'http://s',
+        );
+        expect(await store.read(), testCredentials);
+      },
+    );
 
     // An empty 2xx answer (or a bare `{}`, which the client cannot
     // tell from it) comes from something in front of the server too: the
     // address and the sign-in are kept.
-    test('an empty 200 answer at launch keeps the address and the sign-in',
-        () async {
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      server = (_) async => http.Response('', 200);
-      final c = scope(credentials: testCredentials);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.offline);
-      expect((await SharedPreferences.getInstance()).getString('serverUrl'),
-          'http://s');
-      expect(await store.read(), testCredentials);
-    });
+    test(
+      'an empty 200 answer at launch keeps the address and the sign-in',
+      () async {
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        server = (_) async => http.Response('', 200);
+        final c = scope(credentials: testCredentials);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.offline);
+        expect(
+          (await SharedPreferences.getInstance()).getString('serverUrl'),
+          'http://s',
+        );
+        expect(await store.read(), testCredentials);
+      },
+    );
 
     // ... and the app is then exactly as offline at launch: the same start,
     // offline mode with its health poll, the session ready (the saved queue
     // may load), no identity probe, the binding row and the log as they were,
     // one request sent.
     Future<Map<String, Object?>> launchAgainst(
-        Future<http.Response> Function(http.Request) answer) async {
+      Future<http.Response> Function(http.Request) answer,
+    ) async {
       await store.save(testCredentials);
       SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
       server = answer;
@@ -655,8 +761,9 @@ void main() {
         'polling': c.read(offlineModeProvider.notifier).isPolling,
         'ready': c.read(sessionReadinessProvider).isReady,
         'probes': controlled.pendingProbes,
-        'savedUrl':
-            (await SharedPreferences.getInstance()).getString('serverUrl'),
+        'savedUrl': (await SharedPreferences.getInstance()).getString(
+          'serverUrl',
+        ),
         'signIn': await store.read() == testCredentials,
         'row': (row.localBindingId, row.instanceId, row.userId),
         'log': [...logLines],
@@ -665,44 +772,72 @@ void main() {
     }
 
     for (final (name, answer) in [
-      ('a 200 HTML page', (http.Request _) async => http.Response(
-          '<html>Wi-Fi</html>', 200, headers: {'content-type': 'text/html'})),
-      ('a 202 plain-text page',
-          (http.Request _) async => http.Response('Please sign in', 202)),
+      (
+        'a 200 HTML page',
+        (http.Request _) async => http.Response(
+          '<html>Wi-Fi</html>',
+          200,
+          headers: {'content-type': 'text/html'},
+        ),
+      ),
+      (
+        'a 202 plain-text page',
+        (http.Request _) async => http.Response('Please sign in', 202),
+      ),
       ('an empty 200 answer', (http.Request _) async => http.Response('', 200)),
       ('a {} 200 answer', (http.Request _) async => http.Response('{}', 200)),
-      ('a 404 answer',
-          (http.Request _) async =>
-              http.Response('{"detail":"Not Found"}', 404)),
+      (
+        'a 404 answer',
+        (http.Request _) async => http.Response('{"detail":"Not Found"}', 404),
+      ),
       ('a 400 answer', (http.Request _) async => http.Response('{}', 400)),
-      ('a 401 answer',
-          (http.Request _) async =>
-              http.Response('{"detail":"Not authenticated"}', 401)),
-      ('a 403 answer',
-          (http.Request _) async =>
-              http.Response('{"detail":"Forbidden"}', 403)),
-      ('a 4xx HTML answer',
-          (http.Request _) async => http.Response('<html>Not found</html>', 404,
-              headers: {'content-type': 'text/html'})),
-      ('a non-OSML JSON answer',
-          (http.Request _) async => http.Response('{"hello":1}', 200)),
-      ('a JSON error body with a 200',
-          (http.Request _) async =>
-              http.Response('{"detail":"no such user"}', 200)),
+      (
+        'a 401 answer',
+        (http.Request _) async =>
+            http.Response('{"detail":"Not authenticated"}', 401),
+      ),
+      (
+        'a 403 answer',
+        (http.Request _) async => http.Response('{"detail":"Forbidden"}', 403),
+      ),
+      (
+        'a 4xx HTML answer',
+        (http.Request _) async => http.Response(
+          '<html>Not found</html>',
+          404,
+          headers: {'content-type': 'text/html'},
+        ),
+      ),
+      (
+        'a non-OSML JSON answer',
+        (http.Request _) async => http.Response('{"hello":1}', 200),
+      ),
+      (
+        'a JSON error body with a 200',
+        (http.Request _) async =>
+            http.Response('{"detail":"no such user"}', 200),
+      ),
       // JSON, but not an object: another web service, not a sign-in page.
-      ('a JSON list with a 200',
-          (http.Request _) async => http.Response('[]', 200)),
-      ('a JSON string with a 200',
-          (http.Request _) async => http.Response('"ok"', 200)),
+      (
+        'a JSON list with a 200',
+        (http.Request _) async => http.Response('[]', 200),
+      ),
+      (
+        'a JSON string with a 200',
+        (http.Request _) async => http.Response('"ok"', 200),
+      ),
     ]) {
-      test('$name at launch behaves exactly as an unreachable server',
-          () async {
-        final offline = await launchAgainst(
-            (_) async => throw const SocketException('no route'));
-        final portal = await launchAgainst(answer);
-        expect(portal, offline);
-        expect(portal['kind'], SessionStartKind.offline);
-      });
+      test(
+        '$name at launch behaves exactly as an unreachable server',
+        () async {
+          final offline = await launchAgainst(
+            (_) async => throw const SocketException('no route'),
+          );
+          final portal = await launchAgainst(answer);
+          expect(portal, offline);
+          expect(portal['kind'], SessionStartKind.offline);
+        },
+      );
     }
 
     // A credential delete that fails must not strand the launch.
@@ -716,16 +851,18 @@ void main() {
       expect(start.kind, SessionStartKind.offline);
     });
 
-    test('an unreachable server keeps the credentials (offline session)',
-        () async {
-      await store.save(testCredentials);
-      SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
-      server = (_) async => throw const SocketException('x');
-      final c = scope(credentials: testCredentials);
-      final start = await c.read(sessionServiceProvider).resumeSavedSession();
-      expect(start.kind, SessionStartKind.offline);
-      expect(await store.read(), testCredentials);
-    });
+    test(
+      'an unreachable server keeps the credentials (offline session)',
+      () async {
+        await store.save(testCredentials);
+        SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});
+        server = (_) async => throw const SocketException('x');
+        final c = scope(credentials: testCredentials);
+        final start = await c.read(sessionServiceProvider).resumeSavedSession();
+        expect(start.kind, SessionStartKind.offline);
+        expect(await store.read(), testCredentials);
+      },
+    );
   });
 
   // A sign-in saved before the scope rebuild threw is kept (the
@@ -747,16 +884,21 @@ void main() {
                 'is_master_admin': false,
               },
             }),
-            200)
+            200,
+          )
         : http.Response('{"message":"Healthy"}', 200);
     final c = scope(
-        onSessionChanged: () async => throw StateError('rebuild failed'));
+      onSessionChanged: () async => throw StateError('rebuild failed'),
+    );
     final controls = c.read(sessionControlsProvider);
     await controls.start();
     expect(controls.phase, SessionPhase.logIn);
     await controls.login('tester', 'pw-tester-1');
     expect(controls.authError, 'Could not finish signing in.');
-    expect((await store.read())?.token, 'tok',
-        reason: 'the sign-in was saved before the rebuild threw');
+    expect(
+      (await store.read())?.token,
+      'tok',
+      reason: 'the sign-in was saved before the rebuild threw',
+    );
   });
 }

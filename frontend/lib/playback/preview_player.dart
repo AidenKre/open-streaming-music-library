@@ -85,12 +85,12 @@ class PreviewSourceUris {
     required bool Function() isOffline,
     LocalSourcePolicy? localSources,
     Future<String?> Function(String trackUuid)? sourceCodecOf,
-  })  : _baseUrl = baseUrl,
-        _mediaToken = mediaToken,
-        _mayAttachToken = mayAttachToken,
-        _isOffline = isOffline,
-        _localSources = localSources ?? LocalSourcePolicy(),
-        _sourceCodecOf = sourceCodecOf ?? ((_) async => null);
+  }) : _baseUrl = baseUrl,
+       _mediaToken = mediaToken,
+       _mayAttachToken = mayAttachToken,
+       _isOffline = isOffline,
+       _localSources = localSources ?? LocalSourcePolicy(),
+       _sourceCodecOf = sourceCodecOf ?? ((_) async => null);
 
   final LocalSourcePolicy _localSources;
   final Future<String?> Function(String trackUuid) _sourceCodecOf;
@@ -111,13 +111,20 @@ class PreviewSourceUris {
       return const PreviewUriResolution.refused(PreviewStatus.unavailable);
     }
     return PreviewUriResolution.playable(switch (source) {
-      StagedUploadPreview(:final itemUuid) =>
-        buildStagedPreviewUri(_baseUrl, itemUuid, mediaToken: token),
+      StagedUploadPreview(:final itemUuid) => buildStagedPreviewUri(
+        _baseUrl,
+        itemUuid,
+        mediaToken: token,
+      ),
       LibraryTrackPreview(:final trackUuid) => buildTrackStreamUri(
-          _baseUrl, trackUuid,
-          mediaToken: token,
-          quality: _localSources.streamQualityForCodec(
-              await _codecOf(trackUuid), originalQuality)),
+        _baseUrl,
+        trackUuid,
+        mediaToken: token,
+        quality: _localSources.streamQualityForCodec(
+          await _codecOf(trackUuid),
+          originalQuality,
+        ),
+      ),
     });
   }
 
@@ -149,8 +156,11 @@ final previewSourceUrisProvider = Provider<PreviewSourceUris>((ref) {
 
 /// What the preview player is doing. [duration]: null = unknown.
 class PreviewState {
-  const PreviewState({this.source, this.status = PreviewStatus.idle,
-      this.duration});
+  const PreviewState({
+    this.source,
+    this.status = PreviewStatus.idle,
+    this.duration,
+  });
   final PreviewSource? source;
   final PreviewStatus status;
   final Duration? duration;
@@ -158,10 +168,12 @@ class PreviewState {
 
 /// Builds the preview player's own engine, on demand.
 final previewEngineFactoryProvider = Provider<PreviewEngine Function()>(
-    (ref) => JustAudioPreviewEngine.create);
+  (ref) => JustAudioPreviewEngine.create,
+);
 
-final previewPlayerProvider =
-    NotifierProvider<PreviewPlayer, PreviewState>(PreviewPlayer.new);
+final previewPlayerProvider = NotifierProvider<PreviewPlayer, PreviewState>(
+  PreviewPlayer.new,
+);
 
 /// The preview/audition player. Model: it loads and
 /// plays one source on its own engine, never a queue row, history click or
@@ -215,7 +227,11 @@ class PreviewPlayer extends Notifier<PreviewState>
 
   bool _current(int generation) => !_disposed && generation == _generation;
 
-  void _set(PreviewSource? source, PreviewStatus status, [Duration? duration]) =>
+  void _set(
+    PreviewSource? source,
+    PreviewStatus status, [
+    Duration? duration,
+  ]) =>
       state = PreviewState(source: source, status: status, duration: duration);
 
   void _disposeEngine() {
@@ -387,9 +403,11 @@ class PreviewPlayer extends Notifier<PreviewState>
     if (engine == null) return;
     unawaited(engine.stop());
     if (!_engineReportsPlaying) return;
-    await engine.transportStates.firstWhere((report) => !report.playing,
-        orElse: () => const EngineTransportState(
-            false, EngineProcessingState.idle));
+    await engine.transportStates.firstWhere(
+      (report) => !report.playing,
+      orElse: () =>
+          const EngineTransportState(false, EngineProcessingState.idle),
+    );
   }
 
   @override

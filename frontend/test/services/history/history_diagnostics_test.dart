@@ -37,7 +37,11 @@ import '../../helpers/test_database.dart';
 
 class _RecordingRunner extends SingleFlightRunner {
   _RecordingRunner()
-    : super(name: 'r', pass: (_) async => const PassDone(), backoff: BackoffSchedule());
+    : super(
+        name: 'r',
+        pass: (_) async => const PassDone(),
+        backoff: BackoffSchedule(),
+      );
   final requests = <(String, bool)>[];
   @override
   void request(String reason, {bool bypassBackoff = false}) =>
@@ -62,11 +66,15 @@ class _GatedPayloadRepository extends HistoryRepository {
 late ApiClient api;
 
 class _StatusService extends HistorySyncService {
-  _StatusService(AppDatabase db) : super(
-    repository: HistoryRepository(db), api: HistoryApi(api: api),
-    cursors: SyncCursorStore(db), verifiedToken: () => null,
-    isOffline: () => true, supportsHistory: () async => false,
-  );
+  _StatusService(AppDatabase db)
+    : super(
+        repository: HistoryRepository(db),
+        api: HistoryApi(api: api),
+        cursors: SyncCursorStore(db),
+        verifiedToken: () => null,
+        isOffline: () => true,
+        supportsHistory: () async => false,
+      );
   final current = ValueNotifier(const HistorySyncStatus());
   @override
   ValueListenable<HistorySyncStatus> get status => current;
@@ -89,15 +97,14 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     api = testApiClient(
-        '', MockClient((_) async => throw StateError('no client installed')));
+      '',
+      MockClient((_) async => throw StateError('no client installed')),
+    );
     db = testDatabase();
     token = await seedTestBinding(db);
   });
 
-  ProviderContainer scope({
-    SingleFlightRunner? runner,
-    bool supported = true,
-  }) {
+  ProviderContainer scope({SingleFlightRunner? runner, bool supported = true}) {
     return testContainer(
       db: db,
       api: api,
@@ -105,7 +112,11 @@ void main() {
         autoVerifiedGateOverride(),
         if (runner != null) historyRunnerProvider.overrideWithValue(runner),
         appInfoProvider.overrideWith(
-          (ref) async => AppInfo(features: FeatureBlocks(history: supported ? const HistoryFeature(version: 1) : null)),
+          (ref) async => AppInfo(
+            features: FeatureBlocks(
+              history: supported ? const HistoryFeature(version: 1) : null,
+            ),
+          ),
         ),
       ],
     );
@@ -120,7 +131,9 @@ void main() {
       if (v != null && until(v)) return v;
       await pumpEventQueue();
     }
-    fail('diagnostics never matched; last ${c.read(historyDiagnosticsProvider)}');
+    fail(
+      'diagnostics never matched; last ${c.read(historyDiagnosticsProvider)}',
+    );
   }
 
   test('counts are live', () async {
@@ -141,17 +154,30 @@ void main() {
     c.listen(historyDiagnosticsProvider, (_, _) {});
     await next(c, (d) => d.frozenListens == 0 && d.listenError == null);
     final repo = c.read(historyRepositoryProvider);
-    await repo.checkpointDraft(token, const ListenDraft(
-      listenUuid: '55555555-5555-4555-8555-555555555555',
-      queueSessionId: 1, queueItemId: 1, trackUuid: 't-1',
-      startedAt: 1000, durationSeconds: null,
-      accumulatedMicros: 2000000, lastCheckpointAt: 3000,
-    ));
+    await repo.checkpointDraft(
+      token,
+      const ListenDraft(
+        listenUuid: '55555555-5555-4555-8555-555555555555',
+        queueSessionId: 1,
+        queueItemId: 1,
+        trackUuid: 't-1',
+        startedAt: 1000,
+        durationSeconds: null,
+        accumulatedMicros: 2000000,
+        lastCheckpointAt: 3000,
+      ),
+    );
     await pumpEventQueue();
-    expect(c.read(historyDiagnosticsProvider).value?.frozenListens, 0,
-        reason: 'a listen in progress is not waiting to be saved');
-    await repo.freezeDraft(token, '55555555-5555-4555-8555-555555555555',
-        _event('55555555-5555-4555-8555-555555555555', seconds: 2));
+    expect(
+      c.read(historyDiagnosticsProvider).value?.frozenListens,
+      0,
+      reason: 'a listen in progress is not waiting to be saved',
+    );
+    await repo.freezeDraft(
+      token,
+      '55555555-5555-4555-8555-555555555555',
+      _event('55555555-5555-4555-8555-555555555555', seconds: 2),
+    );
     await next(c, (d) => d.frozenListens == 1);
     c.read(listenRecordingErrorProvider).value = 'Bad state: disk full';
     final d = await next(c, (d) => d.listenError != null);
@@ -160,38 +186,56 @@ void main() {
   });
 
   for (final disposeWhilePending in [false, true]) {
-    test('late conflict lookup cannot publish after ${disposeWhilePending ? 'dispose' : 'resolution'}', () async {
-      final repository = _GatedPayloadRepository(db);
-      await repository.insertLocal(token, _event('mine'));
-      final service = _StatusService(db);
-      // This case disposes the scope itself while a lookup is held.
-      final c = testContainer(disposeAtEnd: false, overrides: [
-        historyRepositoryProvider.overrideWithValue(repository),
-        historySyncServiceProvider.overrideWithValue(service),
-      ]);
-      addTearDown(c.dispose);
-      addTearDown(service.current.dispose);
-      final seen = <HistoryDiagnostics>[];
-      c.listen(historyDiagnosticsProvider, (_, value) {
-        if (value.value != null) seen.add(value.value!);
-      });
-      await next(c, (d) => d.pending == 1);
-      service.current.value = HistorySyncStatus(blockedConflicts: [
-        HistoryServerEvent(payload: _event('mine', seconds: 99), revision: 5, receivedAt: 7),
-      ]);
-      await repository.entered.future;
-      if (disposeWhilePending) {
-        c.dispose();
-      } else {
-        service.current.value = const HistorySyncStatus(lastError: 'resolved');
-        await next(c, (d) => d.lastError == 'resolved');
-      }
-      final beforeRelease = seen.length;
-      repository.release.complete();
-      await pumpEventQueue();
-      expect(seen.length, beforeRelease, reason: 'stale lookup must not publish');
-      expect(seen.every((d) => d.conflicts.isEmpty), isTrue);
-    });
+    test(
+      'late conflict lookup cannot publish after ${disposeWhilePending ? 'dispose' : 'resolution'}',
+      () async {
+        final repository = _GatedPayloadRepository(db);
+        await repository.insertLocal(token, _event('mine'));
+        final service = _StatusService(db);
+        // This case disposes the scope itself while a lookup is held.
+        final c = testContainer(
+          disposeAtEnd: false,
+          overrides: [
+            historyRepositoryProvider.overrideWithValue(repository),
+            historySyncServiceProvider.overrideWithValue(service),
+          ],
+        );
+        addTearDown(c.dispose);
+        addTearDown(service.current.dispose);
+        final seen = <HistoryDiagnostics>[];
+        c.listen(historyDiagnosticsProvider, (_, value) {
+          if (value.value != null) seen.add(value.value!);
+        });
+        await next(c, (d) => d.pending == 1);
+        service.current.value = HistorySyncStatus(
+          blockedConflicts: [
+            HistoryServerEvent(
+              payload: _event('mine', seconds: 99),
+              revision: 5,
+              receivedAt: 7,
+            ),
+          ],
+        );
+        await repository.entered.future;
+        if (disposeWhilePending) {
+          c.dispose();
+        } else {
+          service.current.value = const HistorySyncStatus(
+            lastError: 'resolved',
+          );
+          await next(c, (d) => d.lastError == 'resolved');
+        }
+        final beforeRelease = seen.length;
+        repository.release.complete();
+        await pumpEventQueue();
+        expect(
+          seen.length,
+          beforeRelease,
+          reason: 'stale lookup must not publish',
+        );
+        expect(seen.every((d) => d.conflicts.isEmpty), isTrue);
+      },
+    );
   }
 
   // A conflict card names its track the way a person knows it (title and artist
@@ -203,29 +247,49 @@ void main() {
     ]);
     final repository = HistoryRepository(db);
     await repository.insertLocal(token, _event('mine'));
-    await repository.insertLocal(token, HistoryEventPayload(
-      eventUuid: 'gone', kind: 'play', entityType: 'track',
-      entityRef: 't-gone', occurredAt: 1000, secondsPlayed: 3,
-    ));
+    await repository.insertLocal(
+      token,
+      HistoryEventPayload(
+        eventUuid: 'gone',
+        kind: 'play',
+        entityType: 'track',
+        entityRef: 't-gone',
+        occurredAt: 1000,
+        secondsPlayed: 3,
+      ),
+    );
     final service = _StatusService(db);
-    final c = testContainer(db: db, overrides: [
-      historyRepositoryProvider.overrideWithValue(repository),
-      historySyncServiceProvider.overrideWithValue(service),
-    ]);
+    final c = testContainer(
+      db: db,
+      overrides: [
+        historyRepositoryProvider.overrideWithValue(repository),
+        historySyncServiceProvider.overrideWithValue(service),
+      ],
+    );
     addTearDown(service.current.dispose);
     c.listen(historyDiagnosticsProvider, (_, _) {});
     await next(c, (d) => d.pending == 2);
-    service.current.value = HistorySyncStatus(blockedConflicts: [
-      HistoryServerEvent(
-          payload: _event('mine', seconds: 99), revision: 5, receivedAt: 7),
-      HistoryServerEvent(
+    service.current.value = HistorySyncStatus(
+      blockedConflicts: [
+        HistoryServerEvent(
+          payload: _event('mine', seconds: 99),
+          revision: 5,
+          receivedAt: 7,
+        ),
+        HistoryServerEvent(
           payload: HistoryEventPayload(
-            eventUuid: 'gone', kind: 'play', entityType: 'track',
-            entityRef: 't-gone', occurredAt: 1000, secondsPlayed: 4,
+            eventUuid: 'gone',
+            kind: 'play',
+            entityType: 'track',
+            entityRef: 't-gone',
+            occurredAt: 1000,
+            secondsPlayed: 4,
           ),
           revision: 6,
-          receivedAt: 8),
-    ]);
+          receivedAt: 8,
+        ),
+      ],
+    );
     final d = await next(c, (d) => d.conflicts.length == 2);
     expect(d.trackNames['t-1'], 'Aria — Artist 01');
     expect(d.trackNames['t-gone'], anyOf(isNull, 'Unknown track'));
@@ -247,17 +311,25 @@ void main() {
       'http://test',
       MockClient((req) async {
         if (req.method == 'POST') {
-          return http.Response(jsonEncode({'acknowledged': []}), 200,
-              headers: {'content-type': 'application/json'});
+          return http.Response(
+            jsonEncode({'acknowledged': []}),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
         }
         return http.Response(
           jsonEncode({
             'events': [
               {
-                'event_uuid': 'mine', 'revision': 5, 'kind': 'play',
-                'entity_type': 'track', 'entity_ref': 't-1',
-                'occurred_at': 1000, 'seconds_played': 99.0,
-                'track_length': null, 'received_at': 7,
+                'event_uuid': 'mine',
+                'revision': 5,
+                'kind': 'play',
+                'entity_type': 'track',
+                'entity_ref': 't-1',
+                'occurred_at': 1000,
+                'seconds_played': 99.0,
+                'track_length': null,
+                'received_at': 7,
               },
             ],
             'nextCursor': null,
@@ -281,20 +353,28 @@ void main() {
     expect(pair.server.revision, 5);
   });
 
-  test('Retry clears rejected/oversized quarantine, keeps conflicts, runs now',
-      () async {
-    final runner = _RecordingRunner();
-    final c = scope(runner: runner);
-    final repo = c.read(historyRepositoryProvider);
-    for (final (id, reason) in [('r', 'rejected'), ('o', 'oversized'), ('c', 'conflict')]) {
-      await repo.insertLocal(token, _event(id));
-      await repo.recordFailure(token, id, reason: reason);
-    }
-    await c.read(historyDiagnosticsActionsProvider).retry();
-    final left = await db.customSelect('SELECT event_uuid FROM history_sync_failures').get();
-    expect(left.map((r) => r.read<String>('event_uuid')), ['c']);
-    expect(runner.requests, [('retry', true)]);
-  });
+  test(
+    'Retry clears rejected/oversized quarantine, keeps conflicts, runs now',
+    () async {
+      final runner = _RecordingRunner();
+      final c = scope(runner: runner);
+      final repo = c.read(historyRepositoryProvider);
+      for (final (id, reason) in [
+        ('r', 'rejected'),
+        ('o', 'oversized'),
+        ('c', 'conflict'),
+      ]) {
+        await repo.insertLocal(token, _event(id));
+        await repo.recordFailure(token, id, reason: reason);
+      }
+      await c.read(historyDiagnosticsActionsProvider).retry();
+      final left = await db
+          .customSelect('SELECT event_uuid FROM history_sync_failures')
+          .get();
+      expect(left.map((r) => r.read<String>('event_uuid')), ['c']);
+      expect(runner.requests, [('retry', true)]);
+    },
+  );
 
   test('Keep server version resolves the conflict, then runs a pass', () async {
     final runner = _RecordingRunner();
@@ -307,9 +387,11 @@ void main() {
       receivedAt: 7,
     );
     await c.read(historyDiagnosticsActionsProvider).keepServerVersion(server);
-    final row = await db.customSelect(
-      "SELECT seconds_played, pending_upload FROM history_events WHERE event_uuid='mine'",
-    ).getSingle();
+    final row = await db
+        .customSelect(
+          "SELECT seconds_played, pending_upload FROM history_events WHERE event_uuid='mine'",
+        )
+        .getSingle();
     expect(row.data, {'seconds_played': 99.0, 'pending_upload': 0});
     expect(runner.requests, [('keepServerVersion', true)]);
   });

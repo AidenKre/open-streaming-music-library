@@ -48,8 +48,9 @@ void main() {
     ]);
     expect(h.api.allocations[1], h.api.allocations[0]);
     expect(
-      (await h.submissions())
-          .singleWhere((s) => s['kind'] == 'upload_allocation')['state'],
+      (await h.submissions()).singleWhere(
+        (s) => s['kind'] == 'upload_allocation',
+      )['state'],
       'accepted',
     );
   });

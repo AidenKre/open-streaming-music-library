@@ -36,10 +36,7 @@ void main() {
     });
 
     test('differs when maxAttempts differs', () {
-      expect(
-        const RetryPolicy() == const RetryPolicy(maxAttempts: 5),
-        isFalse,
-      );
+      expect(const RetryPolicy() == const RetryPolicy(maxAttempts: 5), isFalse);
     });
 
     test('differs when triggerOfflineHook differs', () {
@@ -55,12 +52,15 @@ void main() {
       expect(a == b, isFalse);
     });
 
-    test('equal when retryableStatusCodes contain the same codes (set semantics)', () {
-      const a = RetryPolicy(retryableStatusCodes: {408, 503});
-      const b = RetryPolicy(retryableStatusCodes: {503, 408});
-      expect(a == b, isTrue);
-      expect(a.hashCode, b.hashCode);
-    });
+    test(
+      'equal when retryableStatusCodes contain the same codes (set semantics)',
+      () {
+        const a = RetryPolicy(retryableStatusCodes: {408, 503});
+        const b = RetryPolicy(retryableStatusCodes: {503, 408});
+        expect(a == b, isTrue);
+        expect(a.hashCode, b.hashCode);
+      },
+    );
 
     test('identical instance comparison short-circuits to true', () {
       const p = RetryPolicy();

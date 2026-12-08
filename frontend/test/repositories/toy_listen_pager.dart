@@ -36,27 +36,30 @@ class ToyListenPager implements SnapshotPager<ListenItem, ListenKey> {
   ) => _snapshots.readPage<ListenItem, ListenKey>(
     token,
     limit: limit,
-    cursorOf: (item) => (occurredAt: item.occurredAt, eventUuid: item.eventUuid),
+    cursorOf: (item) =>
+        (occurredAt: item.occurredAt, eventUuid: item.eventUuid),
     fetch: (fetchLimit) async {
       fetches++;
       fetchLimits.add(fetchLimit);
-      final rows = await _db.customSelect(
-        'SELECT event_uuid, occurred_at FROM history_events '
-        'WHERE kind = ? AND local_id <= ? '
-        '${after == null ? '' : 'AND (occurred_at < ? OR (occurred_at = ? AND event_uuid < ?)) '}'
-        'ORDER BY occurred_at DESC, event_uuid DESC LIMIT ?',
-        variables: [
-          Variable.withString(token.filterKey as String),
-          Variable.withInt(token.boundaryLocalId),
-          if (after != null) ...[
-            Variable.withInt(after.occurredAt),
-            Variable.withInt(after.occurredAt),
-            Variable.withString(after.eventUuid),
-          ],
-          Variable.withInt(fetchLimit),
-        ],
-        readsFrom: {_db.historyEvents},
-      ).get();
+      final rows = await _db
+          .customSelect(
+            'SELECT event_uuid, occurred_at FROM history_events '
+            'WHERE kind = ? AND local_id <= ? '
+            '${after == null ? '' : 'AND (occurred_at < ? OR (occurred_at = ? AND event_uuid < ?)) '}'
+            'ORDER BY occurred_at DESC, event_uuid DESC LIMIT ?',
+            variables: [
+              Variable.withString(token.filterKey as String),
+              Variable.withInt(token.boundaryLocalId),
+              if (after != null) ...[
+                Variable.withInt(after.occurredAt),
+                Variable.withInt(after.occurredAt),
+                Variable.withString(after.eventUuid),
+              ],
+              Variable.withInt(fetchLimit),
+            ],
+            readsFrom: {_db.historyEvents},
+          )
+          .get();
       return [
         for (final r in rows)
           ListenItem(r.read<String>('event_uuid'), r.read<int>('occurred_at')),

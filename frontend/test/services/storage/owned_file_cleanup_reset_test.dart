@@ -72,8 +72,9 @@ void main() {
   test('the cleanup quiesces after uploads and before submissions', () {
     // Only this participant's place; the full list is pinned once, in
     // local_reset_service_test.dart.
-    expect([for (final q in c.read(localQuiescablesProvider)) q.quiesceName],
-        containsAllInOrder(['uploads', 'owned-file-cleanup', 'submissions']));
+    expect([
+      for (final q in c.read(localQuiescablesProvider)) q.quiesceName,
+    ], containsAllInOrder(['uploads', 'owned-file-cleanup', 'submissions']));
   });
 
   test('quiescing closes the runner: later requests run no pass', () async {
@@ -84,9 +85,9 @@ void main() {
         .quiesce();
     final f = File(p.join(tracks.path, 'u1.m4a'))..writeAsBytesSync([1]);
     await db.transaction(
-      () => c
-          .read(ownedFileCleanupProvider)
-          .enqueueInTransaction([f.path], localBindingId: token),
+      () => c.read(ownedFileCleanupProvider).enqueueInTransaction([
+        f.path,
+      ], localBindingId: token),
     );
     runner.request('after quiesce');
     await runner.whenIdle();
@@ -105,10 +106,10 @@ void main() {
     final stalled = File(p.join(tracks.path, 'u1.m4a'))..writeAsBytesSync([1]);
     final other = File(p.join(tracks.path, 'u2.m4a'))..writeAsBytesSync([2]);
     await db.transaction(
-      () => c
-          .read(ownedFileCleanupProvider)
-          .enqueueInTransaction([stalled.path, other.path],
-              localBindingId: token),
+      () => c.read(ownedFileCleanupProvider).enqueueInTransaction([
+        stalled.path,
+        other.path,
+      ], localBindingId: token),
     );
     final runner = c.read(ownedFileCleanupRunnerProvider);
     runner.request('test');

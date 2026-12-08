@@ -69,7 +69,11 @@ final class TrackScope extends LibraryScope {
 
   @override
   int get hashCode => Object.hash(
-      TrackScope, track.uuidId, track.isDownloaded, track.isDownloadDamaged);
+    TrackScope,
+    track.uuidId,
+    track.isDownloaded,
+    track.isDownloadDamaged,
+  );
 
   @override
   String toString() => 'TrackScope(${track.uuidId})';

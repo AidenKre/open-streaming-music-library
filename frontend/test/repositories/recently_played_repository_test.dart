@@ -12,8 +12,9 @@ import '../helpers/test_database.dart';
 import 'catalog_seed.dart';
 
 /// `type:ref` of each SQL-stage row.
-List<String> _keys(List<RecentRef> refs) =>
-    [for (final r in refs) '${r.type.name}:${r.ref}'];
+List<String> _keys(List<RecentRef> refs) => [
+  for (final r in refs) '${r.type.name}:${r.ref}',
+];
 
 void main() {
   late AppDatabase db;
@@ -107,15 +108,17 @@ void main() {
       expect(await eligible(), ['track:t1']);
     });
 
-    test('the limit applies after dedupe: a dominant repeat takes one slot',
-        () async {
-      for (var i = 0; i < 30; i++) {
-        await seed.click('track', 't1', at: 1000 + i);
-      }
-      await seed.click('track', 't2', at: 50);
-      await seed.click('track', 't3', at: 40);
-      expect(await eligible(limit: 2), ['track:t1', 'track:t2']);
-    });
+    test(
+      'the limit applies after dedupe: a dominant repeat takes one slot',
+      () async {
+        for (var i = 0; i < 30; i++) {
+          await seed.click('track', 't1', at: 1000 + i);
+        }
+        await seed.click('track', 't2', at: 50);
+        await seed.click('track', 't3', at: 40);
+        expect(await eligible(limit: 2), ['track:t1', 'track:t2']);
+      },
+    );
 
     test('the limit applies after eligibility: invalid newest rows never '
         'starve valid older ones', () async {
@@ -211,8 +214,11 @@ void main() {
     test('a binding without an instance id resolves no collection', () async {
       await db.delete(db.serverBinding).go();
       await seedTestBinding(db, instanceId: null, reconciled: true);
-      expect((await ServerBindingRepository(db).current())?.instanceId, isNull,
-          reason: 'precondition: the row has no instance id');
+      expect(
+        (await ServerBindingRepository(db).current())?.instanceId,
+        isNull,
+        reason: 'precondition: the row has no instance id',
+      );
       // An empty instance part must not match the missing id.
       await seed.click('album', ':1', at: 300);
       await seed.click('album', '$instance:1', at: 200);

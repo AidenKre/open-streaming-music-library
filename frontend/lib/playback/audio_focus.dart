@@ -82,7 +82,7 @@ class _Transfer {
 /// nothing. A refused or failed relinquish leaves the output with its holder.
 class AudioFocus {
   AudioFocus(this._port, {Timer Function(Duration, void Function())? timer})
-      : _timer = timer ?? Timer.new;
+    : _timer = timer ?? Timer.new;
   final AudioSessionPort _port;
   final Timer Function(Duration, void Function()) _timer;
 
@@ -187,7 +187,9 @@ class AudioFocus {
     if (_holder == output) {
       _holder = null;
     }
-    if (pending != null && identical(_pending, pending) && pending.from == output) {
+    if (pending != null &&
+        identical(_pending, pending) &&
+        pending.from == output) {
       _complete(pending);
     }
   }
@@ -258,7 +260,8 @@ class AudioFocus {
           owner.onInterruptionBegan();
         case AudioInterruptionEnded(:final kind):
           owner.onInterruptionEnded(
-              shouldResume: kind == AudioInterruptionKind.pause);
+            shouldResume: kind == AudioInterruptionKind.pause,
+          );
         case AudioBecameNoisy():
           owner.onBecameNoisy();
       }

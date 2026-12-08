@@ -25,20 +25,22 @@ import '../helpers/test_database.dart';
 import 'fake_downloads_controls.dart';
 
 TrackUI _track(String uuid, {bool untitled = false}) => TrackUI(
-      uuidId: uuid,
-      createdAt: 0,
-      lastUpdated: 0,
-      title: untitled ? null : 'Title $uuid',
-      artist: 'Artist',
-      duration: 120,
-      bitrateKbps: 320,
-      sampleRateHz: 44100,
-      channels: 2,
-      hasAlbumArt: false,
-    );
+  uuidId: uuid,
+  createdAt: 0,
+  lastUpdated: 0,
+  title: untitled ? null : 'Title $uuid',
+  artist: 'Artist',
+  duration: 120,
+  bitrateKbps: 320,
+  sampleRateHz: 44100,
+  channels: 2,
+  hasAlbumArt: false,
+);
 
 Future<void> _insertTrack(AppDatabase db, String uuid) async {
-  await db.into(db.tracks).insert(
+  await db
+      .into(db.tracks)
+      .insert(
         TracksCompanion.insert(
           uuidId: uuid,
           createdAt: 0,
@@ -46,7 +48,9 @@ Future<void> _insertTrack(AppDatabase db, String uuid) async {
           revision: 1,
         ),
       );
-  await db.into(db.trackmetadata).insert(
+  await db
+      .into(db.trackmetadata)
+      .insert(
         TrackmetadataCompanion.insert(
           uuidId: uuid,
           duration: const Value(120),
@@ -109,40 +113,49 @@ void main() {
     );
     // ChangeNotifierProvider.overrideWith handles disposal at scope teardown.
 
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(manager),
+    );
     expect(find.text('No downloads yet.'), findsOneWidget);
     expect(find.text('Clear'), findsNothing);
   });
 
-  testWidgets('renders a Finished section after completion and Clear empties it',
-      (tester) async {
-    await _insertTrack(db, 'abc');
-    final manager = buildManager(
-      client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
-    );
-    // ChangeNotifierProvider.overrideWith handles disposal at scope teardown.
+  testWidgets(
+    'renders a Finished section after completion and Clear empties it',
+    (tester) async {
+      await _insertTrack(db, 'abc');
+      final manager = buildManager(
+        client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
+      );
+      // ChangeNotifierProvider.overrideWith handles disposal at scope teardown.
 
-    // Await the real file work outside the widget test's fake async zone.
-    await tester.runAsync(() async {
-      await manager.enqueueTracks([_track('abc')], quality: '320');
-      await _waitForDownloads(manager);
-    });
+      // Await the real file work outside the widget test's fake async zone.
+      await tester.runAsync(() async {
+        await manager.enqueueTracks([_track('abc')], quality: '320');
+        await _waitForDownloads(manager);
+      });
 
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager));
-    expect(find.text('Finished'), findsOneWidget);
-    expect(find.text('Title abc'), findsOneWidget);
-    expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      await pumpApp(
+        tester,
+        const DownloadingPage(),
+        overrides: overridesFor(manager),
+      );
+      expect(find.text('Finished'), findsOneWidget);
+      expect(find.text('Title abc'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
 
-    await tester.tap(find.text('Clear'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Clear'));
+      await tester.pumpAndSettle();
 
-    expect(find.text('No downloads yet.'), findsOneWidget);
-  });
+      expect(find.text('No downloads yet.'), findsOneWidget);
+    },
+  );
 
-  testWidgets('failed downloads render under Finished with an error icon',
-      (tester) async {
+  testWidgets('failed downloads render under Finished with an error icon', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     final manager = buildManager(
       // Throw so the catch-block populates errorMessage on the job.
@@ -155,12 +168,17 @@ void main() {
       await _waitForDownloads(manager);
     });
 
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(manager),
+    );
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
     // A fixed sentence, never the exception's text.
-    expect(find.textContaining("Couldn't download this track."),
-        findsOneWidget);
+    expect(
+      find.textContaining("Couldn't download this track."),
+      findsOneWidget,
+    );
     expect(find.textContaining('boom'), findsNothing);
     expect(find.textContaining('Exception'), findsNothing);
   });
@@ -172,16 +190,18 @@ void main() {
         "server's admin needs to fix it.";
     await _insertTrack(db, 'abc');
     final manager = buildManager(
-      client: MockClient((_) async => http.Response(
-            jsonEncode({
-              'detail': {
-                'error': 'track_file_unreadable',
-                'message': sentence,
-                'retryable': false,
-              },
-            }),
-            503,
-          )),
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'detail': {
+              'error': 'track_file_unreadable',
+              'message': sentence,
+              'retryable': false,
+            },
+          }),
+          503,
+        ),
+      ),
     );
 
     await tester.runAsync(() async {
@@ -189,8 +209,11 @@ void main() {
       await _waitForDownloads(manager);
     });
 
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(manager),
+    );
     expect(find.byIcon(Icons.error_outline), findsOneWidget);
     expect(find.textContaining(sentence), findsOneWidget);
     expect(find.textContaining("Couldn't download this track."), findsNothing);
@@ -198,23 +221,26 @@ void main() {
   });
 
   testWidgets('a refused download\'s sentence is shown whole on a narrow '
-      'screen at a large text size, with the quality on its own line',
-      (tester) async {
+      'screen at a large text size, with the quality on its own line', (
+    tester,
+  ) async {
     const sentence =
         "The server doesn't have permission to read this music. The "
         "server's admin needs to fix it.";
     await _insertTrack(db, 'abc');
     final manager = buildManager(
-      client: MockClient((_) async => http.Response(
-            jsonEncode({
-              'detail': {
-                'error': 'track_file_unreadable',
-                'message': sentence,
-                'retryable': false,
-              },
-            }),
-            503,
-          )),
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'detail': {
+              'error': 'track_file_unreadable',
+              'message': sentence,
+              'retryable': false,
+            },
+          }),
+          503,
+        ),
+      ),
     );
 
     await tester.runAsync(() async {
@@ -224,14 +250,17 @@ void main() {
 
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager), surface: const Size(320, 640));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(manager),
+      surface: const Size(320, 640),
+    );
 
     final sentenceFinder = find.text(sentence);
     expect(sentenceFinder, findsOneWidget);
     expect(tester.widget<Text>(sentenceFinder).maxLines, isNull);
-    final paragraph =
-        tester.renderObject<RenderParagraph>(sentenceFinder);
+    final paragraph = tester.renderObject<RenderParagraph>(sentenceFinder);
     expect(paragraph.didExceedMaxLines, isFalse);
     expect(find.text('Quality: 320'), findsOneWidget);
   });
@@ -249,10 +278,16 @@ void main() {
       isOfflineFn: () => true, // the job stays queued, observable
     );
     addTearDown(offlineManager.dispose);
-    await tester.runAsync(() => offlineManager
-        .enqueueTracks([_track(id, untitled: true)], quality: '320'));
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(offlineManager));
+    await tester.runAsync(
+      () => offlineManager.enqueueTracks([
+        _track(id, untitled: true),
+      ], quality: '320'),
+    );
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(offlineManager),
+    );
     await tester.pump();
     expect(find.text('Unknown track'), findsOneWidget);
     expect(find.textContaining(id), findsNothing);
@@ -260,8 +295,9 @@ void main() {
 
   // A download in progress has the same Cancel control as a queued one,
   // through DownloadsControls.
-  testWidgets('an active download has Cancel, which goes to the controller',
-      (tester) async {
+  testWidgets('an active download has Cancel, which goes to the controller', (
+    tester,
+  ) async {
     await _insertTrack(db, 'act');
     // Both completers are made in the real zone (inside runAsync): the
     // client's handler runs there, and a completer made in the test's own
@@ -269,10 +305,12 @@ void main() {
     // waits.
     late final Completer<http.Response> answer;
     late final Completer<void> requestEntered;
-    final manager = buildManager(client: MockClient((_) {
-      if (!requestEntered.isCompleted) requestEntered.complete();
-      return answer.future;
-    }));
+    final manager = buildManager(
+      client: MockClient((_) {
+        if (!requestEntered.isCompleted) requestEntered.complete();
+        return answer.future;
+      }),
+    );
     addTearDown(manager.dispose);
     await tester.runAsync(() async {
       answer = Completer<http.Response>();
@@ -285,8 +323,11 @@ void main() {
     addTearDown(() => answer.complete(http.Response.bytes([1], 200)));
     expect(manager.snapshot().single.isActive, isTrue);
     final controls = FakeDownloadsControls();
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager, controls: controls));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(manager, controls: controls),
+    );
     await tester.pump();
     expect(find.text('Active'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsOneWidget);
@@ -294,8 +335,9 @@ void main() {
     expect(controls.calls, ['cancelActive act']);
   });
 
-  testWidgets('Clear and Cancel go through DownloadsControls (SC-26)',
-      (tester) async {
+  testWidgets('Clear and Cancel go through DownloadsControls (SC-26)', (
+    tester,
+  ) async {
     await _insertTrack(db, 'abc');
     await _insertTrack(db, 'q1');
     final manager = buildManager(
@@ -317,11 +359,17 @@ void main() {
       () => offlineManager.enqueueTracks([_track('q1')], quality: '320'),
     );
     final controls = FakeDownloadsControls();
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(manager, controls: controls));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(manager, controls: controls),
+    );
     await tester.tap(find.text('Clear'));
-    await pumpApp(tester, const DownloadingPage(),
-        overrides: overridesFor(offlineManager, controls: controls));
+    await pumpApp(
+      tester,
+      const DownloadingPage(),
+      overrides: overridesFor(offlineManager, controls: controls),
+    );
     await tester.pump();
     await tester.tap(find.byTooltip('Cancel'));
     expect(controls.calls, ['clearFinished', 'cancel q1']);
@@ -337,6 +385,7 @@ Future<void> _waitForDownloads(DownloadManager manager) async {
       done.complete();
     }
   }
+
   manager.addListener(changed);
   try {
     changed(); // Completion may have preceded listener registration.

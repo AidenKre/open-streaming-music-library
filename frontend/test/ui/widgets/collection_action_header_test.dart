@@ -32,20 +32,22 @@ void main() {
     PlaybackAvailability availability = online,
     bool empty = false,
   }) async {
-    await tester.pumpWidget(ProviderScope(
-      overrides: [
-        collectionDetailControllerProvider.overrideWith((ref, s) {
-          controllerScopes.add(s);
-          return controls;
-        }),
-        playbackAvailabilityProvider.overrideWith((ref, s) => availability),
-      ],
-      child: MaterialApp(
-        home: Scaffold(
-          body: CollectionActionHeader(scope: scope, empty: empty),
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          collectionDetailControllerProvider.overrideWith((ref, s) {
+            controllerScopes.add(s);
+            return controls;
+          }),
+          playbackAvailabilityProvider.overrideWith((ref, s) => availability),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: CollectionActionHeader(scope: scope, empty: empty),
+          ),
         ),
       ),
-    ));
+    );
   }
 
   Finder playButton([String noun = 'album']) =>
@@ -55,23 +57,32 @@ void main() {
 
   void expectEnabled(WidgetTester tester, Finder button, bool enabled) {
     expect(button, findsOneWidget);
-    expect(tester.getSemantics(button),
-        isSemantics(isButton: true, isEnabled: enabled, hasTapAction: enabled));
+    expect(
+      tester.getSemantics(button),
+      isSemantics(isButton: true, isEnabled: enabled, hasTapAction: enabled),
+    );
   }
 
-  testWidgets('online: Play and Shuffle are enabled and reach the controller',
-      (tester) async {
-    await pump(tester,
-        availability: PlaybackAvailability.of(
-            offline: false, downloaded: 0, total: 3));
+  testWidgets('online: Play and Shuffle are enabled and reach the controller', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      availability: PlaybackAvailability.of(
+        offline: false,
+        downloaded: 0,
+        total: 3,
+      ),
+    );
     expectEnabled(tester, playButton(), true);
     expectEnabled(tester, shuffleButton(), true);
     await tester.tap(playButton());
     await tester.tap(shuffleButton());
     await tester.pump();
     expect(controls.calls, ['play', 'shuffle']);
-    expect(controllerScopes.toSet(), {album},
-        reason: 'the controller of this collection');
+    expect(controllerScopes.toSet(), {
+      album,
+    }, reason: 'the controller of this collection');
     await teardownTree(tester);
   });
 
@@ -84,11 +95,17 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline with nothing downloaded: disabled, with the reason',
-      (tester) async {
-    await pump(tester,
-        availability:
-            PlaybackAvailability.of(offline: true, downloaded: 0, total: 3));
+  testWidgets('offline with nothing downloaded: disabled, with the reason', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      availability: PlaybackAvailability.of(
+        offline: true,
+        downloaded: 0,
+        total: 3,
+      ),
+    );
     expectEnabled(tester, playButton(), false);
     expectEnabled(tester, shuffleButton(), false);
     expect(find.text('Nothing here plays offline.'), findsOneWidget);
@@ -98,11 +115,15 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline with a partial download: enabled (O2)',
-      (tester) async {
-    await pump(tester,
-        availability:
-            PlaybackAvailability.of(offline: true, downloaded: 1, total: 3));
+  testWidgets('offline with a partial download: enabled (O2)', (tester) async {
+    await pump(
+      tester,
+      availability: PlaybackAvailability.of(
+        offline: true,
+        downloaded: 1,
+        total: 3,
+      ),
+    );
     expectEnabled(tester, playButton(), true);
     expectEnabled(tester, shuffleButton(), true);
     expect(find.text('Nothing here plays offline.'), findsNothing);
@@ -111,8 +132,10 @@ void main() {
 
   testWidgets('offline while the counts load: disabled and loading, '
       'never "nothing downloaded"', (tester) async {
-    await pump(tester,
-        availability: const PlaybackAvailability.unknown(offline: true));
+    await pump(
+      tester,
+      availability: const PlaybackAvailability.unknown(offline: true),
+    );
     expectEnabled(tester, playButton(), false);
     expectEnabled(tester, shuffleButton(), false);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -132,8 +155,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('follows the controller: busy, then idle again',
-      (tester) async {
+  testWidgets('follows the controller: busy, then idle again', (tester) async {
     await pump(tester);
     expectEnabled(tester, playButton(), true);
     controls.set(busy: true);
@@ -146,8 +168,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('an empty collection: disabled, with a short explanation',
-      (tester) async {
+  testWidgets('an empty collection: disabled, with a short explanation', (
+    tester,
+  ) async {
     await pump(tester, empty: true);
     expectEnabled(tester, playButton(), false);
     expectEnabled(tester, shuffleButton(), false);
@@ -155,8 +178,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a message shows with Retry, which reaches the controller',
-      (tester) async {
+  testWidgets('a message shows with Retry, which reaches the controller', (
+    tester,
+  ) async {
     controls.set(message: "Couldn't start playback.", canRetry: true);
     await pump(tester);
     expect(find.text("Couldn't start playback."), findsOneWidget);
@@ -182,21 +206,32 @@ void main() {
   });
   testWidgets('offline, an empty narrowed grid with nothing playable says '
       'why it can not play, not "no tracks"', (tester) async {
-    await pump(tester,
-        empty: true,
-        availability:
-            PlaybackAvailability.of(offline: true, downloaded: 0, total: 5));
+    await pump(
+      tester,
+      empty: true,
+      availability: PlaybackAvailability.of(
+        offline: true,
+        downloaded: 0,
+        total: 5,
+      ),
+    );
     expect(find.text('Nothing here plays offline.'), findsOneWidget);
     expect(find.text('No tracks to play.'), findsNothing);
     await teardownTree(tester);
   });
 
-  testWidgets('Retry is disabled when the collection can not play',
-      (tester) async {
+  testWidgets('Retry is disabled when the collection can not play', (
+    tester,
+  ) async {
     controls.set(message: 'Nothing here plays offline.', canRetry: true);
-    await pump(tester,
-        availability:
-            PlaybackAvailability.of(offline: true, downloaded: 0, total: 3));
+    await pump(
+      tester,
+      availability: PlaybackAvailability.of(
+        offline: true,
+        downloaded: 0,
+        total: 3,
+      ),
+    );
     final retry = find.widgetWithText(TextButton, 'Retry');
     expect(retry, findsOneWidget);
     expect(tester.widget<TextButton>(retry).onPressed, isNull);
@@ -210,10 +245,11 @@ void main() {
     controls.set(message: 'Nothing to play here right now.', canRetry: true);
     await pump(tester, empty: true);
     expect(
-        tester
-            .widget<TextButton>(find.widgetWithText(TextButton, 'Retry'))
-            .onPressed,
-        isNull);
+      tester
+          .widget<TextButton>(find.widgetWithText(TextButton, 'Retry'))
+          .onPressed,
+      isNull,
+    );
     await teardownTree(tester);
   });
 }

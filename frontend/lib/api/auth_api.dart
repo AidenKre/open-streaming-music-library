@@ -127,9 +127,7 @@ class AuthApi {
   Future<void> logout({String? bearerToken}) async {
     await _api.postJson(
       ['auth', 'logout'],
-      headers: bearerToken == null
-          ? null
-          : bearerAuthHeader(bearerToken),
+      headers: bearerToken == null ? null : bearerAuthHeader(bearerToken),
       policy: RetryPolicy.noRetry,
     );
   }

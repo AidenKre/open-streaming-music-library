@@ -36,10 +36,8 @@ void main() {
     await tester.pump();
   }
 
-  Finder inKey(String key, String text) => find.descendant(
-    of: find.byKey(ValueKey(key)),
-    matching: find.text(text),
-  );
+  Finder inKey(String key, String text) =>
+      find.descendant(of: find.byKey(ValueKey(key)), matching: find.text(text));
 
   setUp(() {
     opened.clear();
@@ -49,8 +47,9 @@ void main() {
   // The page is pushed on the Home tab navigator inside the shell, so its
   // last rows must end above the bottom chrome (mini player / nav bar),
   // like the statistics page.
-  testWidgets('the last month row ends above the shell bottom chrome',
-      (tester) async {
+  testWidgets('the last month row ends above the shell bottom chrome', (
+    tester,
+  ) async {
     const inset = 150.0;
     controls = FakeRecapControls(year: 2025, years: [2025], recap: prior());
     await tester.binding.setSurfaceSize(const Size(400, 800));
@@ -79,8 +78,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('opens one controller and disposes it on leaving',
-      (tester) async {
+  testWidgets('opens one controller and disposes it on leaving', (
+    tester,
+  ) async {
     await pumpPage(tester);
     expect(opened, hasLength(1));
     await teardownTree(tester);
@@ -113,8 +113,10 @@ void main() {
     expect(inKey('recap.unique_tracks', '7'), findsOneWidget);
     expect(inKey('recap.active_days', '11'), findsOneWidget);
     expect(inKey('recap.unavailable', '1 min'), findsOneWidget);
-    expect(inKey('recap.unavailable', 'Deleted or unknown tracks'),
-        findsOneWidget);
+    expect(
+      inKey('recap.unavailable', 'Deleted or unknown tracks'),
+      findsOneWidget,
+    );
     expect(find.textContaining('Unavailable history'), findsNothing);
     expect(inKey('recap.busiest_month', 'March'), findsOneWidget);
     // The tile's label says "Generated"; the value is the time.
@@ -130,8 +132,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('the monthly chart has a text table, one row per month',
-      (tester) async {
+  testWidgets('the monthly chart has a text table, one row per month', (
+    tester,
+  ) async {
     controls = FakeRecapControls(year: 2025, years: [2025], recap: prior());
     await pumpPage(tester);
     expect(inKey('recap.months', 'January'), findsOneWidget);
@@ -172,8 +175,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('choosing a year and Refresh go to the controller',
-      (tester) async {
+  testWidgets('choosing a year and Refresh go to the controller', (
+    tester,
+  ) async {
     controls = FakeRecapControls(
       year: 2026,
       years: [2026, 2025, 2024],
@@ -218,8 +222,11 @@ void main() {
     await tester.pump();
     final notice = tester.getRect(find.byType(LoadFailureNotice));
     final retry = tester.getRect(find.widgetWithText(TextButton, 'Retry'));
-    expect(notice.bottom - retry.bottom, 32,
-        reason: "only the notice's own padding below Retry");
+    expect(
+      notice.bottom - retry.bottom,
+      32,
+      reason: "only the notice's own padding below Retry",
+    );
     await teardownTree(tester);
   });
 
@@ -281,8 +288,9 @@ void main() {
 
     // Reopening the preview while the previous one is still
     // leaving must not mount the export frame twice under one key.
-    testWidgets('reopening the preview during its exit transition is fine',
-        (tester) async {
+    testWidgets('reopening the preview during its exit transition is fine', (
+      tester,
+    ) async {
       await openPreview(tester);
       Navigator.of(tester.element(find.byKey(savePng))).pop();
       await tester.pump(const Duration(milliseconds: 30));
@@ -359,8 +367,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('Save JSON asks the controller and shows its answer',
-        (tester) async {
+    testWidgets('Save JSON asks the controller and shows its answer', (
+      tester,
+    ) async {
       await openPreview(tester);
       controls.exportAnswer = 'JSON saved';
 
@@ -398,8 +407,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('while an export runs, the export buttons wait',
-        (tester) async {
+    testWidgets('while an export runs, the export buttons wait', (
+      tester,
+    ) async {
       await openPreview(tester);
       controls.setExporting(true);
       await tester.pump();

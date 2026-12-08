@@ -100,7 +100,10 @@ class _ManageLibraryPageState extends ConsumerState<ManageLibraryPage> {
                 child: Text(_bannerText(availability)),
               ),
               Expanded(
-                child: TracksPage(browseAll: true, selection: controls.selection),
+                child: TracksPage(
+                  browseAll: true,
+                  selection: controls.selection,
+                ),
               ),
               if (controls.selection.count > 0) _SelectedPanel(controls),
               if (availability == ServerDeleteAvailability.enabled)

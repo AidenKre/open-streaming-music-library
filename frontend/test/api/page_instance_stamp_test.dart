@@ -39,8 +39,10 @@ void main() {
     });
 
     test('trims surrounding whitespace', () {
-      expect(instanceStampFrom({'x-server-instance-id': '  $_instance \t'}),
-          _instance);
+      expect(
+        instanceStampFrom({'x-server-instance-id': '  $_instance \t'}),
+        _instance,
+      );
     });
 
     test('a missing or blank header is no stamp', () {

@@ -36,20 +36,24 @@ void main() {
     final c = testContainer();
     // Only this participant's place; the full list is pinned once, in
     // local_reset_service_test.dart.
-    expect(c.read(localQuiescablesProvider).map((q) => q.quiesceName),
-        containsAllInOrder(['playback', 'listens', 'preview', 'history']));
+    expect(
+      c.read(localQuiescablesProvider).map((q) => q.quiesceName),
+      containsAllInOrder(['playback', 'listens', 'preview', 'history']),
+    );
   });
 
   test('the listens participant quiesces a built recorder and never builds '
       'one', () async {
     final recorder = _FakeRecorder();
     var builds = 0;
-    final c = testContainer(overrides: [
-      listenRecorderProvider.overrideWith((ref) {
-        builds++;
-        return recorder;
-      }),
-    ]);
+    final c = testContainer(
+      overrides: [
+        listenRecorderProvider.overrideWith((ref) {
+          builds++;
+          return recorder;
+        }),
+      ],
+    );
     Quiescable listens() => c
         .read(localQuiescablesProvider)
         .singleWhere((q) => q.quiesceName == 'listens');
@@ -66,22 +70,38 @@ void main() {
     final observations = StreamController<PlaybackObservation>.broadcast();
     addTearDown(observations.close);
     final clock = FakeClock();
-    final c = testContainer(db: db, clock: clock, overrides: [
-      listenObservationsProvider.overrideWithValue(observations.stream),
-      historyRepositoryProvider.overrideWith((ref) => _FailingHistory(db)),
-    ]);
+    final c = testContainer(
+      db: db,
+      clock: clock,
+      overrides: [
+        listenObservationsProvider.overrideWithValue(observations.stream),
+        historyRepositoryProvider.overrideWith((ref) => _FailingHistory(db)),
+      ],
+    );
     final recorder = c.read(listenRecorderProvider);
     await recorder.start();
     for (var t = 0; t <= 2; t++) {
       clock.advance(Duration(seconds: t == 0 ? 0 : 1));
-      observations.add(PlaybackObservation(
-        runtimeId: 1, sequence: t + 1, playlistRevision: 1,
-        source: const EngineSourceIdentity(
-            sourceId: 1, sessionId: 1, itemId: 1, trackUuid: 't1'),
-        position: Duration(seconds: t), duration: null, playing: true,
-        processingState: EngineProcessingState.ready, transitionCause: null,
-        rate: 1.0,
-        uncertain: false));
+      observations.add(
+        PlaybackObservation(
+          runtimeId: 1,
+          sequence: t + 1,
+          playlistRevision: 1,
+          source: const EngineSourceIdentity(
+            sourceId: 1,
+            sessionId: 1,
+            itemId: 1,
+            trackUuid: 't1',
+          ),
+          position: Duration(seconds: t),
+          duration: null,
+          playing: true,
+          processingState: EngineProcessingState.ready,
+          transitionCause: null,
+          rate: 1.0,
+          uncertain: false,
+        ),
+      );
       await pumpEventQueue();
       await recorder.idle;
     }
@@ -90,8 +110,9 @@ void main() {
 
   test('the playback issue bus is not a listen recording sink (SC-27: '
       'appliers only)', () {
-    final source = File('lib/services/history/listen_recorder.dart')
-        .readAsStringSync();
+    final source = File(
+      'lib/services/history/listen_recorder.dart',
+    ).readAsStringSync();
     expect(source, isNot(contains('playbackIssueBusProvider')));
   });
 }

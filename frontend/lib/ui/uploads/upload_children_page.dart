@@ -48,24 +48,23 @@ class _UploadChildrenPageState extends State<UploadChildrenPage> {
     ),
     body: ListenableBuilder(
       listenable: controls,
-      builder: (context, _) =>
-          switch (controls.childrenOf(parent.itemUuid)) {
-            ChildListLoaded(:final children) => _Files(
-              zip: children,
-              controls: controls,
-              parent: parent,
-              onReviewed: _reviewed,
-            ),
-            ChildListFailed() => _failed(),
-            ChildListGone(:final text) => Center(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(text, textAlign: TextAlign.center),
-              ),
-            ),
-            // Not asked for yet (a single frame: Show files asks first).
-            ChildListLoading() || null => _loading(),
-          },
+      builder: (context, _) => switch (controls.childrenOf(parent.itemUuid)) {
+        ChildListLoaded(:final children) => _Files(
+          zip: children,
+          controls: controls,
+          parent: parent,
+          onReviewed: _reviewed,
+        ),
+        ChildListFailed() => _failed(),
+        ChildListGone(:final text) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(text, textAlign: TextAlign.center),
+          ),
+        ),
+        // Not asked for yet (a single frame: Show files asks first).
+        ChildListLoading() || null => _loading(),
+      },
     ),
   );
 
@@ -228,7 +227,9 @@ class _Files extends StatelessWidget {
                 Text(
                   child.detailText!,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: child.needsAttention ? theme.colorScheme.error : null,
+                    color: child.needsAttention
+                        ? theme.colorScheme.error
+                        : null,
                   ),
                 ),
               if (child.offersReviewTags)

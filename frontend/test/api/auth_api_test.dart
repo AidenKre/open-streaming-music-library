@@ -25,12 +25,8 @@ const _session = {
 };
 
 Map<String, Object> _error(String code, String message, {bool? retryable}) => {
-      'detail': {
-        'error': code,
-        'message': message,
-        'retryable': ?retryable,
-      },
-    };
+  'detail': {'error': code, 'message': message, 'retryable': ?retryable},
+};
 
 void main() {
   late List<http.Request> requests;
@@ -53,8 +49,7 @@ void main() {
   }
 
   group('login', () {
-    test('posts the username and password and returns the session',
-        () async {
+    test('posts the username and password and returns the session', () async {
       final session = await api(200, _session).login('alice', 'pw-secret-1');
       final r = requests.single;
       expect(r.method, 'POST');
@@ -81,24 +76,34 @@ void main() {
     test('a wrong password is an ApiException with the server code and '
         'message', () async {
       await expectLater(
-        api(401, _error('invalid_credentials', 'Wrong username or password'))
-            .login('alice', 'nope-nope'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.statusCode, 'status', 401)
-            .having((e) => e.errorCode, 'code', 'invalid_credentials')
-            .having((e) => e.detailMessage, 'message',
-                'Wrong username or password')),
+        api(
+          401,
+          _error('invalid_credentials', 'Wrong username or password'),
+        ).login('alice', 'nope-nope'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'status', 401)
+              .having((e) => e.errorCode, 'code', 'invalid_credentials')
+              .having(
+                (e) => e.detailMessage,
+                'message',
+                'Wrong username or password',
+              ),
+        ),
       );
     });
 
-    test('a busy server (503 auth_busy) is one attempt, not retried',
-        () async {
+    test('a busy server (503 auth_busy) is one attempt, not retried', () async {
       await expectLater(
-        api(503, _error('auth_busy', 'Try again', retryable: true))
-            .login('alice', 'pw-secret-1'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.errorCode, 'code', 'auth_busy')
-            .having((e) => e.retryable, 'retryable', isTrue)),
+        api(
+          503,
+          _error('auth_busy', 'Try again', retryable: true),
+        ).login('alice', 'pw-secret-1'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.errorCode, 'code', 'auth_busy')
+              .having((e) => e.retryable, 'retryable', isTrue),
+        ),
       );
       expect(requests, hasLength(1));
     });
@@ -122,7 +127,10 @@ void main() {
         {..._session}..remove('token'),
         {..._session, 'media_token': 5},
         {..._session}..remove('server_instance_id'),
-        {..._session, 'user': {'id': '7', 'username': 'alice'}},
+        {
+          ..._session,
+          'user': {'id': '7', 'username': 'alice'},
+        },
         {..._session, 'token': ''},
         {..._session, 'media_token': ''},
       ]) {
@@ -137,8 +145,7 @@ void main() {
 
   group('register', () {
     test('posts to /auth/register and returns the session (201)', () async {
-      final session =
-          await api(201, _session).register('alice', 'pw-secret-1');
+      final session = await api(201, _session).register('alice', 'pw-secret-1');
       final r = requests.single;
       expect(r.url.path, '/auth/register');
       expect(jsonDecode(r.body), {
@@ -151,10 +158,17 @@ void main() {
 
     test('a taken username surfaces the server code', () async {
       await expectLater(
-        api(409, _error('username_taken', 'That username is taken'))
-            .register('alice', 'pw-secret-1'),
-        throwsA(isA<ApiException>()
-            .having((e) => e.errorCode, 'code', 'username_taken')),
+        api(
+          409,
+          _error('username_taken', 'That username is taken'),
+        ).register('alice', 'pw-secret-1'),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.errorCode,
+            'code',
+            'username_taken',
+          ),
+        ),
       );
       expect(requests, hasLength(1));
     });
@@ -169,12 +183,11 @@ void main() {
 
     test('an explicit bearer token is sent as the header (the cancel-time '
         'revoke through the unhooked client)', () async {
-      await api(200, const <String, Object>{})
-          .logout(bearerToken: 'api-token-B');
-      expect(
-        requests.single.headers['Authorization'],
-        'Bearer api-token-B',
-      );
+      await api(
+        200,
+        const <String, Object>{},
+      ).logout(bearerToken: 'api-token-B');
+      expect(requests.single.headers['Authorization'], 'Bearer api-token-B');
       expect(requests.single.url.toString(), isNot(contains('api-token-B')));
     });
   });

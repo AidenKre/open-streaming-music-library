@@ -26,9 +26,15 @@ void main() {
     testWidgets('new plays: "New listening activity" with Refresh, and the '
         'shown values do not change', (tester) async {
       final ready = StatsReady(
-        sevenDays(seconds: 4000, plays: 7, tracks: 3, days: 2,
-            buckets: [0, 1, 2, 3, 4, 5, 6, 7]),
-        hasHistory: true, pendingListens: 0,
+        sevenDays(
+          seconds: 4000,
+          plays: 7,
+          tracks: 3,
+          days: 2,
+          buckets: [0, 1, 2, 3, 4, 5, 6, 7],
+        ),
+        hasHistory: true,
+        pendingListens: 0,
       );
       await h.open(tester);
       await h.show(tester, ready, range: StatsRange.last7Days);
@@ -36,16 +42,26 @@ void main() {
       final before = textsUnder(tester, _content);
       expect(before, isNotEmpty);
 
-      await h.show(tester, ready,
-          range: StatsRange.last7Days, notice: SnapshotStaleness.newActivity);
+      await h.show(
+        tester,
+        ready,
+        range: StatsRange.last7Days,
+        notice: SnapshotStaleness.newActivity,
+      );
       final notice = find.byType(NewActivityNotice);
       expect(notice, findsOneWidget);
       expect(
-        find.descendant(of: notice, matching: find.text('New listening activity')),
+        find.descendant(
+          of: notice,
+          matching: find.text('New listening activity'),
+        ),
         findsOneWidget,
       );
-      expect(textsUnder(tester, _content), before,
-          reason: 'the notice never changes or reorders what is shown');
+      expect(
+        textsUnder(tester, _content),
+        before,
+        reason: 'the notice never changes or reorders what is shown',
+      );
       expect(h.fake.refreshes, 0, reason: 'it never refreshes by itself');
 
       await tester.tap(
@@ -58,8 +74,11 @@ void main() {
 
     testWidgets('a changed history says so', (tester) async {
       await h.open(tester);
-      await h.show(tester, StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
-          notice: SnapshotStaleness.historyChanged);
+      await h.show(
+        tester,
+        StatsReady(sevenDays(), hasHistory: true, pendingListens: 0),
+        notice: SnapshotStaleness.historyChanged,
+      );
       expect(
         find.descendant(
           of: find.byType(NewActivityNotice),
@@ -98,8 +117,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('unsent clicks are not reported as listens (review r1 F2)',
-        (tester) async {
+    testWidgets('unsent clicks are not reported as listens (review r1 F2)', (
+      tester,
+    ) async {
       await h.open(tester);
       await h.show(tester, ready());
       await diagnose(tester, const HistoryDiagnostics(pending: 4));
@@ -124,8 +144,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a sync problem warns that other devices may be missing',
-        (tester) async {
+    testWidgets('a sync problem warns that other devices may be missing', (
+      tester,
+    ) async {
       await h.open(tester);
       await h.show(tester, ready());
       for (final d in const [
@@ -143,8 +164,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a refusal the server calls final shows its own sentence',
-        (tester) async {
+    testWidgets('a refusal the server calls final shows its own sentence', (
+      tester,
+    ) async {
       const sentence =
           "The server doesn't have permission to read this music. "
           "The server's admin needs to fix it.";
@@ -159,8 +181,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a server without history sync: only this device',
-        (tester) async {
+    testWidgets('a server without history sync: only this device', (
+      tester,
+    ) async {
       await h.open(tester);
       await h.show(tester, ready());
       await diagnose(

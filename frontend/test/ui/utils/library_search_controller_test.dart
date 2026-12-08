@@ -11,7 +11,6 @@ import 'package:frontend/ui/utils/library_search_controller.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 
-
 // Every test runs under `testWidgets` for its fake clock: `tester.pump(d)`
 // advances the debounce timer exactly, with no wall-clock sleeps. Scheduling
 // and race tests use [_ScriptedRepo], whose every call (search or download
@@ -900,7 +899,14 @@ void main() {
       const a2 = AlbumUI(id: 2, artistId: 1);
       for (final (artists, albums, tracks, moreA, moreAl, moreT) in [
         (two, const <AlbumUI>[], [_track('a')], true, false, false),
-        (const [artist], const <AlbumUI>[], [_track('a'), _track('b')], false, false, true),
+        (
+          const [artist],
+          const <AlbumUI>[],
+          [_track('a'), _track('b')],
+          false,
+          false,
+          true,
+        ),
         (const [artist], const <AlbumUI>[], [_track('a')], false, false, false),
         // Exactly the limit of every kind and nothing more.
         (two, const [a1, a2], [_track('a'), _track('b')], false, false, false),

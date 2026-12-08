@@ -74,21 +74,23 @@ class RecapExportService {
         for (final m in recap.months)
           {'month': _month(m), 'listening_seconds': m.listeningSeconds},
       ],
-      'top_tracks': _ranked(recap.topTracks, (t) => {
-        'uuid': t.uuidId,
-        'title': t.title,
-        'artist': t.artist,
-        'album': t.album,
-      }),
-      'top_artists': _ranked(recap.topArtists, (a) => {
-        'id': a.id,
-        'name': a.name,
-      }),
-      'top_albums': _ranked(recap.topAlbums, (a) => {
-        'id': a.id,
-        'title': a.name,
-        'artist': a.artist,
-      }),
+      'top_tracks': _ranked(
+        recap.topTracks,
+        (t) => {
+          'uuid': t.uuidId,
+          'title': t.title,
+          'artist': t.artist,
+          'album': t.album,
+        },
+      ),
+      'top_artists': _ranked(
+        recap.topArtists,
+        (a) => {'id': a.id, 'name': a.name},
+      ),
+      'top_albums': _ranked(
+        recap.topAlbums,
+        (a) => {'id': a.id, 'title': a.name, 'artist': a.artist},
+      ),
       'notes': [
         _noteTimes,
         _noteListeningTime,

@@ -81,7 +81,12 @@ String _artistProjection({required bool downloadedOnly}) =>
     'FROM artists';
 
 /// FTS-relevant values of one trackmetadata row (see [AppDatabase.readTrackFtsEntry]).
-typedef TrackFtsEntry = ({int rowid, String title, String artist, String album});
+typedef TrackFtsEntry = ({
+  int rowid,
+  String title,
+  String artist,
+  String album,
+});
 
 String prepareFtsQuery(String rawQuery) {
   final terms = rawQuery.trim().split(RegExp(r'\s+'));

@@ -80,12 +80,14 @@ class _CoverArtImageState extends ConsumerState<CoverArtImage> {
             // A new state per retry: the old load's error must not mark the
             // retried load failed.
             key: ValueKey(_retry),
-            image: ref.watch(coverArtCacheProvider).imageProvider(
-              coverArtId,
-              cacheWidth: cacheWidth,
-              cacheHeight: cacheHeight,
-              retry: _retry,
-            ),
+            image: ref
+                .watch(coverArtCacheProvider)
+                .imageProvider(
+                  coverArtId,
+                  cacheWidth: cacheWidth,
+                  cacheHeight: cacheHeight,
+                  retry: _retry,
+                ),
             width: width,
             height: height,
             fit: BoxFit.cover,

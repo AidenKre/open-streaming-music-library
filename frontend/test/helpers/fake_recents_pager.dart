@@ -173,8 +173,10 @@ class FakeFreshness implements SnapshotFreshness {
   final calls = <FreshnessCall>[];
 
   @override
-  Stream<SnapshotStaleness> watch(HistorySnapshotToken token,
-      {Set<String>? kinds}) {
+  Stream<SnapshotStaleness> watch(
+    HistorySnapshotToken token, {
+    Set<String>? kinds,
+  }) {
     final c = FreshnessCall(token);
     calls.add(c);
     return c.controller.stream;

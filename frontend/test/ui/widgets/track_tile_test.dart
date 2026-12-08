@@ -17,11 +17,7 @@ import 'package:frontend/ui/widgets/track_tile.dart';
 
 import '../fake_library_actions.dart';
 
-TrackUI _track({
-  bool hasAlbumArt = false,
-  int? coverArtId,
-  String? filePath,
-}) {
+TrackUI _track({bool hasAlbumArt = false, int? coverArtId, String? filePath}) {
   return TrackUI(
     uuidId: 'test-uuid',
     filePath: filePath,
@@ -54,65 +50,61 @@ void main() {
     return ProviderScope(
       overrides: [
         coverArtCacheProvider.overrideWithValue(
-        CoverArtCacheManager.noop(
-          api: testApiClient(
-            'http://localhost:8000',
-            MockClient((_) async => http.Response('', 404)),
+          CoverArtCacheManager.noop(
+            api: testApiClient(
+              'http://localhost:8000',
+              MockClient((_) async => http.Response('', 404)),
+            ),
           ),
         ),
-      ),
       ],
       child: MaterialApp(
-      home: Scaffold(
-        body: TrackTile(
-          track: track,
-          isHighlighted: isHighlighted,
-          conversionJob: conversionJob,
-          menu: buildLibraryActionMenu(
-            TrackScope(track),
-            PlaybackAvailability.of(
-              offline: offline,
-              downloaded: track.isDownloaded ? 1 : 0,
-              total: 1,
-            ),
-            actions: actions ?? FakeLibraryActions(),
-            onGetInfo: onGetInfo ?? () {},
-            extraActions: conversionMenuEntries(
-              conversionJob: conversionJob,
-              onConvert: onConvert,
-              onCancelConvert: onCancelConvert,
+        home: Scaffold(
+          body: TrackTile(
+            track: track,
+            isHighlighted: isHighlighted,
+            conversionJob: conversionJob,
+            menu: buildLibraryActionMenu(
+              TrackScope(track),
+              PlaybackAvailability.of(
+                offline: offline,
+                downloaded: track.isDownloaded ? 1 : 0,
+                total: 1,
+              ),
+              actions: actions ?? FakeLibraryActions(),
+              onGetInfo: onGetInfo ?? () {},
+              extraActions: conversionMenuEntries(
+                conversionJob: conversionJob,
+                onConvert: onConvert,
+                onCancelConvert: onCancelConvert,
+              ),
             ),
           ),
         ),
-      ),
       ),
     );
   }
 
   group('TrackTile cover art', () {
-    testWidgets(
-      'shows music note fallback when track has no cover art',
-      (tester) async {
-        await tester.pumpWidget(
-          buildTile(_track(hasAlbumArt: false, coverArtId: null)),
-        );
+    testWidgets('shows music note fallback when track has no cover art', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildTile(_track(hasAlbumArt: false, coverArtId: null)),
+      );
 
-        expect(find.byIcon(Icons.music_note), findsOneWidget);
-        expect(find.byType(Image), findsNothing);
-      },
-    );
+      expect(find.byIcon(Icons.music_note), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+    });
 
-    testWidgets(
-      'shows CoverArtImage when track has cover art',
-      (tester) async {
-        await tester.pumpWidget(
-          buildTile(_track(hasAlbumArt: true, coverArtId: 42)),
-        );
+    testWidgets('shows CoverArtImage when track has cover art', (tester) async {
+      await tester.pumpWidget(
+        buildTile(_track(hasAlbumArt: true, coverArtId: 42)),
+      );
 
-        expect(find.byType(CoverArtImage), findsOneWidget);
-        expect(find.byType(Image), findsOneWidget);
-      },
-    );
+      expect(find.byType(CoverArtImage), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+    });
 
     testWidgets(
       'highlighted track shows equalizer icon regardless of cover art',
@@ -131,8 +123,9 @@ void main() {
   });
 
   group('TrackTile downloaded indicator', () {
-    testWidgets('shows download_done icon when track is downloaded',
-        (tester) async {
+    testWidgets('shows download_done icon when track is downloaded', (
+      tester,
+    ) async {
       await tester.pumpWidget(buildTile(_track(filePath: '/tmp/abc.audio')));
 
       expect(find.byIcon(Icons.download_done), findsOneWidget);
@@ -146,8 +139,9 @@ void main() {
   });
 
   group('TrackTile context menu', () {
-    testWidgets('Download menu item appears for un-downloaded tracks',
-        (tester) async {
+    testWidgets('Download menu item appears for un-downloaded tracks', (
+      tester,
+    ) async {
       final actions = FakeLibraryActions();
       await tester.pumpWidget(buildTile(_track(), actions: actions));
 
@@ -162,8 +156,9 @@ void main() {
       expect(actions.calls, ['download track(test-uuid)']);
     });
 
-    testWidgets('Delete download appears instead when track is downloaded',
-        (tester) async {
+    testWidgets('Delete download appears instead when track is downloaded', (
+      tester,
+    ) async {
       final actions = FakeLibraryActions();
       await tester.pumpWidget(
         buildTile(_track(filePath: '/tmp/abc.audio'), actions: actions),
@@ -180,8 +175,9 @@ void main() {
       expect(actions.calls, ['deleteDownloads track(test-uuid)']);
     });
 
-    testWidgets('offline downloaded track: Delete download, no Download row',
-        (tester) async {
+    testWidgets('offline downloaded track: Delete download, no Download row', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         buildTile(_track(filePath: '/tmp/abc.audio'), offline: true),
       );
@@ -223,10 +219,13 @@ void main() {
     });
   });
 
-  testWidgets('Get Info is first and runs the surface\'s navigation',
-      (tester) async {
+  testWidgets('Get Info is first and runs the surface\'s navigation', (
+    tester,
+  ) async {
     var opened = false;
-    await tester.pumpWidget(buildTile(_track(), onGetInfo: () => opened = true));
+    await tester.pumpWidget(
+      buildTile(_track(), onGetInfo: () => opened = true),
+    );
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
     final first = tester.widget<ListTile>(find.byType(ListTile).first);
@@ -237,13 +236,13 @@ void main() {
   });
 
   group('TrackTile convert menu + badge', () {
-    testWidgets('Convert… appears and calls onConvert when no job is active',
-        (tester) async {
+    testWidgets('Convert… appears and calls onConvert when no job is active', (
+      tester,
+    ) async {
       var convertCalled = false;
-      await tester.pumpWidget(buildTile(
-        _track(),
-        onConvert: () => convertCalled = true,
-      ));
+      await tester.pumpWidget(
+        buildTile(_track(), onConvert: () => convertCalled = true),
+      );
 
       await tester.tap(find.byIcon(Icons.more_vert));
       await tester.pumpAndSettle();
@@ -269,17 +268,24 @@ void main() {
       (tester) async {
         var cancelCalled = false;
         final job = ConversionJob.fromJson({
-          'job_id': 1, 'uuid_id': 'test-uuid', 'target_codec': 'aac',
-          'target_container': 'm4a', 'target_bitrate': 192,
-          'status': 'running', 'error_text': null,
-          'created_at': 1, 'updated_at': 1,
+          'job_id': 1,
+          'uuid_id': 'test-uuid',
+          'target_codec': 'aac',
+          'target_container': 'm4a',
+          'target_bitrate': 192,
+          'status': 'running',
+          'error_text': null,
+          'created_at': 1,
+          'updated_at': 1,
         });
-        await tester.pumpWidget(buildTile(
-          _track(),
+        await tester.pumpWidget(
+          buildTile(
+            _track(),
             onConvert: () {},
-          onCancelConvert: () => cancelCalled = true,
-          conversionJob: job,
-        ));
+            onCancelConvert: () => cancelCalled = true,
+            conversionJob: job,
+          ),
+        );
 
         await tester.tap(find.byIcon(Icons.more_vert));
         await tester.pumpAndSettle();
@@ -293,13 +299,19 @@ void main() {
       },
     );
 
-    testWidgets('shows an inline badge icon while a conversion is active',
-        (tester) async {
+    testWidgets('shows an inline badge icon while a conversion is active', (
+      tester,
+    ) async {
       final job = ConversionJob.fromJson({
-        'job_id': 1, 'uuid_id': 'test-uuid', 'target_codec': 'aac',
-        'target_container': 'm4a', 'target_bitrate': 192,
-        'status': 'running', 'error_text': null,
-        'created_at': 1, 'updated_at': 1,
+        'job_id': 1,
+        'uuid_id': 'test-uuid',
+        'target_codec': 'aac',
+        'target_container': 'm4a',
+        'target_bitrate': 192,
+        'status': 'running',
+        'error_text': null,
+        'created_at': 1,
+        'updated_at': 1,
       });
       await tester.pumpWidget(buildTile(_track(), conversionJob: job));
 
@@ -308,10 +320,15 @@ void main() {
 
     testWidgets('omits the badge once the job is terminal', (tester) async {
       final job = ConversionJob.fromJson({
-        'job_id': 1, 'uuid_id': 'test-uuid', 'target_codec': 'aac',
-        'target_container': 'm4a', 'target_bitrate': 192,
-        'status': 'done', 'error_text': null,
-        'created_at': 1, 'updated_at': 1,
+        'job_id': 1,
+        'uuid_id': 'test-uuid',
+        'target_codec': 'aac',
+        'target_container': 'm4a',
+        'target_bitrate': 192,
+        'status': 'done',
+        'error_text': null,
+        'created_at': 1,
+        'updated_at': 1,
       });
       await tester.pumpWidget(buildTile(_track(), conversionJob: job));
 

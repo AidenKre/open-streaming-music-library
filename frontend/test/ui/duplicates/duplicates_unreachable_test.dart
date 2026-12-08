@@ -128,18 +128,20 @@ void main() {
       expect(h.dup.unreachableText, _different);
     });
 
-    test('a refusal\'s reason does not outlive a later plain-offline reload',
-        () async {
-      refuseWith(BindingRefusal.differentServer);
-      await h.open(extra: overrides());
-      expect(h.dup.unreachableText, _different);
-      h.offline.set(true);
-      await pumpEventQueue();
-      await h.dup.refresh();
-      await pumpEventQueue();
-      expectNeedsConnection();
-      expect(h.dup.unreachableText, _needs);
-    });
+    test(
+      'a refusal\'s reason does not outlive a later plain-offline reload',
+      () async {
+        refuseWith(BindingRefusal.differentServer);
+        await h.open(extra: overrides());
+        expect(h.dup.unreachableText, _different);
+        h.offline.set(true);
+        await pumpEventQueue();
+        await h.dup.refresh();
+        await pumpEventQueue();
+        expectNeedsConnection();
+        expect(h.dup.unreachableText, _needs);
+      },
+    );
 
     test('a refusal\'s reason does not outlive the app going offline, even '
         'before any reload (review B1)', () async {
@@ -182,17 +184,19 @@ void main() {
       expect(h.dup.connectionRetryHelps, isFalse);
     });
 
-    test('the block arriving while open, then clearing: Retry follows',
-        () async {
-      await h.open(isOffline: true, extra: overrides());
-      expect(h.dup.connectionRetryHelps, isTrue);
-      blocked.value = ServerBlockedReason.signedOut;
-      await pumpEventQueue();
-      expect(h.dup.connectionRetryHelps, isFalse);
-      blocked.value = ServerBlockedReason.none;
-      await pumpEventQueue();
-      expect(h.dup.connectionRetryHelps, isTrue);
-    });
+    test(
+      'the block arriving while open, then clearing: Retry follows',
+      () async {
+        await h.open(isOffline: true, extra: overrides());
+        expect(h.dup.connectionRetryHelps, isTrue);
+        blocked.value = ServerBlockedReason.signedOut;
+        await pumpEventQueue();
+        expect(h.dup.connectionRetryHelps, isFalse);
+        blocked.value = ServerBlockedReason.none;
+        await pumpEventQueue();
+        expect(h.dup.connectionRetryHelps, isTrue);
+      },
+    );
 
     for (final reason in BindingRefusal.values) {
       test('only a refused read (${reason.name}): Retry helps', () async {

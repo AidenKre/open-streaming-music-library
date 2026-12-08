@@ -95,8 +95,13 @@ void main() {
       );
       final t = p.targets.single;
       expect(t.verdict, PreviewVerdict.filePermissionDenied);
-      expect(t.confirmable, isTrue, reason: 'the job fails the item with the '
-          'server\'s sentence, nothing is lost');
+      expect(
+        t.confirmable,
+        isTrue,
+        reason:
+            'the job fails the item with the '
+            'server\'s sentence, nothing is lost',
+      );
       expect(t.masterExists, isNull);
       expect(p.confirmable, isTrue);
       // A missing key, null or a non-string reads as no error.
@@ -120,7 +125,13 @@ void main() {
         const [DeletionCandidate('b', 1), DeletionCandidate('c', 1)],
         [
           previewTargetJson('b', 1, fileUnchecked: true, busy: true),
-          previewTargetJson('c', 1, revision: 2, fileUnchecked: true, conflict: true),
+          previewTargetJson(
+            'c',
+            1,
+            revision: 2,
+            fileUnchecked: true,
+            conflict: true,
+          ),
         ],
       );
       expect(p.targets.map((t) => t.verdict), [
@@ -165,16 +176,18 @@ void main() {
       expect(t.refreshed, const DeletionCandidate('a', 5));
     });
 
-    test('a revision that differs is a conflict even if the server says none',
-        () {
-      final t = _fromServer(
-        [const DeletionCandidate('a', 3)],
-        [previewTargetJson('a', 3, revision: 4)],
-      ).targets.single;
-      expect(t.verdict, PreviewVerdict.conflict);
-      expect(t.confirmable, isFalse);
-      expect(t.refreshed, const DeletionCandidate('a', 4));
-    });
+    test(
+      'a revision that differs is a conflict even if the server says none',
+      () {
+        final t = _fromServer(
+          [const DeletionCandidate('a', 3)],
+          [previewTargetJson('a', 3, revision: 4)],
+        ).targets.single;
+        expect(t.verdict, PreviewVerdict.conflict);
+        expect(t.confirmable, isFalse);
+        expect(t.refreshed, const DeletionCandidate('a', 4));
+      },
+    );
 
     test('an unknown selected revision is never confirmable, whatever the '
         'server says; a refresh takes the server revision', () {
@@ -208,15 +221,17 @@ void main() {
       expect(p.confirmable, isFalse);
     });
 
-    test('targets keep the selection order even if the server reorders them',
-        () {
-      final p = _fromServer(
-        const [DeletionCandidate('a', 1), DeletionCandidate('b', 2)],
-        [previewTargetJson('b', 2), previewTargetJson('a', 1)],
-      );
-      expect(p.targets.map((t) => t.uuid), ['a', 'b']);
-      expect(p.targets.map((t) => t.serverRevision), [1, 2]);
-    });
+    test(
+      'targets keep the selection order even if the server reorders them',
+      () {
+        final p = _fromServer(
+          const [DeletionCandidate('a', 1), DeletionCandidate('b', 2)],
+          [previewTargetJson('b', 2), previewTargetJson('a', 1)],
+        );
+        expect(p.targets.map((t) => t.uuid), ['a', 'b']);
+        expect(p.targets.map((t) => t.serverRevision), [1, 2]);
+      },
+    );
 
     test('an answer that does not name exactly the requested tracks is a '
         'FormatException', () {
@@ -247,7 +262,10 @@ void main() {
 
     test('the same tracks, order and revisions: yes', () {
       expect(
-        p.isFor(const [DeletionCandidate('a', 1), DeletionCandidate('b', null)]),
+        p.isFor(const [
+          DeletionCandidate('a', 1),
+          DeletionCandidate('b', null),
+        ]),
         isTrue,
       );
     });
@@ -275,53 +293,83 @@ void main() {
     setUp(() async => h = await DeleteJobsHarness.create());
     tearDown(() => h.dispose());
 
-    test('sends the selection once the gate verifies; an unknown revision '
-        'goes out as the placeholder 0 and comes back revisionUnknown',
-        () async {
-      await h.verify();
-      final p = await h.preview([('a', 7), ('b', null)]);
+    test(
+      'sends the selection once the gate verifies; an unknown revision '
+      'goes out as the placeholder 0 and comes back revisionUnknown',
+      () async {
+        await h.verify();
+        final p = await h.preview([('a', 7), ('b', null)]);
 
-      expect(h.api.calls, ['preview a,b']);
-      expect(h.api.previews.single, {
-        'targets': [
-          {'uuid_id': 'a', 'base_revision': 7},
-          {'uuid_id': 'b', 'base_revision': 0},
-        ],
-      });
-      expect(p.targets.map((t) => t.verdict), [
-        PreviewVerdict.ready,
-        PreviewVerdict.revisionUnknown,
-      ]);
-      expect(p.confirmable, isFalse);
-      expect(await h.submissions(), isEmpty, reason: 'a preview writes nothing');
-    });
+        expect(h.api.calls, ['preview a,b']);
+        expect(h.api.previews.single, {
+          'targets': [
+            {'uuid_id': 'a', 'base_revision': 7},
+            {'uuid_id': 'b', 'base_revision': 0},
+          ],
+        });
+        expect(p.targets.map((t) => t.verdict), [
+          PreviewVerdict.ready,
+          PreviewVerdict.revisionUnknown,
+        ]);
+        expect(p.confirmable, isFalse);
+        expect(
+          await h.submissions(),
+          isEmpty,
+          reason: 'a preview writes nothing',
+        );
+      },
+    );
 
-    final unavailable = <String, (void Function(DeleteJobsHarness), DeleteJobsUnavailableReason)>{
-      'no block': ((h) => h.feature = null, DeleteJobsUnavailableReason.notAdvertised),
-      'a cached block': (
-        (h) => h.feature = const AdvertisedFeature(
-          LibraryToolsFeature(version: 1, serverDelete: true, duplicateReview: false),
-          fromCache: true,
-        ),
-        DeleteJobsUnavailableReason.notConfirmedLive,
-      ),
-      'the switch off': (
-        (h) => h.feature = const AdvertisedFeature(
-          LibraryToolsFeature(version: 1, serverDelete: false, duplicateReview: true),
-          fromCache: false,
-        ),
-        DeleteJobsUnavailableReason.switchedOff,
-      ),
-      'offline': ((h) => h.offline = true, DeleteJobsUnavailableReason.offline),
-    };
-    for (final MapEntry(key: name, value: (setup, reason)) in unavailable.entries) {
+    final unavailable =
+        <
+          String,
+          (void Function(DeleteJobsHarness), DeleteJobsUnavailableReason)
+        >{
+          'no block': (
+            (h) => h.feature = null,
+            DeleteJobsUnavailableReason.notAdvertised,
+          ),
+          'a cached block': (
+            (h) => h.feature = const AdvertisedFeature(
+              LibraryToolsFeature(
+                version: 1,
+                serverDelete: true,
+                duplicateReview: false,
+              ),
+              fromCache: true,
+            ),
+            DeleteJobsUnavailableReason.notConfirmedLive,
+          ),
+          'the switch off': (
+            (h) => h.feature = const AdvertisedFeature(
+              LibraryToolsFeature(
+                version: 1,
+                serverDelete: false,
+                duplicateReview: true,
+              ),
+              fromCache: false,
+            ),
+            DeleteJobsUnavailableReason.switchedOff,
+          ),
+          'offline': (
+            (h) => h.offline = true,
+            DeleteJobsUnavailableReason.offline,
+          ),
+        };
+    for (final MapEntry(key: name, value: (setup, reason))
+        in unavailable.entries) {
       test('$name: unavailable (${reason.name}), nothing sent', () async {
         await h.verify();
         setup(h);
         await expectLater(
           h.preview([('a', 1)]),
-          throwsA(isA<DeleteJobsUnavailable>()
-              .having((e) => e.reason, 'reason', reason)),
+          throwsA(
+            isA<DeleteJobsUnavailable>().having(
+              (e) => e.reason,
+              'reason',
+              reason,
+            ),
+          ),
         );
         expect(h.api.calls, isEmpty);
       });
@@ -345,10 +393,9 @@ void main() {
         await recheck();
         Object? error;
         DeletionPreview? result;
-        final pending = h.preview([('a', 1)]).then(
-          (p) => result = p,
-          onError: (Object e) => error = e,
-        );
+        final pending = h
+            .preview([('a', 1)])
+            .then((p) => result = p, onError: (Object e) => error = e);
         await h.pump();
         expect(error, isNull, reason: 'no "not connected" while it checks');
         expect(h.api.calls, isEmpty);
@@ -359,8 +406,7 @@ void main() {
         expect(h.api.calls, ['preview a']);
       });
 
-      test('a failed check answers at once, as today: not connected',
-          () async {
+      test('a failed check answers at once, as today: not connected', () async {
         await recheck();
         h.gate.fail(const SocketException('down'));
         await h.pump();
@@ -390,11 +436,13 @@ void main() {
       await h.binding.fence();
       await expectLater(
         h.preview([('a', 1)]),
-        throwsA(isA<DeleteJobsUnavailable>().having(
-          (e) => e.reason,
-          'reason',
-          DeleteJobsUnavailableReason.noSession,
-        )),
+        throwsA(
+          isA<DeleteJobsUnavailable>().having(
+            (e) => e.reason,
+            'reason',
+            DeleteJobsUnavailableReason.noSession,
+          ),
+        ),
       );
       expect(h.api.calls, isEmpty);
     });
@@ -419,17 +467,24 @@ void main() {
       expect(h.api.calls, hasLength(1), reason: '100 is the limit, allowed');
     });
 
-    test('a 403 library_delete_disabled from the server is passed on as is',
-        () async {
-      await h.verify();
-      h.api.onPreview = (_) async =>
-          throw apiError(403, 'library_delete_disabled', retryable: false);
-      await expectLater(
-        h.preview([('a', 1)]),
-        throwsA(isA<ApiException>()
-            .having((e) => e.errorCode, 'code', 'library_delete_disabled')),
-      );
-      expect(h.api.calls, ['preview a']);
-    });
+    test(
+      'a 403 library_delete_disabled from the server is passed on as is',
+      () async {
+        await h.verify();
+        h.api.onPreview = (_) async =>
+            throw apiError(403, 'library_delete_disabled', retryable: false);
+        await expectLater(
+          h.preview([('a', 1)]),
+          throwsA(
+            isA<ApiException>().having(
+              (e) => e.errorCode,
+              'code',
+              'library_delete_disabled',
+            ),
+          ),
+        );
+        expect(h.api.calls, ['preview a']);
+      },
+    );
   });
 }

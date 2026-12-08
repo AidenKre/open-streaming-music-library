@@ -107,8 +107,7 @@ void main() {
       expect(recap.window.countedEndUtcMs, now);
     });
 
-    test('the year is judged in UTC: 1 ms before New Year is the old year',
-        () {
+    test('the year is judged in UTC: 1 ms before New Year is the old year', () {
       final lastMs = utc(2026) - 1;
       final recap = AnnualRecap.fromStats(
         stats(2025, nowMs: lastMs, monthly: List.filled(12, 0)),
@@ -296,8 +295,10 @@ void main() {
       stats(2025, monthly: [1], tracks: [entry(track('t'), 1, 0)]),
       tokenAt(now),
     );
-    expect(() => recap.topTracks.add(recap.topTracks.first),
-        throwsUnsupportedError);
+    expect(
+      () => recap.topTracks.add(recap.topTracks.first),
+      throwsUnsupportedError,
+    );
     expect(() => recap.months.clear(), throwsUnsupportedError);
   });
 }

@@ -40,8 +40,7 @@ AnnualRecap recapOf(int year, HistorySnapshotToken t, {double seconds = 0}) {
 }
 
 class FakeRecapService implements AnnualRecapService {
-  final snapshots =
-      <({int? year, Completer<AnnualRecapSnapshot> done})>[];
+  final snapshots = <({int? year, Completer<AnnualRecapSnapshot> done})>[];
 
   @override
   Future<AnnualRecapSnapshot> snapshot({int? year}) {

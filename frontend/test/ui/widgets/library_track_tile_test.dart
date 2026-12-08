@@ -23,16 +23,29 @@ void main() {
   late FakeLibraryActions actions;
   late Map<String, TrackUI> tracks;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase();
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'remote', title: 'Remote', artistId: 1, artist: 'A',
-          albumId: 1, album: 'X'),
-      SeedTrack(uuid: 'local', title: 'Local', artistId: 1, artist: 'A',
-          albumId: 1, album: 'X', trackNumber: 2, downloaded: true),
+      SeedTrack(
+        uuid: 'remote',
+        title: 'Remote',
+        artistId: 1,
+        artist: 'A',
+        albumId: 1,
+        album: 'X',
+      ),
+      SeedTrack(
+        uuid: 'local',
+        title: 'Local',
+        artistId: 1,
+        artist: 'A',
+        albumId: 1,
+        album: 'X',
+        trackNumber: 2,
+        downloaded: true,
+      ),
     ]);
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
@@ -49,13 +62,16 @@ void main() {
     overrides: [libraryActionsProvider.overrideWithValue(actions)],
   );
 
-  testWidgets('offline, a streaming-only track is dimmed and inert',
-      (tester) async {
+  testWidgets('offline, a streaming-only track is dimmed and inert', (
+    tester,
+  ) async {
     var tapped = false;
-    await tester.pumpWidget(host(
-      LibraryTrackTile(track: tracks['remote']!, onTap: () => tapped = true),
-      offline: true,
-    ));
+    await tester.pumpWidget(
+      host(
+        LibraryTrackTile(track: tracks['remote']!, onTap: () => tapped = true),
+        offline: true,
+      ),
+    );
     await tester.pump();
     final tile = tester.widget<TrackTile>(find.byType(TrackTile));
     expect(tile.isDimmed, isTrue);
@@ -65,17 +81,22 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('offline, a streaming-only track still offers Get info',
-      (tester) async {
-    await tester.pumpWidget(host(
-      LibraryTrackTile(track: tracks['remote']!, onTap: () {}),
-      offline: true,
-    ));
+  testWidgets('offline, a streaming-only track still offers Get info', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(
+        LibraryTrackTile(track: tracks['remote']!, onTap: () {}),
+        offline: true,
+      ),
+    );
     await tester.pump();
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Add to Queue')).enabled,
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Add to Queue'))
+          .enabled,
       isFalse,
       reason: 'play/queue stay blocked',
     );
@@ -87,10 +108,12 @@ void main() {
 
   testWidgets('offline, a downloaded track plays', (tester) async {
     var tapped = false;
-    await tester.pumpWidget(host(
-      LibraryTrackTile(track: tracks['local']!, onTap: () => tapped = true),
-      offline: true,
-    ));
+    await tester.pumpWidget(
+      host(
+        LibraryTrackTile(track: tracks['local']!, onTap: () => tapped = true),
+        offline: true,
+      ),
+    );
     await tester.pump();
     expect(tester.widget<TrackTile>(find.byType(TrackTile)).isDimmed, isFalse);
     await tester.tap(find.text('Local'));
@@ -108,48 +131,59 @@ void main() {
           .write(const TracksCompanion(downloadedCodec: Value('alac')));
       return BrowseRepository(db).getTrack('local');
     }))!;
-    await tester.pumpWidget(harness.wrap(
-      Scaffold(
-          body: LibraryTrackTile(track: track, onTap: () => tapped = true)),
-      offline: true,
-      overrides: [
-        libraryActionsProvider.overrideWithValue(actions),
-        codecSupportProvider.overrideWithValue(
-            const CodecSupport({AudioCodecFamily.mp3, AudioCodecFamily.aac})),
-      ],
-    ));
+    await tester.pumpWidget(
+      harness.wrap(
+        Scaffold(
+          body: LibraryTrackTile(track: track, onTap: () => tapped = true),
+        ),
+        offline: true,
+        overrides: [
+          libraryActionsProvider.overrideWithValue(actions),
+          codecSupportProvider.overrideWithValue(
+            const CodecSupport({AudioCodecFamily.mp3, AudioCodecFamily.aac}),
+          ),
+        ],
+      ),
+    );
     await tester.pump();
     expect(find.text('Unsupported codec'), findsOneWidget);
-    expect(tester.widget<TrackTile>(find.byType(TrackTile)).unsupportedCodec,
-        'ALAC');
-    expect(tester.widget<TrackTile>(find.byType(TrackTile)).isInteractive,
-        isFalse);
+    expect(
+      tester.widget<TrackTile>(find.byType(TrackTile)).unsupportedCodec,
+      'ALAC',
+    );
+    expect(
+      tester.widget<TrackTile>(find.byType(TrackTile)).isInteractive,
+      isFalse,
+    );
     await tester.tap(find.text('Local'));
     expect(tapped, isFalse);
     // Still a download: the user can delete it.
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<ListTile>(find.widgetWithText(ListTile, 'Delete download')).enabled,
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Delete download'))
+          .enabled,
       isTrue,
     );
     await teardownTree(tester);
   });
 
   testWidgets('a decodable track shows no codec warning', (tester) async {
-    await tester.pumpWidget(host(
-      LibraryTrackTile(track: tracks['local']!, onTap: () {}),
-    ));
+    await tester.pumpWidget(
+      host(LibraryTrackTile(track: tracks['local']!, onTap: () {})),
+    );
     await tester.pump();
     expect(find.text('Unsupported codec'), findsNothing);
     await teardownTree(tester);
   });
 
-  testWidgets('menu actions go to the controller for this track',
-      (tester) async {
-    await tester.pumpWidget(host(
-      LibraryTrackTile(track: tracks['remote']!, onTap: () {}),
-    ));
+  testWidgets('menu actions go to the controller for this track', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      host(LibraryTrackTile(track: tracks['remote']!, onTap: () {})),
+    );
     await tester.pump();
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
@@ -160,9 +194,9 @@ void main() {
   });
 
   testWidgets('Get Info opens the inspector', (tester) async {
-    await tester.pumpWidget(host(
-      LibraryTrackTile(track: tracks['remote']!, onTap: () {}),
-    ));
+    await tester.pumpWidget(
+      host(LibraryTrackTile(track: tracks['remote']!, onTap: () {})),
+    );
     await tester.pump();
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
@@ -173,16 +207,21 @@ void main() {
   });
 
   testWidgets('surface-specific rows come last', (tester) async {
-    await tester.pumpWidget(host(
-      LibraryTrackTile(
-        track: tracks['remote']!,
-        onTap: () {},
-        extraActions: [
-          LibraryMenuAction(icon: Icons.transform, label: 'Convert…',
-              onSelected: () {}),
-        ],
+    await tester.pumpWidget(
+      host(
+        LibraryTrackTile(
+          track: tracks['remote']!,
+          onTap: () {},
+          extraActions: [
+            LibraryMenuAction(
+              icon: Icons.transform,
+              label: 'Convert…',
+              onSelected: () {},
+            ),
+          ],
+        ),
       ),
-    ));
+    );
     await tester.pump();
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();

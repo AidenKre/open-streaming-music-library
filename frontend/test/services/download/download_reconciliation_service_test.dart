@@ -20,7 +20,9 @@ Future<void> _insertTrack(
   int? fileSizeBytes,
   String? downloadedQuality,
 }) async {
-  await db.into(db.tracks).insert(
+  await db
+      .into(db.tracks)
+      .insert(
         TracksCompanion.insert(
           uuidId: uuid,
           createdAt: 0,
@@ -35,15 +37,15 @@ Future<void> _insertTrack(
 }
 
 Future<String?> _damagedPath(AppDatabase db, String uuid) async =>
-    (await (db.select(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-            .getSingle())
-        .damagedFilePath;
+    (await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals(uuid))).getSingle()).damagedFilePath;
 
 Future<({String? filePath, int? bitrate, int? size, String? quality})>
-    _readDownloadState(AppDatabase db, String uuid) async {
-  final row = await (db.select(db.tracks)
-        ..where((t) => t.uuidId.equals(uuid)))
-      .getSingle();
+_readDownloadState(AppDatabase db, String uuid) async {
+  final row = await (db.select(
+    db.tracks,
+  )..where((t) => t.uuidId.equals(uuid))).getSingle();
   return (
     filePath: row.filePath,
     bitrate: row.downloadedBitrateKbps,
@@ -55,11 +57,13 @@ Future<({String? filePath, int? bitrate, int? size, String? quality})>
 /// Whether [uuid]'s row counts as a usable download (the predicate every
 /// "Downloaded" status reads), read directly from the row.
 Future<bool> _usable(AppDatabase db, String uuid) async {
-  final rows = await db.customSelect(
-    'SELECT t.uuid_id FROM tracks AS t '
-    'WHERE t.uuid_id = ? AND $usableDownloadPredicate',
-    variables: [Variable.withString(uuid)],
-  ).get();
+  final rows = await db
+      .customSelect(
+        'SELECT t.uuid_id FROM tracks AS t '
+        'WHERE t.uuid_id = ? AND $usableDownloadPredicate',
+        variables: [Variable.withString(uuid)],
+      )
+      .get();
   return rows.isNotEmpty;
 }
 
@@ -118,13 +122,23 @@ void main() {
   });
 
   test('reconciles one track on request (5B.0d playback recovery)', () async {
-    await _insertTrack(db, 'a',
-        filePath: p.join(tmp.path, 'missing-a.m4a'),
-        downloadedBitrateKbps: 320, fileSizeBytes: 1, downloadedQuality: '320');
+    await _insertTrack(
+      db,
+      'a',
+      filePath: p.join(tmp.path, 'missing-a.m4a'),
+      downloadedBitrateKbps: 320,
+      fileSizeBytes: 1,
+      downloadedQuality: '320',
+    );
     final kept = File(p.join(tmp.path, 'b.m4a'))..writeAsStringSync('x');
-    await _insertTrack(db, 'b',
-        filePath: kept.path,
-        downloadedBitrateKbps: 320, fileSizeBytes: 1, downloadedQuality: '320');
+    await _insertTrack(
+      db,
+      'b',
+      filePath: kept.path,
+      downloadedBitrateKbps: 320,
+      fileSizeBytes: 1,
+      downloadedQuality: '320',
+    );
     expect(await service.reconcileTrack('b'), isFalse);
     expect(await service.reconcileTrack('a'), isTrue);
     expect((await _readDownloadState(db, 'a')).filePath, isNull);
@@ -135,14 +149,23 @@ void main() {
   group('markDamaged', () {
     test('marks the path damaged and keeps the download and its details '
         '(2026-11-09: the re-download knows the original quality)', () async {
-      await _insertTrack(db, 'a',
-          filePath: '/dl/a.m4a',
-          downloadedBitrateKbps: 320, fileSizeBytes: 9, downloadedQuality: '320');
+      await _insertTrack(
+        db,
+        'a',
+        filePath: '/dl/a.m4a',
+        downloadedBitrateKbps: 320,
+        fileSizeBytes: 9,
+        downloadedQuality: '320',
+      );
       final before = reader.downloadStatusVersion.value;
       expect(await service.markDamaged('a', '/dl/a.m4a'), isTrue);
       final state = await _readDownloadState(db, 'a');
-      expect(state,
-          (filePath: '/dl/a.m4a', bitrate: 320, size: 9, quality: '320'));
+      expect(state, (
+        filePath: '/dl/a.m4a',
+        bitrate: 320,
+        size: 9,
+        quality: '320',
+      ));
       expect(await _damagedPath(db, 'a'), '/dl/a.m4a');
       expect(reader.downloadStatusVersion.value, before + 1);
       // A second mark of the same file changes nothing.
@@ -150,24 +173,32 @@ void main() {
       expect(reader.downloadStatusVersion.value, before + 1);
     });
 
-    test('a damaged download is not a usable one: no Downloaded status',
-        () async {
-      final file = File(p.join(tmp.path, 'a.m4a'))..writeAsStringSync('x');
-      await _insertTrack(db, 'a', filePath: file.path);
-      expect(await _usable(db, 'a'), isTrue);
-      await service.markDamaged('a', file.path);
-      expect(await _usable(db, 'a'), isFalse);
-    });
+    test(
+      'a damaged download is not a usable one: no Downloaded status',
+      () async {
+        final file = File(p.join(tmp.path, 'a.m4a'))..writeAsStringSync('x');
+        await _insertTrack(db, 'a', filePath: file.path);
+        expect(await _usable(db, 'a'), isTrue);
+        await service.markDamaged('a', file.path);
+        expect(await _usable(db, 'a'), isFalse);
+      },
+    );
 
-    test('the full reconcile clears a damaged download whose file is gone',
-        () async {
-      await _insertTrack(db, 'a',
-          filePath: p.join(tmp.path, 'gone.m4a'), downloadedQuality: '320');
-      await service.markDamaged('a', p.join(tmp.path, 'gone.m4a'));
-      expect(await service.reconcile(), isTrue);
-      expect((await _readDownloadState(db, 'a')).filePath, isNull);
-      expect(await _damagedPath(db, 'a'), isNull);
-    });
+    test(
+      'the full reconcile clears a damaged download whose file is gone',
+      () async {
+        await _insertTrack(
+          db,
+          'a',
+          filePath: p.join(tmp.path, 'gone.m4a'),
+          downloadedQuality: '320',
+        );
+        await service.markDamaged('a', p.join(tmp.path, 'gone.m4a'));
+        expect(await service.reconcile(), isTrue);
+        expect((await _readDownloadState(db, 'a')).filePath, isNull);
+        expect(await _damagedPath(db, 'a'), isNull);
+      },
+    );
 
     test('a path that changed meanwhile (a new download) wins', () async {
       await _insertTrack(db, 'a', filePath: '/dl/new-a.m4a');
@@ -194,17 +225,23 @@ void main() {
   });
 
   test('a one-track reconcile keeps a path that changed meanwhile', () async {
-    await _insertTrack(db, 'a',
-        filePath: p.join(tmp.path, 'old-a.m4a'),
-        downloadedBitrateKbps: 320, fileSizeBytes: 1, downloadedQuality: '320');
+    await _insertTrack(
+      db,
+      'a',
+      filePath: p.join(tmp.path, 'old-a.m4a'),
+      downloadedBitrateKbps: 320,
+      fileSizeBytes: 1,
+      downloadedQuality: '320',
+    );
     final fresh = p.join(tmp.path, 'new-a.m4a');
     final racing = DownloadReconciliationService(
       db: db,
       statusReader: reader,
       fileExists: (path) async {
         // A re-download commits a new path while the old one is checked.
-        await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-            .write(TracksCompanion(filePath: Value(fresh)));
+        await (db.update(db.tracks)..where((t) => t.uuidId.equals('a'))).write(
+          TracksCompanion(filePath: Value(fresh)),
+        );
         return false;
       },
     );
@@ -237,14 +274,20 @@ void main() {
   test('mixed: clears only the rows whose files vanished', () async {
     final keep = File(p.join(tmp.path, 'keep.m4a'));
     await keep.writeAsString('audio');
-    await _insertTrack(db, 'keep',
-        filePath: keep.path,
-        downloadedBitrateKbps: 320,
-        downloadedQuality: '320');
-    await _insertTrack(db, 'gone',
-        filePath: p.join(tmp.path, 'gone.m4a'),
-        downloadedBitrateKbps: 192,
-        downloadedQuality: '192');
+    await _insertTrack(
+      db,
+      'keep',
+      filePath: keep.path,
+      downloadedBitrateKbps: 320,
+      downloadedQuality: '320',
+    );
+    await _insertTrack(
+      db,
+      'gone',
+      filePath: p.join(tmp.path, 'gone.m4a'),
+      downloadedBitrateKbps: 192,
+      downloadedQuality: '192',
+    );
     // Tracks with no file_path at all are skipped entirely.
     await _insertTrack(db, 'never');
 
@@ -276,17 +319,21 @@ void main() {
     expect(reader.downloadStatusVersion.value, before);
   });
 
-  test('cleared track no longer appears in file_path IS NOT NULL query',
-      () async {
-    await _insertTrack(db, 'gone', filePath: p.join(tmp.path, 'gone.m4a'));
+  test(
+    'cleared track no longer appears in file_path IS NOT NULL query',
+    () async {
+      await _insertTrack(db, 'gone', filePath: p.join(tmp.path, 'gone.m4a'));
 
-    await service.reconcile();
+      await service.reconcile();
 
-    final rows = await db
-        .customSelect('SELECT uuid_id FROM tracks WHERE file_path IS NOT NULL')
-        .get();
-    expect(rows, isEmpty);
-  });
+      final rows = await db
+          .customSelect(
+            'SELECT uuid_id FROM tracks WHERE file_path IS NOT NULL',
+          )
+          .get();
+      expect(rows, isEmpty);
+    },
+  );
 
   test('concurrent reconcile calls dedupe onto a single run', () async {
     final checks = <String, int>{};
@@ -325,79 +372,89 @@ void main() {
   // missing, re-checked under the app-wide path lock the downloader holds
   // from its rename to its DB write.
   group('8B.2b: reconcile vs a download committing meanwhile', () {
-    test('a full reconcile keeps a new path committed during the scan',
-        () async {
-      final old = p.join(tmp.path, 'old-a.m4a');
-      await _insertTrack(db, 'a', filePath: old, downloadedQuality: '320');
-      final fresh = p.join(tmp.path, 'new-a.m4a');
-      final racing = DownloadReconciliationService(
-        db: db,
-        statusReader: reader,
-        locks: OwnedPathLocks(),
-        fileExists: (path) async {
-          if (path == old) {
-            // A re-download commits a new path while the old one is checked.
-            await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-                .write(TracksCompanion(filePath: Value(fresh)));
-            return false;
-          }
-          return true;
-        },
-      );
-      await racing.reconcile();
-      expect((await _readDownloadState(db, 'a')).filePath, fresh);
-      expect((await _readDownloadState(db, 'a')).quality, '320');
-    });
-
-    for (final oneTrack in [false, true]) {
-      test('${oneTrack ? 'a one-track' : 'a full'} reconcile waits for a '
-          'download holding the same path and keeps what it committed',
-          () async {
-        final path = p.join(tmp.path, 'a.m4a'); // missing at the scan
-        await _insertTrack(db, 'a', filePath: path, downloadedQuality: '128');
-        final locks = _ObservedLocks();
-        final scanned = Completer<void>();
-        final svc = DownloadReconciliationService(
+    test(
+      'a full reconcile keeps a new path committed during the scan',
+      () async {
+        final old = p.join(tmp.path, 'old-a.m4a');
+        await _insertTrack(db, 'a', filePath: old, downloadedQuality: '320');
+        final fresh = p.join(tmp.path, 'new-a.m4a');
+        final racing = DownloadReconciliationService(
           db: db,
           statusReader: reader,
-          locks: locks,
+          locks: OwnedPathLocks(),
           fileExists: (path) async {
-            final exists = File(path).existsSync();
-            if (!scanned.isCompleted) scanned.complete(); // the scan's check
-            return exists;
+            if (path == old) {
+              // A re-download commits a new path while the old one is checked.
+              await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
+                  .write(TracksCompanion(filePath: Value(fresh)));
+              return false;
+            }
+            return true;
           },
         );
-        // The downloader's commit window on the same path: rename, then the
-        // DB write, under the path lock.
-        final release = Completer<void>();
-        final commit = locks.withLock(path, () async {
-          await release.future;
-          await File(path).writeAsBytes([1, 2, 3]);
-          await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
-              .write(const TracksCompanion(downloadedQuality: Value('320')));
-        });
-        final asked = Completer<void>();
-        locks.requested = asked;
-        final run = oneTrack ? svc.reconcileTrack('a') : svc.reconcile();
-        try {
-          await scanned.future; // found missing before the download landed
-          await asked.future; // the reconcile waits for the commit's lock
-        } finally {
-          release.complete();
-        }
-        await commit;
-        await run;
-        final state = await _readDownloadState(db, 'a');
-        expect((state.filePath, state.quality), (path, '320'),
-            reason: 'the committed download is still referenced');
-      });
+        await racing.reconcile();
+        expect((await _readDownloadState(db, 'a')).filePath, fresh);
+        expect((await _readDownloadState(db, 'a')).quality, '320');
+      },
+    );
+
+    for (final oneTrack in [false, true]) {
+      test(
+        '${oneTrack ? 'a one-track' : 'a full'} reconcile waits for a '
+        'download holding the same path and keeps what it committed',
+        () async {
+          final path = p.join(tmp.path, 'a.m4a'); // missing at the scan
+          await _insertTrack(db, 'a', filePath: path, downloadedQuality: '128');
+          final locks = _ObservedLocks();
+          final scanned = Completer<void>();
+          final svc = DownloadReconciliationService(
+            db: db,
+            statusReader: reader,
+            locks: locks,
+            fileExists: (path) async {
+              final exists = File(path).existsSync();
+              if (!scanned.isCompleted) scanned.complete(); // the scan's check
+              return exists;
+            },
+          );
+          // The downloader's commit window on the same path: rename, then the
+          // DB write, under the path lock.
+          final release = Completer<void>();
+          final commit = locks.withLock(path, () async {
+            await release.future;
+            await File(path).writeAsBytes([1, 2, 3]);
+            await (db.update(db.tracks)..where((t) => t.uuidId.equals('a')))
+                .write(const TracksCompanion(downloadedQuality: Value('320')));
+          });
+          final asked = Completer<void>();
+          locks.requested = asked;
+          final run = oneTrack ? svc.reconcileTrack('a') : svc.reconcile();
+          try {
+            await scanned.future; // found missing before the download landed
+            await asked.future; // the reconcile waits for the commit's lock
+          } finally {
+            release.complete();
+          }
+          await commit;
+          await run;
+          final state = await _readDownloadState(db, 'a');
+          expect(
+            (state.filePath, state.quality),
+            (path, '320'),
+            reason: 'the committed download is still referenced',
+          );
+        },
+      );
     }
 
     test('a missing file is still cleared under the lock', () async {
       final path = p.join(tmp.path, 'gone.m4a');
       await _insertTrack(db, 'a', filePath: path, downloadedQuality: '320');
       final svc = DownloadReconciliationService(
-          db: db, statusReader: reader, locks: OwnedPathLocks());
+        db: db,
+        statusReader: reader,
+        locks: OwnedPathLocks(),
+      );
       expect(await svc.reconcile(), isTrue);
       expect((await _readDownloadState(db, 'a')).filePath, isNull);
     });

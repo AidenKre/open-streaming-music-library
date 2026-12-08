@@ -33,7 +33,9 @@ class _Wire extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
     return http.StreamedResponse(
-      Stream.value(utf8.encode(jsonEncode({'jobs': [], 'pairs': [], 'next_after': null}))),
+      Stream.value(
+        utf8.encode(jsonEncode({'jobs': [], 'pairs': [], 'next_after': null})),
+      ),
       200,
       headers: {
         'content-type': 'application/json',
@@ -101,37 +103,49 @@ void main() {
   };
 
   for (final MapEntry(key: name, value: read) in pageReads.entries) {
-    test('$name: verified but offline reads as not connected, nothing sent',
-        () async {
-      offline = true;
-      await expectLater(read(api), throwsA(isA<LibraryToolsNotConnected>()));
-      expect(wire.requests, isEmpty);
-    });
+    test(
+      '$name: verified but offline reads as not connected, nothing sent',
+      () async {
+        offline = true;
+        await expectLater(read(api), throwsA(isA<LibraryToolsNotConnected>()));
+        expect(wire.requests, isEmpty);
+      },
+    );
 
-    test('$name: the token withheld at the send reads as not connected',
-        () async {
-      permit.refuse = true;
-      await expectLater(read(api), throwsA(isA<LibraryToolsNotConnected>()));
-      expect(wire.requests, isEmpty);
-    });
+    test(
+      '$name: the token withheld at the send reads as not connected',
+      () async {
+        permit.refuse = true;
+        await expectLater(read(api), throwsA(isA<LibraryToolsNotConnected>()));
+        expect(wire.requests, isEmpty);
+      },
+    );
 
-    test('$name: control, verified and online it is sent with the token',
-        () async {
-      await read(api);
-      expect(wire.requests.single.headers['Authorization'],
-          'Bearer ${testCredentials.token}');
-    });
+    test(
+      '$name: control, verified and online it is sent with the token',
+      () async {
+        await read(api);
+        expect(
+          wire.requests.single.headers['Authorization'],
+          'Bearer ${testCredentials.token}',
+        );
+      },
+    );
   }
 
   final waiting = <String, Future<Object?> Function(LibraryToolsApi)>{
-    'createJob': (a) => a.createJob(DeletionJobRequestDto(
-          operationUuid: '33333333-3333-4333-8333-333333333333',
-          targets: const [
-            DeletionTargetDto(
-                uuidId: '11111111-1111-4111-8111-111111111111', baseRevision: 4),
-          ],
-          confirmedCount: 1,
-        ).toFrozenJson()),
+    'createJob': (a) => a.createJob(
+      DeletionJobRequestDto(
+        operationUuid: '33333333-3333-4333-8333-333333333333',
+        targets: const [
+          DeletionTargetDto(
+            uuidId: '11111111-1111-4111-8111-111111111111',
+            baseRevision: 4,
+          ),
+        ],
+        confirmedCount: 1,
+      ).toFrozenJson(),
+    ),
     'getJob': (a) => a.getJob('33333333-3333-4333-8333-333333333333'),
     'dismissPair': (a) => a.dismissPair('a', 'b'),
   };

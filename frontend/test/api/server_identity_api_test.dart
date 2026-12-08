@@ -11,18 +11,17 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 ServerIdentityApi _api(Object body) => ServerIdentityApi(
-      api: testApiClient(
-        'http://srv:1',
-        MockClient((request) async {
-          expect(request.url.path, '/app/info');
-          return http.Response(jsonEncode(body), 200);
-        }),
-      ),
-    );
+  api: testApiClient(
+    'http://srv:1',
+    MockClient((request) async {
+      expect(request.url.path, '/app/info');
+      return http.Response(jsonEncode(body), 200);
+    }),
+  ),
+);
 
 void main() {
-  test('a Phase M server reports its instance id and auth version 1',
-      () async {
+  test('a Phase M server reports its instance id and auth version 1', () async {
     final identity = await _api({
       'server': {'instance_id': 'inst-1'},
       'auth': {'version': 1, 'signup_enabled': true},
@@ -31,14 +30,16 @@ void main() {
     expect(identity.authVersion, 1);
   });
 
-  test('a pre-M server without the auth block has an unknown auth version',
-      () async {
-    final identity = await _api({
-      'server': {'instance_id': 'inst-1'},
-    }).fetch();
-    expect(identity.instanceId, 'inst-1');
-    expect(identity.authVersion, isNull);
-  });
+  test(
+    'a pre-M server without the auth block has an unknown auth version',
+    () async {
+      final identity = await _api({
+        'server': {'instance_id': 'inst-1'},
+      }).fetch();
+      expect(identity.instanceId, 'inst-1');
+      expect(identity.authVersion, isNull);
+    },
+  );
 
   test('a future auth version is reported as is', () async {
     final identity = await _api({

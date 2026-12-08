@@ -37,15 +37,17 @@ void main() {
       }
     });
 
-    test('same lossy codec, unknown source bitrate: no "lower bitrate" claim',
-        () {
-      final w = warn(source: 'aac', sourceBitrate: null, targetBitrate: 320);
-      expect(w.title, 'Additional quality loss');
-      expect(w.body, isNot(contains('lower bitrate')));
-      expect(w.body, isNot(contains('shrinks')));
-      expect(w.body, contains('generation loss'));
-      expect(w.severe, isTrue);
-    });
+    test(
+      'same lossy codec, unknown source bitrate: no "lower bitrate" claim',
+      () {
+        final w = warn(source: 'aac', sourceBitrate: null, targetBitrate: 320);
+        expect(w.title, 'Additional quality loss');
+        expect(w.body, isNot(contains('lower bitrate')));
+        expect(w.body, isNot(contains('shrinks')));
+        expect(w.body, contains('generation loss'));
+        expect(w.severe, isTrue);
+      },
+    );
 
     test('same lossy codec, known higher source bitrate: "lower bitrate"', () {
       final w = warn(source: 'aac', sourceBitrate: 320, targetBitrate: 128);
@@ -54,8 +56,11 @@ void main() {
 
     test('wav and pcm_* sources are lossless', () {
       for (final source in ['wav', 'WAV', 'pcm_s16le', 'pcm_s24le']) {
-        expect(warn(source: source).title, 'Permanent quality loss',
-            reason: '$source -> lossy');
+        expect(
+          warn(source: source).title,
+          'Permanent quality loss',
+          reason: '$source -> lossy',
+        );
         expect(
           warn(source: source, target: 'flac', lossless: true).title,
           'Lossless to lossless',

@@ -24,8 +24,7 @@ void main() {
     final offenders = [
       for (final file in _dartFiles('lib/ui'))
         for (final pattern in forbidden)
-          if (_source(file).contains(pattern))
-            '${file.path}: $pattern',
+          if (_source(file).contains(pattern)) '${file.path}: $pattern',
     ];
     expect(offenders, isEmpty);
   });
@@ -39,8 +38,7 @@ void main() {
     final offenders = [
       for (final file in _modelFiles())
         if (!_mayImportUi.containsKey(_libPath(file)))
-          for (final target
-              in _targets(_libPath(file), _source(file)))
+          for (final target in _targets(_libPath(file), _source(file)))
             if (target.startsWith('ui/')) '${file.path}: $target',
     ];
     expect(offenders, isEmpty);
@@ -187,8 +185,9 @@ void _expectNamedThingsExist(List<String> patterns) {
     final type = RegExp('\\bclass ${parts.first}\\b');
     final member = parts.length > 1 ? RegExp('\\b${parts[1]}\\(') : null;
     expect(
-      sources.any((s) =>
-          type.hasMatch(s) && (member == null || member.hasMatch(s))),
+      sources.any(
+        (s) => type.hasMatch(s) && (member == null || member.hasMatch(s)),
+      ),
       isTrue,
       reason: pattern,
     );
@@ -197,10 +196,11 @@ void _expectNamedThingsExist(List<String> patterns) {
 
 /// Whether a top-level `final` or `const` named [name] is declared in lib/.
 bool _declaredInLib(String name) {
-  final declaration =
-      RegExp('^(?:final|const)\\b[^=;]*\\b$name\\s*=', multiLine: true);
-  return _dartFiles('lib')
-      .any((f) => declaration.hasMatch(_source(f)));
+  final declaration = RegExp(
+    '^(?:final|const)\\b[^=;]*\\b$name\\s*=',
+    multiLine: true,
+  );
+  return _dartFiles('lib').any((f) => declaration.hasMatch(_source(f)));
 }
 
 /// The model's command side: its services, I/O providers and the scope's
@@ -236,21 +236,23 @@ const _modelCommandFiles = [
 const _databaseTypeImports = <String>{};
 
 void _boundaryTests() {
-  test('the directive parser sees relative, double-quoted and export forms',
-      () {
-    const source = '''
+  test(
+    'the directive parser sees relative, double-quoted and export forms',
+    () {
+      const source = '''
 import "../../services/session_service.dart";
 export 'package:frontend/api/auth_api.dart';
 import '../session_controller.dart' show SessionControls;
 import 'package:flutter/material.dart';
 import 'dart:io';
 ''';
-    expect(_targets('ui/widgets/x.dart', source), [
-      'services/session_service.dart',
-      'api/auth_api.dart',
-      'ui/session_controller.dart',
-    ]);
-  });
+      expect(_targets('ui/widgets/x.dart', source), [
+        'services/session_service.dart',
+        'api/auth_api.dart',
+        'ui/session_controller.dart',
+      ]);
+    },
+  );
 
   // A renamed provider or file would silently void a check that
   // names it, so every name on the lists must still exist.
@@ -290,12 +292,12 @@ import 'dart:io';
   test('no view imports or exports a model-command file, in any form', () {
     final offenders = [
       for (final file in _views())
-        for (final target
-            in _targets(_libPath(file), _source(file)))
+        for (final target in _targets(_libPath(file), _source(file)))
           if (_modelCommandFiles.contains(target) ||
               (target == 'database/database.dart' &&
                   !_databaseTypeImports.contains(
-                      _libPath(file).substring('ui/'.length))))
+                    _libPath(file).substring('ui/'.length),
+                  )))
             '${file.path}: $target',
     ];
     expect(offenders, isEmpty);
@@ -303,33 +305,37 @@ import 'dart:io';
 
   // The session views reach the model only through SessionControls
   // (value types from models/ are fine).
-  test('the session views import no services, API, repositories or database',
-      () {
-    const sessionViews = [
-      'lib/ui/server_address_page.dart',
-      'lib/ui/login_page.dart',
-      'lib/ui/create_account_page.dart',
-      'lib/ui/startup_gate.dart',
-      'lib/ui/session/session_host.dart',
-      'lib/ui/widgets/server_blocked_banner.dart',
-      'lib/ui/settings/credential_storage_diagnostics_view.dart',
-    ];
-    final offenders = [
-      for (final path in sessionViews)
-        for (final target in _targets(path.substring('lib/'.length),
-            libSources()[path.substring('lib/'.length)]!))
-          if (RegExp(r'^(services|api|repositories|database)/')
-              .hasMatch(target))
-            '$path: $target',
-    ];
-    expect(offenders, isEmpty);
-  });
+  test(
+    'the session views import no services, API, repositories or database',
+    () {
+      const sessionViews = [
+        'lib/ui/server_address_page.dart',
+        'lib/ui/login_page.dart',
+        'lib/ui/create_account_page.dart',
+        'lib/ui/startup_gate.dart',
+        'lib/ui/session/session_host.dart',
+        'lib/ui/widgets/server_blocked_banner.dart',
+        'lib/ui/settings/credential_storage_diagnostics_view.dart',
+      ];
+      final offenders = [
+        for (final path in sessionViews)
+          for (final target in _targets(
+            path.substring('lib/'.length),
+            libSources()[path.substring('lib/'.length)]!,
+          ))
+            if (RegExp(
+              r'^(services|api|repositories|database)/',
+            ).hasMatch(target))
+              '$path: $target',
+      ];
+      expect(offenders, isEmpty);
+    },
+  );
 
   // The Uploads views reach the model only for
   // its read-only value types; every input goes through UploadsControls.
   // No view imports a repository, the API, Drift or the upload manager.
-  test('the uploads views import no repository, API, database or manager',
-      () {
+  test('the uploads views import no repository, API, database or manager', () {
     final views = [
       for (final f in _views())
         if (_libPath(f).startsWith('ui/uploads/')) f,
@@ -369,10 +375,10 @@ import 'dart:io';
     }
     final offenders = [
       for (final file in views) ...[
-        for (final target
-            in _targets(_libPath(file), _source(file)))
-          if (RegExp(r'^(services|api|repositories|database)/')
-                  .hasMatch(target) &&
+        for (final target in _targets(_libPath(file), _source(file)))
+          if (RegExp(
+                r'^(services|api|repositories|database)/',
+              ).hasMatch(target) &&
               !valueTypes.contains(target))
             '${file.path}: $target',
         for (final name in modelProviders)
@@ -429,8 +435,9 @@ import 'dart:io';
   test('no code uses ApiClient.instance or ApiClient.init', () {
     final offenders = [
       for (final file in _dartFiles('lib'))
-        if (RegExp(r'ApiClient\s*\.\s*(instance|init)\b')
-            .hasMatch(_source(file)))
+        if (RegExp(
+          r'ApiClient\s*\.\s*(instance|init)\b',
+        ).hasMatch(_source(file)))
           file.path,
     ];
     expect(offenders, isEmpty);

@@ -44,12 +44,12 @@ class _FakeQueueRepo implements QueueRepository {
 }
 
 QueuePlaybackEntry _entry(String uuid, int itemId) => QueuePlaybackEntry(
-      itemId: itemId,
-      queueType: QueueItemTypes.main,
-      canonicalPosition: itemId,
-      playPosition: itemId,
-      uuidId: uuid,
-    );
+  itemId: itemId,
+  queueType: QueueItemTypes.main,
+  canonicalPosition: itemId,
+  playPosition: itemId,
+  uuidId: uuid,
+);
 
 ApiClient _api = testApiClient(
   'http://test:8080',
@@ -95,26 +95,34 @@ void main() {
             return http.Response('', 204);
           }),
           const Credentials(
-              token: 't', mediaToken: 'm', userId: 1, username: 'u'),
+            token: 't',
+            mediaToken: 'm',
+            userId: 1,
+            username: 'u',
+          ),
           permit: _Refuse(),
         ),
       );
     });
 
-    _fakeTest('scheduleWarm sends nothing and raises no error',
-        (tester) async {
+    _fakeTest('scheduleWarm sends nothing and raises no error', (tester) async {
       final service = QueueWarmService(
         apiClient: _api,
         queueRepo: _FakeQueueRepo([_entry('a', 0), _entry('b', 1)]),
       );
       addTearDown(service.dispose);
-      service.scheduleWarm(sessionId: 7, currentPlayPosition: 0, quality: '256');
+      service.scheduleWarm(
+        sessionId: 7,
+        currentPlayPosition: 0,
+        quality: '256',
+      );
       await tester.pump(_pastDebounce);
       expect(requests, 0);
     });
 
-    _fakeTest('scheduleWarmUuids sends nothing and raises no error',
-        (tester) async {
+    _fakeTest('scheduleWarmUuids sends nothing and raises no error', (
+      tester,
+    ) async {
       final service = QueueWarmService(
         apiClient: _api,
         queueRepo: _FakeQueueRepo(const []),
@@ -128,13 +136,16 @@ void main() {
 
   // Warming is advisory; nothing in it may raise an unhandled error from its
   // timer (testWidgets fails on one).
-  _fakeTest('U20-FE-QUEUE-B-10: a failing queue read is logged, not raised',
-      (tester) async {
+  _fakeTest('U20-FE-QUEUE-B-10: a failing queue read is logged, not raised', (
+    tester,
+  ) async {
     var requests = 0;
-    _installMockClient(MockClient((req) async {
-      requests++;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        requests++;
+        return http.Response('', 204);
+      }),
+    );
     final repo = _FakeQueueRepo([_entry('a', 0)])
       ..readError = StateError('database closed');
     final service = QueueWarmService(apiClient: _api, queueRepo: repo);
@@ -150,10 +161,12 @@ void main() {
   _fakeTest('U20-FE-QUEUE-B-10: an unexpected error from the request is '
       'logged, not raised', (tester) async {
     var requests = 0;
-    _installMockClient(MockClient((req) async {
-      requests++;
-      throw StateError('boom');
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        requests++;
+        throw StateError('boom');
+      }),
+    );
     final service = QueueWarmService(
       apiClient: _api,
       queueRepo: _FakeQueueRepo([_entry('a', 0)]),
@@ -167,14 +180,18 @@ void main() {
     expect(requests, 1);
   });
 
-  _fakeTest('scheduleWarm POSTs to /tracks/warm after the debounce', (tester) async {
+  _fakeTest('scheduleWarm POSTs to /tracks/warm after the debounce', (
+    tester,
+  ) async {
     Uri? capturedUrl;
     Map<String, dynamic>? capturedBody;
-    _installMockClient(MockClient((req) async {
-      capturedUrl = req.url;
-      capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        capturedUrl = req.url;
+        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('', 204);
+      }),
+    );
     final service = QueueWarmService(
       apiClient: _api,
       queueRepo: _FakeQueueRepo([_entry('a', 0), _entry('b', 1)]),
@@ -195,12 +212,16 @@ void main() {
   // The queue-path warm also waits while offline or signed out (the 401
   // signed-out reason turns offline on); with a queue that has entries, only
   // the guard stops the POST.
-  _fakeTest('scheduleWarm sends nothing while offline or signed out', (tester) async {
+  _fakeTest('scheduleWarm sends nothing while offline or signed out', (
+    tester,
+  ) async {
     var requests = 0;
-    _installMockClient(MockClient((req) async {
-      requests++;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        requests++;
+        return http.Response('', 204);
+      }),
+    );
     final service = QueueWarmService(
       apiClient: _api,
       queueRepo: _FakeQueueRepo([_entry('a', 0), _entry('b', 1)]),
@@ -214,17 +235,21 @@ void main() {
     expect(requests, 0);
   });
 
-  _fakeTest('respects currentPlayPosition when fetching entries', (tester) async {
+  _fakeTest('respects currentPlayPosition when fetching entries', (
+    tester,
+  ) async {
     final repo = _FakeQueueRepo([
       _entry('a', 0),
       _entry('b', 1),
       _entry('c', 2),
     ]);
     Map<String, dynamic>? capturedBody;
-    _installMockClient(MockClient((req) async {
-      capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('', 204);
+      }),
+    );
     final service = QueueWarmService(apiClient: _api, queueRepo: repo);
     addTearDown(service.dispose);
 
@@ -237,10 +262,12 @@ void main() {
 
   _fakeTest('debounces rapid calls into a single POST', (tester) async {
     var postCount = 0;
-    _installMockClient(MockClient((req) async {
-      postCount++;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        postCount++;
+        return http.Response('', 204);
+      }),
+    );
     final service = QueueWarmService(
       apiClient: _api,
       queueRepo: _FakeQueueRepo([_entry('a', 0)]),
@@ -258,14 +285,20 @@ void main() {
   _fakeTest('does nothing when sessionId is null', (tester) async {
     var postCount = 0;
     final repo = _FakeQueueRepo([_entry('a', 0)]);
-    _installMockClient(MockClient((_) async {
-      postCount++;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((_) async {
+        postCount++;
+        return http.Response('', 204);
+      }),
+    );
     final service = QueueWarmService(apiClient: _api, queueRepo: repo);
     addTearDown(service.dispose);
 
-    service.scheduleWarm(sessionId: null, currentPlayPosition: 0, quality: '320');
+    service.scheduleWarm(
+      sessionId: null,
+      currentPlayPosition: 0,
+      quality: '320',
+    );
     await tester.pump(_pastDebounce);
 
     expect(postCount, 0);
@@ -274,11 +307,16 @@ void main() {
 
   _fakeTest('does not POST when the queue is empty', (tester) async {
     var postCount = 0;
-    _installMockClient(MockClient((_) async {
-      postCount++;
-      return http.Response('', 204);
-    }));
-    final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+    _installMockClient(
+      MockClient((_) async {
+        postCount++;
+        return http.Response('', 204);
+      }),
+    );
+    final service = QueueWarmService(
+      apiClient: _api,
+      queueRepo: _FakeQueueRepo([]),
+    );
     addTearDown(service.dispose);
 
     service.scheduleWarm(sessionId: 1, currentPlayPosition: 0, quality: '320');
@@ -291,10 +329,12 @@ void main() {
     final repo = _FakeQueueRepo([
       for (var i = 0; i < 100; i++) _entry('uuid-$i', i),
     ]);
-    _installMockClient(MockClient((req) async {
-      capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-      return http.Response('', 204);
-    }));
+    _installMockClient(
+      MockClient((req) async {
+        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+        return http.Response('', 204);
+      }),
+    );
     final service = QueueWarmService(apiClient: _api, queueRepo: repo);
     addTearDown(service.dispose);
 
@@ -306,10 +346,12 @@ void main() {
 
   _fakeTest('swallows POST errors so callers never see them', (tester) async {
     var requests = 0;
-    _installMockClient(MockClient((_) async {
-      requests++;
-      throw const SocketException('simulated network failure');
-    }));
+    _installMockClient(
+      MockClient((_) async {
+        requests++;
+        throw const SocketException('simulated network failure');
+      }),
+    );
     final service = QueueWarmService(
       apiClient: _api,
       queueRepo: _FakeQueueRepo([_entry('a', 0)]),
@@ -324,16 +366,22 @@ void main() {
   });
 
   group('scheduleWarmUuids', () {
-    _fakeTest('POSTs to /tracks/warm with null session_id after debounce',
-        (tester) async {
+    _fakeTest('POSTs to /tracks/warm with null session_id after debounce', (
+      tester,
+    ) async {
       Uri? capturedUrl;
       Map<String, dynamic>? capturedBody;
-      _installMockClient(MockClient((req) async {
-        capturedUrl = req.url;
-        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+      _installMockClient(
+        MockClient((req) async {
+          capturedUrl = req.url;
+          capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([]),
+      );
       addTearDown(service.dispose);
 
       service.scheduleWarmUuids(['uuid-1', 'uuid-2'], quality: '256');
@@ -355,11 +403,16 @@ void main() {
 
     _fakeTest('respects the 50-UUID cap', (tester) async {
       Map<String, dynamic>? capturedBody;
-      _installMockClient(MockClient((req) async {
-        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+      _installMockClient(
+        MockClient((req) async {
+          capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([]),
+      );
       addTearDown(service.dispose);
 
       final sixtyUuids = List.generate(60, (i) => 'uuid-$i');
@@ -370,36 +423,48 @@ void main() {
       expect((capturedBody!['track_uuids'] as List).length, 50);
     });
 
-    _fakeTest('debounces rapid calls into one POST that accumulates all uuids',
-        (tester) async {
-      var postCount = 0;
-      Map<String, dynamic>? capturedBody;
-      _installMockClient(MockClient((req) async {
-        postCount++;
-        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
-      addTearDown(service.dispose);
+    _fakeTest(
+      'debounces rapid calls into one POST that accumulates all uuids',
+      (tester) async {
+        var postCount = 0;
+        Map<String, dynamic>? capturedBody;
+        _installMockClient(
+          MockClient((req) async {
+            postCount++;
+            capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+            return http.Response('', 204);
+          }),
+        );
+        final service = QueueWarmService(
+          apiClient: _api,
+          queueRepo: _FakeQueueRepo([]),
+        );
+        addTearDown(service.dispose);
 
-      service.scheduleWarmUuids(['a'], quality: '128');
-      service.scheduleWarmUuids(['b'], quality: '128');
-      service.scheduleWarmUuids(['c'], quality: '128');
+        service.scheduleWarmUuids(['a'], quality: '128');
+        service.scheduleWarmUuids(['b'], quality: '128');
+        service.scheduleWarmUuids(['c'], quality: '128');
 
-      await tester.pump(_pastDebounce);
-      expect(postCount, 1);
-      // Earlier batches must NOT be dropped — all three uuids are warmed.
-      expect(capturedBody?['track_uuids'], ['a', 'b', 'c']);
-      expect(capturedBody?['count'], 3);
-    });
+        await tester.pump(_pastDebounce);
+        expect(postCount, 1);
+        // Earlier batches must NOT be dropped — all three uuids are warmed.
+        expect(capturedBody?['track_uuids'], ['a', 'b', 'c']);
+        expect(capturedBody?['count'], 3);
+      },
+    );
 
     _fakeTest('dedupes repeated uuids across rapid calls', (tester) async {
       Map<String, dynamic>? capturedBody;
-      _installMockClient(MockClient((req) async {
-        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+      _installMockClient(
+        MockClient((req) async {
+          capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([]),
+      );
       addTearDown(service.dispose);
 
       service.scheduleWarmUuids(['a', 'b'], quality: '128');
@@ -409,14 +474,20 @@ void main() {
       expect(capturedBody?['track_uuids'], ['a', 'b', 'c']);
     });
 
-    _fakeTest('accumulated uuids at different qualities fire one POST each',
-        (tester) async {
+    _fakeTest('accumulated uuids at different qualities fire one POST each', (
+      tester,
+    ) async {
       final captured = <Map<String, dynamic>>[];
-      _installMockClient(MockClient((req) async {
-        captured.add(jsonDecode(req.body) as Map<String, dynamic>);
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+      _installMockClient(
+        MockClient((req) async {
+          captured.add(jsonDecode(req.body) as Map<String, dynamic>);
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([]),
+      );
       addTearDown(service.dispose);
 
       service.scheduleWarmUuids(['a'], quality: '128');
@@ -432,11 +503,16 @@ void main() {
 
     _fakeTest('swallows POST errors', (tester) async {
       var requests = 0;
-      _installMockClient(MockClient((_) async {
-        requests++;
-        throw const SocketException('simulated network failure');
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+      _installMockClient(
+        MockClient((_) async {
+          requests++;
+          throw const SocketException('simulated network failure');
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([]),
+      );
       addTearDown(service.dispose);
 
       service.scheduleWarmUuids(['uuid-1'], quality: '128');
@@ -446,11 +522,16 @@ void main() {
 
     _fakeTest('does nothing when list is empty', (tester) async {
       var postCount = 0;
-      _installMockClient(MockClient((_) async {
-        postCount++;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
+      _installMockClient(
+        MockClient((_) async {
+          postCount++;
+          return http.Response('', 204);
+        }),
+      );
+      final service = QueueWarmService(
+        apiClient: _api,
+        queueRepo: _FakeQueueRepo([]),
+      );
       addTearDown(service.dispose);
 
       service.scheduleWarmUuids([], quality: '128');
@@ -458,128 +539,182 @@ void main() {
       expect(postCount, 0);
     });
 
-    _fakeTest('does not retry on a transient 503 (warm is single-shot, advisory)',
-        (tester) async {
+    _fakeTest(
+      'does not retry on a transient 503 (warm is single-shot, advisory)',
+      (tester) async {
+        var calls = 0;
+        _installMockClient(
+          MockClient((_) async {
+            calls++;
+            return http.Response('try again', 503);
+          }),
+        );
+        final service = QueueWarmService(
+          apiClient: _api,
+          queueRepo: _FakeQueueRepo([]),
+        );
+        addTearDown(service.dispose);
+
+        service.scheduleWarmUuids(['uuid-1'], quality: '128');
+        await tester.pump(_pastDebounce);
+
+        // Warm POSTs do NOT opt into retry — a transient 503 surfaces once,
+        // is logged and swallowed by the service. The server may still warm
+        // on the next debounced schedule; we don't burn attempts here.
+        expect(calls, 1);
+      },
+    );
+
+    _fakeTest(
+      'queue warm scheduled first does not cancel a later uuids warm; both fire',
+      (tester) async {
+        final captured = <Map<String, dynamic>>[];
+        _installMockClient(
+          MockClient((req) async {
+            captured.add(jsonDecode(req.body) as Map<String, dynamic>);
+            return http.Response('', 204);
+          }),
+        );
+        final service = QueueWarmService(
+          apiClient: _api,
+          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+        );
+        addTearDown(service.dispose);
+
+        // Schedule a queue warm, then within the debounce window schedule a
+        // uuids warm. Both must fire — they use independent timers now.
+        service.scheduleWarm(
+          sessionId: 7,
+          currentPlayPosition: 0,
+          quality: '320',
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        service.scheduleWarmUuids(['dl-1', 'dl-2'], quality: '320');
+
+        await tester.pump(const Duration(milliseconds: 800));
+
+        expect(captured.length, 2);
+        // Identify each by session_id: queue path stringifies its int, the
+        // uuids path sends null.
+        final queueBody = captured.firstWhere((b) => b['session_id'] == '7');
+        final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
+        expect(queueBody['track_uuids'], ['a']);
+        expect(uuidsBody['track_uuids'], ['dl-1', 'dl-2']);
+      },
+    );
+
+    _fakeTest(
+      'uuids warm scheduled first does not cancel a later queue warm; both fire',
+      (tester) async {
+        final captured = <Map<String, dynamic>>[];
+        _installMockClient(
+          MockClient((req) async {
+            captured.add(jsonDecode(req.body) as Map<String, dynamic>);
+            return http.Response('', 204);
+          }),
+        );
+        final service = QueueWarmService(
+          apiClient: _api,
+          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+        );
+        addTearDown(service.dispose);
+
+        service.scheduleWarmUuids(['dl-1'], quality: '320');
+        await tester.pump(const Duration(milliseconds: 100));
+        service.scheduleWarm(
+          sessionId: 9,
+          currentPlayPosition: 0,
+          quality: '320',
+        );
+
+        await tester.pump(const Duration(milliseconds: 800));
+
+        expect(captured.length, 2);
+        final queueBody = captured.firstWhere((b) => b['session_id'] == '9');
+        final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
+        expect(queueBody['track_uuids'], ['a']);
+        expect(uuidsBody['track_uuids'], ['dl-1']);
+      },
+    );
+
+    _fakeTest(
+      'back-to-back queue warms still coalesce to one POST (debounce intact)',
+      (tester) async {
+        var postCount = 0;
+        _installMockClient(
+          MockClient((_) async {
+            postCount++;
+            return http.Response('', 204);
+          }),
+        );
+        final service = QueueWarmService(
+          apiClient: _api,
+          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+        );
+        addTearDown(service.dispose);
+
+        service.scheduleWarm(
+          sessionId: 1,
+          currentPlayPosition: 0,
+          quality: '320',
+        );
+        service.scheduleWarm(
+          sessionId: 1,
+          currentPlayPosition: 0,
+          quality: '320',
+        );
+        service.scheduleWarm(
+          sessionId: 1,
+          currentPlayPosition: 0,
+          quality: '320',
+        );
+
+        await tester.pump(_pastDebounce);
+        expect(postCount, 1);
+      },
+    );
+
+    _fakeTest(
+      'queue warm sends session_id as a stringified int (no magic source)',
+      (tester) async {
+        Map<String, dynamic>? capturedBody;
+        _installMockClient(
+          MockClient((req) async {
+            capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+            return http.Response('', 204);
+          }),
+        );
+        final service = QueueWarmService(
+          apiClient: _api,
+          queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+        );
+        addTearDown(service.dispose);
+
+        service.scheduleWarm(
+          sessionId: 42,
+          currentPlayPosition: 0,
+          quality: '320',
+        );
+        await tester.pump(_pastDebounce);
+
+        expect(capturedBody?['session_id'], '42');
+      },
+    );
+
+    _fakeTest('does not retry on SocketException; failure is swallowed', (
+      tester,
+    ) async {
       var calls = 0;
-      _installMockClient(MockClient((_) async {
-        calls++;
-        return http.Response('try again', 503);
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
-      addTearDown(service.dispose);
-
-      service.scheduleWarmUuids(['uuid-1'], quality: '128');
-      await tester.pump(_pastDebounce);
-
-      // Warm POSTs do NOT opt into retry — a transient 503 surfaces once,
-      // is logged and swallowed by the service. The server may still warm
-      // on the next debounced schedule; we don't burn attempts here.
-      expect(calls, 1);
-    });
-
-    _fakeTest('queue warm scheduled first does not cancel a later uuids warm; both fire',
-        (tester) async {
-      final captured = <Map<String, dynamic>>[];
-      _installMockClient(MockClient((req) async {
-        captured.add(jsonDecode(req.body) as Map<String, dynamic>);
-        return http.Response('', 204);
-      }));
+      _installMockClient(
+        MockClient((_) async {
+          calls++;
+          throw const SocketException('simulated network failure');
+        }),
+      );
       final service = QueueWarmService(
         apiClient: _api,
-        queueRepo: _FakeQueueRepo([_entry('a', 0)]),
+        queueRepo: _FakeQueueRepo([]),
       );
-      addTearDown(service.dispose);
-
-      // Schedule a queue warm, then within the debounce window schedule a
-      // uuids warm. Both must fire — they use independent timers now.
-      service.scheduleWarm(sessionId: 7, currentPlayPosition: 0, quality: '320');
-      await tester.pump(const Duration(milliseconds: 100));
-      service.scheduleWarmUuids(['dl-1', 'dl-2'], quality: '320');
-
-      await tester.pump(const Duration(milliseconds: 800));
-
-      expect(captured.length, 2);
-      // Identify each by session_id: queue path stringifies its int, the
-      // uuids path sends null.
-      final queueBody = captured.firstWhere((b) => b['session_id'] == '7');
-      final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
-      expect(queueBody['track_uuids'], ['a']);
-      expect(uuidsBody['track_uuids'], ['dl-1', 'dl-2']);
-    });
-
-    _fakeTest('uuids warm scheduled first does not cancel a later queue warm; both fire',
-        (tester) async {
-      final captured = <Map<String, dynamic>>[];
-      _installMockClient(MockClient((req) async {
-        captured.add(jsonDecode(req.body) as Map<String, dynamic>);
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(
-        apiClient: _api,
-        queueRepo: _FakeQueueRepo([_entry('a', 0)]),
-      );
-      addTearDown(service.dispose);
-
-      service.scheduleWarmUuids(['dl-1'], quality: '320');
-      await tester.pump(const Duration(milliseconds: 100));
-      service.scheduleWarm(sessionId: 9, currentPlayPosition: 0, quality: '320');
-
-      await tester.pump(const Duration(milliseconds: 800));
-
-      expect(captured.length, 2);
-      final queueBody = captured.firstWhere((b) => b['session_id'] == '9');
-      final uuidsBody = captured.firstWhere((b) => b['session_id'] == null);
-      expect(queueBody['track_uuids'], ['a']);
-      expect(uuidsBody['track_uuids'], ['dl-1']);
-    });
-
-    _fakeTest('back-to-back queue warms still coalesce to one POST (debounce intact)',
-        (tester) async {
-      var postCount = 0;
-      _installMockClient(MockClient((_) async {
-        postCount++;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(
-        apiClient: _api,
-        queueRepo: _FakeQueueRepo([_entry('a', 0)]),
-      );
-      addTearDown(service.dispose);
-
-      service.scheduleWarm(sessionId: 1, currentPlayPosition: 0, quality: '320');
-      service.scheduleWarm(sessionId: 1, currentPlayPosition: 0, quality: '320');
-      service.scheduleWarm(sessionId: 1, currentPlayPosition: 0, quality: '320');
-
-      await tester.pump(_pastDebounce);
-      expect(postCount, 1);
-    });
-
-    _fakeTest('queue warm sends session_id as a stringified int (no magic source)',
-        (tester) async {
-      Map<String, dynamic>? capturedBody;
-      _installMockClient(MockClient((req) async {
-        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
-        return http.Response('', 204);
-      }));
-      final service = QueueWarmService(
-        apiClient: _api,
-        queueRepo: _FakeQueueRepo([_entry('a', 0)]),
-      );
-      addTearDown(service.dispose);
-
-      service.scheduleWarm(sessionId: 42, currentPlayPosition: 0, quality: '320');
-      await tester.pump(_pastDebounce);
-
-      expect(capturedBody?['session_id'], '42');
-    });
-
-    _fakeTest('does not retry on SocketException; failure is swallowed', (tester) async {
-      var calls = 0;
-      _installMockClient(MockClient((_) async {
-        calls++;
-        throw const SocketException('simulated network failure');
-      }));
-      final service = QueueWarmService(apiClient: _api, queueRepo: _FakeQueueRepo([]));
       addTearDown(service.dispose);
 
       service.scheduleWarmUuids(['uuid-1'], quality: '128');
@@ -598,20 +733,27 @@ void main() {
     late int requests;
     setUp(() {
       requests = 0;
-      _installMockClient(MockClient((req) async {
-        requests++;
-        return http.Response('', 204);
-      }));
+      _installMockClient(
+        MockClient((req) async {
+          requests++;
+          return http.Response('', 204);
+        }),
+      );
     });
 
-    _fakeTest('cancels both pending warm-ups and starts none afterwards',
-        (tester) async {
+    _fakeTest('cancels both pending warm-ups and starts none afterwards', (
+      tester,
+    ) async {
       final service = QueueWarmService(
         apiClient: _api,
         queueRepo: _FakeQueueRepo([_entry('a', 0)]),
       );
       addTearDown(service.dispose);
-      service.scheduleWarm(sessionId: 7, currentPlayPosition: 0, quality: '320');
+      service.scheduleWarm(
+        sessionId: 7,
+        currentPlayPosition: 0,
+        quality: '320',
+      );
       service.scheduleWarmUuids(['dl-1'], quality: '320');
       await tester.pump(const Duration(milliseconds: 100));
 
@@ -619,7 +761,11 @@ void main() {
       await tester.pump(_pastDebounce);
       expect(requests, 0);
 
-      service.scheduleWarm(sessionId: 7, currentPlayPosition: 0, quality: '320');
+      service.scheduleWarm(
+        sessionId: 7,
+        currentPlayPosition: 0,
+        quality: '320',
+      );
       service.scheduleWarmUuids(['dl-2'], quality: '320');
       await tester.pump(_pastDebounce);
       expect(requests, 0);
@@ -630,7 +776,11 @@ void main() {
       final repo = _GatedQueueRepo([_entry('a', 0)]);
       final service = QueueWarmService(apiClient: _api, queueRepo: repo);
       addTearDown(service.dispose);
-      service.scheduleWarm(sessionId: 7, currentPlayPosition: 0, quality: '320');
+      service.scheduleWarm(
+        sessionId: 7,
+        currentPlayPosition: 0,
+        quality: '320',
+      );
       await tester.pump(const Duration(milliseconds: 600));
       expect(repo.reads, 1, reason: 'the timer fired and the read is waiting');
 

@@ -49,10 +49,7 @@ void main() {
         }),
       );
 
-      await api.getJson(
-        ['tracks'],
-        query: {'limit': '100', 'cursor': 'abc'},
-      );
+      await api.getJson(['tracks'], query: {'limit': '100', 'cursor': 'abc'});
 
       expect(captured?.queryParameters['limit'], '100');
       expect(captured?.queryParameters['cursor'], 'abc');
@@ -110,10 +107,15 @@ void main() {
     test('returns parsed JSON on 200 response', () async {
       api = testApiClient(
         'http://localhost:8000',
-        MockClient((req) async => Response(
-          jsonEncode({'data': ['a', 'b'], 'nextCursor': 'xyz'}),
-          200,
-        )),
+        MockClient(
+          (req) async => Response(
+            jsonEncode({
+              'data': ['a', 'b'],
+              'nextCursor': 'xyz',
+            }),
+            200,
+          ),
+        ),
       );
 
       final result = await api.getJson(['artists']);
@@ -157,7 +159,9 @@ void main() {
 
       expect(
         () => api.getJson(['tracks']),
-        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 500)),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 500),
+        ),
       );
     });
   });
@@ -206,7 +210,9 @@ void main() {
     test('decodes the JSON response body', () async {
       api = testApiClient(
         'http://localhost:8000',
-        MockClient((req) async => Response(jsonEncode({'cancelled': false}), 200)),
+        MockClient(
+          (req) async => Response(jsonEncode({'cancelled': false}), 200),
+        ),
       );
 
       final result = await api.deleteJson(['jobs', '1']);
@@ -222,43 +228,51 @@ void main() {
 
       expect(
         () => api.deleteJson(['jobs', '999']),
-        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 404)),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 404),
+        ),
       );
     });
 
-    test('defaults to retrying on transient failures (idempotent cancel)', () async {
-      var calls = 0;
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          calls++;
-          if (calls < 2) return Response('Service Unavailable', 503);
-          return Response(jsonEncode({'cancelled': true}), 200);
-        }),
-      );
+    test(
+      'defaults to retrying on transient failures (idempotent cancel)',
+      () async {
+        var calls = 0;
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            calls++;
+            if (calls < 2) return Response('Service Unavailable', 503);
+            return Response(jsonEncode({'cancelled': true}), 200);
+          }),
+        );
 
-      final result = await api.deleteJson(['jobs', '1']);
+        final result = await api.deleteJson(['jobs', '1']);
 
-      expect(calls, greaterThan(1));
-      expect(result, {'cancelled': true});
-    });
+        expect(calls, greaterThan(1));
+        expect(result, {'cancelled': true});
+      },
+    );
   });
 
   // One private helper sits behind PUT, PATCH and POST: each keeps its verb,
   // its single-attempt default and the JSON body.
   group('ApiClient mutations with a JSON body', () {
-    final verbs = <String, Future<Map<String, dynamic>> Function(ApiClient,
-        {bool? retry})>{
-      'PUT': (c, {retry}) => retry == null
-          ? c.putJson(['x'], body: {'a': 1})
-          : c.putJson(['x'], body: {'a': 1}, retry: retry),
-      'PATCH': (c, {retry}) => retry == null
-          ? c.patchJson(['x'], body: {'a': 1})
-          : c.patchJson(['x'], body: {'a': 1}, retry: retry),
-      'POST': (c, {retry}) => retry == null
-          ? c.postJson(['x'], body: {'a': 1})
-          : c.postJson(['x'], body: {'a': 1}, retry: retry),
-    };
+    final verbs =
+        <
+          String,
+          Future<Map<String, dynamic>> Function(ApiClient, {bool? retry})
+        >{
+          'PUT': (c, {retry}) => retry == null
+              ? c.putJson(['x'], body: {'a': 1})
+              : c.putJson(['x'], body: {'a': 1}, retry: retry),
+          'PATCH': (c, {retry}) => retry == null
+              ? c.patchJson(['x'], body: {'a': 1})
+              : c.patchJson(['x'], body: {'a': 1}, retry: retry),
+          'POST': (c, {retry}) => retry == null
+              ? c.postJson(['x'], body: {'a': 1})
+              : c.postJson(['x'], body: {'a': 1}, retry: retry),
+        };
 
     for (final entry in verbs.entries) {
       test('${entry.key} sends its verb and the JSON body', () async {
@@ -294,10 +308,7 @@ void main() {
           }),
         );
 
-        await expectLater(
-          entry.value(api),
-          throwsA(isA<ApiException>()),
-        );
+        await expectLater(entry.value(api), throwsA(isA<ApiException>()));
         expect(calls, 1);
       });
 
@@ -332,9 +343,9 @@ void main() {
   // same to the client, so it counts as empty (the sign-in is kept).
   group('ApiClient.healthCheck', () {
     Future<HealthResult> healthOf(Response answer) => testApiClient(
-          'http://localhost:8000',
-          MockClient((req) async => answer),
-        ).healthCheck(retry: false);
+      'http://localhost:8000',
+      MockClient((req) async => answer),
+    ).healthCheck(retry: false);
 
     for (final (name, body) in [('an empty 200', ''), ('a {} 200', '{}')]) {
       test('$name answer is a body that is not JSON', () async {

@@ -27,11 +27,11 @@ class DownloadReconciliationService {
     Future<bool> Function(String path)? fileExists,
     OwnedPathLocks? locks,
     int batchSize = 32,
-  })  : _db = db,
-        _statusReader = statusReader,
-        _fileExists = fileExists ?? _defaultFileExists,
-        _locks = locks ?? sharedOwnedPathLocks,
-        _batchSize = batchSize;
+  }) : _db = db,
+       _statusReader = statusReader,
+       _fileExists = fileExists ?? _defaultFileExists,
+       _locks = locks ?? sharedOwnedPathLocks,
+       _batchSize = batchSize;
 
   final AppDatabase _db;
   final DownloadStatusReader _statusReader;
@@ -58,9 +58,9 @@ class DownloadReconciliationService {
   /// Reconciles one track (asked by playback when a recorded file turned
   /// out missing). Returns true iff its download columns were cleared.
   Future<bool> reconcileTrack(String trackUuid) async {
-    final row = await (_db.select(_db.tracks)
-          ..where((t) => t.uuidId.equals(trackUuid)))
-        .getSingleOrNull();
+    final row = await (_db.select(
+      _db.tracks,
+    )..where((t) => t.uuidId.equals(trackUuid))).getSingleOrNull();
     final path = row?.filePath;
     if (path == null || await _fileExists(path)) return false;
     if (!await _clearIfStillMissing(trackUuid, path)) return false;
@@ -75,9 +75,11 @@ class DownloadReconciliationService {
   Future<bool> _clearIfStillMissing(String uuid, String path) =>
       _locks.withLock(path, () async {
         if (await _fileExists(path)) return false;
-        final changed = await (_db.update(_db.tracks)
-              ..where((t) => t.uuidId.equals(uuid) & t.filePath.equals(path)))
-            .write(clearedDownloadColumns);
+        final changed =
+            await (_db.update(_db.tracks)..where(
+                  (t) => t.uuidId.equals(uuid) & t.filePath.equals(path),
+                ))
+                .write(clearedDownloadColumns);
         return changed > 0;
       });
 
@@ -89,12 +91,14 @@ class DownloadReconciliationService {
   /// offline. The file is kept. Only the path that failed: a download
   /// committed meanwhile wins. Returns true iff the row changed.
   Future<bool> markDamaged(String trackUuid, String path) async {
-    final changed = await (_db.update(_db.tracks)
-          ..where((t) =>
-              t.uuidId.equals(trackUuid) &
-              t.filePath.equals(path) &
-              t.damagedFilePath.isNull()))
-        .write(TracksCompanion(damagedFilePath: Value(path)));
+    final changed =
+        await (_db.update(_db.tracks)..where(
+              (t) =>
+                  t.uuidId.equals(trackUuid) &
+                  t.filePath.equals(path) &
+                  t.damagedFilePath.isNull(),
+            ))
+            .write(TracksCompanion(damagedFilePath: Value(path)));
     if (changed == 0) return false;
     _statusReader.bumpVersion();
     return true;
@@ -111,11 +115,13 @@ class DownloadReconciliationService {
     for (var i = 0; i < rows.length; i += _batchSize) {
       final end = (i + _batchSize > rows.length) ? rows.length : i + _batchSize;
       final batch = rows.sublist(i, end);
-      final results = await Future.wait(batch.map((r) async {
-        final path = r.read<String>('file_path');
-        final exists = await _fileExists(path);
-        return exists ? null : (r.read<String>('uuid_id'), path);
-      }));
+      final results = await Future.wait(
+        batch.map((r) async {
+          final path = r.read<String>('file_path');
+          final exists = await _fileExists(path);
+          return exists ? null : (r.read<String>('uuid_id'), path);
+        }),
+      );
       for (final gone in results) {
         if (gone != null) missing.add(gone);
       }

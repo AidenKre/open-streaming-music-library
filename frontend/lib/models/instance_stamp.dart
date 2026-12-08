@@ -16,7 +16,8 @@ String? instanceStampFrom(Map<String, String> headers) {
       if (value.isEmpty) return null;
       if (!value.contains(',')) return value;
       final parts = [
-        for (final p in value.split(',')) if (p.trim().isNotEmpty) p.trim(),
+        for (final p in value.split(','))
+          if (p.trim().isNotEmpty) p.trim(),
       ];
       if (parts.isEmpty) return null;
       return parts.every((p) => sameServerInstance(p, parts.first))

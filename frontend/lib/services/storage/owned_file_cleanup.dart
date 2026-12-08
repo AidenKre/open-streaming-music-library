@@ -242,10 +242,13 @@ class OwnedFileCleanup {
           final cur = await _readRow(id);
           if (cur == null) return (row: null, referenced: false);
           final ref =
-              await (_db.select(_db.tracks)..where(
-                    (t) =>
-                        t.filePath.equals(path) | t.damagedFilePath.equals(path),
-                  )..limit(1))
+              await (_db.select(_db.tracks)
+                    ..where(
+                      (t) =>
+                          t.filePath.equals(path) |
+                          t.damagedFilePath.equals(path),
+                    )
+                    ..limit(1))
                   .getSingleOrNull();
           return (row: cur, referenced: ref != null);
         },
@@ -364,11 +367,12 @@ class OwnedFileCleanup {
     }
     // A pass needs a binding to fence on; a later trigger retries.
     if (token == null) return const PassDone();
-    final ids = await (_db.selectOnly(_db.ownedFileCleanupEntries)
-          ..addColumns([_db.ownedFileCleanupEntries.id])
-          ..orderBy([OrderingTerm.asc(_db.ownedFileCleanupEntries.id)]))
-        .map((r) => r.read(_db.ownedFileCleanupEntries.id)!)
-        .get();
+    final ids =
+        await (_db.selectOnly(_db.ownedFileCleanupEntries)
+              ..addColumns([_db.ownedFileCleanupEntries.id])
+              ..orderBy([OrderingTerm.asc(_db.ownedFileCleanupEntries.id)]))
+            .map((r) => r.read(_db.ownedFileCleanupEntries.id)!)
+            .get();
     final failed = <int>[];
     final rootOnce = _rootOnce();
     for (var i = 0; i < ids.length; i += _batchSize) {

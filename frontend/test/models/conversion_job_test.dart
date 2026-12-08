@@ -78,15 +78,19 @@ void main() {
     });
 
     test('status "failed" with null error_text carries no message', () {
-      final job = ConversionJob.fromJson(baseJson(status: 'failed', errorText: null));
+      final job = ConversionJob.fromJson(
+        baseJson(status: 'failed', errorText: null),
+      );
       expect((job.status as ConversionFailed).message, isEmpty);
     });
 
     test('a failed job carries the server\'s retryable flag; a missing flag '
         'is unknown', () {
       bool? flagOf(Map<String, dynamic> extra) =>
-          (ConversionJob.fromJson(baseJson(status: 'failed', extra: extra))
-                  .status as ConversionFailed)
+          (ConversionJob.fromJson(
+                    baseJson(status: 'failed', extra: extra),
+                  ).status
+                  as ConversionFailed)
               .retryable;
 
       expect(flagOf({'retryable': false}), false);

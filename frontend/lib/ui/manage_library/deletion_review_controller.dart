@@ -311,10 +311,7 @@ class DeletionReviewController extends ChangeNotifier
   void _backToReady(DeletionPreview shown, String message) {
     final stillCurrent = identical(_preview, shown) && shown.isFor(_candidates);
     if (!stillCurrent) _preview = null;
-    _afterFailure(
-      stillCurrent ? ReviewStage.ready : ReviewStage.idle,
-      message,
-    );
+    _afterFailure(stillCurrent ? ReviewStage.ready : ReviewStage.idle, message);
   }
 
   void _afterFailure(ReviewStage stage, String message) {

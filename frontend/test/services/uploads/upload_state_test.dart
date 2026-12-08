@@ -14,13 +14,18 @@ import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 
-Future<void> _insert(AppDatabase db, String item, String state,
-        {required String token,
-        String? error,
-        String batch = 'b',
-        int selectionIndex = 0,
-        int createdAt = 1}) =>
-    db.into(db.uploadIntents).insert(
+Future<void> _insert(
+  AppDatabase db,
+  String item,
+  String state, {
+  required String token,
+  String? error,
+  String batch = 'b',
+  int selectionIndex = 0,
+  int createdAt = 1,
+}) => db
+    .into(db.uploadIntents)
+    .insert(
       UploadIntentsCompanion.insert(
         itemUuid: item,
         batchUuid: batch,
@@ -49,8 +54,14 @@ void main() {
     // `a` was created before `b` but has the later selection index: the
     // order is by creation first. `old` is of an earlier sign-in and
     // `other` of another batch: neither is shown.
-    await _insert(db, 'a', 'allocated',
-        token: token, selectionIndex: 5, createdAt: 1);
+    await _insert(
+      db,
+      'a',
+      'allocated',
+      token: token,
+      selectionIndex: 5,
+      createdAt: 1,
+    );
     await _insert(db, 'old', 'allocated', token: 'earlier-token');
     await _insert(db, 'other', 'allocated', token: token, batch: 'other');
     // One listener; its data and errors are buffered, so no emission is
@@ -73,25 +84,43 @@ void main() {
     expect(seen.current, ['a']);
 
     next = seen.moveNext(); // armed before the write
-    await _insert(db, 'b', 'allocating',
-        token: token, selectionIndex: 0, createdAt: 2);
+    await _insert(
+      db,
+      'b',
+      'allocating',
+      token: token,
+      selectionIndex: 0,
+      createdAt: 2,
+    );
     expect(await next, isTrue);
     expect(seen.current, ['a', 'b']);
   });
 
-  test('a busy server reads as waiting for the server, not as an error',
-      () async {
-    await _insert(db, 'busy', 'allocated',
-        token: token, error: 'upload_slots_busy');
-    await _insert(db, 'full', 'allocated',
-        token: token, error: 'insufficient_storage');
-    await _insert(db, 'plain', 'allocated', token: token);
-    final store = c.read(uploadIntentStoreProvider);
-    final byItem = {
-      for (final i in await store.forBinding(token)) i.itemUuid: i,
-    };
-    expect(byItem['busy']!.waitingForServer, isTrue);
-    expect(byItem['full']!.waitingForServer, isFalse);
-    expect(byItem['plain']!.waitingForServer, isFalse);
-  });
+  test(
+    'a busy server reads as waiting for the server, not as an error',
+    () async {
+      await _insert(
+        db,
+        'busy',
+        'allocated',
+        token: token,
+        error: 'upload_slots_busy',
+      );
+      await _insert(
+        db,
+        'full',
+        'allocated',
+        token: token,
+        error: 'insufficient_storage',
+      );
+      await _insert(db, 'plain', 'allocated', token: token);
+      final store = c.read(uploadIntentStoreProvider);
+      final byItem = {
+        for (final i in await store.forBinding(token)) i.itemUuid: i,
+      };
+      expect(byItem['busy']!.waitingForServer, isTrue);
+      expect(byItem['full']!.waitingForServer, isFalse);
+      expect(byItem['plain']!.waitingForServer, isFalse);
+    },
+  );
 }

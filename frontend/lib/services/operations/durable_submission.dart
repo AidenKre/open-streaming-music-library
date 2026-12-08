@@ -466,16 +466,16 @@ class DurableSubmission implements Quiescable {
       case LeaveSubmissionUntouched():
         if (restoreRow) {
           await _binding.runFenced(row.localBindingId, () async {
-            await (_db.update(_db.durableSubmissions)
-                  ..where((t) => t.operationUuid.equals(row.operationUuid)))
-                .write(
-                  DurableSubmissionsCompanion(
-                    state: Value(row.state),
-                    errorCode: Value(row.errorCode),
-                    receiptJson: Value(row.receiptJson),
-                    updatedAt: Value(row.updatedAt),
-                  ),
-                );
+            await (_db.update(
+              _db.durableSubmissions,
+            )..where((t) => t.operationUuid.equals(row.operationUuid))).write(
+              DurableSubmissionsCompanion(
+                state: Value(row.state),
+                errorCode: Value(row.errorCode),
+                receiptJson: Value(row.receiptJson),
+                updatedAt: Value(row.updatedAt),
+              ),
+            );
           });
         }
         Error.throwWithStackTrace(error, trace);
@@ -622,12 +622,13 @@ class DurableSubmission implements Quiescable {
       var deleted = 0;
       for (var i = 0; i < going.length; i += 500) {
         final chunk = going.sublist(i, min(i + 500, going.length));
-        deleted += await (_db.delete(_db.durableSubmissions)..where(
-              (t) =>
-                  t.localBindingId.equals(bindingToken) &
-                  t.operationUuid.isIn(chunk),
-            ))
-            .go();
+        deleted +=
+            await (_db.delete(_db.durableSubmissions)..where(
+                  (t) =>
+                      t.localBindingId.equals(bindingToken) &
+                      t.operationUuid.isIn(chunk),
+                ))
+                .go();
       }
       return deleted;
     });

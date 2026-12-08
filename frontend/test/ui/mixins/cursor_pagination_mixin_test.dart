@@ -24,8 +24,7 @@ class _Host with CursorPaginationMixin<int> {
   void setState(VoidCallback fn) => fn();
 
   @override
-  Stream<List<int>> watchPage({required int limit}) =>
-      _watchPage(limit: limit);
+  Stream<List<int>> watchPage({required int limit}) => _watchPage(limit: limit);
 }
 
 /// Waits past the mixin's 150ms coalescing quiet window so a trailing-edge
@@ -34,7 +33,9 @@ Future<void> _pump(WidgetTester tester) =>
     tester.pump(const Duration(milliseconds: 200));
 
 void main() {
-  testWidgets('reactive window re-emits update the list with no refresh', (tester) async {
+  testWidgets('reactive window re-emits update the list with no refresh', (
+    tester,
+  ) async {
     final controller = StreamController<List<int>>.broadcast();
     addTearDown(controller.close);
     final host = _Host(
@@ -79,8 +80,9 @@ void main() {
     expect(host.isLoading, isFalse);
   });
 
-  testWidgets('a write burst coalesces into one rebuild on the latest window',
-      (tester) async {
+  testWidgets('a write burst coalesces into one rebuild on the latest window', (
+    tester,
+  ) async {
     final controller = StreamController<List<int>>.broadcast();
     addTearDown(controller.close);
     final host = _Host(
@@ -112,8 +114,7 @@ void main() {
     await _pump(tester);
   });
 
-  test(
-      'refresh cancels a stale quiet-timer so the new subscription delivers '
+  test('refresh cancels a stale quiet-timer so the new subscription delivers '
       'immediately', () async {
     final controller = StreamController<List<int>>.broadcast();
     addTearDown(controller.close);
@@ -161,31 +162,38 @@ void main() {
     expect(host.paginatedItems, [1, 2]);
   });
 
-  testWidgets('refresh clears the previous filter\'s items before the new stream '
-      'emits', (tester) async {
-    final controller = StreamController<List<int>>.broadcast();
-    addTearDown(controller.close);
-    final host = _Host(
-      ({required limit}) =>
-          controller.stream.map((all) => all.take(limit).toList()),
-    );
-    addTearDown(host.disposePagination);
-    addTearDown(host.scrollController.dispose);
+  testWidgets(
+    'refresh clears the previous filter\'s items before the new stream '
+    'emits',
+    (tester) async {
+      final controller = StreamController<List<int>>.broadcast();
+      addTearDown(controller.close);
+      final host = _Host(
+        ({required limit}) =>
+            controller.stream.map((all) => all.take(limit).toList()),
+      );
+      addTearDown(host.disposePagination);
+      addTearDown(host.scrollController.dispose);
 
-    host.initPagination();
-    controller.add([1, 2]);
-    await _pump(tester);
-    expect(host.paginatedItems, [1, 2]);
+      host.initPagination();
+      controller.add([1, 2]);
+      await _pump(tester);
+      expect(host.paginatedItems, [1, 2]);
 
-    // A query-parameter change (e.g. offline mode flipping) calls refresh()
-    // and the new stream's first emission hasn't landed yet — the grid must
-    // not still be showing the previous filter's rows in that window.
-    host.refresh();
-    expect(host.paginatedItems, isEmpty,
-        reason: 'stale rows from before refresh() were still visible until '
-            'the new reactive window emitted');
-    expect(host.hasMore, isTrue);
-  });
+      // A query-parameter change (e.g. offline mode flipping) calls refresh()
+      // and the new stream's first emission hasn't landed yet — the grid must
+      // not still be showing the previous filter's rows in that window.
+      host.refresh();
+      expect(
+        host.paginatedItems,
+        isEmpty,
+        reason:
+            'stale rows from before refresh() were still visible until '
+            'the new reactive window emitted',
+      );
+      expect(host.hasMore, isTrue);
+    },
+  );
 
   // Fake clock (testWidgets): the 150ms quiet timer is advanced exactly,
   // never waited out in real time.

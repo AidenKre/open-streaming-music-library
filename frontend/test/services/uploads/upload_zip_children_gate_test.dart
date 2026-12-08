@@ -56,16 +56,20 @@ class _Wire extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
     return http.StreamedResponse(
-      Stream.value(utf8.encode(jsonEncode({
-        'items': [
-          {...itemJson('zip', batchUuid: _batch, state: 'expanded')},
-          {
-            ...itemJson('c1', batchUuid: _batch, state: 'review_ready'),
-            'parent_item_uuid': 'zip',
-          },
-        ],
-        'next_after': null,
-      }))),
+      Stream.value(
+        utf8.encode(
+          jsonEncode({
+            'items': [
+              {...itemJson('zip', batchUuid: _batch, state: 'expanded')},
+              {
+                ...itemJson('c1', batchUuid: _batch, state: 'review_ready'),
+                'parent_item_uuid': 'zip',
+              },
+            ],
+            'next_after': null,
+          }),
+        ),
+      ),
       200,
       headers: {
         'content-type': 'application/json',
@@ -154,8 +158,11 @@ Future<Object?> _refusedAtOnce(
   final read = _Read(start());
   reads.add(read);
   await Future.any<Object?>([read.outcome, waitBegan]);
-  expect(gateTimers.bounds.count, before,
-      reason: 'no wait: no verdict is coming');
+  expect(
+    gateTimers.bounds.count,
+    before,
+    reason: 'no wait: no verdict is coming',
+  );
   expect(read.done, isTrue);
   return read.outcome;
 }
@@ -214,7 +221,9 @@ void main() {
         AuthenticatedClient(wire, testCredentials, permit: permit),
       );
       api = UploadsApi(
-        api: client.withInstanceCheck(ServerBindingRepository(db).checkServedBy),
+        api: client.withInstanceCheck(
+          ServerBindingRepository(db).checkServedBy,
+        ),
         gate: gate,
       );
       children = UploadZipChildren(api);
@@ -302,18 +311,23 @@ void main() {
       expect(wire.requests, isEmpty);
     });
 
-    test('offline (the server was verified): fails at once, nothing sent',
-        () async {
-      await verify();
-      offline = true;
+    test(
+      'offline (the server was verified): fails at once, nothing sent',
+      () async {
+        await verify();
+        offline = true;
 
-      expect(
-        await _refusedAtOnce(
-            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
-        refused(BindingRefusal.notYet),
-      );
-      expect(wire.requests, isEmpty);
-    });
+        expect(
+          await _refusedAtOnce(
+            gateTimers,
+            reads,
+            () => children.loadAll(_batch, 'zip'),
+          ),
+          refused(BindingRefusal.notYet),
+        );
+        expect(wire.requests, isEmpty);
+      },
+    );
 
     test('a different server answers: fails at once and says so, nothing '
         'sent', () async {
@@ -325,7 +339,10 @@ void main() {
 
       expect(
         await _refusedAtOnce(
-            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+          gateTimers,
+          reads,
+          () => children.loadAll(_batch, 'zip'),
+        ),
         refused(BindingRefusal.differentServer),
       );
       expect(wire.requests, isEmpty);
@@ -337,7 +354,10 @@ void main() {
 
       expect(
         await _refusedAtOnce(
-            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+          gateTimers,
+          reads,
+          () => children.loadAll(_batch, 'zip'),
+        ),
         refused(BindingRefusal.noSession),
       );
       expect(wire.requests, isEmpty);
@@ -365,8 +385,9 @@ void main() {
         await _refusedAtOnce(
           gateTimers,
           reads,
-          () => UploadZipChildren(UploadsApi(api: client, gate: noSession))
-              .loadAll(_batch, 'zip'),
+          () => UploadZipChildren(
+            UploadsApi(api: client, gate: noSession),
+          ).loadAll(_batch, 'zip'),
         ),
         refused(BindingRefusal.noSession),
       );
@@ -415,23 +436,30 @@ void main() {
 
       expect(
         await _refusedAtOnce(
-            gateTimers, reads, () => children.loadAll(_batch, 'zip')),
+          gateTimers,
+          reads,
+          () => children.loadAll(_batch, 'zip'),
+        ),
         refused(BindingRefusal.notYet),
       );
       expect(wire.requests, isEmpty);
     });
 
-    test('control: verified and online, the pages are read with the token',
-        () async {
-      await verify();
+    test(
+      'control: verified and online, the pages are read with the token',
+      () async {
+        await verify();
 
-      final zip = await children.loadAll(_batch, 'zip');
-      expect([for (final c in zip.children) c.itemUuid], ['c1']);
-      expect(wire.requests, hasLength(1));
-      expect(wire.requests.single.url.path, '/tracks/uploads/$_batch/items');
-      expect(wire.requests.single.headers['Authorization'],
-          'Bearer ${testCredentials.token}');
-    });
+        final zip = await children.loadAll(_batch, 'zip');
+        expect([for (final c in zip.children) c.itemUuid], ['c1']);
+        expect(wire.requests, hasLength(1));
+        expect(wire.requests.single.url.path, '/tracks/uploads/$_batch/items');
+        expect(
+          wire.requests.single.headers['Authorization'],
+          'Bearer ${testCredentials.token}',
+        );
+      },
+    );
   });
 
   group("the review page's read of a batch", () {
@@ -467,43 +495,48 @@ void main() {
       );
     });
 
-    test('a server check in flight that passes: it waits, then loads',
-        () async {
-      await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
-      final after = g.probeSequence;
-      final attempt = g.gate.startConnection('http://test'); // a resume
-      final probe = await g.nextProbe(after: after, url: 'http://test');
+    test(
+      'a server check in flight that passes: it waits, then loads',
+      () async {
+        await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
+        final after = g.probeSequence;
+        final attempt = g.gate.startConnection('http://test'); // a resume
+        final probe = await g.nextProbe(after: after, url: 'http://test');
 
-      final waitBegan = gateTimers.bounds.next();
-      final read = _Read(review.snapshot(_batch));
-      reads.add(read);
-      await Future.any<Object?>([waitBegan, read.outcome]);
-      expect(read.done, isFalse, reason: 'it waits for the check');
-      expect(gateTimers.activeBounds, 1);
-      expect(reviewWire.requests, isEmpty);
+        final waitBegan = gateTimers.bounds.next();
+        final read = _Read(review.snapshot(_batch));
+        reads.add(read);
+        await Future.any<Object?>([waitBegan, read.outcome]);
+        expect(read.done, isFalse, reason: 'it waits for the check');
+        expect(gateTimers.activeBounds, 1);
+        expect(reviewWire.requests, isEmpty);
 
-      probe.respond(h.instanceId);
-      await attempt;
-      expect(await read.outcome, isNull);
-      expect(read.done, isTrue);
-      expect(reviewWire.requests, hasLength(1));
-      expect(reviewWire.requests.single.url.path,
-          '/tracks/uploads/$_batch/items');
-    });
+        probe.respond(h.instanceId);
+        await attempt;
+        expect(await read.outcome, isNull);
+        expect(read.done, isTrue);
+        expect(reviewWire.requests, hasLength(1));
+        expect(
+          reviewWire.requests.single.url.path,
+          '/tracks/uploads/$_batch/items',
+        );
+      },
+    );
 
     test('a different server answers: fails at once and says so, nothing '
         'sent', () async {
       await verifyGate(g, url: 'http://test', instanceId: h.instanceId);
       final after = g.probeSequence;
       final attempt = g.gate.startConnection('http://test');
-      (await g.nextProbe(after: after, url: 'http://test'))
-          .respond(otherInstance);
+      (await g.nextProbe(
+        after: after,
+        url: 'http://test',
+      )).respond(otherInstance);
       await attempt;
       expect(g.gate.state, isA<BindingDifferentServer>());
 
       expect(
-        await _refusedAtOnce(
-            gateTimers, reads, () => review.snapshot(_batch)),
+        await _refusedAtOnce(gateTimers, reads, () => review.snapshot(_batch)),
         refused(BindingRefusal.differentServer),
       );
       expect(reviewWire.requests, isEmpty);
@@ -514,8 +547,7 @@ void main() {
       g.gate.closeSignedOut();
 
       expect(
-        await _refusedAtOnce(
-            gateTimers, reads, () => review.snapshot(_batch)),
+        await _refusedAtOnce(gateTimers, reads, () => review.snapshot(_batch)),
         refused(BindingRefusal.noSession),
       );
       expect(reviewWire.requests, isEmpty);
@@ -523,19 +555,21 @@ void main() {
   });
 
   group('who asks how', () {
-    test('the archive list asks for every page as a person\'s own action',
-        () async {
-      final api = FakeUploadsApi();
-      api.onListItems = (batch, after) async => UploadItemPage.fromJson({
-        'items': <Object>[],
-        'next_after': after == null ? 'k1' : null,
-      });
-      await UploadZipChildren(api).loadAll('b-1', 'zip');
-      expect(api.listItemsWaits, [
-        BindingWait.forPendingVerdict,
-        BindingWait.forPendingVerdict,
-      ]);
-    });
+    test(
+      'the archive list asks for every page as a person\'s own action',
+      () async {
+        final api = FakeUploadsApi();
+        api.onListItems = (batch, after) async => UploadItemPage.fromJson({
+          'items': <Object>[],
+          'next_after': after == null ? 'k1' : null,
+        });
+        await UploadZipChildren(api).loadAll('b-1', 'zip');
+        expect(api.listItemsWaits, [
+          BindingWait.forPendingVerdict,
+          BindingWait.forPendingVerdict,
+        ]);
+      },
+    );
 
     test("the review page's read asks for every page the same way", () async {
       final h = await UploadHarness.create();
@@ -579,41 +613,41 @@ void main() {
       expect(h.api.listItemsWaits, everyElement(BindingWait.untilVerified));
     });
 
-    test("the upload manager's status poll still waits without a limit",
-        () async {
-      final visible = ValueNotifier(false);
-      addTearDown(visible.dispose); // after the manager's disposal
-      final h = await UploadHarness.create(visible: visible);
-      addTearDown(h.dispose);
-      await h.verify();
-      // The page opens: the server lists no batch and no row here is polled.
-      visible.value = true;
-      await h.manager.idle();
-      expect(h.api.calls, contains('listBatches'));
-      expect(h.api.listItemsWaits, isEmpty, reason: 'no item page was read');
+    test(
+      "the upload manager's status poll still waits without a limit",
+      () async {
+        final visible = ValueNotifier(false);
+        addTearDown(visible.dispose); // after the manager's disposal
+        final h = await UploadHarness.create(visible: visible);
+        addTearDown(h.dispose);
+        await h.verify();
+        // The page opens: the server lists no batch and no row here is polled.
+        visible.value = true;
+        await h.manager.idle();
+        expect(h.api.calls, contains('listBatches'));
+        expect(h.api.listItemsWaits, isEmpty, reason: 'no item page was read');
 
-      await h.store.insertAll(
-        h.token,
-        [newIntent('u-2', batch: 'u-1')],
-        state: 'validating',
-      );
-      h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
-        'items': [itemJson('u-2', batchUuid: batch, state: 'validating')],
-        'next_after': null,
-      });
-      expect(
-        [
-          for (final t in h.timers.active)
-            if (t.duration == UploadPolling.visibleInterval) t,
-        ],
-        hasLength(1),
-        reason: 'the poll timer the page entry armed',
-      );
-      h.timers.fire(UploadPolling.visibleInterval);
-      await h.manager.idle();
+        await h.store.insertAll(h.token, [
+          newIntent('u-2', batch: 'u-1'),
+        ], state: 'validating');
+        h.api.onListItems = (batch, after) async => UploadItemPage.fromJson({
+          'items': [itemJson('u-2', batchUuid: batch, state: 'validating')],
+          'next_after': null,
+        });
+        expect(
+          [
+            for (final t in h.timers.active)
+              if (t.duration == UploadPolling.visibleInterval) t,
+          ],
+          hasLength(1),
+          reason: 'the poll timer the page entry armed',
+        );
+        h.timers.fire(UploadPolling.visibleInterval);
+        await h.manager.idle();
 
-      expect(h.api.calls, contains('listItems u-1'));
-      expect(h.api.listItemsWaits, [BindingWait.untilVerified]);
-    });
+        expect(h.api.calls, contains('listItems u-1'));
+        expect(h.api.listItemsWaits, [BindingWait.untilVerified]);
+      },
+    );
   });
 }

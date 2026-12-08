@@ -83,8 +83,11 @@ void main() {
 
   void expectDifferentServer() => expect(
     controlled.gate.state,
-    isA<BindingDifferentServer>()
-        .having((s) => s.serverInstanceId, 'server', otherInstance),
+    isA<BindingDifferentServer>().having(
+      (s) => s.serverInstanceId,
+      'server',
+      otherInstance,
+    ),
   );
 
   final statuses = <int, Object?>{
@@ -109,8 +112,11 @@ void main() {
       await pumpEventQueue();
 
       expect(server.requestsMatching('PATCH'), hasLength(1));
-      expect(server.requestsMatching('GET'), isEmpty,
-          reason: 'no conflict refetch, no catalog pull');
+      expect(
+        server.requestsMatching('GET'),
+        isEmpty,
+        reason: 'no conflict refetch, no catalog pull',
+      );
       expect(await catalogAndOutboxSnapshot(db), before);
       expectDifferentServer();
       final state = c.read(trackSyncProvider).value!;
@@ -119,44 +125,48 @@ void main() {
     });
   }
 
-  test('a standalone flush stops at the first mismatch and runs the flow',
-      () async {
-    server.stamp = otherInstance;
-    final before = await catalogAndOutboxSnapshot(db);
+  test(
+    'a standalone flush stops at the first mismatch and runs the flow',
+    () async {
+      server.stamp = otherInstance;
+      final before = await catalogAndOutboxSnapshot(db);
 
-    await c.read(editOutboxProvider).flush();
-    await pumpEventQueue();
+      await c.read(editOutboxProvider).flush();
+      await pumpEventQueue();
 
-    expect(server.requestsMatching('PATCH'), hasLength(1));
-    expect(await catalogAndOutboxSnapshot(db), before);
-    expectDifferentServer();
-  });
+      expect(server.requestsMatching('PATCH'), hasLength(1));
+      expect(await catalogAndOutboxSnapshot(db), before);
+      expectDifferentServer();
+    },
+  );
 
-  test('edits applied before the mismatch stay applied; later ones wait',
-      () async {
-    var patches = 0;
-    server.onPatchTrack = (uuid, _) {
-      // The server is replaced after the first edit was answered.
-      if (++patches == 2) server.stamp = otherInstance;
-      return (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
-    };
+  test(
+    'edits applied before the mismatch stay applied; later ones wait',
+    () async {
+      var patches = 0;
+      server.onPatchTrack = (uuid, _) {
+        // The server is replaced after the first edit was answered.
+        if (++patches == 2) server.stamp = otherInstance;
+        return (200, {'uuid_id': uuid, 'revision': 6, 'master_written': false});
+      };
 
-    await syncNow();
-    await pumpEventQueue();
+      await syncNow();
+      await pumpEventQueue();
 
-    final sent = server.requestsMatching('PATCH');
-    expect(sent, hasLength(2));
-    final first = sent[0].split('/').last;
-    final second = sent[1].split('/').last;
-    final pending = {
-      for (final r in await db.select(db.pendingEdits).get()) r.uuidId: r,
-    };
-    expect(pending.containsKey(first), isFalse, reason: 'delivered');
-    expect(pending.keys.toSet(), {'u1', 'u2', 'u3'}..remove(first));
-    expect(pending[second]!.status, 'pending');
-    expect(server.requestsMatching('GET /changes'), isEmpty);
-    expectDifferentServer();
-  });
+      final sent = server.requestsMatching('PATCH');
+      expect(sent, hasLength(2));
+      final first = sent[0].split('/').last;
+      final second = sent[1].split('/').last;
+      final pending = {
+        for (final r in await db.select(db.pendingEdits).get()) r.uuidId: r,
+      };
+      expect(pending.containsKey(first), isFalse, reason: 'delivered');
+      expect(pending.keys.toSet(), {'u1', 'u2', 'u3'}..remove(first));
+      expect(pending[second]!.status, 'pending');
+      expect(server.requestsMatching('GET /changes'), isEmpty);
+      expectDifferentServer();
+    },
+  );
 
   test('nothing is re-sent while the binding is blocked', () async {
     server.stamp = otherInstance;
@@ -167,12 +177,14 @@ void main() {
     // Every later trigger waits on the gate instead of sending.
     unawaited(c.read(editOutboxProvider).flush());
     unawaited(syncNow());
-    await c.read(editOutboxProvider).submit(
-      uuidId: 'u1',
-      edit: const MetadataEdit.empty().set('title', 'Again'),
-      writeMode: EditWriteMode.dbOnly,
-      baseRevision: 5,
-    );
+    await c
+        .read(editOutboxProvider)
+        .submit(
+          uuidId: 'u1',
+          edit: const MetadataEdit.empty().set('title', 'Again'),
+          writeMode: EditWriteMode.dbOnly,
+          baseRevision: 5,
+        );
     await pumpEventQueue();
 
     expect(server.requests, hasLength(1));

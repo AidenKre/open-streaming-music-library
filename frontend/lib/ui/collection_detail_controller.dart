@@ -37,7 +37,7 @@ abstract interface class CollectionDetailControls implements Listenable {
 class CollectionDetailController extends ChangeNotifier
     implements CollectionDetailControls {
   CollectionDetailController(Ref ref, this._scope)
-      : _actions = ref.read(libraryActionsProvider);
+    : _actions = ref.read(libraryActionsProvider);
 
   final LibraryActionControls _actions;
   final LibraryScope _scope;
@@ -81,8 +81,11 @@ class CollectionDetailController extends ChangeNotifier
       message = messageFor(outcome);
       failed = outcome is Failed;
     } catch (error, stack) {
-      developer.log('Collection playback failed',
-          error: error, stackTrace: stack);
+      developer.log(
+        'Collection playback failed',
+        error: error,
+        stackTrace: stack,
+      );
       message = messageFor(Failed(error));
       failed = true;
     } finally {
@@ -106,7 +109,7 @@ class CollectionDetailController extends ChangeNotifier
 
 final collectionDetailControllerProvider = Provider.autoDispose
     .family<CollectionDetailControls, LibraryScope>((ref, scope) {
-  final controller = CollectionDetailController(ref, scope);
-  ref.onDispose(controller.dispose);
-  return controller;
-});
+      final controller = CollectionDetailController(ref, scope);
+      ref.onDispose(controller.dispose);
+      return controller;
+    });

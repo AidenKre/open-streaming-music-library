@@ -154,8 +154,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a cached block (offline) still shows it: cached statuses',
-      (tester) async {
+  testWidgets('a cached block (offline) still shows it: cached statuses', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       uploadsShell(appInfo: const AppInfo(features: uploads, fromCache: true)),
     );
@@ -164,8 +165,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('Uploads opens the Uploads page above the shell; back returns',
-      (tester) async {
+  testWidgets('Uploads opens the Uploads page above the shell; back returns', (
+    tester,
+  ) async {
     await tester.pumpWidget(
       uploadsShell(appInfo: const AppInfo(features: uploads)),
     );

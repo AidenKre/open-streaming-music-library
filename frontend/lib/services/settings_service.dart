@@ -76,8 +76,9 @@ class AppSettings {
       downloadQuality: downloadQuality ?? this.downloadQuality,
       notifyStaleDownloads: notifyStaleDownloads ?? this.notifyStaleDownloads,
       importWithoutReview: importWithoutReview ?? this.importWithoutReview,
-      temporaryStreamQuality:
-          clearTemporary ? null : (temporaryStreamQuality ?? this.temporaryStreamQuality),
+      temporaryStreamQuality: clearTemporary
+          ? null
+          : (temporaryStreamQuality ?? this.temporaryStreamQuality),
       streamQualityChangeKind: clearStreamQualityChangeKind
           ? null
           : (streamQualityChangeKind ?? this.streamQualityChangeKind),
@@ -96,13 +97,13 @@ class AppSettings {
 
   @override
   int get hashCode => Object.hash(
-        persistedStreamQuality,
-        temporaryStreamQuality,
-        downloadQuality,
-        notifyStaleDownloads,
-        importWithoutReview,
-        streamQualityChangeKind,
-      );
+    persistedStreamQuality,
+    temporaryStreamQuality,
+    downloadQuality,
+    notifyStaleDownloads,
+    importWithoutReview,
+    streamQualityChangeKind,
+  );
 }
 
 class SettingsNotifier extends AsyncNotifier<AppSettings> {
@@ -135,8 +136,10 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       local = _read(prefs);
     } catch (e) {
       // The screen shows a fixed sentence.
-      developer.log('settings not loaded: ${e.runtimeType}',
-          name: 'SettingsNotifier');
+      developer.log(
+        'settings not loaded: ${e.runtimeType}',
+        name: 'SettingsNotifier',
+      );
       rethrow;
     }
 
@@ -184,11 +187,11 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     final stream = prefs.getString(_streamQualityKey);
     final download = prefs.getString(_downloadQualityKey);
     return AppSettings(
-      persistedStreamQuality:
-          isValidQuality(stream) ? stream! : _defaultQuality,
+      persistedStreamQuality: isValidQuality(stream)
+          ? stream!
+          : _defaultQuality,
       downloadQuality: isValidQuality(download) ? download! : _defaultQuality,
-      notifyStaleDownloads:
-          prefs.getBool(_notifyStaleDownloadsKey) ?? true,
+      notifyStaleDownloads: prefs.getBool(_notifyStaleDownloadsKey) ?? true,
       importWithoutReview: prefs.getBool(_importWithoutReviewKey) ?? false,
     );
   }
@@ -270,11 +273,13 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     // the reconcile does).
     final generation = ref.read(localResetServiceProvider).generation;
     try {
-      await ref.read(apiClientProvider).putJson(
-        ['settings', 'quality'],
-        body: {'quality': quality},
-        retry: true,
-      );
+      await ref
+          .read(apiClientProvider)
+          .putJson(
+            ['settings', 'quality'],
+            body: {'quality': quality},
+            retry: true,
+          );
     } catch (e) {
       developer.log(
         'Failed to update backend quality: $e',
@@ -338,8 +343,9 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   }
 }
 
-final settingsProvider =
-    AsyncNotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+final settingsProvider = AsyncNotifierProvider<SettingsNotifier, AppSettings>(
+  SettingsNotifier.new,
+);
 
 /// Whether a stream-quality default can be set now: the only quality setting
 /// whose change calls the server (its PUT pre-transcodes); offline the PUT
@@ -430,5 +436,5 @@ class HomeLayoutPreferencesNotifier
 
 final homeLayoutPreferencesProvider =
     AsyncNotifierProvider<HomeLayoutPreferencesNotifier, HomeLayoutPreferences>(
-  HomeLayoutPreferencesNotifier.new,
-);
+      HomeLayoutPreferencesNotifier.new,
+    );

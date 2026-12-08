@@ -14,17 +14,29 @@ class AudioSessionAdapter implements AudioSessionPort {
     late final StreamController<AudioSessionEvent> controller;
     controller = StreamController<AudioSessionEvent>(
       onListen: () {
-        session.AudioSession.instance.then((audioSession) {
-          if (controller.isClosed) return;
-          subscriptions
-            ..add(audioSession.interruptionEventStream
-                .listen((event) => controller.add(eventFrom(event))))
-            ..add(audioSession.becomingNoisyEventStream
-                .listen((_) => controller.add(const AudioBecameNoisy())));
-        }).catchError((Object error, StackTrace stackTrace) {
-          developer.log('Audio session unavailable',
-              name: 'AudioSessionAdapter', error: error, stackTrace: stackTrace);
-        });
+        session.AudioSession.instance
+            .then((audioSession) {
+              if (controller.isClosed) return;
+              subscriptions
+                ..add(
+                  audioSession.interruptionEventStream.listen(
+                    (event) => controller.add(eventFrom(event)),
+                  ),
+                )
+                ..add(
+                  audioSession.becomingNoisyEventStream.listen(
+                    (_) => controller.add(const AudioBecameNoisy()),
+                  ),
+                );
+            })
+            .catchError((Object error, StackTrace stackTrace) {
+              developer.log(
+                'Audio session unavailable',
+                name: 'AudioSessionAdapter',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            });
       },
       onCancel: () async {
         for (final subscription in subscriptions) {

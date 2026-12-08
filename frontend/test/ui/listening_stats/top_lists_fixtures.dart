@@ -26,10 +26,23 @@ import '../../helpers/test_database.dart';
 /// Catalog: artist 1 "Ann" (album 10 "One": t-a "Same", remote), artist 2
 /// "Bea" (album 20 "Two": t-b "Same", downloaded). Same titles, other uuids.
 const catalog = [
-  SeedTrack(uuid: 't-a', title: 'Same', artistId: 1, artist: 'Ann',
-      albumId: 10, album: 'One'),
-  SeedTrack(uuid: 't-b', title: 'Same', artistId: 2, artist: 'Bea',
-      albumId: 20, album: 'Two', downloaded: true),
+  SeedTrack(
+    uuid: 't-a',
+    title: 'Same',
+    artistId: 1,
+    artist: 'Ann',
+    albumId: 10,
+    album: 'One',
+  ),
+  SeedTrack(
+    uuid: 't-b',
+    title: 'Same',
+    artistId: 2,
+    artist: 'Bea',
+    albumId: 20,
+    album: 'Two',
+    downloaded: true,
+  ),
 ];
 
 TrackUI trackOf(String uuid, {bool downloaded = false}) => TrackUI(
@@ -108,20 +121,27 @@ class TopListsHarness {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     fake.lists = topLists;
-    fake.show(state ??
-        StatsReady(sevenDays(seconds: 3779.8, plays: 5, tracks: 2, days: 1),
-            hasHistory: true, pendingListens: 0));
-    await tester.pumpWidget(browse.wrap(
-      const ListeningStatsPage(),
-      offline: offline,
-      overrides: [
-        listeningStatsControllerFactoryProvider.overrideWithValue(() => fake),
-        historyDiagnosticsProvider.overrideWith(
-          (ref) => const Stream<HistoryDiagnostics>.empty(),
-        ),
-        ...overrides,
-      ],
-    ));
+    fake.show(
+      state ??
+          StatsReady(
+            sevenDays(seconds: 3779.8, plays: 5, tracks: 2, days: 1),
+            hasHistory: true,
+            pendingListens: 0,
+          ),
+    );
+    await tester.pumpWidget(
+      browse.wrap(
+        const ListeningStatsPage(),
+        offline: offline,
+        overrides: [
+          listeningStatsControllerFactoryProvider.overrideWithValue(() => fake),
+          historyDiagnosticsProvider.overrideWith(
+            (ref) => const Stream<HistoryDiagnostics>.empty(),
+          ),
+          ...overrides,
+        ],
+      ),
+    );
     // A loading page has an endless spinner: pump, never settle here.
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));

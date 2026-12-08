@@ -52,10 +52,7 @@ final class RecentRef {
 /// read model (`TrackUI` / `AlbumUI` / `ArtistUI`).
 @immutable
 final class ResolvedRecent {
-  const ResolvedRecent({
-    required this.ref,
-    required this.entity,
-  });
+  const ResolvedRecent({required this.ref, required this.entity});
 
   final RecentRef ref;
   final Object entity;
@@ -83,11 +80,7 @@ class RecentlyPlayedRepository {
       downloadedOnly: downloadedOnly,
     );
     final rows = await _db
-        .customSelect(
-          sql,
-          variables: vars,
-          readsFrom: _readsFrom,
-        )
+        .customSelect(sql, variables: vars, readsFrom: _readsFrom)
         .get();
     return [
       for (final row in rows)
@@ -282,7 +275,10 @@ class RecentlyPlayedRepository {
           .customSelect(sql, variables: vars, readsFrom: _readsFrom)
           .get();
       for (final row in rows) {
-        out.add((row.read<String>('entity_type'), row.read<String>('entity_ref')));
+        out.add((
+          row.read<String>('entity_type'),
+          row.read<String>('entity_ref'),
+        ));
       }
     }
     return out;
@@ -383,7 +379,8 @@ const recentsEventKind = HistoryKind.clicked;
 /// `ranked` (columns `entity_type`, `entity_ref`, `rn`; only `rn = 1` rows
 /// count) joined with the server binding, computing `id_part` and `bound`.
 /// Shared by the history query and the restricted re-check of live refs.
-String _recentStage() => 'recent AS ('
+String _recentStage() =>
+    'recent AS ('
     'SELECT r.*, '
     'substr(r.entity_ref, length(sb.instance_id) + 2) AS id_part, '
     '(sb.catalog_reconciled_at_binding = 1 '
@@ -398,12 +395,13 @@ String _recentStage() => 'recent AS ('
 /// bound instance prefix with canonical digits, and (with [downloadedOnly])
 /// the download predicates. No bound values.
 String _eligibilityPredicate(bool downloadedOnly) {
-  final trackDownloaded =
-      downloadedOnly ? ' AND $usableDownloadPredicate' : '';
-  final albumDownloaded =
-      downloadedOnly ? ' AND ${hasDownloadedTrack('album_id', 'a.id')}' : '';
-  final artistDownloaded =
-      downloadedOnly ? ' AND ${hasDownloadedTrack('artist_id', 'ar.id')}' : '';
+  final trackDownloaded = downloadedOnly ? ' AND $usableDownloadPredicate' : '';
+  final albumDownloaded = downloadedOnly
+      ? ' AND ${hasDownloadedTrack('album_id', 'a.id')}'
+      : '';
+  final artistDownloaded = downloadedOnly
+      ? ' AND ${hasDownloadedTrack('artist_id', 'ar.id')}'
+      : '';
   return '('
       "(r.entity_type = 'track' AND EXISTS ("
       'SELECT 1 FROM tracks t '
@@ -440,7 +438,8 @@ const _eligibilityChunk = 500;
     ],
   ];
   final values = List.filled(refs.length, '(?, ?)').join(', ');
-  final sql = 'WITH ranked AS ('
+  final sql =
+      'WITH ranked AS ('
       'SELECT column1 AS entity_type, column2 AS entity_ref, 1 AS rn '
       'FROM (VALUES $values)'
       '), ${_recentStage()} '

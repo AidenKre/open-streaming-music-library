@@ -7,8 +7,7 @@ import 'package:frontend/repositories/recently_played_repository.dart';
 typedef RecentsFilterKey = ({bool downloadedOnly});
 
 /// The first concrete snapshot pager: See all's deduped recents.
-class RecentsSnapshotPager
-    implements SnapshotPager<ResolvedRecent, RecentRef> {
+class RecentsSnapshotPager implements SnapshotPager<ResolvedRecent, RecentRef> {
   RecentsSnapshotPager(this._snapshots, this._recents, this._freshness);
 
   final HistorySnapshotService _snapshots;

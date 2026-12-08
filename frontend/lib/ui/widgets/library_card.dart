@@ -67,9 +67,7 @@ class LibraryCard extends StatelessWidget {
 
     final card = Card(
       clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       child: InkWell(
         onTap: onTap,
         onLongPress: menu.isEmpty
@@ -174,11 +172,7 @@ class DownloadedBadge extends StatelessWidget {
         color: colorScheme.primary,
         shape: BoxShape.circle,
       ),
-      child: Icon(
-        Icons.download_done,
-        size: 14,
-        color: colorScheme.onPrimary,
-      ),
+      child: Icon(Icons.download_done, size: 14, color: colorScheme.onPrimary),
     );
   }
 }

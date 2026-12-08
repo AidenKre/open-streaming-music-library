@@ -61,7 +61,9 @@ final class CollectionRef {
 
   @override
   bool operator ==(Object other) =>
-      other is CollectionRef && other.instanceId == instanceId && other.id == id;
+      other is CollectionRef &&
+      other.instanceId == instanceId &&
+      other.id == id;
 
   @override
   int get hashCode => Object.hash(instanceId, id);

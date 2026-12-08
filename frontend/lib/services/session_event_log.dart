@@ -13,7 +13,7 @@ import 'package:path/path.dart' as p;
 /// file, best effort.
 class SessionEventLogFile implements LocalResettable {
   SessionEventLogFile(this.directory, {DateTime Function()? now})
-      : _now = now ?? DateTime.now;
+    : _now = now ?? DateTime.now;
 
   final Directory directory;
   final DateTime Function() _now;
@@ -28,26 +28,27 @@ class SessionEventLogFile implements LocalResettable {
   /// Adds one line for [message]. Never throws, and its future never
   /// completes with an error.
   Future<void> append(String message) => _enqueue(() async {
-        try {
-          final line = '${_now().toUtc().toIso8601String()} '
-              '${message.replaceAll(RegExp(r'\r\n|\n|\r'), ' ')}';
-          final f = file;
-          var lines = <String>[];
-          try {
-            if (await f.exists()) lines = await f.readAsLines();
-          } catch (_) {
-            lines = <String>[]; // unreadable as text: start over
-          }
-          lines.add(line);
-          if (lines.length > maxLines) {
-            lines = lines.sublist(lines.length - maxLines);
-          }
-          await directory.create(recursive: true);
-          await f.writeAsString('${lines.join('\n')}\n', flush: true);
-        } catch (_) {
-          // A failing write (a folder in the way, a full disk) is ignored.
-        }
-      });
+    try {
+      final line =
+          '${_now().toUtc().toIso8601String()} '
+          '${message.replaceAll(RegExp(r'\r\n|\n|\r'), ' ')}';
+      final f = file;
+      var lines = <String>[];
+      try {
+        if (await f.exists()) lines = await f.readAsLines();
+      } catch (_) {
+        lines = <String>[]; // unreadable as text: start over
+      }
+      lines.add(line);
+      if (lines.length > maxLines) {
+        lines = lines.sublist(lines.length - maxLines);
+      }
+      await directory.create(recursive: true);
+      await f.writeAsString('${lines.join('\n')}\n', flush: true);
+    } catch (_) {
+      // A failing write (a folder in the way, a full disk) is ignored.
+    }
+  });
 
   /// Completes once every append and reset queued so far has finished.
   Future<void> idle() => _chain;
@@ -60,16 +61,16 @@ class SessionEventLogFile implements LocalResettable {
   /// block every connect until it could be deleted.
   @override
   Future<void> resetLocalState() => _enqueue(() async {
-        try {
-          final f = file;
-          if (await f.exists()) await f.delete();
-        } catch (e) {
-          developer.log(
-            'The session log file was not removed: ${e.runtimeType}',
-            name: 'SessionEventLogFile',
-          );
-        }
-      });
+    try {
+      final f = file;
+      if (await f.exists()) await f.delete();
+    } catch (e) {
+      developer.log(
+        'The session log file was not removed: ${e.runtimeType}',
+        name: 'SessionEventLogFile',
+      );
+    }
+  });
 
   Future<void> _enqueue(Future<void> Function() op) {
     final result = _chain.then((_) => op());

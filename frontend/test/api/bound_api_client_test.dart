@@ -38,18 +38,15 @@ void main() {
   late http.Response Function(http.Request req) answer;
   late ApiClient plain;
 
-  http.Response stamped(
-    Object? body,
-    int status,
-    String? stamp,
-  ) => http.Response(
-    jsonEncode(body),
-    status,
-    headers: {
-      'content-type': 'application/json',
-      'x-server-instance-id': ?stamp,
-    },
-  );
+  http.Response stamped(Object? body, int status, String? stamp) =>
+      http.Response(
+        jsonEncode(body),
+        status,
+        headers: {
+          'content-type': 'application/json',
+          'x-server-instance-id': ?stamp,
+        },
+      );
 
   setUp(() async {
     db = testDatabase();
@@ -71,7 +68,13 @@ void main() {
     setUp(() => seedTestBinding(db, baseUrl: 'http://s', instanceId: _bound));
 
     test('a 200 stamped by another instance is not returned', () async {
-      answer = (_) => stamped({'acknowledged': ['e1']}, 200, _other);
+      answer = (_) => stamped(
+        {
+          'acknowledged': ['e1'],
+        },
+        200,
+        _other,
+      );
 
       await expectLater(
         bound().postJson(['uploads', 'batches'], body: {'n': 1}),
@@ -84,28 +87,32 @@ void main() {
       expect(sent, hasLength(1));
     });
 
-    test('an error status stamped by another instance is not an ApiException',
-        () async {
-      for (final status in [409, 404, 410, 413, 422]) {
-        answer = (_) => stamped({'detail': 'nope'}, status, _other);
+    test(
+      'an error status stamped by another instance is not an ApiException',
+      () async {
+        for (final status in [409, 404, 410, 413, 422]) {
+          answer = (_) => stamped({'detail': 'nope'}, status, _other);
+          await expectLater(
+            bound().putJson(['uploads', 'items', 'i1'], body: {'n': 1}),
+            throwsA(isA<ServerInstanceChangedException>()),
+            reason: 'status $status',
+          );
+        }
+      },
+    );
+
+    test(
+      'a retryable answer stamped by another instance is not retried',
+      () async {
+        answer = (_) => stamped({'detail': 'busy'}, 503, _other);
+
         await expectLater(
-          bound().putJson(['uploads', 'items', 'i1'], body: {'n': 1}),
+          bound().patchJson(['uploads', 'items', 'i1'], body: {}, retry: true),
           throwsA(isA<ServerInstanceChangedException>()),
-          reason: 'status $status',
         );
-      }
-    });
-
-    test('a retryable answer stamped by another instance is not retried',
-        () async {
-      answer = (_) => stamped({'detail': 'busy'}, 503, _other);
-
-      await expectLater(
-        bound().patchJson(['uploads', 'items', 'i1'], body: {}, retry: true),
-        throwsA(isA<ServerInstanceChangedException>()),
-      );
-      expect(sent, hasLength(1));
-    });
+        expect(sent, hasLength(1));
+      },
+    );
 
     test('every verb is checked, a new write path included', () async {
       answer = (_) => stamped({'ok': true}, 200, _other);
@@ -116,38 +123,43 @@ void main() {
         () => bound().getBytes(['cover_art', '1']),
       ];
       for (final call in calls) {
-        await expectLater(call(), throwsA(isA<ServerInstanceChangedException>()));
+        await expectLater(
+          call(),
+          throwsA(isA<ServerInstanceChangedException>()),
+        );
       }
       expect(sent, hasLength(calls.length));
     });
 
-    test('a streamed response stamped by another instance is not returned',
-        () async {
-      answer = (_) => stamped({'ok': true}, 200, _other);
+    test(
+      'a streamed response stamped by another instance is not returned',
+      () async {
+        answer = (_) => stamped({'ok': true}, 200, _other);
 
-      await expectLater(
-        bound().send(() => http.Request('PUT', Uri.parse('http://s/x'))),
-        throwsA(isA<ServerInstanceChangedException>()),
-      );
-      expect(sent, hasLength(1));
-    });
-
-    test('a matching stamp passes, whatever its case, padding or repetition',
-        () async {
-      for (final stamp in [
-        _bound,
-        _bound.toUpperCase(),
-        '  $_bound ',
-        '$_bound, ${_bound.toUpperCase()}',
-      ]) {
-        answer = (_) => stamped({'ok': stamp}, 200, stamp);
-        expect(
-          await bound().postJson(['history'], body: {}),
-          {'ok': stamp},
-          reason: stamp,
+        await expectLater(
+          bound().send(() => http.Request('PUT', Uri.parse('http://s/x'))),
+          throwsA(isA<ServerInstanceChangedException>()),
         );
-      }
-    });
+        expect(sent, hasLength(1));
+      },
+    );
+
+    test(
+      'a matching stamp passes, whatever its case, padding or repetition',
+      () async {
+        for (final stamp in [
+          _bound,
+          _bound.toUpperCase(),
+          '  $_bound ',
+          '$_bound, ${_bound.toUpperCase()}',
+        ]) {
+          answer = (_) => stamped({'ok': stamp}, 200, stamp);
+          expect(await bound().postJson(['history'], body: {}), {
+            'ok': stamp,
+          }, reason: stamp);
+        }
+      },
+    );
 
     test('a repeated header naming two instances is a mismatch', () async {
       answer = (_) => stamped({'ok': true}, 200, '$_bound, $_other');
@@ -179,25 +191,28 @@ void main() {
     test('the plain client of the scope does not check', () async {
       answer = (_) => stamped({'ok': true}, 200, _other);
 
-      expect(await c.read(apiClientProvider).postJson(['x'], body: {}),
-          {'ok': true});
+      expect(await c.read(apiClientProvider).postJson(['x'], body: {}), {
+        'ok': true,
+      });
     });
 
-    test('a transport failure still reaches the scope client listeners',
-        () async {
-      var offline = 0;
-      final failing = testApiClient(
-        'http://s',
-        MockClient((_) async => throw http.ClientException('down')),
-      )..addNetworkFailureListener(() => offline++);
-      final container = testContainer(db: db, api: failing);
+    test(
+      'a transport failure still reaches the scope client listeners',
+      () async {
+        var offline = 0;
+        final failing = testApiClient(
+          'http://s',
+          MockClient((_) async => throw http.ClientException('down')),
+        )..addNetworkFailureListener(() => offline++);
+        final container = testContainer(db: db, api: failing);
 
-      await expectLater(
-        container.read(boundApiClientProvider).postJson(['x'], body: {}),
-        throwsA(isA<NetworkException>()),
-      );
-      expect(offline, 1);
-    });
+        await expectLater(
+          container.read(boundApiClientProvider).postJson(['x'], body: {}),
+          throwsA(isA<NetworkException>()),
+        );
+        expect(offline, 1);
+      },
+    );
 
     test('the exception text names neither instance', () async {
       answer = (_) => stamped({}, 200, _other);

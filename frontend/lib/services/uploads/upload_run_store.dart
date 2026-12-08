@@ -125,8 +125,7 @@ class UploadRunStore {
     final row =
         await (_db.select(_db.uploadRuns)..where(
               (t) =>
-                  t.runId.equals(runId) &
-                  t.localBindingId.equals(bindingToken),
+                  t.runId.equals(runId) & t.localBindingId.equals(bindingToken),
             ))
             .getSingleOrNull();
     return row == null ? null : UploadRun._fromRow(row);
@@ -174,8 +173,7 @@ class UploadRunStore {
     Value<int?> notSentLimit = const Value.absent(),
   }) => _binding.runFenced(bindingToken, () async {
     await (_db.update(_db.uploadRuns)..where(
-          (t) =>
-              t.runId.equals(runId) & t.localBindingId.equals(bindingToken),
+          (t) => t.runId.equals(runId) & t.localBindingId.equals(bindingToken),
         ))
         .write(
           UploadRunsCompanion(
@@ -272,7 +270,8 @@ class UploadRunStore {
   });
 
   /// The statement of [activeSql], over the intent states in [leftOut].
-  static String _activeStatement(Set<String> leftOut) => '''
+  static String _activeStatement(Set<String> leftOut) =>
+      '''
     SELECT EXISTS (
       SELECT 1 FROM upload_runs r
       WHERE r.local_binding_id = ?1

@@ -8,25 +8,31 @@ import 'package:frontend/ui/feed/new_activity_notice.dart';
 import '../browse_harness.dart' show teardownTree;
 
 void main() {
-  Future<void> pump(WidgetTester tester, Widget notice,
-      {double width = 400, double textScale = 1}) =>
-      tester.pumpWidget(MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(
-            size: Size(width, 600),
-            textScaler: TextScaler.linear(textScale),
-          ),
-          child: Scaffold(
-            body: Align(
-              alignment: Alignment.topCenter,
-              child: SizedBox(width: width, child: notice),
-            ),
+  Future<void> pump(
+    WidgetTester tester,
+    Widget notice, {
+    double width = 400,
+    double textScale = 1,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(
+          size: Size(width, 600),
+          textScaler: TextScaler.linear(textScale),
+        ),
+        child: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(width: width, child: notice),
           ),
         ),
-      ));
+      ),
+    ),
+  );
 
-  testWidgets('shows the surface copy and refreshes from its action',
-      (tester) async {
+  testWidgets('shows the surface copy and refreshes from its action', (
+    tester,
+  ) async {
     var refreshes = 0;
     await pump(
       tester,
@@ -61,8 +67,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('without an action label the whole notice is the button',
-      (tester) async {
+  testWidgets('without an action label the whole notice is the button', (
+    tester,
+  ) async {
     var refreshes = 0;
     await pump(
       tester,
@@ -80,8 +87,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('is announced as a live region with a labelled button',
-      (tester) async {
+  testWidgets('is announced as a live region with a labelled button', (
+    tester,
+  ) async {
     final handle = tester.ensureSemantics();
     var refreshes = 0;
     await pump(

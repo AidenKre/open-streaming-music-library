@@ -6,10 +6,14 @@ import 'package:frontend/models/dto/known_files_dtos.dart';
 
 import '../helpers/answer_keys.dart';
 
-const _shaA = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-const _shaB = 'cb7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-const _shaC = 'db7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
-const _shaD = 'eb7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+const _shaA =
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+const _shaB =
+    'cb7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+const _shaC =
+    'db7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
+const _shaD =
+    'eb7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';
 
 /// An entry exactly as the server's `KnownFileOut` serializes it.
 Map<String, dynamic> _entry(

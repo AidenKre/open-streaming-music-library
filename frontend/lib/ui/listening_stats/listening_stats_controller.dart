@@ -83,7 +83,8 @@ typedef ListeningStatsFactory = ListeningStatsControls Function();
 /// Creates the page's controller (page-scoped: created on entry, disposed on
 /// close). Override in tests.
 final listeningStatsControllerFactoryProvider = Provider<ListeningStatsFactory>(
-  (ref) => () => ListeningStatsController(ref),
+  (ref) =>
+      () => ListeningStatsController(ref),
 );
 
 class ListeningStatsController extends ChangeNotifier

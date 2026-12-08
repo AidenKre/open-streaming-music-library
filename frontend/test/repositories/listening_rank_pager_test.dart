@@ -71,9 +71,14 @@ void main() {
 
   tearDown(() => db.close());
 
-  Future<void> listen(String ref, double seconds,
-          {int at = _now - _hour, double length = 200}) =>
-      db.into(db.historyEvents).insert(
+  Future<void> listen(
+    String ref,
+    double seconds, {
+    int at = _now - _hour,
+    double length = 200,
+  }) => db
+      .into(db.historyEvents)
+      .insert(
         HistoryEventsCompanion.insert(
           eventUuid: 'p-${(seq++).toString().padLeft(5, '0')}',
           kind: 'play',
@@ -93,8 +98,9 @@ void main() {
     SnapshotPageResult<RankedPageEntry<E, K>, RankCursor<K>> r,
   ) => switch (r) {
     SnapshotPage<RankedPageEntry<E, K>, RankCursor<K>>() => r,
-    SnapshotExpired<RankedPageEntry<E, K>, RankCursor<K>>() =>
-      fail('expected a page, got expired'),
+    SnapshotExpired<RankedPageEntry<E, K>, RankCursor<K>>() => fail(
+      'expected a page, got expired',
+    ),
   };
 
   /// Every page of [pager] from the start, as (pages of ids).
@@ -110,7 +116,8 @@ void main() {
       pages.add([for (final e in p.items) idOf(e.entry.entity)]);
       // Every fixture here ranks fewer than 200 entities: 4 pages at most.
       // A keyset that stops advancing fails here, never spins.
-      if (pages.length > 4) fail('paging did not end; stuck after ${p.nextCursor}');
+      if (pages.length > 4)
+        fail('paging did not end; stuck after ${p.nextCursor}');
       after = p.nextCursor;
     } while (after != null);
     return pages;
@@ -126,7 +133,9 @@ void main() {
     // qualified listen of a 60 s track). t-gone (no catalog row, 5000 s) is
     // unavailable history: never ranked. Ties are inserted in reverse uuid
     // order so insertion order cannot pass for rank order.
-    final ties = [for (var i = 0; i < 120; i++) 'tie-${i.toString().padLeft(3, '0')}'];
+    final ties = [
+      for (var i = 0; i < 120; i++) 'tie-${i.toString().padLeft(3, '0')}',
+    ];
     final expected = ['hi', 'tq-a', ...ties, 'lo'];
 
     setUp(() async {
@@ -153,44 +162,58 @@ void main() {
       expect(pages.expand((p) => p).toList(), expected);
     });
 
-    test('entries carry exact seconds and qualified plays; the cursor is the '
-        'last entry\'s integer microseconds, qualified plays and uuid', () async {
-      final token = await capture(StatsRange.last7Days);
-      final p = pageOf(await tracks.page(token, null, rankingPageSize));
-      final first = p.items.first;
-      expect(first.entry.entity.uuidId, 'hi');
-      expect(first.entry.listeningSeconds, 1000);
-      expect(first.entry.qualifiedPlays, 1);
-      expect(p.items[1].entry.qualifiedPlays, 2);
-      expect(first.cursor, const RankCursor<String>(
-        listeningMicros: 1000000000,
-        qualifiedPlays: 1,
-        key: 'hi',
-      ));
-      expect(p.nextCursor, p.items.last.cursor);
-      expect(p.nextCursor, const RankCursor<String>(
-        listeningMicros: 100000000,
-        qualifiedPlays: 1,
-        key: 'tie-047',
-      ));
-    });
+    test(
+      'entries carry exact seconds and qualified plays; the cursor is the '
+      'last entry\'s integer microseconds, qualified plays and uuid',
+      () async {
+        final token = await capture(StatsRange.last7Days);
+        final p = pageOf(await tracks.page(token, null, rankingPageSize));
+        final first = p.items.first;
+        expect(first.entry.entity.uuidId, 'hi');
+        expect(first.entry.listeningSeconds, 1000);
+        expect(first.entry.qualifiedPlays, 1);
+        expect(p.items[1].entry.qualifiedPlays, 2);
+        expect(
+          first.cursor,
+          const RankCursor<String>(
+            listeningMicros: 1000000000,
+            qualifiedPlays: 1,
+            key: 'hi',
+          ),
+        );
+        expect(p.nextCursor, p.items.last.cursor);
+        expect(
+          p.nextCursor,
+          const RankCursor<String>(
+            listeningMicros: 100000000,
+            qualifiedPlays: 1,
+            key: 'tie-047',
+          ),
+        );
+      },
+    );
 
-    test('page one starts with exactly load\'s top 10 for the same token',
-        () async {
-      final token = await capture(StatsRange.last7Days);
-      final loaded = await stats.load(
-        token.filterKey as StatsRange,
-        token.boundaryLocalId,
-        token.capturedNowUtcMs,
-      );
-      final p = pageOf(await tracks.page(token, null, rankingPageSize));
-      List<(String, double, int)> rows(Iterable<RankedEntry<TrackUI>> l) => [
-        for (final e in l)
-          (e.entity.uuidId, e.listeningSeconds, e.qualifiedPlays),
-      ];
-      expect(loaded.topTracks, hasLength(10));
-      expect(rows(p.items.take(10).map((e) => e.entry)), rows(loaded.topTracks));
-    });
+    test(
+      'page one starts with exactly load\'s top 10 for the same token',
+      () async {
+        final token = await capture(StatsRange.last7Days);
+        final loaded = await stats.load(
+          token.filterKey as StatsRange,
+          token.boundaryLocalId,
+          token.capturedNowUtcMs,
+        );
+        final p = pageOf(await tracks.page(token, null, rankingPageSize));
+        List<(String, double, int)> rows(Iterable<RankedEntry<TrackUI>> l) => [
+          for (final e in l)
+            (e.entity.uuidId, e.listeningSeconds, e.qualifiedPlays),
+        ];
+        expect(loaded.topTracks, hasLength(10));
+        expect(
+          rows(p.items.take(10).map((e) => e.entry)),
+          rows(loaded.topTracks),
+        );
+      },
+    );
 
     test('a listen inserted after capture is outside the boundary: later '
         'pages ignore it and nothing expires', () async {
@@ -220,10 +243,17 @@ void main() {
         ..on = true;
       final next = await tracks.page(token, first.nextCursor, rankingPageSize);
       recorder.on = false;
-      expect(next, isA<SnapshotExpired<RankedPageEntry<TrackUI, String>,
-          RankCursor<String>>>());
-      expect(recorder.selects.where((s) => s.contains('history_events')),
-          isEmpty, reason: 'expiry is decided before the keyset query');
+      expect(
+        next,
+        isA<
+          SnapshotExpired<RankedPageEntry<TrackUI, String>, RankCursor<String>>
+        >(),
+      );
+      expect(
+        recorder.selects.where((s) => s.contains('history_events')),
+        isEmpty,
+        reason: 'expiry is decided before the keyset query',
+      );
     });
 
     test('a catalog attribution change expires the next page', () async {
@@ -233,8 +263,12 @@ void main() {
             ..where((t) => t.uuidId.equals('tie-100')))
           .write(const TrackmetadataCompanion(title: Value('Renamed')));
       final next = await tracks.page(token, first.nextCursor, rankingPageSize);
-      expect(next, isA<SnapshotExpired<RankedPageEntry<TrackUI, String>,
-          RankCursor<String>>>());
+      expect(
+        next,
+        isA<
+          SnapshotExpired<RankedPageEntry<TrackUI, String>, RankCursor<String>>
+        >(),
+      );
     });
 
     test('an attribution change committed between the request and the read '
@@ -257,44 +291,71 @@ void main() {
       final requested = tracks.page(token, first.nextCursor, rankingPageSize);
       release.complete();
       await writer;
-      expect(await requested, isA<SnapshotExpired<RankedPageEntry<TrackUI,
-          String>, RankCursor<String>>>());
+      expect(
+        await requested,
+        isA<
+          SnapshotExpired<RankedPageEntry<TrackUI, String>, RankCursor<String>>
+        >(),
+      );
     });
 
-    test('a change of a column outside attribution (genre) expires nothing',
-        () async {
-      final token = await capture(StatsRange.last7Days);
-      final first = pageOf(await tracks.page(token, null, rankingPageSize));
-      await (db.update(db.trackmetadata)
-            ..where((t) => t.uuidId.equals('tie-100')))
-          .write(const TrackmetadataCompanion(genre: Value('Jazz')));
-      expect(await tracks.page(token, first.nextCursor, rankingPageSize),
-          isA<SnapshotPage<RankedPageEntry<TrackUI, String>,
-              RankCursor<String>>>());
-    });
+    test(
+      'a change of a column outside attribution (genre) expires nothing',
+      () async {
+        final token = await capture(StatsRange.last7Days);
+        final first = pageOf(await tracks.page(token, null, rankingPageSize));
+        await (db.update(db.trackmetadata)
+              ..where((t) => t.uuidId.equals('tie-100')))
+            .write(const TrackmetadataCompanion(genre: Value('Jazz')));
+        expect(
+          await tracks.page(token, first.nextCursor, rankingPageSize),
+          isA<
+            SnapshotPage<RankedPageEntry<TrackUI, String>, RankCursor<String>>
+          >(),
+        );
+      },
+    );
 
-    test('a range change uses a new token: each token pages its own range',
-        () async {
-      // 'old' listened 20 days ago: in 30 days, not in 7 days.
-      await seed.track('old', artistId: 1, albumId: 1);
-      await listen('old', 2000, at: _now - 20 * _day);
-      final week = await capture(StatsRange.last7Days);
-      final month = await capture(StatsRange.last30Days);
-      expect(week, isNot(month));
-      expect((await traverse(tracks, week, (TrackUI t) => t.uuidId))
-          .expand((p) => p), expected);
-      expect((await traverse(tracks, month, (TrackUI t) => t.uuidId))
-          .expand((p) => p), ['old', ...expected]);
-    });
+    test(
+      'a range change uses a new token: each token pages its own range',
+      () async {
+        // 'old' listened 20 days ago: in 30 days, not in 7 days.
+        await seed.track('old', artistId: 1, albumId: 1);
+        await listen('old', 2000, at: _now - 20 * _day);
+        final week = await capture(StatsRange.last7Days);
+        final month = await capture(StatsRange.last30Days);
+        expect(week, isNot(month));
+        expect(
+          (await traverse(
+            tracks,
+            week,
+            (TrackUI t) => t.uuidId,
+          )).expand((p) => p),
+          expected,
+        );
+        expect(
+          (await traverse(
+            tracks,
+            month,
+            (TrackUI t) => t.uuidId,
+          )).expand((p) => p),
+          ['old', ...expected],
+        );
+      },
+    );
 
     test('a token without the attribution counter, or captured for another '
         'surface, is refused', () async {
       final bare = await snapshots.capture(StatsRange.last7Days);
-      expect(() => tracks.page(bare, null, rankingPageSize),
-          throwsArgumentError);
+      expect(
+        () => tracks.page(bare, null, rankingPageSize),
+        throwsArgumentError,
+      );
       final other = await snapshots.capture('play', attribution: true);
-      expect(() => tracks.page(other, null, rankingPageSize),
-          throwsArgumentError);
+      expect(
+        () => tracks.page(other, null, rankingPageSize),
+        throwsArgumentError,
+      );
     });
 
     test('a tombstoned track leaves the ranking of a fresh token (it joins '
@@ -305,12 +366,24 @@ void main() {
         updates: {db.trackmetadata},
         updateKind: UpdateKind.delete,
       );
-      expect(await tracks.page(old, null, rankingPageSize),
-          isA<SnapshotExpired<RankedPageEntry<TrackUI, String>,
-              RankCursor<String>>>());
+      expect(
+        await tracks.page(old, null, rankingPageSize),
+        isA<
+          SnapshotExpired<RankedPageEntry<TrackUI, String>, RankCursor<String>>
+        >(),
+      );
       final fresh = await capture(StatsRange.last7Days);
-      expect((await traverse(tracks, fresh, (TrackUI t) => t.uuidId))
-          .expand((p) => p), [for (final t in expected) if (t != 'tie-000') t]);
+      expect(
+        (await traverse(
+          tracks,
+          fresh,
+          (TrackUI t) => t.uuidId,
+        )).expand((p) => p),
+        [
+          for (final t in expected)
+            if (t != 'tie-000') t,
+        ],
+      );
     });
 
     test('the number of statements per page does not grow with the page '
@@ -325,7 +398,8 @@ void main() {
         final p = pageOf(await tracks.page(token, after, rankingPageSize));
         recorder.on = false;
         counts.add(recorder.selects.length);
-        if (counts.length > 4) fail('paging did not end; stuck after ${p.nextCursor}');
+        if (counts.length > 4)
+          fail('paging did not end; stuck after ${p.nextCursor}');
         after = p.nextCursor;
       } while (after != null);
       expect(counts.toSet(), hasLength(1), reason: '$counts');
@@ -372,28 +446,42 @@ void main() {
       expect(pages.expand((p) => p).toList(), [3000, ...albumIds]);
     });
 
-    test('page one starts with exactly load\'s top 10 artists and albums',
-        () async {
-      final token = await capture(StatsRange.last7Days);
-      final loaded = await stats.load(
-        StatsRange.last7Days,
-        token.boundaryLocalId,
-        token.capturedNowUtcMs,
-      );
-      List<(int, double, int)> rows<T>(
-        Iterable<RankedEntry<T>> l,
-        int Function(T) id,
-      ) => [for (final e in l) (id(e.entity), e.listeningSeconds, e.qualifiedPlays)];
-      final ar = pageOf(await artists.page(token, null, rankingPageSize));
-      final al = pageOf(await albums.page(token, null, rankingPageSize));
-      expect(rows(ar.items.take(10).map((e) => e.entry), (ArtistUI a) => a.id),
-          rows(loaded.topArtists, (ArtistUI a) => a.id));
-      expect(rows(al.items.take(10).map((e) => e.entry), (AlbumUI a) => a.id),
-          rows(loaded.topAlbums, (AlbumUI a) => a.id));
-      expect(ar.nextCursor,
-          RankCursor<int>(listeningMicros: 100000000, qualifiedPlays: 1,
-              key: artistIds[48]));
-    });
+    test(
+      'page one starts with exactly load\'s top 10 artists and albums',
+      () async {
+        final token = await capture(StatsRange.last7Days);
+        final loaded = await stats.load(
+          StatsRange.last7Days,
+          token.boundaryLocalId,
+          token.capturedNowUtcMs,
+        );
+        List<(int, double, int)> rows<T>(
+          Iterable<RankedEntry<T>> l,
+          int Function(T) id,
+        ) => [
+          for (final e in l)
+            (id(e.entity), e.listeningSeconds, e.qualifiedPlays),
+        ];
+        final ar = pageOf(await artists.page(token, null, rankingPageSize));
+        final al = pageOf(await albums.page(token, null, rankingPageSize));
+        expect(
+          rows(ar.items.take(10).map((e) => e.entry), (ArtistUI a) => a.id),
+          rows(loaded.topArtists, (ArtistUI a) => a.id),
+        );
+        expect(
+          rows(al.items.take(10).map((e) => e.entry), (AlbumUI a) => a.id),
+          rows(loaded.topAlbums, (AlbumUI a) => a.id),
+        );
+        expect(
+          ar.nextCursor,
+          RankCursor<int>(
+            listeningMicros: 100000000,
+            qualifiedPlays: 1,
+            key: artistIds[48],
+          ),
+        );
+      },
+    );
 
     test('a track moved to another artist expires both pagers', () async {
       final token = await capture(StatsRange.last7Days);
@@ -401,10 +489,14 @@ void main() {
       final al = pageOf(await albums.page(token, null, rankingPageSize));
       await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('a-90')))
           .write(TrackmetadataCompanion(artistId: Value(artistIds[0])));
-      expect(await artists.page(token, ar.nextCursor, rankingPageSize),
-          isA<SnapshotExpired<RankedPageEntry<ArtistUI, int>, RankCursor<int>>>());
-      expect(await albums.page(token, al.nextCursor, rankingPageSize),
-          isA<SnapshotExpired<RankedPageEntry<AlbumUI, int>, RankCursor<int>>>());
+      expect(
+        await artists.page(token, ar.nextCursor, rankingPageSize),
+        isA<SnapshotExpired<RankedPageEntry<ArtistUI, int>, RankCursor<int>>>(),
+      );
+      expect(
+        await albums.page(token, al.nextCursor, rankingPageSize),
+        isA<SnapshotExpired<RankedPageEntry<AlbumUI, int>, RankCursor<int>>>(),
+      );
     });
 
     test('a conflict resolution expires both pagers', () async {
@@ -414,18 +506,26 @@ void main() {
       );
       final token = await capture(StatsRange.last7Days);
       await keepServerVersion(history, binding, 'e-keep', at: _now - 3 * _hour);
-      expect(await artists.page(token, null, rankingPageSize),
-          isA<SnapshotExpired<RankedPageEntry<ArtistUI, int>, RankCursor<int>>>());
-      expect(await albums.page(token, null, rankingPageSize),
-          isA<SnapshotExpired<RankedPageEntry<AlbumUI, int>, RankCursor<int>>>());
+      expect(
+        await artists.page(token, null, rankingPageSize),
+        isA<SnapshotExpired<RankedPageEntry<ArtistUI, int>, RankCursor<int>>>(),
+      );
+      expect(
+        await albums.page(token, null, rankingPageSize),
+        isA<SnapshotExpired<RankedPageEntry<AlbumUI, int>, RankCursor<int>>>(),
+      );
     });
 
     test('both refuse a token without the attribution counter', () async {
       final bare = await snapshots.capture(StatsRange.last7Days);
-      expect(() => artists.page(bare, null, rankingPageSize),
-          throwsArgumentError);
-      expect(() => albums.page(bare, null, rankingPageSize),
-          throwsArgumentError);
+      expect(
+        () => artists.page(bare, null, rankingPageSize),
+        throwsArgumentError,
+      );
+      expect(
+        () => albums.page(bare, null, rankingPageSize),
+        throwsArgumentError,
+      );
     });
   });
   group('progress guard', () {
@@ -453,17 +553,23 @@ void main() {
       final token = await capture(StatsRange.last7Days);
       final p = pageOf(await stuck.page(token, null, 2));
       expect(p.nextCursor, ranking[1].cursor);
-      await expectLater(stuck.page(token, p.nextCursor, 2),
-          throwsA(isA<RankingOrderError>()));
+      await expectLater(
+        stuck.page(token, p.nextCursor, 2),
+        throwsA(isA<RankingOrderError>()),
+      );
     });
 
     test('entries out of rank order within a page fail with '
         'RankingOrderError', () async {
-      final shuffled =
-          TopTracksPager(snapshots, _CannedStats(db, ranking.reversed.toList()));
+      final shuffled = TopTracksPager(
+        snapshots,
+        _CannedStats(db, ranking.reversed.toList()),
+      );
       final token = await capture(StatsRange.last7Days);
-      await expectLater(shuffled.page(token, null, 2),
-          throwsA(isA<RankingOrderError>()));
+      await expectLater(
+        shuffled.page(token, null, 2),
+        throwsA(isA<RankingOrderError>()),
+      );
     });
 
     test('tied uuids order as SQLite does (UTF-8 bytes), so the guard does '
@@ -514,18 +620,21 @@ Future<List<List<String>>> traverseFrom(
   final pages = <List<String>>[];
   while (after != null) {
     final r = await pager.page(token, after, rankingPageSize);
-    if (r is! SnapshotPage<RankedPageEntry<TrackUI, String>,
-        RankCursor<String>>) {
+    if (r
+        is! SnapshotPage<
+          RankedPageEntry<TrackUI, String>,
+          RankCursor<String>
+        >) {
       fail('expected a page, got expired');
     }
     pages.add([for (final e in r.items) e.entry.entity.uuidId]);
-    if (pages.length > 4) fail('paging did not end; stuck after ${r.nextCursor}');
+    if (pages.length > 4)
+      fail('paging did not end; stuck after ${r.nextCursor}');
     after = r.nextCursor;
   }
   return pages;
 }
 
-Future<int> localIdOf(AppDatabase db, String uuid) async =>
-    (await (db.select(db.historyEvents)..where((t) => t.eventUuid.equals(uuid)))
-            .getSingle())
-        .localId;
+Future<int> localIdOf(AppDatabase db, String uuid) async => (await (db.select(
+  db.historyEvents,
+)..where((t) => t.eventUuid.equals(uuid))).getSingle()).localId;

@@ -21,9 +21,9 @@ class DownloadedOnlyBadge extends StatelessWidget {
               child: Text(
                 'Showing downloaded only',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],

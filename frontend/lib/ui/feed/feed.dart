@@ -136,7 +136,11 @@ enum RailState { loading, ready, error }
 /// A surface-supplied notice floated over a rail ([NewActivityNotice]).
 @immutable
 class RailNotice {
-  const RailNotice({required this.message, this.actionLabel, required this.onTap});
+  const RailNotice({
+    required this.message,
+    this.actionLabel,
+    required this.onTap,
+  });
 
   final String message;
   final String? actionLabel;
@@ -286,7 +290,9 @@ class _RailPosition extends ScrollPositionWithSingleContext {
   /// notifies, which is not allowed during build).
   void reanchor(double offset) {
     final current = activity;
-    final velocity = current is BallisticScrollActivity ? current.velocity : 0.0;
+    final velocity = current is BallisticScrollActivity
+        ? current.velocity
+        : 0.0;
     correctBy(offset - pixels);
     if (velocity == 0) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -323,6 +329,7 @@ class _EntityRailState extends State<_EntityRail> {
   /// when the [RailEngagement] value is unchanged (the user acted).
   bool _scrolling = false;
   bool _reportedScrolling = false;
+
   /// Bumped when the rail leaves `ready`, so the next ready list does not
   /// restore a stored offset meant for the previous result set.
   int _epoch = 0;
@@ -371,7 +378,8 @@ class _EntityRailState extends State<_EntityRail> {
     if (n is ScrollStartNotification) {
       // A drag, fling or animation: not a jump, which starts and ends in the
       // same call with the position idle and changes no value without a report.
-      if (!_controller.hasClients || !_controller.position.isScrollingNotifier.value) {
+      if (!_controller.hasClients ||
+          !_controller.position.isScrollingNotifier.value) {
         return false;
       }
       _scrolling = true;
@@ -481,7 +489,11 @@ class _EntityRailState extends State<_EntityRail> {
       ),
       RailState.ready => KeyedSubtree(
         // Part of the stored position's identity: a new token, a new start.
-        key: PageStorageKey<Object?>(('feed.rail.reset', section.resetToken, _epoch)),
+        key: PageStorageKey<Object?>((
+          'feed.rail.reset',
+          section.resetToken,
+          _epoch,
+        )),
         child: ListView.builder(
           key: PageStorageKey<String>('feed.rail.${section.id}'),
           controller: _controller,
@@ -525,10 +537,7 @@ class _EntityRailState extends State<_EntityRail> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: _titleRow(
-            Text(
-              section.title,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text(section.title, style: Theme.of(context).textTheme.titleMedium),
             section.trailing,
           ),
         ),

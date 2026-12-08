@@ -2,8 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:frontend/models/track_names.dart';
-import 'package:frontend/models/app_info.dart'
-    show isDownloadedAudioUnchanged;
+import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/byte_text.dart';
 import 'package:frontend/services/download_providers.dart';

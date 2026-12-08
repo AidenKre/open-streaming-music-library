@@ -86,8 +86,7 @@ void main() {
     expect(refreshes, greaterThanOrEqualTo(1));
   });
 
-  test('a re-read that still answers from the cache starts nothing',
-      () async {
+  test('a re-read that still answers from the cache starts nothing', () async {
     h.refreshCapabilities = () async => refreshes++;
     await rebuild();
     await h.verify();
@@ -126,20 +125,22 @@ void main() {
     expect(allocations(), ['allocate u-1']);
   });
 
-  test('a re-read that throws is not an error: the pass waits as before',
-      () async {
-    h.refreshCapabilities = () async {
-      refreshes++;
-      throw Exception('down');
-    };
-    await rebuild();
-    await h.verify();
-    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-    await h.pump();
+  test(
+    'a re-read that throws is not an error: the pass waits as before',
+    () async {
+      h.refreshCapabilities = () async {
+        refreshes++;
+        throw Exception('down');
+      };
+      await rebuild();
+      await h.verify();
+      await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+      await h.pump();
 
-    expect(refreshes, greaterThanOrEqualTo(1));
-    expect(h.api.calls, isEmpty);
-  });
+      expect(refreshes, greaterThanOrEqualTo(1));
+      expect(h.api.calls, isEmpty);
+    },
+  );
 
   group('wiring', () {
     test('the scope\'s manager re-reads /app/info: a cached answer, then a '

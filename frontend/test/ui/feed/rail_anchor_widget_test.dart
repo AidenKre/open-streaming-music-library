@@ -108,8 +108,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a tap after a prepend reaches the card under the pointer',
-        (tester) async {
+    testWidgets('a tap after a prepend reaches the card under the pointer', (
+      tester,
+    ) async {
       await pumpRail(tester, _rail(_ids(10)));
       rail(tester).jumpTo(_at(2, 30));
       await tester.pump();
@@ -132,8 +133,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a payload-only update does not move the rail',
-        (tester) async {
+    testWidgets('a payload-only update does not move the rail', (tester) async {
       await pumpRail(tester, _rail(_ids(10)));
       rail(tester).jumpTo(_at(3, 12));
       await tester.pump();
@@ -155,7 +155,11 @@ void main() {
         tester,
         // A newer entity arrives at the front in the same update, so the
         // same numeric offset would show a different card.
-        _rail(['n0', for (final id in _ids(10)) if (id != 't2') id]),
+        _rail([
+          'n0',
+          for (final id in _ids(10))
+            if (id != 't2') id,
+        ]),
       );
       expect(find.byKey(const ValueKey('track:t2')), findsNothing);
       expect(dx(tester, 't3'), closeTo(before, 1e-6));
@@ -181,8 +185,9 @@ void main() {
 
   // During a fling the correction must survive the next frame, even when
   // the item count is unchanged (Home at its cap).
-  testWidgets('a reorder during a fling keeps the anchor on the next frame',
-      (tester) async {
+  testWidgets('a reorder during a fling keeps the anchor on the next frame', (
+    tester,
+  ) async {
     await pumpRail(tester, _rail(_ids(20)));
     rail(tester).jumpTo(1000);
     await tester.pump();
@@ -265,8 +270,7 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('scrolling back to the start by hand hides it',
-        (tester) async {
+    testWidgets('scrolling back to the start by hand hides it', (tester) async {
       await pumpRail(tester, _rail(_ids(10)), newActivityLabel: 'New activity');
       rail(tester).jumpTo(_at(2, 30));
       await tester.pump();

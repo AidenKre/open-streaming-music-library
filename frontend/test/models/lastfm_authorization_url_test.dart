@@ -22,15 +22,16 @@ void main() {
     expect(url.uri.queryParameters, {'api_key': _key, 'token': _token});
   });
 
-  test('parameter order does not matter; percent-encoded values are kept',
-      () {
+  test('parameter order does not matter; percent-encoded values are kept', () {
     expect(
       LastfmAuthorizationUrl.tryParse(
-          'https://www.last.fm/api/auth/?token=$_token&api_key=$_key'),
+        'https://www.last.fm/api/auth/?token=$_token&api_key=$_key',
+      ),
       isNotNull,
     );
     final encoded = LastfmAuthorizationUrl.tryParse(
-        'https://www.last.fm/api/auth/?api_key=$_key&token=a%2Bb%3Dc');
+      'https://www.last.fm/api/auth/?api_key=$_key&token=a%2Bb%3Dc',
+    );
     expect(encoded, isNotNull);
     expect(encoded!.uri.queryParameters['token'], 'a+b=c');
   });
@@ -57,7 +58,8 @@ void main() {
         'https://www.last.fm./api/auth/?api_key=$_key&token=$_token',
     'ip host': 'https://127.0.0.1/api/auth/?api_key=$_key&token=$_token',
     // user-info and port
-    'user-info': 'https://user@www.last.fm/api/auth/?api_key=$_key&token=$_token',
+    'user-info':
+        'https://user@www.last.fm/api/auth/?api_key=$_key&token=$_token',
     'user-info disguise':
         'https://www.last.fm@evil.example/api/auth/?api_key=$_key&token=$_token',
     'user and password':
@@ -72,7 +74,8 @@ void main() {
         'https://www.last.fm/api/auth/../x?api_key=$_key&token=$_token',
     'dot-dot that normalizes back to auth':
         'https://www.last.fm/api/x/../auth/?api_key=$_key&token=$_token',
-    'dot segment': 'https://www.last.fm/api/./auth/?api_key=$_key&token=$_token',
+    'dot segment':
+        'https://www.last.fm/api/./auth/?api_key=$_key&token=$_token',
     'encoded dot-dot':
         'https://www.last.fm/api/auth/%2e%2e/x?api_key=$_key&token=$_token',
     'no trailing slash':
@@ -110,18 +113,19 @@ void main() {
     'token without value': 'https://www.last.fm/api/auth/?api_key=$_key&token',
     'uppercase parameter name':
         'https://www.last.fm/api/auth/?API_KEY=$_key&token=$_token',
-    'empty pair':
-        'https://www.last.fm/api/auth/?api_key=$_key&&token=$_token',
+    'empty pair': 'https://www.last.fm/api/auth/?api_key=$_key&&token=$_token',
     // fragment
     'fragment': '$_ok#x',
     'empty fragment': '$_ok#',
-    'fragment hiding the host': 'https://evil.example#https://www.last.fm/api/auth/',
+    'fragment hiding the host':
+        'https://evil.example#https://www.last.fm/api/auth/',
     // whitespace and controls
     'leading space': ' $_ok',
     'trailing space': '$_ok ',
     'trailing newline': '$_ok\n',
     'tab inside': 'https://www.last.fm/api/auth/?api_key=$_key&\ttoken=$_token',
-    'control character': 'https://www.last.fm/api/auth/?api_key=$_key&token=a\u0000b',
+    'control character':
+        'https://www.last.fm/api/auth/?api_key=$_key&token=a\u0000b',
     'space in token': 'https://www.last.fm/api/auth/?api_key=$_key&token=a b',
     // garbage
     'empty': '',
@@ -130,8 +134,11 @@ void main() {
 
   for (final entry in refused.entries) {
     test('refused: ${entry.key}', () {
-      expect(LastfmAuthorizationUrl.tryParse(entry.value), isNull,
-          reason: entry.key);
+      expect(
+        LastfmAuthorizationUrl.tryParse(entry.value),
+        isNull,
+        reason: entry.key,
+      );
     });
   }
 
@@ -143,7 +150,11 @@ void main() {
 
   test('the value never prints the URL, its key or its token', () {
     final url = LastfmAuthorizationUrl.tryParse(_ok)!;
-    for (final text in [url.toString(), '$url', [url].toString()]) {
+    for (final text in [
+      url.toString(),
+      '$url',
+      [url].toString(),
+    ]) {
       expect(text.contains(_key), isFalse);
       expect(text.contains(_token), isFalse);
       expect(text.contains('last.fm'), isFalse);

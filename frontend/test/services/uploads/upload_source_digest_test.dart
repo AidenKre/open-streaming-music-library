@@ -29,20 +29,22 @@ void main() {
   });
 
   group('digestUploadSource', () {
-    test('the digest of a 3-chunk stream equals the independent fixture',
-        () async {
-      final source = MemoryUploadSource([
-        'a'.codeUnits,
-        'b'.codeUnits,
-        'c'.codeUnits,
-      ]);
+    test(
+      'the digest of a 3-chunk stream equals the independent fixture',
+      () async {
+        final source = MemoryUploadSource([
+          'a'.codeUnits,
+          'b'.codeUnits,
+          'c'.codeUnits,
+        ]);
 
-      final digest = await digestUploadSource(source);
+        final digest = await digestUploadSource(source);
 
-      expect(digest.sha256, _abcSha256);
-      expect(digest.length, 3);
-      expect(source.opens, 1);
-    });
+        expect(digest.sha256, _abcSha256);
+        expect(digest.length, 3);
+        expect(source.opens, 1);
+      },
+    );
 
     test('chunk boundaries do not change the digest', () async {
       final bytes = _pattern();
@@ -90,10 +92,11 @@ void main() {
     });
 
     test('a read failure mid-stream is UploadSourceUnavailable', () async {
-      final source = MemoryUploadSource(
-        ['a'.codeUnits, 'b'.codeUnits, 'c'.codeUnits],
-        failAfterChunks: 2,
-      );
+      final source = MemoryUploadSource([
+        'a'.codeUnits,
+        'b'.codeUnits,
+        'c'.codeUnits,
+      ], failAfterChunks: 2);
 
       await expectLater(
         digestUploadSource(source),
@@ -103,17 +106,19 @@ void main() {
   });
 
   group('FileUploadSource', () {
-    test('open stats the file; the name defaults to the last path segment',
-        () async {
-      final file = File('${dir.path}/My Song.flac');
-      await file.writeAsBytes(_pattern());
+    test(
+      'open stats the file; the name defaults to the last path segment',
+      () async {
+        final file = File('${dir.path}/My Song.flac');
+        await file.writeAsBytes(_pattern());
 
-      final source = await FileUploadSource.open(file.path);
+        final source = await FileUploadSource.open(file.path);
 
-      expect(source.displayName, 'My Song.flac');
-      expect(source.length, _patternLength);
-      expect(source.path, file.path);
-    });
+        expect(source.displayName, 'My Song.flac');
+        expect(source.length, _patternLength);
+        expect(source.path, file.path);
+      },
+    );
 
     test('an explicit display name is kept apart from the path', () async {
       final file = File('${dir.path}/x.bin');
@@ -128,22 +133,24 @@ void main() {
       expect(source.toString(), isNot(contains(dir.path)));
     });
 
-    test('a file streams in bounded chunks, digest matches the fixture',
-        () async {
-      final file = File('${dir.path}/song.flac');
-      await file.writeAsBytes(_pattern());
-      final source = await FileUploadSource.open(file.path);
+    test(
+      'a file streams in bounded chunks, digest matches the fixture',
+      () async {
+        final file = File('${dir.path}/song.flac');
+        await file.writeAsBytes(_pattern());
+        final source = await FileUploadSource.open(file.path);
 
-      final sizes = <int>[];
-      await for (final chunk in source.openRead()) {
-        sizes.add(chunk.length);
-      }
+        final sizes = <int>[];
+        await for (final chunk in source.openRead()) {
+          sizes.add(chunk.length);
+        }
 
-      expect(sizes.fold<int>(0, (a, b) => a + b), _patternLength);
-      expect(sizes.length, greaterThan(1));
-      expect(sizes.every((n) => n <= 64 * 1024), isTrue);
-      expect((await digestUploadSource(source)).sha256, _patternSha256);
-    });
+        expect(sizes.fold<int>(0, (a, b) => a + b), _patternLength);
+        expect(sizes.length, greaterThan(1));
+        expect(sizes.every((n) => n <= 64 * 1024), isTrue);
+        expect((await digestUploadSource(source)).sha256, _patternSha256);
+      },
+    );
 
     test('every openRead is a new stream over the whole file', () async {
       final file = File('${dir.path}/song.flac');
@@ -185,18 +192,21 @@ void main() {
 
     // A file the app may no longer read is unavailable (reselect), never a
     // changed file.
-    test('a file the app may no longer read is unavailable when read',
-        skip: skipUnlessChmodDenies, () async {
-      final file = File('${dir.path}/song.flac');
-      await file.writeAsBytes('abc'.codeUnits);
-      final source = await FileUploadSource.open(file.path);
-      await Process.run('chmod', ['000', file.path]);
-      addTearDown(() => Process.run('chmod', ['600', file.path]));
+    test(
+      'a file the app may no longer read is unavailable when read',
+      skip: skipUnlessChmodDenies,
+      () async {
+        final file = File('${dir.path}/song.flac');
+        await file.writeAsBytes('abc'.codeUnits);
+        final source = await FileUploadSource.open(file.path);
+        await Process.run('chmod', ['000', file.path]);
+        addTearDown(() => Process.run('chmod', ['600', file.path]));
 
-      await expectLater(
-        digestUploadSource(source),
-        throwsA(isA<UploadSourceUnavailable>()),
-      );
-    });
+        await expectLater(
+          digestUploadSource(source),
+          throwsA(isA<UploadSourceUnavailable>()),
+        );
+      },
+    );
   });
 }

@@ -71,10 +71,13 @@ Future<void> _seedTrack(AppDatabase db) async {
     'bitrate_kbps, sample_rate_hz, channels, has_album_art) '
     "VALUES ('u1', 'Old', 'OldA', 'OldAlb', 1, 1, 1, 2, 0)",
   );
-  final rowid = (await db
-          .customSelect("SELECT rowid AS r FROM trackmetadata WHERE uuid_id = 'u1'")
-          .getSingle())
-      .read<int>('r');
+  final rowid =
+      (await db
+              .customSelect(
+                "SELECT rowid AS r FROM trackmetadata WHERE uuid_id = 'u1'",
+              )
+              .getSingle())
+          .read<int>('r');
   await db.customStatement(
     'INSERT INTO fts_tracks(rowid, title, artist_name, album_name) '
     "VALUES (?, 'Old', 'OldA', 'OldAlb')",
@@ -112,52 +115,61 @@ void main() {
   });
 
   http.Client transport() => MockClient((req) async {
-        final auth = req.headers['Authorization'];
-        _log.add('${req.method} ${req.url.path}'
-            '${auth == null ? '' : ' [$auth]'}');
-        const json = {'content-type': 'application/json'};
-        switch ('${req.method} ${req.url.path}') {
-          case 'POST /auth/login':
-            return http.Response(
-                jsonEncode({
-                  'token': 'tok-new',
-                  'media_token': 'med-new',
-                  'server_instance_id': 'inst-1',
-                  'user': {
-                    'id': 7,
-                    'username': 'alice',
-                    'is_admin': false,
-                    'is_master_admin': false,
-                  },
-                }),
-                200,
-                headers: json);
-          case 'POST /auth/logout':
-            return http.Response('', 204);
-          case 'PATCH /tracks/u1':
-            return http.Response(
-                jsonEncode(
-                    {'uuid_id': 'u1', 'revision': 6, 'master_written': false}),
-                200,
-                headers: json);
-          case 'POST /history':
-            final events = (jsonDecode(req.body)['events'] as List)
-                .map((e) => (e as Map)['event_uuid'] as String)
-                .toList();
-            return http.Response(jsonEncode({'acknowledged': events}), 200,
-                headers: json);
-          case 'GET /history/changes':
-            return http.Response(
-                jsonEncode(
-                    {'events': [], 'nextCursor': null, 'latestRevision': 0}),
-                200,
-                headers: json);
-        }
-        return http.Response('{}', 200, headers: json);
-      });
+    final auth = req.headers['Authorization'];
+    _log.add(
+      '${req.method} ${req.url.path}'
+      '${auth == null ? '' : ' [$auth]'}',
+    );
+    const json = {'content-type': 'application/json'};
+    switch ('${req.method} ${req.url.path}') {
+      case 'POST /auth/login':
+        return http.Response(
+          jsonEncode({
+            'token': 'tok-new',
+            'media_token': 'med-new',
+            'server_instance_id': 'inst-1',
+            'user': {
+              'id': 7,
+              'username': 'alice',
+              'is_admin': false,
+              'is_master_admin': false,
+            },
+          }),
+          200,
+          headers: json,
+        );
+      case 'POST /auth/logout':
+        return http.Response('', 204);
+      case 'PATCH /tracks/u1':
+        return http.Response(
+          jsonEncode({'uuid_id': 'u1', 'revision': 6, 'master_written': false}),
+          200,
+          headers: json,
+        );
+      case 'POST /history':
+        final events = (jsonDecode(req.body)['events'] as List)
+            .map((e) => (e as Map)['event_uuid'] as String)
+            .toList();
+        return http.Response(
+          jsonEncode({'acknowledged': events}),
+          200,
+          headers: json,
+        );
+      case 'GET /history/changes':
+        return http.Response(
+          jsonEncode({'events': [], 'nextCursor': null, 'latestRevision': 0}),
+          200,
+          headers: json,
+        );
+    }
+    return http.Response('{}', 200, headers: json);
+  });
 
   /// A scope with real credentials (A before logout, C after the rebuild).
-  ProviderContainer signedInScope(Credentials credentials, ControlledGate gate) {
+  ProviderContainer signedInScope(
+    Credentials credentials,
+    ControlledGate gate,
+  ) {
     return testContainer(
       db: db,
       gate: gate.gate,
@@ -169,8 +181,11 @@ void main() {
         credentialStoreProvider.overrideWithValue(store),
         localQuiescablesProvider.overrideWithValue(const []),
         localResettablesProvider.overrideWithValue([_Wipe(), store]),
-        appInfoProvider
-            .overrideWith((ref) async => const AppInfo(features: FeatureBlocks(history: HistoryFeature(version: 1)))),
+        appInfoProvider.overrideWith(
+          (ref) async => const AppInfo(
+            features: FeatureBlocks(history: HistoryFeature(version: 1)),
+          ),
+        ),
         onSessionChangedProvider.overrideWithValue(() async => rebuilds++),
       ],
     );
@@ -185,8 +200,9 @@ void main() {
       api: testApiClient('http://s', t),
       gate: gateA.gate,
       overrides: [
-        unauthenticatedApiClientProvider
-            .overrideWithValue((url) => testApiClient(url, t)),
+        unauthenticatedApiClientProvider.overrideWithValue(
+          (url) => testApiClient(url, t),
+        ),
         credentialStoreProvider.overrideWithValue(store),
         downloadDirectoryProvider.overrideWithValue(() async => dir),
         localQuiescablesProvider.overrideWithValue(const []),
@@ -201,25 +217,34 @@ void main() {
   Future<int> pendingEdits() =>
       count('SELECT COUNT(*) AS n FROM pending_edits');
   Future<int> unsentPlays() => count(
-      'SELECT COUNT(*) AS n FROM history_events WHERE pending_upload = 1');
+    'SELECT COUNT(*) AS n FROM history_events WHERE pending_upload = 1',
+  );
   Future<int> queueItems() =>
       count('SELECT COUNT(*) AS n FROM queue_session_items');
 
   test('logout, same-user login, then the queued edit and play go out with '
       'the new token and the saved queue reads back', () async {
     // --- Scope A: signed in, with unsent work and a saved queue. ---
-    final bindingA = await seedTestBinding(db,
-        baseUrl: 'http://s', instanceId: 'inst-1', userId: 7);
+    final bindingA = await seedTestBinding(
+      db,
+      baseUrl: 'http://s',
+      instanceId: 'inst-1',
+      userId: 7,
+    );
     await _seedTrack(db);
     final a = signedInScope(_oldCredentials, gateA);
     await verifyGate(gateA, url: 'http://s', instanceId: 'inst-1');
-    await a.read(editOutboxProvider).enqueue(
+    await a
+        .read(editOutboxProvider)
+        .enqueue(
           uuidId: 'u1',
           edit: const MetadataEdit.empty().set('title', 'New'),
           writeMode: EditWriteMode.dbOnly,
           baseRevision: 5,
         );
-    await a.read(historyRepositoryProvider).insertLocal(
+    await a
+        .read(historyRepositoryProvider)
+        .insertLocal(
           bindingA,
           HistoryEventPayload(
             eventUuid: 'play-1',
@@ -241,8 +266,9 @@ void main() {
 
     // --- Logout. ---
     await a.read(sessionServiceProvider).logout();
-    expect(_log, ['POST /auth/logout [Bearer tok-old]'],
-        reason: 'only the revoke is sent: no edit, no play');
+    expect(_log, [
+      'POST /auth/logout [Bearer tok-old]',
+    ], reason: 'only the revoke is sent: no edit, no play');
     expect(rebuilds, 1);
     expect(secure.values, isEmpty, reason: 'the credentials are deleted');
     final rotated = (await ServerBindingRepository(db).current())!;
@@ -255,23 +281,25 @@ void main() {
 
     // --- Scope B: the same user logs in again (the same pair). ---
     final b = logInScope();
-    final outcome =
-        await b.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+    final outcome = await b
+        .read(sessionServiceProvider)
+        .login('alice', 'pw-alice-1');
     expect(outcome, isA<SignInSucceeded>());
-    expect(_log, ['POST /auth/login'],
-        reason: 'no wipe, nothing else sent');
+    expect(_log, ['POST /auth/login'], reason: 'no wipe, nothing else sent');
     expect(rebuilds, 2);
     final relogged = (await ServerBindingRepository(db).current())!;
-    expect(relogged.localBindingId, rotated.localBindingId,
-        reason: 'the same-pair login keeps the row');
+    expect(
+      relogged.localBindingId,
+      rotated.localBindingId,
+      reason: 'the same-pair login keeps the row',
+    );
     expect(await pendingEdits(), 1);
     expect(await unsentPlays(), 1);
     expect(await queueItems(), 1);
     _log.clear();
 
     // --- Scope C: the next launch reads what was stored. ---
-    final stored =
-        await CredentialStore(secure: secure, directory: dir).read();
+    final stored = await CredentialStore(secure: secure, directory: dir).read();
     expect(stored, isNotNull);
     expect(stored!.token, 'tok-new');
     final c = signedInScope(stored, gateC);

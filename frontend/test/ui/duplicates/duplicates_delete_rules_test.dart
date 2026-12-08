@@ -92,13 +92,13 @@ void main() {
 
   List<Override> overrides() => [
     deleteJobsManagerProvider.overrideWithValue(manager),
-    deletionReviewControllerFactoryProvider.overrideWithValue(
-      (TrackSelectionControls _) {
-        final r = FakeDeletionReviewControls();
-        reviews.add(r);
-        return r;
-      },
-    ),
+    deletionReviewControllerFactoryProvider.overrideWithValue((
+      TrackSelectionControls _,
+    ) {
+      final r = FakeDeletionReviewControls();
+      reviews.add(r);
+      return r;
+    }),
     trackSelectionControllerFactoryProvider.overrideWithValue(() {
       final s = FakeTrackSelectionControls();
       selections.add(s);
@@ -116,107 +116,268 @@ void main() {
     // (row name, jobs, blocked for a1|b1)
     final rows = <(String, List<DeleteJob>, bool)>[
       ('no job', [], false),
-      ('a job on other tracks only', [
-        _job('op', DeleteJobPhase.running, ['x9']),
-      ], false),
-      ('submitting (not yet answered)', [
-        _job('op', DeleteJobPhase.submitting, ['b1']),
-      ], true),
-      ('unconfirmed (answer lost)', [
-        _job('op', DeleteJobPhase.unconfirmed, ['b1']),
-      ], true),
-      ('accepted, the copy pending', [
-        _job('op', DeleteJobPhase.accepted, ['b1'],
-            items: [_item('b1', DeleteItemStatus.pending)]),
-      ], true),
-      ('accepted with no items yet (an unreadable receipt)', [
-        _job('op', DeleteJobPhase.accepted, ['b1']),
-      ], true),
-      ('running, the copy running', [
-        _job('op', DeleteJobPhase.running, ['b1'],
-            items: [_item('b1', DeleteItemStatus.running)]),
-      ], true),
-      ('running, the copy already refused (conflict) while another target '
-          'still runs: the job is not finished', [
-        _job('op', DeleteJobPhase.running, ['b1', 'x9'], items: [
-          _item('b1', DeleteItemStatus.conflict, error: 'conflict'),
-          _item('x9', DeleteItemStatus.running),
-        ]),
-      ], true),
-      ('rejected by the server', [
-        _job('op', DeleteJobPhase.rejected, ['b1'],
-            rejectionCode: 'track_pending_deletion'),
-      ], false),
-      ('completed: the copy deleted', [
-        _job('op', DeleteJobPhase.completed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.deleted)]),
-      ], true),
-      ('completed: the copy already deleted', [
-        _job('op', DeleteJobPhase.completed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.alreadyDeleted)]),
-      ], true),
-      ('partial: the copy deleted, another target not', [
-        _job('op', DeleteJobPhase.partial, ['b1', 'x9'], items: [
-          _item('b1', DeleteItemStatus.deleted),
-          _item('x9', DeleteItemStatus.conflict, error: 'conflict'),
-        ]),
-      ], true),
-      ('failed: the copy not deleted (conflict)', [
-        _job('op', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.conflict, error: 'conflict')]),
-      ], false),
-      ('failed: the copy not deleted (busy)', [
-        _job('op', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.busy, error: 'busy')]),
-      ], false),
-      ('failed: the copy not deleted (failed, not_found)', [
-        _job('op', DeleteJobPhase.failed, ['b1'], items: [
-          _item('b1', DeleteItemStatus.failed, error: 'not_found'),
-        ]),
-      ], false),
-      ('partial: the copy not deleted (conflict), another target deleted', [
-        _job('op', DeleteJobPhase.partial, ['b1', 'x9'], items: [
-          _item('b1', DeleteItemStatus.conflict, error: 'conflict'),
-          _item('x9', DeleteItemStatus.deleted),
-        ]),
-      ], false),
-      ('failed: an outcome this app does not know', [
-        _job('op', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.unrecognized)]),
-      ], true),
-      ('defensive: finished with no outcome for the copy', [
-        _job('op', DeleteJobPhase.failed, ['b1'],
-            items: [_item('x9', DeleteItemStatus.conflict, error: 'conflict')]),
-      ], true),
-      ('the other member (a1) being deleted blocks too', [
-        _job('op', DeleteJobPhase.running, ['a1']),
-      ], true),
-      ('both copies in one job: one deleted, one not', [
-        _job('op', DeleteJobPhase.partial, ['a1', 'b1'], items: [
-          _item('a1', DeleteItemStatus.conflict, error: 'conflict'),
-          _item('b1', DeleteItemStatus.deleted),
-        ]),
-      ], true),
-      ('both copies in one job: neither deleted', [
-        _job('op', DeleteJobPhase.failed, ['a1', 'b1'], items: [
-          _item('a1', DeleteItemStatus.conflict, error: 'conflict'),
-          _item('b1', DeleteItemStatus.busy, error: 'busy'),
-        ]),
-      ], false),
-      ('two jobs: an old one that freed the copy, a newer one running', [
-        _job('op-1', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.busy, error: 'busy')]),
-        _job('op-2', DeleteJobPhase.running, ['b1']),
-      ], true),
-      ('two jobs: an old one running, a newer one rejected', [
-        _job('op-1', DeleteJobPhase.running, ['b1']),
-        _job('op-2', DeleteJobPhase.rejected, ['b1']),
-      ], true),
-      ('two jobs, both freed the copy', [
-        _job('op-1', DeleteJobPhase.rejected, ['b1']),
-        _job('op-2', DeleteJobPhase.failed, ['a1'],
-            items: [_item('a1', DeleteItemStatus.conflict, error: 'conflict')]),
-      ], false),
+      (
+        'a job on other tracks only',
+        [
+          _job('op', DeleteJobPhase.running, ['x9']),
+        ],
+        false,
+      ),
+      (
+        'submitting (not yet answered)',
+        [
+          _job('op', DeleteJobPhase.submitting, ['b1']),
+        ],
+        true,
+      ),
+      (
+        'unconfirmed (answer lost)',
+        [
+          _job('op', DeleteJobPhase.unconfirmed, ['b1']),
+        ],
+        true,
+      ),
+      (
+        'accepted, the copy pending',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.accepted,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.pending)],
+          ),
+        ],
+        true,
+      ),
+      (
+        'accepted with no items yet (an unreadable receipt)',
+        [
+          _job('op', DeleteJobPhase.accepted, ['b1']),
+        ],
+        true,
+      ),
+      (
+        'running, the copy running',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.running,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.running)],
+          ),
+        ],
+        true,
+      ),
+      (
+        'running, the copy already refused (conflict) while another target '
+            'still runs: the job is not finished',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.running,
+            ['b1', 'x9'],
+            items: [
+              _item('b1', DeleteItemStatus.conflict, error: 'conflict'),
+              _item('x9', DeleteItemStatus.running),
+            ],
+          ),
+        ],
+        true,
+      ),
+      (
+        'rejected by the server',
+        [
+          _job('op', DeleteJobPhase.rejected, [
+            'b1',
+          ], rejectionCode: 'track_pending_deletion'),
+        ],
+        false,
+      ),
+      (
+        'completed: the copy deleted',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.completed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.deleted)],
+          ),
+        ],
+        true,
+      ),
+      (
+        'completed: the copy already deleted',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.completed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.alreadyDeleted)],
+          ),
+        ],
+        true,
+      ),
+      (
+        'partial: the copy deleted, another target not',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.partial,
+            ['b1', 'x9'],
+            items: [
+              _item('b1', DeleteItemStatus.deleted),
+              _item('x9', DeleteItemStatus.conflict, error: 'conflict'),
+            ],
+          ),
+        ],
+        true,
+      ),
+      (
+        'failed: the copy not deleted (conflict)',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.conflict, error: 'conflict')],
+          ),
+        ],
+        false,
+      ),
+      (
+        'failed: the copy not deleted (busy)',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.busy, error: 'busy')],
+          ),
+        ],
+        false,
+      ),
+      (
+        'failed: the copy not deleted (failed, not_found)',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.failed, error: 'not_found')],
+          ),
+        ],
+        false,
+      ),
+      (
+        'partial: the copy not deleted (conflict), another target deleted',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.partial,
+            ['b1', 'x9'],
+            items: [
+              _item('b1', DeleteItemStatus.conflict, error: 'conflict'),
+              _item('x9', DeleteItemStatus.deleted),
+            ],
+          ),
+        ],
+        false,
+      ),
+      (
+        'failed: an outcome this app does not know',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.unrecognized)],
+          ),
+        ],
+        true,
+      ),
+      (
+        'defensive: finished with no outcome for the copy',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('x9', DeleteItemStatus.conflict, error: 'conflict')],
+          ),
+        ],
+        true,
+      ),
+      (
+        'the other member (a1) being deleted blocks too',
+        [
+          _job('op', DeleteJobPhase.running, ['a1']),
+        ],
+        true,
+      ),
+      (
+        'both copies in one job: one deleted, one not',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.partial,
+            ['a1', 'b1'],
+            items: [
+              _item('a1', DeleteItemStatus.conflict, error: 'conflict'),
+              _item('b1', DeleteItemStatus.deleted),
+            ],
+          ),
+        ],
+        true,
+      ),
+      (
+        'both copies in one job: neither deleted',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['a1', 'b1'],
+            items: [
+              _item('a1', DeleteItemStatus.conflict, error: 'conflict'),
+              _item('b1', DeleteItemStatus.busy, error: 'busy'),
+            ],
+          ),
+        ],
+        false,
+      ),
+      (
+        'two jobs: an old one that freed the copy, a newer one running',
+        [
+          _job(
+            'op-1',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.busy, error: 'busy')],
+          ),
+          _job('op-2', DeleteJobPhase.running, ['b1']),
+        ],
+        true,
+      ),
+      (
+        'two jobs: an old one running, a newer one rejected',
+        [
+          _job('op-1', DeleteJobPhase.running, ['b1']),
+          _job('op-2', DeleteJobPhase.rejected, ['b1']),
+        ],
+        true,
+      ),
+      (
+        'two jobs, both freed the copy',
+        [
+          _job('op-1', DeleteJobPhase.rejected, ['b1']),
+          _job(
+            'op-2',
+            DeleteJobPhase.failed,
+            ['a1'],
+            items: [_item('a1', DeleteItemStatus.conflict, error: 'conflict')],
+          ),
+        ],
+        false,
+      ),
     ];
 
     for (final (name, jobs, expected) in rows) {
@@ -233,28 +394,38 @@ void main() {
       });
     }
 
-    test('a copy being deleted blocks every pair it is in, and only those',
-        () async {
-      await h.open(extra: overrides());
-      setJobs([_job('op', DeleteJobPhase.running, ['b1'])]);
-      expect(blocked('a1|b1'), isTrue);
-      expect(blocked('b1|c1'), isTrue);
-      expect(blocked('a2|b2'), isFalse);
-      setJobs([_job('op', DeleteJobPhase.running, ['a1'])]);
-      expect(blocked('a1|b1'), isTrue);
-      expect(blocked('b1|c1'), isFalse);
-    });
+    test(
+      'a copy being deleted blocks every pair it is in, and only those',
+      () async {
+        await h.open(extra: overrides());
+        setJobs([
+          _job('op', DeleteJobPhase.running, ['b1']),
+        ]);
+        expect(blocked('a1|b1'), isTrue);
+        expect(blocked('b1|c1'), isTrue);
+        expect(blocked('a2|b2'), isFalse);
+        setJobs([
+          _job('op', DeleteJobPhase.running, ['a1']),
+        ]);
+        expect(blocked('a1|b1'), isTrue);
+        expect(blocked('b1|c1'), isFalse);
+      },
+    );
 
-    test('jobs started elsewhere count as soon as the manager knows them',
-        () async {
-      await h.open(extra: overrides());
-      expect(blocked('a1|b1'), isFalse);
-      var notified = 0;
-      h.dup.addListener(() => notified++);
-      setJobs([_job('op', DeleteJobPhase.submitting, ['b1'])]);
-      expect(notified, greaterThan(0));
-      expect(blocked('a1|b1'), isTrue);
-    });
+    test(
+      'jobs started elsewhere count as soon as the manager knows them',
+      () async {
+        await h.open(extra: overrides());
+        expect(blocked('a1|b1'), isFalse);
+        var notified = 0;
+        h.dup.addListener(() => notified++);
+        setJobs([
+          _job('op', DeleteJobPhase.submitting, ['b1']),
+        ]);
+        expect(notified, greaterThan(0));
+        expect(blocked('a1|b1'), isTrue);
+      },
+    );
   });
 
   group('deleteBlocked: a deletion submitted here', () {
@@ -275,20 +446,26 @@ void main() {
       expect(status('a1|b1'), isNull);
     });
 
-    test('deleting the other member leaves the pairs of the kept copy free',
-        () async {
-      await h.open(extra: overrides());
-      await submit('a1|b1', 'a1');
-      expect(blocked('a1|b1'), isTrue);
-      expect(blocked('b1|c1'), isFalse);
-    });
+    test(
+      'deleting the other member leaves the pairs of the kept copy free',
+      () async {
+        await h.open(extra: overrides());
+        await submit('a1|b1', 'a1');
+        expect(blocked('a1|b1'), isTrue);
+        expect(blocked('b1|c1'), isFalse);
+      },
+    );
 
     test('once the manager lists the job, the job decides', () async {
       await h.open(extra: overrides());
       await submit('a1|b1', 'b1');
-      setJobs([_job('op-x', DeleteJobPhase.rejected, ['b1'])]);
+      setJobs([
+        _job('op-x', DeleteJobPhase.rejected, ['b1']),
+      ]);
       expect(blocked('a1|b1'), isFalse);
-      setJobs([_job('op-x', DeleteJobPhase.running, ['b1'])]);
+      setJobs([
+        _job('op-x', DeleteJobPhase.running, ['b1']),
+      ]);
       expect(blocked('a1|b1'), isTrue);
     });
 
@@ -304,62 +481,152 @@ void main() {
     // (row name, jobs, status of a1|b1)
     final rows = <(String, List<DeleteJob>, String?)>[
       ('no job', [], null),
-      ('a job on other tracks only', [
-        _job('op', DeleteJobPhase.running, ['x9']),
-      ], null),
-      ('submitting', [
-        _job('op', DeleteJobPhase.submitting, ['b1']),
-      ], 'Sending to the server'),
-      ('unconfirmed', [
-        _job('op', DeleteJobPhase.unconfirmed, ['b1']),
-      ], 'Checking with the server: the answer was lost. It will not be sent '
-          'again until the answer is known.'),
-      ('accepted with no items yet', [
-        _job('op', DeleteJobPhase.accepted, ['b1']),
-      ], 'Accepted by the server'),
-      ('accepted, the copy pending: the copy\'s outcome', [
-        _job('op', DeleteJobPhase.accepted, ['b1'],
-            items: [_item('b1', DeleteItemStatus.pending)]),
-      ], 'Waiting to be deleted'),
-      ('running, the copy running', [
-        _job('op', DeleteJobPhase.running, ['b1'],
-            items: [_item('b1', DeleteItemStatus.running)]),
-      ], 'Deleting'),
-      ('rejected, a known code', [
-        _job('op', DeleteJobPhase.rejected, ['b1'],
-            rejectionCode: 'track_pending_deletion'),
-      ], 'A track in this request is already being deleted. Nothing was '
-          'deleted.'),
-      ('rejected, no code', [
-        _job('op', DeleteJobPhase.rejected, ['b1']),
-      ], 'The server refused this request. Nothing was deleted.'),
-      ('completed, the copy deleted', [
-        _job('op', DeleteJobPhase.completed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.deleted)]),
-      ], 'Deleted'),
-      ('failed, the copy refused (conflict)', [
-        _job('op', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.conflict, error: 'conflict')]),
-      ], 'Not deleted: the track changed after you selected it'),
-      ('failed, an outcome this app does not know', [
-        _job('op', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.unrecognized)]),
-      ], 'Status unknown'),
-      ('defensive: finished with outcomes for other targets only: the job', [
-        _job('op', DeleteJobPhase.partial, ['b1', 'x9'],
-            items: [_item('x9', DeleteItemStatus.deleted)]),
-      ], 'Some tracks were not deleted'),
-      ('both copies in one job: the first outcome in the job\'s order', [
-        _job('op', DeleteJobPhase.partial, ['b1', 'a1'], items: [
-          _item('b1', DeleteItemStatus.busy, error: 'busy'),
-          _item('a1', DeleteItemStatus.deleted),
-        ]),
-      ], 'Not deleted: the server was working on it'),
-      ('two jobs: the newest decides', [
-        _job('op-1', DeleteJobPhase.failed, ['b1'],
-            items: [_item('b1', DeleteItemStatus.busy, error: 'busy')]),
-        _job('op-2', DeleteJobPhase.submitting, ['a1']),
-      ], 'Sending to the server'),
+      (
+        'a job on other tracks only',
+        [
+          _job('op', DeleteJobPhase.running, ['x9']),
+        ],
+        null,
+      ),
+      (
+        'submitting',
+        [
+          _job('op', DeleteJobPhase.submitting, ['b1']),
+        ],
+        'Sending to the server',
+      ),
+      (
+        'unconfirmed',
+        [
+          _job('op', DeleteJobPhase.unconfirmed, ['b1']),
+        ],
+        'Checking with the server: the answer was lost. It will not be sent '
+            'again until the answer is known.',
+      ),
+      (
+        'accepted with no items yet',
+        [
+          _job('op', DeleteJobPhase.accepted, ['b1']),
+        ],
+        'Accepted by the server',
+      ),
+      (
+        'accepted, the copy pending: the copy\'s outcome',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.accepted,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.pending)],
+          ),
+        ],
+        'Waiting to be deleted',
+      ),
+      (
+        'running, the copy running',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.running,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.running)],
+          ),
+        ],
+        'Deleting',
+      ),
+      (
+        'rejected, a known code',
+        [
+          _job('op', DeleteJobPhase.rejected, [
+            'b1',
+          ], rejectionCode: 'track_pending_deletion'),
+        ],
+        'A track in this request is already being deleted. Nothing was '
+            'deleted.',
+      ),
+      (
+        'rejected, no code',
+        [
+          _job('op', DeleteJobPhase.rejected, ['b1']),
+        ],
+        'The server refused this request. Nothing was deleted.',
+      ),
+      (
+        'completed, the copy deleted',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.completed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.deleted)],
+          ),
+        ],
+        'Deleted',
+      ),
+      (
+        'failed, the copy refused (conflict)',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.conflict, error: 'conflict')],
+          ),
+        ],
+        'Not deleted: the track changed after you selected it',
+      ),
+      (
+        'failed, an outcome this app does not know',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.unrecognized)],
+          ),
+        ],
+        'Status unknown',
+      ),
+      (
+        'defensive: finished with outcomes for other targets only: the job',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.partial,
+            ['b1', 'x9'],
+            items: [_item('x9', DeleteItemStatus.deleted)],
+          ),
+        ],
+        'Some tracks were not deleted',
+      ),
+      (
+        'both copies in one job: the first outcome in the job\'s order',
+        [
+          _job(
+            'op',
+            DeleteJobPhase.partial,
+            ['b1', 'a1'],
+            items: [
+              _item('b1', DeleteItemStatus.busy, error: 'busy'),
+              _item('a1', DeleteItemStatus.deleted),
+            ],
+          ),
+        ],
+        'Not deleted: the server was working on it',
+      ),
+      (
+        'two jobs: the newest decides',
+        [
+          _job(
+            'op-1',
+            DeleteJobPhase.failed,
+            ['b1'],
+            items: [_item('b1', DeleteItemStatus.busy, error: 'busy')],
+          ),
+          _job('op-2', DeleteJobPhase.submitting, ['a1']),
+        ],
+        'Sending to the server',
+      ),
     ];
 
     for (final (name, jobs, expected) in rows) {
@@ -394,51 +661,98 @@ void main() {
     }
 
     final rows = <(String, List<DuplicatePairDto>, bool)>[
-      ('the same pair at the same revisions', [
-        dupPair('a1', 'b1',
+      (
+        'the same pair at the same revisions',
+        [
+          dupPair(
+            'a1',
+            'b1',
             trackA: dupTrack('a1', revision: 3),
-            trackB: dupTrack('b1', revision: 7)),
-      ], true),
-      ('the same pair with other fields changed (not compared)', [
-        dupPair('a1', 'b1',
+            trackB: dupTrack('b1', revision: 7),
+          ),
+        ],
+        true,
+      ),
+      (
+        'the same pair with other fields changed (not compared)',
+        [
+          dupPair(
+            'a1',
+            'b1',
             band: 'strong',
             trackA: dupTrack('a1', revision: 3, codec: 'mp3'),
-            trackB: dupTrack('b1', revision: 7, title: 'Other')),
-      ], true),
-      ('the tapped copy at a newer revision', [
-        dupPair('a1', 'b1',
+            trackB: dupTrack('b1', revision: 7, title: 'Other'),
+          ),
+        ],
+        true,
+      ),
+      (
+        'the tapped copy at a newer revision',
+        [
+          dupPair(
+            'a1',
+            'b1',
             trackA: dupTrack('a1', revision: 3),
-            trackB: dupTrack('b1', revision: 8)),
-      ], false),
-      ('the other copy at a newer revision', [
-        dupPair('a1', 'b1',
+            trackB: dupTrack('b1', revision: 8),
+          ),
+        ],
+        false,
+      ),
+      (
+        'the other copy at a newer revision',
+        [
+          dupPair(
+            'a1',
+            'b1',
             trackA: dupTrack('a1', revision: 4),
-            trackB: dupTrack('b1', revision: 7)),
-      ], false),
-      ('defensive: the same pair listed with another status', [
-        dupPair('a1', 'b1',
+            trackB: dupTrack('b1', revision: 7),
+          ),
+        ],
+        false,
+      ),
+      (
+        'defensive: the same pair listed with another status',
+        [
+          dupPair(
+            'a1',
+            'b1',
             status: 'dismissed',
             trackA: dupTrack('a1', revision: 3),
-            trackB: dupTrack('b1', revision: 7)),
-      ], false),
-      ('the pair gone; another pair at the same revisions is listed', [
-        dupPair('a9', 'b1',
+            trackB: dupTrack('b1', revision: 7),
+          ),
+        ],
+        false,
+      ),
+      (
+        'the pair gone; another pair at the same revisions is listed',
+        [
+          dupPair(
+            'a9',
+            'b1',
             trackA: dupTrack('a9', revision: 3),
-            trackB: dupTrack('b1', revision: 7)),
-        dupPair('a1', 'b9',
+            trackB: dupTrack('b1', revision: 7),
+          ),
+          dupPair(
+            'a1',
+            'b9',
             trackA: dupTrack('a1', revision: 3),
-            trackB: dupTrack('b9', revision: 7)),
-      ], false),
+            trackB: dupTrack('b9', revision: 7),
+          ),
+        ],
+        false,
+      ),
     ];
 
     for (final (name, pairs, kept) in rows) {
-      test('$name: ${kept ? 'the review stays' : 'the review is dropped'}',
-          () async {
-        final sel = await started();
-        await reload(pairs);
-        expect(sel.count, kept ? 1 : 0);
-        expect(h.dup.message, kept ? isNull : changed);
-      });
+      test(
+        '$name: ${kept ? 'the review stays' : 'the review is dropped'}',
+        () async {
+          final sel = await started();
+          await reload(pairs);
+          expect(sel.count, kept ? 1 : 0);
+          expect(h.dup.message, kept ? isNull : changed);
+        },
+      );
     }
   });
 }

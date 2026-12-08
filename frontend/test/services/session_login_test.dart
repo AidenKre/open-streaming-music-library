@@ -87,9 +87,11 @@ class _FailingQuiesce implements Quiescable {
 class _FailingProvisional extends ServerBindingRepository {
   _FailingProvisional(super.db);
   @override
-  Future<ServerBindingRecord> ensureProvisional(String baseUrl,
-          {int? userId, String? instanceId}) async =>
-      throw StateError('disk full');
+  Future<ServerBindingRecord> ensureProvisional(
+    String baseUrl, {
+    int? userId,
+    String? instanceId,
+  }) async => throw StateError('disk full');
 }
 
 /// The binding-row read fails (an I/O error, a locked database), but only
@@ -147,8 +149,10 @@ class _GatedLogins {
 
   late final http.Client client = MockClient((req) async {
     final auth = req.headers['Authorization'];
-    _events.add('${req.method} ${req.url.path}'
-        '${auth == null ? '' : ' [$auth]'}');
+    _events.add(
+      '${req.method} ${req.url.path}'
+      '${auth == null ? '' : ' [$auth]'}',
+    );
     if (req.url.path == '/auth/login') {
       final i = requests++;
       await _answers[i].future;
@@ -225,32 +229,34 @@ void main() {
   /// Records every request (with its bearer, if any) the scope sends,
   /// through either client.
   http.Client transport() => MockClient((req) async {
-        final auth = req.headers['Authorization'];
-        _events.add('${req.method} ${req.url.path}'
-            '${auth == null ? '' : ' [$auth]'}');
-        final path = req.url.path;
-        if (path == '/auth/login' || path == '/auth/register') {
-          if (authStatus != 200) {
-            return http.Response(jsonEncode({'detail': authError}), authStatus);
-          }
-          return http.Response(
-            jsonEncode({
-              'token': 'tok-$username',
-              'media_token': 'med-$username',
-              'server_instance_id': instanceId,
-              'user': {
-                'id': userId,
-                'username': username,
-                'is_admin': false,
-                'is_master_admin': false,
-              },
-            }),
-            path == '/auth/register' ? 201 : 200,
-          );
-        }
-        if (path == '/auth/logout') return http.Response('', logoutStatus);
-        return http.Response('{"message":"Healthy"}', 200);
-      });
+    final auth = req.headers['Authorization'];
+    _events.add(
+      '${req.method} ${req.url.path}'
+      '${auth == null ? '' : ' [$auth]'}',
+    );
+    final path = req.url.path;
+    if (path == '/auth/login' || path == '/auth/register') {
+      if (authStatus != 200) {
+        return http.Response(jsonEncode({'detail': authError}), authStatus);
+      }
+      return http.Response(
+        jsonEncode({
+          'token': 'tok-$username',
+          'media_token': 'med-$username',
+          'server_instance_id': instanceId,
+          'user': {
+            'id': userId,
+            'username': username,
+            'is_admin': false,
+            'is_master_admin': false,
+          },
+        }),
+        path == '/auth/register' ? 201 : 200,
+      );
+    }
+    if (path == '/auth/logout') return http.Response('', logoutStatus);
+    return http.Response('{"message":"Healthy"}', 200);
+  });
 
   ProviderContainer scope({
     List<LocalResettable>? wipeSteps,
@@ -268,8 +274,7 @@ void main() {
         // The Log in screen's scope: a saved URL, no credentials.
         ...sessionApiOverrides(
           authenticated: testApiClient('http://s', t),
-          unauthenticated:
-              unauthenticated ?? (url) => testApiClient(url, t),
+          unauthenticated: unauthenticated ?? (url) => testApiClient(url, t),
         ),
         if (repository != null)
           serverBindingRepositoryProvider.overrideWithValue(repository),
@@ -292,8 +297,11 @@ void main() {
 
   /// A's kept store: a bound row, an unsent edit, a setting, a download.
   Future<String> seedAlice() async {
-    final row =
-        await repo().ensureProvisional('http://s', userId: 7, instanceId: 'inst-1');
+    final row = await repo().ensureProvisional(
+      'http://s',
+      userId: 7,
+      instanceId: 'inst-1',
+    );
     await db.customStatement(
       'INSERT INTO pending_edits (uuid_id, values_json, write_mode, status, '
       "updated_at) VALUES ('a', '{}', 'db_only', 'pending', 1)",
@@ -303,7 +311,8 @@ void main() {
   }
 
   Future<int> pendingEdits() async =>
-      (await db.customSelect('SELECT COUNT(*) AS n FROM pending_edits')
+      (await db
+              .customSelect('SELECT COUNT(*) AS n FROM pending_edits')
               .getSingle())
           .read<int>('n');
 
@@ -321,30 +330,41 @@ void main() {
   group('no row, or the same pair', () {
     test('a fresh device: stores, binds with both IDs, rebuilds', () async {
       final c = scope();
-      final outcome = await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .login('alice', 'pw-alice-1');
       expect(outcome, isA<SignInSucceeded>());
-      expect(await store.read(),
-          isA<Credentials>().having((x) => x.userId, 'userId', 7));
+      expect(
+        await store.read(),
+        isA<Credentials>().having((x) => x.userId, 'userId', 7),
+      );
       final row = (await repo().current())!;
       expect(row.userId, 7);
       expect(row.instanceId, 'inst-1');
       expect(row.lastBaseUrl, 'http://s');
       expect(rebuilds, 1);
-      expect(_events.indexOf('store.save alice'),
-          lessThan(_events.indexOf('onSessionChanged')));
+      expect(
+        _events.indexOf('store.save alice'),
+        lessThan(_events.indexOf('onSessionChanged')),
+      );
     });
 
     test('the same pair keeps every row: no reset, nothing wiped', () async {
       final token = await seedAlice();
       final c = scope();
-      final outcome = await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .login('alice', 'pw-alice-1');
       expect(outcome, isA<SignInSucceeded>());
       expect(_events, isNot(contains('wipe')));
       expect((await repo().current())!.localBindingId, token);
       expect(await pendingEdits(), 1);
       expect((await prefs()).getString('settings.x'), 'A');
       expect(downloadListing(), hasLength(1));
-      expect((await prefs()).getBool(LocalResetService.resetPendingKey), isNull);
+      expect(
+        (await prefs()).getBool(LocalResetService.resetPendingKey),
+        isNull,
+      );
       expect(rebuilds, 1);
     });
 
@@ -357,9 +377,10 @@ void main() {
         'different-server sheet; nothing is persisted or filled in', () async {
       final row = await repo().ensureProvisional('http://s', userId: 7);
       final c = scope();
-      expect(await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
-          isA<SignInDifferentServer>()
-              .having((o) => o.url, 'url', 'http://s'));
+      expect(
+        await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
+        isA<SignInDifferentServer>().having((o) => o.url, 'url', 'http://s'),
+      );
       expect(await store.read(), isNull);
       final bound = (await repo().current())!;
       expect(bound.localBindingId, row.localBindingId);
@@ -369,8 +390,10 @@ void main() {
 
     group('a row with an unknown (NULL) instance, a login on another URL', () {
       Future<String> seedLegacyRow({required int userId}) async {
-        final row =
-            await repo().ensureProvisional('http://old', userId: userId);
+        final row = await repo().ensureProvisional(
+          'http://old',
+          userId: userId,
+        );
         await db.customStatement(
           'INSERT INTO pending_edits (uuid_id, values_json, write_mode, '
           "status, updated_at) VALUES ('a', '{}', 'db_only', 'pending', 1)",
@@ -383,9 +406,9 @@ void main() {
         final token = await seedLegacyRow(userId: 7);
         final c = scope();
         expect(
-            await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
-            isA<SignInDifferentServer>()
-                .having((o) => o.url, 'url', 'http://s'));
+          await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
+          isA<SignInDifferentServer>().having((o) => o.url, 'url', 'http://s'),
+        );
         expect(_events, isNot(contains('store.save alice')));
         expect(await store.read(), isNull);
         final row = (await repo().current())!;
@@ -401,61 +424,82 @@ void main() {
         userId = 9;
         username = 'bob';
         final c = scope();
-        expect(await c.read(sessionServiceProvider).login('bob', 'pw-bob-123'),
-            isA<SignInDifferentServer>());
+        expect(
+          await c.read(sessionServiceProvider).login('bob', 'pw-bob-123'),
+          isA<SignInDifferentServer>(),
+        );
         expect(await store.read(), isNull);
       });
     });
 
     test('register follows the same ordering', () async {
       final c = scope();
-      final outcome =
-          await c.read(sessionServiceProvider).register('alice', 'pw-alice-1');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .register('alice', 'pw-alice-1');
       expect(outcome, isA<SignInSucceeded>());
       expect(_events.first, 'POST /auth/register');
       expect((await repo().current())!.userId, 7);
     });
 
-    test('authentication goes through the unhooked client with no bearer',
-        () async {
-      final c = scope();
-      await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
-      expect(_events.first, 'POST /auth/login');
-    });
+    test(
+      'authentication goes through the unhooked client with no bearer',
+      () async {
+        final c = scope();
+        await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+        expect(_events.first, 'POST /auth/login');
+      },
+    );
 
-    test("a rejected login shows the server's SC-22 message; nothing stored",
-        () async {
-      authStatus = 401;
-      authError = {
-        'error': 'invalid_credentials',
-        'message': 'Wrong username or password.',
-        'retryable': false,
-      };
-      final c = scope();
-      final outcome = await c.read(sessionServiceProvider).login('alice', 'nope-nope');
-      expect(outcome, isA<SignInFailed>());
-      expect((outcome as SignInFailed).message, 'Wrong username or password.');
-      expect(_events.where((e) => e.startsWith('store.')), isEmpty);
-      expect(await repo().current(), isNull);
-      expect(rebuilds, 0);
-    });
+    test(
+      "a rejected login shows the server's SC-22 message; nothing stored",
+      () async {
+        authStatus = 401;
+        authError = {
+          'error': 'invalid_credentials',
+          'message': 'Wrong username or password.',
+          'retryable': false,
+        };
+        final c = scope();
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .login('alice', 'nope-nope');
+        expect(outcome, isA<SignInFailed>());
+        expect(
+          (outcome as SignInFailed).message,
+          'Wrong username or password.',
+        );
+        expect(_events.where((e) => e.startsWith('store.')), isEmpty);
+        expect(await repo().current(), isNull);
+        expect(rebuilds, 0);
+      },
+    );
 
     test('a pending reset is finished before authenticating', () async {
-      SharedPreferences.setMockInitialValues(
-          {'serverUrl': 'http://s', 'resetPending': true});
+      SharedPreferences.setMockInitialValues({
+        'serverUrl': 'http://s',
+        'resetPending': true,
+      });
       final c = scope();
       await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
       expect(_events.indexOf('wipe'), greaterThanOrEqualTo(0));
-      expect(_events.indexOf('wipe'), lessThan(_events.indexOf('POST /auth/login')));
+      expect(
+        _events.indexOf('wipe'),
+        lessThan(_events.indexOf('POST /auth/login')),
+      );
     });
 
     test('a pending reset that fails again refuses the login', () async {
-      SharedPreferences.setMockInitialValues(
-          {'serverUrl': 'http://s', 'resetPending': true});
+      SharedPreferences.setMockInitialValues({
+        'serverUrl': 'http://s',
+        'resetPending': true,
+      });
       final failingDb = _FailingDbWipe();
       addTearDown(failingDb.close);
       final c = scope(wipeSteps: [failingDb]);
-      final outcome = await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .login('alice', 'pw-alice-1');
       expect(outcome, isA<SignInFailed>());
       expect(_events, isNot(contains('POST /auth/login')));
     });
@@ -467,28 +511,34 @@ void main() {
       username = 'bob';
     });
 
-    test('is held in memory: nothing persisted, no rebuild, the sheet asks',
-        () async {
-      final token = await seedAlice();
-      final c = scope();
-      final outcome = await c.read(sessionServiceProvider).login('bob', 'pw-bob-123');
-      expect(outcome, isA<SignInNeedsUserSwitch>());
-      expect((outcome as SignInNeedsUserSwitch).username, 'bob');
-      expect(_events.where((e) => e.startsWith('store.')), isEmpty);
-      expect(await store.read(), isNull);
-      expect((await repo().current())!.localBindingId, token);
-      expect((await repo().current())!.userId, 7);
-      expect(rebuilds, 0);
-      expect(bearerRequestsFor('bob'), isEmpty);
-    });
+    test(
+      'is held in memory: nothing persisted, no rebuild, the sheet asks',
+      () async {
+        final token = await seedAlice();
+        final c = scope();
+        final outcome = await c
+            .read(sessionServiceProvider)
+            .login('bob', 'pw-bob-123');
+        expect(outcome, isA<SignInNeedsUserSwitch>());
+        expect((outcome as SignInNeedsUserSwitch).username, 'bob');
+        expect(_events.where((e) => e.startsWith('store.')), isEmpty);
+        expect(await store.read(), isNull);
+        expect((await repo().current())!.localBindingId, token);
+        expect((await repo().current())!.userId, 7);
+        expect(rebuilds, 0);
+        expect(bearerRequestsFor('bob'), isEmpty);
+      },
+    );
 
     test('a row with an unknown (NULL) user also needs the switch', () async {
       await repo().ensureProvisional('http://s', instanceId: 'inst-1');
       userId = 7;
       username = 'alice';
       final c = scope();
-      expect(await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
-          isA<SignInNeedsUserSwitch>());
+      expect(
+        await c.read(sessionServiceProvider).login('alice', 'pw-alice-1'),
+        isA<SignInNeedsUserSwitch>(),
+      );
       expect(await store.read(), isNull);
     });
 
@@ -504,18 +554,29 @@ void main() {
       final saveAt = _events.indexOf('store.save bob');
       expect(wipeAt, greaterThanOrEqualTo(0));
       expect(saveAt, greaterThan(wipeAt), reason: 'persisted only after');
-      expect(_events.indexOf('store.delete'), lessThan(saveAt),
-          reason: "the wipe deletes A's credentials first");
+      expect(
+        _events.indexOf('store.delete'),
+        lessThan(saveAt),
+        reason: "the wipe deletes A's credentials first",
+      );
       expect(bearerRequestsFor('bob'), isEmpty);
-      expect(await store.read(),
-          isA<Credentials>().having((x) => x.username, 'username', 'bob'));
+      expect(
+        await store.read(),
+        isA<Credentials>().having((x) => x.username, 'username', 'bob'),
+      );
       final row = (await repo().current())!;
       expect(row.userId, 8);
       expect(row.instanceId, 'inst-1');
-      expect((await prefs()).getString('serverUrl'), 'http://s',
-          reason: 'the URL is re-saved after the prefs wipe');
+      expect(
+        (await prefs()).getString('serverUrl'),
+        'http://s',
+        reason: 'the URL is re-saved after the prefs wipe',
+      );
       expect((await prefs()).getString('settings.x'), isNull);
-      expect((await prefs()).getBool(LocalResetService.resetPendingKey), isNull);
+      expect(
+        (await prefs()).getBool(LocalResetService.resetPendingKey),
+        isNull,
+      );
     });
 
     test('a wipe failure persists nothing', () async {
@@ -530,8 +591,11 @@ void main() {
       expect(await store.read(), isNull);
       expect(await repo().current(), isNull, reason: 'fenced, not re-bound');
       expect((await prefs()).getString('serverUrl'), isNull);
-      expect((await prefs()).getBool(LocalResetService.resetPendingKey), isTrue,
-          reason: 'the next launch or login wipes again');
+      expect(
+        (await prefs()).getBool(LocalResetService.resetPendingKey),
+        isTrue,
+        reason: 'the next launch or login wipes again',
+      );
     });
 
     // An aborted reset wiped nothing, so the held sign-in must never be
@@ -549,10 +613,15 @@ void main() {
       expect(row.localBindingId, token, reason: "A's binding is untouched");
       expect(row.userId, 7);
       expect(await pendingEdits(), 1, reason: "A's data was not wiped");
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
-          hasLength(1));
-      expect(bearerRequestsFor('bob'), hasLength(1),
-          reason: "the revoke is the only request with B's token");
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
+        hasLength(1),
+      );
+      expect(
+        bearerRequestsFor('bob'),
+        hasLength(1),
+        reason: "the revoke is the only request with B's token",
+      );
       expect(rebuilds, 0);
     });
 
@@ -562,8 +631,10 @@ void main() {
         'sheet', () async {
       await repo().ensureProvisional('http://s', userId: 7);
       final c = scope();
-      expect(await c.read(sessionServiceProvider).login('bob', 'pw-bob-123'),
-          isA<SignInDifferentServer>());
+      expect(
+        await c.read(sessionServiceProvider).login('bob', 'pw-bob-123'),
+        isA<SignInDifferentServer>(),
+      );
     });
 
     // A held sign-in is never dropped without a revoke: not when the scope is
@@ -575,8 +646,10 @@ void main() {
       await c.read(sessionServiceProvider).login('bob', 'pw-bob-123');
       c.dispose();
       await pumpEventQueue();
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
-          hasLength(1));
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
+        hasLength(1),
+      );
     });
 
     // A confirmed sign-in is no longer held: the scope rebuild that follows
@@ -590,10 +663,14 @@ void main() {
       expect(await service.confirmPendingSignIn(), isNull);
       c.dispose();
       await pumpEventQueue();
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
-          isEmpty);
-      expect(await store.read(),
-          isA<Credentials>().having((x) => x.username, 'username', 'bob'));
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
+        isEmpty,
+      );
+      expect(
+        await store.read(),
+        isA<Credentials>().having((x) => x.username, 'username', 'bob'),
+      );
     });
 
     // The service itself does not stop two sign-ins at once (the controller
@@ -604,8 +681,10 @@ void main() {
       var n = 0;
       final t = MockClient((req) async {
         final auth = req.headers['Authorization'];
-        _events.add('${req.method} ${req.url.path}'
-            '${auth == null ? '' : ' [$auth]'}');
+        _events.add(
+          '${req.method} ${req.url.path}'
+          '${auth == null ? '' : ' [$auth]'}',
+        );
         if (req.url.path == '/auth/login') {
           final i = n++;
           await answers[i].future;
@@ -639,11 +718,12 @@ void main() {
       expect(await second, isA<SignInNeedsUserSwitch>());
       await service.cancelPendingSignIn();
       expect(
-          _events.where((e) => e.startsWith('POST /auth/logout')),
-          unorderedEquals([
-            'POST /auth/logout [Bearer tok-0]',
-            'POST /auth/logout [Bearer tok-1]',
-          ]));
+        _events.where((e) => e.startsWith('POST /auth/logout')),
+        unorderedEquals([
+          'POST /auth/logout [Bearer tok-0]',
+          'POST /auth/logout [Bearer tok-1]',
+        ]),
+      );
     });
 
     // Two sign-ins whose binding reads answer in the same turn
@@ -653,8 +733,10 @@ void main() {
     test('two sign-ins reaching the hold in the same turn: one held, the '
         'other revoked', () async {
       await seedAlice();
-      final login = _GatedLogins(
-          [Completer<void>()..complete(), Completer<void>()..complete()]);
+      final login = _GatedLogins([
+        Completer<void>()..complete(),
+        Completer<void>()..complete(),
+      ]);
       final read = _GatedReadAfterAuth(db);
       final c = scope(
         repository: read,
@@ -670,46 +752,54 @@ void main() {
       expect(await second, isA<SignInNeedsUserSwitch>());
       await pumpEventQueue();
       // The first sign-in reaches the hold first; the second replaces it.
-      expect(_events.where((e) => e.startsWith('POST /auth/logout')),
-          ['POST /auth/logout [Bearer tok-0]'],
-          reason: 'the sign-in that is not held is revoked at once');
+      expect(
+        _events.where((e) => e.startsWith('POST /auth/logout')),
+        ['POST /auth/logout [Bearer tok-0]'],
+        reason: 'the sign-in that is not held is revoked at once',
+      );
       await service.cancelPendingSignIn();
       expect(
-          _events.where((e) => e.startsWith('POST /auth/logout')),
-          unorderedEquals([
-            'POST /auth/logout [Bearer tok-0]',
-            'POST /auth/logout [Bearer tok-1]',
-          ]));
+        _events.where((e) => e.startsWith('POST /auth/logout')),
+        unorderedEquals([
+          'POST /auth/logout [Bearer tok-0]',
+          'POST /auth/logout [Bearer tok-1]',
+        ]),
+      );
     });
 
     // A sign-in still running when the scope is disposed. Nothing
     // can take it over afterwards, so it revokes its own session. (Answered
     // after the dispose, the binding read already fails and revokes; the
     // next test has the read itself end after the dispose.)
-    test('a sign-in answered after the scope is disposed revokes its session',
-        () async {
-      await seedAlice();
-      final answers = [Completer<void>()];
-      final login = _GatedLogins(answers);
-      final c =
-          scope(
-        unauthenticated: (url) => testApiClient(url, login.client),
-        disposeAtEnd: false,
-      );
-      final pending = c.read(sessionServiceProvider).login('bob', 'pw-bob-123');
-      await pumpEventQueue();
-      expect(login.requests, 1);
-      c.dispose();
-      answers[0].complete();
-      try {
-        await pending;
-      } catch (_) {
-        // The outcome reaches no one; only the revoke matters.
-      }
-      await pumpEventQueue();
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-0]'),
-          hasLength(1));
-    });
+    test(
+      'a sign-in answered after the scope is disposed revokes its session',
+      () async {
+        await seedAlice();
+        final answers = [Completer<void>()];
+        final login = _GatedLogins(answers);
+        final c = scope(
+          unauthenticated: (url) => testApiClient(url, login.client),
+          disposeAtEnd: false,
+        );
+        final pending = c
+            .read(sessionServiceProvider)
+            .login('bob', 'pw-bob-123');
+        await pumpEventQueue();
+        expect(login.requests, 1);
+        c.dispose();
+        answers[0].complete();
+        try {
+          await pending;
+        } catch (_) {
+          // The outcome reaches no one; only the revoke matters.
+        }
+        await pumpEventQueue();
+        expect(
+          _events.where((e) => e == 'POST /auth/logout [Bearer tok-0]'),
+          hasLength(1),
+        );
+      },
+    );
 
     test('a sign-in whose binding read ends after the scope is disposed '
         'revokes its session', () async {
@@ -732,8 +822,10 @@ void main() {
         // The outcome reaches no one; only the revoke matters.
       }
       await pumpEventQueue();
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-0]'),
-          hasLength(1));
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-0]'),
+        hasLength(1),
+      );
     });
 
     test('a connect while a sign-in is held revokes it once', () async {
@@ -742,11 +834,16 @@ void main() {
       final service = c.read(sessionServiceProvider);
       await service.login('bob', 'pw-bob-123');
       await service.connect('http://other');
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
-          hasLength(1));
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
+        hasLength(1),
+      );
       await service.cancelPendingSignIn();
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
-          hasLength(1), reason: 'nothing is held any more');
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-bob]'),
+        hasLength(1),
+        reason: 'nothing is held any more',
+      );
     });
 
     test('a failed database wipe persists nothing', () async {
@@ -771,8 +868,9 @@ void main() {
       final listingBefore = downloadListing();
       await service.login('bob', 'pw-bob-123');
       await service.cancelPendingSignIn();
-      expect(_events.where((e) => e.startsWith('POST /auth/logout')).toList(),
-          ['POST /auth/logout [Bearer tok-bob]']);
+      expect(_events.where((e) => e.startsWith('POST /auth/logout')).toList(), [
+        'POST /auth/logout [Bearer tok-bob]',
+      ]);
       final row = (await repo().current())!;
       expect(row.localBindingId, rowBefore.localBindingId);
       expect(row.userId, 7);
@@ -782,21 +880,26 @@ void main() {
       expect(_events, isNot(contains('wipe')));
       expect(await store.read(), isNull);
       expect(rebuilds, 0);
-      expect(await service.confirmPendingSignIn(), isNull,
-          reason: 'the cancelled sign-in is gone: nothing to confirm');
+      expect(
+        await service.confirmPendingSignIn(),
+        isNull,
+        reason: 'the cancelled sign-in is gone: nothing to confirm',
+      );
       expect(_events, isNot(contains('store.save bob')));
     });
 
-    test('cancel treats a 401 (already revoked) or an outage as done',
-        () async {
-      await seedAlice();
-      logoutStatus = 401;
-      final c = scope();
-      final service = c.read(sessionServiceProvider);
-      await service.login('bob', 'pw-bob-123');
-      await service.cancelPendingSignIn(); // does not throw
-      expect(await store.read(), isNull);
-    });
+    test(
+      'cancel treats a 401 (already revoked) or an outage as done',
+      () async {
+        await seedAlice();
+        logoutStatus = 401;
+        final c = scope();
+        final service = c.read(sessionServiceProvider);
+        await service.login('bob', 'pw-bob-123');
+        await service.cancelPendingSignIn(); // does not throw
+        expect(await store.read(), isNull);
+      },
+    );
   });
 
   // The confirmed switch's reset ran, then the held sign-in could not be saved.
@@ -819,24 +922,35 @@ void main() {
       expect(failure, isNotNull);
       expect(failure!.failures, [isA<SignInNotSavedFailure>()]);
       expect(failure.failures.single.quiesce, isFalse);
-      expect(_events, contains('POST /auth/logout [Bearer tok-bob]'),
-          reason: 'the unsaved session is revoked');
+      expect(
+        _events,
+        contains('POST /auth/logout [Bearer tok-bob]'),
+        reason: 'the unsaved session is revoked',
+      );
     });
 
-    test('after a reset with only quiesce failures: both are reported',
-        () async {
-      await seedAlice();
-      final c = scope(quiescables: [_FailingQuiesce()]);
-      final service = c.read(sessionServiceProvider);
-      await service.login('bob', 'pw-bob-123');
-      store.saveError = StateError('keychain and file both unavailable');
-      final failure = await service.confirmPendingSignIn();
-      expect(failure, isNotNull);
-      expect(failure!.failures.where((f) => f.quiesce), hasLength(1),
-          reason: 'the quiesce failure is kept');
-      expect(failure.failures.whereType<SignInNotSavedFailure>(), hasLength(1),
-          reason: 'the unsaved sign-in is not dropped');
-    });
+    test(
+      'after a reset with only quiesce failures: both are reported',
+      () async {
+        await seedAlice();
+        final c = scope(quiescables: [_FailingQuiesce()]);
+        final service = c.read(sessionServiceProvider);
+        await service.login('bob', 'pw-bob-123');
+        store.saveError = StateError('keychain and file both unavailable');
+        final failure = await service.confirmPendingSignIn();
+        expect(failure, isNotNull);
+        expect(
+          failure!.failures.where((f) => f.quiesce),
+          hasLength(1),
+          reason: 'the quiesce failure is kept',
+        );
+        expect(
+          failure.failures.whereType<SignInNotSavedFailure>(),
+          hasLength(1),
+          reason: 'the unsaved sign-in is not dropped',
+        );
+      },
+    );
   });
 
   group('hardening', () {
@@ -844,8 +958,9 @@ void main() {
         'revokes the new session', () async {
       store.saveError = StateError('keychain and file both unavailable');
       final c = scope();
-      final outcome =
-          await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .login('alice', 'pw-alice-1');
       expect(outcome, isA<SignInFailed>());
       expect(await repo().current(), isNull);
       expect(rebuilds, 0);
@@ -865,8 +980,9 @@ void main() {
             : await service.login('alice', 'pw-alice-1');
         expect(outcome, isA<SignInFailed>());
         expect(
-            _events.where((e) => e == 'POST /auth/logout [Bearer tok-alice]'),
-            hasLength(1));
+          _events.where((e) => e == 'POST /auth/logout [Bearer tok-alice]'),
+          hasLength(1),
+        );
         expect(await store.read(), isNull);
         expect(await repo().current(), isNull);
         expect(rebuilds, 0);
@@ -884,42 +1000,47 @@ void main() {
         final attempt = register
             ? service.register('alice', 'pw-alice-1')
             : service.login('alice', 'pw-alice-1');
-        await expectLater(
-            attempt, throwsA(isA<DatabaseVersionRefused>()));
+        await expectLater(attempt, throwsA(isA<DatabaseVersionRefused>()));
         expect(
-            _events.where((e) => e == 'POST /auth/logout [Bearer tok-alice]'),
-            hasLength(1));
+          _events.where((e) => e == 'POST /auth/logout [Bearer tok-alice]'),
+          hasLength(1),
+        );
         expect(await store.read(), isNull);
         expect(rebuilds, 0);
       });
     }
 
-    test('a second login while a switch is held revokes the first one',
-        () async {
-      await seedAlice();
-      userId = 8;
-      username = 'bob';
-      final c = scope();
-      final service = c.read(sessionServiceProvider);
-      await service.login('bob', 'pw-bob-123');
-      userId = 9;
-      username = 'carol';
-      await service.login('carol', 'pw-carol-1');
-      expect(_events, contains('POST /auth/logout [Bearer tok-bob]'));
-      await service.confirmPendingSignIn();
-      expect(_events, contains('store.save carol'));
-      expect(_events, isNot(contains('store.save bob')));
-    });
+    test(
+      'a second login while a switch is held revokes the first one',
+      () async {
+        await seedAlice();
+        userId = 8;
+        username = 'bob';
+        final c = scope();
+        final service = c.read(sessionServiceProvider);
+        await service.login('bob', 'pw-bob-123');
+        userId = 9;
+        username = 'carol';
+        await service.login('carol', 'pw-carol-1');
+        expect(_events, contains('POST /auth/logout [Bearer tok-bob]'));
+        await service.confirmPendingSignIn();
+        expect(_events, contains('store.save carol'));
+        expect(_events, isNot(contains('store.save bob')));
+      },
+    );
   });
 
   // A malformed answer is not "could not reach the server".
   test('a malformed sign-in response says so', () async {
     final c = scope(
       unauthenticated: (url) => testApiClient(
-          url, MockClient((_) async => http.Response('{"token":"t"}', 200))),
+        url,
+        MockClient((_) async => http.Response('{"token":"t"}', 200)),
+      ),
     );
-    final outcome =
-        await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+    final outcome = await c
+        .read(sessionServiceProvider)
+        .login('alice', 'pw-alice-1');
     expect(outcome, isA<SignInFailed>());
     expect((outcome as SignInFailed).message, isNot(contains('reach')));
   });
@@ -927,18 +1048,20 @@ void main() {
   // The binding row is written before the URL, so a kill between them never
   // leaves a saved URL with a NULL-instance row (a later offline launch would
   // create one) after a confirmed switch wiped the prefs.
-  test('a failed binding write after a confirmed switch leaves no URL',
-      () async {
-    await seedAlice();
-    userId = 8;
-    username = 'bob';
-    final c = scope(repository: _FailingProvisional(db));
-    final service = c.read(sessionServiceProvider);
-    await service.login('bob', 'pw-bob-123');
-    await service.confirmPendingSignIn();
-    expect((await prefs()).getString('serverUrl'), isNull);
-    expect(await store.read(), isNull);
-  });
+  test(
+    'a failed binding write after a confirmed switch leaves no URL',
+    () async {
+      await seedAlice();
+      userId = 8;
+      username = 'bob';
+      final c = scope(repository: _FailingProvisional(db));
+      final service = c.read(sessionServiceProvider);
+      await service.login('bob', 'pw-bob-123');
+      await service.confirmPendingSignIn();
+      expect((await prefs()).getString('serverUrl'), isNull);
+      expect(await store.read(), isNull);
+    },
+  );
 
   group('a different instance', () {
     setUp(() {
@@ -948,7 +1071,9 @@ void main() {
     test('is the different-server sheet; nothing persisted', () async {
       await seedAlice();
       final c = scope();
-      final outcome = await c.read(sessionServiceProvider).login('alice', 'pw-alice-1');
+      final outcome = await c
+          .read(sessionServiceProvider)
+          .login('alice', 'pw-alice-1');
       expect(outcome, isA<SignInDifferentServer>());
       expect((outcome as SignInDifferentServer).url, 'http://s');
       expect(await store.read(), isNull);
@@ -964,8 +1089,10 @@ void main() {
       final service = c.read(sessionServiceProvider);
       await service.login('alice', 'pw-alice-1');
       expect(await service.resetForNewServer('http://s'), isNull);
-      expect(_events.indexOf('store.save alice'),
-          greaterThan(_events.indexOf('wipe')));
+      expect(
+        _events.indexOf('store.save alice'),
+        greaterThan(_events.indexOf('wipe')),
+      );
       final row = (await repo().current())!;
       expect(row.instanceId, 'inst-2');
       expect(row.userId, 7);
@@ -981,8 +1108,10 @@ void main() {
       expect(await service.resetForNewServer('http://s'), isNotNull);
       expect(_events, isNot(contains('store.save alice')));
       expect((await repo().current())!.instanceId, 'inst-1');
-      expect(_events.where((e) => e == 'POST /auth/logout [Bearer tok-alice]'),
-          hasLength(1));
+      expect(
+        _events.where((e) => e == 'POST /auth/logout [Bearer tok-alice]'),
+        hasLength(1),
+      );
     });
 
     test('cancel (the sheet\'s Cancel) revokes and keeps the store', () async {
@@ -1009,8 +1138,9 @@ void main() {
     });
     await repo().fence();
     final launch = scope();
-    final first =
-        await launch.read(sessionServiceProvider).resumeSavedSession();
+    final first = await launch
+        .read(sessionServiceProvider)
+        .resumeSavedSession();
     expect(first.kind, SessionStartKind.resetFinished);
     expect(await store.read(), isNull);
 

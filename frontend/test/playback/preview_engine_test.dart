@@ -32,17 +32,20 @@ void main() {
 
   test('its own player is built with plugin interruption handling off', () {
     bool? handled;
-    JustAudioPreviewEngine.create(newPlayer: ({required handleInterruptions}) {
-      handled = handleInterruptions;
-      return plugin;
-    });
+    JustAudioPreviewEngine.create(
+      newPlayer: ({required handleInterruptions}) {
+        handled = handleInterruptions;
+        return plugin;
+      },
+    );
     expect(handled, isFalse);
   });
 
   test('load sets the one source and answers its duration', () async {
     final uri = Uri.parse('http://srv/tracks/x/stream?access_token=t');
-    when(() => plugin.setUrl(uri.toString()))
-        .thenAnswer((_) async => const Duration(seconds: 42));
+    when(
+      () => plugin.setUrl(uri.toString()),
+    ).thenAnswer((_) async => const Duration(seconds: 42));
     expect(await engine.load(uri), const Duration(seconds: 42));
     verify(() => plugin.setUrl(uri.toString())).called(1);
   });
@@ -52,16 +55,24 @@ void main() {
     expect(await engine.load(Uri.parse('http://srv/a')), isNull);
   });
 
-  test('a failed load throws a message-free failure and logs no token',
-      () async {
-    when(() => plugin.setUrl(any())).thenThrow(ja.PlayerException(
-        0, 'cannot open http://srv/p?access_token=secret-token', 0));
-    await expectLater(
+  test(
+    'a failed load throws a message-free failure and logs no token',
+    () async {
+      when(() => plugin.setUrl(any())).thenThrow(
+        ja.PlayerException(
+          0,
+          'cannot open http://srv/p?access_token=secret-token',
+          0,
+        ),
+      );
+      await expectLater(
         engine.load(Uri.parse('http://srv/p?access_token=secret-token')),
-        throwsA(isA<PreviewLoadFailed>()));
-    expect(logs, isNotEmpty);
-    expect(logs.join(), isNot(contains('secret-token')));
-  });
+        throwsA(isA<PreviewLoadFailed>()),
+      );
+      expect(logs, isNotEmpty);
+      expect(logs.join(), isNot(contains('secret-token')));
+    },
+  );
 
   test('play is issued, never awaited for the playback lifetime', () async {
     await engine.play().timeout(const Duration(seconds: 1));

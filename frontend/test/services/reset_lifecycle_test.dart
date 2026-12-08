@@ -79,10 +79,18 @@ void main() {
     final seen = <String, bool>{};
     final c = container(
       quiescables: [
-        RecordingQuiescable('player', log, onQuiesce: () async => seen['quiesce'] = await bound()),
+        RecordingQuiescable(
+          'player',
+          log,
+          onQuiesce: () async => seen['quiesce'] = await bound(),
+        ),
       ],
       resettables: [
-        RecordingWipe('db', log, onReset: () async => seen['wipe'] = await bound()),
+        RecordingWipe(
+          'db',
+          log,
+          onReset: () async => seen['wipe'] = await bound(),
+        ),
       ],
     );
     await c.read(localResetServiceProvider).reset();
@@ -113,24 +121,38 @@ void main() {
     expect(await bound(), isTrue);
   });
 
-  test('quiesce runs in registry order; a failure is reported, never blocks',
-      () async {
-    final c = container(
-      quiescables: [
-        RecordingQuiescable('player', log),
-        RecordingQuiescable('runner', log, onQuiesce: () async => throw StateError('boom')),
-        RecordingQuiescable('uploads', log),
-      ],
-      resettables: [RecordingWipe('db', log)],
-    );
-    final error = await c
-        .read(localResetServiceProvider)
-        .reset()
-        .then<Object?>((_) => null, onError: (Object e) => e);
-    expect(log, ['quiesce:player', 'quiesce:runner', 'quiesce:uploads', 'wipe:db']);
-    expect(error, isA<LocalResetException>());
-    expect((error! as LocalResetException).failures.single.error, isA<StateError>());
-  });
+  test(
+    'quiesce runs in registry order; a failure is reported, never blocks',
+    () async {
+      final c = container(
+        quiescables: [
+          RecordingQuiescable('player', log),
+          RecordingQuiescable(
+            'runner',
+            log,
+            onQuiesce: () async => throw StateError('boom'),
+          ),
+          RecordingQuiescable('uploads', log),
+        ],
+        resettables: [RecordingWipe('db', log)],
+      );
+      final error = await c
+          .read(localResetServiceProvider)
+          .reset()
+          .then<Object?>((_) => null, onError: (Object e) => e);
+      expect(log, [
+        'quiesce:player',
+        'quiesce:runner',
+        'quiesce:uploads',
+        'wipe:db',
+      ]);
+      expect(error, isA<LocalResetException>());
+      expect(
+        (error! as LocalResetException).failures.single.error,
+        isA<StateError>(),
+      );
+    },
+  );
 
   test('a hung quiesce participant is bounded by the timeout', () async {
     final never = Completer<void>();
@@ -152,11 +174,19 @@ void main() {
   test('branch audit: failures carry their stage (quiesce vs wipe)', () async {
     final c = container(
       quiescables: [
-        RecordingQuiescable('runner', log, onQuiesce: () async => throw StateError('q')),
+        RecordingQuiescable(
+          'runner',
+          log,
+          onQuiesce: () async => throw StateError('q'),
+        ),
       ],
-      resettables: [RecordingWipe('db', log, onReset: () async => throw StateError('w'))],
+      resettables: [
+        RecordingWipe('db', log, onReset: () async => throw StateError('w')),
+      ],
     );
-    final error = await c.read(localResetServiceProvider).reset()
+    final error = await c
+        .read(localResetServiceProvider)
+        .reset()
         .then<Object?>((_) => null, onError: (Object e) => e);
     final failures = (error! as LocalResetException).failures;
     expect(failures.map((f) => (f.quiesce, '${f.error}')).toList(), [
@@ -174,8 +204,12 @@ void main() {
     var got = false;
     unawaited(gate.awaitVerified().then((_) => got = true, onError: (_) {}));
     await pumpEventQueue();
-    expect(got, isFalse,
-        reason: 'no request (an edit flush, a sync) may use the old token mid-reset');
+    expect(
+      got,
+      isFalse,
+      reason:
+          'no request (an edit flush, a sync) may use the old token mid-reset',
+    );
     expect(gate.state, isNot(isA<BindingVerified>()));
   });
 
@@ -186,50 +220,54 @@ void main() {
   });
 
   group('pending loss summaries (Disconnect confirmation)', () {
-    test('aggregates each participant, skipping those with nothing to lose',
-        () async {
-      final c = container(
-        reporters: [_Loss(null), _Loss('2 unsent edits'), _Loss('1 upload')],
-      );
-      expect(
-        await c.read(localResetServiceProvider).pendingLossSummaries(),
-        ['2 unsent edits', '1 upload'],
-      );
-    });
+    test(
+      'aggregates each participant, skipping those with nothing to lose',
+      () async {
+        final c = container(
+          reporters: [_Loss(null), _Loss('2 unsent edits'), _Loss('1 upload')],
+        );
+        expect(await c.read(localResetServiceProvider).pendingLossSummaries(), [
+          '2 unsent edits',
+          '1 upload',
+        ]);
+      },
+    );
 
     // Unknown is not zero: a reporter that cannot count must neither hide
     // the confirmation (Disconnect must stay possible) nor read as "nothing
     // will be lost".
-    test('a reporter that fails is reported as uncounted, not dropped',
-        () async {
-      final c = container(
-        reporters: [_Loss('2 unsent edits'), _BrokenLoss(), _Loss('1 upload')],
-      );
-      expect(
-        await c.read(localResetServiceProvider).pendingLossSummaries(),
-        [
+    test(
+      'a reporter that fails is reported as uncounted, not dropped',
+      () async {
+        final c = container(
+          reporters: [
+            _Loss('2 unsent edits'),
+            _BrokenLoss(),
+            _Loss('1 upload'),
+          ],
+        );
+        expect(await c.read(localResetServiceProvider).pendingLossSummaries(), [
           '2 unsent edits',
           'Some unsent changes could not be counted',
           '1 upload',
-        ],
-      );
-    });
+        ]);
+      },
+    );
 
     // The reporters that cannot even be built are unknown too; the sheet still
     // opens, saying so (it never throws).
-    test('reporters that cannot be built are reported as uncounted',
-        () async {
+    test('reporters that cannot be built are reported as uncounted', () async {
       final c = testContainer(
         db: db,
         overrides: [
-          lossReportersProvider
-              .overrideWith((ref) => throw StateError('db locked')),
+          lossReportersProvider.overrideWith(
+            (ref) => throw StateError('db locked'),
+          ),
         ],
       );
-      expect(
-        await c.read(localResetServiceProvider).pendingLossSummaries(),
-        [LocalResetService.uncountedLossSummary],
-      );
+      expect(await c.read(localResetServiceProvider).pendingLossSummaries(), [
+        LocalResetService.uncountedLossSummary,
+      ]);
     });
 
     test('the edit outbox reports its unresolved edits', () async {

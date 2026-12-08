@@ -29,7 +29,8 @@ class _PendingResetCheck {
       pending = await resets.hasPendingReset();
     } catch (_) {
       _ref.read(sessionEventLogProvider)(
-          'Pending reset not checked: reason=marker_unreadable');
+        'Pending reset not checked: reason=marker_unreadable',
+      );
       return const _PendingResetUnknown();
     }
     if (!pending) return null;
@@ -38,25 +39,25 @@ class _PendingResetCheck {
       return const _PendingResetDone();
     } catch (e) {
       _ref.read(sessionEventLogProvider)(
-          'Pending reset not finished: reason=${_notFinishedReason(e)}');
+        'Pending reset not finished: reason=${_notFinishedReason(e)}',
+      );
       return const _PendingResetFailed(_pendingResetNotFinished);
     }
   }
 
   static String _notFinishedReason(Object e) => switch (e) {
-        // A database of another schema version the fence could not get past.
-        LocalResetAbortedException(:final cause)
-            when isDatabaseRefusal(cause) =>
-          'version_refused',
-        LocalResetAbortedException() => 'fence_failed',
-        // Every wipe step ran; only the marker could not be cleared.
-        LocalResetException(:final failures)
-            when failures.every((f) => f.subsystem == LocalResetService) =>
-          'marker_not_cleared',
-        LocalResetException(databaseKept: true) => 'database_wipe_failed',
-        LocalResetException() => 'wipe_failed',
-        _ => 'unexpected_error',
-      };
+    // A database of another schema version the fence could not get past.
+    LocalResetAbortedException(:final cause) when isDatabaseRefusal(cause) =>
+      'version_refused',
+    LocalResetAbortedException() => 'fence_failed',
+    // Every wipe step ran; only the marker could not be cleared.
+    LocalResetException(:final failures)
+        when failures.every((f) => f.subsystem == LocalResetService) =>
+      'marker_not_cleared',
+    LocalResetException(databaseKept: true) => 'database_wipe_failed',
+    LocalResetException() => 'wipe_failed',
+    _ => 'unexpected_error',
+  };
 }
 
 sealed class _PendingReset {
@@ -121,8 +122,10 @@ class _SessionResets {
     final log = _ref.read(sessionEventLogProvider);
     for (final f in failure.failures) {
       final kind = aborted ? 'fence' : (f.quiesce ? 'stop' : 'wipe');
-      log('Reset step failed: step=${f.subsystem} kind=$kind '
-          'error=${f.error.runtimeType}');
+      log(
+        'Reset step failed: step=${f.subsystem} kind=$kind '
+        'error=${f.error.runtimeType}',
+      );
     }
   }
 
@@ -167,8 +170,7 @@ class _SessionResets {
     final held = _signInFlow.takeHeld();
     if (held == null) return null;
     final (:failure, :aborted) = await _reset();
-    if (!aborted &&
-        (failure == null || failure.quiesceOnly)) {
+    if (!aborted && (failure == null || failure.quiesceOnly)) {
       try {
         await _signInFlow.persistSignIn(held);
       } catch (e, st) {
@@ -187,7 +189,9 @@ class _SessionResets {
   /// [keepUnsent]: see [LocalResetService.signOut].
   Future<void> logout({bool keepUnsent = false}) async {
     try {
-      await _ref.read(localResetServiceProvider).signOut(keepUnsent: keepUnsent);
+      await _ref
+          .read(localResetServiceProvider)
+          .signOut(keepUnsent: keepUnsent);
     } finally {
       await _ref.read(onSessionChangedProvider)?.call();
     }
@@ -230,7 +234,7 @@ abstract final class ResetIncompleteNotice {
 /// failure, never a wipe step's.
 final class SignInNotSavedFailure extends LocalResetFailure {
   SignInNotSavedFailure(Object error, StackTrace stackTrace)
-      : super(SessionService, error, stackTrace);
+    : super(SessionService, error, stackTrace);
 
   /// The one sentence shown when the sign-in could not be saved.
   static const message = 'Could not save the sign-in on this device.';
@@ -240,8 +244,9 @@ final class SignInNotSavedFailure extends LocalResetFailure {
   /// otherwise.
   static String? noticeFor(LocalResetException? failure) {
     if (failure == null || failure.quiesceOnly) return null;
-    return failure.failures
-            .every((f) => f.quiesce || f is SignInNotSavedFailure)
+    return failure.failures.every(
+          (f) => f.quiesce || f is SignInNotSavedFailure,
+        )
         ? message
         : null;
   }

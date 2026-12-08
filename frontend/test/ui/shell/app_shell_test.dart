@@ -51,8 +51,7 @@ void main() {
   late BrowseHarness h;
   late _CountingBrowse browse;
 
-  setUpAll(() {
-  });
+  setUpAll(() {});
 
   setUp(() async {
     db = testDatabase(closeAtEnd: false);

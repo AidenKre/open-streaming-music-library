@@ -19,8 +19,9 @@ import 'package:frontend/api/api_client_provider.dart';
 /// to resume normal work — or explicitly via [OfflineModeNotifier.exitOffline]
 /// on disconnect. While offline we poll the health endpoint every
 /// [_pollInterval] so recovery is detected without user input.
-final offlineModeProvider =
-    NotifierProvider<OfflineModeNotifier, bool>(OfflineModeNotifier.new);
+final offlineModeProvider = NotifierProvider<OfflineModeNotifier, bool>(
+  OfflineModeNotifier.new,
+);
 
 class OfflineModeNotifier extends Notifier<bool> {
   /// Health-poll cadence while offline. Mutable so tests can run fast and
@@ -111,7 +112,9 @@ class OfflineModeNotifier extends Notifier<bool> {
     var recovered = false;
     try {
       // Single attempt — polling is itself the retry loop.
-      final result = await ref.read(publicApiClientProvider).healthCheck(retry: false);
+      final result = await ref
+          .read(publicApiClientProvider)
+          .healthCheck(retry: false);
       recovered = result.isOk;
     } finally {
       _pollInFlight = false;

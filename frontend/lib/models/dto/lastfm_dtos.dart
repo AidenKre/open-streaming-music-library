@@ -91,6 +91,7 @@ class LastfmProblemRow {
     required this.status,
     this.code,
   });
+
   /// Null when unknown: the server lists a damaged listen without names.
   final String? artist;
 

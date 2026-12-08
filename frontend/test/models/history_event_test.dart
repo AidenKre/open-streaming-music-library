@@ -61,13 +61,15 @@ void main() {
       'seconds_played',
       'track_length',
     ]) {
-      test('a missing $key is malformed (every key is present on the wire)',
-          () {
-        expect(
-          () => HistoryEventPayload.fromJson(Map.of(_wire())..remove(key)),
-          _malformed,
-        );
-      });
+      test(
+        'a missing $key is malformed (every key is present on the wire)',
+        () {
+          expect(
+            () => HistoryEventPayload.fromJson(Map.of(_wire())..remove(key)),
+            _malformed,
+          );
+        },
+      );
     }
 
     for (final (label, extra) in <(String, Map<String, Object?>)>[
@@ -99,11 +101,10 @@ void main() {
       ('revision missing', {'received_at': 2000}),
       ('revision a string', {'revision': '7', 'received_at': 2000}),
       ('received_at missing', {'revision': 7}),
-      ('a payload field null', {
-        'revision': 7,
-        'received_at': 2000,
-        'kind': null,
-      }),
+      (
+        'a payload field null',
+        {'revision': 7, 'received_at': 2000, 'kind': null},
+      ),
     ]) {
       test('$label is malformed', () {
         expect(() => HistoryServerEvent.fromJson(_wire(extra)), _malformed);

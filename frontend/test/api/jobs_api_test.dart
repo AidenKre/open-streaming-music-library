@@ -94,7 +94,9 @@ void main() {
           targetBitrateKbps: 192,
           baseRevision: 5,
         ),
-        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 409)),
+        throwsA(
+          isA<ApiException>().having((e) => e.statusCode, 'statusCode', 409),
+        ),
       );
     });
   });
@@ -130,9 +132,9 @@ void main() {
         }),
       );
 
-      await JobsApi(api: client).getJobs(
-        uuidId: 'abc', status: 'queued', cursor: 7, limit: 10,
-      );
+      await JobsApi(
+        api: client,
+      ).getJobs(uuidId: 'abc', status: 'queued', cursor: 7, limit: 10);
 
       expect(captured?.queryParameters['uuid_id'], 'abc');
       expect(captured?.queryParameters['status'], 'queued');
@@ -157,29 +159,35 @@ void main() {
       expect(captured?.queryParameters.containsKey('cursor'), isFalse);
     });
 
-    test('getJobsPage returns nextCursor and sends a comma status list',
-        () async {
-      Uri? captured;
-      final client = testApiClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          captured = req.url;
-          return Response(
-            jsonEncode({'data': [_jobJson(jobId: 3)], 'nextCursor': 3}),
-            200,
-          );
-        }),
-      );
+    test(
+      'getJobsPage returns nextCursor and sends a comma status list',
+      () async {
+        Uri? captured;
+        final client = testApiClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            captured = req.url;
+            return Response(
+              jsonEncode({
+                'data': [_jobJson(jobId: 3)],
+                'nextCursor': 3,
+              }),
+              200,
+            );
+          }),
+        );
 
-      final page = await JobsApi(api: client).getJobsPage(status: 'queued,running');
+        final page = await JobsApi(
+          api: client,
+        ).getJobsPage(status: 'queued,running');
 
-      expect(captured?.queryParameters['status'], 'queued,running');
-      expect(page.jobs.single.jobId, 3);
-      expect(page.nextCursor, 3);
-    });
+        expect(captured?.queryParameters['status'], 'queued,running');
+        expect(page.jobs.single.jobId, 3);
+        expect(page.nextCursor, 3);
+      },
+    );
 
-    test('retry: false makes a single attempt on a retryable status',
-        () async {
+    test('retry: false makes a single attempt on a retryable status', () async {
       var calls = 0;
       final client = testApiClient(
         'http://localhost:8000',
@@ -230,7 +238,12 @@ void main() {
 
     for (final (label, body) in <(String, Object)>[
       ('data is not a list', {'data': 'x'}),
-      ('a job is not an object', {'data': [1]}),
+      (
+        'a job is not an object',
+        {
+          'data': [1],
+        },
+      ),
       ('nextCursor is a string', {'data': [], 'nextCursor': '5'}),
       ('nextCursor is not a whole number', {'data': [], 'nextCursor': 5.5}),
     ]) {
@@ -256,7 +269,10 @@ void main() {
       ('cancelled is not a boolean', {'cancelled': 'yes'}),
     ]) {
       test('cancelJob: $label', () async {
-        await expectLater(api(body).cancelJob(1), throwsA(isA<FormatException>()));
+        await expectLater(
+          api(body).cancelJob(1),
+          throwsA(isA<FormatException>()),
+        );
       });
     }
   });

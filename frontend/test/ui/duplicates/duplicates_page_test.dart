@@ -34,7 +34,10 @@ void main() {
 
   setUp(() => fake = FakeDuplicatesControls());
 
-  Future<void> open(WidgetTester tester, {Size size = const Size(900, 1600)}) async {
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = const Size(900, 1600),
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -48,7 +51,9 @@ void main() {
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const DuplicatesPage()),
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DuplicatesPage(),
+                  ),
                 ),
                 child: const Text('open duplicates'),
               ),
@@ -67,8 +72,9 @@ void main() {
   Finder row(String key) => find.byKey(Key('pair-$key'));
 
   group('header wording per coverage state', () {
-    testWidgets('full coverage with the tool and nothing open: No duplicates',
-        (tester) async {
+    testWidgets('full coverage with the tool and nothing open: No duplicates', (
+      tester,
+    ) async {
       fake.header = duplicatesHeader(dupSummary(total: 12));
       await open(tester);
       expect(inHeader('No duplicates'), findsOne);
@@ -77,17 +83,21 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a scan in progress shows its progress and no claim',
-        (tester) async {
-      fake.header = duplicatesHeader(dupSummary(total: 50000, exactPending: 37660));
+    testWidgets('a scan in progress shows its progress and no claim', (
+      tester,
+    ) async {
+      fake.header = duplicatesHeader(
+        dupSummary(total: 50000, exactPending: 37660),
+      );
       await open(tester);
       expect(inHeader('Checked 12,340 of 50,000 tracks'), findsOne);
       expect(find.textContaining('No duplicates'), findsNothing);
       await teardownTree(tester);
     });
 
-    testWidgets('no fingerprint tool: the spec sentence, exact-only wording',
-        (tester) async {
+    testWidgets('no fingerprint tool: the spec sentence, exact-only wording', (
+      tester,
+    ) async {
       fake.header = duplicatesHeader(dupSummary(fingerprinter: null));
       await open(tester);
       expect(inHeader(_tool), findsOne);
@@ -102,57 +112,77 @@ void main() {
         notes: ["3 tracks couldn't be checked for exact copies"],
       );
       await open(tester);
-      expect(inHeader("3 tracks couldn't be checked for exact copies"), findsOne);
+      expect(
+        inHeader("3 tracks couldn't be checked for exact copies"),
+        findsOne,
+      );
       await teardownTree(tester);
     });
 
-    testWidgets('loading, offline and a failed summary say so; Retry refreshes',
-        (tester) async {
-      await open(tester);
-      // An indeterminate spinner never settles: switch to loading after open.
-      fake.summaryLoad = DuplicatesLoad.loading;
-      fake.notify();
-      await tester.pump();
-      expect(
-        find.descendant(of: header(), matching: find.byType(CircularProgressIndicator)),
-        findsOne,
-      );
-      fake.summaryLoad = DuplicatesLoad.needsConnection;
-      fake.notify();
-      await tester.pump();
-      expect(inHeader('Possible duplicates needs a connection'), findsOne);
-      fake.summaryLoad = DuplicatesLoad.failed;
-      fake.notify();
-      await tester.pump();
-      expect(inHeader("Couldn't load the scan status"), findsOne);
-      expect(find.textContaining('No duplicates'), findsNothing);
-      await tester.tap(find.byKey(const Key('retry-summary')));
-      expect(fake.calls, contains('refresh'));
-      await teardownTree(tester);
-    });
+    testWidgets(
+      'loading, offline and a failed summary say so; Retry refreshes',
+      (tester) async {
+        await open(tester);
+        // An indeterminate spinner never settles: switch to loading after open.
+        fake.summaryLoad = DuplicatesLoad.loading;
+        fake.notify();
+        await tester.pump();
+        expect(
+          find.descendant(
+            of: header(),
+            matching: find.byType(CircularProgressIndicator),
+          ),
+          findsOne,
+        );
+        fake.summaryLoad = DuplicatesLoad.needsConnection;
+        fake.notify();
+        await tester.pump();
+        expect(inHeader('Possible duplicates needs a connection'), findsOne);
+        fake.summaryLoad = DuplicatesLoad.failed;
+        fake.notify();
+        await tester.pump();
+        expect(inHeader("Couldn't load the scan status"), findsOne);
+        expect(find.textContaining('No duplicates'), findsNothing);
+        await tester.tap(find.byKey(const Key('retry-summary')));
+        expect(fake.calls, contains('refresh'));
+        await teardownTree(tester);
+      },
+    );
   });
 
   group('the list', () {
     final exact = pairView(dupPair('a1', 'b1'));
     final strong = pairView(dupPair('a2', 'b2', band: 'strong', score: 0.93));
-    final possible = pairView(dupPair('a3', 'b3', band: 'possible', score: 0.71));
+    final possible = pairView(
+      dupPair('a3', 'b3', band: 'possible', score: 0.71),
+    );
 
     testWidgets('rows follow the controller order: exact, strong, possible, '
         'each with its badge', (tester) async {
       fake.pairs = [exact, strong, possible];
       await open(tester);
       final ys = [
-        for (final k in ['a1|b1', 'a2|b2', 'a3|b3']) tester.getTopLeft(row(k)).dy,
+        for (final k in ['a1|b1', 'a2|b2', 'a3|b3'])
+          tester.getTopLeft(row(k)).dy,
       ];
       expect(ys[0], lessThan(ys[1]));
       expect(ys[1], lessThan(ys[2]));
-      expect(find.descendant(of: row('a1|b1'), matching: find.text('Exact copy')), findsOne);
       expect(
-        find.descendant(of: row('a2|b2'), matching: find.text('Very likely same recording')),
+        find.descendant(of: row('a1|b1'), matching: find.text('Exact copy')),
         findsOne,
       );
       expect(
-        find.descendant(of: row('a3|b3'), matching: find.text('Possibly same song')),
+        find.descendant(
+          of: row('a2|b2'),
+          matching: find.text('Very likely same recording'),
+        ),
+        findsOne,
+      );
+      expect(
+        find.descendant(
+          of: row('a3|b3'),
+          matching: find.text('Possibly same song'),
+        ),
         findsOne,
       );
       expect(find.text('Possible duplicates'), findsOne); // the title
@@ -184,7 +214,12 @@ void main() {
             'a',
             'b',
             trackA: dupTrack('a', codec: 'flac', album: null, bitrateKbps: 900),
-            trackB: dupTrack('b', codec: 'mp3', album: 'Live', bitrateKbps: 320),
+            trackB: dupTrack(
+              'b',
+              codec: 'mp3',
+              album: 'Live',
+              bitrateKbps: 320,
+            ),
           ),
         ),
       ];
@@ -196,7 +231,10 @@ void main() {
       expect(find.byKey(const Key('differs-b-album')), findsNothing);
       expect(find.byKey(const Key('differs-a-duration')), findsNothing);
       expect(
-        find.descendant(of: row('a|b'), matching: find.textContaining('Unknown')),
+        find.descendant(
+          of: row('a|b'),
+          matching: find.textContaining('Unknown'),
+        ),
         findsOne,
       );
       await teardownTree(tester);
@@ -204,8 +242,9 @@ void main() {
 
     // The same words as the deletion screens for a track with no
     // title; an empty title is no title.
-    testWidgets('a copy with no title or an empty title reads Unknown track',
-        (tester) async {
+    testWidgets('a copy with no title or an empty title reads Unknown track', (
+      tester,
+    ) async {
       fake.pairs = [
         pairView(
           dupPair(
@@ -225,10 +264,13 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a copy whose file is missing on the server says so',
-        (tester) async {
+    testWidgets('a copy whose file is missing on the server says so', (
+      tester,
+    ) async {
       fake.pairs = [
-        pairView(dupPair('a', 'b', trackB: dupTrack('b', masterPresent: false))),
+        pairView(
+          dupPair('a', 'b', trackB: dupTrack('b', masterPresent: false)),
+        ),
       ];
       await open(tester);
       expect(find.text('File missing on the server'), findsOne);
@@ -243,15 +285,19 @@ void main() {
       ];
       await open(tester);
       expect(
-        find.descendant(of: row('a|b'), matching: find.text('File status unknown')),
+        find.descendant(
+          of: row('a|b'),
+          matching: find.text('File status unknown'),
+        ),
         findsOne,
       );
       expect(find.text('File missing on the server'), findsNothing);
       await teardownTree(tester);
     });
 
-    testWidgets('a copy whose file is present shows no file status line',
-        (tester) async {
+    testWidgets('a copy whose file is present shows no file status line', (
+      tester,
+    ) async {
       fake.pairs = [pairView(dupPair('a', 'b'))];
       await open(tester);
       expect(find.text('File missing on the server'), findsNothing);
@@ -267,11 +313,14 @@ void main() {
       await tester.tap(find.byKey(const Key('chip-open')));
       await tester.ensureVisible(find.byKey(const Key('load-more')));
       await tester.tap(find.byKey(const Key('load-more')));
-      expect(fake.calls, containsAllInOrder([
-        'setFilter dismissed',
-        'setFilter open',
-        'loadMore',
-      ]));
+      expect(
+        fake.calls,
+        containsAllInOrder([
+          'setFilter dismissed',
+          'setFilter open',
+          'loadMore',
+        ]),
+      );
       await teardownTree(tester);
     });
 
@@ -295,8 +344,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a failed action shows its message, which can be closed',
-        (tester) async {
+    testWidgets('a failed action shows its message, which can be closed', (
+      tester,
+    ) async {
       fake.message = "Couldn't mark these as not duplicates. Nothing changed.";
       await open(tester);
       expect(find.text(fake.message!), findsOne);
@@ -305,15 +355,23 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('there is no bulk action and no suggested copy to keep',
-        (tester) async {
+    testWidgets('there is no bulk action and no suggested copy to keep', (
+      tester,
+    ) async {
       fake.pairs = [exact, strong];
       fake.canDeleteCopy = true;
       await open(tester);
       expect(find.byType(Checkbox), findsNothing);
-      expect(find.textContaining(RegExp('all', caseSensitive: false)), findsNothing);
-      expect(find.textContaining(RegExp('keep|recommended|best', caseSensitive: false)),
-          findsNothing);
+      expect(
+        find.textContaining(RegExp('all', caseSensitive: false)),
+        findsNothing,
+      );
+      expect(
+        find.textContaining(
+          RegExp('keep|recommended|best', caseSensitive: false),
+        ),
+        findsNothing,
+      );
       await teardownTree(tester);
     });
   });
@@ -364,50 +422,68 @@ void main() {
       await open(tester);
       await tester.tap(find.byKey(const Key('play-b1')));
       await tester.tap(find.byKey(const Key('play-a1')));
-      expect(fake.calls, containsAllInOrder(['togglePlay b1', 'togglePlay a1']));
+      expect(
+        fake.calls,
+        containsAllInOrder(['togglePlay b1', 'togglePlay a1']),
+      );
       await teardownTree(tester);
     });
 
-    testWidgets('disabled when the controller says it cannot play',
-        (tester) async {
+    testWidgets('disabled when the controller says it cannot play', (
+      tester,
+    ) async {
       fake.pairs = [exact];
       fake.canPlay = false;
       await open(tester);
-      final button = tester.widget<IconButton>(find.byKey(const Key('play-a1')));
+      final button = tester.widget<IconButton>(
+        find.byKey(const Key('play-a1')),
+      );
       expect(button.onPressed, isNull);
       await teardownTree(tester);
     });
 
-    testWidgets('the playing copy shows Pause, and a preview message shows',
-        (tester) async {
+    testWidgets('the playing copy shows Pause, and a preview message shows', (
+      tester,
+    ) async {
       fake.pairs = [exact];
       fake.previewingUuid = 'a1';
       fake.previewStatus = PreviewStatus.playing;
       fake.previewMessage = "Preview couldn't play";
       await open(tester);
       expect(
-        find.descendant(of: find.byKey(const Key('play-a1')), matching: find.byIcon(Icons.pause)),
+        find.descendant(
+          of: find.byKey(const Key('play-a1')),
+          matching: find.byIcon(Icons.pause),
+        ),
         findsOne,
       );
       expect(
-        find.descendant(of: find.byKey(const Key('play-b1')), matching: find.byIcon(Icons.play_arrow)),
+        find.descendant(
+          of: find.byKey(const Key('play-b1')),
+          matching: find.byIcon(Icons.play_arrow),
+        ),
         findsOne,
       );
       expect(find.text("Preview couldn't play"), findsOne);
       await teardownTree(tester);
     });
 
-    testWidgets('leaving the page tells the controller once, then disposes it',
-        (tester) async {
-      fake.pairs = [exact];
-      await open(tester);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      expect(fake.calls.where((c) => c == 'leave'), hasLength(1));
-      expect(fake.disposed, isTrue);
-      expect(fake.calls.indexOf('leave'), lessThan(fake.calls.indexOf('dispose')));
-      await teardownTree(tester);
-    });
+    testWidgets(
+      'leaving the page tells the controller once, then disposes it',
+      (tester) async {
+        fake.pairs = [exact];
+        await open(tester);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(fake.calls.where((c) => c == 'leave'), hasLength(1));
+        expect(fake.disposed, isTrue);
+        expect(
+          fake.calls.indexOf('leave'),
+          lessThan(fake.calls.indexOf('dispose')),
+        );
+        await teardownTree(tester);
+      },
+    );
   });
 
   group('Delete this copy', () {
@@ -451,9 +527,18 @@ void main() {
       expect(fake.calls, contains('startDeleteCopy a1|b1 b1'));
       expect(find.byType(DeletionReviewSheet), findsOne);
       final sheet = find.byType(DeletionReviewSheet);
-      expect(find.descendant(of: sheet, matching: find.text('Format: MP3')), findsOne);
-      expect(find.descendant(of: sheet, matching: find.text('Bitrate: 320 kbps')), findsOne);
-      expect(find.descendant(of: sheet, matching: find.text('Format: FLAC')), findsNothing);
+      expect(
+        find.descendant(of: sheet, matching: find.text('Format: MP3')),
+        findsOne,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Bitrate: 320 kbps')),
+        findsOne,
+      );
+      expect(
+        find.descendant(of: sheet, matching: find.text('Format: FLAC')),
+        findsNothing,
+      );
       expect(fake.calls, isNot(contains('endDeleteCopy')));
       await tester.tap(find.byKey(const Key('close-review')));
       await tester.pumpAndSettle();
@@ -461,8 +546,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('nothing opens when the controller refuses to start',
-        (tester) async {
+    testWidgets('nothing opens when the controller refuses to start', (
+      tester,
+    ) async {
       fake.pairs = [pair];
       fake.canDeleteCopy = true;
       await open(tester);
@@ -482,8 +568,9 @@ void main() {
       matching: find.byType(LoadFailureNotice),
     );
 
-    testWidgets('a failed summary: in the header, Retry refreshes',
-        (tester) async {
+    testWidgets('a failed summary: in the header, Retry refreshes', (
+      tester,
+    ) async {
       fake.summaryLoad = DuplicatesLoad.failed;
       await open(tester);
       expect(notice("Couldn't load the scan status"), findsOne);
@@ -491,25 +578,34 @@ void main() {
         find.descendant(of: header(), matching: find.byType(LoadFailureNotice)),
         findsOne,
       );
-      await tester.tap(find.descendant(
-        of: notice("Couldn't load the scan status"),
-        matching: find.text('Retry'),
-      ));
+      await tester.tap(
+        find.descendant(
+          of: notice("Couldn't load the scan status"),
+          matching: find.text('Retry'),
+        ),
+      );
       expect(fake.calls, contains('refresh'));
       await teardownTree(tester);
     });
 
-    testWidgets('a failed first page: full size in place of the list',
-        (tester) async {
+    testWidgets('a failed first page: full size in place of the list', (
+      tester,
+    ) async {
       fake.listLoad = DuplicatesLoad.failed;
       await open(tester);
       expect(notice("Couldn't load the pairs"), findsOne);
-      expect(tester.widget<LoadFailureNotice>(find.byType(LoadFailureNotice)).compact,
-          isFalse);
-      await tester.tap(find.descendant(
-        of: notice("Couldn't load the pairs"),
-        matching: find.text('Retry'),
-      ));
+      expect(
+        tester
+            .widget<LoadFailureNotice>(find.byType(LoadFailureNotice))
+            .compact,
+        isFalse,
+      );
+      await tester.tap(
+        find.descendant(
+          of: notice("Couldn't load the pairs"),
+          matching: find.text('Retry'),
+        ),
+      );
       expect(fake.calls, contains('refresh'));
       await teardownTree(tester);
     });
@@ -519,16 +615,21 @@ void main() {
       fake.listLoad = DuplicatesLoad.failed;
       await open(tester);
       expect(notice("Couldn't load the pairs"), findsOne);
-      expect(tester.widget<LoadFailureNotice>(find.byType(LoadFailureNotice)).compact,
-          isTrue);
+      expect(
+        tester
+            .widget<LoadFailureNotice>(find.byType(LoadFailureNotice))
+            .compact,
+        isTrue,
+      );
       await teardownTree(tester);
     });
   });
 
   // "Needs a connection" (offline, or the binding unverified)
   // offers one Retry, which refreshes, and never spins.
-  testWidgets('needs a connection offers Retry, which refreshes',
-      (tester) async {
+  testWidgets('needs a connection offers Retry, which refreshes', (
+    tester,
+  ) async {
     fake.summaryLoad = DuplicatesLoad.needsConnection;
     fake.listLoad = DuplicatesLoad.needsConnection;
     await open(tester);
@@ -543,54 +644,59 @@ void main() {
 
   // The page says the controller's reason at both sites, the header and
   // the list.
-  testWidgets('needs a connection says the controller\'s reason at both sites',
-      (tester) async {
-    fake.unreachableText = 'Reason words.';
-    fake.summaryLoad = DuplicatesLoad.needsConnection;
-    fake.listLoad = DuplicatesLoad.loaded;
-    await open(tester);
-    expect(inHeader('Reason words.'), findsOne);
-    fake.summaryLoad = DuplicatesLoad.loaded;
-    fake.listLoad = DuplicatesLoad.needsConnection;
-    fake.notify();
-    await tester.pump();
-    expect(find.text('Reason words.'), findsOne);
-    expect(inHeader('Reason words.'), findsNothing);
-    expect(find.text('Possible duplicates needs a connection'), findsNothing);
-    await teardownTree(tester);
-  });
+  testWidgets(
+    'needs a connection says the controller\'s reason at both sites',
+    (tester) async {
+      fake.unreachableText = 'Reason words.';
+      fake.summaryLoad = DuplicatesLoad.needsConnection;
+      fake.listLoad = DuplicatesLoad.loaded;
+      await open(tester);
+      expect(inHeader('Reason words.'), findsOne);
+      fake.summaryLoad = DuplicatesLoad.loaded;
+      fake.listLoad = DuplicatesLoad.needsConnection;
+      fake.notify();
+      await tester.pump();
+      expect(find.text('Reason words.'), findsOne);
+      expect(inHeader('Reason words.'), findsNothing);
+      expect(find.text('Possible duplicates needs a connection'), findsNothing);
+      await teardownTree(tester);
+    },
+  );
 
   // Where Retry cannot help (a different server, signed out), the
   // reason shows without a Retry, in the header and in the list.
-  testWidgets('a reason Retry cannot help: the reason, no Retry, at both sites',
-      (tester) async {
-    fake.unreachableText = 'Reason words.';
-    fake.connectionRetryHelps = false;
-    fake.summaryLoad = DuplicatesLoad.needsConnection;
-    fake.listLoad = DuplicatesLoad.loaded;
-    await open(tester);
-    expect(inHeader('Reason words.'), findsOne);
-    expect(find.byKey(const Key('retry-connection')), findsNothing);
+  testWidgets(
+    'a reason Retry cannot help: the reason, no Retry, at both sites',
+    (tester) async {
+      fake.unreachableText = 'Reason words.';
+      fake.connectionRetryHelps = false;
+      fake.summaryLoad = DuplicatesLoad.needsConnection;
+      fake.listLoad = DuplicatesLoad.loaded;
+      await open(tester);
+      expect(inHeader('Reason words.'), findsOne);
+      expect(find.byKey(const Key('retry-connection')), findsNothing);
 
-    fake.summaryLoad = DuplicatesLoad.loaded;
-    fake.listLoad = DuplicatesLoad.needsConnection;
-    fake.notify();
-    await tester.pump();
-    expect(find.text('Reason words.'), findsOne);
-    expect(find.byKey(const Key('retry-connection')), findsNothing);
+      fake.summaryLoad = DuplicatesLoad.loaded;
+      fake.listLoad = DuplicatesLoad.needsConnection;
+      fake.notify();
+      await tester.pump();
+      expect(find.text('Reason words.'), findsOne);
+      expect(find.byKey(const Key('retry-connection')), findsNothing);
 
-    fake.summaryLoad = DuplicatesLoad.needsConnection;
-    fake.notify();
-    await tester.pump();
-    expect(find.text('Reason words.'), findsNWidgets(2));
-    expect(find.byKey(const Key('retry-connection')), findsNothing);
-    await teardownTree(tester);
-  });
+      fake.summaryLoad = DuplicatesLoad.needsConnection;
+      fake.notify();
+      await tester.pump();
+      expect(find.text('Reason words.'), findsNWidgets(2));
+      expect(find.byKey(const Key('retry-connection')), findsNothing);
+      await teardownTree(tester);
+    },
+  );
 
   // An empty loaded page with more pages to come is not "no
   // pairs" (the rest are unknown until loaded).
-  testWidgets('no rows but more pages: no empty claim, Load more offered',
-      (tester) async {
+  testWidgets('no rows but more pages: no empty claim, Load more offered', (
+    tester,
+  ) async {
     fake.listLoad = DuplicatesLoad.loaded;
     fake.hasMore = true;
     await open(tester);
@@ -601,7 +707,13 @@ void main() {
 
   testWidgets('a narrow screen with large text renders', (tester) async {
     fake.pairs = [
-      pairView(dupPair('a1', 'b1', trackA: dupTrack('a1', title: 'A very long title ' * 4))),
+      pairView(
+        dupPair(
+          'a1',
+          'b1',
+          trackA: dupTrack('a1', title: 'A very long title ' * 4),
+        ),
+      ),
     ];
     fake.canDeleteCopy = true;
     fake.header = duplicatesHeader(dupSummary(fingerprinter: null));
@@ -623,8 +735,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('the list notice that needs a connection resumes',
-        (tester) async {
+    testWidgets('the list notice that needs a connection resumes', (
+      tester,
+    ) async {
       fake.summaryLoad = DuplicatesLoad.loaded;
       fake.listLoad = DuplicatesLoad.needsConnection;
       await open(tester);
@@ -633,8 +746,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('the failed scan status in the header reads everything again',
-        (tester) async {
+    testWidgets('the failed scan status in the header reads everything again', (
+      tester,
+    ) async {
       fake.summaryLoad = DuplicatesLoad.failed;
       await open(tester);
       await tester.tap(find.byKey(const Key('retry-summary')));
@@ -643,8 +757,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('the header that needs a connection reads everything again',
-        (tester) async {
+    testWidgets('the header that needs a connection reads everything again', (
+      tester,
+    ) async {
       fake.summaryLoad = DuplicatesLoad.needsConnection;
       fake.listLoad = DuplicatesLoad.loaded;
       await open(tester);

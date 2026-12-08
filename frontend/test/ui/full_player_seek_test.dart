@@ -13,11 +13,17 @@ void main() {
   Future<void> dragToMiddle(WidgetTester tester) async {
     final sliderFinder = find.byKey(const Key('now_playing_seek_slider'));
     final sliderBox = tester.renderObject<RenderBox>(sliderFinder);
-    final gesture = await tester.startGesture(sliderBox.localToGlobal(
-        Offset(sliderBox.size.width / 6, sliderBox.size.height / 2)));
+    final gesture = await tester.startGesture(
+      sliderBox.localToGlobal(
+        Offset(sliderBox.size.width / 6, sliderBox.size.height / 2),
+      ),
+    );
     await tester.pump();
-    await gesture.moveTo(sliderBox.localToGlobal(
-        Offset(sliderBox.size.width / 2, sliderBox.size.height / 2)));
+    await gesture.moveTo(
+      sliderBox.localToGlobal(
+        Offset(sliderBox.size.width / 2, sliderBox.size.height / 2),
+      ),
+    );
     await tester.pump();
     await gesture.up();
     await tester.pump();
@@ -59,8 +65,11 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(sliderValue(tester), 31000,
-        reason: 'the slider follows playback again, not the refused target');
+    expect(
+      sliderValue(tester),
+      31000,
+      reason: 'the slider follows playback again, not the refused target',
+    );
   });
 
   testWidgets('U20-FE-QUEUE-A-11: a new current track releases a pending '
@@ -75,8 +84,11 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(sliderValue(tester), 5000,
-        reason: 'the old track\'s target is not shown on the new track');
+    expect(
+      sliderValue(tester),
+      5000,
+      reason: 'the old track\'s target is not shown on the new track',
+    );
   });
 
   testWidgets('seek slider only commits one seek on release', (tester) async {

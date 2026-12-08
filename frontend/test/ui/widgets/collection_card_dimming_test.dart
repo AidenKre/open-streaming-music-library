@@ -26,7 +26,11 @@ import '../fake_library_actions.dart';
 import '../../helpers/test_offline.dart';
 
 const _album = AlbumUI(
-    id: 7, name: 'Test Album', artist: 'Test Artist', artistId: 3);
+  id: 7,
+  name: 'Test Album',
+  artist: 'Test Artist',
+  artistId: 3,
+);
 const _artist = ArtistUI(id: 3, name: 'Test Artist');
 
 /// [counts] null = the counts are still loading (availability unknown).
@@ -41,7 +45,8 @@ Widget _build(
       : PlaybackAvailability.of(
           offline: offline,
           downloaded: counts.downloaded,
-          total: counts.total);
+          total: counts.total,
+        );
   return ProviderScope(
     overrides: [
       coverArtCacheProvider.overrideWithValue(
@@ -54,10 +59,12 @@ Widget _build(
       ),
       albumIsDownloadingProvider.overrideWith((ref, id) => false),
       artistIsDownloadingProvider.overrideWith((ref, id) => false),
-      albumDownloadCountsProvider.overrideWith((ref, id) =>
-          counts == null ? const AsyncLoading() : AsyncData(counts)),
-      artistDownloadCountsProvider.overrideWith((ref, id) =>
-          counts == null ? const AsyncLoading() : AsyncData(counts)),
+      albumDownloadCountsProvider.overrideWith(
+        (ref, id) => counts == null ? const AsyncLoading() : AsyncData(counts),
+      ),
+      artistDownloadCountsProvider.overrideWith(
+        (ref, id) => counts == null ? const AsyncLoading() : AsyncData(counts),
+      ),
       offlineModeProvider.overrideWith(() => TestOffline(offline)),
       playbackAvailabilityProvider.overrideWith((ref, scope) => availability),
       libraryActionsProvider.overrideWithValue(FakeLibraryActions()),
@@ -81,13 +88,18 @@ void main() {
 
   for (final (name, card) in cards) {
     group(name, () {
-      testWidgets('offline, nothing playable: dimmed and still navigable',
-          (tester) async {
+      testWidgets('offline, nothing playable: dimmed and still navigable', (
+        tester,
+      ) async {
         var taps = 0;
-        await tester.pumpWidget(_build(card,
+        await tester.pumpWidget(
+          _build(
+            card,
             offline: true,
             counts: (downloaded: 0, total: 4),
-            onTap: () => taps++));
+            onTap: () => taps++,
+          ),
+        );
         await tester.pumpAndSettle();
         expect(dimmed(tester), isTrue);
         await tester.tap(find.byType(LibraryCard));
@@ -97,16 +109,28 @@ void main() {
       });
 
       testWidgets('offline, one member playable: not dimmed', (tester) async {
-        await tester.pumpWidget(_build(card,
-            offline: true, counts: (downloaded: 1, total: 4), onTap: () {}));
+        await tester.pumpWidget(
+          _build(
+            card,
+            offline: true,
+            counts: (downloaded: 1, total: 4),
+            onTap: () {},
+          ),
+        );
         await tester.pumpAndSettle();
         expect(dimmed(tester), isFalse);
         await teardownTree(tester);
       });
 
       testWidgets('online, nothing downloaded: not dimmed', (tester) async {
-        await tester.pumpWidget(_build(card,
-            offline: false, counts: (downloaded: 0, total: 4), onTap: () {}));
+        await tester.pumpWidget(
+          _build(
+            card,
+            offline: false,
+            counts: (downloaded: 0, total: 4),
+            onTap: () {},
+          ),
+        );
         await tester.pumpAndSettle();
         expect(dimmed(tester), isFalse);
         await teardownTree(tester);
@@ -114,10 +138,14 @@ void main() {
 
       testWidgets('offline, availability unknown: not dimmed', (tester) async {
         await tester.pumpWidget(
-            _build(card, offline: true, counts: null, onTap: () {}));
+          _build(card, offline: true, counts: null, onTap: () {}),
+        );
         await tester.pump();
-        expect(dimmed(tester), isFalse,
-            reason: 'unknown is not zero: not yet known is not "none"');
+        expect(
+          dimmed(tester),
+          isFalse,
+          reason: 'unknown is not zero: not yet known is not "none"',
+        );
         await teardownTree(tester);
       });
     });

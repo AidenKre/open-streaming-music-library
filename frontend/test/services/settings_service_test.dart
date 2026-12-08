@@ -20,7 +20,10 @@ import '../helpers/test_container.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
-ApiClient api = testApiClient('', MockClient((_) async => fail('unexpected request')));
+ApiClient api = testApiClient(
+  '',
+  MockClient((_) async => fail('unexpected request')),
+);
 
 /// The connection of a session scope, verified for good (the backend
 /// reconcile is a gated network runner).
@@ -33,19 +36,18 @@ ProviderContainer _containerWith(
   ServerBindingGate? gate,
   List<Override> extra = const [],
   bool disposeAtEnd = true,
-}) =>
-    testContainer(
-      api: api,
-      gate: gate ?? FixedGate(_verified),
-      disposeAtEnd: disposeAtEnd,
-      overrides: [
-        sharedPreferencesProvider.overrideWith((_) async => prefs),
-        // Signed in only when a server is configured ("no server" = signed
-        // out).
-        if (api.baseUrl.isNotEmpty) ...signedInOverrides,
-        ...extra,
-      ],
-    );
+}) => testContainer(
+  api: api,
+  gate: gate ?? FixedGate(_verified),
+  disposeAtEnd: disposeAtEnd,
+  overrides: [
+    sharedPreferencesProvider.overrideWith((_) async => prefs),
+    // Signed in only when a server is configured ("no server" = signed
+    // out).
+    if (api.baseUrl.isNotEmpty) ...signedInOverrides,
+    ...extra,
+  ],
+);
 
 /// A gate that signals when the reconcile asks it for a verified
 /// connection, then forwards to [inner].
@@ -80,7 +82,10 @@ class _Resets extends LocalResetService {
 void main() {
   setUp(() {
     // Reset the client so cross-test state doesn't bleed.
-    api = testApiClient('', MockClient((_) async => fail('unexpected request')));
+    api = testApiClient(
+      '',
+      MockClient((_) async => fail('unexpected request')),
+    );
     SharedPreferences.setMockInitialValues({});
   });
 
@@ -108,19 +113,22 @@ void main() {
     expect(settings.downloadQuality, '320');
   });
 
-  test('build falls back to original for stale/invalid stored values', () async {
-    SharedPreferences.setMockInitialValues({
-      'settings.streamQuality': 'lossless-DSD',
-      'settings.downloadQuality': '500',
-    });
-    final prefs = await SharedPreferences.getInstance();
-    final container = _containerWith(prefs);
-    addTearDown(container.dispose);
+  test(
+    'build falls back to original for stale/invalid stored values',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'settings.streamQuality': 'lossless-DSD',
+        'settings.downloadQuality': '500',
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final container = _containerWith(prefs);
+      addTearDown(container.dispose);
 
-    final settings = await container.read(settingsProvider.future);
-    expect(settings.streamQuality, originalQuality);
-    expect(settings.downloadQuality, originalQuality);
-  });
+      final settings = await container.read(settingsProvider.future);
+      expect(settings.streamQuality, originalQuality);
+      expect(settings.downloadQuality, originalQuality);
+    },
+  );
 
   test('setStreamQualityFull clears any temporary override', () async {
     final prefs = await SharedPreferences.getInstance();
@@ -183,10 +191,7 @@ void main() {
     await container.read(settingsProvider.notifier).setDownloadQuality('128');
 
     expect(prefs.getString('settings.downloadQuality'), '128');
-    expect(
-      container.read(settingsProvider).value!.downloadQuality,
-      '128',
-    );
+    expect(container.read(settingsProvider).value!.downloadQuality, '128');
   });
 
   test('notifyStaleDownloads defaults to true', () async {
@@ -204,7 +209,9 @@ void main() {
     addTearDown(container.dispose);
 
     await container.read(settingsProvider.future);
-    await container.read(settingsProvider.notifier).setNotifyStaleDownloads(false);
+    await container
+        .read(settingsProvider.notifier)
+        .setNotifyStaleDownloads(false);
 
     expect(prefs.getBool('settings.notifyStaleDownloads'), false);
     expect(
@@ -235,14 +242,18 @@ void main() {
     expect(first.read(settingsProvider).value!.importWithoutReview, isTrue);
     final second = _containerWith(prefs);
     addTearDown(second.dispose);
-    expect((await second.read(settingsProvider.future)).importWithoutReview,
-        isTrue);
+    expect(
+      (await second.read(settingsProvider.future)).importWithoutReview,
+      isTrue,
+    );
 
     await second.read(settingsProvider.notifier).setImportWithoutReview(false);
     final third = _containerWith(prefs);
     addTearDown(third.dispose);
-    expect((await third.read(settingsProvider.future)).importWithoutReview,
-        isFalse);
+    expect(
+      (await third.read(settingsProvider.future)).importWithoutReview,
+      isFalse,
+    );
   });
 
   test('setStreamQualityFull rejects invalid values', () async {
@@ -252,7 +263,9 @@ void main() {
 
     await container.read(settingsProvider.future);
     expect(
-      () => container.read(settingsProvider.notifier).setStreamQualityFull('hi-res'),
+      () => container
+          .read(settingsProvider.notifier)
+          .setStreamQualityFull('hi-res'),
       throwsArgumentError,
     );
   });
@@ -271,19 +284,23 @@ void main() {
     );
   });
 
-  test('streamQualityProvider returns original while settings are loading',
-      () async {
-    final container = ProviderContainer(overrides: [
-      // Never resolves — simulates loading state.
-      sharedPreferencesProvider.overrideWith(
-        (_) => Completer<SharedPreferences>().future,
-      ),
-    ]);
-    addTearDown(container.dispose);
+  test(
+    'streamQualityProvider returns original while settings are loading',
+    () async {
+      final container = ProviderContainer(
+        overrides: [
+          // Never resolves — simulates loading state.
+          sharedPreferencesProvider.overrideWith(
+            (_) => Completer<SharedPreferences>().future,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
 
-    expect(container.read(streamQualityProvider), originalQuality);
-    expect(container.read(downloadQualityProvider), originalQuality);
-  });
+      expect(container.read(streamQualityProvider), originalQuality);
+      expect(container.read(downloadQualityProvider), originalQuality);
+    },
+  );
 
   test('streamQualityProvider reflects loaded settings', () async {
     SharedPreferences.setMockInitialValues({
@@ -332,8 +349,10 @@ void main() {
 
       // In memory: the old default, not the refused one ...
       expect(container.read(settingsProvider).value!.streamQuality, '256');
-      expect(container.read(settingsProvider).value!.persistedStreamQuality,
-          '256');
+      expect(
+        container.read(settingsProvider).value!.persistedStreamQuality,
+        '256',
+      );
       // ... and the pref is unchanged (still the pre-call value).
       expect(prefs.getString('settings.streamQuality'), '256');
     });
@@ -361,7 +380,9 @@ void main() {
       addTearDown(container.dispose);
 
       await container.read(settingsProvider.future);
-      await container.read(settingsProvider.notifier).setStreamQualityFull('320');
+      await container
+          .read(settingsProvider.notifier)
+          .setStreamQualityFull('320');
 
       expect(prefs.getString('settings.streamQuality'), '320');
       expect(container.read(settingsProvider).value!.streamQuality, '320');
@@ -376,48 +397,55 @@ void main() {
 
   group('build publishes local prefs then reconciles backend', () {
     http.Response qualityResponse(String quality) => http.Response(
-          jsonEncode({'quality': quality}),
-          200,
-          headers: {'content-type': 'application/json'},
+      jsonEncode({'quality': quality}),
+      200,
+      headers: {'content-type': 'application/json'},
+    );
+
+    testWidgets(
+      'build returns local prefs immediately, before backend resolves',
+      (tester) async {
+        // Local pref is "256"; backend will eventually say "128".
+        SharedPreferences.setMockInitialValues({
+          'settings.streamQuality': '256',
+        });
+        final prefs = await SharedPreferences.getInstance();
+        final getEntered = Completer<void>();
+        final getCompleter = Completer<http.Response>();
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((_) {
+            getEntered.complete();
+            return getCompleter.future;
+          }),
         );
 
-    testWidgets('build returns local prefs immediately, before backend resolves',
-        (tester) async {
-      // Local pref is "256"; backend will eventually say "128".
-      SharedPreferences.setMockInitialValues({'settings.streamQuality': '256'});
-      final prefs = await SharedPreferences.getInstance();
-      final getEntered = Completer<void>();
-      final getCompleter = Completer<http.Response>();
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((_) {
-          getEntered.complete();
-          return getCompleter.future;
-        }),
-      );
+        final container = _containerWith(prefs);
+        addTearDown(container.dispose);
 
-      final container = _containerWith(prefs);
-      addTearDown(container.dispose);
+        // build() must NOT wait on the GET — the local pref is published
+        // immediately, so downstream providers don't sit on `original`.
+        final built = container.read(settingsProvider.future);
+        await getEntered.future;
+        expect(
+          container.read(settingsProvider).hasValue,
+          isTrue,
+          reason: 'build() returned before its GET was answered',
+        );
+        final settings = await built;
+        expect(settings.streamQuality, '256');
+        expect(container.read(streamQualityProvider), '256');
+        expect(container.read(downloadQualityProvider), originalQuality);
 
-      // build() must NOT wait on the GET — the local pref is published
-      // immediately, so downstream providers don't sit on `original`.
-      final built = container.read(settingsProvider.future);
-      await getEntered.future;
-      expect(container.read(settingsProvider).hasValue, isTrue,
-          reason: 'build() returned before its GET was answered');
-      final settings = await built;
-      expect(settings.streamQuality, '256');
-      expect(container.read(streamQualityProvider), '256');
-      expect(container.read(downloadQualityProvider), originalQuality);
-
-      // Release the GET; the reconcile then updates state to the backend value.
-      getCompleter.complete(qualityResponse('128'));
-      await container.read(settingsProvider.notifier).debugBackendSyncDone;
-      expect(container.read(settingsProvider).value!.streamQuality, '128');
-      expect(prefs.getString('settings.streamQuality'), '128');
-      // Riverpod refreshes the dependent providers on a zero-delay timer.
-      await tester.pump(Duration.zero);
-    });
+        // Release the GET; the reconcile then updates state to the backend value.
+        getCompleter.complete(qualityResponse('128'));
+        await container.read(settingsProvider.notifier).debugBackendSyncDone;
+        expect(container.read(settingsProvider).value!.streamQuality, '128');
+        expect(prefs.getString('settings.streamQuality'), '128');
+        // Riverpod refreshes the dependent providers on a zero-delay timer.
+        await tester.pump(Duration.zero);
+      },
+    );
 
     // The reconcile reads the server's
     // setting, so it waits for a verified connection: never adopt another
@@ -457,36 +485,43 @@ void main() {
       expect(requests, 0, reason: 'no request before verification');
       expect(container.read(settingsProvider).value!.streamQuality, '256');
 
-      await verifyGate(controlled,
-          url: 'http://localhost:8000', instanceId: 'inst-1');
+      await verifyGate(
+        controlled,
+        url: 'http://localhost:8000',
+        instanceId: 'inst-1',
+      );
       await container.read(settingsProvider.notifier).debugBackendSyncDone;
       expect(requests, 1);
       expect(container.read(settingsProvider).value!.streamQuality, '128');
     });
 
-    test('backend reconcile leaves streamQualityChangeKind null (no rebuild)',
-        () async {
-      // A silent backend sync must not look like a user change-kind, or the
-      // QueuePlayer would rebuild the whole playlist on startup.
-      SharedPreferences.setMockInitialValues({'settings.streamQuality': '256'});
-      final prefs = await SharedPreferences.getInstance();
-      api = testApiClient(
-        'http://localhost:8000',
-        MockClient((_) async => qualityResponse('128')),
-      );
+    test(
+      'backend reconcile leaves streamQualityChangeKind null (no rebuild)',
+      () async {
+        // A silent backend sync must not look like a user change-kind, or the
+        // QueuePlayer would rebuild the whole playlist on startup.
+        SharedPreferences.setMockInitialValues({
+          'settings.streamQuality': '256',
+        });
+        final prefs = await SharedPreferences.getInstance();
+        api = testApiClient(
+          'http://localhost:8000',
+          MockClient((_) async => qualityResponse('128')),
+        );
 
-      final container = _containerWith(prefs);
-      addTearDown(container.dispose);
+        final container = _containerWith(prefs);
+        addTearDown(container.dispose);
 
-      await container.read(settingsProvider.future);
-      await container.read(settingsProvider.notifier).debugBackendSyncDone;
+        await container.read(settingsProvider.future);
+        await container.read(settingsProvider.notifier).debugBackendSyncDone;
 
-      expect(container.read(settingsProvider).value!.streamQuality, '128');
-      expect(
-        container.read(settingsProvider).value!.streamQualityChangeKind,
-        isNull,
-      );
-    });
+        expect(container.read(settingsProvider).value!.streamQuality, '128');
+        expect(
+          container.read(settingsProvider).value!.streamQualityChangeKind,
+          isNull,
+        );
+      },
+    );
 
     testWidgets('backend timeout leaves AppSettings on the cached pref, not '
         'loading', (tester) async {
@@ -518,10 +553,12 @@ void main() {
       await getEntered.future;
       expect(container.read(settingsProvider).value!.streamQuality, '320');
       var finished = false;
-      unawaited(container
-          .read(settingsProvider.notifier)
-          .debugBackendSyncDone
-          .then((_) => finished = true));
+      unawaited(
+        container
+            .read(settingsProvider.notifier)
+            .debugBackendSyncDone
+            .then((_) => finished = true),
+      );
       await tester.pump(const Duration(milliseconds: 49));
       expect(finished, isFalse, reason: 'the attempt is within its deadline');
       // After the timeout fires the reconcile completes — the AsyncValue
@@ -555,11 +592,13 @@ void main() {
       final prefs = await SharedPreferences.getInstance();
       api = testApiClient(
         'http://localhost:8000',
-        MockClient((_) async => http.Response(
-              jsonEncode({'quality': '999'}),
-              200,
-              headers: {'content-type': 'application/json'},
-            )),
+        MockClient(
+          (_) async => http.Response(
+            jsonEncode({'quality': '999'}),
+            200,
+            headers: {'content-type': 'application/json'},
+          ),
+        ),
       );
 
       final container = _containerWith(prefs);
@@ -570,29 +609,31 @@ void main() {
       expect(container.read(settingsProvider).value!.streamQuality, '256');
     });
 
-    test('no server URL configured → no HTTP request made, local value kept',
-        () async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
+    test(
+      'no server URL configured → no HTTP request made, local value kept',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
 
-      var requestCount = 0;
-      api = testApiClient(
-        '',
-        MockClient((_) async {
-          requestCount++;
-          return qualityResponse('128');
-        }),
-      );
+        var requestCount = 0;
+        api = testApiClient(
+          '',
+          MockClient((_) async {
+            requestCount++;
+            return qualityResponse('128');
+          }),
+        );
 
-      final container = _containerWith(prefs);
-      addTearDown(container.dispose);
+        final container = _containerWith(prefs);
+        addTearDown(container.dispose);
 
-      final settings = await container.read(settingsProvider.future);
-      await container.read(settingsProvider.notifier).debugBackendSyncDone;
+        final settings = await container.read(settingsProvider.future);
+        await container.read(settingsProvider.notifier).debugBackendSyncDone;
 
-      expect(requestCount, 0);
-      expect(settings.streamQuality, originalQuality);
-    });
+        expect(requestCount, 0);
+        expect(settings.streamQuality, originalQuality);
+      },
+    );
 
     testWidgets('late backend reconcile does not clobber concurrent user '
         'choice', (tester) async {
@@ -657,8 +698,9 @@ void main() {
 
       testWidgets('when the user chose meanwhile', (tester) async {
         holdGet();
-        SharedPreferences.setMockInitialValues(
-            {'settings.streamQuality': '256'});
+        SharedPreferences.setMockInitialValues({
+          'settings.streamQuality': '256',
+        });
         final prefs = await SharedPreferences.getInstance();
         final container = _containerWith(prefs);
         addTearDown(container.dispose);
@@ -670,17 +712,25 @@ void main() {
 
         getCompleter.complete(qualityResponse('256'));
         await notifier.debugBackendSyncDone;
-        expect(prefs.getString('settings.streamQuality'), '128',
-            reason: "the next start must read the user's choice");
+        expect(
+          prefs.getString('settings.streamQuality'),
+          '128',
+          reason: "the next start must read the user's choice",
+        );
       });
 
       testWidgets('when a reset happened meanwhile', (tester) async {
         holdGet();
         final prefs = await SharedPreferences.getInstance();
         late _Resets resets;
-        final container = _containerWith(prefs, extra: [
-          localResetServiceProvider.overrideWith((ref) => resets = _Resets(ref)),
-        ]);
+        final container = _containerWith(
+          prefs,
+          extra: [
+            localResetServiceProvider.overrideWith(
+              (ref) => resets = _Resets(ref),
+            ),
+          ],
+        );
         addTearDown(container.dispose);
         container.read(localResetServiceProvider);
         await container.read(settingsProvider.future);
@@ -691,14 +741,18 @@ void main() {
         await prefs.clear();
         getCompleter.complete(qualityResponse('256'));
         await notifier.debugBackendSyncDone;
-        expect(prefs.getString('settings.streamQuality'), isNull,
-            reason: "the old server's quality must not survive the reset");
+        expect(
+          prefs.getString('settings.streamQuality'),
+          isNull,
+          reason: "the old server's quality must not survive the reset",
+        );
       });
 
       // The same rule for "Set as default": its PUT
       // answered after a reset (Disconnect wiped the prefs) writes nothing.
-      testWidgets('a Set as default answered after a reset writes nothing',
-          (tester) async {
+      testWidgets('a Set as default answered after a reset writes nothing', (
+        tester,
+      ) async {
         holdGet();
         final putEntered = Completer<void>();
         final putCompleter = Completer<http.Response>();
@@ -714,9 +768,14 @@ void main() {
         );
         final prefs = await SharedPreferences.getInstance();
         late _Resets resets;
-        final container = _containerWith(prefs, extra: [
-          localResetServiceProvider.overrideWith((ref) => resets = _Resets(ref)),
-        ]);
+        final container = _containerWith(
+          prefs,
+          extra: [
+            localResetServiceProvider.overrideWith(
+              (ref) => resets = _Resets(ref),
+            ),
+          ],
+        );
         addTearDown(container.dispose);
         container.read(localResetServiceProvider);
         await container.read(settingsProvider.future);
@@ -729,10 +788,15 @@ void main() {
         await prefs.clear();
         putCompleter.complete(http.Response('{}', 200));
         await set;
-        expect(prefs.getString('settings.streamQuality'), isNull,
-            reason: "the old server's quality must not survive the reset");
-        expect(container.read(settingsProvider).value!.persistedStreamQuality,
-            before.persistedStreamQuality);
+        expect(
+          prefs.getString('settings.streamQuality'),
+          isNull,
+          reason: "the old server's quality must not survive the reset",
+        );
+        expect(
+          container.read(settingsProvider).value!.persistedStreamQuality,
+          before.persistedStreamQuality,
+        );
         getCompleter.complete(qualityResponse(originalQuality));
         await notifier.debugBackendSyncDone;
       });
@@ -742,7 +806,9 @@ void main() {
         final prefs = await SharedPreferences.getInstance();
         final container = _containerWith(prefs, disposeAtEnd: false);
         await container.read(settingsProvider.future);
-        final done = container.read(settingsProvider.notifier).debugBackendSyncDone;
+        final done = container
+            .read(settingsProvider.notifier)
+            .debugBackendSyncDone;
         await getEntered.future; // the GET is in flight
         container.dispose();
 
@@ -779,11 +845,13 @@ void main() {
       expect(container.read(streamQualityProvider), '256');
       expect(container.read(downloadQualityProvider), '320');
 
-      getCompleter.complete(http.Response(
-        jsonEncode({'quality': '192'}),
-        200,
-        headers: {'content-type': 'application/json'},
-      ));
+      getCompleter.complete(
+        http.Response(
+          jsonEncode({'quality': '192'}),
+          200,
+          headers: {'content-type': 'application/json'},
+        ),
+      );
       await container.read(settingsProvider.notifier).debugBackendSyncDone;
       expect(container.read(streamQualityProvider), '192');
       // Download quality is local-only — unaffected by the backend sync.
@@ -793,34 +861,41 @@ void main() {
     });
   });
 
-  test('a container disposed before the reconcile runs throws nothing',
-      () async {
-    final prefs = await SharedPreferences.getInstance();
-    final errors = <Object>[];
-    // Completed from the guarded zone on either outcome.
-    final finished = Completer<void>();
-    runZonedGuarded(() async {
-      try {
-        late _BuildCapturingSettings notifier;
-        final container = _containerWith(prefs, disposeAtEnd: false, extra: [
-          settingsProvider.overrideWith(
-              () => notifier = _BuildCapturingSettings()),
-        ]);
-        // The preferences are loaded already, so build only waits one turn
-        // and then starts the reconcile on a container that is gone.
-        await container.read(sharedPreferencesProvider.future);
-        container.read(settingsProvider.notifier);
-        final built = notifier.built!;
-        container.dispose();
-        await built;
-        await notifier.debugBackendSyncDone;
-      } catch (e) {
-        errors.add(e);
-      } finally {
-        finished.complete();
-      }
-    }, (e, _) => errors.add(e));
-    await finished.future;
-    expect(errors, isEmpty);
-  });
+  test(
+    'a container disposed before the reconcile runs throws nothing',
+    () async {
+      final prefs = await SharedPreferences.getInstance();
+      final errors = <Object>[];
+      // Completed from the guarded zone on either outcome.
+      final finished = Completer<void>();
+      runZonedGuarded(() async {
+        try {
+          late _BuildCapturingSettings notifier;
+          final container = _containerWith(
+            prefs,
+            disposeAtEnd: false,
+            extra: [
+              settingsProvider.overrideWith(
+                () => notifier = _BuildCapturingSettings(),
+              ),
+            ],
+          );
+          // The preferences are loaded already, so build only waits one turn
+          // and then starts the reconcile on a container that is gone.
+          await container.read(sharedPreferencesProvider.future);
+          container.read(settingsProvider.notifier);
+          final built = notifier.built!;
+          container.dispose();
+          await built;
+          await notifier.debugBackendSyncDone;
+        } catch (e) {
+          errors.add(e);
+        } finally {
+          finished.complete();
+        }
+      }, (e, _) => errors.add(e));
+      await finished.future;
+      expect(errors, isEmpty);
+    },
+  );
 }

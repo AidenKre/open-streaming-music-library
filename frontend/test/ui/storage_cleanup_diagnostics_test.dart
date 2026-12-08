@@ -66,20 +66,22 @@ void main() {
     // customStatement notifies no stream).
     await db.transaction(() async {
       for (final path in ['/d/tracks/a', '/d/tracks/b']) {
-        await db.into(db.ownedFileCleanupEntries).insert(
-          OwnedFileCleanupEntriesCompanion.insert(
-            path: path,
-            rootKind: 'downloads',
-            createdAt: 1,
-          ),
-        );
+        await db
+            .into(db.ownedFileCleanupEntries)
+            .insert(
+              OwnedFileCleanupEntriesCompanion.insert(
+                path: path,
+                rootKind: 'downloads',
+                createdAt: 1,
+              ),
+            );
       }
     });
     expect(await counted, 2);
     counted = nextCount();
-    await (db.delete(db.ownedFileCleanupEntries)
-          ..where((r) => r.path.equals('/d/tracks/a')))
-        .go();
+    await (db.delete(
+      db.ownedFileCleanupEntries,
+    )..where((r) => r.path.equals('/d/tracks/a'))).go();
     expect(await counted, 1);
     expect(seen, [0, 2, 1]);
   });

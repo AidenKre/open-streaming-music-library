@@ -214,8 +214,9 @@ void main() {
 
   // Right after Retry, before the window answers, the page is loading: it
   // never claims empty for a frame.
-  testWidgets('right after Retry the page is loading, not empty',
-      (tester) async {
+  testWidgets('right after Retry the page is loading, not empty', (
+    tester,
+  ) async {
     final driven = _DrivenRepo(db);
     addTearDown(driven.controller.close);
     await pump(
@@ -239,8 +240,9 @@ void main() {
   });
 
   group('Albums', () {
-    testWidgets('root, chip on: a failure is not "No downloaded albums yet."',
-        (tester) async {
+    testWidgets('root, chip on: a failure is not "No downloaded albums yet."', (
+      tester,
+    ) async {
       await pump(tester, const AlbumsPage(browseAll: true), offline: true);
       expect(find.text(_failed), findsOneWidget);
       expect(retry(), findsOneWidget);
@@ -248,8 +250,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('root, chip off: a failure is shown, not a blank grid',
-        (tester) async {
+    testWidgets('root, chip off: a failure is shown, not a blank grid', (
+      tester,
+    ) async {
       await pump(tester, const AlbumsPage(browseAll: true));
       expect(find.text(_failed), findsOneWidget);
       expect(retry(), findsOneWidget);
@@ -321,7 +324,12 @@ void main() {
     // Retry is tapped, not only shown.
     testWidgets('chip off: Retry loads the artists', (tester) async {
       await seedLibrary(db, const [
-        SeedTrack(uuid: 's1', title: 'Song', artistId: 1, artist: 'Retried Artist'),
+        SeedTrack(
+          uuid: 's1',
+          title: 'Song',
+          artistId: 1,
+          artist: 'Retried Artist',
+        ),
       ]);
       await pump(tester, const ArtistsPage(browseAll: true));
       expect(find.text(_failed), findsOneWidget);
@@ -350,8 +358,9 @@ void main() {
   });
 
   group('Downloaded page', () {
-    testWidgets('a failure is not "No downloaded tracks yet."; Retry loads',
-        (tester) async {
+    testWidgets('a failure is not "No downloaded tracks yet."; Retry loads', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         h.wrap(const DownloadedTracksPage(), repository: repo),
       );

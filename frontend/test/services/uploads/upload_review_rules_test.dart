@@ -41,8 +41,13 @@ UploadItem _item({
   'hold_reason': holdReason,
 });
 
-UploadIntentRecord _intent(String state, {String? code, String uuid = 'i-1',
-    String batch = 'b-1', String? sha256}) => intentRecord(
+UploadIntentRecord _intent(
+  String state, {
+  String? code,
+  String uuid = 'i-1',
+  String batch = 'b-1',
+  String? sha256,
+}) => intentRecord(
   uuid,
   batchUuid: batch,
   displayName: 'song.flac',
@@ -52,10 +57,17 @@ UploadIntentRecord _intent(String state, {String? code, String uuid = 'i-1',
   expectedSha256: sha256,
 );
 
-ReviewItemView _view(UploadItem item, {UploadIntentRecord? intent,
-    bool online = true, bool hasEdit = false}) =>
-    ReviewItemView.of(
-        item: item, intent: intent, online: online, hasEdit: hasEdit);
+ReviewItemView _view(
+  UploadItem item, {
+  UploadIntentRecord? intent,
+  bool online = true,
+  bool hasEdit = false,
+}) => ReviewItemView.of(
+  item: item,
+  intent: intent,
+  online: online,
+  hasEdit: hasEdit,
+);
 
 void main() {
   group('the reason a file is held', () {
@@ -89,8 +101,7 @@ void main() {
   });
 
   group('one item', () {
-    test('a ready item can be confirmed, skipped, cancelled and previewed',
-        () {
+    test('a ready item can be confirmed, skipped, cancelled and previewed', () {
       final v = _view(_item(), intent: _intent('review_ready'));
       expect(v.itemUuid, 'i-1');
       expect(v.reviewVersion, 2);
@@ -106,25 +117,33 @@ void main() {
       expect(v.canPreview, isTrue);
     });
 
-    test('once submitted, nothing can be sent again until the answer is in',
-        () {
-      for (final s in ['review_submitted', 'committing']) {
-        final v = _view(_item(), intent: _intent(s));
-        expect(v.inFlight, isTrue, reason: s);
-        expect(v.canConfirm, isFalse, reason: s);
-        expect(v.canSkip, isFalse, reason: s);
-        expect(v.canCancel, isFalse, reason: s);
-        expect(v.reviewable, isFalse, reason: s);
-      }
-      expect(_view(_item(), intent: _intent('review_submitted')).statusText,
-          'Sending');
-      expect(_view(_item(), intent: _intent('committing')).statusText,
-          'Importing');
-    });
+    test(
+      'once submitted, nothing can be sent again until the answer is in',
+      () {
+        for (final s in ['review_submitted', 'committing']) {
+          final v = _view(_item(), intent: _intent(s));
+          expect(v.inFlight, isTrue, reason: s);
+          expect(v.canConfirm, isFalse, reason: s);
+          expect(v.canSkip, isFalse, reason: s);
+          expect(v.canCancel, isFalse, reason: s);
+          expect(v.reviewable, isFalse, reason: s);
+        }
+        expect(
+          _view(_item(), intent: _intent('review_submitted')).statusText,
+          'Sending',
+        );
+        expect(
+          _view(_item(), intent: _intent('committing')).statusText,
+          'Importing',
+        );
+      },
+    );
 
     test('the local intent wins over an older item read', () {
-      final v = _view(_item(state: 'review_ready'),
-          intent: _intent('imported'));
+      final v = _view(
+        _item(state: 'review_ready'),
+        intent: _intent('imported'),
+      );
       expect(v.done, isTrue);
       expect(v.statusText, 'Imported');
     });
@@ -135,18 +154,23 @@ void main() {
 
     test('a refused or failed import stays reviewable with the reason in '
         'words', () {
-      final stale = _view(_item(version: 3),
-          intent: _intent('review_ready',
-              code: 'upload_review_version_conflict'));
+      final stale = _view(
+        _item(version: 3),
+        intent: _intent('review_ready', code: 'upload_review_version_conflict'),
+      );
       expect(stale.reviewable, isTrue);
       expect(stale.canConfirm, isTrue);
       expect(stale.reviewVersion, 3);
-      expect(stale.errorText,
-          'This file changed on the server since you opened it. Check it '
-          'and confirm again.');
+      expect(
+        stale.errorText,
+        'This file changed on the server since you opened it. Check it '
+        'and confirm again.',
+      );
 
-      final failed = _view(_item(),
-          intent: _intent('review_ready', code: 'upload_commit_failed'));
+      final failed = _view(
+        _item(),
+        intent: _intent('review_ready', code: 'upload_commit_failed'),
+      );
       expect(failed.reviewable, isTrue);
       expect(failed.errorText, "The import couldn't be finished. Try again.");
     });
@@ -154,11 +178,17 @@ void main() {
     test('imported and duplicate are done: no action, the result track is '
         'known', () {
       for (final s in ['imported', 'duplicate']) {
-        final v = _view(_item(state: s, result: 't-1'), intent: _intent(s));
+        final v = _view(
+          _item(state: s, result: 't-1'),
+          intent: _intent(s),
+        );
         expect(v.done, isTrue, reason: s);
         expect(v.resultTrackUuid, 't-1');
-        expect(v.canConfirm || v.canSkip || v.canCancel || v.canPreview,
-            isFalse, reason: s);
+        expect(
+          v.canConfirm || v.canSkip || v.canCancel || v.canPreview,
+          isFalse,
+          reason: s,
+        );
       }
     });
 
@@ -169,18 +199,25 @@ void main() {
         expect(v.reviewable, isFalse, reason: s);
         expect(v.inFlight, isFalse, reason: s);
         expect(v.done, isFalse, reason: s);
-        expect(v.canConfirm || v.canSkip || v.canCancel || v.canPreview,
-            isFalse, reason: s);
+        expect(
+          v.canConfirm || v.canSkip || v.canCancel || v.canPreview,
+          isFalse,
+          reason: s,
+        );
       }
       expect(_view(_item(), intent: _intent('expired')).statusText, 'Expired');
-      expect(_view(_item(), intent: _intent('cancelled')).statusText,
-          'Cancelled');
+      expect(
+        _view(_item(), intent: _intent('cancelled')).statusText,
+        'Cancelled',
+      );
     });
 
     test('a duplicate conflict can still be cancelled; nothing else here '
         '(7B.2d adds its choices)', () {
-      final v = _view(_item(state: 'duplicate_conflict'),
-          intent: _intent('duplicate_conflict'));
+      final v = _view(
+        _item(state: 'duplicate_conflict'),
+        intent: _intent('duplicate_conflict'),
+      );
       expect(v.statusText, 'Needs a decision');
       expect(v.canCancel, isTrue);
       expect(v.canConfirm, isFalse);
@@ -193,8 +230,11 @@ void main() {
       expect(v.reviewable, isTrue);
       expect(v.canCancel, isTrue);
       expect(v.canConfirm || v.canSkip || v.canPreview, isFalse);
-      final d = _view(_item(state: 'duplicate_conflict'),
-          intent: _intent('duplicate_conflict'), online: false);
+      final d = _view(
+        _item(state: 'duplicate_conflict'),
+        intent: _intent('duplicate_conflict'),
+        online: false,
+      );
       expect(d.canCancel, isTrue);
     });
 
@@ -223,8 +263,11 @@ void main() {
         'committing',
         'review_submitted',
       ]) {
-        expect(reviewAdvances(before: 'committing', after: after), isFalse,
-            reason: after);
+        expect(
+          reviewAdvances(before: 'committing', after: after),
+          isFalse,
+          reason: after,
+        );
       }
     });
 
@@ -293,8 +336,10 @@ void main() {
   // device with the file can send it.
   group('Try again', () {
     test('an import that failed is imported as it is', () {
-      final v = _view(_item(holdReason: 'import_failed'),
-          intent: _intent('review_ready'));
+      final v = _view(
+        _item(holdReason: 'import_failed'),
+        intent: _intent('review_ready'),
+      );
       expect(v.tryAgain, ReviewTryAgain.importAsIs);
     });
 
@@ -318,11 +363,14 @@ void main() {
     test('an import the server calls final offers no Try again, though Import '
         'and Skip stay', () {
       final v = _view(
-        _item(holdReason: 'import_failed', error: {
-          'code': 'library_folder_unusable',
-          'message': 'unusable',
-          'retryable': false,
-        }),
+        _item(
+          holdReason: 'import_failed',
+          error: {
+            'code': 'library_folder_unusable',
+            'message': 'unusable',
+            'retryable': false,
+          },
+        ),
         intent: _intent('review_ready', code: 'library_folder_unusable'),
       );
       expect(v.tryAgain, isNull);
@@ -335,56 +383,93 @@ void main() {
       );
     });
 
-    test('an import that failed with a retryable error is imported as it is',
-        () {
-      final v = _view(
-        _item(holdReason: 'import_failed', error: {
-          'code': 'import_failed',
-          'message': 'busy',
-          'retryable': true,
-        }),
-        intent: _intent('review_ready'),
-      );
-      expect(v.tryAgain, ReviewTryAgain.importAsIs);
-    });
+    test(
+      'an import that failed with a retryable error is imported as it is',
+      () {
+        final v = _view(
+          _item(
+            holdReason: 'import_failed',
+            error: {
+              'code': 'import_failed',
+              'message': 'busy',
+              'retryable': true,
+            },
+          ),
+          intent: _intent('review_ready'),
+        );
+        expect(v.tryAgain, ReviewTryAgain.importAsIs);
+      },
+    );
 
-    test('a file the server lost is sent again, from the device holding it',
-        () {
-      final v = _view(_item(state: 'failed'),
-          intent: _intent('failed',
-              code: 'upload_source_missing', sha256: 'abc'));
-      expect(v.tryAgain, ReviewTryAgain.sendAgain);
-    });
+    test(
+      'a file the server lost is sent again, from the device holding it',
+      () {
+        final v = _view(
+          _item(state: 'failed'),
+          intent: _intent(
+            'failed',
+            code: 'upload_source_missing',
+            sha256: 'abc',
+          ),
+        );
+        expect(v.tryAgain, ReviewTryAgain.sendAgain);
+      },
+    );
 
     test('everything else offers none', () {
       final cases = <String, ReviewItemView>{
-        'needs_tags': _view(_item(holdReason: 'needs_tags'),
-            intent: _intent('review_ready')),
+        'needs_tags': _view(
+          _item(holdReason: 'needs_tags'),
+          intent: _intent('review_ready'),
+        ),
         'no reason': _view(_item(), intent: _intent('review_ready')),
-        'import_failed, offline': _view(_item(holdReason: 'import_failed'),
-            intent: _intent('review_ready'), online: false),
-        'import_failed, refused': _view(_item(holdReason: 'import_failed'),
-            intent: _intent('review_ready', code: 'upload_library_changed')),
-        'lost file, bytes not here': _view(_item(state: 'failed'),
-            intent: _intent('failed', code: 'upload_source_missing')),
-        'lost file, no record here': _view(_item(state: 'failed', error: {
-          'code': 'upload_source_missing',
-          'message': 'gone',
-          'retryable': true,
-        })),
-        'lost file, offline': _view(_item(state: 'failed'),
-            intent: _intent('failed',
-                code: 'upload_source_missing', sha256: 'abc'),
-            online: false),
+        'import_failed, offline': _view(
+          _item(holdReason: 'import_failed'),
+          intent: _intent('review_ready'),
+          online: false,
+        ),
+        'import_failed, refused': _view(
+          _item(holdReason: 'import_failed'),
+          intent: _intent('review_ready', code: 'upload_library_changed'),
+        ),
+        'lost file, bytes not here': _view(
+          _item(state: 'failed'),
+          intent: _intent('failed', code: 'upload_source_missing'),
+        ),
+        'lost file, no record here': _view(
+          _item(
+            state: 'failed',
+            error: {
+              'code': 'upload_source_missing',
+              'message': 'gone',
+              'retryable': true,
+            },
+          ),
+        ),
+        'lost file, offline': _view(
+          _item(state: 'failed'),
+          intent: _intent(
+            'failed',
+            code: 'upload_source_missing',
+            sha256: 'abc',
+          ),
+          online: false,
+        ),
         'lost file, from an archive': ReviewItemView.of(
-            item: UploadItem.fromJson({
-              ...itemJson('i-1', state: 'failed', parentItemUuid: 'zip-1'),
-            }),
-            intent: _intent('failed',
-                code: 'upload_source_missing', sha256: 'abc'),
-            online: true),
-        'failed, another code': _view(_item(state: 'failed'),
-            intent: _intent('failed', code: 'probe_timeout', sha256: 'abc')),
+          item: UploadItem.fromJson({
+            ...itemJson('i-1', state: 'failed', parentItemUuid: 'zip-1'),
+          }),
+          intent: _intent(
+            'failed',
+            code: 'upload_source_missing',
+            sha256: 'abc',
+          ),
+          online: true,
+        ),
+        'failed, another code': _view(
+          _item(state: 'failed'),
+          intent: _intent('failed', code: 'probe_timeout', sha256: 'abc'),
+        ),
       };
       for (final MapEntry(:key, :value) in cases.entries) {
         expect(value.tryAgain, isNull, reason: key);
@@ -393,81 +478,125 @@ void main() {
   });
 
   test('a failed file the page offers no Try again for does not say it', () {
-    final v = _view(_item(state: 'failed', error: {
-      'code': 'probe_timeout',
-      'message': 'slow',
-      'retryable': true,
-    }));
+    final v = _view(
+      _item(
+        state: 'failed',
+        error: {'code': 'probe_timeout', 'message': 'slow', 'retryable': true},
+      ),
+    );
     expect(v.tryAgain, isNull);
     expect(v.errorText, "The server couldn't check this file in time.");
   });
 
   group('the server lost the received file', () {
-    test('picked on this device, transfers paused: no Try again in the text',
-        () {
-      final v = ReviewItemView.of(
-        item: _item(),
-        intent: _intent('failed',
-            code: 'upload_source_missing', sha256: 'abc'),
-        online: true,
-        transfersPaused: true,
-      );
-      expect(v.errorText, 'The server no longer has the received file.');
-    });
+    test(
+      'picked on this device, transfers paused: no Try again in the text',
+      () {
+        final v = ReviewItemView.of(
+          item: _item(),
+          intent: _intent(
+            'failed',
+            code: 'upload_source_missing',
+            sha256: 'abc',
+          ),
+          online: true,
+          transfersPaused: true,
+        );
+        expect(v.errorText, 'The server no longer has the received file.');
+      },
+    );
 
     test('picked on this device: try again', () {
-      final v = _view(_item(), intent: _intent('failed',
-          code: 'upload_source_missing', sha256: 'abc'));
-      expect(v.errorText,
-          'The server no longer has the received file. Try again to send it.');
+      final v = _view(
+        _item(),
+        intent: _intent('failed', code: 'upload_source_missing', sha256: 'abc'),
+      );
+      expect(
+        v.errorText,
+        'The server no longer has the received file. Try again to send it.',
+      );
     });
 
     test('not on this device (or no record here): the true step', () {
-      const notHere = "The server no longer has the received file, and this "
+      const notHere =
+          "The server no longer has the received file, and this "
           'device cannot find it. Add the file again to upload it.';
       expect(
-          _view(_item(), intent: _intent('failed',
-              code: 'upload_source_missing')).errorText,
-          notHere);
+        _view(
+          _item(),
+          intent: _intent('failed', code: 'upload_source_missing'),
+        ).errorText,
+        notHere,
+      );
       expect(
-          _view(_item(state: 'failed', error: {
-            'code': 'upload_source_missing',
-            'message': 'gone',
-            'retryable': true,
-          }))
-              .errorText,
-          notHere);
+        _view(
+          _item(
+            state: 'failed',
+            error: {
+              'code': 'upload_source_missing',
+              'message': 'gone',
+              'retryable': true,
+            },
+          ),
+        ).errorText,
+        notHere,
+      );
     });
   });
 
   // The review page reads the other-device check the way the Uploads page does,
   // so both pages say the same thing about an item in every state.
   group('another device is sending the upload', () {
-    test('a waiting row of an upload being sent says so on the review page',
-        () {
-      final v = ReviewItemView.of(
-        item: _item(state: 'allocated'),
-        intent: _intent('on_other_device'),
-        online: true,
-        otherDeviceSending: {'b-1'},
-      );
-      expect(v.statusText, 'Waiting for the file');
-      expect(v.errorText, 'Another device is sending this upload.');
-    });
+    test(
+      'a waiting row of an upload being sent says so on the review page',
+      () {
+        final v = ReviewItemView.of(
+          item: _item(state: 'allocated'),
+          intent: _intent('on_other_device'),
+          online: true,
+          otherDeviceSending: {'b-1'},
+        );
+        expect(v.statusText, 'Waiting for the file');
+        expect(v.errorText, 'Another device is sending this upload.');
+      },
+    );
 
     test('the review page and the Uploads page show the same status and '
         'detail in every state', () {
       const states = [
-        'allocating', 'allocated', 'transferring', 'receiving', 'validating',
-        'review_ready', 'committing', 'imported', 'duplicate', 'expanded',
-        'failed', 'duplicate_conflict', 'expired', 'cancelled', 'cancelling',
-        'source_changed', 'needs_reselect', 'rejected', 'on_other_device',
-        'review_submitted', 'teleporting',
+        'allocating',
+        'allocated',
+        'transferring',
+        'receiving',
+        'validating',
+        'review_ready',
+        'committing',
+        'imported',
+        'duplicate',
+        'expanded',
+        'failed',
+        'duplicate_conflict',
+        'expired',
+        'cancelled',
+        'cancelling',
+        'source_changed',
+        'needs_reselect',
+        'rejected',
+        'on_other_device',
+        'review_submitted',
+        'teleporting',
       ];
       for (final state in states) {
-        for (final code in [null, 'upload_source_missing', 'upload_slots_busy']) {
+        for (final code in [
+          null,
+          'upload_source_missing',
+          'upload_slots_busy',
+        ]) {
           for (final sha in [null, 'ab' * 32]) {
-            for (final sending in [<String>{}, {'b-1'}]) {
+            for (final sending in [
+              <String>{},
+              {'b-1'},
+            ]) {
               for (final a in [
                 UploadsAvailability.available,
                 UploadsAvailability.offline,
@@ -491,7 +620,8 @@ void main() {
                   expect(
                     (view.statusText, view.errorText),
                     (row.statusText, row.detailText),
-                    reason: '$state $code here=${sha != null} '
+                    reason:
+                        '$state $code here=${sha != null} '
                         'sending=$sending $a paused=$paused',
                   );
                 }
@@ -507,8 +637,10 @@ void main() {
   // the review page as in the archive's file list.
   test('a lost file of an archive says to add the archive again', () {
     final child = UploadItem.fromJson({
-      ..._item(state: 'failed', error: {'code': 'upload_source_missing'})
-          .toJson(),
+      ..._item(
+        state: 'failed',
+        error: {'code': 'upload_source_missing'},
+      ).toJson(),
       'parent_item_uuid': 'zip-1',
     });
     final v = ReviewItemView.of(item: child, online: true);

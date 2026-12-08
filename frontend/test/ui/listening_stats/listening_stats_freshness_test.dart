@@ -55,41 +55,49 @@ void main() {
   // The token has every field filled: the stats token carries the
   // catalog_attribution counter, so a catalog change (rename, tombstone)
   // reaches the history-changed notice.
-  test('every snapshot is captured with the catalog attribution counter',
-      () async {
-    expect(snapshots.captures.single.attribution, isTrue);
-    await showLatest();
-    c.refresh();
-    c.setRange(StatsRange.allTime);
-    expect(snapshots.captures.map((s) => s.attribution), everyElement(isTrue));
-  });
+  test(
+    'every snapshot is captured with the catalog attribution counter',
+    () async {
+      expect(snapshots.captures.single.attribution, isTrue);
+      await showLatest();
+      c.refresh();
+      c.setRange(StatsRange.allTime);
+      expect(
+        snapshots.captures.map((s) => s.attribution),
+        everyElement(isTrue),
+      );
+    },
+  );
 
-  test('a shown snapshot is watched for new plays with its own token',
-      () async {
-    expect(freshness.watches, isEmpty, reason: 'nothing shown yet');
-    final token = await showLatest(boundary: 9);
-    expect(freshness.watches, hasLength(1));
-    expect(freshness.watches.single.token, token);
-    expect(freshness.watches.single.kinds, {'play'});
-  });
+  test(
+    'a shown snapshot is watched for new plays with its own token',
+    () async {
+      expect(freshness.watches, isEmpty, reason: 'nothing shown yet');
+      final token = await showLatest(boundary: 9);
+      expect(freshness.watches, hasLength(1));
+      expect(freshness.watches.single.token, token);
+      expect(freshness.watches.single.kinds, {'play'});
+    },
+  );
 
-  test('new plays raise the notice and leave the shown snapshot as it is',
-      () async {
-    await showLatest();
-    final shown = c.state;
-    var notified = 0;
-    c.addListener(() => notified++);
-    freshness.watches.single.emit(SnapshotStaleness.newActivity);
-    await settle();
-    expect(c.notice, SnapshotStaleness.newActivity);
-    expect(identical(c.state, shown), isTrue);
-    expect(notified, 1);
-    expect(snapshots.captures, hasLength(1), reason: 'no automatic reload');
-    expect(repo.loads, hasLength(1));
-  });
+  test(
+    'new plays raise the notice and leave the shown snapshot as it is',
+    () async {
+      await showLatest();
+      final shown = c.state;
+      var notified = 0;
+      c.addListener(() => notified++);
+      freshness.watches.single.emit(SnapshotStaleness.newActivity);
+      await settle();
+      expect(c.notice, SnapshotStaleness.newActivity);
+      expect(identical(c.state, shown), isTrue);
+      expect(notified, 1);
+      expect(snapshots.captures, hasLength(1), reason: 'no automatic reload');
+      expect(repo.loads, hasLength(1));
+    },
+  );
 
-  test('a changed history counter raises the history-changed notice',
-      () async {
+  test('a changed history counter raises the history-changed notice', () async {
     await showLatest();
     final shown = c.state;
     freshness.watches.single.emit(SnapshotStaleness.historyChanged);
@@ -98,20 +106,22 @@ void main() {
     expect(identical(c.state, shown), isTrue);
   });
 
-  test('refresh clears the notice, cancels the old watch and ignores it',
-      () async {
-    await showLatest();
-    final old = freshness.watches.single;
-    old.emit(SnapshotStaleness.newActivity);
-    await settle();
-    c.refresh();
-    expect(c.notice, SnapshotStaleness.fresh);
-    expect(old.cancelled, isTrue);
-    await showLatest(boundary: 50);
-    expect(freshness.watches, hasLength(2));
-    expect(freshness.watches.last.token.boundaryLocalId, 50);
-    expect(c.notice, SnapshotStaleness.fresh);
-  });
+  test(
+    'refresh clears the notice, cancels the old watch and ignores it',
+    () async {
+      await showLatest();
+      final old = freshness.watches.single;
+      old.emit(SnapshotStaleness.newActivity);
+      await settle();
+      c.refresh();
+      expect(c.notice, SnapshotStaleness.fresh);
+      expect(old.cancelled, isTrue);
+      await showLatest(boundary: 50);
+      expect(freshness.watches, hasLength(2));
+      expect(freshness.watches.last.token.boundaryLocalId, 50);
+      expect(c.notice, SnapshotStaleness.fresh);
+    },
+  );
 
   test('a range change cancels the shown snapshot\'s watch', () async {
     await showLatest();

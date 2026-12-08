@@ -146,10 +146,7 @@ class LocalCoverArtStore implements LocalResettable {
   /// The question and the delete run as one step against [holds]: a
   /// download committed meanwhile either counts as a use or, asking after
   /// the delete, fetches the cover again. True when a file was deleted.
-  Future<bool> removeIfUnused(
-    int coverArtId,
-    Future<bool> Function() inUse,
-  ) =>
+  Future<bool> removeIfUnused(int coverArtId, Future<bool> Function() inUse) =>
       _serialized(coverArtId, () async {
         if (await inUse()) return false;
         final f = fileFor(coverArtId);

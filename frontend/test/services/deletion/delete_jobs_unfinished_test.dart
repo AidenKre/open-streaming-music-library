@@ -94,8 +94,7 @@ void main() {
     expect(h.manager.jobs.value.keys, containsAll(['live-1', 'live-2']));
   });
 
-  test('it follows the cursor over several pages of unfinished jobs',
-      () async {
+  test('it follows the cursor over several pages of unfinished jobs', () async {
     final all = [
       for (var i = 0; i < 230; i++) _summary('live-$i', 'accepted', 1000 - i),
     ];

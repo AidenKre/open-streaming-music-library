@@ -112,12 +112,8 @@ class UploadReview {
   }
 
   /// Stores the draft locally; nothing is sent and no version changes.
-  Future<void> saveDraft(String itemUuid, MetadataEdit edit) async =>
-      _intents.update(
-        await _token(),
-        [itemUuid],
-        draftJson: Value(encodeDraft(edit)),
-      );
+  Future<void> saveDraft(String itemUuid, MetadataEdit edit) async => _intents
+      .update(await _token(), [itemUuid], draftJson: Value(encodeDraft(edit)));
 
   Future<void> confirm(
     UploadItem item,
@@ -196,17 +192,19 @@ final uploadReviewProvider = Provider<UploadReview>(
 /// watched statement ([UploadIntentStore.watchBatches]); empty without a
 /// binding. A function, so nothing is kept in the scope once the review stops
 /// listening.
-final uploadReviewIntentsProvider = Provider<
-    Stream<List<UploadIntentRecord>> Function(List<String> batchUuids)>((ref) {
-  // Read while building: the stream body runs later and must not use ref.
-  final store = ref.read(uploadIntentStoreProvider);
-  final binding = ref.read(serverBindingRepositoryProvider);
-  return (batchUuids) async* {
-    final token = (await binding.current())?.localBindingId;
-    if (token == null) {
-      yield const <UploadIntentRecord>[];
-      return;
-    }
-    yield* store.watchBatches(token, batchUuids);
-  };
-});
+final uploadReviewIntentsProvider =
+    Provider<
+      Stream<List<UploadIntentRecord>> Function(List<String> batchUuids)
+    >((ref) {
+      // Read while building: the stream body runs later and must not use ref.
+      final store = ref.read(uploadIntentStoreProvider);
+      final binding = ref.read(serverBindingRepositoryProvider);
+      return (batchUuids) async* {
+        final token = (await binding.current())?.localBindingId;
+        if (token == null) {
+          yield const <UploadIntentRecord>[];
+          return;
+        }
+        yield* store.watchBatches(token, batchUuids);
+      };
+    });

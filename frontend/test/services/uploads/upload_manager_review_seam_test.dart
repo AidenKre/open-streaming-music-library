@@ -65,13 +65,14 @@ void main() {
   });
   tearDown(() => h.dispose());
 
-  Future<Map<String, Object?>> intent() async => (await h.db
-          .customSelect(
-            "SELECT operation_uuid, review_generation, last_state "
-            "FROM upload_intents WHERE item_uuid = 'u-2'",
-          )
-          .getSingle())
-      .data;
+  Future<Map<String, Object?>> intent() async =>
+      (await h.db
+              .customSelect(
+                "SELECT operation_uuid, review_generation, last_state "
+                "FROM upload_intents WHERE item_uuid = 'u-2'",
+              )
+              .getSingle())
+          .data;
 
   test('a commit is frozen with an operation id for its review version and '
       'sent once', () async {
@@ -92,8 +93,9 @@ void main() {
     expect(body['base_review_version'], 1);
     expect(row['review_generation'], 1);
     expect(row['last_state'], 'committing');
-    final sub = (await h.submissions())
-        .firstWhere((s) => s['operation_uuid'] == row['operation_uuid']);
+    final sub = (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == row['operation_uuid'],
+    );
     expect(sub['kind'], 'upload_commit');
     expect(sub['state'], 'accepted');
   });
@@ -227,25 +229,36 @@ void main() {
     review.answer = (_) async =>
         throw NetworkException('lost', attemptsMade: 1);
     final body = {'base_review_version': 1, 'edits': {}, 'write_tags': false};
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1, body: body);
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: body,
+    );
     await h.pump();
     final first = (await intent())['operation_uuid'];
 
-    h.api.onGetItem = (item) async =>
-        UploadItem.fromJson(itemJson(item, state: 'review_ready',
-            reviewVersion: 1));
+    h.api.onGetItem = (item) async => UploadItem.fromJson(
+      itemJson(item, state: 'review_ready', reviewVersion: 1),
+    );
     review.answer = (item) async =>
         itemJson(item, state: 'committing', reviewVersion: 1);
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1, body: body);
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: body,
+    );
     await h.pump();
     expect((await intent())['operation_uuid'], first);
     expect(review.sent[1].$3['operation_uuid'], first);
 
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 2,
-        body: {'base_review_version': 2, 'edits': {}, 'write_tags': true});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 2,
+      body: {'base_review_version': 2, 'edits': {}, 'write_tags': true},
+    );
     await h.pump();
     expect((await intent())['operation_uuid'], isNot(first));
     expect((await intent())['review_generation'], 2);
@@ -259,41 +272,55 @@ void main() {
         throw NetworkException('lost', attemptsMade: 1);
     h.api.onGetItem = (_) async =>
         throw NetworkException('still lost', attemptsMade: 1);
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1,
-        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+    );
     await h.pump();
     final first = (await intent())['operation_uuid'] as String;
-    final old = (await h.submissions())
-        .firstWhere((s) => s['operation_uuid'] == first);
+    final old = (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == first,
+    );
     expect(old['state'], isIn(['sent', 'ambiguous']));
 
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 2,
-        body: {'base_review_version': 2, 'edits': {}, 'write_tags': true});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 2,
+      body: {'base_review_version': 2, 'edits': {}, 'write_tags': true},
+    );
     final row = await intent();
     expect(row['operation_uuid'], isNot(first));
     expect(row['review_generation'], 2);
-    final frozen = (await h.submissions())
-        .where((s) => s['operation_uuid'] == row['operation_uuid']);
+    final frozen = (await h.submissions()).where(
+      (s) => s['operation_uuid'] == row['operation_uuid'],
+    );
     expect(frozen, hasLength(1));
   });
 
   test('a review action replaced by a newer review version before it was '
       'sent is settled, not sent, and later pruned', () async {
-    Future<Map<String, Object?>?> find(String op) async => (await h
-            .submissions())
-        .where((s) => s['operation_uuid'] == op)
-        .firstOrNull;
+    Future<Map<String, Object?>?> find(String op) async =>
+        (await h.submissions())
+            .where((s) => s['operation_uuid'] == op)
+            .firstOrNull;
     h.offline = true;
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1,
-        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+    );
     await h.pump();
     final first = (await intent())['operation_uuid'] as String;
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 2,
-        body: {'base_review_version': 2, 'edits': {}, 'write_tags': true});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 2,
+      body: {'base_review_version': 2, 'edits': {}, 'write_tags': true},
+    );
     await h.pump();
     final second = (await intent())['operation_uuid'] as String;
     expect(second, isNot(first));
@@ -330,12 +357,17 @@ void main() {
       'the action is not sent again', () async {
     review.answer = (_) async =>
         throw NetworkException('lost', attemptsMade: 1);
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1, body: {'base_review_version': 1});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.commit,
+      reviewVersion: 1,
+      body: {'base_review_version': 1},
+    );
     await h.pump();
 
     h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(item, state: 'imported', reviewVersion: 1));
+      itemJson(item, state: 'imported', reviewVersion: 1),
+    );
     h.clock.advance(const Duration(minutes: 1));
     h.timers.fire();
     await h.pump();
@@ -345,42 +377,45 @@ void main() {
   });
 
   test('resolve-duplicate goes the same way under its own kind', () async {
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.resolveDuplicate,
-        reviewVersion: 1,
-        body: {'expected_review_version': 1, 'existing_track_uuid': 't-1'});
+    await h.manager.submitReviewAction(
+      'u-2',
+      ReviewActionKind.resolveDuplicate,
+      reviewVersion: 1,
+      body: {'expected_review_version': 1, 'existing_track_uuid': 't-1'},
+    );
     await h.pump();
     expect(review.sent.single.$1, ReviewActionKind.resolveDuplicate);
     final op = (await intent())['operation_uuid'];
-    final sub =
-        (await h.submissions()).firstWhere((s) => s['operation_uuid'] == op);
+    final sub = (await h.submissions()).firstWhere(
+      (s) => s['operation_uuid'] == op,
+    );
     expect(sub['kind'], 'upload_resolve_duplicate');
   });
 
-  test('without a transport given, a review action goes to the uploads API',
-      () async {
-    final plain = await UploadHarness.create();
-    addTearDown(plain.dispose);
-    plain.feature = h.feature;
-    await plain.verify();
-    await plain.manager.addFiles([await plain.file('a.flac', 'abc')]);
-    await plain.pump();
-    plain.api.openPuts.single.complete(state: 'review_ready');
-    await plain.pump();
+  test(
+    'without a transport given, a review action goes to the uploads API',
+    () async {
+      final plain = await UploadHarness.create();
+      addTearDown(plain.dispose);
+      plain.feature = h.feature;
+      await plain.verify();
+      await plain.manager.addFiles([await plain.file('a.flac', 'abc')]);
+      await plain.pump();
+      plain.api.openPuts.single.complete(state: 'review_ready');
+      await plain.pump();
 
-    await plain.manager.submitReviewAction(
-      'u-2',
-      ReviewActionKind.commit,
-      reviewVersion: 1,
-      body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
-    );
-    await plain.pump();
+      await plain.manager.submitReviewAction(
+        'u-2',
+        ReviewActionKind.commit,
+        reviewVersion: 1,
+        body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+      );
+      await plain.pump();
 
-    expect(plain.api.calls, contains('commit u-2'));
-    expect(
-      (await plain.states())['u-2'],
-      'committing',
-    );
-  });
+      expect(plain.api.calls, contains('commit u-2'));
+      expect((await plain.states())['u-2'], 'committing');
+    },
+  );
 
   Future<Object?> commitReceipt(UploadHarness on) async => jsonDecode(
     (await on.db
@@ -402,12 +437,14 @@ void main() {
     await plain.pump();
     plain.api.openPuts.single.complete(state: 'review_ready');
     await plain.pump();
-    plain.api.onCommit = (item, body) async => UploadItem.fromJson(itemJson(
-          item,
-          state: 'committing',
-          reviewVersion: 1,
-          error: {'code': 'some_code', 'message': 'a message from the server'},
-        ));
+    plain.api.onCommit = (item, body) async => UploadItem.fromJson(
+      itemJson(
+        item,
+        state: 'committing',
+        reviewVersion: 1,
+        error: {'code': 'some_code', 'message': 'a message from the server'},
+      ),
+    );
 
     await plain.manager.submitReviewAction(
       'u-2',
@@ -424,28 +461,38 @@ void main() {
     });
   });
 
-  test('a commit settled by the item status stores the same short receipt',
-      () async {
-    review.answer = (_) async =>
-        throw NetworkException('lost', attemptsMade: 1);
-    await h.manager.submitReviewAction('u-2', ReviewActionKind.commit,
-        reviewVersion: 1, body: {'base_review_version': 1});
-    await h.pump();
-
-    h.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
-        state: 'imported',
+  test(
+    'a commit settled by the item status stores the same short receipt',
+    () async {
+      review.answer = (_) async =>
+          throw NetworkException('lost', attemptsMade: 1);
+      await h.manager.submitReviewAction(
+        'u-2',
+        ReviewActionKind.commit,
         reviewVersion: 1,
-        error: {'code': 'some_code', 'message': 'a message from the server'}));
-    h.clock.advance(const Duration(minutes: 1));
-    h.timers.fire();
-    await h.pump();
+        body: {'base_review_version': 1},
+      );
+      await h.pump();
 
-    expect(await commitReceipt(h), {
-      'item_uuid': 'u-2',
-      'state': 'imported',
-      'review_version': 1,
-    });
-  });
+      h.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(
+          item,
+          state: 'imported',
+          reviewVersion: 1,
+          error: {'code': 'some_code', 'message': 'a message from the server'},
+        ),
+      );
+      h.clock.advance(const Duration(minutes: 1));
+      h.timers.fire();
+      await h.pump();
+
+      expect(await commitReceipt(h), {
+        'item_uuid': 'u-2',
+        'state': 'imported',
+        'review_version': 1,
+      });
+    },
+  );
 
   test('a commit whose receipt was stored in the earlier shape (the whole '
       'item) is still read', () async {
@@ -499,11 +546,12 @@ void main() {
         await h.pump();
       }
       where = {
-        for (final r in await h.db
-            .customSelect(
-              'SELECT item_uuid, batch_uuid, run_id FROM upload_intents',
-            )
-            .get())
+        for (final r
+            in await h.db
+                .customSelect(
+                  'SELECT item_uuid, batch_uuid, run_id FROM upload_intents',
+                )
+                .get())
           r.read<String>('item_uuid'): (
             batch: r.read<String>('batch_uuid'),
             run: r.read<String?>('run_id'),
@@ -566,13 +614,12 @@ void main() {
         'item, none for needs_tags or any other, and the number sent is '
         'returned', () async {
       await addTwoMore();
-      final run2 = where.values.firstWhere((v) => v.batch != where['u-2']!.batch);
+      final run2 = where.values.firstWhere(
+        (v) => v.batch != where['u-2']!.batch,
+      );
       final inRun2 = itemsOf(run2.run);
       expect(inRun2, hasLength(2));
-      serve({
-        inRun2[0]: 'import_failed',
-        inRun2[1]: 'needs_tags',
-      });
+      serve({inRun2[0]: 'import_failed', inRun2[1]: 'needs_tags'});
       await summarized({run2.batch});
       review.sent.clear();
 
@@ -587,8 +634,10 @@ void main() {
       expect(body['base_review_version'], 3);
       expect(body['edits'], isEmpty);
       expect(body['write_tags'], false);
-      expect(body['acknowledged_duplicates'],
-          {'library_tracks': <String>[], 'staged_items': <String>[]});
+      expect(body['acknowledged_duplicates'], {
+        'library_tracks': <String>[],
+        'staged_items': <String>[],
+      });
     });
 
     test('a run: its batches\' import_failed items only, never another '
@@ -615,13 +664,15 @@ void main() {
     test('an import_failed item the library change refused is not sent and '
         'not counted; the other failed imports still are', () async {
       await addTwoMore();
-      final run2 = where.values.firstWhere((v) => v.batch != where['u-2']!.batch);
+      final run2 = where.values.firstWhere(
+        (v) => v.batch != where['u-2']!.batch,
+      );
       final inRun2 = itemsOf(run2.run);
       expect(inRun2, hasLength(2));
-      serve({
-        inRun2[0]: 'import_failed',
-        inRun2[1]: 'import_failed',
-      }, errorCodes: {inRun2[1]: 'upload_library_changed'});
+      serve(
+        {inRun2[0]: 'import_failed', inRun2[1]: 'import_failed'},
+        errorCodes: {inRun2[1]: 'upload_library_changed'},
+      );
       await summarized({run2.batch});
       review.sent.clear();
 
@@ -635,20 +686,17 @@ void main() {
     test('an import_failed item with saved edits here is not sent and is '
         'counted as kept; one whose draft holds no edit is sent', () async {
       await addTwoMore();
-      final run2 = where.values.firstWhere((v) => v.batch != where['u-2']!.batch);
+      final run2 = where.values.firstWhere(
+        (v) => v.batch != where['u-2']!.batch,
+      );
       final inRun2 = itemsOf(run2.run);
       expect(inRun2, hasLength(2));
-      serve({
-        inRun2[0]: 'import_failed',
-        inRun2[1]: 'import_failed',
-      });
+      serve({inRun2[0]: 'import_failed', inRun2[1]: 'import_failed'});
       final edited = encodeDraft(const MetadataEdit.empty().set('artist', 'X'));
       await h.store.update(h.token, [inRun2[0]], draftJson: Value(edited));
-      await h.store.update(
-        h.token,
-        [inRun2[1]],
-        draftJson: Value(encodeDraft(const MetadataEdit.empty())),
-      );
+      await h.store.update(h.token, [
+        inRun2[1],
+      ], draftJson: Value(encodeDraft(const MetadataEdit.empty())));
       await summarized({run2.batch});
       review.sent.clear();
 
@@ -666,7 +714,9 @@ void main() {
     test('an import_failed item with saved edits whose intent here is still '
         'at the receipt\'s state is kept, not sent', () async {
       await addTwoMore();
-      final run2 = where.values.firstWhere((v) => v.batch != where['u-2']!.batch);
+      final run2 = where.values.firstWhere(
+        (v) => v.batch != where['u-2']!.batch,
+      );
       final inRun2 = itemsOf(run2.run);
       serve({inRun2[0]: 'import_failed'});
       final edited = encodeDraft(const MetadataEdit.empty().set('artist', 'X'));
@@ -674,11 +724,9 @@ void main() {
       await summarized({run2.batch});
       // Confirm was tapped: the intent is at the receipt's state until the
       // batch's items are listed again.
-      await h.store.update(
-        h.token,
-        [inRun2[0]],
-        lastState: const Value('committing'),
-      );
+      await h.store.update(h.token, [
+        inRun2[0],
+      ], lastState: const Value('committing'));
       expect((await h.store.find(h.token, inRun2[0]))!.lastState, 'committing');
       review.sent.clear();
 
@@ -706,40 +754,43 @@ void main() {
       expect(review.sent, isEmpty);
     });
 
-    test('an import_failed item of another device is adopted and sent', () async {
-      await addTwoMore();
-      final batch = where['u-2']!.batch;
-      h.api.onListItems = (b, after) async => UploadItemPage.fromJson({
-        'items': [
+    test(
+      'an import_failed item of another device is adopted and sent',
+      () async {
+        await addTwoMore();
+        final batch = where['u-2']!.batch;
+        h.api.onListItems = (b, after) async => UploadItemPage.fromJson({
+          'items': [
+            itemJson(
+              'other-1',
+              batchUuid: batch,
+              state: 'review_ready',
+              reviewVersion: 4,
+              holdReason: 'import_failed',
+            ),
+          ],
+          'next_after': null,
+        });
+        await summarized({batch});
+        h.api.onGetItem = (item) async => UploadItem.fromJson(
           itemJson(
-            'other-1',
+            item,
             batchUuid: batch,
             state: 'review_ready',
             reviewVersion: 4,
             holdReason: 'import_failed',
           ),
-        ],
-        'next_after': null,
-      });
-      await summarized({batch});
-      h.api.onGetItem = (item) async => UploadItem.fromJson(
-        itemJson(
-          item,
-          batchUuid: batch,
-          state: 'review_ready',
-          reviewVersion: 4,
-          holdReason: 'import_failed',
-        ),
-      );
-      review.sent.clear();
+        );
+        review.sent.clear();
 
-      final sent = await h.manager.retryFailedImports(batchUuid: batch);
-      await h.pump();
+        final sent = await h.manager.retryFailedImports(batchUuid: batch);
+        await h.pump();
 
-      expect(sent.sent, 1);
-      expect([for (final s in review.sent) s.$2], ['other-1']);
-      expect(review.sent.single.$3['base_review_version'], 4);
-    });
+        expect(sent.sent, 1);
+        expect([for (final s in review.sent) s.$2], ['other-1']);
+        expect(review.sent.single.$3['base_review_version'], 4);
+      },
+    );
 
     test('an item whose parent this device does not hold is skipped and '
         'not counted; the others are still sent', () async {

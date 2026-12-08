@@ -25,11 +25,18 @@ const _stopped = 'Scrobbling is stopped on this server. Ask whoever runs it.';
 const _credit = 'Scrobbling powered by Last.fm';
 
 bool _enabled(WidgetTester tester, Finder button) {
-  final w = tester.widget(
-    find.descendant(of: button, matching: find.byWidgetPredicate(
-      (w) => w is ButtonStyleButton,
-    )).first,
-  ) as ButtonStyleButton;
+  final w =
+      tester.widget(
+            find
+                .descendant(
+                  of: button,
+                  matching: find.byWidgetPredicate(
+                    (w) => w is ButtonStyleButton,
+                  ),
+                )
+                .first,
+          )
+          as ButtonStyleButton;
   return w.onPressed != null;
 }
 
@@ -55,8 +62,10 @@ void main() {
         ),
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.unavailable)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.unavailable)),
+        findsOneWidget,
+      );
       await tester.tap(byKey('integrations.retry'));
       await tester.pump();
       expect(fake.calls, ['refresh']);
@@ -69,8 +78,9 @@ void main() {
       LastfmProblem.differentServer,
       LastfmProblem.signedOut,
     ]) {
-      testWidgets('${problem.name} shows its words and no Retry',
-          (tester) async {
+      testWidgets('${problem.name} shows its words and no Retry', (
+        tester,
+      ) async {
         final fake = FakeIntegrationsControls(
           IntegrationsView(
             load: IntegrationsLoad.failed,
@@ -91,8 +101,9 @@ void main() {
       LastfmProblem.failed,
       LastfmProblem.unreachable,
     ]) {
-      testWidgets('${problem.name} keeps Retry, and it reads again',
-          (tester) async {
+      testWidgets('${problem.name} keeps Retry, and it reads again', (
+        tester,
+      ) async {
         final fake = FakeIntegrationsControls(
           IntegrationsView(
             load: IntegrationsLoad.failed,
@@ -114,21 +125,29 @@ void main() {
         const IntegrationsView(load: IntegrationsLoad.notOffered),
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.notOffered)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.notOffered)),
+        findsOneWidget,
+      );
       expect(byKey('integrations.connect'), findsNothing);
       await teardownTree(tester);
     });
 
-    testWidgets('unreachable (cached block) offline says so, offers nothing',
-        (tester) async {
+    testWidgets('unreachable (cached block) offline says so, offers nothing', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls(
-        const IntegrationsView(load: IntegrationsLoad.unreachable,
-            available: true, online: false),
+        const IntegrationsView(
+          load: IntegrationsLoad.unreachable,
+          available: true,
+          online: false,
+        ),
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.unreachable)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.unreachable)),
+        findsOneWidget,
+      );
       expect(byKey('integrations.retry'), findsNothing);
       expect(byKey('integrations.connect'), findsNothing);
       expect(byKey('integrations.disconnect'), findsNothing);
@@ -138,13 +157,17 @@ void main() {
     testWidgets('unreachable (cached block) while online says it cannot '
         'confirm Last.fm and offers Retry, which reads again', (tester) async {
       final fake = FakeIntegrationsControls(
-        const IntegrationsView(load: IntegrationsLoad.unreachable,
-            available: true),
+        const IntegrationsView(
+          load: IntegrationsLoad.unreachable,
+          available: true,
+        ),
       );
       await pumpIntegrations(tester, fake);
       expect(find.text(lastfmCannotConfirmText), findsOneWidget);
-      expect(find.text(lastfmProblemText(LastfmProblem.unreachable)),
-          findsNothing);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.unreachable)),
+        findsNothing,
+      );
       expect(byKey('integrations.connect'), findsNothing);
       expect(byKey('integrations.disconnect'), findsNothing);
       await tester.tap(byKey('integrations.retry'));
@@ -211,14 +234,19 @@ void main() {
       );
       await pumpIntegrations(tester, fake);
       expect(byKey('integrations.connect'), findsNothing);
-      expect(find.text(
+      expect(
+        find.text(
           "You're offline. Changing your Last.fm connection needs your "
-          'server.'), findsOneWidget);
+          'server.',
+        ),
+        findsOneWidget,
+      );
       await teardownTree(tester);
     });
 
-    testWidgets('busy: the buttons are disabled and progress shows',
-        (tester) async {
+    testWidgets('busy: the buttons are disabled and progress shows', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
         status(state: 'not_connected', needsReconnect: null, account: null),
       )..busy = true;
@@ -230,18 +258,27 @@ void main() {
   });
 
   group('awaiting the approval', () {
-    testWidgets('says what to do; Finish, Start again and Disconnect',
-        (tester) async {
+    testWidgets('says what to do; Finish, Start again and Disconnect', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
-        status(state: 'awaiting_authorization', needsReconnect: null,
-            account: null),
+        status(
+          state: 'awaiting_authorization',
+          needsReconnect: null,
+          account: null,
+        ),
       );
       await pumpIntegrations(tester, fake);
       // The approval page may be gone (its link is not kept), so
       // the way out is said while Start again is offered.
-      expect(find.text('Approve the access on last.fm, then come back and '
+      expect(
+        find.text(
+          'Approve the access on last.fm, then come back and '
           'tap Finish connecting. If that page is no longer open, tap Start '
-          'again.'), findsOneWidget);
+          'again.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Finish connecting'), findsOneWidget);
       expect(find.text('Start again'), findsOneWidget);
       await tester.tap(byKey('integrations.finish'));
@@ -261,8 +298,13 @@ void main() {
       );
       await pumpIntegrations(tester, fake);
       expect(byKey('integrations.reconnect'), findsOneWidget);
-      expect(find.text('Last.fm no longer accepts this connection. Reconnect '
-          'to keep scrobbling.'), findsOneWidget);
+      expect(
+        find.text(
+          'Last.fm no longer accepts this connection. Reconnect '
+          'to keep scrobbling.',
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Reconnect'), findsOneWidget);
       await tester.tap(byKey('integrations.connect'));
       await tester.pump();
@@ -270,8 +312,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('a healthy connection has no Connect and no prompt',
-        (tester) async {
+    testWidgets('a healthy connection has no Connect and no prompt', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(status(state: 'enabled'));
       await pumpIntegrations(tester, fake);
       expect(byKey('integrations.connect'), findsNothing);
@@ -282,8 +325,9 @@ void main() {
 
   group('server stopped', () {
     for (final state in ['not_connected', 'enabled']) {
-      testWidgets('shows the stopped text with no cause ($state)',
-          (tester) async {
+      testWidgets('shows the stopped text with no cause ($state)', (
+        tester,
+      ) async {
         final fake = FakeIntegrationsControls.known(
           status(service: 'stopped', state: state),
         );
@@ -304,15 +348,18 @@ void main() {
   });
 
   group('block says available: false', () {
-    testWidgets('connected: turned off, status and Disconnect only',
-        (tester) async {
+    testWidgets('connected: turned off, status and Disconnect only', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
         status(state: 'enabled'),
         available: false,
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.disabled)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.disabled)),
+        findsOneWidget,
+      );
       expect(byKey('integrations.disconnect'), findsOneWidget);
       expect(byKey('integrations.connect'), findsNothing);
       expect(byKey('integrations.finish'), findsNothing);
@@ -338,8 +385,10 @@ void main() {
         available: false,
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.disabled)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.disabled)),
+        findsOneWidget,
+      );
       expect(byKey('integrations.connect'), findsNothing);
       expect(byKey('integrations.disconnect'), findsNothing);
       await teardownTree(tester);
@@ -349,16 +398,21 @@ void main() {
   group('messages', () {
     testWidgets("the controller's message is shown", (tester) async {
       final fake = FakeIntegrationsControls.known(
-        status(state: 'awaiting_authorization', needsReconnect: null,
-            account: null),
+        status(
+          state: 'awaiting_authorization',
+          needsReconnect: null,
+          account: null,
+        ),
       );
       await pumpIntegrations(tester, fake);
       expect(byKey('integrations.message'), findsNothing);
       fake.message = lastfmProblemText(LastfmProblem.notAuthorizedYet);
       await tester.pump();
       expect(byKey('integrations.message'), findsOneWidget);
-      expect(find.text(lastfmProblemText(LastfmProblem.notAuthorizedYet)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.notAuthorizedYet)),
+        findsOneWidget,
+      );
       await teardownTree(tester);
     });
 
@@ -367,8 +421,9 @@ void main() {
       IntegrationsLoad.notOffered,
       IntegrationsLoad.unreachable,
     ]) {
-      testWidgets('the message row shows in the ${load.name} view',
-          (tester) async {
+      testWidgets('the message row shows in the ${load.name} view', (
+        tester,
+      ) async {
         final fake = FakeIntegrationsControls(IntegrationsView(load: load));
         await pumpIntegrations(tester, fake);
         expect(byKey('integrations.message'), findsNothing);
@@ -380,8 +435,9 @@ void main() {
       });
     }
 
-    testWidgets('no message row when the controller has no message',
-        (tester) async {
+    testWidgets('no message row when the controller has no message', (
+      tester,
+    ) async {
       for (final load in [
         IntegrationsLoad.failed,
         IntegrationsLoad.notOffered,
@@ -394,32 +450,39 @@ void main() {
       }
     });
 
-    testWidgets('an unknown account state says so; Disconnect stays',
-        (tester) async {
+    testWidgets('an unknown account state says so; Disconnect stays', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
         status(state: 'something_new', needsReconnect: null, account: null),
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.badAnswer)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.badAnswer)),
+        findsOneWidget,
+      );
       expect(byKey('integrations.disconnect'), findsOneWidget);
       await teardownTree(tester);
     });
   });
 
   group('review r1', () {
-    const awaitingNote = 'Approve the access on last.fm, then come back and '
+    const awaitingNote =
+        'Approve the access on last.fm, then come back and '
         'tap Finish connecting.';
 
     // A reconnect waiting for its approval shows Finish and the note.
-    testWidgets('a reconnect waiting for its approval offers Finish',
-        (tester) async {
-      final fake = FakeIntegrationsControls.known(lastfmStatus(
-        needsReconnect: true,
-        connectionId: 'c-1',
-        approvalExpiresAt: 1800000600000,
-        counts: null,
-      ));
+    testWidgets('a reconnect waiting for its approval offers Finish', (
+      tester,
+    ) async {
+      final fake = FakeIntegrationsControls.known(
+        lastfmStatus(
+          needsReconnect: true,
+          connectionId: 'c-1',
+          approvalExpiresAt: 1800000600000,
+          counts: null,
+        ),
+      );
       await pumpIntegrations(tester, fake);
       expect(find.text(awaitingNote), findsOneWidget);
       expect(find.text('Reconnect'), findsOneWidget);
@@ -434,17 +497,39 @@ void main() {
 
     // No "tap Finish connecting" when Finish is not offered.
     for (final (label, view) in [
-      ('offline', knownView(
-          status(state: 'awaiting_authorization', needsReconnect: null,
-              account: null),
-          online: false)),
-      ('turned off', knownView(
-          status(state: 'awaiting_authorization', needsReconnect: null,
-              account: null),
-          available: false)),
-      ('stopped', knownView(status(service: 'stopped',
-          state: 'awaiting_authorization', needsReconnect: null,
-          account: null))),
+      (
+        'offline',
+        knownView(
+          status(
+            state: 'awaiting_authorization',
+            needsReconnect: null,
+            account: null,
+          ),
+          online: false,
+        ),
+      ),
+      (
+        'turned off',
+        knownView(
+          status(
+            state: 'awaiting_authorization',
+            needsReconnect: null,
+            account: null,
+          ),
+          available: false,
+        ),
+      ),
+      (
+        'stopped',
+        knownView(
+          status(
+            service: 'stopped',
+            state: 'awaiting_authorization',
+            needsReconnect: null,
+            account: null,
+          ),
+        ),
+      ),
     ]) {
       testWidgets('awaiting, $label: the note does not ask for a missing '
           'button', (tester) async {
@@ -457,36 +542,47 @@ void main() {
     }
 
     // An unknown server state is said, not a blank page.
-    testWidgets('an unknown server state says the answer is unusable',
-        (tester) async {
+    testWidgets('an unknown server state says the answer is unusable', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
-        status(service: 'rebooting', state: 'not_connected',
-            needsReconnect: null, account: null),
+        status(
+          service: 'rebooting',
+          state: 'not_connected',
+          needsReconnect: null,
+          account: null,
+        ),
       );
       await pumpIntegrations(tester, fake);
-      expect(find.text(lastfmProblemText(LastfmProblem.badAnswer)),
-          findsOneWidget);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.badAnswer)),
+        findsOneWidget,
+      );
       await teardownTree(tester);
     });
 
     // A misconfigured server (block off, service stopped) says stopped only.
-    testWidgets('block off and stopped: "stopped", not "turned off"',
-        (tester) async {
+    testWidgets('block off and stopped: "stopped", not "turned off"', (
+      tester,
+    ) async {
       final fake = FakeIntegrationsControls.known(
         status(service: 'stopped', state: 'enabled'),
         available: false,
       );
       await pumpIntegrations(tester, fake);
       expect(find.text(_stopped), findsOneWidget);
-      expect(find.text(lastfmProblemText(LastfmProblem.disabled)),
-          findsNothing);
+      expect(
+        find.text(lastfmProblemText(LastfmProblem.disabled)),
+        findsNothing,
+      );
       expect(byKey('integrations.disconnect'), findsOneWidget);
       await teardownTree(tester);
     });
   });
 
-  testWidgets('the page creates its controller and disposes it on leave',
-      (tester) async {
+  testWidgets('the page creates its controller and disposes it on leave', (
+    tester,
+  ) async {
     final fake = FakeIntegrationsControls.known(status(state: 'enabled'));
     await pumpIntegrations(tester, fake);
     expect(fake.disposed, isFalse);

@@ -46,45 +46,47 @@ void main() {
   /// One request through the scope's client signs the session out (the
   /// state every runner then sees).
   Future<void> signOutByA401() async {
-    await expectLater(
-      s.container.read(cover).download(1),
-      completion(isFalse),
-    );
+    await expectLater(s.container.read(cover).download(1), completion(isFalse));
     await pumpEventQueue(); // the bound server's identity is read again first
     expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
   }
 
-  test('quality reconcile: the local quality stays, nothing is persisted',
-      () async {
-    SharedPreferences.setMockInitialValues({
-      'serverUrl': 'http://s',
-      'settings.streamQuality': '320',
-    });
-    final sub = s.container.listen(settingsProvider, (_, _) {});
-    addTearDown(sub.close);
-    final local = await s.container.read(settingsProvider.future);
-    await s.container.read(settingsProvider.notifier).debugBackendSyncDone;
+  test(
+    'quality reconcile: the local quality stays, nothing is persisted',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'serverUrl': 'http://s',
+        'settings.streamQuality': '320',
+      });
+      final sub = s.container.listen(settingsProvider, (_, _) {});
+      addTearDown(sub.close);
+      final local = await s.container.read(settingsProvider.future);
+      await s.container.read(settingsProvider.notifier).debugBackendSyncDone;
 
-    expect(s.server.private, ['GET /settings/quality']);
-    await pumpEventQueue(); // the bound server's identity is read again first
-    expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
-    expect(s.container.read(settingsProvider).value, local);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('settings.streamQuality'), '320');
-  });
+      expect(s.server.private, ['GET /settings/quality']);
+      await pumpEventQueue(); // the bound server's identity is read again first
+      expect(s.session.serverBlocked.value, ServerBlockedReason.signedOut);
+      expect(s.container.read(settingsProvider).value, local);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('settings.streamQuality'), '320');
+    },
+  );
 
-  test('cover art download: no file, and no request while signed out',
-      () async {
-    await signOutByA401();
-    expect(s.server.private, ['GET /cover_art/1']);
-    expect(File('${dir.path}/1.bin').existsSync(), isFalse);
-    // No temporary file either (its name is unique per download).
-    expect(dir.listSync().where((e) => e.path.contains('/1.bin')), isEmpty);
+  test(
+    'cover art download: no file, and no request while signed out',
+    () async {
+      await signOutByA401();
+      expect(s.server.private, ['GET /cover_art/1']);
+      expect(File('${dir.path}/1.bin').existsSync(), isFalse);
+      // No temporary file either (its name is unique per download).
+      expect(dir.listSync().where((e) => e.path.contains('/1.bin')), isEmpty);
 
-    expect(await s.container.read(cover).download(2), isFalse);
-    expect(s.server.private, ['GET /cover_art/1'],
-        reason: 'signed out: the next art download waits');
-  });
+      expect(await s.container.read(cover).download(2), isFalse);
+      expect(s.server.private, [
+        'GET /cover_art/1',
+      ], reason: 'signed out: the next art download waits');
+    },
+  );
 
   // Offline counts as not verified: while offline the token client withholds
   // the request, so the art is not fetched; the same result as a fetch that
@@ -95,8 +97,7 @@ void main() {
     expect(s.server.private, isEmpty);
   });
 
-  test('conversion polls stop: one 401, then no poll while signed out',
-      () async {
+  test('conversion polls stop: one 401, then no poll while signed out', () async {
     // No wall clock. A zero interval makes every reschedule a zero-delay timer,
     // which pumpEventQueue runs in order, so a reschedule that should not
     // happen deterministically shows up.
@@ -115,8 +116,11 @@ void main() {
     await pumpEventQueue();
     await s.container.read(conversionJobsProvider.notifier).refreshAll();
     expect(s.server.private.length, polls);
-    expect(s.container.read(conversionJobsProvider), isEmpty,
-        reason: 'no job is invented or failed');
+    expect(
+      s.container.read(conversionJobsProvider),
+      isEmpty,
+      reason: 'no job is invented or failed',
+    );
   });
 
   // The helper cleans up its credential-store directory.
@@ -132,9 +136,9 @@ void main() {
     // The 401 round trip uses real I/O: keep it on the real clock.
     await tester.runAsync(signOutByA401);
     final before = s.server.private.length;
-    s.container
-        .read(queueWarmServiceProvider)
-        .scheduleWarmUuids(['t-1'], quality: '320');
+    s.container.read(queueWarmServiceProvider).scheduleWarmUuids([
+      't-1',
+    ], quality: '320');
     // The warm debounce is a 500 ms Dart Timer: advance the fake clock past
     // it (700 ms, as before) instead of waiting in real time.
     await tester.pump(const Duration(milliseconds: 700));

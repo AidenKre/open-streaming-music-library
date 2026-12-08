@@ -17,7 +17,8 @@ class _UnstatableFile extends Fake implements File {
   final String path;
 
   @override
-  Future<FileStat> stat() async => throw const FileSystemException('stat error');
+  Future<FileStat> stat() async =>
+      throw const FileSystemException('stat error');
 }
 
 /// An audio-named file that can be statted but not opened, as one the device
@@ -84,20 +85,22 @@ void main() {
     expect(archiveExtensions, ['.zip', '.tar', '.tar.gz', '.tgz', '.rar']);
   });
 
-  test('with null extensions the default list keeps mp3 wav flac m4a',
-      () async {
-    await write('a.mp3', 1);
-    await write('b.wav', 1);
-    await write('c.flac', 1);
-    await write('d.m4a', 1);
-    await write('sub/e.MP3', 1);
-    await write('f.ogg', 1);
+  test(
+    'with null extensions the default list keeps mp3 wav flac m4a',
+    () async {
+      await write('a.mp3', 1);
+      await write('b.wav', 1);
+      await write('c.flac', 1);
+      await write('d.m4a', 1);
+      await write('sub/e.MP3', 1);
+      await write('f.ogg', 1);
 
-    final result = await FolderWalk(audioExtensions: null).walk(root);
+      final result = await FolderWalk(audioExtensions: null).walk(root);
 
-    expect(names(result), ['a.mp3', 'b.wav', 'c.flac', 'd.m4a', 'sub/e.MP3']);
-    expect(result.otherFiles, 1);
-  });
+      expect(names(result), ['a.mp3', 'b.wav', 'c.flac', 'd.m4a', 'sub/e.MP3']);
+      expect(result.otherFiles, 1);
+    },
+  );
 
   test('with extensions [flac] only flac files are kept', () async {
     await write('a.mp3', 1);
@@ -148,21 +151,23 @@ void main() {
     expect(result.otherFiles, 2);
   });
 
-  test('hidden files and everything under a hidden folder are not counted',
-      () async {
-    await write('a.mp3', 1);
-    await write('.hidden.mp3', 1);
-    await write('._a.mp3', 1);
-    await write('.hiddenfolder/b.mp3', 1);
-    await write('.hiddenfolder/deep/c.mp3', 1);
-    await write('.hiddenfolder/readme.txt', 1);
-    await write('.DS_Store', 1);
+  test(
+    'hidden files and everything under a hidden folder are not counted',
+    () async {
+      await write('a.mp3', 1);
+      await write('.hidden.mp3', 1);
+      await write('._a.mp3', 1);
+      await write('.hiddenfolder/b.mp3', 1);
+      await write('.hiddenfolder/deep/c.mp3', 1);
+      await write('.hiddenfolder/readme.txt', 1);
+      await write('.DS_Store', 1);
 
-    final result = await FolderWalk(audioExtensions: null).walk(root);
+      final result = await FolderWalk(audioExtensions: null).walk(root);
 
-    expect(names(result), ['a.mp3']);
-    expect(result.otherFiles, 0);
-  });
+      expect(names(result), ['a.mp3']);
+      expect(result.otherFiles, 0);
+    },
+  );
 
   test('archives are ignored, and counted apart', () async {
     await write('a.mp3', 1);
@@ -180,66 +185,79 @@ void main() {
     expect(result.archivesSkipped, 5);
   });
 
-  test('a link to a folder outside is not followed and its sentinel is not found',
-      () async {
-    await write('a.mp3', 1);
-    await write('sentinel.mp3', 7, under: outside);
-    await Link(p.join(root.path, 'linked')).create(outside.path);
+  test(
+    'a link to a folder outside is not followed and its sentinel is not found',
+    () async {
+      await write('a.mp3', 1);
+      await write('sentinel.mp3', 7, under: outside);
+      await Link(p.join(root.path, 'linked')).create(outside.path);
 
-    final result = await FolderWalk(audioExtensions: null).walk(root);
+      final result = await FolderWalk(audioExtensions: null).walk(root);
 
-    expect(names(result), ['a.mp3']);
-    expect(result.bytesFound, 1);
-    expect(result.otherFiles, 0);
-    expect(result.linksSkipped, 1);
-  }, skip: Platform.isWindows ? 'links need rights on Windows' : false);
+      expect(names(result), ['a.mp3']);
+      expect(result.bytesFound, 1);
+      expect(result.otherFiles, 0);
+      expect(result.linksSkipped, 1);
+    },
+    skip: Platform.isWindows ? 'links need rights on Windows' : false,
+  );
 
-  test('a link to an audio file is not kept', () async {
-    await write('a.mp3', 1);
-    final target = await write('target.mp3', 5, under: outside);
-    await Link(p.join(root.path, 'alias.mp3')).create(target.path);
+  test(
+    'a link to an audio file is not kept',
+    () async {
+      await write('a.mp3', 1);
+      final target = await write('target.mp3', 5, under: outside);
+      await Link(p.join(root.path, 'alias.mp3')).create(target.path);
 
-    final result = await FolderWalk(audioExtensions: null).walk(root);
+      final result = await FolderWalk(audioExtensions: null).walk(root);
 
-    expect(names(result), ['a.mp3']);
-    expect(result.otherFiles, 0);
-    expect(result.linksSkipped, 1);
-  }, skip: Platform.isWindows ? 'links need rights on Windows' : false);
+      expect(names(result), ['a.mp3']);
+      expect(result.otherFiles, 0);
+      expect(result.linksSkipped, 1);
+    },
+    skip: Platform.isWindows ? 'links need rights on Windows' : false,
+  );
 
-  test('stopped returning true ends the walk with what was found before',
-      () async {
-    await write('a.mp3', 1);
-    await write('b.mp3', 1);
-    await write('c.mp3', 1);
-    await write('d.mp3', 1);
+  test(
+    'stopped returning true ends the walk with what was found before',
+    () async {
+      await write('a.mp3', 1);
+      await write('b.mp3', 1);
+      await write('c.mp3', 1);
+      await write('d.mp3', 1);
 
-    var calls = 0;
-    final stopped = await FolderWalk(audioExtensions: null)
-        .walk(root, stopped: () => ++calls > 2);
-    final whole = await FolderWalk(audioExtensions: null).walk(root);
+      var calls = 0;
+      final stopped = await FolderWalk(
+        audioExtensions: null,
+      ).walk(root, stopped: () => ++calls > 2);
+      final whole = await FolderWalk(audioExtensions: null).walk(root);
 
-    expect(whole.audioFiles.length, 4);
-    expect(stopped.audioFiles.length, lessThan(4));
-    expect(stopped.bytesFound, stopped.audioFiles.length);
-  });
+      expect(whole.audioFiles.length, 4);
+      expect(stopped.audioFiles.length, lessThan(4));
+      expect(stopped.bytesFound, stopped.audioFiles.length);
+    },
+  );
 
-  test('onProgress is told the audio files found so far after each folder',
-      () async {
-    await write('a.mp3', 1);
-    await write('b.mp3', 1);
-    await write('sub/c.mp3', 1);
+  test(
+    'onProgress is told the audio files found so far after each folder',
+    () async {
+      await write('a.mp3', 1);
+      await write('b.mp3', 1);
+      await write('sub/c.mp3', 1);
 
-    final told = <int>[];
-    await FolderWalk(audioExtensions: null).walk(root, onProgress: told.add);
+      final told = <int>[];
+      await FolderWalk(audioExtensions: null).walk(root, onProgress: told.add);
 
-    expect(told, [2, 3]);
-  });
+      expect(told, [2, 3]);
+    },
+  );
 
   test('stopped true at once finds nothing', () async {
     await write('a.mp3', 1);
 
-    final result = await FolderWalk(audioExtensions: null)
-        .walk(root, stopped: () => true);
+    final result = await FolderWalk(
+      audioExtensions: null,
+    ).walk(root, stopped: () => true);
 
     expect(result.audioFiles, isEmpty);
     expect(result.bytesFound, 0);
@@ -248,8 +266,9 @@ void main() {
 
   test('a root that does not exist throws UploadSourceUnavailable', () async {
     await expectLater(
-      FolderWalk(audioExtensions: null)
-          .walk(Directory(p.join(root.path, 'missing'))),
+      FolderWalk(
+        audioExtensions: null,
+      ).walk(Directory(p.join(root.path, 'missing'))),
       throwsA(isA<UploadSourceUnavailable>()),
     );
   });
@@ -263,32 +282,34 @@ void main() {
     );
   });
 
-  test('files come in name order, folders after their parent in name order',
-      () async {
-    // A listing in reverse name order: the file system's order must not decide the order of selection, review and transfer.
-    await write('z/2.mp3', 1);
-    await write('z/1.mp3', 1);
-    await write('m/1.mp3', 1);
-    await write('c.mp3', 1);
-    await write('b.mp3', 1);
-    await write('a.mp3', 1);
+  test(
+    'files come in name order, folders after their parent in name order',
+    () async {
+      // A listing in reverse name order: the file system's order must not decide the order of selection, review and transfer.
+      await write('z/2.mp3', 1);
+      await write('z/1.mp3', 1);
+      await write('m/1.mp3', 1);
+      await write('c.mp3', 1);
+      await write('b.mp3', 1);
+      await write('a.mp3', 1);
 
-    final result = await FolderWalk(
-      audioExtensions: null,
-      lister: (dir) async* {
-        final listed = await dir.list(followLinks: false).toList();
-        listed.sort((a, b) => b.path.compareTo(a.path));
-        yield* Stream.fromIterable(listed);
-      },
-    ).walk(root);
+      final result = await FolderWalk(
+        audioExtensions: null,
+        lister: (dir) async* {
+          final listed = await dir.list(followLinks: false).toList();
+          listed.sort((a, b) => b.path.compareTo(a.path));
+          yield* Stream.fromIterable(listed);
+        },
+      ).walk(root);
 
-    expect(
-      result.audioFiles
-          .map((f) => p.relative(f.path, from: root.path))
-          .toList(),
-      ['a.mp3', 'b.mp3', 'c.mp3', 'm/1.mp3', 'z/1.mp3', 'z/2.mp3'],
-    );
-  });
+      expect(
+        result.audioFiles
+            .map((f) => p.relative(f.path, from: root.path))
+            .toList(),
+        ['a.mp3', 'b.mp3', 'c.mp3', 'm/1.mp3', 'z/1.mp3', 'z/2.mp3'],
+      );
+    },
+  );
 
   test('entries listed before a failing listing are kept', () async {
     await write('a.mp3', 1);
@@ -314,26 +335,27 @@ void main() {
       lister: listWithFailureAt(root.path, beforeError: [one]),
     );
 
-    await expectLater(
-        walk.walk(root), throwsA(isA<UploadSourceUnavailable>()));
+    await expectLater(walk.walk(root), throwsA(isA<UploadSourceUnavailable>()));
   });
 
-  test('an unreadable subfolder is skipped and not counted; the rest is found',
-      () async {
-    await write('a.mp3', 1);
-    await write('locked/b.mp3', 1);
-    await write('locked/c.txt', 1);
-    await write('open/d.mp3', 1);
+  test(
+    'an unreadable subfolder is skipped and not counted; the rest is found',
+    () async {
+      await write('a.mp3', 1);
+      await write('locked/b.mp3', 1);
+      await write('locked/c.txt', 1);
+      await write('open/d.mp3', 1);
 
-    final result = await FolderWalk(
-      audioExtensions: null,
-      lister: listWithFailureAt(p.join(root.path, 'locked')),
-    ).walk(root);
+      final result = await FolderWalk(
+        audioExtensions: null,
+        lister: listWithFailureAt(p.join(root.path, 'locked')),
+      ).walk(root);
 
-    expect(names(result), ['a.mp3', 'open/d.mp3']);
-    expect(result.otherFiles, 0);
-    expect(result.unreadableFolders, 1);
-  });
+      expect(names(result), ['a.mp3', 'open/d.mp3']);
+      expect(result.otherFiles, 0);
+      expect(result.unreadableFolders, 1);
+    },
+  );
 
   test('a subfolder listed in part counts as one unreadable folder', () async {
     final one = await write('sub/1.mp3', 1);
@@ -348,28 +370,32 @@ void main() {
     expect(result.unreadableFolders, 1);
   });
 
-  test('an audio file whose size cannot be read is counted, not kept',
-      () async {
-    final good = await write('a.mp3', 1);
-    final bad = _UnstatableFile(p.join(root.path, 'b.mp3'));
+  test(
+    'an audio file whose size cannot be read is counted, not kept',
+    () async {
+      final good = await write('a.mp3', 1);
+      final bad = _UnstatableFile(p.join(root.path, 'b.mp3'));
 
-    final result = await FolderWalk(
-      audioExtensions: null,
-      lister: (dir) => Stream.fromIterable([good, bad]),
-    ).walk(root);
+      final result = await FolderWalk(
+        audioExtensions: null,
+        lister: (dir) => Stream.fromIterable([good, bad]),
+      ).walk(root);
 
-    expect(names(result), ['a.mp3']);
-    expect(result.bytesFound, 1);
-    expect(result.unreadableAudioFiles, 1);
-    expect(result.unreadableFolders, 0);
-    expect(result.linksSkipped, 0);
-  });
+      expect(names(result), ['a.mp3']);
+      expect(result.bytesFound, 1);
+      expect(result.unreadableAudioFiles, 1);
+      expect(result.unreadableFolders, 0);
+      expect(result.linksSkipped, 0);
+    },
+  );
 
   test('an audio file that cannot be opened is counted, not kept', () async {
     final good = await write('a.mp3', 1);
     final statSource = await write('stat-source.txt', 1, under: outside);
     final bad = _UnopenableFile(
-        p.join(root.path, 'b.mp3'), FileStat.statSync(statSource.path));
+      p.join(root.path, 'b.mp3'),
+      FileStat.statSync(statSource.path),
+    );
 
     final result = await FolderWalk(
       audioExtensions: null,

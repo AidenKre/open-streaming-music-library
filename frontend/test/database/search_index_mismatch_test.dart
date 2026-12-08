@@ -15,19 +15,21 @@ import 'package:frontend/database/database.dart';
 import '../helpers/test_database.dart';
 
 Future<List<int>> _hits(AppDatabase db, String term) async => [
-  for (final r in await db
-      .customSelect(
-        'SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ? ORDER BY rowid',
-        variables: [Variable.withString(term)],
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ? ORDER BY rowid',
+            variables: [Variable.withString(term)],
+          )
+          .get())
     r.read<int>('rowid'),
 ];
 
 Future<List<int>> _scan(AppDatabase db) async => [
-  for (final r in await db
-      .customSelect('SELECT rowid FROM fts_tracks ORDER BY rowid')
-      .get())
+  for (final r
+      in await db
+          .customSelect('SELECT rowid FROM fts_tracks ORDER BY rowid')
+          .get())
     r.read<int>('rowid'),
 ];
 
@@ -69,7 +71,10 @@ void main() {
         if (raises) {
           expect(error, isNotNull);
           expect(isSearchIndexMismatch(error!), isTrue);
-          expect(await _scan(db), [1, 2], reason: 'the refused delete undid itself');
+          expect(await _scan(db), [
+            1,
+            2,
+          ], reason: 'the refused delete undid itself');
         } else {
           expect(error, isNull);
           expect(await _scan(db), [2], reason: 'the row counts as deleted');
@@ -143,8 +148,11 @@ void main() {
         });
         await db.close();
 
-        expect(isSearchIndexMismatch(caught!), isTrue,
-            reason: 'recognised as a search-index mismatch: $caught');
+        expect(
+          isSearchIndexMismatch(caught!),
+          isTrue,
+          reason: 'recognised as a search-index mismatch: $caught',
+        );
         // Without a savepoint only the refused statement is undone: the
         // batch's first delete stays. The savepoint undoes the whole update.
         expect(keptInside, savepoint ? [5] : <int>[]);
@@ -152,7 +160,8 @@ void main() {
         final reopened = AppDatabase(NativeDatabase(file));
         addTearDown(reopened.close);
         final probe = [
-          for (final r in await reopened.customSelect('SELECT x FROM probe').get())
+          for (final r
+              in await reopened.customSelect('SELECT x FROM probe').get())
             r.read<int>('x'),
         ];
         expect(probe, [1, 2], reason: 'the transaction committed both rows');

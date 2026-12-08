@@ -206,7 +206,9 @@ class _Harness {
   factory _Harness.recorded({QueryExecutor? executor}) {
     final recorder = _FtsRecorder();
     return _Harness._recorded(
-      AppDatabase((executor ?? NativeDatabase.memory()).interceptWith(recorder)),
+      AppDatabase(
+        (executor ?? NativeDatabase.memory()).interceptWith(recorder),
+      ),
       recorder,
     );
   }
@@ -222,9 +224,9 @@ class _Harness {
   final requested = <int, Completer<void>>{};
 
   Future<void> init() async {
-    token = (await ServerBindingRepository(db)
-            .ensureProvisional('http://test:8080'))
-        .localBindingId;
+    token = (await ServerBindingRepository(
+      db,
+    ).ensureProvisional('http://test:8080')).localBindingId;
   }
 
   SyncService service() {
@@ -238,8 +240,11 @@ class _Harness {
         if (hold != null) await hold.future;
         final page = pages[after];
         if (page == null) return http.Response('no page for $after', 500);
-        return http.Response(jsonEncode(page), 200,
-            headers: {'content-type': 'application/json'});
+        return http.Response(
+          jsonEncode(page),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
       }),
     );
     return SyncService(
@@ -297,8 +302,11 @@ class _Harness {
     serve(pageOps);
     await service().syncChanges();
     if (recorder != null) {
-      expect(recorder!.fullTrackRebuilds, 0,
-          reason: 'a healthy index never takes the full-rebuild fallback');
+      expect(
+        recorder!.fullTrackRebuilds,
+        0,
+        reason: 'a healthy index never takes the full-rebuild fallback',
+      );
     }
   }
 }
@@ -315,17 +323,18 @@ Future<Map<String, Object>> _indexState(
   final state = <String, Object>{};
   for (final t in _ftsTables) {
     Future<List<String>> rows(String sql) async => [
-      for (final r in await db.customSelect(sql).get())
-        r.data.values.join('|'),
+      for (final r in await db.customSelect(sql).get()) r.data.values.join('|'),
     ];
     state['$t vocab'] = await rows(
       'SELECT term, doc, col, offset FROM temp.v_$t '
       'ORDER BY term, doc, col, offset',
     );
-    state['$t docsize'] =
-        await rows('SELECT id, hex(sz) FROM ${t}_docsize ORDER BY id');
-    state['$t averages'] =
-        await rows('SELECT hex(block) FROM ${t}_data WHERE id = 1');
+    state['$t docsize'] = await rows(
+      'SELECT id, hex(sz) FROM ${t}_docsize ORDER BY id',
+    );
+    state['$t averages'] = await rows(
+      'SELECT hex(block) FROM ${t}_data WHERE id = 1',
+    );
     state['$t rowids'] = await rows('SELECT rowid FROM $t ORDER BY rowid');
   }
   for (final term in terms) {
@@ -359,9 +368,8 @@ Future<T> _thenRollBack<T>(AppDatabase db, Future<T> Function() body) async {
 
 Future<List<String>> _vocabTerms(AppDatabase db) async => [
   for (final t in _ftsTables)
-    for (final r in await db
-        .customSelect('SELECT DISTINCT term FROM temp.v_$t')
-        .get())
+    for (final r
+        in await db.customSelect('SELECT DISTINCT term FROM temp.v_$t').get())
       r.read<String>('term'),
 ];
 
@@ -422,27 +430,71 @@ Future<List<int>> _albumHits(AppDatabase db, String term) async => [
 // ── The hand-written library ────────────────────────────────────────────
 
 const _ella = 'Ella Fitzgerald';
-const t1 = _T('t1',
-    title: 'Blue Moon', artist: _ella, album: 'Songbook', artistId: 1, albumId: 10);
-const t2 = _T('t2',
-    title: 'Café Ünïcode 東京', artist: 'Björk', album: 'Début', artistId: 2, albumId: 20);
-const t3 = _T('t3',
-    title: '', artist: _ella, album: 'Songbook', artistId: 1, albumId: 10);
+const t1 = _T(
+  't1',
+  title: 'Blue Moon',
+  artist: _ella,
+  album: 'Songbook',
+  artistId: 1,
+  albumId: 10,
+);
+const t2 = _T(
+  't2',
+  title: 'Café Ünïcode 東京',
+  artist: 'Björk',
+  album: 'Début',
+  artistId: 2,
+  albumId: 20,
+);
+const t3 = _T(
+  't3',
+  title: '',
+  artist: _ella,
+  album: 'Songbook',
+  artistId: 1,
+  albumId: 10,
+);
 const t4 = _T('t4');
-const t5 = _T('t5',
-    title: 'Night Train',
-    artist: 'Oscar',
-    albumArtist: 'Oscar Peterson Trio',
-    album: 'Night Train LP',
-    artistId: 3,
-    albumId: 31);
-const t6 = _T('t6',
-    title: 'Solo Single', artist: 'Nina', album: '', artistId: 4, albumId: 40, year: 1999);
+const t5 = _T(
+  't5',
+  title: 'Night Train',
+  artist: 'Oscar',
+  albumArtist: 'Oscar Peterson Trio',
+  album: 'Night Train LP',
+  artistId: 3,
+  albumId: 31,
+);
+const t6 = _T(
+  't6',
+  title: 'Solo Single',
+  artist: 'Nina',
+  album: '',
+  artistId: 4,
+  albumId: 40,
+  year: 1999,
+);
 
 const _probes = [
-  'blue', 'Café', 'cafe', '東京', 'ella', 'songbook', 'bjork', 'gudmundsdottir',
-  'oscar', 'trio', 'night', 'montreux', 'green', 'sarah', 'sassy', 'solo',
-  'nina', 'fresh', 'reborn', 'zzz',
+  'blue',
+  'Café',
+  'cafe',
+  '東京',
+  'ella',
+  'songbook',
+  'bjork',
+  'gudmundsdottir',
+  'oscar',
+  'trio',
+  'night',
+  'montreux',
+  'green',
+  'sarah',
+  'sassy',
+  'solo',
+  'nina',
+  'fresh',
+  'reborn',
+  'zzz',
 ];
 
 void main() {
@@ -462,7 +514,11 @@ void main() {
 
     test('new tracks, in two pages, are found', () async {
       await base();
-      await _expectMatchesRebuild(h.db, when: 'after the first sync', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the first sync',
+        probes: _probes,
+      );
       expect(await _trackHits(h.db, 'blue'), ['t1']);
       expect(await _trackHits(h.db, 'cafe'), ['t2']);
       expect(await _trackHits(h.db, '東京'), ['t2']);
@@ -473,41 +529,70 @@ void main() {
     test('retitled, re-arted, re-albumed and moved tracks; a repeated '
         'unchanged track; the same change twice; a deleted track', () async {
       await base();
-      const t1Green = _T('t1',
-          title: 'Green Sun', artist: _ella, album: 'Songbook', artistId: 1, albumId: 10);
+      const t1Green = _T(
+        't1',
+        title: 'Green Sun',
+        artist: _ella,
+        album: 'Songbook',
+        artistId: 1,
+        albumId: 10,
+      );
       await h.sync([
         [
           _Up(t1Green),
           // the artist renamed: same id, new name
-          const _Up(_T('t2',
+          const _Up(
+            _T(
+              't2',
               title: 'Café Ünïcode 東京',
               artist: 'Björk Gudmundsdóttir',
               album: 'Début',
               artistId: 2,
-              albumId: 20)),
+              albumId: 20,
+            ),
+          ),
           // a new album for t5; its old album is left with no track
-          _Up(const _T('t5',
+          _Up(
+            const _T(
+              't5',
               title: 'Night Train',
               artist: 'Oscar',
               albumArtist: 'Oscar Peterson Trio',
               album: 'Live at Montreux',
               artistId: 3,
-              albumId: 32)),
+              albumId: 32,
+            ),
+          ),
           // t3 moves to a new artist and album
-          _Up(const _T('t3',
-              title: '', artist: 'Sarah Vaughan', album: 'Sassy', artistId: 5, albumId: 50)),
+          _Up(
+            const _T(
+              't3',
+              title: '',
+              artist: 'Sarah Vaughan',
+              album: 'Sassy',
+              artistId: 5,
+              albumId: 50,
+            ),
+          ),
           _Up(t6), // unchanged
           _Del('t4'),
           _Up(t1Green), // the same change twice in one page
         ],
       ]);
-      await _expectMatchesRebuild(h.db, when: 'after the changes', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the changes',
+        probes: _probes,
+      );
       expect(await _trackHits(h.db, 'blue'), isEmpty);
       expect(await _trackHits(h.db, 'green'), ['t1']);
       expect(await _artistHits(h.db, 'gudmundsdottir'), [2]);
       expect(await _albumHits(h.db, 'montreux'), [32]);
-      expect(await _albumHits(h.db, 'night'), isEmpty,
-          reason: 'the emptied album is removed from the album index');
+      expect(
+        await _albumHits(h.db, 'night'),
+        isEmpty,
+        reason: 'the emptied album is removed from the album index',
+      );
       expect(await _artistHits(h.db, 'sarah'), [5]);
       expect(await _trackHits(h.db, 'solo'), ['t6']);
 
@@ -515,7 +600,11 @@ void main() {
       await h.sync([
         [_Up(t1Green)],
       ]);
-      await _expectMatchesRebuild(h.db, when: 'after the repeat', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the repeat',
+        probes: _probes,
+      );
       expect(await _trackHits(h.db, 'green'), ['t1']);
     });
 
@@ -523,12 +612,24 @@ void main() {
       await base();
       await h.sync([
         [
-          _Up(const _T('t1',
-              title: 'Blue Moon', artist: 'Sarah Vaughan', album: 'Sassy', artistId: 5, albumId: 50)),
+          _Up(
+            const _T(
+              't1',
+              title: 'Blue Moon',
+              artist: 'Sarah Vaughan',
+              album: 'Sassy',
+              artistId: 5,
+              albumId: 50,
+            ),
+          ),
           _Del('t3'),
         ],
       ]);
-      await _expectMatchesRebuild(h.db, when: 'after Ella lost her tracks', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after Ella lost her tracks',
+        probes: _probes,
+      );
       expect(await _artistHits(h.db, 'ella'), isEmpty);
       expect(await _albumHits(h.db, 'songbook'), isEmpty);
       expect(await _artistHits(h.db, 'sarah'), [5]);
@@ -541,7 +642,11 @@ void main() {
       await h.sync([
         [const _Del('t6')],
       ]);
-      await _expectMatchesRebuild(h.db, when: 'after Nina lost her only track', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after Nina lost her only track',
+        probes: _probes,
+      );
       expect(await _artistHits(h.db, 'nina'), isEmpty);
       expect(await _trackHits(h.db, 'solo'), isEmpty);
     });
@@ -555,16 +660,49 @@ void main() {
       await h.sync([
         [
           _Del('t6'),
-          _Up(const _T('t7', title: 'Fresh Start', artist: 'Nina', album: '', artistId: 4, albumId: 40, year: 1999)),
-          _Up(const _T('t1', title: 'Gone Soon', artist: _ella, album: 'Songbook', artistId: 1, albumId: 10)),
+          _Up(
+            const _T(
+              't7',
+              title: 'Fresh Start',
+              artist: 'Nina',
+              album: '',
+              artistId: 4,
+              albumId: 40,
+              year: 1999,
+            ),
+          ),
+          _Up(
+            const _T(
+              't1',
+              title: 'Gone Soon',
+              artist: _ella,
+              album: 'Songbook',
+              artistId: 1,
+              albumId: 10,
+            ),
+          ),
           _Del('t1'),
           _Del('t5'),
-          _Up(const _T('t5', title: 'Night Train Reborn', artist: 'Oscar', albumArtist: 'Oscar Peterson Trio', album: 'Night Train LP', artistId: 3, albumId: 31)),
+          _Up(
+            const _T(
+              't5',
+              title: 'Night Train Reborn',
+              artist: 'Oscar',
+              albumArtist: 'Oscar Peterson Trio',
+              album: 'Night Train LP',
+              artistId: 3,
+              albumId: 31,
+            ),
+          ),
           // every indexed value null
           const _Up(_T('t2', artistId: 2, albumId: 20)),
         ],
       ]);
-      await _expectMatchesRebuild(h.db, when: 'after the mixed page', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the mixed page',
+        probes: _probes,
+      );
       expect(await _trackHits(h.db, 'solo'), isEmpty);
       expect(await _trackHits(h.db, 'fresh'), ['t7']);
       expect(await _trackHits(h.db, 'gone'), isEmpty);
@@ -574,7 +712,11 @@ void main() {
 
       // A sync that brings nothing leaves it as it is.
       await h.sync([]);
-      await _expectMatchesRebuild(h.db, when: 'after an empty sync', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after an empty sync',
+        probes: _probes,
+      );
     });
   });
 
@@ -584,8 +726,16 @@ void main() {
     // groupings (no album name), unique by (artist, year): year = album id.
     const artistWords = ['Alpha', 'Ça va', 'Δelta', '東 京', 'Echo'];
     const titleWords = [
-      'love', 'naïve', 'Ünïcode', '日本語', 'rock', 'roll', 'O\'Brien',
-      'blue', 'moon', 'x',
+      'love',
+      'naïve',
+      'Ünïcode',
+      '日本語',
+      'rock',
+      'roll',
+      'O\'Brien',
+      'blue',
+      'moon',
+      'x',
     ];
 
     for (final seed in [1, 2, 3, 4, 5, 6]) {
@@ -597,9 +747,11 @@ void main() {
         final artistVersion = List.filled(6, 0);
         final albumVersion = List.filled(9, 0);
         final albumArtist = [0, 1, 2, 3, 4, 5, 1, 2, 3];
-        String artistName(int id) => '${artistWords[id - 1]} v${artistVersion[id]}';
-        String? albumName(int id) =>
-            id >= 7 ? (rnd.nextBool() ? '' : null) : 'Album$id v${albumVersion[id]}';
+        String artistName(int id) =>
+            '${artistWords[id - 1]} v${artistVersion[id]}';
+        String? albumName(int id) => id >= 7
+            ? (rnd.nextBool() ? '' : null)
+            : 'Album$id v${albumVersion[id]}';
         String? title() => switch (rnd.nextInt(8)) {
           0 => null,
           1 => '',
@@ -612,13 +764,15 @@ void main() {
           if (rnd.nextInt(6) == 0) return _T(uuid, title: title());
           final albumId = 1 + rnd.nextInt(8);
           final artistId = albumArtist[albumId];
-          return _T(uuid,
-              title: title(),
-              artist: artistName(artistId),
-              album: albumName(albumId),
-              artistId: artistId,
-              albumId: albumId,
-              year: albumId);
+          return _T(
+            uuid,
+            title: title(),
+            artist: artistName(artistId),
+            album: albumName(albumId),
+            artistId: artistId,
+            albumId: albumId,
+            year: albumId,
+          );
         }
 
         final known = <String, _T>{};
@@ -627,7 +781,8 @@ void main() {
           // move an album to another artist.
           if (rnd.nextInt(3) == 0) artistVersion[1 + rnd.nextInt(5)]++;
           if (rnd.nextInt(3) == 0) albumVersion[1 + rnd.nextInt(6)]++;
-          if (rnd.nextInt(4) == 0) albumArtist[1 + rnd.nextInt(8)] = 1 + rnd.nextInt(5);
+          if (rnd.nextInt(4) == 0)
+            albumArtist[1 + rnd.nextInt(8)] = 1 + rnd.nextInt(5);
           final pageCount = rnd.nextInt(4); // 0: a sync that brings nothing
           final pagesOps = <List<_Op>>[];
           for (var p = 0; p < pageCount; p++) {
@@ -669,62 +824,84 @@ void main() {
       h.recorder!.reset();
       h.serve([
         [_Up(const _T('p1', title: 'Common One'))],
-        [_Up(const _T('p2', title: 'Common Two', artist: 'Pagetwo', artistId: 9))],
+        [
+          _Up(
+            const _T('p2', title: 'Common Two', artist: 'Pagetwo', artistId: 9),
+          ),
+        ],
         [_Up(const _T('p3', title: 'Common Three'))],
       ], failAfter: 2);
-      await expectLater(h.service().syncChanges(), throwsA(isA<ApiException>()));
+      await expectLater(
+        h.service().syncChanges(),
+        throwsA(isA<ApiException>()),
+      );
 
       expect((await _trackHits(h.db, 'common'))..sort(), ['old', 'p1', 'p2']);
       expect(await _trackHits(h.db, 'three'), isEmpty);
       expect(await _artistHits(h.db, 'pagetwo'), [9]);
       expect(
-        h.recorder!.statements
-            .where((s) => s.contains("fts_tracks(fts_tracks) VALUES('delete-all')")),
+        h.recorder!.statements.where(
+          (s) => s.contains("fts_tracks(fts_tracks) VALUES('delete-all')"),
+        ),
         isEmpty,
-        reason: 'no track index rebuild during or after the failed sync (page '
+        reason:
+            'no track index rebuild during or after the failed sync (page '
             "two's new artist rebuilds only the two small indexes)",
       );
       await _expectMatchesRebuild(h.db, when: 'after the failed sync');
     });
 
-    test('killed between pages: a fresh open finds page one by search',
-        () async {
-      final dir = Directory.systemTemp.createTempSync('pm_app_search_');
-      final file = File('${dir.path}/app.db');
-      h = _Harness(AppDatabase(NativeDatabase(file)));
-      await h.init();
-      h.serve([
-        [_Up(const _T('k1', title: 'Survivor Song', artist: 'Kept', artistId: 7, album: 'Kept Album', albumId: 70))],
-        [_Up(const _T('k2', title: 'Never Arrives'))],
-      ]);
-      // The second page's request never answers while the app "dies".
-      final secondPage = h.pages.keys.reduce(max);
-      h.holds[secondPage] = Completer<void>();
-      h.requested[secondPage] = Completer<void>();
-      final run = h.service().syncChanges();
-      await h.requested[secondPage]!.future; // page one has committed
+    test(
+      'killed between pages: a fresh open finds page one by search',
+      () async {
+        final dir = Directory.systemTemp.createTempSync('pm_app_search_');
+        final file = File('${dir.path}/app.db');
+        h = _Harness(AppDatabase(NativeDatabase(file)));
+        await h.init();
+        h.serve([
+          [
+            _Up(
+              const _T(
+                'k1',
+                title: 'Survivor Song',
+                artist: 'Kept',
+                artistId: 7,
+                album: 'Kept Album',
+                albumId: 70,
+              ),
+            ),
+          ],
+          [_Up(const _T('k2', title: 'Never Arrives'))],
+        ]);
+        // The second page's request never answers while the app "dies".
+        final secondPage = h.pages.keys.reduce(max);
+        h.holds[secondPage] = Completer<void>();
+        h.requested[secondPage] = Completer<void>();
+        final run = h.service().syncChanges();
+        await h.requested[secondPage]!.future; // page one has committed
 
-      // A second connection to the same file, as a restarted app opens it.
-      final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
-      driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-      final fresh = AppDatabase(NativeDatabase(file));
-      try {
-        expect(await _trackHits(fresh, 'survivor'), ['k1']);
-        expect(await _artistHits(fresh, 'kept'), [7]);
-        expect(await _albumHits(fresh, 'kept'), [70]);
-        expect(await _trackHits(fresh, 'never'), isEmpty);
-      } finally {
-        await fresh.close();
-        driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned;
-        // Let the held request end (as a failure) so nothing outlives the
-        // test.
-        h.pages.remove(secondPage);
-        h.holds[secondPage]!.complete();
-        await expectLater(run, throwsA(anything));
-        await h.db.close();
-        dir.deleteSync(recursive: true);
-      }
-    });
+        // A second connection to the same file, as a restarted app opens it.
+        final warned = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+        driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+        final fresh = AppDatabase(NativeDatabase(file));
+        try {
+          expect(await _trackHits(fresh, 'survivor'), ['k1']);
+          expect(await _artistHits(fresh, 'kept'), [7]);
+          expect(await _albumHits(fresh, 'kept'), [70]);
+          expect(await _trackHits(fresh, 'never'), isEmpty);
+        } finally {
+          await fresh.close();
+          driftRuntimeOptions.dontWarnAboutMultipleDatabases = warned;
+          // Let the held request end (as a failure) so nothing outlives the
+          // test.
+          h.pages.remove(secondPage);
+          h.holds[secondPage]!.complete();
+          await expectLater(run, throwsA(anything));
+          await h.db.close();
+          dir.deleteSync(recursive: true);
+        }
+      },
+    );
   });
 
   group('cost in a large library', () {
@@ -762,30 +939,39 @@ void main() {
     _T existing(int i, {required String title, String? artistName}) {
       final artistId = (i % 50) + 1;
       final albumId = (i % 500) + 1;
-      return _T('b$i',
-          title: title,
-          artist: artistName ?? 'Artist $artistId',
-          album: 'Album $albumId',
-          artistId: artistId,
-          albumId: albumId);
+      return _T(
+        'b$i',
+        title: title,
+        artist: artistName ?? 'Artist $artistId',
+        album: 'Album $albumId',
+        artistId: artistId,
+        albumId: albumId,
+      );
     }
 
-    test('a sync that changes nothing runs no statement on a search table',
-        () async {
-      await h.sync([]);
-      expect(h.recorder!.statements, isEmpty);
-      expect(h.recorder!.rowsWritten, 0);
-    });
+    test(
+      'a sync that changes nothing runs no statement on a search table',
+      () async {
+        await h.sync([]);
+        expect(h.recorder!.statements, isEmpty);
+        expect(h.recorder!.rowsWritten, 0);
+      },
+    );
 
     test('a page that retitles 50 tracks writes about 100 search rows, not '
         'one per track, and touches no artist or album index', () async {
       await h.sync([
-        [for (var i = 0; i < 50; i++) _Up(existing(i * 97, title: 'Renamed $i'))],
+        [
+          for (var i = 0; i < 50; i++)
+            _Up(existing(i * 97, title: 'Renamed $i')),
+        ],
       ]);
       // 50 deletions of the old terms + 50 insertions of the new ones.
       expect(h.recorder!.rowsWritten, 100);
       expect(
-        h.recorder!.statements.where((s) => s.contains('fts_artists') || s.contains('fts_albums')),
+        h.recorder!.statements.where(
+          (s) => s.contains('fts_artists') || s.contains('fts_albums'),
+        ),
         isEmpty,
       );
       expect(await _trackHits(h.db, 'renamed'), hasLength(50));
@@ -800,8 +986,11 @@ void main() {
       // track rebuild would write 5,000 more.
       expect(h.recorder!.rowsWritten, lessThan(600));
       expect(await _artistHits(h.db, 'renamed'), [1]);
-      expect(await _albumHits(h.db, 'renamed'), hasLength(10),
-          reason: 'the ten albums of artist 1 carry its new name');
+      expect(
+        await _albumHits(h.db, 'renamed'),
+        hasLength(10),
+        reason: 'the ten albums of artist 1 carry its new name',
+      );
     });
   });
 
@@ -815,59 +1004,95 @@ void main() {
             ?.read<int>('value') ??
         0;
 
-    Future<String?> titleOf(AppDatabase db, String uuid) async => (await db
-            .customSelect(
-              'SELECT title FROM trackmetadata WHERE uuid_id = ?',
-              variables: [Variable.withString(uuid)],
-            )
-            .getSingleOrNull())
-        ?.read<String?>('title');
+    Future<String?> titleOf(AppDatabase db, String uuid) async =>
+        (await db
+                .customSelect(
+                  'SELECT title FROM trackmetadata WHERE uuid_id = ?',
+                  variables: [Variable.withString(uuid)],
+                )
+                .getSingleOrNull())
+            ?.read<String?>('title');
 
     for (final background in [false, true]) {
       final where = background
           ? 'a file database in a background isolate, as the app opens it'
           : 'an in-memory database';
-      test('a sync that changes tracks that were never indexed saves its '
-          'page, rebuilds the index once, and goes on per page ($where)',
-          () async {
-        final dir = Directory.systemTemp.createTempSync('pm_app_search_net_');
-        addTearDown(() => dir.deleteSync(recursive: true));
-        h = _Harness.recorded(
-          executor: background
-              ? NativeDatabase.createInBackground(File('${dir.path}/app.db'))
-              : null,
-        );
-        await h.init();
-        addTearDown(h.db.close);
-        await _writeUnindexed(h.db, [t1, t2, t3]);
-        h.recorder!.reset();
+      test(
+        'a sync that changes tracks that were never indexed saves its '
+        'page, rebuilds the index once, and goes on per page ($where)',
+        () async {
+          final dir = Directory.systemTemp.createTempSync('pm_app_search_net_');
+          addTearDown(() => dir.deleteSync(recursive: true));
+          h = _Harness.recorded(
+            executor: background
+                ? NativeDatabase.createInBackground(File('${dir.path}/app.db'))
+                : null,
+          );
+          await h.init();
+          addTearDown(h.db.close);
+          await _writeUnindexed(h.db, [t1, t2, t3]);
+          h.recorder!.reset();
 
-        h.serve([
-          [
-            const _Up(_T('t1',
-                title: 'Green Sun', artist: _ella, album: 'Songbook', artistId: 1, albumId: 10)),
-            _Up(t5),
-          ],
-        ]);
-        await h.service().syncChanges();
+          h.serve([
+            [
+              const _Up(
+                _T(
+                  't1',
+                  title: 'Green Sun',
+                  artist: _ella,
+                  album: 'Songbook',
+                  artistId: 1,
+                  albumId: 10,
+                ),
+              ),
+              _Up(t5),
+            ],
+          ]);
+          await h.service().syncChanges();
 
-        expect(h.recorder!.fullTrackRebuilds, 1,
-            reason: 'the page fell back to one full rebuild');
-        expect(await cursor(h.db), h.revision, reason: 'the page is saved');
-        expect(await titleOf(h.db, 't1'), 'Green Sun');
-        await _expectMatchesRebuild(h.db, when: 'after the fallback', probes: _probes);
-        expect(await _trackHits(h.db, 'green'), ['t1']);
-        expect(await _trackHits(h.db, 'cafe'), ['t2'],
-            reason: 'a track the page did not touch is indexed by the rebuild');
+          expect(
+            h.recorder!.fullTrackRebuilds,
+            1,
+            reason: 'the page fell back to one full rebuild',
+          );
+          expect(await cursor(h.db), h.revision, reason: 'the page is saved');
+          expect(await titleOf(h.db, 't1'), 'Green Sun');
+          await _expectMatchesRebuild(
+            h.db,
+            when: 'after the fallback',
+            probes: _probes,
+          );
+          expect(await _trackHits(h.db, 'green'), ['t1']);
+          expect(
+            await _trackHits(h.db, 'cafe'),
+            ['t2'],
+            reason: 'a track the page did not touch is indexed by the rebuild',
+          );
 
-        // The index matches again: the next page is updated per page
-        // (h.sync checks that no full rebuild ran).
-        await h.sync([
-          [const _Up(_T('t3', title: 'Third Again', artist: _ella, album: 'Songbook', artistId: 1, albumId: 10))],
-        ]);
-        await _expectMatchesRebuild(h.db, when: 'after the next page', probes: _probes);
-        expect(await _trackHits(h.db, 'third'), ['t3']);
-      });
+          // The index matches again: the next page is updated per page
+          // (h.sync checks that no full rebuild ran).
+          await h.sync([
+            [
+              const _Up(
+                _T(
+                  't3',
+                  title: 'Third Again',
+                  artist: _ella,
+                  album: 'Songbook',
+                  artistId: 1,
+                  albumId: 10,
+                ),
+              ),
+            ],
+          ]);
+          await _expectMatchesRebuild(
+            h.db,
+            when: 'after the next page',
+            probes: _probes,
+          );
+          expect(await _trackHits(h.db, 'third'), ['t3']);
+        },
+      );
     }
 
     test('a sync that deletes a track that was never indexed saves its page '
@@ -886,7 +1111,11 @@ void main() {
       expect(h.recorder!.fullTrackRebuilds, 1);
       expect(await cursor(h.db), h.revision);
       expect(await titleOf(h.db, 't6'), isNull);
-      await _expectMatchesRebuild(h.db, when: 'after the fallback', probes: _probes);
+      await _expectMatchesRebuild(
+        h.db,
+        when: 'after the fallback',
+        probes: _probes,
+      );
       expect(await _trackHits(h.db, 'solo'), isEmpty);
       expect(await _artistHits(h.db, 'nina'), isEmpty);
       expect(await _trackHits(h.db, 'blue'), ['t1']);
@@ -896,12 +1125,23 @@ void main() {
     // table takes the fallback; anything else fails the page as before.
     final notSearchErrors = <String, Object>{
       'a constraint error': SqliteException(
-          19, 'UNIQUE constraint failed', null, 'INSERT INTO trackmetadata (uuid_id) VALUES (?)'),
+        19,
+        'UNIQUE constraint failed',
+        null,
+        'INSERT INTO trackmetadata (uuid_id) VALUES (?)',
+      ),
       'SQLITE_CORRUPT_VTAB from a statement on another table': SqliteException(
-          267, 'database disk image is malformed', null, 'SELECT * FROM trackmetadata'),
+        267,
+        'database disk image is malformed',
+        null,
+        'SELECT * FROM trackmetadata',
+      ),
       'plain SQLITE_CORRUPT from a search-table statement': SqliteException(
-          11, 'database disk image is malformed', null,
-          "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) VALUES('delete', ?, ?, ?, ?)"),
+        11,
+        'database disk image is malformed',
+        null,
+        "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) VALUES('delete', ?, ?, ?, ?)",
+      ),
       'an error that is not from SQLite': StateError('not a database error'),
     };
     for (final e in notSearchErrors.entries) {
@@ -922,10 +1162,15 @@ void main() {
     test('SQLITE_CORRUPT_VTAB from a search-table statement takes the '
         'fallback', () async {
       final recorder = _FtsRecorder();
-      final db = _ThrowingSearchDb(SqliteException(
-          267, 'database disk image is malformed', null,
-          "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) VALUES('delete', ?, ?, ?, ?)"),
-          NativeDatabase.memory().interceptWith(recorder));
+      final db = _ThrowingSearchDb(
+        SqliteException(
+          267,
+          'database disk image is malformed',
+          null,
+          "INSERT INTO fts_tracks(fts_tracks, rowid, title, artist_name, album_name) VALUES('delete', ?, ?, ?, ?)",
+        ),
+        NativeDatabase.memory().interceptWith(recorder),
+      );
       h = _Harness._recorded(db, recorder);
       await h.init();
       addTearDown(h.db.close);
@@ -934,8 +1179,11 @@ void main() {
         [_Up(t1)],
       ]);
       await h.service().syncChanges();
-      expect(recorder.fullTrackRebuilds, 1,
-          reason: 'the fallback is the full rebuild, not a retry of the page');
+      expect(
+        recorder.fullTrackRebuilds,
+        1,
+        reason: 'the fallback is the full rebuild, not a retry of the page',
+      );
       expect(await cursor(h.db), h.revision);
       expect(await _trackHits(h.db, 'blue'), ['t1']);
     });
@@ -953,14 +1201,21 @@ Future<void> _writeUnindexed(AppDatabase db, List<_T> tracks) async {
     final meta = dto.metadata;
     final artistName = meta.albumArtist ?? meta.artist;
     if (meta.artistId != null && artistName != null) {
-      await db.into(db.artists).insert(
-            ArtistsCompanion.insert(id: Value(meta.artistId!), name: artistName),
+      await db
+          .into(db.artists)
+          .insert(
+            ArtistsCompanion.insert(
+              id: Value(meta.artistId!),
+              name: artistName,
+            ),
             mode: InsertMode.insertOrIgnore,
           );
     }
     if (meta.albumId != null && meta.artistId != null) {
       final named = meta.album != null && meta.album!.isNotEmpty;
-      await db.into(db.albums).insert(
+      await db
+          .into(db.albums)
+          .insert(
             AlbumsCompanion.insert(
               id: Value(meta.albumId!),
               name: Value(named ? meta.album : null),
@@ -980,7 +1235,7 @@ Future<void> _writeUnindexed(AppDatabase db, List<_T> tracks) async {
 /// (once) before doing anything.
 class _ThrowingSearchDb extends AppDatabase {
   _ThrowingSearchDb(this.error, [QueryExecutor? executor])
-      : super(executor ?? NativeDatabase.memory());
+    : super(executor ?? NativeDatabase.memory());
 
   Object? error;
 

@@ -104,9 +104,11 @@ void main() {
     );
     if (sync != null) {
       // The harness's stub sync; its state is what a sync would publish.
-      ProviderScope.containerOf(tester.element(find.byType(TracksPage)))
-          .read(trackSyncProvider.notifier)
-          .state = AsyncData(sync);
+      ProviderScope.containerOf(
+        tester.element(find.byType(TracksPage)),
+      ).read(trackSyncProvider.notifier).state = AsyncData(
+        sync,
+      );
     }
     if (sync?.librarySyncing ?? false) {
       for (var i = 0; i < 5; i++) {
@@ -248,8 +250,9 @@ void main() {
     // The area says the sync failed; nothing to press, since a sync cannot
     // run offline and starts by itself once back online.
     testWidgets('offline after a later sync failed, with a complete sync '
-        'before it, Downloaded off: it says the sync failed, with no button',
-        (tester) async {
+        'before it, Downloaded off: it says the sync failed, with no button', (
+      tester,
+    ) async {
       await tester.runAsync(() => seedTestBinding(db, reconciled: true));
       await pump(
         tester,
@@ -288,8 +291,12 @@ void main() {
       await tester.runAsync(() => seedTestBinding(db));
       await seedLibrary(db, const [
         SeedTrack(
-            uuid: 'd1', title: 'Kept', artistId: 1, artist: 'A',
-            downloaded: true),
+          uuid: 'd1',
+          title: 'Kept',
+          artistId: 1,
+          artist: 'A',
+          downloaded: true,
+        ),
       ]);
       await pump(tester, offline: true, sync: const TrackSyncState());
       expect(find.text('Kept'), findsOneWidget);
@@ -308,11 +315,16 @@ void main() {
       expect(find.text('Your library is empty.'), findsNothing);
       expect(find.text(_notSynced), findsNothing);
       // The sync's final page stores the marker; then the sync ends.
-      await tester.runAsync(() => db.customStatement(
-          'UPDATE server_binding SET catalog_reconciled_at_binding = 1'));
-      ProviderScope.containerOf(tester.element(find.byType(TracksPage)))
-          .read(trackSyncProvider.notifier)
-          .state = const AsyncData(TrackSyncState());
+      await tester.runAsync(
+        () => db.customStatement(
+          'UPDATE server_binding SET catalog_reconciled_at_binding = 1',
+        ),
+      );
+      ProviderScope.containerOf(
+        tester.element(find.byType(TracksPage)),
+      ).read(trackSyncProvider.notifier).state = const AsyncData(
+        TrackSyncState(),
+      );
       await tester.pumpAndSettle();
       expect(find.text('Your library is empty.'), findsOneWidget);
       expect(find.text(_notSynced), findsNothing);

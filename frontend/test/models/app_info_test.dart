@@ -9,10 +9,18 @@ void main() {
         'entities': {
           'track': {
             'fields': [
-              {'key': 'title', 'label': 'Title', 'valueType': 'text',
-                'editable': true},
-              {'key': 'year', 'label': 'Year', 'valueType': 'year',
-                'editable': true},
+              {
+                'key': 'title',
+                'label': 'Title',
+                'valueType': 'text',
+                'editable': true,
+              },
+              {
+                'key': 'year',
+                'label': 'Year',
+                'valueType': 'year',
+                'editable': true,
+              },
             ],
             'actions': [],
           },
@@ -27,7 +35,12 @@ void main() {
 
     test('parses the conversion block', () {
       final info = AppInfo.fromJson({
-        'entities': {'track': {'fields': [], 'actions': ['convert']}},
+        'entities': {
+          'track': {
+            'fields': [],
+            'actions': ['convert'],
+          },
+        },
         'conversion': {
           'targets': [
             {'codec': 'aac', 'is_lossless': false},
@@ -67,7 +80,9 @@ void main() {
     test('a malformed conversion target leaves the feature blocks live and '
         'drops conversion', () {
       final info = AppInfo.fromJson({
-        'entities': {'track': {'fields': [], 'actions': []}},
+        'entities': {
+          'track': {'fields': [], 'actions': []},
+        },
         'conversion': {
           'targets': [
             {'codec': 'aac', 'is_lossless': 'no'},
@@ -153,8 +168,15 @@ void main() {
     test('default advertises the nine track tag fields', () {
       final fields = editableFieldsFor(defaultAppInfo(), 'track');
       expect(fields.map((f) => f.key), [
-        'title', 'artist', 'album', 'album_artist', 'year', 'date',
-        'genre', 'track_number', 'disc_number',
+        'title',
+        'artist',
+        'album',
+        'album_artist',
+        'year',
+        'date',
+        'genre',
+        'track_number',
+        'disc_number',
       ]);
     });
 
@@ -165,10 +187,18 @@ void main() {
         'entities': {
           'track': {
             'fields': [
-              {'key': 'title', 'label': 'Title', 'valueType': 'text',
-                'editable': true},
-              {'key': 'bitrate_kbps', 'label': 'Bitrate', 'valueType': 'int',
-                'editable': true},
+              {
+                'key': 'title',
+                'label': 'Title',
+                'valueType': 'text',
+                'editable': true,
+              },
+              {
+                'key': 'bitrate_kbps',
+                'label': 'Bitrate',
+                'valueType': 'int',
+                'editable': true,
+              },
             ],
             'actions': [],
           },
@@ -182,8 +212,12 @@ void main() {
         'entities': {
           'track': {
             'fields': [
-              {'key': 'title', 'label': 'Title', 'valueType': 'text',
-                'editable': false},
+              {
+                'key': 'title',
+                'label': 'Title',
+                'valueType': 'text',
+                'editable': false,
+              },
             ],
             'actions': [],
           },
@@ -233,8 +267,11 @@ void main() {
       expect(same(null, 'flac', 900, 900), isFalse);
       expect(same('flac', null, 900, 900), isFalse);
       expect(same('mp3', 'mp3', null, 320), isFalse);
-      expect(same('weird', 'weird', 320, 320), isTrue,
-          reason: 'same codec, bitrates within 1 kbps');
+      expect(
+        same('weird', 'weird', 320, 320),
+        isTrue,
+        reason: 'same codec, bitrates within 1 kbps',
+      );
       expect(same('weird', 'weird', null, 320), isFalse);
     });
   });

@@ -91,10 +91,24 @@ void main() {
   late LocalCoverArtStore covers;
 
   const seed = [
-    SeedTrack(uuid: 'k1', title: 'Kite One', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'Air', trackNumber: 1),
-    SeedTrack(uuid: 'k2', title: 'Kite Two', artistId: 1, artist: 'Ann',
-        albumId: 2, album: 'Air', trackNumber: 2),
+    SeedTrack(
+      uuid: 'k1',
+      title: 'Kite One',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Air',
+      trackNumber: 1,
+    ),
+    SeedTrack(
+      uuid: 'k2',
+      title: 'Kite Two',
+      artistId: 1,
+      artist: 'Ann',
+      albumId: 2,
+      album: 'Air',
+      trackNumber: 2,
+    ),
   ];
   const page = TracksPage.album(AlbumScope(artistId: 1, albumId: 2));
 
@@ -115,8 +129,10 @@ void main() {
   });
 
   void expectEnabled(WidgetTester tester, String label, bool enabled) {
-    expect(tester.getSemantics(find.bySemanticsLabel(label)),
-        isSemantics(isButton: true, isEnabled: enabled));
+    expect(
+      tester.getSemantics(find.bySemanticsLabel(label)),
+      isSemantics(isButton: true, isEnabled: enabled),
+    );
   }
 
   group('busy on the page (fake LibraryActions)', () {
@@ -124,26 +140,33 @@ void main() {
 
     Future<void> pump(WidgetTester tester) async {
       actions = _GatedActions();
-      await tester.pumpWidget(collectionPlaybackScope(
-        db: db,
-        covers: covers,
-        dir: dir,
-        player: CollectionPlayer(null),
-        child: page,
-        overrides: [libraryActionsProvider.overrideWithValue(actions)],
-      ));
+      await tester.pumpWidget(
+        collectionPlaybackScope(
+          db: db,
+          covers: covers,
+          dir: dir,
+          player: CollectionPlayer(null),
+          child: page,
+          overrides: [libraryActionsProvider.overrideWithValue(actions)],
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a double tap on Play, then Shuffle, while busy submits once',
-        (tester) async {
+    testWidgets('a double tap on Play, then Shuffle, while busy submits once', (
+      tester,
+    ) async {
       await pump(tester);
       await tester.tap(find.bySemanticsLabel('Play album'));
       await tester.pump();
-      await tester.tap(find.bySemanticsLabel('Play album'),
-          warnIfMissed: false);
-      await tester.tap(find.bySemanticsLabel('Shuffle album'),
-          warnIfMissed: false);
+      await tester.tap(
+        find.bySemanticsLabel('Play album'),
+        warnIfMissed: false,
+      );
+      await tester.tap(
+        find.bySemanticsLabel('Shuffle album'),
+        warnIfMissed: false,
+      );
       await tester.pump();
       expect(actions.calls, ['play album(1,2)']);
       expectEnabled(tester, 'Play album', false);
@@ -176,15 +199,26 @@ void main() {
   group('the real path', () {
     for (final sessionId in <int?>[7, null]) {
       final queue = sessionId == null ? 'no queue' : 'a queue';
-      testWidgets('an accepted Play with $queue records one album click',
-          (tester) async {
+      testWidgets('an accepted Play with $queue records one album click', (
+        tester,
+      ) async {
         final player = CollectionPlayer(sessionId);
-        await tester.pumpWidget(collectionPlaybackScope(
-            db: db, covers: covers, dir: dir, player: player, child: page));
+        await tester.pumpWidget(
+          collectionPlaybackScope(
+            db: db,
+            covers: covers,
+            dir: dir,
+            player: player,
+            child: page,
+          ),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.bySemanticsLabel('Play album'));
-        await runAsyncUntil(tester, () => clickRecorded(db),
-            reason: 'the accepted Play records its click');
+        await runAsyncUntil(
+          tester,
+          () => clickRecorded(db),
+          reason: 'the accepted Play records its click',
+        );
         await tester.pumpAndSettle();
         expect(player.activated, hasLength(1));
         expect(clickSpy(tester).submitted, hasLength(1));
@@ -198,22 +232,25 @@ void main() {
     testWidgets('a failed queue creation: the page clears busy, explains, '
         'offers Retry and records no click; Retry then plays', (tester) async {
       final player = CollectionPlayer(7);
-      await tester.pumpWidget(collectionPlaybackScope(
-        db: db,
-        covers: covers,
-        dir: dir,
-        player: player,
-        child: page,
-        overrides: [
-          queueRepositoryProvider.overrideWith((ref) => _FailFirstCreate(db)),
-        ],
-      ));
+      await tester.pumpWidget(
+        collectionPlaybackScope(
+          db: db,
+          covers: covers,
+          dir: dir,
+          player: player,
+          child: page,
+          overrides: [
+            queueRepositoryProvider.overrideWith((ref) => _FailFirstCreate(db)),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('Play album'));
       await runAsyncUntil(
-          tester,
-          () => find.text("Couldn't start playback.").evaluate().isNotEmpty,
-          reason: 'the failure is explained');
+        tester,
+        () => find.text("Couldn't start playback.").evaluate().isNotEmpty,
+        reason: 'the failure is explained',
+      );
       await tester.pumpAndSettle();
       expect(find.text("Couldn't start playback."), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
@@ -224,8 +261,11 @@ void main() {
       expect(await recordedClicks(tester, db), isEmpty);
 
       await tester.tap(find.text('Retry'));
-      await runAsyncUntil(tester, () => clickRecorded(db),
-          reason: 'the Retry plays and records its click');
+      await runAsyncUntil(
+        tester,
+        () => clickRecorded(db),
+        reason: 'the Retry plays and records its click',
+      );
       await tester.pumpAndSettle();
       expect(find.text("Couldn't start playback."), findsNothing);
       expect(player.activated, hasLength(1));
@@ -238,38 +278,48 @@ void main() {
         'is explained and records no click', (tester) async {
       await tester.runAsync(() async {
         for (final uuid in ['k1', 'k2']) {
-          await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-              .write(TracksCompanion(
-            filePath: Value('/dl/$uuid.flac'),
-            downloadedAtRevision: const Value(1),
-            downloadedCodec: const Value('flac'),
-          ));
+          await (db.update(
+            db.tracks,
+          )..where((t) => t.uuidId.equals(uuid))).write(
+            TracksCompanion(
+              filePath: Value('/dl/$uuid.flac'),
+              downloadedAtRevision: const Value(1),
+              downloadedCodec: const Value('flac'),
+            ),
+          );
         }
       });
       final player = CollectionPlayer(7);
-      await tester.pumpWidget(collectionPlaybackScope(
-        db: db,
-        covers: covers,
-        dir: dir,
-        player: player,
-        child: page,
-        offline: true,
-        overrides: [
-          codecSupportProvider
-              .overrideWithValue(const CodecSupport({AudioCodecFamily.mp3})),
-          playbackTargetResolverProvider.overrideWith((ref) =>
-              PlaybackTargetResolver(ref.read(queueRepositoryProvider),
-                  fileExists: (_) async => true,
-                  localSources: ref.read(localSourcePolicyProvider))),
-        ],
-      ));
+      await tester.pumpWidget(
+        collectionPlaybackScope(
+          db: db,
+          covers: covers,
+          dir: dir,
+          player: player,
+          child: page,
+          offline: true,
+          overrides: [
+            codecSupportProvider.overrideWithValue(
+              const CodecSupport({AudioCodecFamily.mp3}),
+            ),
+            playbackTargetResolverProvider.overrideWith(
+              (ref) => PlaybackTargetResolver(
+                ref.read(queueRepositoryProvider),
+                fileExists: (_) async => true,
+                localSources: ref.read(localSourcePolicyProvider),
+              ),
+            ),
+          ],
+        ),
+      );
       await tester.pumpAndSettle();
       expectEnabled(tester, 'Play album', true); // counts know no codec
       await tester.tap(find.bySemanticsLabel('Play album'));
       await runAsyncUntil(
-          tester,
-          () => find.text('Nothing here plays offline.').evaluate().isNotEmpty,
-          reason: 'the refusal is explained');
+        tester,
+        () => find.text('Nothing here plays offline.').evaluate().isNotEmpty,
+        reason: 'the refusal is explained',
+      );
       await tester.pumpAndSettle();
       expect(find.text('Nothing here plays offline.'), findsOneWidget);
       // A retry would get the same answer, so none is offered.

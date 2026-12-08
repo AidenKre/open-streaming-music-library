@@ -2,7 +2,6 @@
 // stream over the same eligibility rule (no hydration), so the chip ON
 // state needs no second hydrating `watchRecent`.
 
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/repositories/browse_repository.dart';
@@ -26,7 +25,6 @@ void main() {
     await seed.album(1, artistId: 1, name: 'One');
     await seed.track('a', artistId: 1, albumId: 1);
   });
-
 
   Future<List<bool>> watching() async {
     final seen = <bool>[];
@@ -62,22 +60,29 @@ void main() {
     await pumpEventQueue();
     expect(seen, [false, true]);
     // The track leaves the catalog: its click is no longer eligible.
-    await db.customUpdate("DELETE FROM trackmetadata WHERE uuid_id = 'a'",
-        updates: {db.trackmetadata});
-    await db.customUpdate("DELETE FROM tracks WHERE uuid_id = 'a'",
-        updates: {db.tracks});
+    await db.customUpdate(
+      "DELETE FROM trackmetadata WHERE uuid_id = 'a'",
+      updates: {db.trackmetadata},
+    );
+    await db.customUpdate(
+      "DELETE FROM tracks WHERE uuid_id = 'a'",
+      updates: {db.tracks},
+    );
     await pumpEventQueue();
     expect(seen, [false, true, false]);
   });
 
-  test('a collection click counts only while the catalog is reconciled',
-      () async {
-    await seed.click('album', 'srv-1:1', at: 10);
-    final seen = await watching();
-    await db.customUpdate(
+  test(
+    'a collection click counts only while the catalog is reconciled',
+    () async {
+      await seed.click('album', 'srv-1:1', at: 10);
+      final seen = await watching();
+      await db.customUpdate(
         'UPDATE server_binding SET catalog_reconciled_at_binding = 0',
-        updates: {db.serverBinding});
-    await pumpEventQueue();
-    expect(seen, [true, false]);
-  });
+        updates: {db.serverBinding},
+      );
+      await pumpEventQueue();
+      expect(seen, [true, false]);
+    },
+  );
 }

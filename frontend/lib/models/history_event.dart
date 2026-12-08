@@ -91,7 +91,12 @@ class HistoryEventPayload {
 
   @override
   int get hashCode => Object.hash(
-    eventUuid, kind, entityType, entityRef, occurredAt, secondsPlayed,
+    eventUuid,
+    kind,
+    entityType,
+    entityRef,
+    occurredAt,
+    secondsPlayed,
     trackLength,
   );
 

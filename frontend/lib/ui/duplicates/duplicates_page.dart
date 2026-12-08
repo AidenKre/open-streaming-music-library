@@ -281,8 +281,7 @@ class _DuplicatesPageState extends ConsumerState<DuplicatesPage> {
         ),
         Text(copy.track.artist ?? unknownArtistName),
         const SizedBox(height: 4),
-        for (final f in DuplicateField.values)
-          _field(row, copy, f, highlight),
+        for (final f in DuplicateField.values) _field(row, copy, f, highlight),
         if (copyFileStatusText(copy.track) case final status?) Text(status),
         Wrap(
           crossAxisAlignment: WrapCrossAlignment.center,

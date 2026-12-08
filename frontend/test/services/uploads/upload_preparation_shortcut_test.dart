@@ -42,8 +42,11 @@ class _CountingSource extends FileUploadSource {
 
 /// A digest cache whose writes fail.
 class _FailingDigestCache extends UploadDigestCacheStore {
-  _FailingDigestCache(AppDatabase db, ServerBindingRepository binding, Clock clock)
-    : super(db: db, binding: binding, clock: clock);
+  _FailingDigestCache(
+    AppDatabase db,
+    ServerBindingRepository binding,
+    Clock clock,
+  ) : super(db: db, binding: binding, clock: clock);
 
   @override
   Future<void> remember(
@@ -92,10 +95,8 @@ void main() {
     digestCache: digestCache,
   );
 
-  IntentReattachLookup reattachLookup() => IntentReattachLookup(
-    intents: store,
-    bindingToken: () async => token,
-  );
+  IntentReattachLookup reattachLookup() =>
+      IntentReattachLookup(intents: store, bindingToken: () async => token);
 
   var uuids = 0;
   var passesRequested = 0;
@@ -134,18 +135,19 @@ void main() {
 
   Future<String> runOver(List<FileUploadSource> sources) async {
     final run = await newRun(sources.length);
-    await build(shortcut()).run(run, [
-      for (final s in sources) _CountingSource(s, reads),
-    ]);
+    await build(
+      shortcut(),
+    ).run(run, [for (final s in sources) _CountingSource(s, reads)]);
     return run.runId;
   }
 
   List<int> lengths() => [for (final c in known.calls) c.length];
 
-  Future<int> intentCount() async => (await db
-      .customSelect('SELECT COUNT(*) AS n FROM upload_intents')
-      .getSingle())
-      .read<int>('n');
+  Future<int> intentCount() async =>
+      (await db
+              .customSelect('SELECT COUNT(*) AS n FROM upload_intents')
+              .getSingle())
+          .read<int>('n');
 
   test('a second run over the same folder reads no file and still asks the '
       'server once per 200 files', () async {
@@ -176,9 +178,9 @@ void main() {
     // a: another length, the old modification time. b: the same length,
     // another modification time. c: unchanged.
     File(a.path).writeAsStringSync('abcdef');
-    File(a.path).setLastModifiedSync(
-      DateTime.fromMillisecondsSinceEpoch(a.mtimeMs!),
-    );
+    File(
+      a.path,
+    ).setLastModifiedSync(DateTime.fromMillisecondsSinceEpoch(a.mtimeMs!));
     File(b.path).setLastModifiedSync(
       DateTime.fromMillisecondsSinceEpoch(b.mtimeMs! + 5000),
     );
@@ -194,7 +196,9 @@ void main() {
   test('an intent whose modification time is unknown is not used', () async {
     final a = await open('a.flac', 'abc');
     await runOver([a]);
-    await db.customStatement('UPDATE upload_intents SET source_mtime_ms = NULL');
+    await db.customStatement(
+      'UPDATE upload_intents SET source_mtime_ms = NULL',
+    );
     reads.clear();
 
     await runOver([a]);
@@ -210,14 +214,12 @@ void main() {
     reads.clear();
 
     expect(
-      await shortcut(bindingToken: 'another-binding')
-          .lookup(a.path, a.length, a.mtimeMs),
+      await shortcut(
+        bindingToken: 'another-binding',
+      ).lookup(a.path, a.length, a.mtimeMs),
       isNull,
     );
-    expect(
-      await shortcut().lookup(a.path, a.length, a.mtimeMs),
-      isNotNull,
-    );
+    expect(await shortcut().lookup(a.path, a.length, a.mtimeMs), isNotNull);
     expect(
       await IntentPreparationShortcut(
         intents: store,
@@ -256,22 +258,21 @@ void main() {
       bool resumed = false,
       UploadRun? run,
       UploadDigestCacheStore? digestCache,
-    }) async => build(
-      shortcut(digestCache: digestCache),
-      digestCache: digestCache,
-    ).run(
-      run ?? await newRun(sources.length),
-      [for (final s in sources) _CountingSource(s, reads)],
-      resumed: resumed,
-    );
+    }) async =>
+        build(shortcut(digestCache: digestCache), digestCache: digestCache).run(
+          run ?? await newRun(sources.length),
+          [for (final s in sources) _CountingSource(s, reads)],
+          resumed: resumed,
+        );
 
     Future<List<Map<String, Object?>>> cacheRows() async => [
-      for (final r in await db
-          .customSelect(
-            'SELECT source_path, byte_length, mtime_ms FROM upload_digest_cache '
-            'ORDER BY source_path',
-          )
-          .get())
+      for (final r
+          in await db
+              .customSelect(
+                'SELECT source_path, byte_length, mtime_ms FROM upload_digest_cache '
+                'ORDER BY source_path',
+              )
+              .get())
         r.data,
     ];
 
@@ -310,9 +311,9 @@ void main() {
       reads.clear();
 
       File(a.path).writeAsStringSync('abcdef');
-      File(a.path).setLastModifiedSync(
-        DateTime.fromMillisecondsSinceEpoch(a.mtimeMs!),
-      );
+      File(
+        a.path,
+      ).setLastModifiedSync(DateTime.fromMillisecondsSinceEpoch(a.mtimeMs!));
       File(b.path).setLastModifiedSync(
         DateTime.fromMillisecondsSinceEpoch(b.mtimeMs! + 5000),
       );
@@ -323,28 +324,42 @@ void main() {
 
       expect(reads, unorderedEquals([a.path, b.path]));
       expect(await cacheRows(), [
-        {'source_path': a.path, 'byte_length': a2.length, 'mtime_ms': a2.mtimeMs},
-        {'source_path': b.path, 'byte_length': b2.length, 'mtime_ms': b2.mtimeMs},
-        {'source_path': c.path, 'byte_length': c2.length, 'mtime_ms': c2.mtimeMs},
+        {
+          'source_path': a.path,
+          'byte_length': a2.length,
+          'mtime_ms': a2.mtimeMs,
+        },
+        {
+          'source_path': b.path,
+          'byte_length': b2.length,
+          'mtime_ms': b2.mtimeMs,
+        },
+        {
+          'source_path': c.path,
+          'byte_length': c2.length,
+          'mtime_ms': c2.mtimeMs,
+        },
       ]);
     });
 
-    test('a file with an unknown modification time is remembered nowhere',
-        () async {
-      known = FakeKnownFiles(answer: (files) async => inLibrary(files));
-      final from = await open('a.flac', 'abc');
-      final unknownTime = FileUploadSource(
-        path: from.path,
-        displayName: from.displayName,
-        length: from.length,
-        mtimeMs: null,
-      );
+    test(
+      'a file with an unknown modification time is remembered nowhere',
+      () async {
+        known = FakeKnownFiles(answer: (files) async => inLibrary(files));
+        final from = await open('a.flac', 'abc');
+        final unknownTime = FileUploadSource(
+          path: from.path,
+          displayName: from.displayName,
+          length: from.length,
+          mtimeMs: null,
+        );
 
-      await runWith([unknownTime], digestCache: cache);
+        await runWith([unknownTime], digestCache: cache);
 
-      expect(reads, [from.path]);
-      expect(await cacheRows(), isEmpty);
-    });
+        expect(reads, [from.path]);
+        expect(await cacheRows(), isEmpty);
+      },
+    );
 
     test('a remembered digest of another binding is not used', () async {
       known = FakeKnownFiles(answer: (files) async => inLibrary(files));
@@ -360,23 +375,25 @@ void main() {
       expect(reads, [a.path]);
     });
 
-    test('a digest that cannot be remembered does not stop the preparation',
-        () async {
-      known = FakeKnownFiles(answer: (files) async => inLibrary(files));
-      final a = await open('a.flac', 'abc');
-      final run = await newRun(1);
+    test(
+      'a digest that cannot be remembered does not stop the preparation',
+      () async {
+        known = FakeKnownFiles(answer: (files) async => inLibrary(files));
+        final a = await open('a.flac', 'abc');
+        final run = await newRun(1);
 
-      await runWith(
-        [a],
-        run: run,
-        digestCache: _FailingDigestCache(db, binding, clock),
-      );
+        await runWith(
+          [a],
+          run: run,
+          digestCache: _FailingDigestCache(db, binding, clock),
+        );
 
-      expect(lengths(), [1]);
-      final stored = await runs.find(token, run.runId);
-      expect(stored!.alreadyOnServer, 1);
-      expect(stored.filesPrepared, 1);
-    });
+        expect(lengths(), [1]);
+        final stored = await runs.find(token, run.runId);
+        expect(stored!.alreadyOnServer, 1);
+        expect(stored.filesPrepared, 1);
+      },
+    );
   });
 
   group('reattach', () {
@@ -391,47 +408,53 @@ void main() {
       String? run,
       String? transfer,
       String? code,
-    }) => db.into(db.uploadIntents).insert(
-      UploadIntentsCompanion.insert(
-        itemUuid: item,
-        batchUuid: 'b-old',
-        selectionIndex: 0,
-        displayName: '$item.flac',
-        lastState: state,
-        localBindingId: token,
-        createdAt: createdAt,
-        updatedAt: createdAt,
-        sourcePath: const Value('/old/place/x.flac'),
-        sourceMtimeMs: const Value(1),
-        expectedSha256: const Value(shaAbc),
-        expectedLength: const Value(3),
-        runId: Value(run),
-        transferOperationUuid: Value(transfer),
-        lastErrorCode: Value(code),
-      ),
-    );
+    }) => db
+        .into(db.uploadIntents)
+        .insert(
+          UploadIntentsCompanion.insert(
+            itemUuid: item,
+            batchUuid: 'b-old',
+            selectionIndex: 0,
+            displayName: '$item.flac',
+            lastState: state,
+            localBindingId: token,
+            createdAt: createdAt,
+            updatedAt: createdAt,
+            sourcePath: const Value('/old/place/x.flac'),
+            sourceMtimeMs: const Value(1),
+            expectedSha256: const Value(shaAbc),
+            expectedLength: const Value(3),
+            runId: Value(run),
+            transferOperationUuid: Value(transfer),
+            lastErrorCode: Value(code),
+          ),
+        );
 
-    Future<Map<String, Object?>> row(String item) async => (await db
-        .customSelect(
-          'SELECT source_path, source_mtime_ms, last_state, last_error_code, '
-          'transfer_operation_uuid FROM upload_intents WHERE item_uuid = ?',
-          variables: [Variable.withString(item)],
-        )
-        .getSingle())
-        .data;
+    Future<Map<String, Object?>> row(String item) async =>
+        (await db
+                .customSelect(
+                  'SELECT source_path, source_mtime_ms, last_state, last_error_code, '
+                  'transfer_operation_uuid FROM upload_intents WHERE item_uuid = ?',
+                  variables: [Variable.withString(item)],
+                )
+                .getSingle())
+            .data;
 
-    Future<int> allocations() async => (await db
-        .customSelect(
-          "SELECT COUNT(*) AS n FROM durable_submissions WHERE kind = 'upload_allocation'",
-        )
-        .getSingle())
-        .read<int>('n');
+    Future<int> allocations() async =>
+        (await db
+                .customSelect(
+                  "SELECT COUNT(*) AS n FROM durable_submissions WHERE kind = 'upload_allocation'",
+                )
+                .getSingle())
+            .read<int>('n');
 
     Future<UploadRun> reattachOver(FileUploadSource file) async {
       passesRequested = 0;
       final run = await newRun(1);
-      await build(noShortcut, reattach: reattachLookup())
-          .run(run, [_CountingSource(file, reads)]);
+      await build(
+        noShortcut,
+        reattach: reattachLookup(),
+      ).run(run, [_CountingSource(file, reads)]);
       return (await runs.find(token, run.runId))!;
     }
 
@@ -459,8 +482,12 @@ void main() {
     test('a needs_reselect intent becomes allocated with a new transfer id '
         'and no error code, and a pass is requested', () async {
       final file = await open('new-place.flac', 'abc');
-      await put('i-1',
-          state: 'needs_reselect', transfer: 'old-transfer', code: 'source_lost');
+      await put(
+        'i-1',
+        state: 'needs_reselect',
+        transfer: 'old-transfer',
+        code: 'source_lost',
+      );
 
       await reattachOver(file);
 
@@ -498,8 +525,7 @@ void main() {
       expect((await row('old'))['source_path'], '/old/place/x.flac');
     });
 
-    test('an intent of a run waiting for its folder is not answered',
-        () async {
+    test('an intent of a run waiting for its folder is not answered', () async {
       final file = await open('new-place.flac', 'abc');
       final waiting = await newRun(1);
       await runs.update(token, waiting.runId, state: 'needs_folder');

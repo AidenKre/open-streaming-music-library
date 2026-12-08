@@ -68,26 +68,28 @@ void main() {
       expect(_status(c)!.state, LastfmAccountState.awaitingAuthorization);
     });
 
-    test('an answer with an invalid URL is a bad answer, URL never shown',
-        () async {
-      final api = FakeLastfmApi()..onConnect = () async => null;
-      final c = _scope(api);
-      final model = await _ready(c, api);
+    test(
+      'an answer with an invalid URL is a bad answer, URL never shown',
+      () async {
+        final api = FakeLastfmApi()..onConnect = () async => null;
+        final c = _scope(api);
+        final model = await _ready(c, api);
 
-      Object? error;
-      try {
-        await model.connect();
-      } catch (e) {
-        error = e;
-      }
-      expect(error, isA<LastfmException>());
-      final x = error as LastfmException;
-      expect(x.problem, LastfmProblem.badAnswer);
-      for (final text in ['$x', lastfmProblemText(x.problem)]) {
-        expect(text.contains(fakeLastfmToken), isFalse);
-        expect(text.contains(fakeLastfmKey), isFalse);
-      }
-    });
+        Object? error;
+        try {
+          await model.connect();
+        } catch (e) {
+          error = e;
+        }
+        expect(error, isA<LastfmException>());
+        final x = error as LastfmException;
+        expect(x.problem, LastfmProblem.badAnswer);
+        for (final text in ['$x', lastfmProblemText(x.problem)]) {
+          expect(text.contains(fakeLastfmToken), isFalse);
+          expect(text.contains(fakeLastfmKey), isFalse);
+        }
+      },
+    );
 
     test('server refusals map to their problem', () async {
       for (final (status, code, problem) in [
@@ -107,8 +109,11 @@ void main() {
 
     test('a timeout is "timed out", not offline', () async {
       final api = FakeLastfmApi()
-        ..onConnect = () async => throw NetworkException('t',
-            cause: TimeoutException('t'), attemptsMade: 1);
+        ..onConnect = () async => throw NetworkException(
+          't',
+          cause: TimeoutException('t'),
+          attemptsMade: 1,
+        );
       final c = _scope(api);
       final model = await _ready(c, api);
       await expectLater(model.connect(), _problem(LastfmProblem.timedOut));
@@ -146,26 +151,29 @@ void main() {
       ]) {
         test('$state, needs_reconnect $needsReconnect: success', () async {
           final api = FakeLastfmApi()
-            ..onComplete =
-                () async => throw lastfmApiError(410, 'lastfm_approval_expired');
+            ..onComplete = () async =>
+                throw lastfmApiError(410, 'lastfm_approval_expired');
           final c = _scope(api);
           final model = await _ready(c, api);
           api.onStatus = () async => lastfmStatus(
-                state: state,
-                needsReconnect: needsReconnect,
-                account: 'listener_01',
-                connectionId: fakeConnectionId,
-              );
+            state: state,
+            needsReconnect: needsReconnect,
+            account: 'listener_01',
+            connectionId: fakeConnectionId,
+          );
 
           final done = await model.finish();
 
           expect(done.connectionId, fakeConnectionId);
           expect(done.accountName, 'listener_01');
-          expect(done.state.name, state == 'enabled'
-              ? 'enabled'
-              : 'connectedDisabled');
-          expect(api.calls, ['complete', 'status'],
-              reason: 'exactly one re-read');
+          expect(
+            done.state.name,
+            state == 'enabled' ? 'enabled' : 'connectedDisabled',
+          );
+          expect(api.calls, [
+            'complete',
+            'status',
+          ], reason: 'exactly one re-read');
           expect(_status(c)!.isConnected, isTrue);
         });
       }
@@ -174,37 +182,43 @@ void main() {
         ('needs reconnect', lastfmStatus(needsReconnect: true)),
         ('needs_reconnect unknown', lastfmStatus(needsReconnect: null)),
         ('not connected', lastfmStatus(state: 'not_connected')),
-        ('awaiting authorization',
-            lastfmStatus(state: 'awaiting_authorization')),
+        (
+          'awaiting authorization',
+          lastfmStatus(state: 'awaiting_authorization'),
+        ),
         ('unknown state', lastfmStatus(state: 'mystery')),
         ('no account name', lastfmStatus(account: null)),
         ('no connection id', lastfmStatus(connectionId: null)),
       ]) {
         test('$label: the 410 stands', () async {
           final api = FakeLastfmApi()
-            ..onComplete =
-                () async => throw lastfmApiError(410, 'lastfm_approval_expired');
+            ..onComplete = () async =>
+                throw lastfmApiError(410, 'lastfm_approval_expired');
           final c = _scope(api);
           final model = await _ready(c, api);
           api.onStatus = () async => status;
 
           await expectLater(
-              model.finish(), _problem(LastfmProblem.approvalExpired));
+            model.finish(),
+            _problem(LastfmProblem.approvalExpired),
+          );
           expect(api.calls, ['complete', 'status']);
         });
       }
 
       test('the re-read fails: the 410 stands', () async {
         final api = FakeLastfmApi()
-          ..onComplete =
-              () async => throw lastfmApiError(410, 'lastfm_approval_expired');
+          ..onComplete = () async =>
+              throw lastfmApiError(410, 'lastfm_approval_expired');
         final c = _scope(api);
         final model = await _ready(c, api);
         api.onStatus = () async =>
             throw lastfmApiError(503, 'lastfm_unavailable', retryable: true);
 
         await expectLater(
-            model.finish(), _problem(LastfmProblem.approvalExpired));
+          model.finish(),
+          _problem(LastfmProblem.approvalExpired),
+        );
       });
     });
 
@@ -220,10 +234,13 @@ void main() {
     ]) {
       test('$code is shown as it is, never re-read into success', () async {
         final api = FakeLastfmApi()
-          ..onComplete = () async => throw lastfmApiError(status, code,
-              extra: code == 'lastfm_account_mismatch'
-                  ? {'stored_account': 'listener_01', 'approved_account': 'b'}
-                  : const {});
+          ..onComplete = () async => throw lastfmApiError(
+            status,
+            code,
+            extra: code == 'lastfm_account_mismatch'
+                ? {'stored_account': 'listener_01', 'approved_account': 'b'}
+                : const {},
+          );
         final c = _scope(api);
         final model = await _ready(c, api);
         // A connected, healthy account: must not turn the error into success.
@@ -236,10 +253,10 @@ void main() {
     test('a mismatch keeps both account names for the page', () async {
       final api = FakeLastfmApi()
         ..onComplete = () async => throw lastfmApiError(
-              409,
-              'lastfm_account_mismatch',
-              extra: {'stored_account': 'listener_01', 'approved_account': 'b2'},
-            );
+          409,
+          'lastfm_account_mismatch',
+          extra: {'stored_account': 'listener_01', 'approved_account': 'b2'},
+        );
       final c = _scope(api);
       final model = await _ready(c, api);
       try {
@@ -273,7 +290,9 @@ void main() {
       final c = _scope(api);
       final model = await _ready(c, api);
       await expectLater(
-          model.enable('old-id'), _problem(LastfmProblem.connectionChanged));
+        model.enable('old-id'),
+        _problem(LastfmProblem.connectionChanged),
+      );
       expect(api.calls, ['enable old-id', 'status']);
     });
 
@@ -282,8 +301,11 @@ void main() {
       final c = _scope(api);
       final model = await _ready(c, api);
       api.onStatus = () async => lastfmStatus(
-          state: 'not_connected', needsReconnect: null, account: null,
-          connectionId: null);
+        state: 'not_connected',
+        needsReconnect: null,
+        account: null,
+        connectionId: null,
+      );
 
       await model.disconnect();
 
@@ -291,72 +313,94 @@ void main() {
       expect(_status(c)!.state, LastfmAccountState.notConnected);
     });
 
-    test('disconnect works with available false (status and Disconnect)',
-        () async {
-      final api = FakeLastfmApi()
-        ..onStatus = () async => lastfmStatus(service: 'off');
-      final c = _scope(api, block: liveIntegrations(available: false));
-      final model = await _ready(c, api);
-      await model.disconnect();
-      expect(api.calls.first, 'disconnect');
-    });
+    test(
+      'disconnect works with available false (status and Disconnect)',
+      () async {
+        final api = FakeLastfmApi()
+          ..onStatus = () async => lastfmStatus(service: 'off');
+        final c = _scope(api, block: liveIntegrations(available: false));
+        final model = await _ready(c, api);
+        await model.disconnect();
+        expect(api.calls.first, 'disconnect');
+      },
+    );
   });
 
   group('no network work without a live block', () {
-    test('cached block: every action is unreachable and sends nothing',
-        () async {
-      final api = FakeLastfmApi();
-      final c = _scope(api,
+    test(
+      'cached block: every action is unreachable and sends nothing',
+      () async {
+        final api = FakeLastfmApi();
+        final c = _scope(
+          api,
           block: const AdvertisedFeature(
             IntegrationsFeature(
               version: 1,
               lastfm: LastfmIntegration(available: true),
             ),
             fromCache: true,
-          ));
-      final model = await _ready(c, api);
-      await expectLater(model.connect(), _problem(LastfmProblem.unreachable));
-      await expectLater(model.finish(), _problem(LastfmProblem.unreachable));
-      await expectLater(
-          model.enable(fakeConnectionId), _problem(LastfmProblem.unreachable));
-      await expectLater(
-          model.disconnect(), _problem(LastfmProblem.unreachable));
-      expect(api.calls, isEmpty);
-    });
-
-    test('absent block: every action is not offered and sends nothing',
-        () async {
-      final api = FakeLastfmApi();
-      final c = _scope(api, absent: true);
-      final model = await _ready(c, api);
-      await expectLater(model.connect(), _problem(LastfmProblem.notOffered));
-      await expectLater(model.disconnect(), _problem(LastfmProblem.notOffered));
-      expect(api.calls, isEmpty);
-    });
-  });
-
-  test('a scope disposed while finish is pending: no error, no re-read',
-      () async {
-    final api = FakeLastfmApi();
-    final pending = Completer<LastfmCompleted?>();
-    api.onComplete = () => pending.future;
-    final c = testContainer(
-      overrides: lastfmOverrides(api),
-      disposeAtEnd: false,
+          ),
+        );
+        final model = await _ready(c, api);
+        await expectLater(model.connect(), _problem(LastfmProblem.unreachable));
+        await expectLater(model.finish(), _problem(LastfmProblem.unreachable));
+        await expectLater(
+          model.enable(fakeConnectionId),
+          _problem(LastfmProblem.unreachable),
+        );
+        await expectLater(
+          model.disconnect(),
+          _problem(LastfmProblem.unreachable),
+        );
+        expect(api.calls, isEmpty);
+      },
     );
-    final model = await _ready(c, api);
 
-    final call = model.finish().then<Object?>((v) => v, onError: (Object e) => e);
-    await pumpEventQueue();
-    c.dispose();
-    pending.complete(LastfmCompleted.fromJson({
-      'connection_id': fakeConnectionId,
-      'account_name': 'listener_01',
-      'state': 'connected_disabled',
-    }));
-    await call;
-    await pumpEventQueue();
-
-    expect(api.calls, ['complete'], reason: 'no status read after disposal');
+    test(
+      'absent block: every action is not offered and sends nothing',
+      () async {
+        final api = FakeLastfmApi();
+        final c = _scope(api, absent: true);
+        final model = await _ready(c, api);
+        await expectLater(model.connect(), _problem(LastfmProblem.notOffered));
+        await expectLater(
+          model.disconnect(),
+          _problem(LastfmProblem.notOffered),
+        );
+        expect(api.calls, isEmpty);
+      },
+    );
   });
+
+  test(
+    'a scope disposed while finish is pending: no error, no re-read',
+    () async {
+      final api = FakeLastfmApi();
+      final pending = Completer<LastfmCompleted?>();
+      api.onComplete = () => pending.future;
+      final c = testContainer(
+        overrides: lastfmOverrides(api),
+        disposeAtEnd: false,
+      );
+      final model = await _ready(c, api);
+
+      final call = model.finish().then<Object?>(
+        (v) => v,
+        onError: (Object e) => e,
+      );
+      await pumpEventQueue();
+      c.dispose();
+      pending.complete(
+        LastfmCompleted.fromJson({
+          'connection_id': fakeConnectionId,
+          'account_name': 'listener_01',
+          'state': 'connected_disabled',
+        }),
+      );
+      await call;
+      await pumpEventQueue();
+
+      expect(api.calls, ['complete'], reason: 'no status read after disposal');
+    },
+  );
 }

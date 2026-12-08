@@ -45,8 +45,9 @@ void main() {
     await seed.click('track', 'a', at: 100);
   });
 
-  List<String> uuids(List<ResolvedRecent> rs) =>
-      [for (final r in rs) (r.entity as TrackUI).uuidId];
+  List<String> uuids(List<ResolvedRecent> rs) => [
+    for (final r in rs) (r.entity as TrackUI).uuidId,
+  ];
 
   Future<void> settle() async {
     for (var i = 0; i < 20; i++) {
@@ -100,8 +101,7 @@ void main() {
     await sub.cancel();
   });
 
-  test('a failed read reaches onError and the next write recovers',
-      () async {
+  test('a failed read reaches onError and the next write recovers', () async {
     final got = <List<String>>[];
     final errors = <Object>[];
     final sub = repo.watchRecent().listen(

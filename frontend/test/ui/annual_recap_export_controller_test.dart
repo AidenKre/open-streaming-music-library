@@ -79,7 +79,11 @@ void main() {
       },
       matches: (recap) => recap != null,
       trigger: () => service.answer(
-          token(19, now), year: 2025, years: [2025], seconds: 3600),
+        token(19, now),
+        year: 2025,
+        years: [2025],
+        seconds: 3600,
+      ),
     );
     expect(controller.recap, isNotNull);
   }
@@ -153,10 +157,7 @@ void main() {
       File(target).readAsStringSync(),
       const RecapExportService().buildJson(controller.recap!),
     );
-    expect(
-      jsonDecode(File(target).readAsStringSync())['year'],
-      2025,
-    );
+    expect(jsonDecode(File(target).readAsStringSync())['year'], 2025);
     expect(platform.saveRequests, [
       ('osml-year-in-music-2025.json', RecapExportType.json),
     ]);

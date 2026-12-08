@@ -47,20 +47,16 @@ void main() {
     await h.pump();
 
     expect(h.api.allocations, hasLength(1));
-    final sent = [
-      ...h.api.allocations,
-      for (final c in h.api.calls) c,
-    ];
+    final sent = [...h.api.allocations, for (final c in h.api.calls) c];
     expect(sent.join('\n'), contains('one.flac'));
     for (final text in [...sent, ...logged.map((l) => l ?? '')]) {
       expect(text, isNot(contains(h.dir.path)));
       expect(text, isNot(contains(root.path)));
       expect(text, isNot(contains(root.parent.path)));
     }
-    final label = (await h.db
-        .customSelect('SELECT label FROM upload_runs')
-        .getSingle())
-        .read<String>('label');
+    final label =
+        (await h.db.customSelect('SELECT label FROM upload_runs').getSingle())
+            .read<String>('label');
     expect(label, 'Secret Music Folder');
     expect(h.api.allocations.single, isNot(contains('Secret Music Folder')));
   });

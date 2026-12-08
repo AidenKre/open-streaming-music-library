@@ -44,7 +44,9 @@ class SettingsRowContribution {
 /// `SettingsPage`; nothing is pre-registered for features that haven't
 /// landed.
 final settingsSectionsProvider = Provider<List<SettingsSection>>(
-  (ref) => [...phase4SettingsSections, ...phase5SettingsSections,
+  (ref) => [
+    ...phase4SettingsSections,
+    ...phase5SettingsSections,
     ...phase9SettingsSections,
   ],
 );

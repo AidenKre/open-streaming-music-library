@@ -24,7 +24,16 @@ void main() {
   test('Phase 5 default steps are 1, 2, 4, 8, 16, 30 s, capped at 30', () {
     final b = BackoffSchedule(jitter: 0);
     final delays = [for (var i = 0; i < 8; i++) b.nextDelay()];
-    expect(delays, [_s, _s * 2, _s * 4, _s * 8, _s * 16, _s * 30, _s * 30, _s * 30]);
+    expect(delays, [
+      _s,
+      _s * 2,
+      _s * 4,
+      _s * 8,
+      _s * 16,
+      _s * 30,
+      _s * 30,
+      _s * 30,
+    ]);
     expect(b.attempts, 8);
   });
 
@@ -49,12 +58,18 @@ void main() {
   });
 
   test('custom steps', () {
-    final b = BackoffSchedule(steps: const [Duration(milliseconds: 5), Duration(milliseconds: 7)], jitter: 0);
-    expect([b.nextDelay(), b.nextDelay(), b.nextDelay()], [
-      const Duration(milliseconds: 5),
-      const Duration(milliseconds: 7),
-      const Duration(milliseconds: 7),
-    ]);
+    final b = BackoffSchedule(
+      steps: const [Duration(milliseconds: 5), Duration(milliseconds: 7)],
+      jitter: 0,
+    );
+    expect(
+      [b.nextDelay(), b.nextDelay(), b.nextDelay()],
+      [
+        const Duration(milliseconds: 5),
+        const Duration(milliseconds: 7),
+        const Duration(milliseconds: 7),
+      ],
+    );
   });
 
   test('Retry-After is honored: never shorter than the server asked', () {
@@ -67,22 +82,28 @@ void main() {
     );
   });
 
-  test('offline / capability missing / permanent use their own fixed waits',
-      () {
-    final b = BackoffSchedule(
-      jitter: 0,
-      offlineWait: _s * 60,
-      capabilityWait: _s * 300,
-      permanentWait: _s * 1800,
-    );
-    expect(b.nextDelay(reason: BackoffReason.offline), _s * 60);
-    expect(b.nextDelay(reason: BackoffReason.offline), _s * 60, reason: 'no growth');
-    expect(b.nextDelay(reason: BackoffReason.capabilityMissing), _s * 300);
-    expect(b.nextDelay(reason: BackoffReason.permanent), _s * 1800);
-    // They do not consume the transient ladder.
-    expect(b.attempts, 0);
-    expect(b.nextDelay(), _s);
-  });
+  test(
+    'offline / capability missing / permanent use their own fixed waits',
+    () {
+      final b = BackoffSchedule(
+        jitter: 0,
+        offlineWait: _s * 60,
+        capabilityWait: _s * 300,
+        permanentWait: _s * 1800,
+      );
+      expect(b.nextDelay(reason: BackoffReason.offline), _s * 60);
+      expect(
+        b.nextDelay(reason: BackoffReason.offline),
+        _s * 60,
+        reason: 'no growth',
+      );
+      expect(b.nextDelay(reason: BackoffReason.capabilityMissing), _s * 300);
+      expect(b.nextDelay(reason: BackoffReason.permanent), _s * 1800);
+      // They do not consume the transient ladder.
+      expect(b.attempts, 0);
+      expect(b.nextDelay(), _s);
+    },
+  );
 
   test('the special waits are long enough not to busy-loop by default', () {
     final b = BackoffSchedule();
@@ -91,7 +112,11 @@ void main() {
       BackoffReason.capabilityMissing,
       BackoffReason.permanent,
     ]) {
-      expect(b.nextDelay(reason: reason), greaterThanOrEqualTo(_s * 30), reason: '$reason');
+      expect(
+        b.nextDelay(reason: reason),
+        greaterThanOrEqualTo(_s * 30),
+        reason: '$reason',
+      );
     }
   });
 

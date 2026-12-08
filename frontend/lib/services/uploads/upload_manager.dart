@@ -91,9 +91,10 @@ class UploadManager {
     BackoffSchedule? transferBackoff,
     ValueListenable<bool>? visible,
     UploadReviewTransport? review,
+
     /// Opens a transfer's source (injectable for deterministic tests).
     Future<FileUploadSource> Function(String path, {String? displayName})?
-        openSource,
+    openSource,
 
     /// Opens each walked file of a folder run for its preparation.
     Future<FileUploadSource> Function(String path)? openWalked,
@@ -334,13 +335,7 @@ class UploadManager {
       return created;
     });
     onRunStored?.call();
-    return _prepareRun(
-      token,
-      limits,
-      run,
-      sources,
-      const [],
-    );
+    return _prepareRun(token, limits, run, sources, const []);
   }
 
   /// Walks [path] for audio files (the controller does no I/O of its own).
@@ -646,12 +641,7 @@ class UploadManager {
         unreadable.add(p.basename(file.path));
       }
     }
-    await preparation.run(
-      run,
-      sources,
-      unreadable: unreadable,
-      resumed: true,
-    );
+    await preparation.run(run, sources, unreadable: unreadable, resumed: true);
     return true;
   }
 
@@ -902,11 +892,7 @@ class UploadManager {
         // deletes their stored batch records; any other settles them as
         // cancelled, so the pruning removes them with their rows.
         if (waitsForFolder) {
-          await _intents.dropUnallocated(
-            token,
-            runId,
-            spare: _allocatingBatch,
-          );
+          await _intents.dropUnallocated(token, runId, spare: _allocatingBatch);
         }
         await _runs.update(token, runId, state: UploadRunState.cancelled);
         return moved;
@@ -1042,9 +1028,10 @@ class UploadManager {
   /// The hashing of the run ended: it is `sending` while one of its intents
   /// is unfinished, else `done`. A run stopped meanwhile is left as it is.
   Future<void> _endPreparation(String token, String runId) async {
-    final open = (await _intents.forRun(token, runId)).any(
-      (i) => _unfinished(i.lastState),
-    );
+    final open = (await _intents.forRun(
+      token,
+      runId,
+    )).any((i) => _unfinished(i.lastState));
     if (isClosed ||
         _cancelledRuns.contains(runId) ||
         _limitedRuns.contains(runId)) {
@@ -1253,7 +1240,6 @@ class UploadManager {
   @visibleForTesting
   int get progressNotifierCount => _executor.progressNotifierCount;
 
-
   /// Items whose cancel this scope pressed: in the set from the press until
   /// its row is no longer `cancelling` and needs its bytes again. Added at a
   /// press (`cancel`, `_cancelRun`) and again by `cancel` when its row reads
@@ -1330,7 +1316,6 @@ class UploadManager {
     _executor.abort(itemUuid);
     _runner.request('cancel', bypassBackoff: true);
   }
-
 
   /// Offers a file for an item whose source was lost (`needs_reselect`) or
   /// changed (`source_changed`). Only the identical bytes are accepted; the
@@ -1443,8 +1428,7 @@ class UploadManager {
           onlyIfStateIn: writable,
         );
         final took =
-            (await _intents.find(token, itemUuid))?.lastState ==
-            item.rawState;
+            (await _intents.find(token, itemUuid))?.lastState == item.rawState;
         final runId = intent.runId;
         if (!took || runId == null || !_unfinished(item.rawState)) {
           return (took, false);
@@ -1627,8 +1611,10 @@ class UploadManager {
     final batches = batchUuid != null
         ? {if (failed.contains(batchUuid)) batchUuid}
         : {
-            for (final MapEntry(:key, :value)
-                in (await _intents.batchRuns(token, failed)).entries)
+            for (final MapEntry(:key, :value) in (await _intents.batchRuns(
+              token,
+              failed,
+            )).entries)
               if (value == runId) key,
           };
     var sent = 0;
@@ -2010,9 +1996,7 @@ class UploadManager {
           () async => _pollStatuses(
             token,
             useList:
-                listedHere ||
-                _polling.listOwed ||
-                await _runs.anyActive(token),
+                listedHere || _polling.listOwed || await _runs.anyActive(token),
             listWhileServerDriven: true,
             refresh: !listedHere && !listBroken,
           ),
@@ -2081,10 +2065,16 @@ class UploadManager {
   }
 
   static List<UploadIntentRecord> _allocating(List<UploadIntentRecord> items) =>
-      [for (final i in items) if (i.lastState == UploadIntentState.allocating) i];
+      [
+        for (final i in items)
+          if (i.lastState == UploadIntentState.allocating) i,
+      ];
 
   static List<UploadIntentRecord> _cancelling(List<UploadIntentRecord> items) =>
-      [for (final i in items) if (i.lastState == UploadIntentState.cancelling) i];
+      [
+        for (final i in items)
+          if (i.lastState == UploadIntentState.cancelling) i,
+      ];
 
   /// Sends the frozen review actions that are not settled yet, each through
   /// its submission: a lost answer is resolved by the item's status first.
@@ -2117,54 +2107,54 @@ class UploadManager {
         final SubmissionOutcome outcome;
         try {
           outcome = await _submissions.submit(
-          row.operationUuid,
-          send: (r) async => await _review.send(
-            kind,
-            intent.itemUuid,
-            r.frozenBodyJson!,
-            abortTrigger: Future.any([r.abortSignal, _closing.future]),
-          ),
-          status: (_) async {
-            final UploadItem item;
-            try {
-              item = await _api.getItem(
-                intent.itemUuid,
-                abortTrigger: _closing.future,
-              );
-            } catch (e) {
-              throw StatusQueryFailed(e);
-            }
-            final state = item.rawState;
-            // A resolve-duplicate is acted on only by `duplicate`: an item
-            // still in `duplicate_conflict` was not resolved.
-            final resolve = kind == ReviewActionKind.resolveDuplicate;
-            final accepted = resolve
-                ? const {ServerItemState.duplicate}
-                : reviewAcceptedStates;
-            if (accepted.contains(state)) {
-              return StatusAccepted(item.toReceipt());
-            }
-            final pending = resolve
-                ? reviewableStates
-                : const {ServerItemState.reviewReady};
-            return pending.contains(state) &&
-                    item.reviewVersion == intent.reviewGeneration
-                ? const StatusAbsent()
-                : const StatusRejected('review_stale');
-          },
-          onFailure: (e) => switch (e) {
-            // A failed status query never settles the operation as refused.
-            StatusQueryFailed(:final cause) =>
-              commonFailure(cause) ??
-                  SubmissionAmbiguousAs(
-                    cause is ApiException && cause.statusCode == 401
-                        ? cause.errorCode ?? 'http_401'
-                        : 'status_unavailable',
-                  ),
-            // A refused review answer is final whatever `retryable` says.
-            _ => commonFailure(e) ?? refusalIsFinal(e),
-          },
-        );
+            row.operationUuid,
+            send: (r) async => await _review.send(
+              kind,
+              intent.itemUuid,
+              r.frozenBodyJson!,
+              abortTrigger: Future.any([r.abortSignal, _closing.future]),
+            ),
+            status: (_) async {
+              final UploadItem item;
+              try {
+                item = await _api.getItem(
+                  intent.itemUuid,
+                  abortTrigger: _closing.future,
+                );
+              } catch (e) {
+                throw StatusQueryFailed(e);
+              }
+              final state = item.rawState;
+              // A resolve-duplicate is acted on only by `duplicate`: an item
+              // still in `duplicate_conflict` was not resolved.
+              final resolve = kind == ReviewActionKind.resolveDuplicate;
+              final accepted = resolve
+                  ? const {ServerItemState.duplicate}
+                  : reviewAcceptedStates;
+              if (accepted.contains(state)) {
+                return StatusAccepted(item.toReceipt());
+              }
+              final pending = resolve
+                  ? reviewableStates
+                  : const {ServerItemState.reviewReady};
+              return pending.contains(state) &&
+                      item.reviewVersion == intent.reviewGeneration
+                  ? const StatusAbsent()
+                  : const StatusRejected('review_stale');
+            },
+            onFailure: (e) => switch (e) {
+              // A failed status query never settles the operation as refused.
+              StatusQueryFailed(:final cause) =>
+                commonFailure(cause) ??
+                    SubmissionAmbiguousAs(
+                      cause is ApiException && cause.statusCode == 401
+                          ? cause.errorCode ?? 'http_401'
+                          : 'status_unavailable',
+                    ),
+              // A refused review answer is final whatever `retryable` says.
+              _ => commonFailure(e) ?? refusalIsFinal(e),
+            },
+          );
         } catch (e, st) {
           if (_endsPass(e)) rethrow;
           // A refused or withheld send holds back only this action: the
@@ -2184,11 +2174,9 @@ class UploadManager {
         }
         switch (outcome) {
           case SubmissionAccepted(:final receipt):
-            await _intents.update(
-              token,
-              [intent.itemUuid],
-              lastState: Value(receipt['state'] as String),
-            );
+            await _intents.update(token, [
+              intent.itemUuid,
+            ], lastState: Value(receipt['state'] as String));
             _polling.changedHere(intent.batchUuid);
             if (receipt['state'] == ServerItemState.committing) {
               _polling.followFromNow();
@@ -2450,8 +2438,8 @@ class UploadManager {
       _arrivals = _arrivals.seenReceiving({
         for (final e in held.entries)
           if (e.value.contains(UploadIntentState.onOtherDevice) &&
-              (_polling.batches.value[e.key]?.stateCounts[
-                          ServerItemState.receiving] ??
+              (_polling.batches.value[e.key]?.stateCounts[ServerItemState
+                          .receiving] ??
                       0) >
                   0)
             e.key,

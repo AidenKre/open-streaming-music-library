@@ -33,8 +33,7 @@ import '../fake_uploads_controls.dart';
 
 void main() {
   test('a ready file of an archive, or one that needs a duplicate decision '
-      '(7B.2d), offers Review tags; others do not',
-      () async {
+      '(7B.2d), offers Review tags; others do not', () async {
     final api = FakeUploadsApi();
     Map<String, dynamic> child(String uuid, String state) => {
       ...itemJson(uuid, state: state, filename: '$uuid.flac'),
@@ -53,8 +52,10 @@ void main() {
 
     final zip = await UploadZipChildren(api).loadAll('b-1', 'zip');
 
-    expect([for (final c in zip.children) c.offersReviewTags],
-        [true, false, false, true]);
+    expect(
+      [for (final c in zip.children) c.offersReviewTags],
+      [true, false, false, true],
+    );
   });
 
   group('opening the review', () {
@@ -97,18 +98,23 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets("Review tags opens the review of the row's batch at that file",
-        (tester) async {
-      await pump(tester, fakeUploadsOverview([
-        fakeUploadRow('c', batch: 'b-7', reviewTags: true),
-      ]));
-      await tester.tap(find.text('Review tags'));
-      await tester.pumpAndSettle();
+    testWidgets(
+      "Review tags opens the review of the row's batch at that file",
+      (tester) async {
+        await pump(
+          tester,
+          fakeUploadsOverview([
+            fakeUploadRow('c', batch: 'b-7', reviewTags: true),
+          ]),
+        );
+        await tester.tap(find.text('Review tags'));
+        await tester.pumpAndSettle();
 
-      expect(find.byType(UploadReviewPage), findsOneWidget);
-      expect(review.calls, contains('start b-7 c'));
-      await teardownTree(tester);
-    });
+        expect(find.byType(UploadReviewPage), findsOneWidget);
+        expect(review.calls, contains('start b-7 c'));
+        await teardownTree(tester);
+      },
+    );
 
     UploadChildRow childRow(String uuid, {bool review = false}) =>
         uploadChildRow(
@@ -126,31 +132,45 @@ void main() {
       skipped: null,
     );
 
-    Future<void> openFiles(WidgetTester tester, UploadsOverview overview) async {
+    Future<void> openFiles(
+      WidgetTester tester,
+      UploadsOverview overview,
+    ) async {
       await pump(tester, overview);
       await tester.tap(find.text('Show files'));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
-      uploads.setChildren('zip',
-          ChildListLoaded(zip([childRow('c1', review: true), childRow('c2')])));
+      uploads.setChildren(
+        'zip',
+        ChildListLoaded(zip([childRow('c1', review: true), childRow('c2')])),
+      );
       await tester.pump();
     }
 
     testWidgets('a ready file of an archive opens the same review at that '
         'file', (tester) async {
-      await openFiles(tester, fakeUploadsOverview([
-        fakeUploadRow('zip', batch: 'b-3', name: 'album.zip', children: true),
-      ]));
+      await openFiles(
+        tester,
+        fakeUploadsOverview([
+          fakeUploadRow('zip', batch: 'b-3', name: 'album.zip', children: true),
+        ]),
+      );
       final row = find.byKey(const ValueKey('upload-child-c1'));
-      expect(find.descendant(of: row, matching: find.text('Review tags')),
-          findsOneWidget);
       expect(
-          find.descendant(
-              of: find.byKey(const ValueKey('upload-child-c2')),
-              matching: find.text('Review tags')),
-          findsNothing);
+        find.descendant(of: row, matching: find.text('Review tags')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('upload-child-c2')),
+          matching: find.text('Review tags'),
+        ),
+        findsNothing,
+      );
 
-      await tester.tap(find.descendant(of: row, matching: find.text('Review tags')));
+      await tester.tap(
+        find.descendant(of: row, matching: find.text('Review tags')),
+      );
       await tester.pumpAndSettle();
 
       expect(find.byType(UploadReviewPage), findsOneWidget);
@@ -158,8 +178,9 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets("an archive file's Review tags is off without the network",
-        (tester) async {
+    testWidgets("an archive file's Review tags is off without the network", (
+      tester,
+    ) async {
       await openFiles(
         tester,
         fakeUploadsOverview([
@@ -167,15 +188,23 @@ void main() {
         ]),
       );
       uploads.set(
-        overview: fakeUploadsOverview(
-          [fakeUploadRow('zip', batch: 'b-3', name: 'album.zip', children: true,
-              enabled: false)],
-          availability: UploadsAvailability.offline,
-        ),
+        overview: fakeUploadsOverview([
+          fakeUploadRow(
+            'zip',
+            batch: 'b-3',
+            name: 'album.zip',
+            children: true,
+            enabled: false,
+          ),
+        ], availability: UploadsAvailability.offline),
       );
       await tester.pump();
-      final button = tester.widget<TextButton>(find.ancestor(
-          of: find.text('Review tags'), matching: find.byType(TextButton)));
+      final button = tester.widget<TextButton>(
+        find.ancestor(
+          of: find.text('Review tags'),
+          matching: find.byType(TextButton),
+        ),
+      );
       expect(button.onPressed, isNull);
       await teardownTree(tester);
     });

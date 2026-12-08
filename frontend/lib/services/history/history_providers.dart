@@ -23,15 +23,16 @@ final listenRecordingErrorProvider = Provider<ValueNotifier<String?>>((ref) {
 });
 
 /// The scope's history store.
-final Provider<HistoryRepository> historyRepositoryProvider = Provider<HistoryRepository>(
-  (ref) => HistoryRepository(
-    ref.read(databaseProvider),
-    binding: ref.read(serverBindingRepositoryProvider),
-    onLocalInsert: () {
-      if (ref.mounted) ref.read(historySyncTriggersProvider).localInsert();
-    },
-  ),
-);
+final Provider<HistoryRepository> historyRepositoryProvider =
+    Provider<HistoryRepository>(
+      (ref) => HistoryRepository(
+        ref.read(databaseProvider),
+        binding: ref.read(serverBindingRepositoryProvider),
+        onLocalInsert: () {
+          if (ref.mounted) ref.read(historySyncTriggersProvider).localInsert();
+        },
+      ),
+    );
 
 /// History uploads and pulls go through the bound client: a response from
 /// another server instance is never applied.

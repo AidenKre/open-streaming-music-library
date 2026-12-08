@@ -31,12 +31,8 @@ String card(ResolvedRecent r) => switch (r.entity) {
   _ => 'unexpected',
 };
 
-RecentRef ref(RecentEntityType type, String ref, int at) => RecentRef(
-  type: type,
-  ref: ref,
-  occurredAt: at,
-  eventUuid: 'ev-$ref',
-);
+RecentRef ref(RecentEntityType type, String ref, int at) =>
+    RecentRef(type: type, ref: ref, occurredAt: at, eventUuid: 'ev-$ref');
 
 class Recorder {
   Recorder(Stream<List<ResolvedRecent>> stream) {
@@ -101,8 +97,20 @@ void main() {
     await seed.artist(2, 'Bram');
     await seed.album(1, artistId: 1, name: 'One');
     await seed.album(2, artistId: 2, name: 'Two');
-    await seed.track('a', artistId: 1, albumId: 1, title: 'Song A', downloaded: true);
-    await seed.track('b', artistId: 2, albumId: 2, title: 'Song B', downloaded: true);
+    await seed.track(
+      'a',
+      artistId: 1,
+      albumId: 1,
+      title: 'Song A',
+      downloaded: true,
+    );
+    await seed.track(
+      'b',
+      artistId: 2,
+      albumId: 2,
+      title: 'Song B',
+      downloaded: true,
+    );
     await seed.track('c', artistId: 2, albumId: 2, title: 'Song C');
     // History whose current order differs from the loaded snapshot.
     await seed.click('track', 'a', at: 900);
@@ -139,8 +147,12 @@ void main() {
         .write(const TrackmetadataCompanion(title: Value('Renamed')));
     await rec.until([all[0], all[1], 'track:a:Renamed:1/1', all[3]]);
     await setDownload('b', on: false);
-    await rec.until(
-        ['track:b:Song B:0/1', all[1], 'track:a:Renamed:1/1', all[3]]);
+    await rec.until([
+      'track:b:Song B:0/1',
+      all[1],
+      'track:a:Renamed:1/1',
+      all[3],
+    ]);
     await seed.click('track', 'c', at: 9999);
     await pumpEventQueue();
     expect(rec.emissions.last, [
@@ -167,24 +179,26 @@ void main() {
     await rec.cancel();
   });
 
-  test('Downloaded: a row losing its download drops out and stays out after '
-      'it is downloaded again; a newly downloaded entity is never inserted',
-      () async {
-    final rec = Recorder(repo.watchResolved(loaded, downloadedOnly: true));
-    await rec.until(all);
-    await setDownload('a', on: false);
-    // Track a and album 1 (its only member) lose membership.
-    await rec.until([all[0], all[3]]);
-    await setDownload('a', on: true);
-    await setDownload('c', on: true);
-    // A later visible change: once it shows, both downloads were read.
-    await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('b')))
-        .write(const TrackmetadataCompanion(title: Value('B2')));
-    await rec.until(['track:b:B2:1/1', all[3]]);
-    await pumpEventQueue();
-    expect(rec.emissions.last, ['track:b:B2:1/1', all[3]]);
-    await rec.cancel();
-  });
+  test(
+    'Downloaded: a row losing its download drops out and stays out after '
+    'it is downloaded again; a newly downloaded entity is never inserted',
+    () async {
+      final rec = Recorder(repo.watchResolved(loaded, downloadedOnly: true));
+      await rec.until(all);
+      await setDownload('a', on: false);
+      // Track a and album 1 (its only member) lose membership.
+      await rec.until([all[0], all[3]]);
+      await setDownload('a', on: true);
+      await setDownload('c', on: true);
+      // A later visible change: once it shows, both downloads were read.
+      await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('b')))
+          .write(const TrackmetadataCompanion(title: Value('B2')));
+      await rec.until(['track:b:B2:1/1', all[3]]);
+      await pumpEventQueue();
+      expect(rec.emissions.last, ['track:b:B2:1/1', all[3]]);
+      await rec.cancel();
+    },
+  );
 
   test('a ref that does not resolve at the start is never shown', () async {
     final rec = Recorder(
@@ -225,12 +239,7 @@ void main() {
 
     final off = await pager.capture(downloadedOnly: false);
     final rec2 = Recorder(pager.watchLoaded(off, loaded));
-    await rec2.until([
-      'track:b:Song B:0/1',
-      all[1],
-      all[2],
-      all[3],
-    ]);
+    await rec2.until(['track:b:Song B:0/1', all[1], all[2], all[3]]);
     await rec2.cancel();
   });
 
@@ -239,10 +248,11 @@ void main() {
   group('parity with the recents query', () {
     /// Every clicked entity in history, newest first, as a ref list.
     Future<List<RecentRef>> everyClickedRef() async {
-      final rows = await (db.select(db.historyEvents)
-            ..where((e) => e.kind.equals('clicked'))
-            ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
-          .get();
+      final rows =
+          await (db.select(db.historyEvents)
+                ..where((e) => e.kind.equals('clicked'))
+                ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+              .get();
       final seen = <String>{};
       return [
         for (final r in rows)
@@ -272,26 +282,34 @@ void main() {
 
     for (final downloadedOnly in [false, true]) {
       for (final reconciled in [true, false]) {
-        test('downloadedOnly: $downloadedOnly, reconciled: $reconciled',
-            () async {
-          await seedMixedHistory();
-          if (!reconciled) {
-            await db.customStatement(
-                'UPDATE server_binding SET catalog_reconciled_at_binding = 0');
-          }
-          final expected = [
-            for (final r in await repo.page(
+        test(
+          'downloadedOnly: $downloadedOnly, reconciled: $reconciled',
+          () async {
+            await seedMixedHistory();
+            if (!reconciled) {
+              await db.customStatement(
+                'UPDATE server_binding SET catalog_reconciled_at_binding = 0',
+              );
+            }
+            final expected = [
+              for (final r in await repo.page(
                 boundaryLocalId: 1 << 40,
                 limit: 100,
-                downloadedOnly: downloadedOnly))
-              card(r),
-          ];
-          final rec = Recorder(repo.watchResolved(await everyClickedRef(),
-              downloadedOnly: downloadedOnly));
-          await rec.until(expected);
-          expect(rec.emissions.first, expected);
-          await rec.cancel();
-        });
+                downloadedOnly: downloadedOnly,
+              ))
+                card(r),
+            ];
+            final rec = Recorder(
+              repo.watchResolved(
+                await everyClickedRef(),
+                downloadedOnly: downloadedOnly,
+              ),
+            );
+            await rec.until(expected);
+            expect(rec.emissions.first, expected);
+            await rec.cancel();
+          },
+        );
       }
     }
   });

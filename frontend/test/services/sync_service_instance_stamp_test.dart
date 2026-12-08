@@ -74,10 +74,14 @@ void main() {
       MockClient((req) async {
         final after = int.parse(req.url.queryParameters['after_revision']!);
         final (page, stamp) = pages[after]!;
-        return http.Response(jsonEncode(page), 200, headers: {
-          'content-type': 'application/json',
-          'x-server-instance-id': ?stamp,
-        });
+        return http.Response(
+          jsonEncode(page),
+          200,
+          headers: {
+            'content-type': 'application/json',
+            'x-server-instance-id': ?stamp,
+          },
+        );
       }),
     );
     return SyncService(
@@ -89,9 +93,10 @@ void main() {
   }
 
   Future<List<String>> trackUuids() async => [
-    for (final r in await db
-        .customSelect('SELECT uuid_id FROM tracks ORDER BY uuid_id')
-        .get())
+    for (final r
+        in await db
+            .customSelect('SELECT uuid_id FROM tracks ORDER BY uuid_id')
+            .get())
       r.read<String>('uuid_id'),
   ];
 
@@ -109,23 +114,33 @@ void main() {
 
     await expectLater(
       (await service()).syncChanges(),
-      throwsA(isA<ServerInstanceChangedException>()
-          .having((e) => e.servedBy, 'servedBy', _other)),
+      throwsA(
+        isA<ServerInstanceChangedException>().having(
+          (e) => e.servedBy,
+          'servedBy',
+          _other,
+        ),
+      ),
     );
 
     expect(await trackUuids(), ['u1']);
     expect(await cursors.read(SyncStream.catalog), 5);
     final row = await binding.current();
-    expect(row!.catalogReconciled, isFalse,
-        reason: 'the final page (which marks reconciled) never committed');
+    expect(
+      row!.catalogReconciled,
+      isFalse,
+      reason: 'the final page (which marks reconciled) never committed',
+    );
     expect(row.instanceId, _bound);
   });
 
   test('a different instance on page 1 commits nothing', () async {
     pages[0] = (_page([_upsert('u1', 3)], latest: 3), _other);
 
-    await expectLater((await service()).syncChanges(),
-        throwsA(isA<ServerInstanceChangedException>()));
+    await expectLater(
+      (await service()).syncChanges(),
+      throwsA(isA<ServerInstanceChangedException>()),
+    );
 
     expect(await trackUuids(), isEmpty);
     expect(await cursors.read(SyncStream.catalog), 0);
@@ -137,11 +152,16 @@ void main() {
     await binding.runFenced(token, () => cursors.write(SyncStream.catalog, 50));
     pages[50] = (_page([], latest: 2), _other);
 
-    await expectLater((await service()).syncChanges(),
-        throwsA(isA<ServerInstanceChangedException>()));
+    await expectLater(
+      (await service()).syncChanges(),
+      throwsA(isA<ServerInstanceChangedException>()),
+    );
 
-    expect((await binding.current())!.catalogReconciled, isTrue,
-        reason: 'rule 5 must not clear the flag on another instance\'s word');
+    expect(
+      (await binding.current())!.catalogReconciled,
+      isTrue,
+      reason: 'rule 5 must not clear the flag on another instance\'s word',
+    );
     expect(await cursors.read(SyncStream.catalog), 50);
   });
 
@@ -158,8 +178,7 @@ void main() {
 
   test('the bound instance (any case) syncs normally', () async {
     pages[0] = (_page([_upsert('u1', 3)], next: 5, latest: 9), _bound);
-    pages[5] =
-        (_page([_upsert('u2', 7)], latest: 9), _bound.toUpperCase());
+    pages[5] = (_page([_upsert('u2', 7)], latest: 9), _bound.toUpperCase());
 
     await (await service()).syncChanges();
 

@@ -57,19 +57,27 @@ class _OutcomeActions extends FakeLibraryActions {
 class _ThrowingBrowse extends BrowseRepository {
   _ThrowingBrowse(super.db);
   @override
-  Future<List<TrackUI>> getTracksForScope(LibraryScope scope,
-          {required bool offline}) =>
-      Future.error(StateError('membership read failed'));
+  Future<List<TrackUI>> getTracksForScope(
+    LibraryScope scope, {
+    required bool offline,
+  }) => Future.error(StateError('membership read failed'));
 }
 
 const _album = AlbumUI(
-    id: 7, name: 'Test Album', artist: 'Test Artist', artistId: 3);
+  id: 7,
+  name: 'Test Album',
+  artist: 'Test Artist',
+  artistId: 3,
+);
 const _artist = ArtistUI(id: 3, name: 'Test Artist');
 
 /// Offline, partly downloaded: the menu's queue rows are enabled,
 /// but on this device nothing turns out to play.
-Widget _build(Widget card, FakeLibraryActions? actions,
-    {List<Override> overrides = const []}) {
+Widget _build(
+  Widget card,
+  FakeLibraryActions? actions, {
+  List<Override> overrides = const [],
+}) {
   const counts = (downloaded: 1, total: 2);
   return ProviderScope(
     overrides: [
@@ -82,25 +90,26 @@ Widget _build(Widget card, FakeLibraryActions? actions,
         ),
       ),
       albumIsDownloadingProvider.overrideWith((ref, id) => false),
-      albumDownloadCountsProvider
-          .overrideWith((ref, id) => const AsyncData(counts)),
+      albumDownloadCountsProvider.overrideWith(
+        (ref, id) => const AsyncData(counts),
+      ),
       artistIsDownloadingProvider.overrideWith((ref, id) => false),
-      artistDownloadCountsProvider
-          .overrideWith((ref, id) => const AsyncData(counts)),
+      artistDownloadCountsProvider.overrideWith(
+        (ref, id) => const AsyncData(counts),
+      ),
       offlineModeProvider.overrideWith(() => TestOffline(true)),
       playbackAvailabilityProvider.overrideWith(
         (ref, scope) => PlaybackAvailability.of(
-            offline: true,
-            downloaded: counts.downloaded,
-            total: counts.total),
+          offline: true,
+          downloaded: counts.downloaded,
+          total: counts.total,
+        ),
       ),
       if (actions != null) libraryActionsProvider.overrideWithValue(actions),
       ...overrides,
     ],
     child: MaterialApp(
-      home: Scaffold(
-        body: SizedBox(width: 200, height: 280, child: card),
-      ),
+      home: Scaffold(body: SizedBox(width: 200, height: 280, child: card)),
     ),
   );
 }
@@ -118,8 +127,9 @@ void main() {
         final actions = _OutcomeActions(const RejectedUnplayableOffline());
         await tester.pumpWidget(_build(card(), actions));
         await tester.pumpAndSettle();
-        await tester.longPress(find.byWidgetPredicate(
-            (w) => w is AlbumCard || w is ArtistCard));
+        await tester.longPress(
+          find.byWidgetPredicate((w) => w is AlbumCard || w is ArtistCard),
+        );
         await tester.pumpAndSettle();
         await tester.tap(find.text(row));
         await tester.pumpAndSettle();
@@ -131,13 +141,15 @@ void main() {
       });
     }
 
-    testWidgets('$name, an accepted Play Next shows no message',
-        (tester) async {
+    testWidgets('$name, an accepted Play Next shows no message', (
+      tester,
+    ) async {
       final actions = _OutcomeActions(const Accepted(1));
       await tester.pumpWidget(_build(card(), actions));
       await tester.pumpAndSettle();
       await tester.longPress(
-          find.byWidgetPredicate((w) => w is AlbumCard || w is ArtistCard));
+        find.byWidgetPredicate((w) => w is AlbumCard || w is ArtistCard),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Play Next'));
       await tester.pumpAndSettle();
@@ -147,13 +159,15 @@ void main() {
       await teardownTree(tester);
     });
 
-    testWidgets('$name, a superseded Play Next shows no message',
-        (tester) async {
+    testWidgets('$name, a superseded Play Next shows no message', (
+      tester,
+    ) async {
       final actions = _OutcomeActions(const Superseded());
       await tester.pumpWidget(_build(card(), actions));
       await tester.pumpAndSettle();
       await tester.longPress(
-          find.byWidgetPredicate((w) => w is AlbumCard || w is ArtistCard));
+        find.byWidgetPredicate((w) => w is AlbumCard || w is ArtistCard),
+      );
       await tester.pumpAndSettle();
       await tester.tap(find.text('Play Next'));
       await tester.pumpAndSettle();
@@ -167,11 +181,13 @@ void main() {
     (Failed(StateError('queue write failed')), "Couldn't start playback."),
     (const RejectedEmpty(), 'Nothing to play here right now.'),
   ]) {
-    testWidgets('album card, Add to Queue ending $outcome shows "$text"',
-        (tester) async {
+    testWidgets('album card, Add to Queue ending $outcome shows "$text"', (
+      tester,
+    ) async {
       final actions = _OutcomeActions(outcome);
-      await tester.pumpWidget(_build(
-          AlbumCard(album: _album, onTap: () {}), actions));
+      await tester.pumpWidget(
+        _build(AlbumCard(album: _album, onTap: () {}), actions),
+      );
       await tester.pumpAndSettle();
       await tester.longPress(find.byType(AlbumCard));
       await tester.pumpAndSettle();
@@ -188,13 +204,15 @@ void main() {
   testWidgets('album card, Add to Queue whose membership read throws shows '
       '"Couldn\'t start playback."', (tester) async {
     final db = testDatabase();
-    await tester.pumpWidget(_build(
-      AlbumCard(album: _album, onTap: () {}),
-      null,
-      overrides: [
-        browseRepositoryProvider.overrideWith((ref) => _ThrowingBrowse(db)),
-      ],
-    ));
+    await tester.pumpWidget(
+      _build(
+        AlbumCard(album: _album, onTap: () {}),
+        null,
+        overrides: [
+          browseRepositoryProvider.overrideWith((ref) => _ThrowingBrowse(db)),
+        ],
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.longPress(find.byType(AlbumCard));
     await tester.pumpAndSettle();
@@ -214,8 +232,15 @@ void main() {
     setUp(() async {
       db = testDatabase();
       await seedLibrary(db, const [
-        SeedTrack(uuid: 'd', title: 'Local Song', artistId: 1, artist: 'Ann',
-            albumId: 1, album: 'X', downloaded: true),
+        SeedTrack(
+          uuid: 'd',
+          title: 'Local Song',
+          artistId: 1,
+          artist: 'Ann',
+          albumId: 1,
+          album: 'X',
+          downloaded: true,
+        ),
       ]);
       harness = await BrowseHarness.create(db);
       addTearDown(harness.dispose);
@@ -226,10 +251,12 @@ void main() {
       (
         'track card',
         (t) => Center(
-            child: SizedBox(
-                width: 160,
-                height: 260,
-                child: TrackCard(track: t, onTap: () {}))),
+          child: SizedBox(
+            width: 160,
+            height: 260,
+            child: TrackCard(track: t, onTap: () {}),
+          ),
+        ),
         find.byType(TrackCard),
       ),
       (
@@ -244,11 +271,13 @@ void main() {
         testWidgets('$name, $row with nothing playable offline shows '
             '"Nothing here plays offline."', (tester) async {
           final actions = _OutcomeActions(const RejectedUnplayableOffline());
-          await tester.pumpWidget(harness.wrap(
-            Scaffold(body: build(track)),
-            offline: true,
-            overrides: [libraryActionsProvider.overrideWithValue(actions)],
-          ));
+          await tester.pumpWidget(
+            harness.wrap(
+              Scaffold(body: build(track)),
+              offline: true,
+              overrides: [libraryActionsProvider.overrideWithValue(actions)],
+            ),
+          );
           await tester.pumpAndSettle();
           if (name == 'track card') {
             await tester.longPress(opener);
@@ -275,11 +304,15 @@ void main() {
       RejectedEmpty(),
       RejectedUnplayableOffline(),
     ]) {
-      expect(CollectionDetailController.messageFor(outcome),
-          playbackOutcomeMessage(outcome),
-          reason: '$outcome');
+      expect(
+        CollectionDetailController.messageFor(outcome),
+        playbackOutcomeMessage(outcome),
+        reason: '$outcome',
+      );
     }
-    expect(playbackOutcomeMessage(const RejectedUnplayableOffline()),
-        'Nothing here plays offline.');
+    expect(
+      playbackOutcomeMessage(const RejectedUnplayableOffline()),
+      'Nothing here plays offline.',
+    );
   });
 }

@@ -107,10 +107,11 @@ class LibraryToolsApi {
     List<DeletionTargetDto> targets, {
     Future<void>? abortTrigger,
   }) => _gated(() async {
-    final json = await _api.postJson(
-      ['tracks', 'deletions', 'preview'],
-      body: DeletionPreviewRequestDto(targets: targets).toJson(),
-    );
+    final json = await _api.postJson([
+      'tracks',
+      'deletions',
+      'preview',
+    ], body: DeletionPreviewRequestDto(targets: targets).toJson());
     return DeletionPreviewDto.fromJson(json);
   }, abortTrigger);
 
@@ -122,10 +123,10 @@ class LibraryToolsApi {
   }) => _gated(() async {
     final Map<String, dynamic> json;
     try {
-      json = await _api.postJson(
-        ['tracks', 'deletions'],
-        body: jsonDecode(frozenBodyJson) as Map<String, dynamic>,
-      );
+      json = await _api.postJson([
+        'tracks',
+        'deletions',
+      ], body: jsonDecode(frozenBodyJson) as Map<String, dynamic>);
     } on ApiException catch (e) {
       // A 2xx whose body is not JSON / not an object: the job was accepted,
       // only its receipt is unreadable.
@@ -158,13 +159,17 @@ class LibraryToolsApi {
     bool unfinished = false,
     Future<void>? abortTrigger,
     bool waitForBinding = true,
-  }) => _gated(() async {
-    final json = await _api.getJson(
-      ['tracks', 'deletions'],
-      query: _query(after: after, limit: limit, unfinished: unfinished),
-    );
-    return DeletionJobPageDto.fromJson(json);
-  }, abortTrigger, waitForBinding: waitForBinding);
+  }) => _gated(
+    () async {
+      final json = await _api.getJson([
+        'tracks',
+        'deletions',
+      ], query: _query(after: after, limit: limit, unfinished: unfinished));
+      return DeletionJobPageDto.fromJson(json);
+    },
+    abortTrigger,
+    waitForBinding: waitForBinding,
+  );
 
   /// `GET /tracks/duplicates?status=&after=&limit=`.
   Future<DuplicatePairPageDto> listDuplicates({
@@ -173,22 +178,30 @@ class LibraryToolsApi {
     int? limit,
     Future<void>? abortTrigger,
     bool waitForBinding = true,
-  }) => _gated(() async {
-    final json = await _api.getJson(
-      ['tracks', 'duplicates'],
-      query: _query(status: status, after: after, limit: limit),
-    );
-    return DuplicatePairPageDto.fromJson(json);
-  }, abortTrigger, waitForBinding: waitForBinding);
+  }) => _gated(
+    () async {
+      final json = await _api.getJson([
+        'tracks',
+        'duplicates',
+      ], query: _query(status: status, after: after, limit: limit));
+      return DuplicatePairPageDto.fromJson(json);
+    },
+    abortTrigger,
+    waitForBinding: waitForBinding,
+  );
 
   /// `GET /tracks/duplicates/summary`.
   Future<DuplicateSummaryDto> duplicateSummary({
     Future<void>? abortTrigger,
     bool waitForBinding = true,
-  }) => _gated(() async {
-    final json = await _api.getJson(['tracks', 'duplicates', 'summary']);
-    return DuplicateSummaryDto.fromJson(json);
-  }, abortTrigger, waitForBinding: waitForBinding);
+  }) => _gated(
+    () async {
+      final json = await _api.getJson(['tracks', 'duplicates', 'summary']);
+      return DuplicateSummaryDto.fromJson(json);
+    },
+    abortTrigger,
+    waitForBinding: waitForBinding,
+  );
 
   /// `POST /tracks/duplicates/dismiss`.
   Future<DuplicatePairStatusDto> dismissPair(

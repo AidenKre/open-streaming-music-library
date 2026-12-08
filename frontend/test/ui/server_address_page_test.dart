@@ -11,16 +11,21 @@ import 'package:frontend/ui/server_address_page.dart';
 import 'browse_harness.dart' show teardownTree;
 
 void main() {
-  testWidgets('Enter twice while a connect runs starts one connect',
-      (tester) async {
+  testWidgets('Enter twice while a connect runs starts one connect', (
+    tester,
+  ) async {
     final held = Completer<void>();
     final urls = <String>[];
-    await tester.pumpWidget(MaterialApp(
-      home: ServerAddressPage(onConnect: (url) {
-        urls.add(url);
-        return held.future;
-      }),
-    ));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ServerAddressPage(
+          onConnect: (url) {
+            urls.add(url);
+            return held.future;
+          },
+        ),
+      ),
+    );
     await tester.enterText(find.byType(TextField), 'http://s:8000');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();

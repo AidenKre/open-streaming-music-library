@@ -67,12 +67,13 @@ Future<List<_PlanRow>> _plan(
   String sql,
   List<Object?> args,
 ) async => [
-  for (final r in await db
-      .customSelect(
-        'EXPLAIN QUERY PLAN $sql',
-        variables: [for (final a in args) Variable(a)],
-      )
-      .get())
+  for (final r
+      in await db
+          .customSelect(
+            'EXPLAIN QUERY PLAN $sql',
+            variables: [for (final a in args) Variable(a)],
+          )
+          .get())
     (
       id: r.read<int>('id'),
       parent: r.read<int>('parent'),
@@ -88,8 +89,7 @@ List<String> _correlatedHistoryReads(List<_PlanRow> plan) {
   final byId = {for (final r in plan) r.id: r};
   final found = <String>[];
   for (final r in plan) {
-    if (!r.detail.contains('history_events') &&
-        !r.detail.startsWith('SCAN ')) {
+    if (!r.detail.contains('history_events') && !r.detail.startsWith('SCAN ')) {
       continue;
     }
     for (var p = byId[r.parent]; p != null; p = byId[p.parent]) {
@@ -117,16 +117,25 @@ void main() {
     final pools = recorder.selects
         .where((s) => s.sql.contains('history_events'))
         .toList();
-    expect(pools, hasLength(3), reason: 'rediscover, recent artists, '
-        'artist candidates');
+    expect(
+      pools,
+      hasLength(3),
+      reason:
+          'rediscover, recent artists, '
+          'artist candidates',
+    );
     for (final s in pools) {
       final plan = await _plan(db, s.sql, s.args);
-      expect(_correlatedHistoryReads(plan), isEmpty,
-          reason: '${s.sql}\n  ${_render(plan)}');
+      expect(
+        _correlatedHistoryReads(plan),
+        isEmpty,
+        reason: '${s.sql}\n  ${_render(plan)}',
+      );
     }
     // The check itself: the shipped statement is caught.
-    final legacy = await _plan(db, legacyArtistCandidatesSql,
-        [for (final v in legacyVars(1000, perfNowMs)) v.value]);
+    final legacy = await _plan(db, legacyArtistCandidatesSql, [
+      for (final v in legacyVars(1000, perfNowMs)) v.value,
+    ]);
     expect(_correlatedHistoryReads(legacy), isNotEmpty);
   });
 
@@ -141,8 +150,11 @@ void main() {
     addTearDown(db.close);
     final recents = RecentlyPlayedRepository(db, BrowseRepository(db));
     final snapshots = HistorySnapshotService(db, clock: FakeClock());
-    final pager =
-        RecentsSnapshotPager(snapshots, recents, SnapshotFreshness(db));
+    final pager = RecentsSnapshotPager(
+      snapshots,
+      recents,
+      SnapshotFreshness(db),
+    );
     final lateRef = RecentRef(
       type: RecentEntityType.track,
       ref: 't-late',
@@ -152,12 +164,16 @@ void main() {
     recorder.on = true;
     for (final downloadedOnly in [false, true]) {
       await recents.page(
-          boundaryLocalId: 1000, limit: 20, downloadedOnly: downloadedOnly);
+        boundaryLocalId: 1000,
+        limit: 20,
+        downloadedOnly: downloadedOnly,
+      );
       await recents.page(
-          boundaryLocalId: 1000,
-          after: lateRef,
-          limit: 20,
-          downloadedOnly: downloadedOnly);
+        boundaryLocalId: 1000,
+        after: lateRef,
+        limit: 20,
+        downloadedOnly: downloadedOnly,
+      );
       await recents.watchRecent(downloadedOnly: downloadedOnly).first;
       final token = await pager.capture(downloadedOnly: downloadedOnly);
       await pager.page(token, null, 20);
@@ -171,86 +187,116 @@ void main() {
         if (s.sql.contains('history_events')) s.sql: s.args,
     };
     expect(
-      reads.keys.where((q) => q.contains(
-          '(r.occurred_at, r.event_uuid, r.entity_type, r.entity_ref)')),
+      reads.keys.where(
+        (q) => q.contains(
+          '(r.occurred_at, r.event_uuid, r.entity_type, r.entity_ref)',
+        ),
+      ),
       isNotEmpty,
       reason: 'a late keyset page is among the checked statements',
     );
-    expect(reads.keys.where((q) => q.contains('MAX(local_id)')), isNotEmpty,
-        reason: 'the See all capture and freshness reads are checked');
+    expect(
+      reads.keys.where((q) => q.contains('MAX(local_id)')),
+      isNotEmpty,
+      reason: 'the See all capture and freshness reads are checked',
+    );
     for (final e in reads.entries) {
       final plan = await _plan(db, e.key, e.value);
-      expect(_correlatedHistoryReads(plan), isEmpty,
-          reason: '${e.key}\n  ${_render(plan)}');
+      expect(
+        _correlatedHistoryReads(plan),
+        isEmpty,
+        reason: '${e.key}\n  ${_render(plan)}',
+      );
     }
   });
 
-  test('timings at the performance fixture (evidence; budget '
-      '$_budgetMs ms)', skip: _evidence ? false :
-      'set OSML_PERF_EVIDENCE=1 to measure', () async {
-    final n = int.parse(_env['OSML_PERF_EVENTS'] ?? '$perfEventCount');
-    final recorder = _Recorder();
-    final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
-    addTearDown(db.close);
-    final sw = Stopwatch()..start();
-    final fixture = PerfFixture.generate();
-    await fixture.seed(db, eventLimit: n);
-    final boundary = n;
-    // ignore: avoid_print
-    print('PERF pools fixture: $n events, ${fixture.tracks.length} tracks, '
-        'seeded in ${sw.elapsedMilliseconds} ms');
-    final repo = SuggestionPoolsRepository(db);
-
-    recorder
-      ..selects.clear()
-      ..elapsedMs.clear()
-      ..on = true;
-    final pools = await repo.load(boundary, perfNowMs);
-    recorder.on = false;
-    for (var i = 0; i < recorder.selects.length; i++) {
-      final s = recorder.selects[i];
-      if (!s.sql.contains('history_events')) continue;
+  test(
+    'timings at the performance fixture (evidence; budget '
+    '$_budgetMs ms)',
+    skip: _evidence ? false : 'set OSML_PERF_EVIDENCE=1 to measure',
+    () async {
+      final n = int.parse(_env['OSML_PERF_EVENTS'] ?? '$perfEventCount');
+      final recorder = _Recorder();
+      final db = AppDatabase(NativeDatabase.memory().interceptWith(recorder));
+      addTearDown(db.close);
+      final sw = Stopwatch()..start();
+      final fixture = PerfFixture.generate();
+      await fixture.seed(db, eventLimit: n);
+      final boundary = n;
       // ignore: avoid_print
-      print('PERF pools stmt ${recorder.elapsedMs[i]} ms: '
+      print(
+        'PERF pools fixture: $n events, ${fixture.tracks.length} tracks, '
+        'seeded in ${sw.elapsedMilliseconds} ms',
+      );
+      final repo = SuggestionPoolsRepository(db);
+
+      recorder
+        ..selects.clear()
+        ..elapsedMs.clear()
+        ..on = true;
+      final pools = await repo.load(boundary, perfNowMs);
+      recorder.on = false;
+      for (var i = 0; i < recorder.selects.length; i++) {
+        final s = recorder.selects[i];
+        if (!s.sql.contains('history_events')) continue;
+        // ignore: avoid_print
+        print(
+          'PERF pools stmt ${recorder.elapsedMs[i]} ms: '
           '${s.sql.substring(0, 80)}\n  '
-          '${_render(await _plan(db, s.sql, s.args))}');
-    }
-    final candidates =
-        pools.artists.fold<int>(0, (a, p) => a + p.candidates.length);
-    // ignore: avoid_print
-    print('PERF pools sizes: rediscover ${pools.rediscover.length}, '
-        'artists ${pools.artists.length}, candidates $candidates');
-
-    final ms = <int>[];
-    for (var i = 0; i < 3; i++) {
-      final t = Stopwatch()..start();
-      await repo.load(boundary, perfNowMs);
-      ms.add(t.elapsedMilliseconds);
-    }
-    ms.sort();
-    // ignore: avoid_print
-    print('PERF pools load (median of 3, ms) ${ms[1]} (runs $ms)');
-
-    if (_env['OSML_PERF_LEGACY'] == '1') {
-      final t = Stopwatch()..start();
-      await legacyArtistPools(db, boundary, perfNowMs);
+          '${_render(await _plan(db, s.sql, s.args))}',
+        );
+      }
+      final candidates = pools.artists.fold<int>(
+        0,
+        (a, p) => a + p.candidates.length,
+      );
       // ignore: avoid_print
-      print('PERF legacy artist pools (once, ms) ${t.elapsedMilliseconds}\n  '
-          '${_render(await _plan(db, legacyArtistCandidatesSql,
-              [for (final v in legacyVars(boundary, perfNowMs)) v.value]))}');
-    }
-    // A late Recently played keyset page (print only, no budget).
-    final recents = RecentlyPlayedRepository(db, BrowseRepository(db));
-    final refs =
-        await recents.eligibleRefs(boundaryLocalId: boundary, limit: 500);
-    if (refs.isNotEmpty) {
-      final t = Stopwatch()..start();
-      await recents.page(boundaryLocalId: boundary, after: refs.last, limit: 20);
-      // ignore: avoid_print
-      print('PERF recents late page (after ${refs.length} refs, ms) '
-          '${t.elapsedMilliseconds}');
-    }
+      print(
+        'PERF pools sizes: rediscover ${pools.rediscover.length}, '
+        'artists ${pools.artists.length}, candidates $candidates',
+      );
 
-    expect(ms[1], lessThan(_budgetMs));
-  }, timeout: const Timeout(Duration(seconds: 200)));
+      final ms = <int>[];
+      for (var i = 0; i < 3; i++) {
+        final t = Stopwatch()..start();
+        await repo.load(boundary, perfNowMs);
+        ms.add(t.elapsedMilliseconds);
+      }
+      ms.sort();
+      // ignore: avoid_print
+      print('PERF pools load (median of 3, ms) ${ms[1]} (runs $ms)');
+
+      if (_env['OSML_PERF_LEGACY'] == '1') {
+        final t = Stopwatch()..start();
+        await legacyArtistPools(db, boundary, perfNowMs);
+        // ignore: avoid_print
+        print(
+          'PERF legacy artist pools (once, ms) ${t.elapsedMilliseconds}\n  '
+          '${_render(await _plan(db, legacyArtistCandidatesSql, [for (final v in legacyVars(boundary, perfNowMs)) v.value]))}',
+        );
+      }
+      // A late Recently played keyset page (print only, no budget).
+      final recents = RecentlyPlayedRepository(db, BrowseRepository(db));
+      final refs = await recents.eligibleRefs(
+        boundaryLocalId: boundary,
+        limit: 500,
+      );
+      if (refs.isNotEmpty) {
+        final t = Stopwatch()..start();
+        await recents.page(
+          boundaryLocalId: boundary,
+          after: refs.last,
+          limit: 20,
+        );
+        // ignore: avoid_print
+        print(
+          'PERF recents late page (after ${refs.length} refs, ms) '
+          '${t.elapsedMilliseconds}',
+        );
+      }
+
+      expect(ms[1], lessThan(_budgetMs));
+    },
+    timeout: const Timeout(Duration(seconds: 200)),
+  );
 }

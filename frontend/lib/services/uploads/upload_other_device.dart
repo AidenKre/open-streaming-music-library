@@ -52,7 +52,8 @@ class UploadArrivals {
       final now = item.rawState;
       final before = _states[item.itemUuid];
       final beforeAt = _readAtMs[item.itemUuid];
-      final arrived = now == ServerItemState.receiving ||
+      final arrived =
+          now == ServerItemState.receiving ||
           (before != null &&
               beforeAt != null &&
               nowMs - beforeAt <= window &&

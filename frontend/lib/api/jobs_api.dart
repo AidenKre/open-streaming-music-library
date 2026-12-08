@@ -52,11 +52,7 @@ class JobsApi {
       if (status != null) 'status': status,
       if (cursor != null) 'cursor': cursor.toString(),
     };
-    final json = await _apiClient.getJson(
-      ['jobs'],
-      query: query,
-      retry: retry,
-    );
+    final json = await _apiClient.getJson(['jobs'], query: query, retry: retry);
     // A missing or null data list is an empty page, as before; a malformed
     // one is a FormatException.
     final data = json['data'] == null ? const [] : jsonList(json, 'data');

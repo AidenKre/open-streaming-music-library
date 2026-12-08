@@ -43,14 +43,18 @@ class ListenRecorder {
     required Clock clock,
     String Function()? newListenUuid,
     void Function(Object error)? onError,
-  })  : _history = history,
-        _binding = binding,
-        _clock = clock,
-        _stopwatch = clock.stopwatch(),
-        _newListenUuid = newListenUuid ?? (() => const Uuid().v4()),
-        _onError = onError ??
-            ((error) => developer.log('Listen not recorded',
-                name: 'ListenRecorder', error: error)) {
+  }) : _history = history,
+       _binding = binding,
+       _clock = clock,
+       _stopwatch = clock.stopwatch(),
+       _newListenUuid = newListenUuid ?? (() => const Uuid().v4()),
+       _onError =
+           onError ??
+           ((error) => developer.log(
+             'Listen not recorded',
+             name: 'ListenRecorder',
+             error: error,
+           )) {
     _subscription = observations.listen(_onObservation);
   }
 
@@ -99,12 +103,11 @@ class ListenRecorder {
   /// never finalizes: with a media session the engine, and playback, can
   /// outlive a detached UI, and the listen goes on.
   Future<void> appLifecycleChanged(AppLifecycleState state) => switch (state) {
-        AppLifecycleState.hidden ||
-        AppLifecycleState.paused ||
-        AppLifecycleState.detached =>
-          checkpoint(),
-        AppLifecycleState.resumed || AppLifecycleState.inactive => _tail,
-      };
+    AppLifecycleState.hidden ||
+    AppLifecycleState.paused ||
+    AppLifecycleState.detached => checkpoint(),
+    AppLifecycleState.resumed || AppLifecycleState.inactive => _tail,
+  };
 
   /// Persists the current listen now.
   Future<void> checkpoint() {
@@ -127,8 +130,11 @@ class ListenRecorder {
 
   void _onObservation(PlaybackObservation observation) {
     if (_quiesced) return;
-    final arrival = _Arrival(observation, _stopwatch.elapsed.inMicroseconds,
-        _clock.nowUtcMs());
+    final arrival = _Arrival(
+      observation,
+      _stopwatch.elapsed.inMicroseconds,
+      _clock.nowUtcMs(),
+    );
     if (_ready) {
       _process(arrival);
     } else {
@@ -137,8 +143,13 @@ class ListenRecorder {
   }
 
   void _process(_Arrival arrival) {
-    _apply(_tracker.observe(arrival.observation,
-        monotonicMicros: arrival.monotonicMicros, nowUtcMs: arrival.nowUtcMs));
+    _apply(
+      _tracker.observe(
+        arrival.observation,
+        monotonicMicros: arrival.monotonicMicros,
+        nowUtcMs: arrival.nowUtcMs,
+      ),
+    );
   }
 
   void _apply(ListenUpdate update) {
@@ -161,9 +172,13 @@ class ListenRecorder {
     // next start. The tracker never closes a listen whose credit just fell
     // to zero without first observing it here.
     if (current != null) {
-      unawaited(_enqueue(() => current.creditedMicros > 0
-          ? _persist(current, force: update.checkpoint)
-          : _discard(current)));
+      unawaited(
+        _enqueue(
+          () => current.creditedMicros > 0
+              ? _persist(current, force: update.checkpoint)
+              : _discard(current),
+        ),
+      );
     }
   }
 
@@ -216,12 +231,13 @@ class ListenRecorder {
     if (known != null) return known;
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return null;
-    return _listens[occurrence.generation] =
-        _Listen(_newListenUuid(), token);
+    return _listens[occurrence.generation] = _Listen(_newListenUuid(), token);
   }
 
-  Future<void> _persist(ListenOccurrence occurrence,
-      {required bool force}) async {
+  Future<void> _persist(
+    ListenOccurrence occurrence, {
+    required bool force,
+  }) async {
     if (occurrence.creditedMicros <= 0) return;
     final known = _listens.containsKey(occurrence.generation);
     // A finalization that could not even freeze may still hold the one
@@ -241,17 +257,18 @@ class ListenRecorder {
     final credited = occurrence.creditedMicros;
     try {
       await _history.checkpointDraft(
-          listen.token,
-          ListenDraft(
-            listenUuid: listen.uuid,
-            queueSessionId: sessionId,
-            queueItemId: occurrence.itemId,
-            trackUuid: occurrence.trackUuid,
-            startedAt: occurrence.startedAtUtcMs,
-            durationSeconds: _seconds(occurrence.trackLength),
-            accumulatedMicros: credited,
-            lastCheckpointAt: _clock.nowUtcMs(),
-          ));
+        listen.token,
+        ListenDraft(
+          listenUuid: listen.uuid,
+          queueSessionId: sessionId,
+          queueItemId: occurrence.itemId,
+          trackUuid: occurrence.trackUuid,
+          startedAt: occurrence.startedAtUtcMs,
+          durationSeconds: _seconds(occurrence.trackLength),
+          accumulatedMicros: credited,
+          lastCheckpointAt: _clock.nowUtcMs(),
+        ),
+      );
     } on BindingFencedException {
       // A replaced binding: this run's listens are not recorded.
     } catch (error) {
@@ -289,8 +306,9 @@ class ListenRecorder {
       if (result != DraftFinalization.conflict) return true;
       // Never overwritten: the draft is kept, frozen, as the visible
       // record of the conflict, and stops holding the accumulating slot.
-      _onError(StateError(
-          'Listen ${play.eventUuid} conflicts with a stored event'));
+      _onError(
+        StateError('Listen ${play.eventUuid} conflicts with a stored event'),
+      );
       await _history.freezeDraft(token, play.eventUuid, play);
       return false;
     } on BindingFencedException {
@@ -317,8 +335,12 @@ class ListenRecorder {
       _retries.add(_Retry(token, play));
       if (_retries.length > maxRecoveryIntents) {
         final dropped = _retries.removeAt(0);
-        _onError(StateError('Listen ${dropped.play.eventUuid}: no more '
-            'retries this run (lost unless its draft was frozen)'));
+        _onError(
+          StateError(
+            'Listen ${dropped.play.eventUuid}: no more '
+            'retries this run (lost unless its draft was frozen)',
+          ),
+        );
       }
       return false;
     }
@@ -337,7 +359,8 @@ class ListenRecorder {
     final token = (await _binding.current())?.localBindingId;
     if (token == null) return; // no binding: nothing of ours to settle
     for (final draft in await _history.drafts()) {
-      final play = draft.finalPayload ??
+      final play =
+          draft.finalPayload ??
           (draft.accumulatedMicros > 0
               ? HistoryEventPayload(
                   eventUuid: draft.listenUuid,
@@ -345,8 +368,8 @@ class ListenRecorder {
                   entityType: 'track',
                   entityRef: draft.trackUuid,
                   occurredAt: draft.startedAt,
-                  secondsPlayed: draft.accumulatedMicros /
-                      Duration.microsecondsPerSecond,
+                  secondsPlayed:
+                      draft.accumulatedMicros / Duration.microsecondsPerSecond,
                   trackLength: draft.durationSeconds,
                 )
               : null);
@@ -366,8 +389,8 @@ class ListenRecorder {
 
   static double? _seconds(Duration? duration) =>
       duration == null || duration <= Duration.zero
-          ? null
-          : duration.inMicroseconds / Duration.microsecondsPerSecond;
+      ? null
+      : duration.inMicroseconds / Duration.microsecondsPerSecond;
 }
 
 class _Arrival {
@@ -393,7 +416,8 @@ class _Retry {
 
 /// What the listen recorder observes: the scope engine's observations.
 final listenObservationsProvider = Provider<Stream<PlaybackObservation>>(
-    (ref) => ref.read(playbackEngineProvider).observations);
+  (ref) => ref.read(playbackEngineProvider).observations,
+);
 
 /// The scope's listen recorder. Built (and started, behind its startup
 /// barrier) by the playback wiring once the session is ready; a reset

@@ -63,18 +63,16 @@ DuplicatesHeader duplicatesHeader(DuplicateSummaryDto summary) {
     ),
     if (inUse)
       ?_count(
-        _sum(fp.tooShort, fp.lowInformation) ?? fp.tooShort ?? fp.lowInformation,
+        _sum(fp.tooShort, fp.lowInformation) ??
+            fp.tooShort ??
+            fp.lowInformation,
         atLeast: fp.tooShort == null || fp.lowInformation == null,
         plural: 'are too short or too quiet to compare by sound',
         singular: 'is too short or too quiet to compare by sound',
       ),
   ];
 
-  final open = [
-    summary.exact.open,
-    summary.strong.open,
-    summary.possible.open,
-  ];
+  final open = [summary.exact.open, summary.strong.open, summary.possible.open];
   var complete =
       exact.pending == 0 &&
       exact.failed == 0 &&

@@ -17,7 +17,8 @@ import 'package:frontend/services/uploads/upload_intent_store.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 import 'package:frontend/services/uploads/upload_status_text.dart';
-import 'package:frontend/services/uploads/uploads_overview.dart' show UploadRunSummary;
+import 'package:frontend/services/uploads/uploads_overview.dart'
+    show UploadRunSummary;
 
 import '../../helpers/fake_uploads_api.dart';
 import '../../helpers/upload_manager_harness.dart';
@@ -232,10 +233,7 @@ void main() {
           if (r['kind'] == 'upload_allocation') r,
       ];
       expect(records, hasLength(2));
-      expect(
-        {for (final r in records) r['operation_uuid']},
-        batches,
-      );
+      expect({for (final r in records) r['operation_uuid']}, batches);
     });
 
     test('not_sent_limit is the refused batch, the stored batches not '
@@ -260,8 +258,9 @@ void main() {
       ]);
       await h.pump();
 
-      final second = (await h.runs.forBinding(h.token))
-          .firstWhere((r) => r.runId != first.runId);
+      final second = (await h.runs.forBinding(
+        h.token,
+      )).firstWhere((r) => r.runId != first.runId);
       final queued = {
         for (final i in await h.store.forBinding(h.token))
           if (i.runId == second.runId) i.displayName,
@@ -270,71 +269,73 @@ void main() {
     });
   });
 
-  test('a refusal that arrives while later files are being hashed ends the '
-      'preparation: no further file is read and no further batch is stored',
-      () async {
-    final refusal = Completer<void>();
-    final hold = Completer<void>();
-    final opened = <String>[];
-    final allocationAsked = Completer<void>();
-    final thirdFileReached = Completer<void>();
-    var allocations = 0;
-    h.api.onAllocate = (body) async {
-      allocations++;
-      if (!allocationAsked.isCompleted) allocationAsked.complete();
-      await refusal.future;
-      throw apiError(413, 'storage_limit_exceeded', retryable: false);
-    };
-    await h.verify();
-    // Eight files, batches of 2: the third file's reading is held.
-    final sources = <FileUploadSource>[];
-    for (var i = 0; i < 8; i++) {
-      sources.add(
-        _HeldSource(
-          await h.file('f$i.flac', 'content $i'),
-          opened,
-          i == 2 ? hold.future : null,
-          i == 2 ? thirdFileReached : null,
-        ),
-      );
-    }
-    final adding = h.manager.addFiles(sources);
-
-    // The run's rows are written through the database, whose table updates
-    // the test listens to from before the refusal is let through.
-    final stopped = h.db
-        .tableUpdates(TableUpdateQuery.onTableName('upload_runs'))
-        .asyncMap((_) => h.runs.forBinding(h.token))
-        .firstWhere(
-          (runs) =>
-              runs.isNotEmpty &&
-              runs.single.state == UploadRunState.stoppedAtLimit,
+  test(
+    'a refusal that arrives while later files are being hashed ends the '
+    'preparation: no further file is read and no further batch is stored',
+    () async {
+      final refusal = Completer<void>();
+      final hold = Completer<void>();
+      final opened = <String>[];
+      final allocationAsked = Completer<void>();
+      final thirdFileReached = Completer<void>();
+      var allocations = 0;
+      h.api.onAllocate = (body) async {
+        allocations++;
+        if (!allocationAsked.isCompleted) allocationAsked.complete();
+        await refusal.future;
+        throw apiError(413, 'storage_limit_exceeded', retryable: false);
+      };
+      await h.verify();
+      // Eight files, batches of 2: the third file's reading is held.
+      final sources = <FileUploadSource>[];
+      for (var i = 0; i < 8; i++) {
+        sources.add(
+          _HeldSource(
+            await h.file('f$i.flac', 'content $i'),
+            opened,
+            i == 2 ? hold.future : null,
+            i == 2 ? thirdFileReached : null,
+          ),
         );
+      }
+      final adding = h.manager.addFiles(sources);
 
-    // The first batch is allocated and waits for its answer while the
-    // preparation is inside the third file.
-    await _within(allocationAsked.future, 'the first batch being allocated');
-    await _within(thirdFileReached.future, 'the third file being read');
-    refusal.complete();
-    // The run stops while the third file is still held: the refusal itself
-    // ends the preparation.
-    await _within(
-      stopped,
-      'the run going to stopped_at_limit while the third file is held',
-    );
-    hold.complete();
-    final result = await _within(adding, 'the preparation ending');
-    await h.pump();
+      // The run's rows are written through the database, whose table updates
+      // the test listens to from before the refusal is let through.
+      final stopped = h.db
+          .tableUpdates(TableUpdateQuery.onTableName('upload_runs'))
+          .asyncMap((_) => h.runs.forBinding(h.token))
+          .firstWhere(
+            (runs) =>
+                runs.isNotEmpty &&
+                runs.single.state == UploadRunState.stoppedAtLimit,
+          );
 
-    expect(opened, ['f0.flac', 'f1.flac', 'f2.flac']);
-    expect(result.batchUuids, hasLength(1));
-    final rows = await h.intents();
-    // The one batch stored was refused: its files are counted, not kept.
-    expect(rows, isEmpty);
-    expect(allocations, 1);
-    final run = (await h.runs.forBinding(h.token)).single;
-    expect(run.state, UploadRunState.stoppedAtLimit);
-  });
+      // The first batch is allocated and waits for its answer while the
+      // preparation is inside the third file.
+      await _within(allocationAsked.future, 'the first batch being allocated');
+      await _within(thirdFileReached.future, 'the third file being read');
+      refusal.complete();
+      // The run stops while the third file is still held: the refusal itself
+      // ends the preparation.
+      await _within(
+        stopped,
+        'the run going to stopped_at_limit while the third file is held',
+      );
+      hold.complete();
+      final result = await _within(adding, 'the preparation ending');
+      await h.pump();
+
+      expect(opened, ['f0.flac', 'f1.flac', 'f2.flac']);
+      expect(result.batchUuids, hasLength(1));
+      final rows = await h.intents();
+      // The one batch stored was refused: its files are counted, not kept.
+      expect(rows, isEmpty);
+      expect(allocations, 1);
+      final run = (await h.runs.forBinding(h.token)).single;
+      expect(run.state, UploadRunState.stoppedAtLimit);
+    },
+  );
 
   test('a second batch of the run refused for the limit after the stop adds '
       'its files to the count and leaves the state as it is', () async {
@@ -386,8 +387,7 @@ void main() {
     expect((await h.runs.find(h.token, run.runId))!.notSentLimit, 7);
   });
 
-  test('a stale binding adds nothing to the count and drops nothing',
-      () async {
+  test('a stale binding adds nothing to the count and drops nothing', () async {
     final run = await h.runs.create(
       h.token,
       kind: UploadRunKind.files,
@@ -428,9 +428,12 @@ void main() {
       for (var i = 0; i < 6; i++) _new('i$i', 'b-1', i, run.runId),
       _new('o0', 'b-2', 0, other.runId),
     ], state: UploadIntentState.allocated);
-    Future<void> set(String uuid, String state, String? code) => h.store
-        .update(h.token, [uuid],
-            lastState: Value(state), lastErrorCode: Value(code));
+    Future<void> set(String uuid, String state, String? code) => h.store.update(
+      h.token,
+      [uuid],
+      lastState: Value(state),
+      lastErrorCode: Value(code),
+    );
     await set('i0', ServerItemState.failed, 'storage_limit_exceeded');
     await set('i1', ServerItemState.failed, 'upload_too_large');
     await set('i2', ServerItemState.failed, 'validation_failed');
@@ -509,10 +512,9 @@ void main() {
     final run = (await h.runs.forBinding(h.token)).single;
     expect(run.state, UploadRunState.stoppedAtLimit);
     expect((await h.states())[cancelled], ServerItemState.cancelled);
-    expect(
-      [for (final r in await h.submissions()) r['operation_uuid']],
-      isNot(contains(stored)),
-    );
+    expect([
+      for (final r in await h.submissions()) r['operation_uuid'],
+    ], isNot(contains(stored)));
     // 2 refused + 1 dropped; the cancelled file is not counted.
     expect(run.notSentLimit, 2 + 1);
 

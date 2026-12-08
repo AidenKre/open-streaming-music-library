@@ -54,11 +54,15 @@ class FakeUploadManager implements UploadManager {
   final retryOutcomes = <String, RetryOutcome>{};
 
   /// Add folder: what the walk answers (or throws), and each call.
-  FolderWalkResult walkResult =
-      const FolderWalkResult(audioFiles: [], bytesFound: 0, otherFiles: 0);
+  FolderWalkResult walkResult = const FolderWalkResult(
+    audioFiles: [],
+    bytesFound: 0,
+    otherFiles: 0,
+  );
   Object? walkError;
   final walked = <String>[];
-  final folderAdds = <({String path, FolderWalkResult walk, bool autoImport})>[];
+  final folderAdds =
+      <({String path, FolderWalkResult walk, bool autoImport})>[];
   Completer<void>? walkGate;
 
   /// The `stopped` and `onProgress` the last walk was given.
@@ -299,9 +303,8 @@ class FakeUploadsControls extends ChangeNotifier implements UploadsControls {
   Future<void> loadMoreChildren(
     String parentItemUuid, {
     bool retry = false,
-  }) async => calls.add(
-    'loadMoreChildren $parentItemUuid${retry ? ' retry' : ''}',
-  );
+  }) async =>
+      calls.add('loadMoreChildren $parentItemUuid${retry ? ' retry' : ''}');
 
   /// The archives whose next server page failed.
   final childrenFailed = <String>{};

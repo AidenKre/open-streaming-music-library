@@ -94,18 +94,19 @@ class _SpyDiskCache extends Fake implements BaseCacheManager {
   }
 
   @override
-  Future<FileInfo?> getFileFromCache(String key,
-          {bool ignoreMemCache = false}) async =>
-      null;
+  Future<FileInfo?> getFileFromCache(
+    String key, {
+    bool ignoreMemCache = false,
+  }) async => null;
 }
 
 /// A verified connection to the session's server.
 const _verified = BindingVerified(token: 'bind-1', instanceId: 'inst-1');
 
 ApiClient _client() => testApiClient(
-      'http://srv:1',
-      MockClient((_) async => http.Response('', 500)),
-    );
+  'http://srv:1',
+  MockClient((_) async => http.Response('', 500)),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -147,15 +148,14 @@ void main() {
     Credentials? credentials,
     BaseCacheManager? cache,
     bool permit = true,
-  }) =>
-      CoverArtCacheManager(
-        api: _client(),
-        cache: cache ?? disk,
-        authHeaders: credentials == null
-            ? null
-            : {'Authorization': 'Bearer ${credentials.token}'},
-        mayAttachToken: () async => permit,
-      );
+  }) => CoverArtCacheManager(
+    api: _client(),
+    cache: cache ?? disk,
+    authHeaders: credentials == null
+        ? null
+        : {'Authorization': 'Bearer ${credentials.token}'},
+    mayAttachToken: () async => permit,
+  );
 
   group('the header is passed per call', () {
     test('prefetch fetches with the bearer header', () async {
@@ -168,8 +168,10 @@ void main() {
 
     test('an image tile loads with the bearer header', () async {
       final spy = _SpyDiskCache();
-      final provider = manager(credentials: _alice, cache: spy)
-          .imageProvider(42);
+      final provider = manager(
+        credentials: _alice,
+        cache: spy,
+      ).imageProvider(42);
       provider.resolve(ImageConfiguration.empty);
       await Future<void>.delayed(Duration.zero);
       expect(spy.calls.single.url, 'http://srv:1/cover_art/42');
@@ -178,8 +180,9 @@ void main() {
 
     test('the image cache key is the token-free URL', () {
       final spy = _SpyDiskCache();
-      final provider = manager(credentials: _alice, cache: spy)
-          .imageProvider(42) as CoverArtImageProvider;
+      final provider =
+          manager(credentials: _alice, cache: spy).imageProvider(42)
+              as CoverArtImageProvider;
       expect(provider.url, 'http://srv:1/cover_art/42');
       expect('$provider', isNot(contains('api-token-A')));
     });
@@ -189,8 +192,10 @@ void main() {
       manager(cache: spy).prefetch([42]);
       await pumpEventQueue();
       final headers = spy.calls.single.headers ?? const {};
-      expect(headers.keys.map((k) => k.toLowerCase()),
-          isNot(contains('authorization')));
+      expect(
+        headers.keys.map((k) => k.toLowerCase()),
+        isNot(contains('authorization')),
+      );
     });
 
     test("the scope's provider uses the scope's credentials", () async {
@@ -215,8 +220,10 @@ void main() {
       final m = manager(credentials: _alice);
       final uri = await m.resolveArtUri(hasAlbumArt: true, coverArtId: 42);
       expect(uri, isNotNull);
-      expect(network.fetches.single.headers?['Authorization'],
-          'Bearer api-token-A');
+      expect(
+        network.fetches.single.headers?['Authorization'],
+        'Bearer api-token-A',
+      );
 
       final rows = await repo.getAllObjects();
       expect(rows, isNotEmpty);
@@ -237,16 +244,21 @@ void main() {
   });
 
   group('resolveArtUri never returns a network URL', () {
-    test('uncached art is fetched with the header and returned as file://',
-        () async {
-      final uri = await manager(credentials: _alice)
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
-      expect(uri!.scheme, 'file');
-      expect(io.File.fromUri(uri).existsSync(), isTrue);
-      expect(network.fetches.single.url, 'http://srv:1/cover_art/42');
-      expect(network.fetches.single.headers?['Authorization'],
-          'Bearer api-token-A');
-    });
+    test(
+      'uncached art is fetched with the header and returned as file://',
+      () async {
+        final uri = await manager(
+          credentials: _alice,
+        ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+        expect(uri!.scheme, 'file');
+        expect(io.File.fromUri(uri).existsSync(), isTrue);
+        expect(network.fetches.single.url, 'http://srv:1/cover_art/42');
+        expect(
+          network.fetches.single.headers?['Authorization'],
+          'Bearer api-token-A',
+        );
+      },
+    );
 
     test('cached art is served without a second fetch', () async {
       final m = manager(credentials: _alice);
@@ -261,14 +273,16 @@ void main() {
       network = _FileService(status: 401);
       disk = realCache(network);
       await disk.getFileFromCache('warm-up');
-      final uri = await manager(credentials: _alice)
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+      final uri = await manager(
+        credentials: _alice,
+      ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
       expect(uri, isNull);
     });
 
     test('without a disk cache it returns null', () async {
-      final uri = await CoverArtCacheManager.noop(api: _client())
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+      final uri = await CoverArtCacheManager.noop(
+        api: _client(),
+      ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
       expect(uri, isNull);
     });
   });
@@ -278,8 +292,7 @@ void main() {
   // cache still shows; anything else fails like a failed fetch (placeholder,
   // prefetch dropped, resolveArtUri null).
   group('the token goes only where the gate allows it', () {
-    bool hasToken(Map<String, String>? headers) => (headers ?? const {})
-        .keys
+    bool hasToken(Map<String, String>? headers) => (headers ?? const {}).keys
         .any((k) => k.toLowerCase() == 'authorization');
 
     test('withheld: prefetch sends no request with the token', () async {
@@ -289,37 +302,48 @@ void main() {
       expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
     });
 
-    test('withheld: an image tile fails to load and sends no token',
-        () async {
+    test('withheld: an image tile fails to load and sends no token', () async {
       final spy = _SpyDiskCache();
       // Its own id: a pending load of 42 from an earlier test stays in the
       // global image cache, keyed by the URL.
-      final provider = manager(credentials: _alice, cache: spy, permit: false)
-          .imageProvider(43);
+      final provider = manager(
+        credentials: _alice,
+        cache: spy,
+        permit: false,
+      ).imageProvider(43);
       final failed = Completer<Object>();
-      provider.resolve(ImageConfiguration.empty).addListener(
-            ImageStreamListener((image, sync) {},
-                onError: (e, stack) => failed.complete(e)),
+      provider
+          .resolve(ImageConfiguration.empty)
+          .addListener(
+            ImageStreamListener(
+              (image, sync) {},
+              onError: (e, stack) => failed.complete(e),
+            ),
           );
       await failed.future;
       expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
     });
 
     test('withheld: uncached art resolves to null without a fetch', () async {
-      final uri = await manager(credentials: _alice, permit: false)
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+      final uri = await manager(
+        credentials: _alice,
+        permit: false,
+      ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
       expect(uri, isNull);
       expect(network.fetches, isEmpty);
     });
 
     test('withheld: art already in the disk cache still shows', () async {
-      await manager(credentials: _alice)
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+      await manager(
+        credentials: _alice,
+      ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
       expect(network.fetches, hasLength(1));
 
       final withheld = manager(credentials: _alice, permit: false);
-      final uri =
-          await withheld.resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+      final uri = await withheld.resolveArtUri(
+        hasAlbumArt: true,
+        coverArtId: 42,
+      );
       expect(uri!.scheme, 'file');
 
       expect(network.fetches, hasLength(1), reason: 'no second fetch');
@@ -340,40 +364,45 @@ void main() {
       m.prefetch([2]);
       await pumpEventQueue();
 
-      expect(spy.calls.where((c) => hasToken(c.headers)).map((c) => c.url),
-          ['http://srv:1/cover_art/2']);
+      expect(spy.calls.where((c) => hasToken(c.headers)).map((c) => c.url), [
+        'http://srv:1/cover_art/2',
+      ]);
     });
 
-    test('a header with no permit wired is never sent (fails closed)',
-        () async {
-      final spy = _SpyDiskCache();
-      CoverArtCacheManager(
-        api: _client(),
-        cache: spy,
-        authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
-      ).prefetch([42]);
-      await pumpEventQueue();
-      expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
-    });
+    test(
+      'a header with no permit wired is never sent (fails closed)',
+      () async {
+        final spy = _SpyDiskCache();
+        CoverArtCacheManager(
+          api: _client(),
+          cache: spy,
+          authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+        ).prefetch([42]);
+        await pumpEventQueue();
+        expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
+      },
+    );
 
-    test("the scope's provider asks the scope's gate about the session URL",
-        () async {
-      final spy = _SpyDiskCache();
-      final gate = FixedGate(const BindingIdle());
-      final container = testContainer(
-        api: _client(),
-        credentials: _alice,
-        gate: gate,
-        overrides: [
-          coverArtDiskCacheProvider.overrideWithValue(spy),
-          coverArtDirectoryProvider.overrideWithValue(dir),
-        ],
-      );
-      container.read(coverArtCacheProvider).prefetch([42]);
-      await pumpEventQueue();
-      expect(gate.asked, ['http://srv:1']);
-      expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
-    });
+    test(
+      "the scope's provider asks the scope's gate about the session URL",
+      () async {
+        final spy = _SpyDiskCache();
+        final gate = FixedGate(const BindingIdle());
+        final container = testContainer(
+          api: _client(),
+          credentials: _alice,
+          gate: gate,
+          overrides: [
+            coverArtDiskCacheProvider.overrideWithValue(spy),
+            coverArtDirectoryProvider.overrideWithValue(dir),
+          ],
+        );
+        container.read(coverArtCacheProvider).prefetch([42]);
+        await pumpEventQueue();
+        expect(gate.asked, ['http://srv:1']);
+        expect(spy.calls.where((c) => hasToken(c.headers)), isEmpty);
+      },
+    );
   });
 
   // While the server's check has not answered (a launch whose server does not
@@ -382,69 +411,78 @@ void main() {
   // it is served at once instead of waiting on the permit. (An Idle gate
   // answers "no" at once and could not show this.)
   group('a disk-cache hit does not wait on the permit', () {
-    test('pending verdict: cached art loads without waiting out the bound',
-        () async {
-      // Put the art in the disk cache through a permitted fetch.
-      await manager(credentials: _alice)
-          .resolveArtUri(hasAlbumArt: true, coverArtId: 42);
-      expect(network.fetches, hasLength(1));
+    test(
+      'pending verdict: cached art loads without waiting out the bound',
+      () async {
+        // Put the art in the disk cache through a permitted fetch.
+        await manager(
+          credentials: _alice,
+        ).resolveArtUri(hasAlbumArt: true, coverArtId: 42);
+        expect(network.fetches, hasLength(1));
 
-      final db = testDatabase();
-      final repository = ServerBindingRepository(db);
-      await repository.ensureProvisional('http://srv:1',
-          userId: _alice.userId, instanceId: 'inst-1');
-      // Records each timer and never fires it: the bound never expires.
-      final timers = ManualTimers();
-      Iterable<Duration> bounds() => timers.all.map((t) => t.duration);
-      final probed = Completer<void>();
-      final held = Completer<ServerIdentity>();
-      final gate = ServerBindingGate(
-        repository: repository,
-        signedInUserId: _alice.userId,
-        probe: ({required String baseUrl, required bool reportOffline}) {
-          probed.complete();
-          return held.future;
-        },
-        backoff: BackoffSchedule(jitter: 0),
-        timer: timers.call,
-      );
-      addTearDown(() {
-        gate.dispose();
-        held.complete(const ServerIdentity('inst-1'));
-      });
-      // The check starts and its probe does not answer: the verdict stays
-      // pending, so the permit would wait on the (never firing) bound.
-      unawaited(gate.startConnection('http://srv:1'));
-      await probed.future;
-      expect(gate.state, isA<BindingVerifying>());
+        final db = testDatabase();
+        final repository = ServerBindingRepository(db);
+        await repository.ensureProvisional(
+          'http://srv:1',
+          userId: _alice.userId,
+          instanceId: 'inst-1',
+        );
+        // Records each timer and never fires it: the bound never expires.
+        final timers = ManualTimers();
+        Iterable<Duration> bounds() => timers.all.map((t) => t.duration);
+        final probed = Completer<void>();
+        final held = Completer<ServerIdentity>();
+        final gate = ServerBindingGate(
+          repository: repository,
+          signedInUserId: _alice.userId,
+          probe: ({required String baseUrl, required bool reportOffline}) {
+            probed.complete();
+            return held.future;
+          },
+          backoff: BackoffSchedule(jitter: 0),
+          timer: timers.call,
+        );
+        addTearDown(() {
+          gate.dispose();
+          held.complete(const ServerIdentity('inst-1'));
+        });
+        // The check starts and its probe does not answer: the verdict stays
+        // pending, so the permit would wait on the (never firing) bound.
+        unawaited(gate.startConnection('http://srv:1'));
+        await probed.future;
+        expect(gate.state, isA<BindingVerifying>());
 
-      final pending = CoverArtCacheManager(
-        api: _client(),
-        cache: disk,
-        authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
-        mayAttachToken: () => gate.whenMaySendTokenTo('http://srv:1'),
-      );
-      final provider = pending.imageProvider(42) as CoverArtImageProvider;
-      // The cache read is real file I/O, so it is awaited (bounded) rather
-      // than given a fixed number of event-queue turns; the gate's timer
-      // never fires here, so a load that waited on the permit never ends.
-      final loaded = await provider.load().timeout(
-        const Duration(seconds: 5),
-        onTimeout: () => fail('not served from the disk cache at once'),
-      );
-      expect(await loaded.readAsBytes(), [1, 2, 3, 4]);
-      expect(bounds(), isNot(contains(ServerBindingGate.tokenWaitBound)),
-          reason: 'the permit was not waited on');
-      expect(network.fetches, hasLength(1), reason: 'no second fetch');
+        final pending = CoverArtCacheManager(
+          api: _client(),
+          cache: disk,
+          authHeaders: {'Authorization': 'Bearer ${_alice.token}'},
+          mayAttachToken: () => gate.whenMaySendTokenTo('http://srv:1'),
+        );
+        final provider = pending.imageProvider(42) as CoverArtImageProvider;
+        // The cache read is real file I/O, so it is awaited (bounded) rather
+        // than given a fixed number of event-queue turns; the gate's timer
+        // never fires here, so a load that waited on the permit never ends.
+        final loaded = await provider.load().timeout(
+          const Duration(seconds: 5),
+          onTimeout: () => fail('not served from the disk cache at once'),
+        );
+        expect(await loaded.readAsBytes(), [1, 2, 3, 4]);
+        expect(
+          bounds(),
+          isNot(contains(ServerBindingGate.tokenWaitBound)),
+          reason: 'the permit was not waited on',
+        );
+        expect(network.fetches, hasLength(1), reason: 'no second fetch');
 
-      // Fixture check: in this state the permit really does wait.
-      var answered = false;
-      unawaited(gate
-          .whenMaySendTokenTo('http://srv:1')
-          .then((_) => answered = true));
-      await pumpEventQueue();
-      expect(answered, isFalse);
-      expect(bounds(), contains(ServerBindingGate.tokenWaitBound));
-    });
+        // Fixture check: in this state the permit really does wait.
+        var answered = false;
+        unawaited(
+          gate.whenMaySendTokenTo('http://srv:1').then((_) => answered = true),
+        );
+        await pumpEventQueue();
+        expect(answered, isFalse);
+        expect(bounds(), contains(ServerBindingGate.tokenWaitBound));
+      },
+    );
   });
 }

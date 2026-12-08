@@ -7,7 +7,8 @@ enum EditWriteMode {
   dbOnly,
   dbAndMaster;
 
-  String get wire => this == EditWriteMode.dbAndMaster ? 'db_and_master' : 'db_only';
+  String get wire =>
+      this == EditWriteMode.dbAndMaster ? 'db_and_master' : 'db_only';
 }
 
 /// A persistence-neutral, in-memory description of edits to a track's editable
@@ -42,20 +43,14 @@ class MetadataEdit {
   /// Returns a copy with [key] set to [value] (marks it touched). A `null`
   /// [value] records an explicit clear — still "touched".
   MetadataEdit set(String key, Object? value) {
-    return MetadataEdit._(
-      {...touched, key},
-      {...values, key: value},
-    );
+    return MetadataEdit._({...touched, key}, {...values, key: value});
   }
 
   /// Returns a copy with [key] reverted to untouched (e.g. the user undoing
   /// a change).
   MetadataEdit clearTouched(String key) {
     if (!touched.contains(key)) return this;
-    return MetadataEdit._(
-      {...touched}..remove(key),
-      {...values}..remove(key),
-    );
+    return MetadataEdit._({...touched}..remove(key), {...values}..remove(key));
   }
 
   /// The touched subset as a plain map — the payload a flush sends (`null`
@@ -73,6 +68,8 @@ class MetadataEdit {
   @override
   int get hashCode => Object.hash(
     Object.hashAllUnordered(touched),
-    Object.hashAllUnordered(values.entries.map((e) => Object.hash(e.key, e.value))),
+    Object.hashAllUnordered(
+      values.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
   );
 }

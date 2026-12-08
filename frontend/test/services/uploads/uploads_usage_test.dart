@@ -86,7 +86,9 @@ void main() {
     expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
   });
 
-  testWidgets('a batch of this device that ends is read once; others are not', (tester) async {
+  testWidgets('a batch of this device that ends is read once; others are not', (
+    tester,
+  ) async {
     container = make();
     final sub = container.listen(uploadUsageProvider, (_, _) {});
     addTearDown(sub.close);
@@ -115,35 +117,38 @@ void main() {
     expect(container.read(uploadUsageProvider)?.libraryBytes, 1);
   });
 
-  testWidgets('while an item is in progress it reads every interval, else never', (tester) async {
-    container = make();
-    final sub = container.listen(uploadUsageProvider, (_, _) {});
-    addTearDown(sub.close);
-    await tester.pump();
+  testWidgets(
+    'while an item is in progress it reads every interval, else never',
+    (tester) async {
+      container = make();
+      final sub = container.listen(uploadUsageProvider, (_, _) {});
+      addTearDown(sub.close);
+      await tester.pump();
 
-    await tester.pump(usageRefreshInterval * 3);
-    expect(reads, 0, reason: 'nothing in progress');
+      await tester.pump(usageRefreshInterval * 3);
+      expect(reads, 0, reason: 'nothing in progress');
 
-    counts.add({'receiving': 1});
-    await tester.pump();
-    await tester.pump(usageRefreshInterval - const Duration(seconds: 1));
-    expect(reads, 0);
-    await tester.pump(const Duration(seconds: 1));
-    expect(reads, 1);
-    await tester.pump(usageRefreshInterval * 2);
-    expect(reads, 3);
+      counts.add({'receiving': 1});
+      await tester.pump();
+      await tester.pump(usageRefreshInterval - const Duration(seconds: 1));
+      expect(reads, 0);
+      await tester.pump(const Duration(seconds: 1));
+      expect(reads, 1);
+      await tester.pump(usageRefreshInterval * 2);
+      expect(reads, 3);
 
-    counts.add({'imported': 1});
-    await tester.pump();
-    await tester.pump(usageRefreshInterval * 4);
-    expect(
-      reads,
-      4,
-      reason:
-          'one read when the last local work ended, then the timer is '
-          'cancelled when nothing runs',
-    );
-  });
+      counts.add({'imported': 1});
+      await tester.pump();
+      await tester.pump(usageRefreshInterval * 4);
+      expect(
+        reads,
+        4,
+        reason:
+            'one read when the last local work ended, then the timer is '
+            'cancelled when nothing runs',
+      );
+    },
+  );
 
   testWidgets('disposing the provider stops the timer', (tester) async {
     container = make(disposeAtEnd: false);

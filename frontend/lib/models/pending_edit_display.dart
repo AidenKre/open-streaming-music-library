@@ -9,18 +9,20 @@ String pendingEditsSummary({
   required int pending,
   required int conflicted,
   required int rejected,
-}) =>
-    [
-      if (pending > 0) pending == 1 ? '1 edit pending' : '$pending edits pending',
-      if (conflicted > 0)
-        conflicted == 1 ? '1 conflict' : '$conflicted conflicts',
-      if (rejected > 0) '$rejected rejected',
-    ].join(' • ');
+}) => [
+  if (pending > 0) pending == 1 ? '1 edit pending' : '$pending edits pending',
+  if (conflicted > 0) conflicted == 1 ? '1 conflict' : '$conflicted conflicts',
+  if (rejected > 0) '$rejected rejected',
+].join(' • ');
 
 /// The server's sentences of the edits that wait on its admin, each once, in
 /// the order they first appear.
-List<String> waitingEditSentences(Iterable<String?> reasons) =>
-    [...{for (final reason in reasons) if (reason != null) reason}];
+List<String> waitingEditSentences(Iterable<String?> reasons) => [
+  ...{
+    for (final reason in reasons)
+      if (reason != null) reason,
+  },
+];
 
 /// The name a person reads for the track of an unsent edit: the track on this
 /// device (`Title — Artist`, or just `Title`), else the edit's original values

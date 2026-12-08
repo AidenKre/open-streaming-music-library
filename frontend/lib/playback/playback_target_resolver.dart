@@ -5,10 +5,10 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
-export 'package:frontend/playback/playback_issue_bus.dart' show LocalFileMissing, PlaybackIssue;
+export 'package:frontend/playback/playback_issue_bus.dart'
+    show LocalFileMissing, PlaybackIssue;
 // Its home is the engine interface; re-exported for existing importers.
 export 'package:frontend/playback/playback_engine.dart' show PlaybackSourceKind;
-
 
 class PlaybackTarget {
   const PlaybackTarget(this.entry, this.sourceKind);
@@ -27,11 +27,12 @@ class PlaybackTargetResolution {
 /// on success and on rejection. File checks are an async stat, off the
 /// event loop.
 class PlaybackTargetResolver {
-  PlaybackTargetResolver(this._repository,
-      {Future<bool> Function(String)? fileExists,
-      LocalSourcePolicy? localSources})
-      : _fileExists = fileExists ?? ((path) => File(path).exists()),
-        _localSources = localSources ?? LocalSourcePolicy();
+  PlaybackTargetResolver(
+    this._repository, {
+    Future<bool> Function(String)? fileExists,
+    LocalSourcePolicy? localSources,
+  }) : _fileExists = fileExists ?? ((path) => File(path).exists()),
+       _localSources = localSources ?? LocalSourcePolicy();
 
   final QueueRepository _repository;
   final Future<bool> Function(String) _fileExists;
@@ -47,21 +48,44 @@ class PlaybackTargetResolver {
   }) async {
     if (totalCount <= 0) return const PlaybackTargetResolution(null);
     final issues = <PlaybackIssue>[];
-    final preferred = await _repository.getPlaybackEntryForItem(sessionId, preferredItemId);
+    final preferred = await _repository.getPlaybackEntryForItem(
+      sessionId,
+      preferredItemId,
+    );
     if (preferred != null) {
       final target = await _target(preferred, issues);
       if (!offline || target.sourceKind == PlaybackSourceKind.local) {
-        return PlaybackTargetResolution(target, issues: List.unmodifiable(issues));
+        return PlaybackTargetResolution(
+          target,
+          issues: List.unmodifiable(issues),
+        );
       }
     }
-    if (!offline) return PlaybackTargetResolution(null, issues: List.unmodifiable(issues));
+    if (!offline)
+      return PlaybackTargetResolution(null, issues: List.unmodifiable(issues));
     final from = preferred?.playPosition ?? 0;
     // A preferred item no longer in the session: position 0 is a candidate
     // too (the walk would else start past it).
-    final forward = await _walk(sessionId, from, PlayOrderDirection.forward,
-        'off', totalCount, preferred == null, issues);
-    final target = forward ?? await _walk(sessionId, from,
-        PlayOrderDirection.backward, 'off', totalCount, false, issues);
+    final forward = await _walk(
+      sessionId,
+      from,
+      PlayOrderDirection.forward,
+      'off',
+      totalCount,
+      preferred == null,
+      issues,
+    );
+    final target =
+        forward ??
+        await _walk(
+          sessionId,
+          from,
+          PlayOrderDirection.backward,
+          'off',
+          totalCount,
+          false,
+          issues,
+        );
     return PlaybackTargetResolution(target, issues: List.unmodifiable(issues));
   }
 
@@ -78,8 +102,15 @@ class PlaybackTargetResolver {
     final issues = <PlaybackIssue>[];
     PlaybackTarget? target;
     if (offline) {
-      target = await _walk(sessionId, fromPlayPosition, direction, repeatMode,
-          totalCount, includeStart, issues);
+      target = await _walk(
+        sessionId,
+        fromPlayPosition,
+        direction,
+        repeatMode,
+        totalCount,
+        includeStart,
+        issues,
+      );
     } else {
       final step = direction == PlayOrderDirection.forward ? 1 : -1;
       var position = fromPlayPosition + (includeStart ? 0 : step);
@@ -87,8 +118,11 @@ class PlaybackTargetResolver {
         if (repeatMode != 'all') return const PlaybackTargetResolution(null);
         position = step > 0 ? 0 : totalCount - 1;
       }
-      final entries = await _repository.getPlaybackEntries(sessionId,
-          startPlayPosition: position, limit: 1);
+      final entries = await _repository.getPlaybackEntries(
+        sessionId,
+        startPlayPosition: position,
+        limit: 1,
+      );
       if (entries.isNotEmpty) target = await _target(entries.first, issues);
     }
     return PlaybackTargetResolution(target, issues: List.unmodifiable(issues));
@@ -102,7 +136,7 @@ class PlaybackTargetResolver {
   /// the issues found on the way. Uuids the library doesn't know are
   /// dropped.
   Future<({List<String> playable, List<PlaybackIssue> issues})>
-      filterPlayableOffline(List<String> uuids) async {
+  filterPlayableOffline(List<String> uuids) async {
     final sources = await _repository.getLocalSourcesForUuids(uuids);
     final local = <String, bool>{};
     final found = <List<PlaybackIssue>>[];
@@ -117,17 +151,22 @@ class PlaybackTargetResolver {
           () async {
             final own = <PlaybackIssue>[];
             found.add(own);
-            local[entry.key] = await _localFile(entry.key,
-                    entry.value.filePath, entry.value.downloadedCodec, own) !=
+            local[entry.key] =
+                await _localFile(
+                  entry.key,
+                  entry.value.filePath,
+                  entry.value.downloadedCodec,
+                  own,
+                ) !=
                 null;
-          }()
+          }(),
       ]);
     }
     final issues = <PlaybackIssue>[for (final own in found) ...own];
     return (
       playable: [
         for (final uuid in uuids)
-          if (local[uuid] ?? false) uuid
+          if (local[uuid] ?? false) uuid,
       ],
       issues: List<PlaybackIssue>.unmodifiable(issues),
     );
@@ -136,10 +175,17 @@ class PlaybackTargetResolver {
   /// The one local-playability rule: the path [uuid] plays from when the
   /// download is usable, decodable, not suspected and on disk; a recorded
   /// path missing on disk adds a [LocalFileMissing] issue.
-  Future<String?> _localFile(String uuid, String? filePath,
-      String? downloadedCodec, List<PlaybackIssue> issues) async {
+  Future<String?> _localFile(
+    String uuid,
+    String? filePath,
+    String? downloadedCodec,
+    List<PlaybackIssue> issues,
+  ) async {
     final path = _localSources.localPathOf(
-        uuid: uuid, filePath: filePath, downloadedCodec: downloadedCodec);
+      uuid: uuid,
+      filePath: filePath,
+      downloadedCodec: downloadedCodec,
+    );
     if (path == null) return null;
     if (await _fileExists(path)) return path;
     issues.add(LocalFileMissing(uuid, path));
@@ -147,16 +193,30 @@ class PlaybackTargetResolver {
   }
 
   Future<PlaybackTarget> _target(
-      QueuePlaybackEntry entry, List<PlaybackIssue> issues) async {
+    QueuePlaybackEntry entry,
+    List<PlaybackIssue> issues,
+  ) async {
     final path = await _localFile(
-        entry.uuidId, entry.filePath, entry.downloadedCodec, issues);
+      entry.uuidId,
+      entry.filePath,
+      entry.downloadedCodec,
+      issues,
+    );
     return PlaybackTarget(
-        entry, path != null ? PlaybackSourceKind.local : PlaybackSourceKind.remote);
+      entry,
+      path != null ? PlaybackSourceKind.local : PlaybackSourceKind.remote,
+    );
   }
 
-  Future<PlaybackTarget?> _walk(int sessionId, int from, PlayOrderDirection direction,
-      String repeatMode, int totalCount, bool includeStart,
-      List<PlaybackIssue> issues) async {
+  Future<PlaybackTarget?> _walk(
+    int sessionId,
+    int from,
+    PlayOrderDirection direction,
+    String repeatMode,
+    int totalCount,
+    bool includeStart,
+    List<PlaybackIssue> issues,
+  ) async {
     final entries = await _repository.getPlaybackEntries(sessionId);
     if (entries.isEmpty) return null;
     final byPosition = {for (final entry in entries) entry.playPosition: entry};

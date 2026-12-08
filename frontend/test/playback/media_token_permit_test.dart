@@ -83,23 +83,32 @@ void main() {
     removed = [];
     stops = 0;
     var currentIndex = 0;
-    when(() => player.positionDiscontinuityStream)
-        .thenAnswer((_) => const Stream.empty());
+    when(
+      () => player.positionDiscontinuityStream,
+    ).thenAnswer((_) => const Stream.empty());
     when(() => player.playing).thenReturn(false);
     when(() => player.processingState).thenReturn(ja.ProcessingState.ready);
     when(() => player.duration).thenReturn(null);
     when(() => player.speed).thenReturn(1.0);
     when(() => player.errorStream).thenAnswer((_) => const Stream.empty());
-    when(() => player.setAudioSources(any(),
+    when(
+      () => player.setAudioSources(
+        any(),
         initialIndex: any(named: 'initialIndex'),
-        initialPosition: any(named: 'initialPosition'))).thenAnswer((inv) async {
-      seeded.add(List<ja.AudioSource>.from(
-          inv.positionalArguments.first as List<ja.AudioSource>));
+        initialPosition: any(named: 'initialPosition'),
+      ),
+    ).thenAnswer((inv) async {
+      seeded.add(
+        List<ja.AudioSource>.from(
+          inv.positionalArguments.first as List<ja.AudioSource>,
+        ),
+      );
       currentIndex = inv.namedArguments[#initialIndex] as int? ?? 0;
       return const Duration(minutes: 3);
     });
-    when(() => player.seek(any(), index: any(named: 'index')))
-        .thenAnswer((inv) async {
+    when(() => player.seek(any(), index: any(named: 'index'))).thenAnswer((
+      inv,
+    ) async {
       final index = inv.namedArguments[#index] as int?;
       if (index != null) currentIndex = index;
     });
@@ -118,20 +127,25 @@ void main() {
     when(() => player.dispose()).thenAnswer((_) async {});
     when(() => player.currentIndex).thenAnswer((_) => currentIndex);
     when(() => player.position).thenReturn(const Duration(seconds: 42));
-    when(() => player.playerStateStream).thenAnswer((_) => const Stream.empty());
+    when(
+      () => player.playerStateStream,
+    ).thenAnswer((_) => const Stream.empty());
     when(() => player.positionStream).thenAnswer((_) => const Stream.empty());
     when(() => player.durationStream).thenAnswer((_) => const Stream.empty());
-    when(() => player.currentIndexStream)
-        .thenAnswer((_) => indexController.stream);
+    when(
+      () => player.currentIndexStream,
+    ).thenAnswer((_) => indexController.stream);
   });
 
   tearDown(() => indexController.close());
 
   JustAudioEngine engine({TokenPermit? mediaTokenPermit}) {
-    final e = JustAudioEngine(player,
-        streamBaseUrl: 'http://scope:9',
-        streamMediaToken: 'media-token-A',
-        mediaTokenPermit: mediaTokenPermit);
+    final e = JustAudioEngine(
+      player,
+      streamBaseUrl: 'http://scope:9',
+      streamMediaToken: 'media-token-A',
+      mediaTokenPermit: mediaTokenPermit,
+    );
     addTearDown(e.dispose);
     return e;
   }
@@ -201,15 +215,17 @@ void main() {
       expect(seeded.single.every(_tokened), isTrue);
     });
 
-    test('a negative verdict (or the bound): handed over without the token',
-        () async {
-      permit.pending = Completer<void>();
-      final e = engine(mediaTokenPermit: permit);
-      await e.setSeed([_entry(1)], currentItemId: 1);
-      permit.pending!.complete();
-      await pumpEventQueue();
-      expect(seeded.single.any(_tokened), isFalse);
-    });
+    test(
+      'a negative verdict (or the bound): handed over without the token',
+      () async {
+        permit.pending = Completer<void>();
+        final e = engine(mediaTokenPermit: permit);
+        await e.setSeed([_entry(1)], currentItemId: 1);
+        permit.pending!.complete();
+        await pumpEventQueue();
+        expect(seeded.single.any(_tokened), isFalse);
+      },
+    );
 
     test('a newer seed during the wait supersedes it', () async {
       permit.pending = Completer<void>();
@@ -229,51 +245,60 @@ void main() {
   // Only the current item's source can make a seed wait; a downloaded current
   // item never waits (its stream neighbours get the token at the next
   // verification).
-  test('a downloaded current item with a stream neighbour does not wait',
-      () async {
-    permit.pending = Completer<void>();
-    final e = engine(mediaTokenPermit: permit);
-    await e.setSeed([_entry(1, filePath: '/dl/u1.m4a'), _entry(2)],
-        currentItemId: 1);
-    await pumpEventQueue();
-    expect(seeded, hasLength(1));
-    expect(permit.settles, 0);
-    expect(_tokened(seeded.single[1]), isFalse);
-  });
+  test(
+    'a downloaded current item with a stream neighbour does not wait',
+    () async {
+      permit.pending = Completer<void>();
+      final e = engine(mediaTokenPermit: permit);
+      await e.setSeed([
+        _entry(1, filePath: '/dl/u1.m4a'),
+        _entry(2),
+      ], currentItemId: 1);
+      await pumpEventQueue();
+      expect(seeded, hasLength(1));
+      expect(permit.settles, 0);
+      expect(_tokened(seeded.single[1]), isFalse);
+    },
+  );
 
   // Work issued while the seed waits for its verdict still finds the native
   // source the seed hands over.
   group('work issued while the seed waits', () {
-    test('a quality rebuild of the current item reaches the native player',
-        () async {
-      permit.pending = Completer<void>();
-      final e = engine(mediaTokenPermit: permit);
-      await e.setSeed([_entry(1), _entry(2)], currentItemId: 1);
-      await pumpEventQueue();
-      await e.rebuildCurrentSource('256', Duration.zero);
-      permit.allow = true;
-      permit.pending!.complete();
-      await pumpEventQueue();
-      expect(seeded, hasLength(1));
-      expect(removed, [0]);
-      expect(inserted.single.$1, 0);
-      expect(_uri(inserted.single.$2).queryParameters['quality'], '256');
-    });
+    test(
+      'a quality rebuild of the current item reaches the native player',
+      () async {
+        permit.pending = Completer<void>();
+        final e = engine(mediaTokenPermit: permit);
+        await e.setSeed([_entry(1), _entry(2)], currentItemId: 1);
+        await pumpEventQueue();
+        await e.rebuildCurrentSource('256', Duration.zero);
+        permit.allow = true;
+        permit.pending!.complete();
+        await pumpEventQueue();
+        expect(seeded, hasLength(1));
+        expect(removed, [0]);
+        expect(inserted.single.$1, 0);
+        expect(_uri(inserted.single.$2).queryParameters['quality'], '256');
+      },
+    );
 
-    test('a download finishing replaces the native stream by the file',
-        () async {
-      permit.pending = Completer<void>();
-      final e = engine(mediaTokenPermit: permit);
-      await e.setSeed([_entry(1), _entry(2)], currentItemId: 1);
-      await pumpEventQueue();
-      await e.refreshLoadedSourcesForAvailabilityChanges(
-          [_entry(2, filePath: '/dl/u2.m4a')]);
-      permit.allow = true;
-      permit.pending!.complete();
-      await pumpEventQueue();
-      expect(removed, [1]);
-      expect(_uri(inserted.single.$2).scheme, 'file');
-    });
+    test(
+      'a download finishing replaces the native stream by the file',
+      () async {
+        permit.pending = Completer<void>();
+        final e = engine(mediaTokenPermit: permit);
+        await e.setSeed([_entry(1), _entry(2)], currentItemId: 1);
+        await pumpEventQueue();
+        await e.refreshLoadedSourcesForAvailabilityChanges([
+          _entry(2, filePath: '/dl/u2.m4a'),
+        ]);
+        permit.allow = true;
+        permit.pending!.complete();
+        await pumpEventQueue();
+        expect(removed, [1]);
+        expect(_uri(inserted.single.$2).scheme, 'file');
+      },
+    );
   });
 
   group('the next verification', () {
@@ -285,9 +310,12 @@ void main() {
         'current item included (back to its position); local files are left '
         'alone', () async {
       final e = engine(mediaTokenPermit: permit);
-      await e.setSeed(
-          [_entry(1), _entry(2), _entry(3, filePath: '/dl/u3.m4a'), _entry(4)],
-          currentItemId: 1);
+      await e.setSeed([
+        _entry(1),
+        _entry(2),
+        _entry(3, filePath: '/dl/u3.m4a'),
+        _entry(4),
+      ], currentItemId: 1);
       await pumpEventQueue();
       expect(seeded.single.any(_tokened), isFalse);
 
@@ -298,8 +326,9 @@ void main() {
       expect(removed.toSet(), {0, 1, 3}, reason: 'items 1, 2 and 4');
       expect(inserted.map((i) => i.$1).toSet(), {0, 1, 3});
       expect(inserted.every((i) => _tokened(i.$2)), isTrue);
-      verify(() => player.seek(const Duration(seconds: 42), index: 0))
-          .called(1);
+      verify(
+        () => player.seek(const Duration(seconds: 42), index: 0),
+      ).called(1);
     });
 
     // The Verified edge reaches both the waiting seed and the binding's
@@ -338,8 +367,9 @@ void main() {
       // stream by the file.
       removed.clear();
       inserted.clear();
-      await e.refreshLoadedSourcesForAvailabilityChanges(
-          [_entry(2, filePath: '/dl/u2.m4a')]);
+      await e.refreshLoadedSourcesForAvailabilityChanges([
+        _entry(2, filePath: '/dl/u2.m4a'),
+      ]);
       await pumpEventQueue();
       expect(removed, [1]);
       expect(_uri(inserted.single.$2).scheme, 'file');
@@ -349,10 +379,13 @@ void main() {
     // current item can start (as a new seed does).
     test('a current item whose load failed is reset (stop) before its '
         'replacement', () async {
-      when(() => player.setAudioSources(any(),
-              initialIndex: any(named: 'initialIndex'),
-              initialPosition: any(named: 'initialPosition')))
-          .thenThrow(ja.PlayerException(401, 'unauthorized', 0));
+      when(
+        () => player.setAudioSources(
+          any(),
+          initialIndex: any(named: 'initialIndex'),
+          initialPosition: any(named: 'initialPosition'),
+        ),
+      ).thenThrow(ja.PlayerException(401, 'unauthorized', 0));
       final e = engine(mediaTokenPermit: permit);
       await e.setSeed([_entry(1)], currentItemId: 1);
       await pumpEventQueue();
@@ -393,9 +426,11 @@ void main() {
         'are left alone; the engine does not stop itself', () async {
       permit.allow = true;
       final e = engine(mediaTokenPermit: permit);
-      await e.setSeed(
-          [_entry(1), _entry(2, filePath: '/dl/u2.m4a'), _entry(3)],
-          currentItemId: 1);
+      await e.setSeed([
+        _entry(1),
+        _entry(2, filePath: '/dl/u2.m4a'),
+        _entry(3),
+      ], currentItemId: 1);
       await pumpEventQueue();
       expect(_tokened(seeded.single[0]), isTrue);
 
@@ -407,38 +442,43 @@ void main() {
       expect(removed.toSet(), {0, 2});
       expect(inserted.map((i) => i.$1).toSet(), {0, 2});
       expect(inserted.any((i) => _tokened(i.$2)), isFalse);
-      verify(() => player.seek(const Duration(seconds: 42), index: 0))
-          .called(1);
+      verify(
+        () => player.seek(const Duration(seconds: 42), index: 0),
+      ).called(1);
     });
 
-    test('ahead only (a failed check): the current item keeps its source',
-        () async {
-      permit.allow = true;
-      final e = engine(mediaTokenPermit: permit);
-      await e.setSeed([_entry(1), _entry(2), _entry(3)], currentItemId: 1);
-      await pumpEventQueue();
-      permit.allow = false;
-      await e.releaseRemoteSources(includeCurrent: false);
-      await pumpEventQueue();
-      expect(removed.toSet(), {1, 2});
-      expect(inserted.any((i) => _tokened(i.$2)), isFalse);
+    test(
+      'ahead only (a failed check): the current item keeps its source',
+      () async {
+        permit.allow = true;
+        final e = engine(mediaTokenPermit: permit);
+        await e.setSeed([_entry(1), _entry(2), _entry(3)], currentItemId: 1);
+        await pumpEventQueue();
+        permit.allow = false;
+        await e.releaseRemoteSources(includeCurrent: false);
+        await pumpEventQueue();
+        expect(removed.toSet(), {1, 2});
+        expect(inserted.any((i) => _tokened(i.$2)), isFalse);
 
-      // ...and the next verification gives them the token back.
-      removed.clear();
-      inserted.clear();
-      permit.allow = true;
-      await e.refreshWithheldMediaTokens();
-      await pumpEventQueue();
-      expect(removed.toSet(), {1, 2});
-      expect(inserted.every((i) => _tokened(i.$2)), isTrue);
-    });
+        // ...and the next verification gives them the token back.
+        removed.clear();
+        inserted.clear();
+        permit.allow = true;
+        await e.refreshWithheldMediaTokens();
+        await pumpEventQueue();
+        expect(removed.toSet(), {1, 2});
+        expect(inserted.every((i) => _tokened(i.$2)), isTrue);
+      },
+    );
 
     test('a local current item keeps playing (no stop); the stream sources '
         'lose the token', () async {
       permit.allow = true;
       final e = engine(mediaTokenPermit: permit);
-      await e.setSeed([_entry(1, filePath: '/dl/u1.m4a'), _entry(2)],
-          currentItemId: 1);
+      await e.setSeed([
+        _entry(1, filePath: '/dl/u1.m4a'),
+        _entry(2),
+      ], currentItemId: 1);
       await pumpEventQueue();
       permit.allow = false;
       await e.releaseRemoteSources(includeCurrent: true);
@@ -455,19 +495,29 @@ void main() {
     test('Verified refreshes, a different server releases everything, a '
         'failed check / signed out / no session release what is ahead; a '
         'pending verdict does nothing', () {
-      expect(mediaTokenActionFor(const BindingVerified(token: 't', instanceId: 'i')),
-          MediaTokenAction.refresh);
       expect(
-          mediaTokenActionFor(const BindingDifferentServer(
-              boundInstanceId: 'a', serverInstanceId: 'b')),
-          MediaTokenAction.releaseAll);
+        mediaTokenActionFor(const BindingVerified(token: 't', instanceId: 'i')),
+        MediaTokenAction.refresh,
+      );
+      expect(
+        mediaTokenActionFor(
+          const BindingDifferentServer(
+            boundInstanceId: 'a',
+            serverInstanceId: 'b',
+          ),
+        ),
+        MediaTokenAction.releaseAll,
+      );
       for (final s in <BindingGateState>[
         BindingUnverified(StateError('x')),
         const BindingSignedOut(),
         const BindingNoSession(),
       ]) {
-        expect(mediaTokenActionFor(s), MediaTokenAction.releaseAhead,
-            reason: '$s');
+        expect(
+          mediaTokenActionFor(s),
+          MediaTokenAction.releaseAhead,
+          reason: '$s',
+        );
       }
       for (final s in <BindingGateState>[
         const BindingIdle(),
@@ -479,30 +529,39 @@ void main() {
 
     test('streams count as unavailable (like offline) while offline or '
         'while the check failed; not while a verdict is pending', () {
-      expect(remoteStreamsUnavailable(offline: true, gate: const BindingIdle()),
-          isTrue);
       expect(
-          remoteStreamsUnavailable(
-              offline: false, gate: BindingUnverified(StateError('x'))),
-          isTrue);
+        remoteStreamsUnavailable(offline: true, gate: const BindingIdle()),
+        isTrue,
+      );
+      expect(
+        remoteStreamsUnavailable(
+          offline: false,
+          gate: BindingUnverified(StateError('x')),
+        ),
+        isTrue,
+      );
       for (final gate in <BindingGateState>[
         const BindingIdle(),
         const BindingVerifying(),
         const BindingVerified(token: 't', instanceId: 'i'),
       ]) {
-        expect(remoteStreamsUnavailable(offline: false, gate: gate), isFalse,
-            reason: '$gate');
+        expect(
+          remoteStreamsUnavailable(offline: false, gate: gate),
+          isFalse,
+          reason: '$gate',
+        );
       }
     });
 
     // The one predicate the engine, the queue player and the playback requests
     // read.
-    test('streamsUnavailableProvider reads the offline flag and the gate',
-        () {
-      final gate = _StateGate(const BindingVerified(token: 't', instanceId: 'i'));
-      final c = ProviderContainer(overrides: [
-        serverBindingGateProvider.overrideWithValue(gate),
-      ]);
+    test('streamsUnavailableProvider reads the offline flag and the gate', () {
+      final gate = _StateGate(
+        const BindingVerified(token: 't', instanceId: 'i'),
+      );
+      final c = ProviderContainer(
+        overrides: [serverBindingGateProvider.overrideWithValue(gate)],
+      );
       addTearDown(c.dispose);
       final unavailable = c.read(streamsUnavailableProvider);
       expect(unavailable(), isFalse);

@@ -12,11 +12,7 @@ class ArtistCard extends ConsumerWidget {
   final ArtistUI artist;
   final VoidCallback onTap;
 
-  const ArtistCard({
-    super.key,
-    required this.artist,
-    required this.onTap,
-  });
+  const ArtistCard({super.key, required this.artist, required this.onTap});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {

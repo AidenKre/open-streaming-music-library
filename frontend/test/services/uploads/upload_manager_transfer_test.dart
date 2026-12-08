@@ -46,8 +46,7 @@ void main() {
     await h.pump();
   }
 
-  test('a third transfer waits for a slot and starts when one ends',
-      () async {
+  test('a third transfer waits for a slot and starts when one ends', () async {
     h.feature = _limits(2);
     await addThree();
 
@@ -60,8 +59,9 @@ void main() {
     first.complete();
     await h.pump();
 
-    expect({for (final p in h.api.openPuts) p.itemUuid},
-        ({'u-2', 'u-3'}..remove(first.itemUuid))..add('u-4'));
+    expect({
+      for (final p in h.api.openPuts) p.itemUuid,
+    }, ({'u-2', 'u-3'}..remove(first.itemUuid))..add('u-4'));
     expect(h.api.puts, hasLength(3));
   });
 
@@ -79,8 +79,10 @@ void main() {
     }
     final first = h.api.puts.firstWhere((p) => p.itemUuid == 'u-2');
     expect(first.expectedLength, 3);
-    expect(first.expectedSha256,
-        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    expect(
+      first.expectedSha256,
+      'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    );
   });
 
   for (final (receives, expected) in [(1, 1), (null, 1), (5, 3), (2, 2)]) {
@@ -115,12 +117,13 @@ void main() {
   });
 
   Future<List<Object?>> contentReceipts() async => [
-    for (final r in await h.db
-        .customSelect(
-          "SELECT receipt_json FROM durable_submissions "
-          "WHERE kind = 'upload_content' ORDER BY operation_uuid",
-        )
-        .get())
+    for (final r
+        in await h.db
+            .customSelect(
+              "SELECT receipt_json FROM durable_submissions "
+              "WHERE kind = 'upload_content' ORDER BY operation_uuid",
+            )
+            .get())
       jsonDecode(r.read<String>('receipt_json')),
   ];
 
@@ -138,22 +141,28 @@ void main() {
     ]);
   });
 
-  test('a transfer the item status settles stores the same short receipt',
-      () async {
-    h.feature = _limits(1);
-    h.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
-        state: 'review_ready',
-        receivedBytes: 3,
-        error: {'code': 'some_code', 'message': 'a message from the server'}));
-    await h.verify();
-    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
-    await h.pump();
+  test(
+    'a transfer the item status settles stores the same short receipt',
+    () async {
+      h.feature = _limits(1);
+      h.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(
+          item,
+          state: 'review_ready',
+          receivedBytes: 3,
+          error: {'code': 'some_code', 'message': 'a message from the server'},
+        ),
+      );
+      await h.verify();
+      await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+      await h.pump();
 
-    expect(h.api.puts, isEmpty);
-    expect(await contentReceipts(), [
-      {'item_uuid': 'u-2', 'state': 'review_ready', 'review_version': 0},
-    ]);
-  });
+      expect(h.api.puts, isEmpty);
+      expect(await contentReceipts(), [
+        {'item_uuid': 'u-2', 'state': 'review_ready', 'review_version': 0},
+      ]);
+    },
+  );
 
   test('a transfer whose receipt was stored in the earlier shape (the whole '
       'item) is still read', () async {
@@ -189,9 +198,11 @@ void main() {
     await h.pump();
 
     expect((await h.states())['u-2'], 'imported');
-    expect(h.api.calls.where((c) => c.contains('u-2')),
-        before.where((c) => c.contains('u-2')),
-        reason: 'the stored answer is used: no status read, no second PUT');
+    expect(
+      h.api.calls.where((c) => c.contains('u-2')),
+      before.where((c) => c.contains('u-2')),
+      reason: 'the stored answer is used: no status read, no second PUT',
+    );
   });
 
   int putsOf(String item) =>
@@ -205,8 +216,9 @@ void main() {
 
     h.api.openPuts
         .firstWhere((p) => p.itemUuid == 'u-2')
-        .fail(apiError(503, 'upload_slots_busy',
-            retryable: true, retryAfterS: 5));
+        .fail(
+          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 5),
+        );
     await h.pump();
     // The other loop is still sending; the refused file waits for its own.
     expect({for (final p in h.api.openPuts) p.itemUuid}, {'u-3'});
@@ -244,8 +256,9 @@ void main() {
     for (final item in refused) {
       h.api.openPuts
           .firstWhere((p) => p.itemUuid == item)
-          .fail(apiError(503, 'upload_slots_busy',
-              retryable: true, retryAfterS: 5));
+          .fail(
+            apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 5),
+          );
       await h.pump();
     }
     for (final item in refused) {
@@ -271,7 +284,11 @@ void main() {
     h.api.openPuts.single.fail(const TokenWithheldException());
     await h.pump();
 
-    expect(putsOf('u-2'), 2, reason: 'no clock was advanced and no timer fired');
+    expect(
+      putsOf('u-2'),
+      2,
+      reason: 'no clock was advanced and no timer fired',
+    );
   });
 
   test('the manager is rebuilt while one loop waits: the other loops start, '
@@ -286,8 +303,9 @@ void main() {
     await h.pump();
     h.api.openPuts
         .firstWhere((p) => p.itemUuid == 'u-2')
-        .fail(apiError(503, 'upload_slots_busy',
-            retryable: true, retryAfterS: 5));
+        .fail(
+          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 5),
+        );
     await h.pump();
     expect({for (final p in h.api.openPuts) p.itemUuid}, {'u-3', 'u-4'});
 
@@ -301,8 +319,9 @@ void main() {
 
     api.openPuts
         .firstWhere((p) => p.itemUuid == 'u-2')
-        .fail(apiError(503, 'upload_slots_busy',
-            retryable: true, retryAfterS: 5));
+        .fail(
+          apiError(503, 'upload_slots_busy', retryable: true, retryAfterS: 5),
+        );
     await h.pump();
     expect({for (final p in api.openPuts) p.itemUuid}, {'u-3', 'u-4'});
     expect(putsOf('u-2'), 1);
@@ -355,12 +374,12 @@ void main() {
     final ofFirst = <int?>[];
     final ofSecond = <int?>[];
     var setChanges = 0;
-    h.manager.progressOf('u-2').addListener(
-      () => ofFirst.add(h.manager.progressOf('u-2').value),
-    );
-    h.manager.progressOf('u-3').addListener(
-      () => ofSecond.add(h.manager.progressOf('u-3').value),
-    );
+    h.manager
+        .progressOf('u-2')
+        .addListener(() => ofFirst.add(h.manager.progressOf('u-2').value));
+    h.manager
+        .progressOf('u-3')
+        .addListener(() => ofSecond.add(h.manager.progressOf('u-3').value));
     h.manager.progress.addListener(() => setChanges++);
 
     first.onProgress!(2);
@@ -371,8 +390,11 @@ void main() {
     expect(setChanges, 0);
     expect(h.manager.progressOf('u-2').value, 3);
     expect(h.manager.progressOf('u-3').value, 1);
-    expect(h.manager.progressOf('u-4').value, isNull,
-        reason: 'an item that is not transferring is unknown, not 0');
+    expect(
+      h.manager.progressOf('u-4').value,
+      isNull,
+      reason: 'an item that is not transferring is unknown, not 0',
+    );
   });
 
   test('after 10 transfers ended with no listener left, the manager keeps '
@@ -435,10 +457,11 @@ void main() {
 
     h.api.onGetItem = (item) async => UploadItem.fromJson(
       item == 'u-2'
-          ? itemJson(item, state: 'failed', error: {
-              'code': 'upload_digest_mismatch',
-              'retryable': false,
-            })
+          ? itemJson(
+              item,
+              state: 'failed',
+              error: {'code': 'upload_digest_mismatch', 'retryable': false},
+            )
           : itemJson(item),
     );
     h.api.openPuts.single.fail(

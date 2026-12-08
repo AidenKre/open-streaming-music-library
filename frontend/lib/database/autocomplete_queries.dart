@@ -69,8 +69,6 @@ mixin _AutocompleteQueries on _$AppDatabase {
 
   /// Escapes the LIKE metacharacters in user input so a typed `%` or `_` is a
   /// literal, not a wildcard (paired with `ESCAPE '\'` in the queries).
-  static String _escapeLike(String s) => s
-      .replaceAll('\\', '\\\\')
-      .replaceAll('%', '\\%')
-      .replaceAll('_', '\\_');
+  static String _escapeLike(String s) =>
+      s.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 }

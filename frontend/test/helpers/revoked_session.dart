@@ -65,7 +65,12 @@ class RevokedServer extends http.BaseClient {
 /// stored sign-in in an in-memory secure store, and a verified binding row.
 class RevokedSession {
   RevokedSession._(
-      this.db, this.store, this.storeDirectory, this.server, this.container);
+    this.db,
+    this.store,
+    this.storeDirectory,
+    this.server,
+    this.container,
+  );
 
   final AppDatabase db;
   final CredentialStore store;
@@ -79,10 +84,13 @@ class RevokedSession {
     List<Override> overrides = const [],
   }) async {
     final db = AppDatabase(NativeDatabase.memory());
-    final storeDirectory =
-        await Directory.systemTemp.createTemp('revoked_session_');
-    final store =
-        CredentialStore(secure: FakeSecureBackend(), directory: storeDirectory);
+    final storeDirectory = await Directory.systemTemp.createTemp(
+      'revoked_session_',
+    );
+    final store = CredentialStore(
+      secure: FakeSecureBackend(),
+      directory: storeDirectory,
+    );
     await store.save(testCredentials);
     final server = RevokedServer();
     SharedPreferences.setMockInitialValues({'serverUrl': 'http://s'});

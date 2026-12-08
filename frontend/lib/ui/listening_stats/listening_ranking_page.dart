@@ -177,10 +177,7 @@ class _ListeningRankingPageState extends ConsumerState<ListeningRankingPage> {
         controller: _scroll,
         slivers: [
           SliverPadding(
-            padding: ShellChromeInsets.padEnd(
-              context,
-              const EdgeInsets.all(8),
-            ),
+            padding: ShellChromeInsets.padEnd(context, const EdgeInsets.all(8)),
             sliver: SliverMainAxisGroup(
               slivers: [
                 SliverGrid(

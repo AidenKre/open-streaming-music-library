@@ -41,8 +41,9 @@ Map<String, dynamic> _report({
   'status': status,
   'no_duplicates_found': serverSays ?? matches.isEmpty,
   'exact': exact is Map && exact.isEmpty ? _layer() : exact,
-  'fingerprint':
-      fingerprint is Map && fingerprint.isEmpty ? _layer() : fingerprint,
+  'fingerprint': fingerprint is Map && fingerprint.isEmpty
+      ? _layer()
+      : fingerprint,
   'matches': matches,
 };
 
@@ -59,15 +60,15 @@ Map<String, dynamic> _libraryMatch({
   'available': available,
   'track': available
       ? (track ??
-          {
-            'title': 'Song',
-            'artist': 'Band',
-            'album': 'Record',
-            'codec': 'mp3',
-            'bitrate_kbps': 320.0,
-            'sample_rate_hz': 44100,
-            'duration_s': 201.5,
-          })
+            {
+              'title': 'Song',
+              'artist': 'Band',
+              'album': 'Record',
+              'codec': 'mp3',
+              'bitrate_kbps': 320.0,
+              'sample_rate_hz': 44100,
+              'duration_s': 201.5,
+            })
       : null,
   'staged_item': null,
 };
@@ -118,8 +119,10 @@ void main() {
     });
 
     test('absent (a server without the field) also means not checked', () {
-      expect(UploadItem.fromJson(_item(null, present: false)).duplicateCheck,
-          isNull);
+      expect(
+        UploadItem.fromJson(_item(null, present: false)).duplicateCheck,
+        isNull,
+      );
     });
 
     test('an empty complete report is a report, not null', () {
@@ -136,16 +139,17 @@ void main() {
         'none',
         <Object?>[],
         {'version': 1, 'status': 'complete', 'matches': 'x'},
-        _report(matches: [
-          {'subject_kind': 'library_track', 'kind': 'exact'},
-        ]),
+        _report(
+          matches: [
+            {'subject_kind': 'library_track', 'kind': 'exact'},
+          ],
+        ),
       ]) {
         final item = UploadItem.fromJson(_item(bad));
         final check = item.duplicateCheck;
         expect(check, isNotNull, reason: '$bad');
         expect(check!.isReadable, isFalse, reason: '$bad');
-        expect(check.noDuplicatesFound(layers: _both), isFalse,
-            reason: '$bad');
+        expect(check.noDuplicatesFound(layers: _both), isFalse, reason: '$bad');
         expect(item.filename, 'Song.flac');
       }
     });
@@ -249,8 +253,10 @@ void main() {
     });
 
     test('asking about no layer is a usage error', () {
-      expect(() => _parse(_report()).noDuplicatesFound(layers: {}),
-          throwsArgumentError);
+      expect(
+        () => _parse(_report()).noDuplicatesFound(layers: {}),
+        throwsArgumentError,
+      );
     });
   });
 
@@ -288,10 +294,9 @@ void main() {
     });
 
     test('a gone track reads as unavailable with no summary', () {
-      final match =
-          _parse(_report(matches: [_libraryMatch(available: false)]))
-              .matches
-              .single;
+      final match = _parse(
+        _report(matches: [_libraryMatch(available: false)]),
+      ).matches.single;
 
       final subject = match.subject as LibraryTrackSubject;
       expect(subject.available, isFalse);
@@ -300,15 +305,17 @@ void main() {
     });
 
     test('integer numbers are accepted where the server sends floats', () {
-      final json = _libraryMatch(track: {
-        'title': null,
-        'artist': null,
-        'album': null,
-        'codec': null,
-        'bitrate_kbps': 320,
-        'sample_rate_hz': null,
-        'duration_s': 200,
-      })..['score'] = 1;
+      final json = _libraryMatch(
+        track: {
+          'title': null,
+          'artist': null,
+          'album': null,
+          'codec': null,
+          'bitrate_kbps': 320,
+          'sample_rate_hz': null,
+          'duration_s': 200,
+        },
+      )..['score'] = 1;
       final match = _parse(_report(matches: [json])).matches.single;
 
       expect(match.score, 1.0);
@@ -319,15 +326,19 @@ void main() {
     });
 
     test('a subject kind the client does not know is kept, not dropped', () {
-      final check = _parse(_report(matches: [
-        {
-          'subject_kind': 'remote_track',
-          'kind': 'exact',
-          'band': 'exact',
-          'score': null,
-          'available': true,
-        },
-      ]));
+      final check = _parse(
+        _report(
+          matches: [
+            {
+              'subject_kind': 'remote_track',
+              'kind': 'exact',
+              'band': 'exact',
+              'score': null,
+              'available': true,
+            },
+          ],
+        ),
+      );
 
       expect(check.matches, hasLength(1));
       expect(check.matches.single.subject, isA<UnknownDuplicateSubject>());
@@ -339,9 +350,9 @@ void main() {
     });
 
     test('matches are complete: more than five are all kept', () {
-      final check = _parse(_report(matches: [
-        for (var i = 0; i < 12; i++) _stagedMatch(),
-      ]));
+      final check = _parse(
+        _report(matches: [for (var i = 0; i < 12; i++) _stagedMatch()]),
+      );
 
       expect(check.matches, hasLength(12));
     });
@@ -358,8 +369,7 @@ void main() {
       ]) {
         final check = _parse(_report(matches: [bad]));
         expect(check.isReadable, isFalse, reason: '$bad');
-        expect(check.noDuplicatesFound(layers: _both), isFalse,
-            reason: '$bad');
+        expect(check.noDuplicatesFound(layers: _both), isFalse, reason: '$bad');
       }
       expect(_parse({..._report(), 'matches': 'none'}).isReadable, isFalse);
       expect(_parse(_report()..remove('matches')).isReadable, isFalse);
@@ -383,22 +393,30 @@ void main() {
     // fingerprint layer that did not run; the page says what was compared,
     // never "No duplicates found".
     test('reads as a partial check, not as no duplicates', () {
-      final item = UploadItem.fromJson(_item(_report(
-        exact: _layer(pending: null, failed: null, notComparable: null),
-        fingerprint: _layer(
-          state: 'not_run',
-          pending: null,
-          failed: null,
-          notComparable: null,
+      final item = UploadItem.fromJson(
+        _item(
+          _report(
+            exact: _layer(pending: null, failed: null, notComparable: null),
+            fingerprint: _layer(
+              state: 'not_run',
+              pending: null,
+              failed: null,
+              notComparable: null,
+            ),
+          ),
         ),
-      )));
+      );
 
-      expect(DuplicateBanners.of(item).coverage,
-          'No matches among what could be compared');
+      expect(
+        DuplicateBanners.of(item).coverage,
+        'No matches among what could be compared',
+      );
       final summary = DuplicateSummary.of([item]);
       expect(summary.line, 'No matches among what could be compared');
-      expect(summary.footnotes,
-          contains('Part of your library could not be compared'));
+      expect(
+        summary.footnotes,
+        contains('Part of your library could not be compared'),
+      );
       expect(summary.line, isNot('No duplicates found'));
     });
   });

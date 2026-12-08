@@ -353,7 +353,9 @@ class DuplicatesController extends ChangeNotifier
       _notify();
     }
     try {
-      final dto = await _ref.read(libraryToolsApiProvider).duplicateSummary(waitForBinding: false);
+      final dto = await _ref
+          .read(libraryToolsApiProvider)
+          .duplicateSummary(waitForBinding: false);
       if (_disposed || seq != _summarySeq) return;
       _header = duplicatesHeader(dto);
       _summaryLoad = DuplicatesLoad.loaded;
@@ -546,16 +548,18 @@ class DuplicatesController extends ChangeNotifier
       'The connection to the server failed, so this may not have gone '
       'through. The list is read again when the connection is back.';
 
-  bool _listed(DuplicatePairView row) => _pairs.any(
-    (p) => p.key == row.key && identical(p.pair, row.pair),
-  );
+  bool _listed(DuplicatePairView row) =>
+      _pairs.any((p) => p.key == row.key && identical(p.pair, row.pair));
 
   @override
   bool setAside(DuplicatePairView pair) {
     if (_disposed || !_listed(pair)) return false;
     final aside = _Aside(pair, _filter);
     _asides[pair.key] = aside;
-    _pairs = [for (final p in _pairs) if (p.key != pair.key) p];
+    _pairs = [
+      for (final p in _pairs)
+        if (p.key != pair.key) p,
+    ];
     _notify();
     _chain(pair.key, () => _runFirst(aside));
     return true;
@@ -645,7 +649,8 @@ class DuplicatesController extends ChangeNotifier
     await _loadSummary();
   }
 
-  bool _isGone(Object e) => e is ApiException && e.errorCode == 'pair_not_found';
+  bool _isGone(Object e) =>
+      e is ApiException && e.errorCode == 'pair_not_found';
 
   /// A set-aside of [uuidA]|[uuidB] on [filter] that is neither undone nor
   /// failed: the server is (or will be) holding the pair on the other chip.
@@ -659,7 +664,10 @@ class DuplicatesController extends ChangeNotifier
   }
 
   void _remove(_Aside a) {
-    _pairs = [for (final p in _pairs) if (p.key != a.row.key) p];
+    _pairs = [
+      for (final p in _pairs)
+        if (p.key != a.row.key) p,
+    ];
   }
 
   void _reinsert(_Aside a) {
@@ -736,10 +744,7 @@ class DuplicatesController extends ChangeNotifier
   _ActiveDelete? _delete;
 
   @override
-  DeletionReviewControls? startDeleteCopy(
-    DuplicatePairView pair,
-    String uuid,
-  ) {
+  DeletionReviewControls? startDeleteCopy(DuplicatePairView pair, String uuid) {
     if (_disposed || !canDeleteCopy || !_listed(pair)) return null;
     if (_delete != null || deleteBlocked(pair)) return null;
     final DuplicatePairTrackDto track;
@@ -754,7 +759,13 @@ class DuplicatesController extends ChangeNotifier
     sel.select(track.uuidId, baseRevision: track.revision);
     final review = _ref.read(deletionReviewControllerFactoryProvider)(sel);
     unawaited(review.requestPreview());
-    final active = _ActiveDelete(pair.pair, sel, review, track.uuidId, track.revision);
+    final active = _ActiveDelete(
+      pair.pair,
+      sel,
+      review,
+      track.uuidId,
+      track.revision,
+    );
     active.listener = () => _selectionChanged(active);
     sel.addListener(active.listener);
     _delete = active;
@@ -894,15 +905,14 @@ class DuplicatesController extends ChangeNotifier
       duplicateDeleteStatus(pair.pair, _jobs.values);
 
   @override
-  bool deleteBlocked(DuplicatePairView pair) =>
-      duplicateDeleteBlocked(
-        pair.pair,
-        jobs: _jobs,
-        submitted: _ops,
-        // A manager that cannot be built leaves this false: whether a copy
-        // is already on its way out is unknown, so nothing is offered.
-        unfinishedKnown: _unfinishedKnown,
-      );
+  bool deleteBlocked(DuplicatePairView pair) => duplicateDeleteBlocked(
+    pair.pair,
+    jobs: _jobs,
+    submitted: _ops,
+    // A manager that cannot be built leaves this false: whether a copy
+    // is already on its way out is unknown, so nothing is offered.
+    unfinishedKnown: _unfinishedKnown,
+  );
 
   @override
   void dispose() {

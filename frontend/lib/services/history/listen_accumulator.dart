@@ -60,8 +60,8 @@ class ListenAccumulator {
       if (settling && excess <= maxWithdraw) _withdraw(interval, excess);
       return; // otherwise a stray backward position: ignored
     }
-    final elapsed =
-        ((monotonicMicros - interval.startMonotonic) * rate).floor();
+    final elapsed = ((monotonicMicros - interval.startMonotonic) * rate)
+        .floor();
     final budget = min(traversed, max(0, elapsed));
     if (budget > interval.credited) {
       _creditedMicros += budget - interval.credited;

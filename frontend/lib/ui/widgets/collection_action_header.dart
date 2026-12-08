@@ -10,8 +10,11 @@ import 'package:frontend/ui/library_actions.dart';
 /// state and message and the shared availability predicate, and forwards taps
 /// to the controller only.
 class CollectionActionHeader extends ConsumerWidget {
-  const CollectionActionHeader(
-      {super.key, required this.scope, this.empty = false});
+  const CollectionActionHeader({
+    super.key,
+    required this.scope,
+    this.empty = false,
+  });
 
   final LibraryScope scope;
 
@@ -27,10 +30,11 @@ class CollectionActionHeader extends ConsumerWidget {
       listenable: controls,
       builder: (context, _) {
         final enabled = availability.canPlay && !controls.busy && !empty;
-        final loading = controls.busy ||
-            (availability.isUnknown && !availability.canPlay);
+        final loading =
+            controls.busy || (availability.isUnknown && !availability.canPlay);
         final unplayable = !availability.isUnknown && !availability.canPlay;
-        final note = controls.message ??
+        final note =
+            controls.message ??
             (unplayable
                 ? nothingPlaysOfflineMessage
                 : (empty ? 'No tracks to play.' : null));

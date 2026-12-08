@@ -273,50 +273,66 @@ class QueuePlayer extends Notifier<AudioState>
       final previousVersion = previousValue?.queueMutationVersion ?? 0;
       if (nextValue.queueMutationVersion <= previousVersion) return;
       if (nextValue.affectedQueueSessionIds.isEmpty) return;
-      _runTask('sync reconcile',
-          () => _reconcileInLane(nextValue.affectedQueueSessionIds,
-              endedSessionIds: nextValue.endedQueueSessionIds));
+      _runTask(
+        'sync reconcile',
+        () => _reconcileInLane(
+          nextValue.affectedQueueSessionIds,
+          endedSessionIds: nextValue.endedQueueSessionIds,
+        ),
+      );
     });
 
-    _subscriptions.add(_player.transportStateStream.listen(_onPlayerStateChanged));
+    _subscriptions.add(
+      _player.transportStateStream.listen(_onPlayerStateChanged),
+    );
     _subscriptions.add(_player.positionStream.listen(_onPositionChanged));
     // The measured duration comes only from settled observations of the
     // current item: identity and duration always belong together
     // (invariant 1), and an unknown one is null (invariant 15).
     _subscriptions.add(_player.observations.listen(_onObservation));
     _subscriptions.add(_player.loadEvents.listen(_onLoadEvent));
-    _subscriptions.add(_player.sourceFailures.listen((failure) => _offLaneTask(
-        'source failure',
-        () => _onSourceFailure(
-              itemId: failure.source?.itemId,
-              trackUuid: failure.source?.trackUuid,
-              sourcePath: failure.source?.localPath,
-              sourceKey: failure.source?.sourceId,
-              uncertain: failure.uncertain,
-              errorCode: failure.errorCode,
-              errorMessage: failure.errorMessage,
-            ))));
+    _subscriptions.add(
+      _player.sourceFailures.listen(
+        (failure) => _offLaneTask(
+          'source failure',
+          () => _onSourceFailure(
+            itemId: failure.source?.itemId,
+            trackUuid: failure.source?.trackUuid,
+            sourcePath: failure.source?.localPath,
+            sourceKey: failure.source?.sourceId,
+            uncertain: failure.uncertain,
+            errorCode: failure.errorCode,
+            errorMessage: failure.errorMessage,
+          ),
+        ),
+      ),
+    );
     _subscriptions.add(
       _player.currentItemIdStream.listen((currentItemId) {
         _runTask('item change', () => _onCurrentItemChanged(currentItemId));
       }),
     );
-    _subscriptions.add(_player.commandFailures.listen((failure) {
-      _issues.publish(PlaybackEngineCommandFailed(failure));
-      if (failure.diverged) {
-        // Untrusted from now on, even if the rebuild cannot finish.
-        if (failure.seedRevision == _seed?.revision) _engineDiverged = true;
-        _runTask('engine rebuild', () => _rebuildAfterCommandFailure(failure));
-      }
-    }));
+    _subscriptions.add(
+      _player.commandFailures.listen((failure) {
+        _issues.publish(PlaybackEngineCommandFailed(failure));
+        if (failure.diverged) {
+          // Untrusted from now on, even if the rebuild cannot finish.
+          if (failure.seedRevision == _seed?.revision) _engineDiverged = true;
+          _runTask(
+            'engine rebuild',
+            () => _rebuildAfterCommandFailure(failure),
+          );
+        }
+      }),
+    );
     _subscriptions.add(
       _player.unavailableAdvanceStream.listen((event) {
         final commandsAtReport = _transportCommands;
         final playingAtReport = state.playback.playWhenReady;
         _runTask(
-            'unavailable advance',
-            () => _onUnavailableAdvance(
-                event, commandsAtReport, playingAtReport));
+          'unavailable advance',
+          () => _onUnavailableAdvance(event, commandsAtReport, playingAtReport),
+        );
       }),
     );
 
@@ -340,7 +356,9 @@ class QueuePlayer extends Notifier<AudioState>
       }),
     );
 
-    Future.microtask(() => _offLaneTask('startup restore', _restoreStartupState));
+    Future.microtask(
+      () => _offLaneTask('startup restore', _restoreStartupState),
+    );
     return const AudioState();
   }
 
@@ -384,10 +402,12 @@ class QueuePlayer extends Notifier<AudioState>
       final engineRevision = _player.playlistRevision;
       final before = state;
       try {
-        await _startSession(sessionId,
-            autoPlay: autoPlay,
-            overrideCurrentItem: target.entry,
-            currentSourceKind: target.sourceKind);
+        await _startSession(
+          sessionId,
+          autoPlay: autoPlay,
+          overrideCurrentItem: target.entry,
+          currentSourceKind: target.sourceKind,
+        );
       } catch (_) {
         // The start failed: the prepared session (discarded by the caller)
         // must not stay active, and the current queue, status and audio
@@ -404,12 +424,16 @@ class QueuePlayer extends Notifier<AudioState>
           try {
             await _queueRepo.deactivateAll();
             if (previous != null) await _queueRepo.activateSession(previous);
-          } catch (_) {/* the error below is what the caller sees */}
+          } catch (_) {
+            /* the error below is what the caller sees */
+          }
         }
         if (_player.playlistRevision != engineRevision) {
           try {
             await _restoreAfterFailedStart(before);
-          } catch (_) {/* as above */}
+          } catch (_) {
+            /* as above */
+          }
         }
         rethrow;
       }
@@ -427,13 +451,18 @@ class QueuePlayer extends Notifier<AudioState>
     if (sessionId != null && itemId != null) {
       try {
         await _queueRepo.activateSession(sessionId); // if the first try failed
-        final entry = await _queueRepo.getPlaybackEntryForItem(sessionId, itemId);
+        final entry = await _queueRepo.getPlaybackEntryForItem(
+          sessionId,
+          itemId,
+        );
         if (entry == null) throw StateError('The current item is gone');
-        await _startSession(sessionId,
-            autoPlay: before.playback.playWhenReady,
-            initialPosition: before.playback.position,
-            overrideCurrentItem: entry,
-            cause: PlaybackTransitionCause.reconcileContinuation);
+        await _startSession(
+          sessionId,
+          autoPlay: before.playback.playWhenReady,
+          initialPosition: before.playback.position,
+          overrideCurrentItem: entry,
+          cause: PlaybackTransitionCause.reconcileContinuation,
+        );
         return;
       } catch (_) {
         // fall through to a stop
@@ -442,8 +471,9 @@ class QueuePlayer extends Notifier<AudioState>
     _stopInProgress = true;
     try {
       _window.reset();
-      state =
-          AudioState(playback: PlaybackSlice(volume: state.playback.volume));
+      state = AudioState(
+        playback: PlaybackSlice(volume: state.playback.volume),
+      );
       await _player.stop();
       await _queueRepo.deactivateAll();
     } finally {
@@ -473,8 +503,11 @@ class QueuePlayer extends Notifier<AudioState>
 
       // An untrusted engine is reseeded onto the item: no seek on it.
       final reseeding = _engineDiverged;
-      await _ensureItemLoaded(sessionId, target.entry,
-          sourceKind: target.sourceKind);
+      await _ensureItemLoaded(
+        sessionId,
+        target.entry,
+        sourceKind: target.sourceKind,
+      );
       if (!reseeding) await _player.seekToItem(target.entry.itemId);
       await _player.play();
     });
@@ -485,16 +518,20 @@ class QueuePlayer extends Notifier<AudioState>
       _resetFailureRun(); // a user move starts a new failure run
       _startRebuildRun();
       if (state.playback.position.inSeconds > 3) {
-        await _seekCurrentInLane(Duration.zero,
-            wantPlay: state.playback.playWhenReady);
+        await _seekCurrentInLane(
+          Duration.zero,
+          wantPlay: state.playback.playWhenReady,
+        );
         return;
       }
 
       final sessionId = state.queue.sessionId;
       final currentItemId = state.queue.currentItemId;
       if (sessionId == null || currentItemId == null) {
-        await _seekCurrentInLane(Duration.zero,
-            wantPlay: state.playback.playWhenReady);
+        await _seekCurrentInLane(
+          Duration.zero,
+          wantPlay: state.playback.playWhenReady,
+        );
         return;
       }
 
@@ -509,15 +546,20 @@ class QueuePlayer extends Notifier<AudioState>
         direction: PlayOrderDirection.backward,
       );
       if (target == null) {
-        await _seekCurrentInLane(Duration.zero,
-            wantPlay: state.playback.playWhenReady);
+        await _seekCurrentInLane(
+          Duration.zero,
+          wantPlay: state.playback.playWhenReady,
+        );
         return;
       }
 
       // An untrusted engine is reseeded onto the item: no seek on it.
       final reseeding = _engineDiverged;
-      await _ensureItemLoaded(sessionId, target.entry,
-          sourceKind: target.sourceKind);
+      await _ensureItemLoaded(
+        sessionId,
+        target.entry,
+        sourceKind: target.sourceKind,
+      );
       if (!reseeding) await _player.seekToItem(target.entry.itemId);
       await _player.play();
     });
@@ -536,20 +578,25 @@ class QueuePlayer extends Notifier<AudioState>
       // The resolver lands the tap with its kind: online the tapped entry;
       // offline, if its file is no longer on disk, the nearest locally
       // playable entry (forward, then backward).
-      final resolution = await _publishIssuesOf(await _targetResolver.resolveStart(
-        sessionId: sessionId,
-        preferredItemId: entry.itemId,
-        totalCount: state.queue.totalCount,
-        offline: _isOffline,
-      ));
+      final resolution = await _publishIssuesOf(
+        await _targetResolver.resolveStart(
+          sessionId: sessionId,
+          preferredItemId: entry.itemId,
+          totalCount: state.queue.totalCount,
+          offline: _isOffline,
+        ),
+      );
       final landing = resolution.target;
       if (landing == null && _isOffline) return;
       if (landing != null) entry = landing.entry;
 
       // An untrusted engine is reseeded onto the item: no seek on it.
       final reseeding = _engineDiverged;
-      await _ensureItemLoaded(sessionId, entry,
-          sourceKind: landing?.sourceKind);
+      await _ensureItemLoaded(
+        sessionId,
+        entry,
+        sourceKind: landing?.sourceKind,
+      );
       if (!reseeding) await _player.seekToItem(entry.itemId);
       await _player.play();
     });
@@ -580,9 +627,12 @@ class QueuePlayer extends Notifier<AudioState>
   /// enqueue for a session replaced meanwhile is superseded).
   /// [sinceSubmitted] started at the add's submission (the tap); by default
   /// when this is called.
-  Future<EnqueueResult> enqueue(List<String> uuids, EnqueuePosition position,
-      {required int expectedSessionId,
-      MonotonicStopwatch? sinceSubmitted}) async {
+  Future<EnqueueResult> enqueue(
+    List<String> uuids,
+    EnqueuePosition position, {
+    required int expectedSessionId,
+    MonotonicStopwatch? sinceSubmitted,
+  }) async {
     final submitted = sinceSubmitted ?? _clock.stopwatch();
     var result = EnqueueResult.superseded;
     await _serialize(() async {
@@ -601,19 +651,24 @@ class QueuePlayer extends Notifier<AudioState>
       // Decided before the edit: the edit and engine events may change the
       // processing state.
       final end = _queueHasEnded ? _queueEnd : null;
-      await _applyQueueEdit(sessionId, currentItemId, () => switch (position) {
-            EnqueuePosition.next =>
-              _queueRepo.prependManualItems(sessionId, uuids),
-            EnqueuePosition.end =>
-              _queueRepo.appendManualItems(sessionId, uuids),
-          });
+      await _applyQueueEdit(
+        sessionId,
+        currentItemId,
+        () => switch (position) {
+          EnqueuePosition.next => _queueRepo.prependManualItems(
+            sessionId,
+            uuids,
+          ),
+          EnqueuePosition.end => _queueRepo.appendManualItems(sessionId, uuids),
+        },
+      );
       result = EnqueueResult.applied;
       if (end != null) {
         // After the end, the first added track becomes current at
         // 0:00; it plays only when added (tapped) at most the grace after
         // the end, else it rests paused.
-        final withinGrace = end.since.elapsed - submitted.elapsed <=
-            queueEndResumeGrace;
+        final withinGrace =
+            end.since.elapsed - submitted.elapsed <= queueEndResumeGrace;
         await _advanceFromCurrent(sessionId, play: withinGrace);
         _queueEnd = null;
       }
@@ -627,8 +682,11 @@ class QueuePlayer extends Notifier<AudioState>
   /// its end, and no outside reader sees them unordered. The order rebuild
   /// reads inside it, so it sees the added items. The engine and state
   /// follow only after the commit.
-  Future<void> _applyQueueEdit(int sessionId, int currentItemId,
-      Future<void> Function() mutate) async {
+  Future<void> _applyQueueEdit(
+    int sessionId,
+    int currentItemId,
+    Future<void> Function() mutate,
+  ) async {
     final shuffleOn = state.shuffle.shuffleOn;
     await _queueRepo.writeAtomically(() async {
       await mutate();
@@ -644,10 +702,7 @@ class QueuePlayer extends Notifier<AudioState>
       sessionId,
       currentItemId: currentItemId,
     );
-    await _refreshCurrentQueueState(
-      sessionId,
-      preservePlaybackPosition: true,
-    );
+    await _refreshCurrentQueueState(sessionId, preservePlaybackPosition: true);
     // After the total is current: the edit may grow the queue past the window.
     await _syncLoopModeForCurrent();
     _invalidateQueueTracks();
@@ -770,9 +825,14 @@ class QueuePlayer extends Notifier<AudioState>
         ? await _engineCurrentEntry(sessionId)
         : null;
     if (entry != null) {
-      await _reseedCurrent(sessionId!, entry, _rebuildPosition(entry.itemId, null),
-          PlaybackTransitionCause.reconcileContinuation,
-          wantPlay: true, takeFocus: user);
+      await _reseedCurrent(
+        sessionId!,
+        entry,
+        _rebuildPosition(entry.itemId, null),
+        PlaybackTransitionCause.reconcileContinuation,
+        wantPlay: true,
+        takeFocus: user,
+      );
     } else {
       await _player.play();
     }
@@ -829,13 +889,20 @@ class QueuePlayer extends Notifier<AudioState>
         }
       });
     } catch (error, stack) {
-      developer.log('Playback task "relinquish" failed',
-          name: 'QueuePlayer', error: error, stackTrace: stack);
+      developer.log(
+        'Playback task "relinquish" failed',
+        name: 'QueuePlayer',
+        error: error,
+        stackTrace: stack,
+      );
       _issues.publish(PlaybackTaskFailed('relinquish', error));
     }
     if (!_engineReportsPlaying) return;
-    await _player.transportStateStream
-        .firstWhere((s) => !s.playing, orElse: () => const EngineTransportState(false, EngineProcessingState.idle));
+    await _player.transportStateStream.firstWhere(
+      (s) => !s.playing,
+      orElse: () =>
+          const EngineTransportState(false, EngineProcessingState.idle),
+    );
   }
 
   /// The output came back unused (a preview that never sounded was paused
@@ -905,8 +972,9 @@ class QueuePlayer extends Notifier<AudioState>
         }
 
         _window.reset();
-        state =
-            AudioState(playback: PlaybackSlice(volume: state.playback.volume));
+        state = AudioState(
+          playback: PlaybackSlice(volume: state.playback.volume),
+        );
       } finally {
         _stopInProgress = false;
       }
@@ -917,8 +985,10 @@ class QueuePlayer extends Notifier<AudioState>
   Future<void> reconcileAfterSyncQueueMutation(Set<int> affectedSessionIds) =>
       _serialize(() => _reconcileInLane(affectedSessionIds));
 
-  Future<void> _reconcileInLane(Set<int> affectedSessionIds,
-      {Set<int> endedSessionIds = const {}}) async {
+  Future<void> _reconcileInLane(
+    Set<int> affectedSessionIds, {
+    Set<int> endedSessionIds = const {},
+  }) async {
     {
       final sessionId = state.queue.sessionId;
       if (sessionId == null || !affectedSessionIds.contains(sessionId)) {
@@ -974,16 +1044,15 @@ class QueuePlayer extends Notifier<AudioState>
         pauseBeforeSeed: wasPlaying && !autoPlay,
         initialPosition: preservePosition ? previousPosition : Duration.zero,
         overrideCurrentItem: nextCurrentItem,
-        currentSourceKind:
-            preservePosition ? _player.sourceKindOf(nextCurrentItem.itemId) : null,
+        currentSourceKind: preservePosition
+            ? _player.sourceKindOf(nextCurrentItem.itemId)
+            : null,
         // Only a reconcile that keeps the current item continues it.
         cause: preservePosition
             ? PlaybackTransitionCause.reconcileContinuation
             : PlaybackTransitionCause.queueReplacement,
       );
-      await _persistPlaybackCursor(
-        resetPosition: !preservePosition,
-      );
+      await _persistPlaybackCursor(resetPosition: !preservePosition);
     }
   }
 
@@ -997,8 +1066,10 @@ class QueuePlayer extends Notifier<AudioState>
         position = duration;
       }
       _startRebuildRun();
-      await _seekCurrentInLane(position,
-          wantPlay: state.playback.playWhenReady);
+      await _seekCurrentInLane(
+        position,
+        wantPlay: state.playback.playWhenReady,
+      );
       state = state.copyWith(
         playback: state.playback.copyWith(position: position),
       );
@@ -1083,12 +1154,14 @@ class QueuePlayer extends Notifier<AudioState>
       final initialPosition = Duration(
         milliseconds: snapshot.session.currentPositionMs,
       );
-      final resolution = await _publishIssuesOf(await _targetResolver.resolveStart(
-        sessionId: snapshot.session.id,
-        preferredItemId: snapshot.currentItem!.itemId,
-        totalCount: snapshot.totalCount,
-        offline: _isOffline,
-      ));
+      final resolution = await _publishIssuesOf(
+        await _targetResolver.resolveStart(
+          sessionId: snapshot.session.id,
+          preferredItemId: snapshot.currentItem!.itemId,
+          totalCount: snapshot.totalCount,
+          offline: _isOffline,
+        ),
+      );
       final target = resolution.target;
       // Offline with no playable target there is nothing to seed; online the
       // persisted item is started even without a target (kind unknown).
@@ -1206,11 +1279,14 @@ class QueuePlayer extends Notifier<AudioState>
         final stopped = _stoppedForServerBlock;
         _stoppedForServerBlock = null;
         final sessionId = state.queue.sessionId;
-        final entry = stopped != null &&
+        final entry =
+            stopped != null &&
                 sessionId == stopped.sessionId &&
                 state.queue.currentItemId == stopped.itemId
             ? await _queueRepo.getPlaybackEntryForItem(
-                stopped.sessionId, stopped.itemId)
+                stopped.sessionId,
+                stopped.itemId,
+              )
             : null;
         if (entry == null) {
           await player.refreshWithheldMediaTokens();
@@ -1220,11 +1296,16 @@ class QueuePlayer extends Notifier<AudioState>
         // the way a start-up restore loads a track at a place: a new seed at
         // the remembered position. The seed builds every source with the
         // token the gate now allows, so no refresh is needed as well.
-        await _reseedCurrent(sessionId!, entry, stopped!.position,
-            PlaybackTransitionCause.reconcileContinuation,
-            wantPlay: false);
+        await _reseedCurrent(
+          sessionId!,
+          entry,
+          stopped!.position,
+          PlaybackTransitionCause.reconcileContinuation,
+          wantPlay: false,
+        );
         state = state.copyWith(
-            playback: state.playback.copyWith(position: stopped.position));
+          playback: state.playback.copyWith(position: stopped.position),
+        );
         await _persistPlaybackCursor();
       case MediaTokenAction.releaseAhead:
         await player.releaseRemoteSources(includeCurrent: false);
@@ -1257,7 +1338,8 @@ class QueuePlayer extends Notifier<AudioState>
   /// The core is the applier: it publishes what the resolver found, on
   /// success and on rejection.
   Future<PlaybackTargetResolution> _publishIssuesOf(
-      PlaybackTargetResolution resolution) async {
+    PlaybackTargetResolution resolution,
+  ) async {
     await reportIssues(resolution.issues);
     return resolution;
   }
@@ -1270,22 +1352,31 @@ class QueuePlayer extends Notifier<AudioState>
   /// With [publish] false (a request superseded while resolving: its issues
   /// are not reported) a confirmed missing download is still reconciled: it
   /// is a fact about the catalog, not about the request.
-  Future<void> reportIssues(Iterable<PlaybackIssue> issues,
-      {bool publish = true}) async {
+  Future<void> reportIssues(
+    Iterable<PlaybackIssue> issues, {
+    bool publish = true,
+  }) async {
     for (final issue in issues) {
       if (publish) _issues.publish(issue);
-      if (issue is LocalFileMissing) await _reconcileMissingDownload(issue.trackUuid);
+      if (issue is LocalFileMissing)
+        await _reconcileMissingDownload(issue.trackUuid);
     }
   }
 
   Future<void> _reconcileMissingDownload(String trackUuid) async {
     if (!ref.mounted) return;
     try {
-      await ref.read(downloadReconciliationServiceProvider).reconcileTrack(trackUuid);
+      await ref
+          .read(downloadReconciliationServiceProvider)
+          .reconcileTrack(trackUuid);
     } catch (error, stackTrace) {
       // Callers never depend on it: the next resume reconciles again.
-      developer.log('Reconciling a missing download failed',
-          name: 'QueuePlayer', error: error, stackTrace: stackTrace);
+      developer.log(
+        'Reconciling a missing download failed',
+        name: 'QueuePlayer',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -1297,8 +1388,12 @@ class QueuePlayer extends Notifier<AudioState>
           .markDamaged(trackUuid, path);
     } catch (error, stackTrace) {
       // The recovery still streams or skips; the next failure marks it.
-      developer.log('Marking a damaged download failed',
-          name: 'QueuePlayer', error: error, stackTrace: stackTrace);
+      developer.log(
+        'Marking a damaged download failed',
+        name: 'QueuePlayer',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -1316,8 +1411,7 @@ class QueuePlayer extends Notifier<AudioState>
       fromPlayPosition: state.queue.currentPlayPosition,
       direction: direction,
       offline: _isOffline,
-    ))
-        .target;
+    )).target;
   }
 
   /// Resolves the landing with the current repeat mode and queue length, and
@@ -1327,20 +1421,24 @@ class QueuePlayer extends Notifier<AudioState>
     required int fromPlayPosition,
     required PlayOrderDirection direction,
     required bool offline,
-  }) async =>
-      _publishIssuesOf(await _targetResolver.resolveAdvance(
-        sessionId: sessionId,
-        fromPlayPosition: fromPlayPosition,
-        direction: direction,
-        repeatMode: state.queue.repeatMode.name,
-        totalCount: state.queue.totalCount,
-        offline: offline,
-      ));
+  }) async => _publishIssuesOf(
+    await _targetResolver.resolveAdvance(
+      sessionId: sessionId,
+      fromPlayPosition: fromPlayPosition,
+      direction: direction,
+      repeatMode: state.queue.repeatMode.name,
+      totalCount: state.queue.totalCount,
+      offline: offline,
+    ),
+  );
 
   /// [commandsAtReport] is [_transportCommands] and [playingAtReport] the
   /// published desired play, both read when the engine reported the move.
-  Future<void> _onUnavailableAdvance(UnavailableAdvance event,
-      int commandsAtReport, bool playingAtReport) async {
+  Future<void> _onUnavailableAdvance(
+    UnavailableAdvance event,
+    int commandsAtReport,
+    bool playingAtReport,
+  ) async {
     if (_stopInProgress) return;
     final sessionId = state.queue.sessionId;
     if (sessionId == null) return;
@@ -1365,10 +1463,13 @@ class QueuePlayer extends Notifier<AudioState>
     // or play ran in the lane since: then the newest of those decides. The
     // engine's own reports after its move (an end clears its desired play)
     // do not decide.
-    final pausedRescue = event.itemId == state.queue.currentItemId &&
+    final pausedRescue =
+        event.itemId == state.queue.currentItemId &&
         !state.playback.playWhenReady;
     final plays = _advancePlays(
-        commandsAtReport: commandsAtReport, atReport: playingAtReport);
+      commandsAtReport: commandsAtReport,
+      atReport: playingAtReport,
+    );
 
     final resolution = await _resolveAdvance(
       sessionId: sessionId,
@@ -1381,11 +1482,16 @@ class QueuePlayer extends Notifier<AudioState>
       await _player.stop();
       return;
     }
-    await _ensureItemLoaded(sessionId, target.entry,
-        sourceKind: target.sourceKind,
-        cause: PlaybackTransitionCause.naturalAdvance);
-    await _player.seekToItem(target.entry.itemId,
-        cause: PlaybackTransitionCause.naturalAdvance);
+    await _ensureItemLoaded(
+      sessionId,
+      target.entry,
+      sourceKind: target.sourceKind,
+      cause: PlaybackTransitionCause.naturalAdvance,
+    );
+    await _player.seekToItem(
+      target.entry.itemId,
+      cause: PlaybackTransitionCause.naturalAdvance,
+    );
     if (_focus.yieldedBy(AudioOutput.queue) || pausedRescue || !plays) return;
     await _player.play();
   }
@@ -1429,8 +1535,11 @@ class QueuePlayer extends Notifier<AudioState>
         await _orderManager.restoreCanonicalOrder(sessionId);
       }
     });
-    await _reseatEngineAroundCurrent(sessionId, currentItemId,
-        shuffleOn: enable);
+    await _reseatEngineAroundCurrent(
+      sessionId,
+      currentItemId,
+      shuffleOn: enable,
+    );
   }
 
   /// Reseats the engine and queue state around [currentItemId] after the play
@@ -1464,8 +1573,11 @@ class QueuePlayer extends Notifier<AudioState>
           ? rebuiltCurrentEntry.playPosition + 1
           : windowEntries.last.playPosition + 1,
     );
-    await _syncLoopMode(state.queue.repeatMode, state.queue.totalCount,
-        sessionId: sessionId);
+    await _syncLoopMode(
+      state.queue.repeatMode,
+      state.queue.totalCount,
+      sessionId: sessionId,
+    );
     await _refreshCurrentQueueState(sessionId, preservePlaybackPosition: true);
     if (shuffleOn != null) {
       state = state.copyWith(shuffle: ShuffleSlice(shuffleOn: shuffleOn));
@@ -1567,25 +1679,33 @@ class QueuePlayer extends Notifier<AudioState>
   /// [sourceKind] is the landing's kind: a loaded item built the other way is
   /// reseeded to apply it. A reseed without a new decision keeps the kind the
   /// engine had applied to the item.
-  Future<void> _ensureItemLoaded(int sessionId, QueuePlaybackEntry entry,
-      {PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
-      bool reseed = false,
-      PlaybackSourceKind? sourceKind,
-      Duration initialPosition = Duration.zero}) async {
+  Future<void> _ensureItemLoaded(
+    int sessionId,
+    QueuePlaybackEntry entry, {
+    PlaybackTransitionCause cause = PlaybackTransitionCause.userSkip,
+    bool reseed = false,
+    PlaybackSourceKind? sourceKind,
+    Duration initialPosition = Duration.zero,
+  }) async {
     final applied = _player.sourceKindOf(entry.itemId);
-    reseed = reseed ||
+    reseed =
+        reseed ||
         _engineDiverged ||
         (sourceKind != null && applied != null && applied != sourceKind);
     if (!reseed && _player.hasItem(entry.itemId)) return;
-    final entries =
-        await _window.seedEntriesForPlayPosition(sessionId, entry.playPosition);
+    final entries = await _window.seedEntriesForPlayPosition(
+      sessionId,
+      entry.playPosition,
+    );
     if (entries.isEmpty) return;
-    await _player.setSeed(entries,
-        currentItemId: entry.itemId,
-        sessionId: sessionId,
-        cause: cause,
-        initialPosition: initialPosition,
-        currentSourceKind: sourceKind ?? applied);
+    await _player.setSeed(
+      entries,
+      currentItemId: entry.itemId,
+      sessionId: sessionId,
+      cause: cause,
+      initialPosition: initialPosition,
+      currentSourceKind: sourceKind ?? applied,
+    );
     _seed = (
       revision: _player.playlistRevision,
       itemId: entry.itemId,
@@ -1618,8 +1738,11 @@ class QueuePlayer extends Notifier<AudioState>
       _engineDiverged = true;
       await _player.stop();
       _setPlayWhenReady(false);
-      developer.log('Rebuild stopped: the engine kept failing after '
-          '$_maxRebuildsPerRun rebuilds', name: 'QueuePlayer');
+      developer.log(
+        'Rebuild stopped: the engine kept failing after '
+        '$_maxRebuildsPerRun rebuilds',
+        name: 'QueuePlayer',
+      );
       return;
     }
     final entry = await _engineCurrentEntry(sessionId);
@@ -1628,19 +1751,21 @@ class QueuePlayer extends Notifier<AudioState>
     final wantPlay = state.playback.playWhenReady;
     final isSeek = failure.command == EngineCommand.seek;
     final position = _rebuildPosition(item, failure);
-    final cause = isSeek &&
+    final cause =
+        isSeek &&
             failure.target?.itemId == item &&
             failure.cause != null &&
             failure.cause != PlaybackTransitionCause.userSeek
         ? failure.cause!
         : PlaybackTransitionCause.reconcileContinuation;
-    await _reseedCurrent(sessionId, entry, position, cause,
-        wantPlay: wantPlay);
+    await _reseedCurrent(sessionId, entry, position, cause, wantPlay: wantPlay);
   }
 
   /// Seeks the current item; an untrusted engine is reseeded there instead.
-  Future<void> _seekCurrentInLane(Duration position,
-      {required bool wantPlay}) async {
+  Future<void> _seekCurrentInLane(
+    Duration position, {
+    required bool wantPlay,
+  }) async {
     // The person chose a place: the one remembered at a stop for another
     // server no longer applies.
     _stoppedForServerBlock = null;
@@ -1649,9 +1774,13 @@ class QueuePlayer extends Notifier<AudioState>
         ? await _engineCurrentEntry(sessionId)
         : null;
     if (entry != null) {
-      await _reseedCurrent(sessionId!, entry, position,
-          PlaybackTransitionCause.userSeek,
-          wantPlay: wantPlay);
+      await _reseedCurrent(
+        sessionId!,
+        entry,
+        position,
+        PlaybackTransitionCause.userSeek,
+        wantPlay: wantPlay,
+      );
     } else {
       await _player.seek(position);
     }
@@ -1685,11 +1814,21 @@ class QueuePlayer extends Notifier<AudioState>
   /// The yield guard on [wantPlay] is for automatic plays, which never take
   /// the output back from preview. A user play sets [takeFocus] and plays
   /// regardless; the engine's `beforePlay` then takes the output back.
-  Future<void> _reseedCurrent(int sessionId, QueuePlaybackEntry entry,
-      Duration position, PlaybackTransitionCause cause,
-      {required bool wantPlay, bool takeFocus = false}) async {
-    await _ensureItemLoaded(sessionId, entry,
-        cause: cause, reseed: true, initialPosition: position);
+  Future<void> _reseedCurrent(
+    int sessionId,
+    QueuePlaybackEntry entry,
+    Duration position,
+    PlaybackTransitionCause cause, {
+    required bool wantPlay,
+    bool takeFocus = false,
+  }) async {
+    await _ensureItemLoaded(
+      sessionId,
+      entry,
+      cause: cause,
+      reseed: true,
+      initialPosition: position,
+    );
     if (wantPlay && (takeFocus || !_focus.yieldedBy(AudioOutput.queue))) {
       await _player.play();
     }
@@ -1724,8 +1863,12 @@ class QueuePlayer extends Notifier<AudioState>
       });
       return applied;
     } catch (error, stackTrace) {
-      developer.log('Window hydration failed', name: 'QueuePlayer',
-          error: error, stackTrace: stackTrace);
+      developer.log(
+        'Window hydration failed',
+        name: 'QueuePlayer',
+        error: error,
+        stackTrace: stackTrace,
+      );
       _issues.publish(PlaybackTaskFailed('window hydration', error));
       return false;
     }
@@ -1733,11 +1876,11 @@ class QueuePlayer extends Notifier<AudioState>
 
   /// What a hydration proposal must still match when it is applied.
   ({int? sessionId, int queueVersion, int sourceConfigVersion})
-      _hydrationContext() => (
-            sessionId: state.queue.sessionId,
-            queueVersion: state.queue.queueVersion,
-            sourceConfigVersion: _sourceConfigVersion,
-          );
+  _hydrationContext() => (
+    sessionId: state.queue.sessionId,
+    queueVersion: state.queue.queueVersion,
+    sourceConfigVersion: _sourceConfigVersion,
+  );
 
   /// [_syncLoopMode] for the session already committed in [state].
   Future<void> _syncLoopModeForCurrent({QueueRepeatMode? mode}) =>
@@ -1785,8 +1928,12 @@ class QueuePlayer extends Notifier<AudioState>
   /// desired play cannot tell, because the engine clears its own when it
   /// reports the end.
   Future<void> _onEngineEnded(
-      int? endedSession, int endedItem, MonotonicStopwatch endedSince,
-      {required bool playingAtReport, required int commandsAtReport}) async {
+    int? endedSession,
+    int endedItem,
+    MonotonicStopwatch endedSince, {
+    required bool playingAtReport,
+    required int commandsAtReport,
+  }) async {
     final sessionId = state.queue.sessionId;
     if (sessionId == null ||
         sessionId != endedSession ||
@@ -1794,11 +1941,12 @@ class QueuePlayer extends Notifier<AudioState>
       return;
     }
     final play = _advancePlays(
-        commandsAtReport: commandsAtReport, atReport: playingAtReport);
+      commandsAtReport: commandsAtReport,
+      atReport: playingAtReport,
+    );
     // At the logical end the resolver wraps only under repeat-all.
     if (!await _advanceFromCurrent(sessionId, play: play)) {
-      _queueEnd =
-          (sessionId: sessionId, itemId: endedItem, since: endedSince);
+      _queueEnd = (sessionId: sessionId, itemId: endedItem, since: endedSince);
     }
   }
 
@@ -1812,11 +1960,16 @@ class QueuePlayer extends Notifier<AudioState>
       direction: PlayOrderDirection.forward,
     );
     if (target == null) return false;
-    await _ensureItemLoaded(sessionId, target.entry,
-        sourceKind: target.sourceKind,
-        cause: PlaybackTransitionCause.naturalAdvance);
-    await _player.seekToItem(target.entry.itemId,
-        cause: PlaybackTransitionCause.naturalAdvance);
+    await _ensureItemLoaded(
+      sessionId,
+      target.entry,
+      sourceKind: target.sourceKind,
+      cause: PlaybackTransitionCause.naturalAdvance,
+    );
+    await _player.seekToItem(
+      target.entry.itemId,
+      cause: PlaybackTransitionCause.naturalAdvance,
+    );
     if (!play || _focus.yieldedBy(AudioOutput.queue)) return true;
     await _resumeInLane();
     return true;
@@ -1839,7 +1992,6 @@ class QueuePlayer extends Notifier<AudioState>
       apply: _applyHydration,
     );
   }
-
 
   Future<void> _onCurrentItemChanged(int? currentItemId) async {
     if (_stopInProgress) return;
@@ -1887,8 +2039,12 @@ class QueuePlayer extends Notifier<AudioState>
   /// error sink; whatever it decides is applied through [_runTask].
   void _offLaneTask(String task, Future<void> Function() body) {
     void report(Object error, StackTrace stack) {
-      developer.log('Playback task "$task" failed',
-          name: 'QueuePlayer', error: error, stackTrace: stack);
+      developer.log(
+        'Playback task "$task" failed',
+        name: 'QueuePlayer',
+        error: error,
+        stackTrace: stack,
+      );
       _issues.publish(PlaybackTaskFailed(task, error));
     }
 
@@ -1951,8 +2107,7 @@ class QueuePlayer extends Notifier<AudioState>
   /// at fault. Anything else (the stream fails too, the user moves on, a new
   /// session) drops the suspicion without a mark, so a platform failure can
   /// never mark downloads. Offline nothing is suspected or marked.
-  ({int sessionId, int itemId, String trackUuid, String path})?
-      _damageEvidence;
+  ({int sessionId, int itemId, String trackUuid, String path})? _damageEvidence;
 
   void _dropDamageEvidence() {
     final evidence = _damageEvidence;
@@ -1996,15 +2151,18 @@ class QueuePlayer extends Notifier<AudioState>
     final itemId = source?.itemId ?? seed.itemId;
     final trackUuid = source?.trackUuid ?? seed.trackUuid;
     final sourcePath = source?.localPath;
-    _offLaneTask('load failure', () => _onSourceFailure(
-          itemId: itemId,
-          trackUuid: trackUuid,
-          sourcePath: sourcePath,
-          sourceKey: -event.playlistRevision,
-          uncertain: false,
-          errorCode: event.errorCode,
-          errorMessage: event.errorMessage,
-        ));
+    _offLaneTask(
+      'load failure',
+      () => _onSourceFailure(
+        itemId: itemId,
+        trackUuid: trackUuid,
+        sourcePath: sourcePath,
+        sourceKey: -event.playlistRevision,
+        uncertain: false,
+        errorCode: event.errorCode,
+        errorMessage: event.errorMessage,
+      ),
+    );
   }
 
   /// Classifies a failed source off the lane (the check may wait on the
@@ -2031,8 +2189,14 @@ class QueuePlayer extends Notifier<AudioState>
     final sessionId = state.queue.sessionId;
     if (sessionId == null || _recoveryExhausted) return;
     if (uncertain || itemId == null) {
-      _issues.publish(PlaybackSourceFailed(null, SourceFailureKind.unknown,
-          errorCode: errorCode, errorMessage: errorMessage));
+      _issues.publish(
+        PlaybackSourceFailed(
+          null,
+          SourceFailureKind.unknown,
+          errorCode: errorCode,
+          errorMessage: errorMessage,
+        ),
+      );
       return;
     }
     // A source reported again is not classified (or probed) again.
@@ -2053,9 +2217,10 @@ class QueuePlayer extends Notifier<AudioState>
     final uuid = entry?.uuidId ?? trackUuid;
     if (uuid == null) return;
     final kind = await _classifier.classify(
-        trackUuid: uuid,
-        filePath: sourcePath,
-        uncertain: false);
+      trackUuid: uuid,
+      filePath: sourcePath,
+      uncertain: false,
+    );
     // The listener moved on (every user move and new seed starts a new run)
     // or the run ended while this was checked: stale, nothing is written. A
     // natural advance is not a move.
@@ -2080,8 +2245,14 @@ class QueuePlayer extends Notifier<AudioState>
         path: sourcePath,
       );
     }
-    _issues.publish(PlaybackSourceFailed(uuid, kind,
-        errorCode: errorCode, errorMessage: errorMessage));
+    _issues.publish(
+      PlaybackSourceFailed(
+        uuid,
+        kind,
+        errorCode: errorCode,
+        errorMessage: errorMessage,
+      ),
+    );
     // A stream (no recorded download) that fails transiently: offline, it is
     // unavailable like any streaming item and is skipped to the next
     // downloaded one; online it never skips, but going offline
@@ -2117,8 +2288,12 @@ class QueuePlayer extends Notifier<AudioState>
     });
   }
 
-  Future<void> _recover(int sessionId, int itemId, QueuePlaybackEntry? entry,
-      SourceFailureKind kind) async {
+  Future<void> _recover(
+    int sessionId,
+    int itemId,
+    QueuePlaybackEntry? entry,
+    SourceFailureKind kind,
+  ) async {
     switch (kind) {
       case SourceFailureKind.transient:
       case SourceFailureKind.unknown:
@@ -2153,20 +2328,24 @@ class QueuePlayer extends Notifier<AudioState>
       // No summary issue: each failed item already published its
       // PlaybackSourceFailed.
       developer.log(
-          target == null
-              ? 'Recovery stopped: no playable item after the failed one'
-              : 'Recovery stopped: every item in the failure run failed',
-          name: 'QueuePlayer');
+        target == null
+            ? 'Recovery stopped: no playable item after the failed one'
+            : 'Recovery stopped: every item in the failure run failed',
+        name: 'QueuePlayer',
+      );
       return;
     }
     // Re-seeded, not seeked: after a failed load the
     // plugin sits idle with its platform deactivated, and on macOS a seek
     // (or a later play) never loads the target. A new seed replaces the
     // playlist, does not wait behind the failed native work, and loads.
-    await _ensureItemLoaded(sessionId, target.entry,
-        sourceKind: target.sourceKind,
-        cause: PlaybackTransitionCause.naturalAdvance,
-        reseed: true);
+    await _ensureItemLoaded(
+      sessionId,
+      target.entry,
+      sourceKind: target.sourceKind,
+      cause: PlaybackTransitionCause.naturalAdvance,
+      reseed: true,
+    );
     if (state.playback.playWhenReady) await _player.play();
   }
 
@@ -2209,8 +2388,7 @@ class QueuePlayer extends Notifier<AudioState>
     if (itemId == null || itemId != state.queue.currentItemId) return;
     if (observation.duration == state.playback.measuredDuration) return;
     state = state.copyWith(
-      playback:
-          state.playback.copyWith(measuredDuration: observation.duration),
+      playback: state.playback.copyWith(measuredDuration: observation.duration),
     );
   }
 
@@ -2247,10 +2425,15 @@ class QueuePlayer extends Notifier<AudioState>
         final playingAtReport = state.playback.playWhenReady;
         final commandsAtReport = _transportCommands;
         _runTask(
-            'engine ended',
-            () => _onEngineEnded(endedSession, endedItem, endedSince,
-                playingAtReport: playingAtReport,
-                commandsAtReport: commandsAtReport));
+          'engine ended',
+          () => _onEngineEnded(
+            endedSession,
+            endedItem,
+            endedSince,
+            playingAtReport: playingAtReport,
+            commandsAtReport: commandsAtReport,
+          ),
+        );
       }
     }
     final next = state.playback.copyWith(
@@ -2332,7 +2515,6 @@ class QueuePlayer extends Notifier<AudioState>
   void _setPlaybackStatus(PlayerStatus status) {
     state = state.copyWith(playback: state.playback.copyWith(status: status));
   }
-
 
   static QueueRepeatMode _repeatModeFrom(String value) {
     return switch (value) {

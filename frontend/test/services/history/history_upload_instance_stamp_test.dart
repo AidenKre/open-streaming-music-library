@@ -62,7 +62,9 @@ void main() {
       offline: false,
       overrides: [
         appInfoProvider.overrideWith(
-          (ref) async => AppInfo.fromJson({'history': {'version': 1}}),
+          (ref) async => AppInfo.fromJson({
+            'history': {'version': 1},
+          }),
         ),
       ],
     );
@@ -86,10 +88,9 @@ void main() {
     ...await db.select(db.syncCursors).get(),
   ];
 
-  Future<int> pendingCount() async => (await (db.select(db.historyEvents)
-        ..where((t) => t.pendingUpload.equals(true)))
-      .get())
-      .length;
+  Future<int> pendingCount() async => (await (db.select(
+    db.historyEvents,
+  )..where((t) => t.pendingUpload.equals(true))).get()).length;
 
   Future<PassOutcome> runPass() =>
       c.read(historySyncServiceProvider).runPass({'poll'});
@@ -105,7 +106,10 @@ void main() {
     413: (_) => {'detail': 'too large'},
     422: (_) => {
       'detail': [
-        {'loc': ['body', 'events', 0], 'msg': 'bad'},
+        {
+          'loc': ['body', 'events', 0],
+          'msg': 'bad',
+        },
       ],
     },
     503: (_) => {'detail': 'busy'},
@@ -122,14 +126,18 @@ void main() {
       await pumpEventQueue();
 
       expect(out, isA<PassFailed>());
-      expect(server.requests, ['POST /history'],
-          reason: 'one batch, no retry, no further batch, no pull');
+      expect(server.requests, [
+        'POST /history',
+      ], reason: 'one batch, no retry, no further batch, no pull');
       expect(await historySnapshot(), before);
       expect(await pendingCount(), events);
       expect(
         controlled.gate.state,
-        isA<BindingDifferentServer>()
-            .having((s) => s.serverInstanceId, 'server', otherInstance),
+        isA<BindingDifferentServer>().having(
+          (s) => s.serverInstanceId,
+          'server',
+          otherInstance,
+        ),
       );
       final diag = c.read(historySyncServiceProvider).status.value;
       expect(diag.lastError ?? '', isNot(contains(otherInstance)));
@@ -137,21 +145,23 @@ void main() {
     });
   }
 
-  test('a batch acknowledged before the server changed stays uploaded',
-      () async {
-    var posts = 0;
-    server.onPostHistory = (uuids) {
-      if (++posts == 2) server.stamp = otherInstance;
-      return (200, {'acknowledged': uuids});
-    };
+  test(
+    'a batch acknowledged before the server changed stays uploaded',
+    () async {
+      var posts = 0;
+      server.onPostHistory = (uuids) {
+        if (++posts == 2) server.stamp = otherInstance;
+        return (200, {'acknowledged': uuids});
+      };
 
-    await runPass();
-    await pumpEventQueue();
+      await runPass();
+      await pumpEventQueue();
 
-    expect(server.requests, ['POST /history', 'POST /history']);
-    expect(await pendingCount(), events - HistoryRepository.maxBatchEvents);
-    expect(controlled.gate.state, isA<BindingDifferentServer>());
-  });
+      expect(server.requests, ['POST /history', 'POST /history']);
+      expect(await pendingCount(), events - HistoryRepository.maxBatchEvents);
+      expect(controlled.gate.state, isA<BindingDifferentServer>());
+    },
+  );
 
   test('nothing is re-sent while the binding is blocked', () async {
     server.stamp = otherInstance;

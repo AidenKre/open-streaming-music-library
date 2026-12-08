@@ -74,16 +74,21 @@ class QueueWindow {
   /// nothing) for a proposal of an older window.
   bool acknowledge(QueueWindowProposal proposal) {
     if (proposal.windowRevision != _revision) return false;
-    nextForwardHydrationPlayPosition =
-        max(nextForwardHydrationPlayPosition, proposal.nextForwardPlayPosition);
+    nextForwardHydrationPlayPosition = max(
+      nextForwardHydrationPlayPosition,
+      proposal.nextForwardPlayPosition,
+    );
     return true;
   }
 
   Future<List<QueuePlaybackEntry>> seedEntriesForPlayPosition(
-          int sessionId, int position) =>
-      _repository.getPlaybackEntries(sessionId,
-          startPlayPosition: max(0, position - seedPreviousCount),
-          limit: seedPreviousCount + seedNextCount + 1);
+    int sessionId,
+    int position,
+  ) => _repository.getPlaybackEntries(
+    sessionId,
+    startPlayPosition: max(0, position - seedPreviousCount),
+    limit: seedPreviousCount + seedNextCount + 1,
+  );
 
   /// Starts one forward chunk when the window's end is near. A request
   /// made while a chunk is in flight is kept (latest wins) and runs after
@@ -97,7 +102,12 @@ class QueueWindow {
     required Future<bool> Function(QueueWindowProposal) apply,
   }) {
     final request = _HydrationRequest(
-        sessionId, totalCount, currentPlayPosition, context, apply);
+      sessionId,
+      totalCount,
+      currentPlayPosition,
+      context,
+      apply,
+    );
     if (_disposed) return;
     if (_hydrateFuture != null) {
       _pending = request;
@@ -132,28 +142,45 @@ class QueueWindow {
   Future<bool> _hydrateForwardChunk(_HydrationRequest request) async {
     final revision = _revision;
     try {
-      final entries = await _repository.getPlaybackEntries(request.sessionId,
-          startPlayPosition: nextForwardHydrationPlayPosition,
-          limit: hydrationChunk);
+      final entries = await _repository.getPlaybackEntries(
+        request.sessionId,
+        startPlayPosition: nextForwardHydrationPlayPosition,
+        limit: hydrationChunk,
+      );
       if (revision != _revision || _disposed) return false; // replaced
       final next = entries.isEmpty
           ? request.totalCount
           : entries.last.playPosition + 1;
-      return await request.apply(QueueWindowProposal(entries, next,
-          windowRevision: revision, context: request.context));
+      return await request.apply(
+        QueueWindowProposal(
+          entries,
+          next,
+          windowRevision: revision,
+          context: request.context,
+        ),
+      );
     } catch (error, stackTrace) {
       // A failed read ends this chunk (the next schedule request retries);
       // apply failures are reported by the core's error sink.
-      developer.log('Window hydration read failed', name: 'QueueWindow',
-          error: error, stackTrace: stackTrace);
+      developer.log(
+        'Window hydration read failed',
+        name: 'QueueWindow',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return false;
     }
   }
 }
 
 class _HydrationRequest {
-  const _HydrationRequest(this.sessionId, this.totalCount,
-      this.currentPlayPosition, this.context, this.apply);
+  const _HydrationRequest(
+    this.sessionId,
+    this.totalCount,
+    this.currentPlayPosition,
+    this.context,
+    this.apply,
+  );
   final int sessionId;
   final int totalCount;
   final int currentPlayPosition;

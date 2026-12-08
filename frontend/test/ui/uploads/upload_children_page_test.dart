@@ -45,10 +45,7 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     fake.set();
     await tester.pump();
-    expect(
-      fake.calls.where((c) => c.startsWith('loadMoreChildren')),
-      isEmpty,
-    );
+    expect(fake.calls.where((c) => c.startsWith('loadMoreChildren')), isEmpty);
     await tester.tap(find.widgetWithText(TextButton, 'Try again'));
     await tester.pump();
     expect(fake.calls, ['loadMoreChildren zip retry']);
@@ -57,9 +54,7 @@ void main() {
   testWidgets('the file list is read again after a review even when the '
       'list under it was replaced meanwhile', (tester) async {
     final parent = fakeUploadRow('zip', name: 'album.zip', children: true);
-    final fake = FakeUploadsControls(
-      overview: fakeUploadsOverview([parent]),
-    );
+    final fake = FakeUploadsControls(overview: fakeUploadsOverview([parent]));
     ZipChildren two(List<String> uuids) => ZipChildren(
       children: [
         for (final u in uuids) uploadChildRow(u, offersReviewTags: true),
@@ -86,7 +81,10 @@ void main() {
     );
     await tester.tap(find.widgetWithText(TextButton, 'Review tags').last);
     await tester.pumpAndSettle();
-    expect(find.byType(UploadChildrenPage, skipOffstage: false), findsOneWidget);
+    expect(
+      find.byType(UploadChildrenPage, skipOffstage: false),
+      findsOneWidget,
+    );
     // While the review is on top the list is replaced: the rows (and the
     // widget that held them) are gone, the page is still open.
     fake.setChildren('zip', const ChildListFailed());
@@ -162,8 +160,9 @@ void main() {
       );
     });
 
-    testWidgets('Try again after a failed load is off and says why',
-        (tester) async {
+    testWidgets('Try again after a failed load is off and says why', (
+      tester,
+    ) async {
       await show(tester, paused: true, list: const ChildListFailed());
       expectOffWithReason(tester, find.widgetWithText(TextButton, 'Try again'));
     });

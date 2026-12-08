@@ -59,7 +59,11 @@ class SearchFailedNotice extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(searchFailedMessage, textAlign: TextAlign.center, style: style),
+            Text(
+              searchFailedMessage,
+              textAlign: TextAlign.center,
+              style: style,
+            ),
             const SizedBox(height: 8),
             retry,
           ],

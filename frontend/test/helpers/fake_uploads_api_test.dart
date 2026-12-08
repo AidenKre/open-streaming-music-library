@@ -9,8 +9,14 @@ void main() {
   setUp(() => api = FakeUploadsApi());
 
   void put(String itemUuid) {
-    api.putContent(itemUuid, MemoryUploadSource([[1]]),
-        expectedLength: 1, expectedSha256: 'ab' * 32);
+    api.putContent(
+      itemUuid,
+      MemoryUploadSource([
+        [1],
+      ]),
+      expectedLength: 1,
+      expectedSha256: 'ab' * 32,
+    );
   }
 
   test('a PUT already made answers at once', () async {

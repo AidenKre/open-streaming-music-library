@@ -124,7 +124,8 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
     final name = status.accountName;
     final state = status.state;
 
-    final startsAgain = !offer.showReconnect &&
+    final startsAgain =
+        !offer.showReconnect &&
         state == LastfmAccountState.awaitingAuthorization;
     String connectLabel() => offer.showReconnect
         ? 'Reconnect'
@@ -139,8 +140,7 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
           child: LinearProgressIndicator(key: Key('integrations.busy')),
         ),
       ?_messageRow(context),
-      if (offer.showTurnedOff)
-        _note(lastfmProblemText(LastfmProblem.disabled)),
+      if (offer.showTurnedOff) _note(lastfmProblemText(LastfmProblem.disabled)),
       if (offer.showStopped)
         KeyedSubtree(
           key: const Key('integrations.stopped'),
@@ -192,8 +192,7 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
               const Text('your Last.fm account'),
           ],
         ),
-        if (state == LastfmAccountState.connectedDisabled &&
-            !offer.canOptIn)
+        if (state == LastfmAccountState.connectedDisabled && !offer.canOptIn)
           _note('Connected, not scrobbling yet.'),
       ],
       if (offer.canOptIn && name != null)
@@ -246,9 +245,7 @@ class _IntegrationsPageState extends ConsumerState<IntegrationsPage> {
           Padding(
             key: const Key('integrations.lastSuccess'),
             padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Last went through: ${_date(status.lastSuccessAt!)}',
-            ),
+            child: Text('Last went through: ${_date(status.lastSuccessAt!)}'),
           ),
         const SizedBox(height: 16),
         Text("Didn't go through", style: theme.titleMedium),

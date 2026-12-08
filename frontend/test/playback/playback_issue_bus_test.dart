@@ -14,21 +14,26 @@ void main() {
       ..publish(const LocalFileMissing('t1', '/one'))
       ..publish(const LocalFileMissing('t2', '/two'));
     await pumpEventQueue();
-    expect(a, const [LocalFileMissing('t1', '/one'), LocalFileMissing('t2', '/two')]);
+    expect(a, const [
+      LocalFileMissing('t1', '/one'),
+      LocalFileMissing('t2', '/two'),
+    ]);
     expect(b, a);
   });
 
-  test('issues are not buffered for later listeners or after dispose',
-      () async {
-    final bus = PlaybackIssueBus();
-    bus.publish(const LocalFileMissing('early', '/x'));
-    final seen = <PlaybackIssue>[];
-    bus.issues.listen(seen.add);
-    await pumpEventQueue();
-    expect(seen, isEmpty);
-    bus.dispose();
-    bus.publish(const LocalFileMissing('late', '/y'));
-    await pumpEventQueue();
-    expect(seen, isEmpty);
-  });
+  test(
+    'issues are not buffered for later listeners or after dispose',
+    () async {
+      final bus = PlaybackIssueBus();
+      bus.publish(const LocalFileMissing('early', '/x'));
+      final seen = <PlaybackIssue>[];
+      bus.issues.listen(seen.add);
+      await pumpEventQueue();
+      expect(seen, isEmpty);
+      bus.dispose();
+      bus.publish(const LocalFileMissing('late', '/y'));
+      await pumpEventQueue();
+      expect(seen, isEmpty);
+    },
+  );
 }

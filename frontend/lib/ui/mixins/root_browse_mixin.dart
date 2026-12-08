@@ -118,9 +118,7 @@ mixin RootBrowseMixin<W extends ConsumerStatefulWidget, T>
   /// The filtered browse window settled with nothing in it, so the page
   /// should say why instead of showing a blank list.
   bool get showDownloadedEmpty =>
-      hasBrowseControls &&
-      filters.downloaded &&
-      paginationLoadedEmpty;
+      hasBrowseControls && filters.downloaded && paginationLoadedEmpty;
 
   /// The search field and chip bar, shown above the list.
   Widget buildBrowseHeader({required String hintText}) {

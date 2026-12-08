@@ -128,9 +128,9 @@ class BrowseRepository {
 
   /// Live form of [getTrack] (null while the track isn't in the local DB).
   Stream<TrackUI?> watchTrack(String uuidId) {
-    return _db.watchTrackByUuid(uuidId).map(
-      (rows) => rows.isEmpty ? null : TrackUI.fromQueryRow(rows.first),
-    );
+    return _db
+        .watchTrackByUuid(uuidId)
+        .map((rows) => rows.isEmpty ? null : TrackUI.fromQueryRow(rows.first));
   }
 
   /// The one membership query for library actions: which tracks a
@@ -179,7 +179,10 @@ class BrowseRepository {
   /// ([CollectionOrdering.artistAlbums]), each album's tracks in
   /// [CollectionOrdering.albumTracks]. Both orders are SQL; this only groups
   /// the ordered track rows by album, so neither is re-implemented in Dart.
-  Future<List<TrackUI>> _tracksForArtist(int artistId, {required bool downloadedOnly}) {
+  Future<List<TrackUI>> _tracksForArtist(
+    int artistId, {
+    required bool downloadedOnly,
+  }) {
     return _db.transaction(() async {
       final albumRows = await _db.getAlbums(
         artistId: artistId,
@@ -215,9 +218,7 @@ class BrowseRepository {
       tracks.map((t) => t.uuidId).toList(growable: false),
     );
     final byUuid = {for (final t in fresh) t.uuidId: t};
-    return tracks
-        .map((t) => byUuid[t.uuidId] ?? t)
-        .toList(growable: false);
+    return tracks.map((t) => byUuid[t.uuidId] ?? t).toList(growable: false);
   }
 
   // ── By-ID resolvers ─────────────────────────────────────────────────────
@@ -290,12 +291,8 @@ class BrowseRepository {
       artists: results.artists
           .map(ArtistUI.fromQueryRow)
           .toList(growable: false),
-      albums: results.albums
-          .map(AlbumUI.fromQueryRow)
-          .toList(growable: false),
-      tracks: results.tracks
-          .map(TrackUI.fromQueryRow)
-          .toList(growable: false),
+      albums: results.albums.map(AlbumUI.fromQueryRow).toList(growable: false),
+      tracks: results.tracks.map(TrackUI.fromQueryRow).toList(growable: false),
       moreArtists: results.moreArtists,
       moreAlbums: results.moreAlbums,
       moreTracks: results.moreTracks,

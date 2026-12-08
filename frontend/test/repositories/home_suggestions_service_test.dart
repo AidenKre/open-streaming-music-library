@@ -28,7 +28,10 @@ class _RecordingPools implements SuggestionPoolsRepository {
   final calls = <(int, int)>[];
 
   @override
-  Future<SuggestionPools> load(int boundaryLocalId, int capturedNowUtcMs) async {
+  Future<SuggestionPools> load(
+    int boundaryLocalId,
+    int capturedNowUtcMs,
+  ) async {
     calls.add((boundaryLocalId, capturedNowUtcMs));
     return pools;
   }
@@ -65,11 +68,19 @@ void main() {
 
   // 22 Rediscover candidates r00..r21, ranked r00 first (most listened); the
   // cap keeps r00..r19, so r20 is the first refill.
-  final rediscoverIds = [for (var i = 0; i < 22; i++) 'r${'$i'.padLeft(2, '0')}'];
-  List<RediscoverCandidate> rediscoverPool({Set<String> downloaded = const {}}) => [
+  final rediscoverIds = [
+    for (var i = 0; i < 22; i++) 'r${'$i'.padLeft(2, '0')}',
+  ];
+  List<RediscoverCandidate> rediscoverPool({
+    Set<String> downloaded = const {},
+  }) => [
     // Listed in reverse rank so "pool order" never equals rank order.
     for (final id in rediscoverIds.reversed)
-      _r(id, 1000000 - rediscoverIds.indexOf(id), downloaded: downloaded.contains(id)),
+      _r(
+        id,
+        1000000 - rediscoverIds.indexOf(id),
+        downloaded: downloaded.contains(id),
+      ),
   ];
 
   // Artist 7 (two unplayed tracks, "B" before "A" by uuid, ordered by title).
@@ -78,8 +89,18 @@ void main() {
     recentMicros: 5000000,
     recentQualifiedPlays: 3,
     candidates: [
-      SuggestionCandidate(uuid: 'u-b', artistId: 7, title: 'alpha', isDownloaded: false),
-      SuggestionCandidate(uuid: 'u-a', artistId: 7, title: 'beta', isDownloaded: false),
+      SuggestionCandidate(
+        uuid: 'u-b',
+        artistId: 7,
+        title: 'alpha',
+        isDownloaded: false,
+      ),
+      SuggestionCandidate(
+        uuid: 'u-a',
+        artistId: 7,
+        title: 'beta',
+        isDownloaded: false,
+      ),
     ],
   );
 
@@ -115,7 +136,9 @@ void main() {
     );
   });
 
-  List<String> uuids(RailPicks picks) => [for (final t in picks.tracks) t.uuidId];
+  List<String> uuids(RailPicks picks) => [
+    for (final t in picks.tracks) t.uuidId,
+  ];
 
   group('capture', () {
     test('one token with catalog attribution; pools loaded at its boundary '
@@ -140,40 +163,45 @@ void main() {
       expect(view.rediscover.emptiedByFilter, isFalse);
     });
 
-    test('a track that vanished from the catalog is dropped, not replaced',
-        () async {
-      final snapshot = await service.capture();
-      await (db.delete(db.trackmetadata)..where((t) => t.uuidId.equals('r03')))
-          .go();
-      await (db.delete(db.tracks)..where((t) => t.uuidId.equals('r03'))).go();
-      final view = await service.resolve(snapshot, filter: _all);
-      expect(uuids(view.rediscover), [
-        for (final id in rediscoverIds.take(20))
-          if (id != 'r03') id,
-      ]);
-      expect(view.complete, isTrue);
-    });
+    test(
+      'a track that vanished from the catalog is dropped, not replaced',
+      () async {
+        final snapshot = await service.capture();
+        await (db.delete(
+          db.trackmetadata,
+        )..where((t) => t.uuidId.equals('r03'))).go();
+        await (db.delete(db.tracks)..where((t) => t.uuidId.equals('r03'))).go();
+        final view = await service.resolve(snapshot, filter: _all);
+        expect(uuids(view.rediscover), [
+          for (final id in rediscoverIds.take(20))
+            if (id != 'r03') id,
+        ]);
+        expect(view.complete, isTrue);
+      },
+    );
 
-    test('the current track is excluded and the next candidate refills',
-        () async {
-      final snapshot = await service.capture();
-      final view = await service.resolve(
-        snapshot,
-        currentUuid: 'r05',
-        filter: _all,
-      );
-      expect(uuids(view.rediscover), [
-        for (final id in rediscoverIds.take(21))
-          if (id != 'r05') id,
-      ]);
-      final more = await service.resolve(
-        snapshot,
-        currentUuid: 'u-b',
-        filter: _all,
-      );
-      expect(uuids(more.moreFromArtists), ['u-a']);
-      expect(pools.calls, hasLength(1), reason: 'same frozen snapshot');
-    });
+    test(
+      'the current track is excluded and the next candidate refills',
+      () async {
+        final snapshot = await service.capture();
+        final view = await service.resolve(
+          snapshot,
+          currentUuid: 'r05',
+          filter: _all,
+        );
+        expect(uuids(view.rediscover), [
+          for (final id in rediscoverIds.take(21))
+            if (id != 'r05') id,
+        ]);
+        final more = await service.resolve(
+          snapshot,
+          currentUuid: 'u-b',
+          filter: _all,
+        );
+        expect(uuids(more.moreFromArtists), ['u-a']);
+        expect(pools.calls, hasLength(1), reason: 'same frozen snapshot');
+      },
+    );
 
     test('the Downloaded filter applies before the cap', () async {
       pools.pools = poolsWith(
@@ -201,10 +229,7 @@ void main() {
 
     test('a filter-empty rail whose only unfiltered pick is the current track '
         'is plain empty', () async {
-      pools.pools = poolsWith(
-        rediscover: [_r('r00', 10)],
-        artists: const [],
-      );
+      pools.pools = poolsWith(rediscover: [_r('r00', 10)], artists: const []);
       final snapshot = await service.capture();
       final view = await service.resolve(
         snapshot,
@@ -244,17 +269,20 @@ void main() {
       expect(now.complete, isFalse);
     });
 
-    test('a vanished track stays out without making the view incomplete',
-        () async {
-      final snapshot = await service.capture();
-      await (db.delete(db.trackmetadata)..where((t) => t.uuidId.equals('r03')))
-          .go();
-      await (db.delete(db.tracks)..where((t) => t.uuidId.equals('r03'))).go();
-      await service.resolve(snapshot, filter: _all);
-      final now = service.pickNow(snapshot, filter: _all);
-      expect(uuids(now.rediscover), isNot(contains('r03')));
-      expect(now.complete, isTrue);
-    });
+    test(
+      'a vanished track stays out without making the view incomplete',
+      () async {
+        final snapshot = await service.capture();
+        await (db.delete(
+          db.trackmetadata,
+        )..where((t) => t.uuidId.equals('r03'))).go();
+        await (db.delete(db.tracks)..where((t) => t.uuidId.equals('r03'))).go();
+        await service.resolve(snapshot, filter: _all);
+        final now = service.pickNow(snapshot, filter: _all);
+        expect(uuids(now.rediscover), isNot(contains('r03')));
+        expect(now.complete, isTrue);
+      },
+    );
   });
 
   group('watch', () {
@@ -277,14 +305,16 @@ void main() {
       final clicked = await collect(
         service,
         snapshot,
-        () => CatalogSeed(db).click('track', 'r02', at: 3, eventUuid: 'ev-click'),
+        () =>
+            CatalogSeed(db).click('track', 'r02', at: 3, eventUuid: 'ev-click'),
       );
       expect(clicked, [SnapshotStaleness.fresh]);
       final played = await collect(
         service,
         snapshot,
-        () => CatalogSeed(db)
-            .click('track', 'r02', at: 4, kind: 'play', eventUuid: 'ev-play'),
+        () => CatalogSeed(
+          db,
+        ).click('track', 'r02', at: 4, kind: 'play', eventUuid: 'ev-play'),
       );
       expect(played.last, SnapshotStaleness.newActivity);
     });
@@ -294,9 +324,9 @@ void main() {
       final seen = await collect(
         service,
         snapshot,
-        () => (db.update(db.trackmetadata)
-              ..where((t) => t.uuidId.equals('r04')))
-            .write(const TrackmetadataCompanion(title: Value('Renamed'))),
+        () =>
+            (db.update(db.trackmetadata)..where((t) => t.uuidId.equals('r04')))
+                .write(const TrackmetadataCompanion(title: Value('Renamed'))),
       );
       expect(seen.last, SnapshotStaleness.historyChanged);
     });
@@ -314,11 +344,14 @@ void main() {
         // History as of the fixture's boundary (it lists one later event to
         // test the pools' boundary; a capture's boundary is the newest row).
         await db.customStatement(
-            'DELETE FROM history_events WHERE local_id > ?',
-            [fixture.boundary]);
+          'DELETE FROM history_events WHERE local_id > ?',
+          [fixture.boundary],
+        );
         final service = HomeSuggestionsService(
-          snapshots: HistorySnapshotService(db,
-              clock: FakeClock(startUtcMs: fixture.capturedNowMs)),
+          snapshots: HistorySnapshotService(
+            db,
+            clock: FakeClock(startUtcMs: fixture.capturedNowMs),
+          ),
           freshness: SnapshotFreshness(db),
           pools: SuggestionPoolsRepository(db),
           browse: BrowseRepository(db),
@@ -334,8 +367,10 @@ void main() {
           ),
         );
         expect(view.rediscover.tracks.map((t) => t.uuidId), c.rediscover);
-        expect(view.moreFromArtists.tracks.map((t) => t.uuidId),
-            c.moreFromArtists);
+        expect(
+          view.moreFromArtists.tracks.map((t) => t.uuidId),
+          c.moreFromArtists,
+        );
         expect(view.complete, isTrue);
       });
     }

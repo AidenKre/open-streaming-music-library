@@ -14,9 +14,7 @@ import '../../helpers/seed_upload_allocation.dart';
 import '../../helpers/upload_intent_record.dart';
 import '../../helpers/upload_manager_harness.dart';
 
-final _leak = RegExp(
-  r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-',
-);
+final _leak = RegExp(r'[a-z]+_[a-z_]+|/[A-Za-z]|[0-9a-f]{8}-[0-9a-f]{4}-');
 
 const _validationCodes = [
   'probe_timeout',
@@ -78,29 +76,44 @@ void main() {
       }
       // The unsafe-path and unsafe-member refusals may share words; every
       // other code says something of its own.
-      expect(seen.length, greaterThanOrEqualTo(
-          _validationCodes.length + _archiveCodes.length - 2));
+      expect(
+        seen.length,
+        greaterThanOrEqualTo(
+          _validationCodes.length + _archiveCodes.length - 2,
+        ),
+      );
     });
 
     test('the key validation answers in words', () {
-      expect(uploadDetailText('failed', errorCode: 'upload_invalid_audio'),
-          "This file isn't readable audio.");
-      expect(uploadDetailText('failed', errorCode: 'upload_unsupported_audio'),
-          "The server doesn't accept this audio format.");
-      expect(uploadDetailText('failed', errorCode: 'probe_timeout'),
-          "The server couldn't check this file in time. Try again.");
-      expect(uploadDetailText('failed', errorCode: 'upload_archive_encrypted'),
-          'The ZIP archive is password-protected.');
+      expect(
+        uploadDetailText('failed', errorCode: 'upload_invalid_audio'),
+        "This file isn't readable audio.",
+      );
+      expect(
+        uploadDetailText('failed', errorCode: 'upload_unsupported_audio'),
+        "The server doesn't accept this audio format.",
+      );
+      expect(
+        uploadDetailText('failed', errorCode: 'probe_timeout'),
+        "The server couldn't check this file in time. Try again.",
+      );
+      expect(
+        uploadDetailText('failed', errorCode: 'upload_archive_encrypted'),
+        'The ZIP archive is password-protected.',
+      );
     });
   });
 
   group('review answers on a reviewable item', () {
     test('a tag-writing failure names the file, not the copy', () {
-      const words = "The tags couldn't be written to the file. Try again, "
+      const words =
+          "The tags couldn't be written to the file. Try again, "
           'or import without writing tags.';
       expect(reviewRefusalText('tag_write_failed'), words);
-      expect(uploadDetailText('review_ready', errorCode: 'tag_write_failed'),
-          words);
+      expect(
+        uploadDetailText('review_ready', errorCode: 'tag_write_failed'),
+        words,
+      );
     });
 
     test('a review_ready item with an error explains it; without one it '
@@ -113,36 +126,43 @@ void main() {
       }
     });
 
-    test('the stale version, write-tags and failed-import answers in words',
-        () {
-      expect(
-        uploadDetailText('review_ready',
-            errorCode: 'upload_review_version_conflict'),
-        'This file changed on the server since you opened it. Check it and '
-        'confirm again.',
-      );
-      expect(
-        uploadDetailText('review_ready', errorCode: 'tag_write_unsupported'),
-        "This file type can't take written tags. Import without writing "
-        'tags.',
-      );
-      expect(
-        uploadDetailText('review_ready', errorCode: 'upload_commit_failed'),
-        "The import couldn't be finished. Try again.",
-      );
-    });
-
-  });
-
-  test('a batch the server pruned is gone for good (410 upload_batch_expired)',
+    test(
+      'the stale version, write-tags and failed-import answers in words',
       () {
-    expect(uploadStatusText('rejected', errorCode: 'upload_batch_expired'),
-        'Not accepted');
-    expect(
-      uploadDetailText('rejected', errorCode: 'upload_batch_expired'),
-      'The server no longer has this upload. Add the file again.',
+        expect(
+          uploadDetailText(
+            'review_ready',
+            errorCode: 'upload_review_version_conflict',
+          ),
+          'This file changed on the server since you opened it. Check it and '
+          'confirm again.',
+        );
+        expect(
+          uploadDetailText('review_ready', errorCode: 'tag_write_unsupported'),
+          "This file type can't take written tags. Import without writing "
+          'tags.',
+        );
+        expect(
+          uploadDetailText('review_ready', errorCode: 'upload_commit_failed'),
+          "The import couldn't be finished. Try again.",
+        );
+      },
     );
   });
+
+  test(
+    'a batch the server pruned is gone for good (410 upload_batch_expired)',
+    () {
+      expect(
+        uploadStatusText('rejected', errorCode: 'upload_batch_expired'),
+        'Not accepted',
+      );
+      expect(
+        uploadDetailText('rejected', errorCode: 'upload_batch_expired'),
+        'The server no longer has this upload. Add the file again.',
+      );
+    },
+  );
 
   test('a submitted item is in progress on the Uploads page and offers no '
       'cancel', () {

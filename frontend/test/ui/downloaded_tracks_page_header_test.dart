@@ -49,9 +49,7 @@ void main() {
     (3, fourPointTwoMb, '3 tracks • 4.2 MB'),
     (3, 0, '3 tracks'),
   ]) {
-    testWidgets('$count downloaded, $bytes bytes: "$expected"', (
-      tester,
-    ) async {
+    testWidgets('$count downloaded, $bytes bytes: "$expected"', (tester) async {
       await pumpWith(tester, count: count, totalBytes: bytes);
       expect(find.text(expected), findsOneWidget);
       await teardownTree(tester);

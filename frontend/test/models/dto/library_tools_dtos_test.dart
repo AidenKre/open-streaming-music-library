@@ -111,9 +111,11 @@ void main() {
 
     test('the preview request carries only the targets', () {
       expect(
-        _wire(const DeletionPreviewRequestDto(
-          targets: [DeletionTargetDto(uuidId: _a, baseRevision: 5)],
-        ).toJson()),
+        _wire(
+          const DeletionPreviewRequestDto(
+            targets: [DeletionTargetDto(uuidId: _a, baseRevision: 5)],
+          ).toJson(),
+        ),
         {
           'targets': [
             {'uuid_id': _a, 'base_revision': 5},
@@ -125,20 +127,22 @@ void main() {
 
   group('DeletionPreviewDto', () {
     test('parses every field of each target, in the order sent', () {
-      final p = DeletionPreviewDto.fromJson(_wire({
-        'targets': [
-          _previewTarget(),
-          _previewTarget(
-            uuid: _b,
-            revision: 9,
-            conflict: true,
-            busy: true,
-            missingMaster: true,
-            masterExists: false,
-            masterSize: null,
-          ),
-        ],
-      }));
+      final p = DeletionPreviewDto.fromJson(
+        _wire({
+          'targets': [
+            _previewTarget(),
+            _previewTarget(
+              uuid: _b,
+              revision: 9,
+              conflict: true,
+              busy: true,
+              missingMaster: true,
+              masterExists: false,
+              masterSize: null,
+            ),
+          ],
+        }),
+      );
 
       expect(p.targets, hasLength(2));
       final t = p.targets.first;
@@ -167,17 +171,19 @@ void main() {
     });
 
     test('an unknown track keeps its identity and facts unknown (null)', () {
-      final t = DeletionPreviewDto.fromJson(_wire({
-        'targets': [
-          _previewTarget(
-            revision: null,
-            title: null,
-            masterExists: null,
-            masterSize: null,
-            unknown: true,
-          ),
-        ],
-      })).targets.single;
+      final t = DeletionPreviewDto.fromJson(
+        _wire({
+          'targets': [
+            _previewTarget(
+              revision: null,
+              title: null,
+              masterExists: null,
+              masterSize: null,
+              unknown: true,
+            ),
+          ],
+        }),
+      ).targets.single;
       expect(t.unknown, isTrue);
       expect(t.revision, isNull);
       expect(t.title, isNull);
@@ -186,52 +192,90 @@ void main() {
     });
 
     test('unknown fields are tolerated', () {
-      final t = DeletionPreviewDto.fromJson(_wire({
-        'targets': [
-          {..._previewTarget(), 'future': 1},
-        ],
-        'future': true,
-      })).targets.single;
+      final t = DeletionPreviewDto.fromJson(
+        _wire({
+          'targets': [
+            {..._previewTarget(), 'future': 1},
+          ],
+          'future': true,
+        }),
+      ).targets.single;
       expect(t.uuidId, _a);
     });
 
-    test('a required field missing or of the wrong type is a FormatException',
-        () {
-      for (final bad in <Object?>[
-        null,
-        [],
-        {'targets': 1},
-        {'targets': [1]},
-        {'targets': [{..._previewTarget()}..remove('uuid_id')]},
-        {'targets': [{..._previewTarget()}..remove('conflict')]},
-        {'targets': [{..._previewTarget(), 'busy': 'no'}]},
-        {'targets': [{..._previewTarget(), 'base_revision': '7'}]},
-        {'targets': [{..._previewTarget(), 'revision': 7.5}]},
-        {'targets': [{..._previewTarget(), 'master_exists': 1}]},
-        {'targets': [{..._previewTarget(), 'title': 3}]},
-      ]) {
-        expect(
-          () => DeletionPreviewDto.fromJson(_wire(bad)),
-          throwsFormatException,
-          reason: '$bad',
-        );
-      }
-    });
+    test(
+      'a required field missing or of the wrong type is a FormatException',
+      () {
+        for (final bad in <Object?>[
+          null,
+          [],
+          {'targets': 1},
+          {
+            'targets': [1],
+          },
+          {
+            'targets': [
+              {..._previewTarget()}..remove('uuid_id'),
+            ],
+          },
+          {
+            'targets': [
+              {..._previewTarget()}..remove('conflict'),
+            ],
+          },
+          {
+            'targets': [
+              {..._previewTarget(), 'busy': 'no'},
+            ],
+          },
+          {
+            'targets': [
+              {..._previewTarget(), 'base_revision': '7'},
+            ],
+          },
+          {
+            'targets': [
+              {..._previewTarget(), 'revision': 7.5},
+            ],
+          },
+          {
+            'targets': [
+              {..._previewTarget(), 'master_exists': 1},
+            ],
+          },
+          {
+            'targets': [
+              {..._previewTarget(), 'title': 3},
+            ],
+          },
+        ]) {
+          expect(
+            () => DeletionPreviewDto.fromJson(_wire(bad)),
+            throwsFormatException,
+            reason: '$bad',
+          );
+        }
+      },
+    );
   });
 
   group('DeletionJobDto', () {
     test('parses the job and each item in order', () {
-      final job = DeletionJobDto.fromJson(_wire(_job(
-        status: 'partial',
-        items: [
-          _item(
-            status: 'deleted',
-            tombstoneRevision: 41,
-            details: ['master_missing', 'storage_cleanup_pending'],
+      final job = DeletionJobDto.fromJson(
+        _wire(
+          _job(
+            status: 'partial',
+            items: [
+              _item(
+                status: 'deleted',
+                tombstoneRevision: 41,
+                details: ['master_missing', 'storage_cleanup_pending'],
+              ),
+              _item(uuid: _b, status: 'failed', error: 'path_rejected'),
+            ],
           ),
-          _item(uuid: _b, status: 'failed', error: 'path_rejected'),
-        ],
-      )));
+        ),
+      );
 
       expect(job.operationUuid, _op);
       expect(job.createdAt, 1762800000);
@@ -251,34 +295,46 @@ void main() {
       expect(second.details, isEmpty);
     });
 
-    test('the names the server copied are read; null and a missing key are null',
-        () {
-      final job = DeletionJobDto.fromJson(_wire(_job(
-        items: [
-          _item(title: 'Song', artist: 'Artist', album: 'Album'),
-          _item(uuid: _b),
-          {..._item(uuid: _op)}
-            ..remove('title')
-            ..remove('artist')
-            ..remove('album'),
-        ],
-      )));
-      final named = job.items[0];
-      expect(named.title, 'Song');
-      expect(named.artist, 'Artist');
-      expect(named.album, 'Album');
-      for (final unnamed in [job.items[1], job.items[2]]) {
-        expect(unnamed.title, isNull);
-        expect(unnamed.artist, isNull);
-        expect(unnamed.album, isNull);
-      }
-      expect(
-        () => DeletionJobDto.fromJson(
-          _wire(_job(items: [{..._item(), 'title': 5}])),
-        ),
-        throwsFormatException,
-      );
-    });
+    test(
+      'the names the server copied are read; null and a missing key are null',
+      () {
+        final job = DeletionJobDto.fromJson(
+          _wire(
+            _job(
+              items: [
+                _item(title: 'Song', artist: 'Artist', album: 'Album'),
+                _item(uuid: _b),
+                {..._item(uuid: _op)}
+                  ..remove('title')
+                  ..remove('artist')
+                  ..remove('album'),
+              ],
+            ),
+          ),
+        );
+        final named = job.items[0];
+        expect(named.title, 'Song');
+        expect(named.artist, 'Artist');
+        expect(named.album, 'Album');
+        for (final unnamed in [job.items[1], job.items[2]]) {
+          expect(unnamed.title, isNull);
+          expect(unnamed.artist, isNull);
+          expect(unnamed.album, isNull);
+        }
+        expect(
+          () => DeletionJobDto.fromJson(
+            _wire(
+              _job(
+                items: [
+                  {..._item(), 'title': 5},
+                ],
+              ),
+            ),
+          ),
+          throwsFormatException,
+        );
+      },
+    );
 
     test('an item has the keys the server lists for DeletionJobItemOut', () {
       final json = _item(title: 'Song', artist: 'Artist', album: 'Album');
@@ -287,37 +343,63 @@ void main() {
     });
 
     test('a status or code this client does not know is kept as sent', () {
-      final job = DeletionJobDto.fromJson(_wire(_job(
-        status: 'archived',
-        items: [_item(status: 'quarantined', error: 'new_code')],
-      )));
+      final job = DeletionJobDto.fromJson(
+        _wire(
+          _job(
+            status: 'archived',
+            items: [_item(status: 'quarantined', error: 'new_code')],
+          ),
+        ),
+      );
       expect(job.status, 'archived');
       expect(job.items.single.status, 'quarantined');
       expect(job.items.single.error, 'new_code');
     });
 
-    test('a required field missing or of the wrong type is a FormatException',
-        () {
-      for (final bad in <Object?>[
-        null,
-        {..._job()}..remove('operation_uuid'),
-        {..._job()}..remove('status'),
-        {..._job(), 'created_at': '1'},
-        {..._job(), 'item_count': null},
-        {..._job(), 'items': {}},
-        _job(items: [{..._item()}..remove('status')]),
-        _job(items: [{..._item(), 'details': 'master_missing'}]),
-        _job(items: [_item(details: [1])]),
-        _job(items: [{..._item(), 'tombstone_revision': '4'}]),
-        _job(items: [{..._item(), 'error': 5}]),
-      ]) {
-        expect(
-          () => DeletionJobDto.fromJson(_wire(bad)),
-          throwsFormatException,
-          reason: '$bad',
-        );
-      }
-    });
+    test(
+      'a required field missing or of the wrong type is a FormatException',
+      () {
+        for (final bad in <Object?>[
+          null,
+          {..._job()}..remove('operation_uuid'),
+          {..._job()}..remove('status'),
+          {..._job(), 'created_at': '1'},
+          {..._job(), 'item_count': null},
+          {..._job(), 'items': {}},
+          _job(
+            items: [
+              {..._item()}..remove('status'),
+            ],
+          ),
+          _job(
+            items: [
+              {..._item(), 'details': 'master_missing'},
+            ],
+          ),
+          _job(
+            items: [
+              _item(details: [1]),
+            ],
+          ),
+          _job(
+            items: [
+              {..._item(), 'tombstone_revision': '4'},
+            ],
+          ),
+          _job(
+            items: [
+              {..._item(), 'error': 5},
+            ],
+          ),
+        ]) {
+          expect(
+            () => DeletionJobDto.fromJson(_wire(bad)),
+            throwsFormatException,
+            reason: '$bad',
+          );
+        }
+      },
+    );
 
     test('toJson round-trips the server shape', () {
       final json = _job(
@@ -333,18 +415,20 @@ void main() {
 
   group('DeletionJobPageDto (the receipts list)', () {
     test('parses summaries and the cursor; a last page has a null cursor', () {
-      final page = DeletionJobPageDto.fromJson(_wire({
-        'jobs': [
-          {
-            'operation_uuid': _op,
-            'created_at': 1762800000,
-            'status': 'succeeded',
-            'item_count': 3,
-            'state_counts': {'deleted': 2, 'already_deleted': 1},
-          },
-        ],
-        'next_after': 'opaque-cursor',
-      }));
+      final page = DeletionJobPageDto.fromJson(
+        _wire({
+          'jobs': [
+            {
+              'operation_uuid': _op,
+              'created_at': 1762800000,
+              'status': 'succeeded',
+              'item_count': 3,
+              'state_counts': {'deleted': 2, 'already_deleted': 1},
+            },
+          ],
+          'next_after': 'opaque-cursor',
+        }),
+      );
       final s = page.jobs.single;
       expect(s.operationUuid, _op);
       expect(s.createdAt, 1762800000);
@@ -371,9 +455,24 @@ void main() {
       for (final bad in <Object?>[
         {'jobs': null, 'next_after': null},
         {'jobs': [], 'next_after': 3},
-        {'jobs': [{...summary, 'state_counts': []}]},
-        {'jobs': [{...summary, 'state_counts': {'pending': '1'}}]},
-        {'jobs': [{...summary}..remove('item_count')]},
+        {
+          'jobs': [
+            {...summary, 'state_counts': []},
+          ],
+        },
+        {
+          'jobs': [
+            {
+              ...summary,
+              'state_counts': {'pending': '1'},
+            },
+          ],
+        },
+        {
+          'jobs': [
+            {...summary}..remove('item_count'),
+          ],
+        },
       ]) {
         expect(
           () => DeletionJobPageDto.fromJson(_wire(bad)),

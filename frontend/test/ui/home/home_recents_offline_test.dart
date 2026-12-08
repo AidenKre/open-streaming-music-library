@@ -48,14 +48,41 @@ void main() {
     harness = await BrowseHarness.create(db);
     addTearDown(harness.dispose);
     await seedLibrary(db, const [
-      SeedTrack(uuid: 'r1', title: 'Song r1', artistId: 1, artist: 'Ann',
-          albumId: 1, album: 'Remote'),
-      SeedTrack(uuid: 'r2', title: 'Song r2', artistId: 1, artist: 'Ann',
-          albumId: 1, album: 'Remote', trackNumber: 2),
-      SeedTrack(uuid: 'p1', title: 'Song p1', artistId: 2, artist: 'Bea',
-          albumId: 2, album: 'Partial', downloaded: true),
-      SeedTrack(uuid: 'p2', title: 'Song p2', artistId: 2, artist: 'Bea',
-          albumId: 2, album: 'Partial', trackNumber: 2),
+      SeedTrack(
+        uuid: 'r1',
+        title: 'Song r1',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 1,
+        album: 'Remote',
+      ),
+      SeedTrack(
+        uuid: 'r2',
+        title: 'Song r2',
+        artistId: 1,
+        artist: 'Ann',
+        albumId: 1,
+        album: 'Remote',
+        trackNumber: 2,
+      ),
+      SeedTrack(
+        uuid: 'p1',
+        title: 'Song p1',
+        artistId: 2,
+        artist: 'Bea',
+        albumId: 2,
+        album: 'Partial',
+        downloaded: true,
+      ),
+      SeedTrack(
+        uuid: 'p2',
+        title: 'Song p2',
+        artistId: 2,
+        artist: 'Bea',
+        albumId: 2,
+        album: 'Partial',
+        trackNumber: 2,
+      ),
     ]);
   });
 
@@ -93,8 +120,9 @@ void main() {
     find.ancestor(of: find.text(label), matching: find.byType(ListTile)),
   );
 
-  testWidgets('the chip stays OFF and remote-only recents stay visible',
-      (tester) async {
+  testWidgets('the chip stays OFF and remote-only recents stay visible', (
+    tester,
+  ) async {
     final fake = await pumpHome(tester, [
       TrackEntity(_track('r1')),
       const AlbumEntity(AlbumUI(id: 1, artistId: 1, name: 'Remote')),
@@ -105,8 +133,9 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('a remote-only track dims, does not play, keeps Get info',
-      (tester) async {
+  testWidgets('a remote-only track dims, does not play, keeps Get info', (
+    tester,
+  ) async {
     final fake = await pumpHome(tester, [
       TrackEntity(_track('r1')),
       TrackEntity(_track('p1', downloaded: true)),

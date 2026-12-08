@@ -90,12 +90,12 @@ Future<void> _insertTrack(
 /// The manager's queue state for [waitForEmission]: the listener is added
 /// before the current state is offered.
 void Function() Function(void Function(DownloadQueueState value) onValue)
-    _states(DownloadManager m) => (onValue) {
-          void listener() => onValue(m.state);
-          m.addListener(listener);
-          onValue(m.state);
-          return () => m.removeListener(listener);
-        };
+_states(DownloadManager m) => (onValue) {
+  void listener() => onValue(m.state);
+  m.addListener(listener);
+  onValue(m.state);
+  return () => m.removeListener(listener);
+};
 
 /// The state in which [uuid] has a job that [where] holds for, listening
 /// from before [trigger] runs.
@@ -104,12 +104,11 @@ Future<DownloadQueueState> _jobState(
   String uuid,
   bool Function(DownloadJob job) where, {
   FutureOr<void> Function()? trigger,
-}) =>
-    waitForEmission<DownloadQueueState>(
-      subscribe: _states(m),
-      matches: (s) => s.jobs.any((j) => j.uuidId == uuid && where(j)),
-      trigger: trigger,
-    );
+}) => waitForEmission<DownloadQueueState>(
+  subscribe: _states(m),
+  matches: (s) => s.jobs.any((j) => j.uuidId == uuid && where(j)),
+  trigger: trigger,
+);
 
 /// The state in which every one of [uuids] has a finished (completed or
 /// failed) job, listening from before [trigger] runs.
@@ -117,16 +116,13 @@ Future<DownloadQueueState> _finished(
   DownloadManager m,
   List<String> uuids, {
   FutureOr<void> Function()? trigger,
-}) =>
-    waitForEmission<DownloadQueueState>(
-      subscribe: _states(m),
-      matches: (s) => uuids.every(
-        (u) => s.jobs.any(
-          (j) => j.uuidId == u && (j.isCompleted || j.isFailed),
-        ),
-      ),
-      trigger: trigger,
-    );
+}) => waitForEmission<DownloadQueueState>(
+  subscribe: _states(m),
+  matches: (s) => uuids.every(
+    (u) => s.jobs.any((j) => j.uuidId == u && (j.isCompleted || j.isFailed)),
+  ),
+  trigger: trigger,
+);
 
 /// Completes once no job of [m] is queued or active. Registers no teardown,
 /// so a teardown may await it.
@@ -150,16 +146,15 @@ Future<void> _recordFirstEmpty(
   DownloadManager m,
   List<String> order, {
   void Function()? atClear,
-}) =>
-    waitForEmission<DownloadQueueState>(
-      subscribe: _states(m),
-      matches: (s) {
-        if (s.jobs.isNotEmpty) return false;
-        order.add('queue empty');
-        atClear?.call();
-        return true;
-      },
-    );
+}) => waitForEmission<DownloadQueueState>(
+  subscribe: _states(m),
+  matches: (s) {
+    if (s.jobs.isNotEmpty) return false;
+    order.add('queue empty');
+    atClear?.call();
+    return true;
+  },
+);
 
 /// Runs [body] with every `File` of path [sentinel] answering `exists()`
 /// through [exists]; its `existsSync()` fails. Other paths are real files,
@@ -190,10 +185,11 @@ Future<Future<int> Function()> _countFilePathWrites(AppDatabase db) async {
     'ON main.tracks WHEN NEW.file_path IS NOT NULL BEGIN '
     'INSERT INTO file_path_writes VALUES (NEW.uuid_id); END',
   );
-  return () async => (await db
-          .customSelect('SELECT COUNT(*) AS n FROM file_path_writes')
-          .getSingle())
-      .read<int>('n');
+  return () async =>
+      (await db
+              .customSelect('SELECT COUNT(*) AS n FROM file_path_writes')
+              .getSingle())
+          .read<int>('n');
 }
 
 class _StreamingClient extends http.BaseClient {
@@ -260,7 +256,10 @@ class _JoinedDownloader extends TrackDownloader {
 /// Records each path batch the manager enqueues for clean-up, and enqueues
 /// nothing.
 class _BatchRecordingCleanup extends OwnedFileCleanup {
-  _BatchRecordingCleanup({required super.db, required super.documentsDirectory});
+  _BatchRecordingCleanup({
+    required super.db,
+    required super.documentsDirectory,
+  });
 
   final batches = <List<String>>[];
 
@@ -307,8 +306,7 @@ class _HeldExistsFile implements File {
   Future<bool> exists() => _exists();
 
   @override
-  bool existsSync() =>
-      throw StateError('existsSync() blocks the event loop');
+  bool existsSync() => throw StateError('existsSync() blocks the event loop');
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -359,8 +357,9 @@ void main() {
     db = testDatabase(closeAtEnd: false);
     tempDir = await Directory.systemTemp.createTemp('download-manager-test');
     // Default mock — overridden per-test via buildManager(client: ...).
-    transport =
-        SwapClient(MockClient((_) async => http.Response.bytes([7], 200)));
+    transport = SwapClient(
+      MockClient((_) async => http.Response.bytes([7], 200)),
+    );
     api = testApiClient('http://test:8080', transport);
     coverStore = await LocalCoverArtStore.create(
       directoryProvider: () async => tempDir,
@@ -436,36 +435,44 @@ void main() {
     return body;
   }
 
-  test('deleteDownloadsForUuids clears every download column for all uuids',
-      () async {
-    await _insertTrack(db, 'a',
+  test(
+    'deleteDownloadsForUuids clears every download column for all uuids',
+    () async {
+      await _insertTrack(
+        db,
+        'a',
         filePath: p.join(tempDir.path, 'a.mp3'),
         downloadedBitrateKbps: 320,
-        downloadedQuality: '320');
-    await _insertTrack(db, 'b',
+        downloadedQuality: '320',
+      );
+      await _insertTrack(
+        db,
+        'b',
         filePath: p.join(tempDir.path, 'b.mp3'),
         downloadedBitrateKbps: 256,
-        downloadedQuality: '256');
-    // file_size_bytes isn't covered by _insertTrack — set it so we can assert
-    // it is cleared too.
-    await (db.update(db.tracks)..where((t) => t.uuidId.isIn(['a', 'b'])))
-        .write(const TracksCompanion(fileSizeBytes: Value(1000)));
+        downloadedQuality: '256',
+      );
+      // file_size_bytes isn't covered by _insertTrack — set it so we can assert
+      // it is cleared too.
+      await (db.update(db.tracks)..where((t) => t.uuidId.isIn(['a', 'b'])))
+          .write(const TracksCompanion(fileSizeBytes: Value(1000)));
 
-    final manager = buildManager(
-      client: MockClient((_) async => http.Response.bytes([1], 200)),
-    );
-    await manager.deleteDownloadsForUuids(['a', 'b']);
+      final manager = buildManager(
+        client: MockClient((_) async => http.Response.bytes([1], 200)),
+      );
+      await manager.deleteDownloadsForUuids(['a', 'b']);
 
-    for (final uuid in ['a', 'b']) {
-      final row = await (db.select(db.tracks)
-            ..where((t) => t.uuidId.equals(uuid)))
-          .getSingle();
-      expect(row.filePath, isNull, reason: '$uuid file_path');
-      expect(row.downloadedBitrateKbps, isNull, reason: '$uuid bitrate');
-      expect(row.fileSizeBytes, isNull, reason: '$uuid size');
-      expect(row.downloadedQuality, isNull, reason: '$uuid quality');
-    }
-  });
+      for (final uuid in ['a', 'b']) {
+        final row = await (db.select(
+          db.tracks,
+        )..where((t) => t.uuidId.equals(uuid))).getSingle();
+        expect(row.filePath, isNull, reason: '$uuid file_path');
+        expect(row.downloadedBitrateKbps, isNull, reason: '$uuid bitrate');
+        expect(row.fileSizeBytes, isNull, reason: '$uuid size');
+        expect(row.downloadedQuality, isNull, reason: '$uuid quality');
+      }
+    },
+  );
 
   test('deleteDownloadsForUuids handles cleanup in multiple chunks', () async {
     final uuids = List.generate(5, (i) => 'bulk-$i');
@@ -516,15 +523,17 @@ void main() {
     expect(manager.downloadStatusVersion.value, initialVersion + 1);
   });
 
-  test(
-      'a chunk that fails after earlier chunks committed still requests the '
+  test('a chunk that fails after earlier chunks committed still requests the '
       'clean-up they kept and bumps the download status', () async {
     // Only the first track has a file, so the first chunk is the one that
     // keeps a clean-up row; the third chunk's update is refused.
-    await _insertTrack(db, 'u1',
-        filePath: p.join(tempDir.path, 'u1.mp3'),
-        downloadedBitrateKbps: 320,
-        downloadedQuality: '320');
+    await _insertTrack(
+      db,
+      'u1',
+      filePath: p.join(tempDir.path, 'u1.mp3'),
+      downloadedBitrateKbps: 320,
+      downloadedQuality: '320',
+    );
     await _insertTrack(db, 'u2');
     await _insertTrack(db, 'u3');
     await db.customStatement(
@@ -549,26 +558,29 @@ void main() {
       throwsA(anything),
     );
 
-    final u1 = await (db.select(db.tracks)
-          ..where((t) => t.uuidId.equals('u1')))
-        .getSingle();
+    final u1 = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('u1'))).getSingle();
     expect(u1.filePath, isNull, reason: 'the first chunk was committed');
     expect(pendingCalls, 1);
     expect(manager.downloadStatusVersion.value, initialVersion + 1);
   });
 
-  test('a deleteChunkSize above the bound of one SQL statement is refused',
-      () {
+  test('a deleteChunkSize above the bound of one SQL statement is refused', () {
     final client = MockClient((_) async => http.Response.bytes([1], 200));
     final atBound = buildManager(
-        client: client, deleteChunkSize: DownloadManager.maxDeleteChunkSize);
+      client: client,
+      deleteChunkSize: DownloadManager.maxDeleteChunkSize,
+    );
     addTearDown(atBound.dispose);
     expect(
       () => buildManager(
-          client: client,
-          deleteChunkSize: DownloadManager.maxDeleteChunkSize + 1),
-      throwsA(isA<ArgumentError>()
-          .having((e) => e.name, 'name', 'deleteChunkSize')),
+        client: client,
+        deleteChunkSize: DownloadManager.maxDeleteChunkSize + 1,
+      ),
+      throwsA(
+        isA<ArgumentError>().having((e) => e.name, 'name', 'deleteChunkSize'),
+      ),
     );
   });
 
@@ -599,8 +611,9 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'],
-        trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
     expect(requests.single.path, '/tracks/abc/stream');
     expect(requests.single.queryParameters['quality'], '320');
 
@@ -627,7 +640,9 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+      await _finished(manager, [
+        'abc',
+      ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
       final path = (await db.select(db.tracks).getSingle()).filePath!;
       expect(File(path).existsSync(), isTrue);
       expect(manager.snapshot(), hasLength(1));
@@ -653,8 +668,10 @@ void main() {
       addTearDown(() {
         if (!stream.isClosed) unawaited(stream.close());
       });
-      final (:manager, :downloader) =
-          buildJoined(client: _StreamingClient(stream.stream), order: order);
+      final (:manager, :downloader) = buildJoined(
+        client: _StreamingClient(stream.stream),
+        order: order,
+      );
       addTearDown(manager.dispose);
 
       await manager.enqueueTracks([_track('active')], quality: originalQuality);
@@ -665,9 +682,9 @@ void main() {
       }, trigger: () => stream.add([1, 2, 3]));
 
       final cleared = _recordFirstEmpty(manager, order);
-      await manager
-          .resetAndDeleteFiles()
-          .whenComplete(() => order.add('reset done'));
+      await manager.resetAndDeleteFiles().whenComplete(
+        () => order.add('reset done'),
+      );
       await stream.close();
       await downloader.returned;
       await cleared;
@@ -686,59 +703,56 @@ void main() {
     },
   );
 
-  test(
-    'reset before rename leaves no files and no file_path row',
-    () async {
-      await _insertTrack(db, 'abc');
-      final order = <String>[];
-      final (:manager, :downloader) = buildJoined(
-        client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
-        order: order,
-      );
-      addTearDown(manager.dispose);
+  test('reset before rename leaves no files and no file_path row', () async {
+    await _insertTrack(db, 'abc');
+    final order = <String>[];
+    final (:manager, :downloader) = buildJoined(
+      client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
+      order: order,
+    );
+    addTearDown(manager.dispose);
 
-      // Block the worker just before it renames the partial into place. Then
-      // trigger reset; once reset completes, release the worker so it observes
-      // the bumped generation and aborts the commit.
-      final hookEntered = Completer<void>();
-      final releaseHook = Completer<void>();
-      addTearDown(() {
-        if (!releaseHook.isCompleted) releaseHook.complete();
-      });
-      manager.testHookBeforeRename = (_) async {
-        if (!hookEntered.isCompleted) hookEntered.complete();
-        await releaseHook.future;
-      };
-      // Reached only after the partial was renamed into place.
-      var renamed = false;
-      manager.testHookBeforeDbWrite = (_) async => renamed = true;
+    // Block the worker just before it renames the partial into place. Then
+    // trigger reset; once reset completes, release the worker so it observes
+    // the bumped generation and aborts the commit.
+    final hookEntered = Completer<void>();
+    final releaseHook = Completer<void>();
+    addTearDown(() {
+      if (!releaseHook.isCompleted) releaseHook.complete();
+    });
+    manager.testHookBeforeRename = (_) async {
+      if (!hookEntered.isCompleted) hookEntered.complete();
+      await releaseHook.future;
+    };
+    // Reached only after the partial was renamed into place.
+    var renamed = false;
+    manager.testHookBeforeDbWrite = (_) async => renamed = true;
 
-      await manager.enqueueTracks([_track('abc')], quality: '320');
-      await hookEntered.future;
+    await manager.enqueueTracks([_track('abc')], quality: '320');
+    await hookEntered.future;
 
-      // Kick off the reset; it must finish even though the worker is paused
-      // mid-commit (the partial download was already drained). The reset
-      // bumps the generation before its call returns (the first statement of
-      // WorkerPool.reset, reached with no suspension), so the hook is
-      // released at once: no wait, and no order left to timing.
-      final cleared = _recordFirstEmpty(manager, order);
-      final resetFuture = manager
-          .resetAndDeleteFiles()
-          .whenComplete(() => order.add('reset done'));
-      releaseHook.complete();
-      await resetFuture;
-      await downloader.returned;
-      await cleared;
-      expect(order, ['worker returned', 'queue empty', 'reset done']);
+    // Kick off the reset; it must finish even though the worker is paused
+    // mid-commit (the partial download was already drained). The reset
+    // bumps the generation before its call returns (the first statement of
+    // WorkerPool.reset, reached with no suspension), so the hook is
+    // released at once: no wait, and no order left to timing.
+    final cleared = _recordFirstEmpty(manager, order);
+    final resetFuture = manager.resetAndDeleteFiles().whenComplete(
+      () => order.add('reset done'),
+    );
+    releaseHook.complete();
+    await resetFuture;
+    await downloader.returned;
+    await cleared;
+    expect(order, ['worker returned', 'queue empty', 'reset done']);
 
-      // The reset's own wipe would hide a late commit; the worker must not
-      // have moved the file into place at all.
-      expect(renamed, isFalse, reason: 'the rename was refused');
-      final row = await db.select(db.tracks).getSingle();
-      expect(row.filePath, isNull);
-      expect(Directory(p.join(tempDir.path, 'tracks')).existsSync(), isFalse);
-    },
-  );
+    // The reset's own wipe would hide a late commit; the worker must not
+    // have moved the file into place at all.
+    expect(renamed, isFalse, reason: 'the rename was refused');
+    final row = await db.select(db.tracks).getSingle();
+    expect(row.filePath, isNull);
+    expect(Directory(p.join(tempDir.path, 'tracks')).existsSync(), isFalse);
+  });
 
   test(
     'reset between rename and DB write deletes the orphan destination file',
@@ -786,16 +800,19 @@ void main() {
       );
       // The reset bumps the generation before its call returns, so the
       // hook is released at once (no wait).
-      final resetFuture = manager
-          .resetAndDeleteFiles()
-          .whenComplete(() => order.add('reset done'));
+      final resetFuture = manager.resetAndDeleteFiles().whenComplete(
+        () => order.add('reset done'),
+      );
       releaseHook.complete();
       await resetFuture;
       await downloader.returned;
       await cleared;
       expect(order, ['worker returned', 'queue empty', 'reset done']);
-      expect(orphanAtClear, isFalse,
-          reason: 'the commit guard removed the orphan itself');
+      expect(
+        orphanAtClear,
+        isFalse,
+        reason: 'the commit guard removed the orphan itself',
+      );
 
       // The reset's delete of the recorded files could not have caught this
       // file (no row named it at reset time). The commit guard must have
@@ -832,9 +849,9 @@ void main() {
 
     var resetCompleted = false;
     final cleared = _recordFirstEmpty(manager, order);
-    final resetFuture = manager
-        .resetAndDeleteFiles()
-        .whenComplete(() => order.add('reset done'));
+    final resetFuture = manager.resetAndDeleteFiles().whenComplete(
+      () => order.add('reset done'),
+    );
     unawaited(resetFuture.whenComplete(() => resetCompleted = true));
     // A reset that did not wait for the worker would clear the queue next,
     // with no I/O in between: a drained event queue (not a clock) is enough
@@ -842,8 +859,11 @@ void main() {
     // cleared queue is the check, not only the completion.
     await pumpEventQueue();
 
-    expect(manager.snapshot(), isNotEmpty,
-        reason: 'the reset is still waiting for the worker');
+    expect(
+      manager.snapshot(),
+      isNotEmpty,
+      reason: 'the reset is still waiting for the worker',
+    );
     expect(resetCompleted, isFalse);
 
     releaseHook.complete();
@@ -857,44 +877,58 @@ void main() {
     expect(Directory(p.join(tempDir.path, 'tracks')).existsSync(), isFalse);
   });
 
-  test('enqueueTracks yields the event loop before completing (async I/O)', () async {
-    // Proves the existence check is genuinely async: a microtask interleaved
-    // between calling enqueueTracks and awaiting it must observe the call as
-    // not-yet-complete. A blocking existsSync() would complete synchronously
-    // and the interleaved flag would already be true.
-    final manager = buildManager(
-      client: MockClient((_) async => http.Response.bytes([1], 200)),
-    );
-    addTearDown(manager.dispose);
+  test(
+    'enqueueTracks yields the event loop before completing (async I/O)',
+    () async {
+      // Proves the existence check is genuinely async: a microtask interleaved
+      // between calling enqueueTracks and awaiting it must observe the call as
+      // not-yet-complete. A blocking existsSync() would complete synchronously
+      // and the interleaved flag would already be true.
+      final manager = buildManager(
+        client: MockClient((_) async => http.Response.bytes([1], 200)),
+      );
+      addTearDown(manager.dispose);
 
-    final filePath = p.join(tempDir.path, 'present.audio');
-    final probeEntered = Completer<void>();
-    final answer = Completer<bool>();
-    addTearDown(() {
-      if (!answer.isCompleted) answer.complete(true);
-    });
-    await _withHeldExists(filePath, () {
-      if (!probeEntered.isCompleted) probeEntered.complete();
-      return answer.future;
-    }, () async {
-      var completed = false;
-      final future = manager
-          .enqueueTracks([_track('present').copyWithFilePath(filePath)],
-              quality: '320')
-          .then((_) => completed = true);
-      // Whichever comes first: the awaited existence check, or the end of a
-      // call that never awaited one.
-      await Future.any([probeEntered.future, future]);
-      expect(probeEntered.isCompleted, isTrue,
-          reason: 'the existence check is the awaited exists()');
-      expect(completed, isFalse,
-          reason: 'enqueueTracks must yield between sync setup and async I/O');
-      answer.complete(true);
-      await future;
-      expect(completed, isTrue);
-      expect(manager.snapshot(), isEmpty);
-    });
-  });
+      final filePath = p.join(tempDir.path, 'present.audio');
+      final probeEntered = Completer<void>();
+      final answer = Completer<bool>();
+      addTearDown(() {
+        if (!answer.isCompleted) answer.complete(true);
+      });
+      await _withHeldExists(
+        filePath,
+        () {
+          if (!probeEntered.isCompleted) probeEntered.complete();
+          return answer.future;
+        },
+        () async {
+          var completed = false;
+          final future = manager
+              .enqueueTracks([
+                _track('present').copyWithFilePath(filePath),
+              ], quality: '320')
+              .then((_) => completed = true);
+          // Whichever comes first: the awaited existence check, or the end of a
+          // call that never awaited one.
+          await Future.any([probeEntered.future, future]);
+          expect(
+            probeEntered.isCompleted,
+            isTrue,
+            reason: 'the existence check is the awaited exists()',
+          );
+          expect(
+            completed,
+            isFalse,
+            reason: 'enqueueTracks must yield between sync setup and async I/O',
+          );
+          answer.complete(true);
+          await future;
+          expect(completed, isTrue);
+          expect(manager.snapshot(), isEmpty);
+        },
+      );
+    },
+  );
 
   test('transcoded response (m4a header) saves as .m4a', () async {
     await _insertTrack(db, 'abc');
@@ -909,7 +943,9 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '128'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '128'));
 
     final row = await (db.select(
       db.tracks,
@@ -929,16 +965,15 @@ void main() {
           (_) async => http.Response.bytes(
             [1, 2, 3],
             200,
-            headers: {
-              'x-audio-extension': 'mp3',
-              'x-audio-bitrate-kbps': '96',
-            },
+            headers: {'x-audio-extension': 'mp3', 'x-audio-bitrate-kbps': '96'},
           ),
         ),
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+      await _finished(manager, [
+        'abc',
+      ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
       final row = await (db.select(
         db.tracks,
@@ -962,7 +997,12 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: originalQuality));
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () =>
+            manager.enqueueTracks([_track('abc')], quality: originalQuality),
+      );
 
       final row = await (db.select(
         db.tracks,
@@ -986,7 +1026,9 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+      await _finished(manager, [
+        'abc',
+      ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
       final row = await (db.select(
         db.tracks,
@@ -1002,7 +1044,9 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
     final row = await (db.select(
       db.tracks,
@@ -1017,7 +1061,12 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: originalQuality));
+    await _finished(
+      manager,
+      ['abc'],
+      trigger: () =>
+          manager.enqueueTracks([_track('abc')], quality: originalQuality),
+    );
 
     final row = await (db.select(
       db.tracks,
@@ -1036,9 +1085,12 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'],
-        trigger: () =>
-            manager.enqueueTracks([_track('abc')], quality: originalQuality));
+    await _finished(
+      manager,
+      ['abc'],
+      trigger: () =>
+          manager.enqueueTracks([_track('abc')], quality: originalQuality),
+    );
     expect(requests.single.queryParameters, isEmpty);
   });
 
@@ -1050,15 +1102,17 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await manager.enqueueTracks(
-      [_track('abc'), _track('abc'), _track('abc')],
-      quality: '320',
-    );
+    await manager.enqueueTracks([
+      _track('abc'),
+      _track('abc'),
+      _track('abc'),
+    ], quality: '320');
 
     expect(
       manager.snapshot(),
       hasLength(1),
-      reason: 'duplicate uuids in a single batch must collapse to one job — '
+      reason:
+          'duplicate uuids in a single batch must collapse to one job — '
           'otherwise two workers would race on the same partial path',
     );
   });
@@ -1081,23 +1135,30 @@ void main() {
     addTearDown(() {
       if (!answer.isCompleted) answer.complete(true);
     });
-    await _withHeldExists(existingPath, () {
-      if (!probeEntered.isCompleted) probeEntered.complete();
-      return answer.future;
-    }, () async {
-      final first = manager.enqueueTracks(
-        [_track('old').copyWithFilePath(existingPath), _track('x')],
-        quality: '320',
-      );
-      // The first call is held on old's file check while the second queues x.
-      await probeEntered.future;
-      await manager.enqueueTracks([_track('x')], quality: '320');
-      answer.complete(true);
-      await first;
-    });
+    await _withHeldExists(
+      existingPath,
+      () {
+        if (!probeEntered.isCompleted) probeEntered.complete();
+        return answer.future;
+      },
+      () async {
+        final first = manager.enqueueTracks([
+          _track('old').copyWithFilePath(existingPath),
+          _track('x'),
+        ], quality: '320');
+        // The first call is held on old's file check while the second queues x.
+        await probeEntered.future;
+        await manager.enqueueTracks([_track('x')], quality: '320');
+        answer.complete(true);
+        await first;
+      },
+    );
 
-    expect(manager.snapshot().map((j) => j.uuidId), ['x'],
-        reason: 'one job for x; old is already downloaded');
+    expect(
+      manager.snapshot().map((j) => j.uuidId),
+      ['x'],
+      reason: 'one job for x; old is already downloaded',
+    );
   });
 
   test('skips tracks already downloaded', () async {
@@ -1146,11 +1207,7 @@ void main() {
       addTearDown(manager.dispose);
 
       await manager.enqueueTracks([
-        _track(
-          'abc',
-          filePath: existingPath,
-          downloadedBitrateKbps: 128,
-        ),
+        _track('abc', filePath: existingPath, downloadedBitrateKbps: 128),
       ], quality: '320');
 
       expect(manager.snapshot(), isEmpty);
@@ -1165,49 +1222,46 @@ void main() {
     },
   );
 
-  test(
-    'enqueueTracksAtQuality skips when the stored quality matches the '
-    'requested one',
-    () async {
-      final existingPath = p.join(tempDir.path, 'existing.audio');
-      await File(existingPath).writeAsBytes([9, 9]);
-      await _insertTrack(
-        db,
+  test('enqueueTracksAtQuality skips when the stored quality matches the '
+      'requested one', () async {
+    final existingPath = p.join(tempDir.path, 'existing.audio');
+    await File(existingPath).writeAsBytes([9, 9]);
+    await _insertTrack(
+      db,
+      'abc',
+      filePath: existingPath,
+      downloadedBitrateKbps: 320,
+      downloadedQuality: '320',
+    );
+
+    var requestCount = 0;
+    final manager = buildManager(
+      client: MockClient((_) async {
+        requestCount++;
+        return http.Response.bytes([1], 200);
+      }),
+    );
+    addTearDown(manager.dispose);
+
+    await manager.enqueueTracksAtQuality([
+      _track(
         'abc',
         filePath: existingPath,
         downloadedBitrateKbps: 320,
         downloadedQuality: '320',
-      );
+      ),
+    ], quality: '320');
 
-      var requestCount = 0;
-      final manager = buildManager(
-        client: MockClient((_) async {
-          requestCount++;
-          return http.Response.bytes([1], 200);
-        }),
-      );
-      addTearDown(manager.dispose);
-
-      await manager.enqueueTracksAtQuality([
-        _track(
-          'abc',
-          filePath: existingPath,
-          downloadedBitrateKbps: 320,
-          downloadedQuality: '320',
-        ),
-      ], quality: '320');
-
-      expect(manager.snapshot(), isEmpty);
-      expect(requestCount, 0);
-      // File and bitrate untouched.
-      expect(File(existingPath).existsSync(), isTrue);
-      final row = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      expect(row.filePath, existingPath);
-      expect(row.downloadedBitrateKbps, 320);
-    },
-  );
+    expect(manager.snapshot(), isEmpty);
+    expect(requestCount, 0);
+    // File and bitrate untouched.
+    expect(File(existingPath).existsSync(), isTrue);
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('abc'))).getSingle();
+    expect(row.filePath, existingPath);
+    expect(row.downloadedBitrateKbps, 320);
+  });
 
   test(
     'enqueueTracksAtQuality force:true re-downloads even when quality matches '
@@ -1240,21 +1294,28 @@ void main() {
         "downloaded_codec = 'mp3' WHERE uuid_id = 'abc'",
       );
       expect(
-        TrackUI.fromQueryRow((await db.getTrackByUuid('abc')).single)
-            .isStaleDownload,
+        TrackUI.fromQueryRow(
+          (await db.getTrackByUuid('abc')).single,
+        ).isStaleDownload,
         isTrue,
       );
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality(
-        [
-          _track('abc',
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () => manager.enqueueTracksAtQuality(
+          [
+            _track(
+              'abc',
               filePath: existingPath,
               downloadedBitrateKbps: 320,
-              downloadedQuality: '320'),
-        ],
-        quality: '320',
-        force: true,
-      ));
+              downloadedQuality: '320',
+            ),
+          ],
+          quality: '320',
+          force: true,
+        ),
+      );
 
       expect(requestCount, 1, reason: 'force:true must trigger a real request');
       final job = manager.snapshot().first;
@@ -1268,43 +1329,48 @@ void main() {
       expect(row.staleDismissedAtRevision, isNull);
       expect(row.filePath, isNot(existingPath));
       expect(File(row.filePath!).existsSync(), isTrue);
-      expect(File(existingPath).existsSync(), isFalse,
-          reason: 'the stale copy is removed once the swap commits');
       expect(
-        TrackUI.fromQueryRow((await db.getTrackByUuid('abc')).single)
-            .isStaleDownload,
+        File(existingPath).existsSync(),
+        isFalse,
+        reason: 'the stale copy is removed once the swap commits',
+      );
+      expect(
+        TrackUI.fromQueryRow(
+          (await db.getTrackByUuid('abc')).single,
+        ).isStaleDownload,
         isFalse,
       );
     },
   );
 
-  test(
-    'a FAILED forced re-download keeps the stale copy, its file and its '
-    'columns',
-    () async {
-      final existingPath = p.join(tempDir.path, 'existing.audio');
-      await File(existingPath).writeAsBytes([9, 9]);
-      await _insertTrack(
-        db,
-        'abc',
-        filePath: existingPath,
-        downloadedBitrateKbps: 320,
-        downloadedQuality: '320',
-      );
-      await db.customStatement(
-        "UPDATE tracks SET revision = 6, downloaded_at_revision = 4, "
-        "downloaded_codec = 'mp3', file_size_bytes = 2 WHERE uuid_id = 'abc'",
-      );
-      final before = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('abc'))).getSingle();
+  test('a FAILED forced re-download keeps the stale copy, its file and its '
+      'columns', () async {
+    final existingPath = p.join(tempDir.path, 'existing.audio');
+    await File(existingPath).writeAsBytes([9, 9]);
+    await _insertTrack(
+      db,
+      'abc',
+      filePath: existingPath,
+      downloadedBitrateKbps: 320,
+      downloadedQuality: '320',
+    );
+    await db.customStatement(
+      "UPDATE tracks SET revision = 6, downloaded_at_revision = 4, "
+      "downloaded_codec = 'mp3', file_size_bytes = 2 WHERE uuid_id = 'abc'",
+    );
+    final before = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('abc'))).getSingle();
 
-      final manager = buildManager(
-        client: MockClient((_) async => http.Response('gone', 404)),
-      );
-      addTearDown(manager.dispose);
+    final manager = buildManager(
+      client: MockClient((_) async => http.Response('gone', 404)),
+    );
+    addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality(
+    await _finished(
+      manager,
+      ['abc'],
+      trigger: () => manager.enqueueTracksAtQuality(
         [
           _track(
             'abc',
@@ -1315,82 +1381,84 @@ void main() {
         ],
         quality: '320',
         force: true,
-      ));
+      ),
+    );
 
-      expect(manager.snapshot().single.isFailed, isTrue);
-      final after = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      expect(after, before, reason: 'the row must be untouched');
-      expect(File(existingPath).readAsBytesSync(), [9, 9]);
-      expect(
-        TrackUI.fromQueryRow((await db.getTrackByUuid('abc')).single)
-            .isStaleDownload,
-        isTrue,
-      );
-      // No stray replacement files left behind.
-      final leftovers = Directory(p.join(tempDir.path, 'tracks')).existsSync()
-          ? Directory(p.join(tempDir.path, 'tracks')).listSync()
-          : const <FileSystemEntity>[];
-      expect(leftovers, isEmpty);
-    },
-  );
+    expect(manager.snapshot().single.isFailed, isTrue);
+    final after = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('abc'))).getSingle();
+    expect(after, before, reason: 'the row must be untouched');
+    expect(File(existingPath).readAsBytesSync(), [9, 9]);
+    expect(
+      TrackUI.fromQueryRow(
+        (await db.getTrackByUuid('abc')).single,
+      ).isStaleDownload,
+      isTrue,
+    );
+    // No stray replacement files left behind.
+    final leftovers = Directory(p.join(tempDir.path, 'tracks')).existsSync()
+        ? Directory(p.join(tempDir.path, 'tracks')).listSync()
+        : const <FileSystemEntity>[];
+    expect(leftovers, isEmpty);
+  });
 
-  test(
-    'enqueueTracksAtQuality deletes stale file and re-downloads when the '
-    'stored quality differs',
-    () async {
-      final existingPath = p.join(tempDir.path, 'tracks', 'existing.audio');
-      await Directory(p.dirname(existingPath)).create(recursive: true);
-      await File(existingPath).writeAsBytes([9, 9, 9, 9]);
-      await _insertTrack(
-        db,
-        'abc',
-        filePath: existingPath,
-        downloadedBitrateKbps: 128,
-        downloadedQuality: '128',
-      );
+  test('enqueueTracksAtQuality deletes stale file and re-downloads when the '
+      'stored quality differs', () async {
+    final existingPath = p.join(tempDir.path, 'tracks', 'existing.audio');
+    await Directory(p.dirname(existingPath)).create(recursive: true);
+    await File(existingPath).writeAsBytes([9, 9, 9, 9]);
+    await _insertTrack(
+      db,
+      'abc',
+      filePath: existingPath,
+      downloadedBitrateKbps: 128,
+      downloadedQuality: '128',
+    );
 
-      var requestCount = 0;
-      final qualities = <String?>[];
-      final manager = buildManager(
-        client: MockClient((req) async {
-          requestCount++;
-          qualities.add(req.url.queryParameters['quality']);
-          return http.Response.bytes(
-            [1, 2, 3, 4],
-            200,
-            headers: {'x-audio-bitrate-kbps': '320'},
-          );
-        }),
-      );
-      addTearDown(manager.dispose);
+    var requestCount = 0;
+    final qualities = <String?>[];
+    final manager = buildManager(
+      client: MockClient((req) async {
+        requestCount++;
+        qualities.add(req.url.queryParameters['quality']);
+        return http.Response.bytes(
+          [1, 2, 3, 4],
+          200,
+          headers: {'x-audio-bitrate-kbps': '320'},
+        );
+      }),
+    );
+    addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality([
+    await _finished(
+      manager,
+      ['abc'],
+      trigger: () => manager.enqueueTracksAtQuality([
         _track(
           'abc',
           filePath: existingPath,
           downloadedBitrateKbps: 128,
           downloadedQuality: '128',
         ),
-      ], quality: '320'));
+      ], quality: '320'),
+    );
 
-      // The stale 128 kbps file must be gone.
-      expect(File(existingPath).existsSync(), isFalse);
-      expect(requestCount, 1);
-      expect(qualities, ['320']);
-      // The job completed and the row now points at the new 320 kbps file.
-      final job = manager.snapshot().first;
-      expect(job.isCompleted, isTrue);
-      final row = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      expect(row.filePath, isNotNull);
-      expect(row.filePath, isNot(existingPath));
-      expect(File(row.filePath!).existsSync(), isTrue);
-      expect(row.downloadedBitrateKbps, 320);
-    },
-  );
+    // The stale 128 kbps file must be gone.
+    expect(File(existingPath).existsSync(), isFalse);
+    expect(requestCount, 1);
+    expect(qualities, ['320']);
+    // The job completed and the row now points at the new 320 kbps file.
+    final job = manager.snapshot().first;
+    expect(job.isCompleted, isTrue);
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('abc'))).getSingle();
+    expect(row.filePath, isNotNull);
+    expect(row.filePath, isNot(existingPath));
+    expect(File(row.filePath!).existsSync(), isTrue);
+    expect(row.downloadedBitrateKbps, 320);
+  });
 
   test(
     'enqueueTracksAtQuality always re-downloads when quality is original',
@@ -1424,14 +1492,18 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality([
-        _track(
-          'abc',
-          filePath: existingPath,
-          downloadedBitrateKbps: 320,
-          downloadedQuality: '320',
-        ),
-      ], quality: originalQuality));
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () => manager.enqueueTracksAtQuality([
+          _track(
+            'abc',
+            filePath: existingPath,
+            downloadedBitrateKbps: 320,
+            downloadedQuality: '320',
+          ),
+        ], quality: originalQuality),
+      );
 
       expect(File(existingPath).existsSync(), isFalse);
       expect(requestCount, 1);
@@ -1464,10 +1536,7 @@ void main() {
           return http.Response.bytes(
             [1, 2, 3],
             200,
-            headers: {
-              'x-audio-bitrate-kbps': '96',
-              'x-audio-extension': 'mp3',
-            },
+            headers: {'x-audio-bitrate-kbps': '96', 'x-audio-extension': 'mp3'},
           );
         }),
       );
@@ -1477,10 +1546,8 @@ void main() {
       await _finished(
         manager,
         ['abc'],
-        trigger: () => manager.enqueueTracksAtQuality(
-          [_track('abc')],
-          quality: '320',
-        ),
+        trigger: () =>
+            manager.enqueueTracksAtQuality([_track('abc')], quality: '320'),
       );
       expect(requestCount, 1);
       expect(qualities, ['320']);
@@ -1539,7 +1606,12 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality([_track('abc')], quality: '128'));
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () =>
+            manager.enqueueTracksAtQuality([_track('abc')], quality: '128'),
+      );
 
       final firstRow = await (db.select(
         db.tracks,
@@ -1607,14 +1679,18 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality([
-        _track(
-          'abc',
-          filePath: existingPath,
-          downloadedBitrateKbps: 128,
-          downloadedQuality: '128',
-        ),
-      ], quality: '320'));
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () => manager.enqueueTracksAtQuality([
+          _track(
+            'abc',
+            filePath: existingPath,
+            downloadedBitrateKbps: 128,
+            downloadedQuality: '128',
+          ),
+        ], quality: '320'),
+      );
 
       final row = await (db.select(
         db.tracks,
@@ -1643,8 +1719,12 @@ void main() {
     final existingPath = p.join(tempDir.path, 'tracks', 'abc.mp3');
     await Directory(p.dirname(existingPath)).create(recursive: true);
     await File(existingPath).writeAsBytes([9]);
-    await _insertTrack(db, 'abc',
-        filePath: existingPath, downloadedBitrateKbps: 320);
+    await _insertTrack(
+      db,
+      'abc',
+      filePath: existingPath,
+      downloadedBitrateKbps: 320,
+    );
     final manager = buildManager(
       client: MockClient((_) async => http.Response('', 500)),
       isOfflineFn: () => true, // the job stays queued
@@ -1681,14 +1761,18 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality([
-        _track(
-          'abc',
-          filePath: existingPath,
-          downloadedBitrateKbps: 128,
-          downloadedQuality: '128',
-        ),
-      ], quality: '320'));
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () => manager.enqueueTracksAtQuality([
+          _track(
+            'abc',
+            filePath: existingPath,
+            downloadedBitrateKbps: 128,
+            downloadedQuality: '128',
+          ),
+        ], quality: '320'),
+      );
 
       // The job ends in failed but the user's working copy is untouched.
       expect(manager.snapshot().single.isFailed, isTrue);
@@ -1713,62 +1797,63 @@ void main() {
     },
   );
 
-  test(
-    'enqueueTracksAtQuality replacement: a failure before the rename '
-    'preserves the old file and DB row',
-    () async {
-      // The pre-rename hook throws: the downloader treats this as an error
-      // path, cleans up the partial, and never touches the destination or
-      // the DB row.
-      final existingPath = p.join(tempDir.path, 'old-working-copy.mp3');
-      await File(existingPath).writeAsBytes([9, 9, 9, 9]);
-      await _insertTrack(
-        db,
-        'abc',
-        filePath: existingPath,
-        downloadedBitrateKbps: 128,
-        downloadedQuality: '128',
-      );
+  test('enqueueTracksAtQuality replacement: a failure before the rename '
+      'preserves the old file and DB row', () async {
+    // The pre-rename hook throws: the downloader treats this as an error
+    // path, cleans up the partial, and never touches the destination or
+    // the DB row.
+    final existingPath = p.join(tempDir.path, 'old-working-copy.mp3');
+    await File(existingPath).writeAsBytes([9, 9, 9, 9]);
+    await _insertTrack(
+      db,
+      'abc',
+      filePath: existingPath,
+      downloadedBitrateKbps: 128,
+      downloadedQuality: '128',
+    );
 
-      final manager = buildManager(
-        client: MockClient(
-          (_) async => http.Response.bytes(
-            [1, 2, 3],
-            200,
-            headers: {'x-audio-extension': 'mp3'},
-          ),
+    final manager = buildManager(
+      client: MockClient(
+        (_) async => http.Response.bytes(
+          [1, 2, 3],
+          200,
+          headers: {'x-audio-extension': 'mp3'},
         ),
-      );
-      addTearDown(manager.dispose);
+      ),
+    );
+    addTearDown(manager.dispose);
 
-      // Throwing from the pre-rename hook is the cleanest deterministic way
-      // to abort the worker post-stream / pre-rename without involving the
-      // reset path (which would intentionally wipe known files).
-      manager.testHookBeforeRename = (_) async {
-        throw const FormatException('simulated mid-commit cancellation');
-      };
+    // Throwing from the pre-rename hook is the cleanest deterministic way
+    // to abort the worker post-stream / pre-rename without involving the
+    // reset path (which would intentionally wipe known files).
+    manager.testHookBeforeRename = (_) async {
+      throw const FormatException('simulated mid-commit cancellation');
+    };
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracksAtQuality([
+    await _finished(
+      manager,
+      ['abc'],
+      trigger: () => manager.enqueueTracksAtQuality([
         _track(
           'abc',
           filePath: existingPath,
           downloadedBitrateKbps: 128,
           downloadedQuality: '128',
         ),
-      ], quality: '320'));
+      ], quality: '320'),
+    );
 
-      // The worker bailed before the swap. The user's working copy survives,
-      // and the DB row still points at it at the original quality.
-      expect(File(existingPath).existsSync(), isTrue);
-      expect(await File(existingPath).readAsBytes(), [9, 9, 9, 9]);
-      final row = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      expect(row.filePath, existingPath);
-      expect(row.downloadedBitrateKbps, 128);
-      expect(row.downloadedQuality, '128');
-    },
-  );
+    // The worker bailed before the swap. The user's working copy survives,
+    // and the DB row still points at it at the original quality.
+    expect(File(existingPath).existsSync(), isTrue);
+    expect(await File(existingPath).readAsBytes(), [9, 9, 9, 9]);
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('abc'))).getSingle();
+    expect(row.filePath, existingPath);
+    expect(row.downloadedBitrateKbps, 128);
+    expect(row.downloadedQuality, '128');
+  });
 
   test('recovers from a transient 503 on the audio stream', () async {
     await _insertTrack(db, 'abc');
@@ -1788,7 +1873,9 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
     expect(
       calls,
@@ -1836,7 +1923,9 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
     final job = manager.snapshot().first;
     expect(
@@ -1861,7 +1950,9 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+      await _finished(manager, [
+        'abc',
+      ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
       final job = manager.snapshot().first;
       expect(job.isFailed, isTrue);
@@ -1881,11 +1972,8 @@ void main() {
       final body = scriptedBody();
       final manager = buildManager(
         client: MockClient.streaming(
-          (req, _) async => http.StreamedResponse(
-            body.stream,
-            200,
-            contentLength: 999,
-          ),
+          (req, _) async =>
+              http.StreamedResponse(body.stream, 200, contentLength: 999),
         ),
         // Once offline is reported the pump pauses, so the re-queued job stays
         // queued instead of being retried into a tight loop.
@@ -1894,12 +1982,21 @@ void main() {
       );
       addTearDown(manager.dispose);
 
-      await _jobState(manager, 'abc', (j) => j.isActive,
-          trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
-      await _jobState(manager, 'abc', (j) => j.isQueued, trigger: () {
-        body.add(const [1, 2, 3]);
-        body.addError(const SocketException('connection reset'));
-      });
+      await _jobState(
+        manager,
+        'abc',
+        (j) => j.isActive,
+        trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'),
+      );
+      await _jobState(
+        manager,
+        'abc',
+        (j) => j.isQueued,
+        trigger: () {
+          body.add(const [1, 2, 3]);
+          body.addError(const SocketException('connection reset'));
+        },
+      );
 
       expect(offline, isTrue);
       final job = manager.snapshot().first;
@@ -1915,23 +2012,29 @@ void main() {
       final body = scriptedBody();
       final manager = buildManager(
         client: MockClient.streaming(
-          (req, _) async => http.StreamedResponse(
-            body.stream,
-            200,
-            contentLength: 999,
-          ),
+          (req, _) async =>
+              http.StreamedResponse(body.stream, 200, contentLength: 999),
         ),
         isOfflineFn: () => offline,
         onNetworkFailure: () => offline = true,
       );
       addTearDown(manager.dispose);
 
-      await _jobState(manager, 'abc', (j) => j.isActive,
-          trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
-      await _jobState(manager, 'abc', (j) => j.isQueued, trigger: () {
-        body.add(const [1, 2, 3]);
-        body.addError(const OSError('Connection reset by peer', 54));
-      });
+      await _jobState(
+        manager,
+        'abc',
+        (j) => j.isActive,
+        trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'),
+      );
+      await _jobState(
+        manager,
+        'abc',
+        (j) => j.isQueued,
+        trigger: () {
+          body.add(const [1, 2, 3]);
+          body.addError(const OSError('Connection reset by peer', 54));
+        },
+      );
 
       expect(offline, isTrue);
       expect(manager.snapshot().first.isQueued, isTrue);
@@ -1943,8 +2046,10 @@ void main() {
     final order = <String>[];
     final listened = Completer<void>();
     final stream = scriptedBody(onListen: listened.complete);
-    final (:manager, :downloader) =
-        buildJoined(client: _StreamingClient(stream.stream), order: order);
+    final (:manager, :downloader) = buildJoined(
+      client: _StreamingClient(stream.stream),
+      order: order,
+    );
     addTearDown(manager.dispose);
 
     // Reached only by a worker that goes on to commit.
@@ -1955,27 +2060,31 @@ void main() {
     // The worker's partial file, made real, with the sink it writes through.
     final sinks = <IOSink>[];
     final outer = Zone.current;
-    await IOOverrides.runZoned(() async {
-      await manager.enqueueTracks([_track('abc')], quality: '320');
-      await listened.future;
-      // One byte of the ten: the worker is writing its partial file.
-      await _jobState(manager, 'abc', (j) {
-        final s = j.status;
-        return s is Active && s.progress > 0;
-      }, trigger: () => stream.add([1]));
-    }, createFile: (path) {
-      final real = outer.run(() => File(path));
-      return path.endsWith('.partial') ? _SinkRecordingFile(real, sinks) : real;
-    });
+    await IOOverrides.runZoned(
+      () async {
+        await manager.enqueueTracks([_track('abc')], quality: '320');
+        await listened.future;
+        // One byte of the ten: the worker is writing its partial file.
+        await _jobState(manager, 'abc', (j) {
+          final s = j.status;
+          return s is Active && s.progress > 0;
+        }, trigger: () => stream.add([1]));
+      },
+      createFile: (path) {
+        final real = outer.run(() => File(path));
+        return path.endsWith('.partial')
+            ? _SinkRecordingFile(real, sinks)
+            : real;
+      },
+    );
     expect(sinks, hasLength(1), reason: 'one partial file was opened');
     await sinks.single.flush();
     Iterable<File> partials() {
       final dir = Directory(p.join(tempDir.path, 'tracks'));
       if (!dir.existsSync()) return const [];
-      return dir
-          .listSync()
-          .whereType<File>()
-          .where((f) => f.path.endsWith('.partial'));
+      return dir.listSync().whereType<File>().where(
+        (f) => f.path.endsWith('.partial'),
+      );
     }
 
     expect(partials(), hasLength(1), reason: 'the partial file is real');
@@ -2008,18 +2117,16 @@ void main() {
       ..addError(const FormatException('corrupt payload'));
     final manager = buildManager(
       client: MockClient.streaming(
-        (req, _) async => http.StreamedResponse(
-          body.stream,
-          200,
-          contentLength: 999,
-        ),
+        (req, _) async =>
+            http.StreamedResponse(body.stream, 200, contentLength: 999),
       ),
       onNetworkFailure: () => networkReported = true,
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'],
-        trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
     expect(networkReported, isFalse);
     expect(manager.snapshot().first.isFailed, isTrue);
@@ -2082,15 +2189,26 @@ void main() {
 
       await _insertTrack(db, 'abc');
       // Held active until the active case is checked.
-      await _jobState(manager, 'abc', (j) => j.isActive,
-          trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+      await _jobState(
+        manager,
+        'abc',
+        (j) => j.isActive,
+        trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'),
+      );
       manager.cancelQueued('abc');
-      expect(manager.snapshot().single.isActive, isTrue,
-          reason: 'an active download is not a queued one');
-      await _finished(manager, ['abc'], trigger: () {
-        body.add(List.filled(10, 1));
-        unawaited(body.close());
-      });
+      expect(
+        manager.snapshot().single.isActive,
+        isTrue,
+        reason: 'an active download is not a queued one',
+      );
+      await _finished(
+        manager,
+        ['abc'],
+        trigger: () {
+          body.add(List.filled(10, 1));
+          unawaited(body.close());
+        },
+      );
 
       // No throw on unknown id, no change to the snapshot.
       final before = manager.snapshot().length;
@@ -2107,12 +2225,11 @@ void main() {
     );
     addTearDown(manager.dispose);
 
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
-    expect(
-      manager.snapshot().where((j) => j.isCompleted),
-      isNotEmpty,
-    );
+    expect(manager.snapshot().where((j) => j.isCompleted), isNotEmpty);
 
     manager.clearFinished();
     expect(manager.snapshot(), isEmpty);
@@ -2147,8 +2264,9 @@ void main() {
       await File(damaged).create(recursive: true);
       await File(damaged).writeAsBytes([9]);
       await _insertTrack(db, 'abc');
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals('abc')))
-          .write(TracksCompanion(damagedFilePath: Value(damaged)));
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals('abc'))).write(
+        TracksCompanion(damagedFilePath: Value(damaged)),
+      );
       final manager = buildManager(
         client: MockClient((_) async => http.Response('', 404)),
       );
@@ -2183,98 +2301,96 @@ void main() {
     expect(row.filePath, isNull);
   });
 
-  test(
-    'deleteDownload removes a queued job before it can start',
-    () async {
-      // Saturate the worker pool with gated downloads so the 5th uuid sits
-      // queued. Deleting that uuid must drop the job from the queue and
-      // leave the DB row clean — no late commit can sneak in because the
-      // worker never ran.
-      final gate = Completer<void>();
-      final manager = buildManager(
-        client: MockClient.streaming((req, _) async {
-          await gate.future;
-          return http.StreamedResponse(Stream<List<int>>.empty(), 500);
-        }),
-      );
-      addTearDown(() async {
-        if (!gate.isCompleted) gate.complete();
-        await _idle(manager);
-        manager.dispose();
-      });
+  test('deleteDownload removes a queued job before it can start', () async {
+    // Saturate the worker pool with gated downloads so the 5th uuid sits
+    // queued. Deleting that uuid must drop the job from the queue and
+    // leave the DB row clean — no late commit can sneak in because the
+    // worker never ran.
+    final gate = Completer<void>();
+    final manager = buildManager(
+      client: MockClient.streaming((req, _) async {
+        await gate.future;
+        return http.StreamedResponse(Stream<List<int>>.empty(), 500);
+      }),
+    );
+    addTearDown(() async {
+      if (!gate.isCompleted) gate.complete();
+      await _idle(manager);
+      manager.dispose();
+    });
 
-      for (var i = 0; i < 5; i++) {
-        await _insertTrack(db, 'q$i');
-      }
-      final tracks = [for (var i = 0; i < 5; i++) _track('q$i')];
-      // 4 workers busy; q4 should be the queued one.
-      await _jobState(manager, 'q4', (_) => true,
-          trigger: () => manager.enqueueTracks(tracks, quality: '320'));
-      final queued = manager.snapshot().firstWhere((j) => j.uuidId == 'q4');
-      expect(queued.isQueued, isTrue);
+    for (var i = 0; i < 5; i++) {
+      await _insertTrack(db, 'q$i');
+    }
+    final tracks = [for (var i = 0; i < 5; i++) _track('q$i')];
+    // 4 workers busy; q4 should be the queued one.
+    await _jobState(
+      manager,
+      'q4',
+      (_) => true,
+      trigger: () => manager.enqueueTracks(tracks, quality: '320'),
+    );
+    final queued = manager.snapshot().firstWhere((j) => j.uuidId == 'q4');
+    expect(queued.isQueued, isTrue);
 
-      await manager.deleteDownload('q4');
+    await manager.deleteDownload('q4');
 
-      expect(manager.snapshot().any((j) => j.uuidId == 'q4'), isFalse);
-      final row = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('q4'))).getSingle();
-      expect(row.filePath, isNull);
-    },
-  );
+    expect(manager.snapshot().any((j) => j.uuidId == 'q4'), isFalse);
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('q4'))).getSingle();
+    expect(row.filePath, isNull);
+  });
 
-  test(
-    'deleteDownload fences an active worker before rename',
-    () async {
-      // Active worker is parked just before the partial→destination rename.
-      // The fence must cause the commit to abort, no destination file is
-      // written, and the DB row stays cleared.
-      await _insertTrack(db, 'abc');
-      final manager = buildManager(
-        client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
-      );
-      addTearDown(manager.dispose);
+  test('deleteDownload fences an active worker before rename', () async {
+    // Active worker is parked just before the partial→destination rename.
+    // The fence must cause the commit to abort, no destination file is
+    // written, and the DB row stays cleared.
+    await _insertTrack(db, 'abc');
+    final manager = buildManager(
+      client: MockClient((_) async => http.Response.bytes([1, 2, 3], 200)),
+    );
+    addTearDown(manager.dispose);
 
-      final hookEntered = Completer<void>();
-      final releaseHook = Completer<void>();
-      manager.testHookBeforeRename = (_) async {
-        if (!hookEntered.isCompleted) hookEntered.complete();
-        await releaseHook.future;
-      };
-      // Reached only after the partial was renamed into place.
-      var renamed = false;
-      manager.testHookBeforeDbWrite = (_) async => renamed = true;
+    final hookEntered = Completer<void>();
+    final releaseHook = Completer<void>();
+    manager.testHookBeforeRename = (_) async {
+      if (!hookEntered.isCompleted) hookEntered.complete();
+      await releaseHook.future;
+    };
+    // Reached only after the partial was renamed into place.
+    var renamed = false;
+    manager.testHookBeforeDbWrite = (_) async => renamed = true;
 
-      await manager.enqueueTracks([_track('abc')], quality: '320');
-      await hookEntered.future;
+    await manager.enqueueTracks([_track('abc')], quality: '320');
+    await hookEntered.future;
 
-      // Kick off delete; it must await the fenced worker. deleteDownload
-      // sets the fence before its call returns (the first statement of
-      // WorkerPool.fenceUuid, reached with no suspension), so the hook is
-      // released at once: no wait, and no order left to timing.
-      final deleteFuture = manager.deleteDownload('abc');
-      releaseHook.complete();
-      await deleteFuture;
+    // Kick off delete; it must await the fenced worker. deleteDownload
+    // sets the fence before its call returns (the first statement of
+    // WorkerPool.fenceUuid, reached with no suspension), so the hook is
+    // released at once: no wait, and no order left to timing.
+    final deleteFuture = manager.deleteDownload('abc');
+    releaseHook.complete();
+    await deleteFuture;
 
-      expect(renamed, isFalse, reason: 'the rename was refused');
-      final row = await (db.select(
-        db.tracks,
-      )..where((t) => t.uuidId.equals('abc'))).getSingle();
-      expect(row.filePath, isNull);
-      // The worker should have cleaned its partial on the cancellation path,
-      // and the rename never executed — the tracks dir should be empty of
-      // committed files.
-      final tracksDir = Directory(p.join(tempDir.path, 'tracks'));
-      if (tracksDir.existsSync()) {
-        final leftover = tracksDir
-            .listSync()
-            .whereType<File>()
-            .where((f) => !f.path.endsWith('.partial'))
-            .toList();
-        expect(leftover, isEmpty);
-      }
-    },
-  );
+    expect(renamed, isFalse, reason: 'the rename was refused');
+    final row = await (db.select(
+      db.tracks,
+    )..where((t) => t.uuidId.equals('abc'))).getSingle();
+    expect(row.filePath, isNull);
+    // The worker should have cleaned its partial on the cancellation path,
+    // and the rename never executed — the tracks dir should be empty of
+    // committed files.
+    final tracksDir = Directory(p.join(tempDir.path, 'tracks'));
+    if (tracksDir.existsSync()) {
+      final leftover = tracksDir
+          .listSync()
+          .whereType<File>()
+          .where((f) => !f.path.endsWith('.partial'))
+          .toList();
+      expect(leftover, isEmpty);
+    }
+  });
 
   test(
     'deleteDownload fences an active worker between rename and DB write',
@@ -2336,7 +2452,9 @@ void main() {
     addTearDown(manager.dispose);
 
     final before = manager.downloadStatusVersion.value;
-    await _finished(manager, ['abc'], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
+    await _finished(manager, [
+      'abc',
+    ], trigger: () => manager.enqueueTracks([_track('abc')], quality: '320'));
 
     expect(manager.downloadStatusVersion.value, greaterThan(before));
   });

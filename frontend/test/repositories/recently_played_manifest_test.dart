@@ -201,18 +201,21 @@ void main() {
     expect(got[3].ref.occurredAt, 880); // t02 despite 30 later-inserted rows
   });
 
-  test('Home, downloaded only: the downloaded subset in manifest order',
-      () async {
-    final got = await repo.watchRecent(downloadedOnly: true).first;
-    expect(got.map(_key).toList(), _expectedDownloaded);
-  });
+  test(
+    'Home, downloaded only: the downloaded subset in manifest order',
+    () async {
+      final got = await repo.watchRecent(downloadedOnly: true).first;
+      expect(got.map(_key).toList(), _expectedDownloaded);
+    },
+  );
 
   test('paged traversal reaches exactly the full manifest, no duplicates or '
       'skips across tie edges', () async {
-    final boundary = (await db
-            .customSelect('SELECT MAX(local_id) AS m FROM history_events')
-            .getSingle())
-        .read<int>('m');
+    final boundary =
+        (await db
+                .customSelect('SELECT MAX(local_id) AS m FROM history_events')
+                .getSingle())
+            .read<int>('m');
     final seen = <String>[];
     RecentRef? after;
     for (var i = 0; i < 10; i++) {
@@ -228,12 +231,14 @@ void main() {
     expect(seen, _expectedAll);
   });
 
-  test('same number as album and artist resolves to the right type each',
-      () async {
-    final got = await repo.watchRecent().first;
-    final album7 = got[2].entity as AlbumUI;
-    final artist7 = got[1].entity as ArtistUI;
-    expect((album7.id, album7.name), (7, 'Album 7'));
-    expect((artist7.id, artist7.name), (7, 'Artist 7'));
-  });
+  test(
+    'same number as album and artist resolves to the right type each',
+    () async {
+      final got = await repo.watchRecent().first;
+      final album7 = got[2].entity as AlbumUI;
+      final artist7 = got[1].entity as ArtistUI;
+      expect((album7.id, album7.name), (7, 'Album 7'));
+      expect((artist7.id, artist7.name), (7, 'Artist 7'));
+    },
+  );
 }

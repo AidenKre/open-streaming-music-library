@@ -96,7 +96,8 @@ class _DownloadedTracksPageState extends ConsumerState<DownloadedTracksPage>
                     controller: scrollController,
                     // Ends above the shell's floating bottom chrome.
                     padding: ShellChromeInsets.padEnd(context),
-                    itemCount: paginatedItems.length + (paginationHasTrailing ? 1 : 0),
+                    itemCount:
+                        paginatedItems.length + (paginationHasTrailing ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index >= paginatedItems.length) {
                         return buildPaginationTrailing();

@@ -16,11 +16,13 @@ void main() {
 
   final full = StatsReady(
     sevenDays(seconds: 3600, plays: 3, buckets: List.filled(8, 600)),
-    hasHistory: true, pendingListens: 0,
+    hasHistory: true,
+    pendingListens: 0,
   );
 
-  testWidgets('the last item ends above the shell bottom chrome',
-      (tester) async {
+  testWidgets('the last item ends above the shell bottom chrome', (
+    tester,
+  ) async {
     const inset = 150.0;
     await h.open(tester, size: const Size(400, 800), bottomInset: inset);
     await h.show(tester, full, range: StatsRange.last7Days);

@@ -174,10 +174,12 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(reviewLoadFailedText(
-                _controls.loadUnreachable,
-                refusal: _controls.loadRefusal,
-              )),
+              Text(
+                reviewLoadFailedText(
+                  _controls.loadUnreachable,
+                  refusal: _controls.loadRefusal,
+                ),
+              ),
               if (_controls.loadRetryHelps)
                 TextButton(
                   onPressed: () => _controls.start(
@@ -339,8 +341,10 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
   List<Widget> _duplicates(ReviewItemView view, PreviewState preview) {
     final duplicates = view.duplicates;
     final controls = ref.read(previewControlsProvider);
-    final stagedPlaying =
-        previewPlaying(preview, StagedUploadPreview(view.itemUuid));
+    final stagedPlaying = previewPlaying(
+      preview,
+      StagedUploadPreview(view.itemUuid),
+    );
     return [
       if (duplicates.coverage != null) Text(duplicates.coverage!),
       for (final note in duplicates.notes) Text(note),
@@ -392,7 +396,8 @@ class _UploadReviewPageState extends ConsumerState<UploadReviewPage> {
     final preview = ref.read(previewControlsProvider);
     final source = state.source;
     final playing =
-        (source == StagedUploadPreview(uuid) || source is LibraryTrackPreview) &&
+        (source == StagedUploadPreview(uuid) ||
+            source is LibraryTrackPreview) &&
         previewIsActive(state.status);
     final message = previewStatusMessage(state.status);
     return Wrap(

@@ -242,8 +242,10 @@ void _ownHarnessTests() {
     writes.failAt = 2;
     await expectLater(k.manager.cancelRun(run.runId), throwsA(anything));
     writes.failAt = null;
-    expect((await k.runs.find(k.token, run.runId))!.state,
-        UploadRunState.sending);
+    expect(
+      (await k.runs.find(k.token, run.runId))!.state,
+      UploadRunState.sending,
+    );
     expect((await k.states()).values.toSet(), {UploadIntentState.allocating});
 
     k.offline = false;
@@ -323,46 +325,50 @@ void _ownHarnessTests() {
     await adding;
 
     final intents = await k.store.forBinding(k.token);
-    expect([for (final i in intents) i.displayName]..sort(),
-        ['a.flac', 'b.flac']);
+    expect([for (final i in intents) i.displayName]..sort(), [
+      'a.flac',
+      'b.flac',
+    ]);
     final run = (await k.runs.find(k.token, runId))!;
     expect(run.filesPrepared, 2);
     expect(run.state, UploadRunState.sending);
   });
 
-  test('a Cancel whose write failed while files were held back for the '
-      'server does not leave the resumed preparation marked as waiting',
-      () async {
-    final writes = _FailingRunCancel();
-    final k = await UploadHarness.create(interceptor: writes);
-    addTearDown(k.dispose);
-    final known = _FailsOnceThenHeld();
-    k.known = known;
-    await k.manager.quiesce();
-    k.manager = k.build();
-    k.offline = true; // no pass writes while Cancel is written
+  test(
+    'a Cancel whose write failed while files were held back for the '
+    'server does not leave the resumed preparation marked as waiting',
+    () async {
+      final writes = _FailingRunCancel();
+      final k = await UploadHarness.create(interceptor: writes);
+      addTearDown(k.dispose);
+      final known = _FailsOnceThenHeld();
+      k.known = known;
+      await k.manager.quiesce();
+      k.manager = k.build();
+      k.offline = true; // no pass writes while Cancel is written
 
-    final adding = k.manager.addFiles([await k.file('a.flac', 'abc')]);
-    await turnsUntil(
-      () => k.manager.preparationsWaitingForServer.value.isNotEmpty,
-      reason: 'the failed known-files call marks the run',
-    );
-    final runId = (await k.runs.forBinding(k.token)).single.runId;
-    expect(k.manager.preparationsWaitingForServer.value, {runId});
+      final adding = k.manager.addFiles([await k.file('a.flac', 'abc')]);
+      await turnsUntil(
+        () => k.manager.preparationsWaitingForServer.value.isNotEmpty,
+        reason: 'the failed known-files call marks the run',
+      );
+      final runId = (await k.runs.forBinding(k.token)).single.runId;
+      expect(k.manager.preparationsWaitingForServer.value, {runId});
 
-    // Cancel stops the held preparation; its write fails; a resumed
-    // preparation asks the server again and is held on that answer.
-    await expectLater(k.manager.cancelRun(runId), throwsA(anything));
-    await turnsUntil(
-      () => known.secondCallAsked,
-      reason: 'the resumed preparation asks the server again',
-    );
-    expect(k.manager.preparationsWaitingForServer.value, isEmpty);
+      // Cancel stops the held preparation; its write fails; a resumed
+      // preparation asks the server again and is held on that answer.
+      await expectLater(k.manager.cancelRun(runId), throwsA(anything));
+      await turnsUntil(
+        () => known.secondCallAsked,
+        reason: 'the resumed preparation asks the server again',
+      );
+      expect(k.manager.preparationsWaitingForServer.value, isEmpty);
 
-    known.answer();
-    await adding;
-    expect(k.manager.preparationsWaitingForServer.value, isEmpty);
-  });
+      known.answer();
+      await adding;
+      expect(k.manager.preparationsWaitingForServer.value, isEmpty);
+    },
+  );
 
   test('cancelling one run of 10 among 300 intents of other runs reads '
       'only its own rows', () async {
@@ -392,7 +398,8 @@ void _ownHarnessTests() {
           ),
         );
     await k.store.insertAll(k.token, [
-      for (var n = 0; n < 300; n++) intent('o-$n', 'ob-${n % 50}', 'r-${n % 5}'),
+      for (var n = 0; n < 300; n++)
+        intent('o-$n', 'ob-${n % 50}', 'r-${n % 5}'),
     ], state: UploadIntentState.allocating);
     await k.store.insertAll(k.token, [
       for (var n = 0; n < 10; n++) intent('i-$n', 'b-$n', run.runId),
@@ -404,8 +411,10 @@ void _ownHarnessTests() {
     rows.counting = false;
 
     expect(rows.rows, lessThanOrEqualTo(10));
-    expect((await k.runs.find(k.token, run.runId))!.state,
-        UploadRunState.cancelled);
+    expect(
+      (await k.runs.find(k.token, run.runId))!.state,
+      UploadRunState.cancelled,
+    );
   });
 }
 
@@ -430,31 +439,36 @@ void _freshManagerTests() {
       File('${music.path}/cover.jpg').writeAsStringSync('x');
     });
 
-    test('Upload creates one folder run from the walk and prepares it',
-        () async {
-      final walk = await h.manager.walkFolder(music.path);
-      expect(walk.audioFiles.length, 2);
-      expect(walk.otherFiles, 1);
+    test(
+      'Upload creates one folder run from the walk and prepares it',
+      () async {
+        final walk = await h.manager.walkFolder(music.path);
+        expect(walk.audioFiles.length, 2);
+        expect(walk.otherFiles, 1);
 
-      final result =
-          await h.manager.addFolder(music.path, walk, autoImport: true);
+        final result = await h.manager.addFolder(
+          music.path,
+          walk,
+          autoImport: true,
+        );
 
-      final run = (await h.runs.forBinding(h.token)).single;
-      expect(run.kind, UploadRunKind.folder);
-      expect(run.label, 'Music');
-      expect(run.rootPath, music.path);
-      expect(run.autoImport, isTrue);
-      expect(run.filesFound, 2);
-      expect(run.bytesFound, 8);
-      expect(run.filesPrepared, 2);
-      expect(run.leftOut, 0);
-      expect(result.leftOut, isEmpty);
-      final stored = await h.db
-          .customSelect('SELECT run_id FROM upload_intents')
-          .get();
-      expect(stored.length, 2);
-      expect(stored.map((r) => r.data['run_id']).toSet(), {run.runId});
-    });
+        final run = (await h.runs.forBinding(h.token)).single;
+        expect(run.kind, UploadRunKind.folder);
+        expect(run.label, 'Music');
+        expect(run.rootPath, music.path);
+        expect(run.autoImport, isTrue);
+        expect(run.filesFound, 2);
+        expect(run.bytesFound, 8);
+        expect(run.filesPrepared, 2);
+        expect(run.leftOut, 0);
+        expect(result.leftOut, isEmpty);
+        final stored = await h.db
+            .customSelect('SELECT run_id FROM upload_intents')
+            .get();
+        expect(stored.length, 2);
+        expect(stored.map((r) => r.data['run_id']).toSet(), {run.runId});
+      },
+    );
 
     test('the files of a walk that recorded their sizes and times are not '
         'opened again before the run is stored', () async {
@@ -479,46 +493,53 @@ void _freshManagerTests() {
       expect(rows, hasLength(2));
       for (final row in rows) {
         final path = row.data['source_path'] as String;
-        expect(
-          row.data['source_mtime_ms'],
-          walk.audioFileStats[path]!.mtimeMs,
-        );
+        expect(row.data['source_mtime_ms'], walk.audioFileStats[path]!.mtimeMs);
       }
     });
 
-    test('the switch given at Upload is the run\'s, not the setting\'s',
-        () async {
-      final walk = await h.manager.walkFolder(music.path);
+    test(
+      'the switch given at Upload is the run\'s, not the setting\'s',
+      () async {
+        final walk = await h.manager.walkFolder(music.path);
 
-      await h.manager.addFolder(music.path, walk, autoImport: false);
+        await h.manager.addFolder(music.path, walk, autoImport: false);
 
-      expect((await h.runs.forBinding(h.token)).single.autoImport, isFalse);
-    });
+        expect((await h.runs.forBinding(h.token)).single.autoImport, isFalse);
+      },
+    );
 
-    test('a walked file deleted before Upload is left out as unreadable',
-        () async {
-      final walk = await h.manager.walkFolder(music.path);
-      File('${music.path}/sub/b.mp3').deleteSync();
+    test(
+      'a walked file deleted before Upload is left out as unreadable',
+      () async {
+        final walk = await h.manager.walkFolder(music.path);
+        File('${music.path}/sub/b.mp3').deleteSync();
 
-      final result =
-          await h.manager.addFolder(music.path, walk, autoImport: false);
+        final result = await h.manager.addFolder(
+          music.path,
+          walk,
+          autoImport: false,
+        );
 
-      final run = (await h.runs.forBinding(h.token)).single;
-      expect(run.filesFound, 2);
-      expect(run.leftOut, 1);
-      expect(run.filesPrepared, 2);
-      expect(result.leftOut.map((f) => (f.displayName, f.reason)),
-          [('b.mp3', LeftOutReason.unreadable)]);
-      expect((await h.intents()).length, 1);
-    });
+        final run = (await h.runs.forBinding(h.token)).single;
+        expect(run.filesFound, 2);
+        expect(run.leftOut, 1);
+        expect(run.filesPrepared, 2);
+        expect(result.leftOut.map((f) => (f.displayName, f.reason)), [
+          ('b.mp3', LeftOutReason.unreadable),
+        ]);
+        expect((await h.intents()).length, 1);
+      },
+    );
 
-    test('a folder that cannot be walked throws UploadSourceUnavailable',
-        () async {
-      await expectLater(
-        h.manager.walkFolder('${music.path}/missing'),
-        throwsA(isA<UploadSourceUnavailable>()),
-      );
-    });
+    test(
+      'a folder that cannot be walked throws UploadSourceUnavailable',
+      () async {
+        await expectLater(
+          h.manager.walkFolder('${music.path}/missing'),
+          throwsA(isA<UploadSourceUnavailable>()),
+        );
+      },
+    );
 
     test('a closed manager refuses the folder and writes no run', () async {
       final walk = await h.manager.walkFolder(music.path);
@@ -560,12 +581,14 @@ void _freshManagerTests() {
       var stored = 0;
       var finished = false;
 
-      final adding = h.manager.addFolder(
-        music.path,
-        walk,
-        autoImport: false,
-        onRunStored: () => stored++,
-      ).whenComplete(() => finished = true);
+      final adding = h.manager
+          .addFolder(
+            music.path,
+            walk,
+            autoImport: false,
+            onRunStored: () => stored++,
+          )
+          .whenComplete(() => finished = true);
       await entered.future;
 
       expect(stored, 1);
@@ -595,10 +618,12 @@ void _freshManagerTests() {
         state: UploadRunState.needsFolder,
       );
       final before = (await h.runs.find(h.token, run.runId))!;
-      Future<int> intents() async => (await h.db
-              .customSelect('SELECT COUNT(*) AS n FROM upload_intents')
-              .getSingle())
-          .data['n'] as int;
+      Future<int> intents() async =>
+          (await h.db
+                      .customSelect('SELECT COUNT(*) AS n FROM upload_intents')
+                      .getSingle())
+                  .data['n']
+              as int;
       final intentsBefore = await intents();
       // How many times the walk of this folder asks whether it was stopped.
       var walkAsks = 0;
@@ -634,32 +659,31 @@ void _freshManagerTests() {
   });
 
   group('onRunStored for selected files', () {
-    test('is called once when the run is stored, and not when none is made',
-        () async {
-      var stored = 0;
-      await h.manager.addFiles(
-        [await h.file('a.flac', 'abc')],
-        onRunStored: () => stored++,
-      );
-      expect(stored, 1);
-      expect(await h.runs.forBinding(h.token), hasLength(1));
+    test(
+      'is called once when the run is stored, and not when none is made',
+      () async {
+        var stored = 0;
+        await h.manager.addFiles([
+          await h.file('a.flac', 'abc'),
+        ], onRunStored: () => stored++);
+        expect(stored, 1);
+        expect(await h.runs.forBinding(h.token), hasLength(1));
 
-      await h.manager.quiesce();
-      await expectLater(
-        h.manager.addFiles(
-          [await h.file('b.flac', 'abcd')],
-          onRunStored: () => stored++,
-        ),
-        throwsA(isA<UploadsUnavailable>()),
-      );
-      expect(stored, 1);
-      expect(await h.runs.forBinding(h.token), hasLength(1));
-    });
+        await h.manager.quiesce();
+        await expectLater(
+          h.manager.addFiles([
+            await h.file('b.flac', 'abcd'),
+          ], onRunStored: () => stored++),
+          throwsA(isA<UploadsUnavailable>()),
+        );
+        expect(stored, 1);
+        expect(await h.runs.forBinding(h.token), hasLength(1));
+      },
+    );
   });
 
-  Future<String> runState() async => (await h.runs.forBinding(h.token))
-      .single
-      .state;
+  Future<String> runState() async =>
+      (await h.runs.forBinding(h.token)).single.state;
 
   Future<String> lastRunState() async =>
       (await h.runs.forBinding(h.token)).last.state;
@@ -697,27 +721,31 @@ void _freshManagerTests() {
     expect(await h.runs.anyActive(h.token), isFalse);
   });
 
-  test('a run whose hashing ended with an unfinished file is sending',
-      () async {
-    // The gate never verifies: the file stays `allocating`.
-    await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+  test(
+    'a run whose hashing ended with an unfinished file is sending',
+    () async {
+      // The gate never verifies: the file stays `allocating`.
+      await h.manager.addFiles([await h.file('a.flac', 'abc')]);
 
-    expect(await runState(), 'sending');
-  });
+      expect(await runState(), 'sending');
+    },
+  );
 
-  test('a sending run is done after the listing that ends its last file',
-      () async {
-    await h.verify();
-    await sendOne('a.flac', 'abc', 'u-1');
-    expect(await runState(), 'sending');
+  test(
+    'a sending run is done after the listing that ends its last file',
+    () async {
+      await h.verify();
+      await sendOne('a.flac', 'abc', 'u-1');
+      expect(await runState(), 'sending');
 
-    listAs('u-2', 'u-1', ServerItemState.imported);
-    visible.value = true;
-    await h.pump();
+      listAs('u-2', 'u-1', ServerItemState.imported);
+      visible.value = true;
+      await h.pump();
 
-    expect((await h.states())['u-2'], ServerItemState.imported);
-    expect(await runState(), 'done');
-  });
+      expect((await h.states())['u-2'], ServerItemState.imported);
+      expect(await runState(), 'done');
+    },
+  );
 
   test('a run with an item review_ready stays sending', () async {
     await h.verify();
@@ -786,7 +814,11 @@ void _freshManagerTests() {
     var n = 0;
     h.manager = UploadManager(
       api: h.api,
-      submissions: DurableSubmission(db: h.db, binding: h.binding, clock: h.clock),
+      submissions: DurableSubmission(
+        db: h.db,
+        binding: h.binding,
+        clock: h.clock,
+      ),
       intents: h.store,
       binding: h.binding,
       gate: h.gate.gate,
@@ -844,8 +876,13 @@ void _freshManagerTests() {
     await h.manager.idle();
 
     expect(await runState(), 'cancelled');
-    expect([for (final c in h.api.calls) if (c.startsWith('allocate')) c],
-        ['allocate u-1']);
+    expect(
+      [
+        for (final c in h.api.calls)
+          if (c.startsWith('allocate')) c,
+      ],
+      ['allocate u-1'],
+    );
     // The third file was never queued; the stored second one is not sent.
     expect(await h.states(), {
       'u-2': ServerItemState.cancelled,
@@ -906,10 +943,13 @@ void _freshManagerTests() {
     await h.settlePass();
 
     expect(sent.sent, 1);
-    expect([
-      for (final c in h.api.calls.skip(before))
-        if (c.startsWith('commit ')) c,
-    ], ['commit ${byName['a.flac']}']);
+    expect(
+      [
+        for (final c in h.api.calls.skip(before))
+          if (c.startsWith('commit ')) c,
+      ],
+      ['commit ${byName['a.flac']}'],
+    );
   });
 
   test('Cancel on an upload keeps a file the server received while the '
@@ -950,35 +990,37 @@ void _freshManagerTests() {
     });
   });
 
-  test('Cancel on an upload keeps an archive the server already unpacked',
-      () async {
-    await h.verify();
-    h.offline = true;
-    final run = await h.runs.create(
-      h.token,
-      kind: UploadRunKind.files,
-      label: 'One archive',
-      autoImport: false,
-      filesFound: 1,
-      bytesFound: 3,
-    );
-    await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
-    await h.store.insertAll(h.token, [
-      newIntent('z-1', runId: run.runId),
-    ], state: UploadIntentState.transferring);
-    await _acceptedAllocation(h, 'b-1');
-    await h.manager.cancelRun(run.runId);
-    expect((await h.states())['z-1'], UploadIntentState.cancelling);
+  test(
+    'Cancel on an upload keeps an archive the server already unpacked',
+    () async {
+      await h.verify();
+      h.offline = true;
+      final run = await h.runs.create(
+        h.token,
+        kind: UploadRunKind.files,
+        label: 'One archive',
+        autoImport: false,
+        filesFound: 1,
+        bytesFound: 3,
+      );
+      await h.runs.update(h.token, run.runId, state: UploadRunState.sending);
+      await h.store.insertAll(h.token, [
+        newIntent('z-1', runId: run.runId),
+      ], state: UploadIntentState.transferring);
+      await _acceptedAllocation(h, 'b-1');
+      await h.manager.cancelRun(run.runId);
+      expect((await h.states())['z-1'], UploadIntentState.cancelling);
 
-    h.api.onGetItem = (item) async =>
-        UploadItem.fromJson(itemJson(item, state: ServerItemState.expanded));
-    h.offline = false;
-    h.manager.request('online', bypassBackoff: true);
-    await h.manager.idle(waitForPass: true);
+      h.api.onGetItem = (item) async =>
+          UploadItem.fromJson(itemJson(item, state: ServerItemState.expanded));
+      h.offline = false;
+      h.manager.request('online', bypassBackoff: true);
+      await h.manager.idle(waitForPass: true);
 
-    expect(h.api.calls, isNot(contains('cancelItem z-1')));
-    expect((await h.states())['z-1'], ServerItemState.expanded);
-  });
+      expect(h.api.calls, isNot(contains('cancelItem z-1')));
+      expect((await h.states())['z-1'], ServerItemState.expanded);
+    },
+  );
 
   test('Cancel of a sending run whose last file is being checked changes '
       'nothing', () async {
@@ -1157,15 +1199,18 @@ void _freshManagerTests() {
 
     await h.manager.cancelRun(run.runId);
 
-    expect((await h.runs.find(h.token, run.runId))!.state,
-        UploadRunState.cancelled);
+    expect(
+      (await h.runs.find(h.token, run.runId))!.state,
+      UploadRunState.cancelled,
+    );
     expect(await h.states(), {
       'i-1': ServerItemState.cancelled,
       'i-2': ServerItemState.cancelled,
       'i-3': UploadIntentState.cancelling,
     });
-    expect([for (final s in await h.submissions()) s['operation_uuid']],
-        isNot(contains('b-1')));
+    expect([
+      for (final s in await h.submissions()) s['operation_uuid'],
+    ], isNot(contains('b-1')));
 
     // The never-sent files ended here: nothing was asked of the server.
     expect(h.api.calls, isEmpty);
@@ -1205,8 +1250,10 @@ void _freshManagerTests() {
 
     await h.manager.cancelRun(run.runId);
 
-    expect((await h.runs.find(h.token, run.runId))!.state,
-        UploadRunState.cancelled);
+    expect(
+      (await h.runs.find(h.token, run.runId))!.state,
+      UploadRunState.cancelled,
+    );
     const moved = ['i-1', 'i-2', 'i-3', 'i-4', 'i-5'];
     const kept = ['i-6', 'i-7', 'i-8', 'i-9'];
     final states = await h.states();
@@ -1223,7 +1270,8 @@ void _freshManagerTests() {
     await h.manager.idle();
 
     final cancels = [
-      for (final c in h.api.calls) if (c.startsWith('cancelItem')) c,
+      for (final c in h.api.calls)
+        if (c.startsWith('cancelItem')) c,
     ]..sort();
     expect(cancels, [for (final item in moved) 'cancelItem $item']);
     final sent = await h.states();
@@ -1298,16 +1346,16 @@ void _freshManagerTests() {
     expect(states['i-1'], UploadIntentState.cancelling);
     expect(states['i-2'], UploadIntentState.cancelling);
     expect(states['i-3'], ServerItemState.cancelled);
-    expect([for (final s in await h.submissions()) s['operation_uuid']],
-        contains('b-1'));
+    expect([
+      for (final s in await h.submissions()) s['operation_uuid'],
+    ], contains('b-1'));
   });
 
   test('a stored batch never sent is not allocated after its run is '
       'cancelled, nor after a restart', () async {
     await h.verify();
     h.offline = true; // the batch is stored and nothing can be sent
-    final result =
-        await h.manager.addFiles([await h.file('a.flac', 'abc')]);
+    final result = await h.manager.addFiles([await h.file('a.flac', 'abc')]);
     final runId = (await h.runs.forBinding(h.token)).single.runId;
     expect(result.batchUuids, hasLength(1));
 
@@ -1316,8 +1364,10 @@ void _freshManagerTests() {
     h.manager.request('online', bypassBackoff: true);
     await h.pump();
 
-    List<String> allocations() =>
-        [for (final c in h.api.calls) if (c.startsWith('allocate')) c];
+    List<String> allocations() => [
+      for (final c in h.api.calls)
+        if (c.startsWith('allocate')) c,
+    ];
     expect(allocations(), isEmpty);
     expect(await runState(), 'cancelled');
 
@@ -1398,8 +1448,10 @@ void _freshManagerTests() {
     await h.pump();
 
     expect(await runState(), 'done');
-    expect([for (final c in h.api.calls) if (c.startsWith('allocate')) c],
-        isEmpty);
+    expect([
+      for (final c in h.api.calls)
+        if (c.startsWith('allocate')) c,
+    ], isEmpty);
   });
 }
 
@@ -1424,14 +1476,17 @@ void _archiveChildrenHeldTests() {
     tearDown(() => h.dispose());
 
     test('is its own outcome, not the general one', () async {
-      h.api.onGetItem = (item) async => UploadItem.fromJson(itemJson(item,
+      h.api.onGetItem = (item) async => UploadItem.fromJson(
+        itemJson(
+          item,
           batchUuid: 'u-1',
           state: 'failed',
           reviewVersion: 3,
-          error: {'code': 'upload_archive_corrupt', 'retryable': false}));
-      h.api.onRetry = (_, _) async => throw apiError(
-          409, 'upload_archive_children_held',
-          retryable: false);
+          error: {'code': 'upload_archive_corrupt', 'retryable': false},
+        ),
+      );
+      h.api.onRetry = (_, _) async =>
+          throw apiError(409, 'upload_archive_children_held', retryable: false);
 
       expect(await h.manager.retry('u-2'), RetryOutcome.archiveChildrenHeld);
       // The row keeps the reason, which is not one the server retries.
@@ -1439,55 +1494,68 @@ void _archiveChildrenHeldTests() {
       expect(row?.lastState, 'failed');
       expect(row?.lastErrorCode, 'upload_archive_children_held');
 
-      h.api.onRetry = (_, _) async => throw apiError(
-          409, 'upload_item_not_retryable',
-          retryable: false);
+      h.api.onRetry = (_, _) async =>
+          throw apiError(409, 'upload_item_not_retryable', retryable: false);
       expect(await h.manager.retry('u-2'), RetryOutcome.notRetryable);
     });
 
-    test('records that the item is not retryable, though the server flagged '
-        'it retryable, so the row offers no Retry and still offers Cancel',
-        () async {
-      final failed = UploadItem.fromJson(itemJson('u-2',
-          batchUuid: 'u-1',
-          state: 'failed',
-          reviewVersion: 3,
-          error: {'code': 'upload_archive_corrupt', 'retryable': true}));
-      h.api.onGetItem = (_) async => failed;
-      // The poll's flag, as the row holds it before the Retry is pressed.
-      await h.store.storeRetryable(h.token, [failed]);
-      expect((await h.store.find(h.token, 'u-2'))?.lastErrorRetryable, isTrue);
-      h.api.onRetry = (_, _) async => throw apiError(
-          409, 'upload_archive_children_held',
-          retryable: false);
+    test(
+      'records that the item is not retryable, though the server flagged '
+      'it retryable, so the row offers no Retry and still offers Cancel',
+      () async {
+        final failed = UploadItem.fromJson(
+          itemJson(
+            'u-2',
+            batchUuid: 'u-1',
+            state: 'failed',
+            reviewVersion: 3,
+            error: {'code': 'upload_archive_corrupt', 'retryable': true},
+          ),
+        );
+        h.api.onGetItem = (_) async => failed;
+        // The poll's flag, as the row holds it before the Retry is pressed.
+        await h.store.storeRetryable(h.token, [failed]);
+        expect(
+          (await h.store.find(h.token, 'u-2'))?.lastErrorRetryable,
+          isTrue,
+        );
+        h.api.onRetry = (_, _) async => throw apiError(
+          409,
+          'upload_archive_children_held',
+          retryable: false,
+        );
 
-      expect(await h.manager.retry('u-2'), RetryOutcome.archiveChildrenHeld);
+        expect(await h.manager.retry('u-2'), RetryOutcome.archiveChildrenHeld);
 
-      final row = await h.store.find(h.token, 'u-2');
-      expect(row?.lastState, 'failed');
-      expect(row?.lastErrorCode, 'upload_archive_children_held');
-      expect(row?.lastErrorRetryable, isFalse);
-      final shown = overviewOfIntents(
-        intents: [row!],
-        progress: const {},
-        availability: UploadsAvailability.available,
-      ).rows.single;
-      expect(shown.offersRetry, isFalse);
-      expect(shown.canCancel, isTrue);
-    });
+        final row = await h.store.find(h.token, 'u-2');
+        expect(row?.lastState, 'failed');
+        expect(row?.lastErrorCode, 'upload_archive_children_held');
+        expect(row?.lastErrorRetryable, isFalse);
+        final shown = overviewOfIntents(
+          intents: [row!],
+          progress: const {},
+          availability: UploadsAvailability.available,
+        ).rows.single;
+        expect(shown.offersRetry, isFalse);
+        expect(shown.canCancel, isTrue);
+      },
+    );
 
     test('keeps no Retry when the batch is listed again with the server\'s '
         'retryable flag', () async {
-      final failed = UploadItem.fromJson(itemJson('u-2',
+      final failed = UploadItem.fromJson(
+        itemJson(
+          'u-2',
           batchUuid: 'u-1',
           state: 'failed',
           reviewVersion: 3,
-          error: {'code': 'upload_archive_corrupt', 'retryable': true}));
+          error: {'code': 'upload_archive_corrupt', 'retryable': true},
+        ),
+      );
       h.api.onGetItem = (_) async => failed;
       await h.store.storeRetryable(h.token, [failed]);
-      h.api.onRetry = (_, _) async => throw apiError(
-          409, 'upload_archive_children_held',
-          retryable: false);
+      h.api.onRetry = (_, _) async =>
+          throw apiError(409, 'upload_archive_children_held', retryable: false);
       expect(await h.manager.retry('u-2'), RetryOutcome.archiveChildrenHeld);
 
       await h.store.storeRetryable(h.token, [failed]);
@@ -1511,17 +1579,20 @@ void _archiveChildrenHeldTests() {
         // The first read is the failed item the Retry was made for; the
         // re-read after the refusal finds it cancelled by another device.
         final first = ++reads == 1;
-        return UploadItem.fromJson(itemJson(item,
+        return UploadItem.fromJson(
+          itemJson(
+            item,
             batchUuid: 'u-1',
             state: first ? 'failed' : 'cancelled',
             reviewVersion: 3,
             error: first
                 ? {'code': 'upload_archive_corrupt', 'retryable': false}
-                : null));
+                : null,
+          ),
+        );
       };
-      h.api.onRetry = (_, _) async => throw apiError(
-          409, 'upload_archive_children_held',
-          retryable: false);
+      h.api.onRetry = (_, _) async =>
+          throw apiError(409, 'upload_archive_children_held', retryable: false);
 
       expect(await h.manager.retry('u-2'), RetryOutcome.archiveChildrenHeld);
       expect(reads, 2);
@@ -1535,13 +1606,12 @@ void _archiveChildrenHeldTests() {
 /// Stores [batch]'s allocation as the server accepted it, as it is for a
 /// batch whose files the server holds.
 Future<void> _acceptedAllocation(UploadHarness h, String batch) async {
-  await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock)
-      .prepare(
-        kind: 'upload_allocation',
-        operationUuid: batch,
-        frozenBodyJson: '{}',
-        bindingToken: h.token,
-      );
+  await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock).prepare(
+    kind: 'upload_allocation',
+    operationUuid: batch,
+    frozenBodyJson: '{}',
+    bindingToken: h.token,
+  );
   await h.db.customStatement(
     "UPDATE durable_submissions SET state = 'accepted' "
     "WHERE operation_uuid = '$batch'",

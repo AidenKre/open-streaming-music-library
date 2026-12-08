@@ -50,34 +50,41 @@ void main() {
     expect((await h.intents()).single['transfer_operation_uuid'], op);
     final calls = h.api.calls;
     expect(
-      calls.sublist(calls.indexOf('putContent u-2') + 1,
-          calls.lastIndexOf('putContent u-2')),
+      calls.sublist(
+        calls.indexOf('putContent u-2') + 1,
+        calls.lastIndexOf('putContent u-2'),
+      ),
       contains('getItem u-2'),
     );
   });
 
   // During the wait after a stall no byte moves; the row says the upload was
   // interrupted, not "Uploading".
-  test('a stalled transfer reads interrupted, not uploading, while it waits',
-      () async {
-    final put = h.api.openPuts.single;
-    h.clock.advance(UploadManager.stallTimeout);
-    check();
-    await h.pump();
-    expect(put.aborted, isTrue);
+  test(
+    'a stalled transfer reads interrupted, not uploading, while it waits',
+    () async {
+      final put = h.api.openPuts.single;
+      h.clock.advance(UploadManager.stallTimeout);
+      check();
+      await h.pump();
+      expect(put.aborted, isTrue);
 
-    final intent = (await h.intents()).single;
-    expect(intent['last_state'], 'allocated');
-    expect(intent['last_error_code'], 'upload_interrupted');
-    final row = overviewOfIntents(
-      intents: await h.store.forBinding(h.token),
-      progress: h.manager.progress.value,
-      availability: UploadsAvailability.available,
-    ).rows.single;
-    expect(row.statusText, 'Queued');
-    expect(row.detailText, 'The upload was interrupted. It will start again.');
-    expect(row.sending, isFalse);
-  });
+      final intent = (await h.intents()).single;
+      expect(intent['last_state'], 'allocated');
+      expect(intent['last_error_code'], 'upload_interrupted');
+      final row = overviewOfIntents(
+        intents: await h.store.forBinding(h.token),
+        progress: h.manager.progress.value,
+        availability: UploadsAvailability.available,
+      ).rows.single;
+      expect(row.statusText, 'Queued');
+      expect(
+        row.detailText,
+        'The upload was interrupted. It will start again.',
+      );
+      expect(row.sending, isFalse);
+    },
+  );
 
   test('progress keeps a slow transfer alive', () async {
     final put = h.api.openPuts.single;
@@ -93,10 +100,9 @@ void main() {
   test('the watchdog stops with its transfer', () async {
     h.api.openPuts.single.complete();
     await h.pump();
-    expect(
-      [for (final t in h.timers.active)
-        if (t.duration == UploadManager.stallCheckInterval) t],
-      isEmpty,
-    );
+    expect([
+      for (final t in h.timers.active)
+        if (t.duration == UploadManager.stallCheckInterval) t,
+    ], isEmpty);
   });
 }

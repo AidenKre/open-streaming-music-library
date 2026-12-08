@@ -109,11 +109,13 @@ void main() {
   // Delete stays blocked, as when the server's list could not be read.
   test('when the deletion jobs cannot be read at all, Delete is not '
       'offered', () async {
-    await h.open(extra: [
-      deleteJobsManagerProvider.overrideWith(
-        (ref) => throw StateError('the scope is closed'),
-      ),
-    ]);
+    await h.open(
+      extra: [
+        deleteJobsManagerProvider.overrideWith(
+          (ref) => throw StateError('the scope is closed'),
+        ),
+      ],
+    );
     expect(h.dup.canDeleteCopy, isTrue);
     expect(h.dup.deleteBlocked(h.row('a2|b2')), isTrue);
     expect(h.dup.startDeleteCopy(h.row('a2|b2'), 'b2'), isNull);
@@ -122,8 +124,12 @@ void main() {
 
   test('a finished deletion elsewhere does not block anything', () async {
     jobs.api.serverJobs['op-old'] = deletionJobJson('op-old', [
-      deletionItemJson('a1', baseRevision: 3, status: 'conflict',
-          error: 'conflict'),
+      deletionItemJson(
+        'a1',
+        baseRevision: 3,
+        status: 'conflict',
+        error: 'conflict',
+      ),
     ], status: 'failed');
     jobs.api.onListJobs = (after, limit) async => DeletionJobPageDto(
       jobs: [_summary('op-old', 'failed')],

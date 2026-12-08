@@ -72,14 +72,16 @@ class AudioServiceBridge extends BaseAudioHandler {
   /// engine-measured one, else the catalog's); null = unknown, so the OS
   /// shows no duration rather than 0:00.
   void updateNowPlaying(TrackUI track, {Uri? artUri, Duration? duration}) {
-    mediaItem.add(MediaItem(
-      id: track.uuidId,
-      title: track.title ?? 'Unknown',
-      artist: track.artist ?? '',
-      album: track.album ?? '',
-      duration: duration,
-      artUri: artUri,
-    ));
+    mediaItem.add(
+      MediaItem(
+        id: track.uuidId,
+        title: track.title ?? 'Unknown',
+        artist: track.artist ?? '',
+        album: track.album ?? '',
+        duration: duration,
+        artUri: artUri,
+      ),
+    );
   }
 
   void clearNowPlaying() {
@@ -92,18 +94,20 @@ class AudioServiceBridge extends BaseAudioHandler {
     required AudioProcessingState processingState,
     required Duration position,
   }) {
-    playbackState.add(PlaybackState(
-      controls: [
-        MediaControl.skipToPrevious,
-        playing ? MediaControl.pause : MediaControl.play,
-        MediaControl.skipToNext,
-      ],
-      systemActions: const {MediaAction.seek},
-      androidCompactActionIndices: const [0, 1, 2],
-      processingState: processingState,
-      playing: playing,
-      updatePosition: position,
-    ));
+    playbackState.add(
+      PlaybackState(
+        controls: [
+          MediaControl.skipToPrevious,
+          playing ? MediaControl.pause : MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {MediaAction.seek},
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: processingState,
+        playing: playing,
+        updatePosition: position,
+      ),
+    );
   }
 
   /// Maps our PlayerStatus to audio_service's AudioProcessingState.

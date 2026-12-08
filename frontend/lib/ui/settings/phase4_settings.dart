@@ -84,19 +84,21 @@ class _SettingsValue extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return ref.watch(settingsProvider).when(
-      loading: () => const Padding(
-        padding: EdgeInsets.all(16),
-        child: Center(child: CircularProgressIndicator()),
-      ),
-      // A fixed sentence; the settings model logs the
-      // error's type.
-      error: (_, _) => const Padding(
-        padding: EdgeInsets.all(16),
-        child: Text(settingsUnreadableMessage),
-      ),
-      data: (settings) => builder(context, ref, settings),
-    );
+    return ref
+        .watch(settingsProvider)
+        .when(
+          loading: () => const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          // A fixed sentence; the settings model logs the
+          // error's type.
+          error: (_, _) => const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(settingsUnreadableMessage),
+          ),
+          data: (settings) => builder(context, ref, settings),
+        );
   }
 }
 
@@ -256,7 +258,9 @@ class _DownloadQualityRow extends StatelessWidget {
                 ],
                 onChanged: (value) {
                   if (value != null) {
-                    ref.read(settingsControlsProvider).setDownloadQuality(value);
+                    ref
+                        .read(settingsControlsProvider)
+                        .setDownloadQuality(value);
                   }
                 },
               ),
@@ -366,7 +370,9 @@ class _DisconnectRowState extends ConsumerState<_DisconnectRow> {
     return ListTile(
       leading: const Icon(Icons.logout),
       title: const Text('Disconnect'),
-      subtitle: const Text('Reset this device and return to the server address screen'),
+      subtitle: const Text(
+        'Reset this device and return to the server address screen',
+      ),
       onTap: _disconnect,
     );
   }

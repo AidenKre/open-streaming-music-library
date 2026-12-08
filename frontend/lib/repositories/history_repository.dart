@@ -68,7 +68,8 @@ enum DraftFinalization { inserted, alreadyPresent, conflict }
 /// The local history store.
 /// Every write runs in a transaction fenced by the session binding token.
 class HistoryRepository {
-  HistoryRepository(this._db, {
+  HistoryRepository(
+    this._db, {
     ServerBindingRepository? binding,
     void Function()? onLocalInsert,
   }) : _binding = binding ?? ServerBindingRepository(_db),
@@ -89,7 +90,9 @@ class HistoryRepository {
       _binding.runFenced(bindingToken, () async {
         final existing = await _draftRow(draft.listenUuid);
         if (existing != null && existing.state == 'finalizing') return;
-        await _db.into(_db.activeListens).insertOnConflictUpdate(
+        await _db
+            .into(_db.activeListens)
+            .insertOnConflictUpdate(
               ActiveListensCompanion.insert(
                 listenUuid: draft.listenUuid,
                 queueSessionId: draft.queueSessionId,
@@ -108,15 +111,19 @@ class HistoryRepository {
   /// payload (retried later, never re-accumulated). Several frozen drafts
   /// may coexist; at most one accumulates.
   Future<void> freezeDraft(
-          String bindingToken, String listenUuid, HistoryEventPayload play) =>
-      _binding.runFenced(bindingToken, () async {
-        await (_db.update(_db.activeListens)
-              ..where((l) => l.listenUuid.equals(listenUuid)))
-            .write(ActiveListensCompanion(
-          state: const Value('finalizing'),
-          finalPayloadJson: Value(jsonEncode(play.toJson())),
-        ));
-      });
+    String bindingToken,
+    String listenUuid,
+    HistoryEventPayload play,
+  ) => _binding.runFenced(bindingToken, () async {
+    await (_db.update(
+      _db.activeListens,
+    )..where((l) => l.listenUuid.equals(listenUuid))).write(
+      ActiveListensCompanion(
+        state: const Value('finalizing'),
+        finalPayloadJson: Value(jsonEncode(play.toJson())),
+      ),
+    );
+  });
 
   /// Inserts the play event (event UUID = listen UUID, pending upload) and
   /// deletes its draft in one fenced transaction. A repeated finalization
@@ -124,7 +131,9 @@ class HistoryRepository {
   /// different stored payload is a conflict: nothing is overwritten and
   /// the draft is kept.
   Future<DraftFinalization> finalizeDraft(
-      String bindingToken, HistoryEventPayload play) async {
+    String bindingToken,
+    HistoryEventPayload play,
+  ) async {
     try {
       _validatePayload(play);
     } on HistoryProtocolException catch (e) {
@@ -137,9 +146,9 @@ class HistoryRepository {
         await _deleteDraftRow(play.eventUuid);
         return DraftFinalization.alreadyPresent;
       }
-      await _db.into(_db.historyEvents).insert(
-            _values(play).copyWith(pendingUpload: const Value(true)),
-          );
+      await _db
+          .into(_db.historyEvents)
+          .insert(_values(play).copyWith(pendingUpload: const Value(true)));
       await _deleteDraftRow(play.eventUuid);
       return DraftFinalization.inserted;
     });
@@ -153,9 +162,9 @@ class HistoryRepository {
 
   /// Every draft, oldest start first.
   Future<List<ListenDraft>> drafts() async {
-    final rows = await (_db.select(_db.activeListens)
-          ..orderBy([(l) => OrderingTerm(expression: l.startedAt)]))
-        .get();
+    final rows = await (_db.select(
+      _db.activeListens,
+    )..orderBy([(l) => OrderingTerm(expression: l.startedAt)])).get();
     final drafts = <ListenDraft>[];
     for (final row in rows) {
       // One unreadable payload must not stop recovery of the other drafts.
@@ -189,27 +198,28 @@ class HistoryRepository {
     return drafts;
   }
 
-  Future<ActiveListen?> _draftRow(String listenUuid) =>
-      (_db.select(_db.activeListens)
-            ..where((l) => l.listenUuid.equals(listenUuid)))
-          .getSingleOrNull();
+  Future<ActiveListen?> _draftRow(String listenUuid) => (_db.select(
+    _db.activeListens,
+  )..where((l) => l.listenUuid.equals(listenUuid))).getSingleOrNull();
 
-  Future<void> _deleteDraftRow(String listenUuid) =>
-      (_db.delete(_db.activeListens)
-            ..where((l) => l.listenUuid.equals(listenUuid)))
-          .go();
+  Future<void> _deleteDraftRow(String listenUuid) => (_db.delete(
+    _db.activeListens,
+  )..where((l) => l.listenUuid.equals(listenUuid))).go();
 
   /// A locally produced event: inserted pending, atomically.
-  Future<void> insertLocal(String bindingToken, HistoryEventPayload event) async {
+  Future<void> insertLocal(
+    String bindingToken,
+    HistoryEventPayload event,
+  ) async {
     await _binding.runFenced(bindingToken, () async {
       try {
         _validatePayload(event);
       } on HistoryProtocolException catch (e) {
         throw ArgumentError(e.message);
       }
-      await _db.into(_db.historyEvents).insert(
-        _values(event).copyWith(pendingUpload: const Value(true)),
-      );
+      await _db
+          .into(_db.historyEvents)
+          .insert(_values(event).copyWith(pendingUpload: const Value(true)));
     });
     // Notify only after commit: failures and fenced writes never schedule
     // an upload for data that was not stored.
@@ -233,12 +243,18 @@ class HistoryRepository {
     // At most one batch of rows per read. Oversized rows are quarantined as
     // they are read (and leave the query), so a page holding only them is
     // followed by the next one.
-    final query = _db.select(history).join([
-      leftOuterJoin(failures, failures.eventUuid.equalsExp(history.eventUuid)),
-    ])
-      ..where(history.pendingUpload.equals(true) & failures.eventUuid.isNull())
-      ..orderBy([OrderingTerm.asc(history.localId)])
-      ..limit(eventLimit);
+    final query =
+        _db.select(history).join([
+            leftOuterJoin(
+              failures,
+              failures.eventUuid.equalsExp(history.eventUuid),
+            ),
+          ])
+          ..where(
+            history.pendingUpload.equals(true) & failures.eventUuid.isNull(),
+          )
+          ..orderBy([OrderingTerm.asc(history.localId)])
+          ..limit(eventLimit);
     final events = <HistoryEventPayload>[];
     // The body is `{"events":[e1,e2,...]}`: its size is the frame plus each
     // event's own encoding plus the separating commas.
@@ -286,11 +302,13 @@ class HistoryRepository {
       throw HistoryProtocolException('ACK must be a list of UUID strings');
     }
     final ids = acknowledged.cast<String>().toSet();
-    if (ids.length != acknowledged.length || !submitted.toSet().containsAll(ids)) {
-      throw HistoryProtocolException('ACK contains duplicate or unexpected UUIDs');
+    if (ids.length != acknowledged.length ||
+        !submitted.toSet().containsAll(ids)) {
+      throw HistoryProtocolException(
+        'ACK contains duplicate or unexpected UUIDs',
+      );
     }
-    await (_db.update(_db.historyEvents)
-          ..where((t) => t.eventUuid.isIn(ids)))
+    await (_db.update(_db.historyEvents)..where((t) => t.eventUuid.isIn(ids)))
         .write(const HistoryEventsCompanion(pendingUpload: Value(false)));
   });
 
@@ -308,17 +326,21 @@ class HistoryRepository {
   }) => _binding.runFenced(bindingToken, servedBy: page.servedBy, () async {
     _validatePage(requestedAfter, page);
     final existing = {
-      for (final row in await (_db.select(_db.historyEvents)
-            ..where((t) => t.eventUuid.isIn(
-              page.events.map((e) => e.payload.eventUuid),
-            )))
-          .get())
+      for (final row
+          in await (_db.select(_db.historyEvents)..where(
+                (t) => t.eventUuid.isIn(
+                  page.events.map((e) => e.payload.eventUuid),
+                ),
+              ))
+              .get())
         row.eventUuid: row,
     };
     final conflicts = [
       for (final event in page.events)
         if (existing.containsKey(event.payload.eventUuid) &&
-            !_payload(existing[event.payload.eventUuid]!).samePayload(event.payload))
+            !_payload(
+              existing[event.payload.eventUuid]!,
+            ).samePayload(event.payload))
           event,
     ];
     if (conflicts.isNotEmpty) throw HistoryPayloadConflict(conflicts);
@@ -326,56 +348,68 @@ class HistoryRepository {
     for (final event in page.events) {
       final local = existing[event.payload.eventUuid];
       if (local == null) {
-        await _db.into(_db.historyEvents).insert(
-          _values(event.payload).copyWith(
-            pendingUpload: const Value(false),
-            serverRevision: Value(event.revision),
-            receivedAt: Value(event.receivedAt),
+        await _db
+            .into(_db.historyEvents)
+            .insert(
+              _values(event.payload).copyWith(
+                pendingUpload: const Value(false),
+                serverRevision: Value(event.revision),
+                receivedAt: Value(event.receivedAt),
+              ),
+            );
+      } else {
+        await (_db.update(
+          _db.historyEvents,
+        )..where((t) => t.eventUuid.equals(event.payload.eventUuid))).write(
+          HistoryEventsCompanion(
+            serverRevision: Value(local.serverRevision ?? event.revision),
+            receivedAt: Value(local.receivedAt ?? event.receivedAt),
           ),
         );
-      } else {
-        await (_db.update(_db.historyEvents)
-              ..where((t) => t.eventUuid.equals(event.payload.eventUuid)))
-            .write(HistoryEventsCompanion(
-              serverRevision: Value(local.serverRevision ?? event.revision),
-              receivedAt: Value(local.receivedAt ?? event.receivedAt),
-            ));
       }
     }
     if (page.events.isNotEmpty) {
-      await SyncCursorStore(_db).write(SyncStream.history, page.events.last.revision);
+      await SyncCursorStore(
+        _db,
+      ).write(SyncStream.history, page.events.last.revision);
     }
   });
 
   /// "Keep server version": archive the local payload, replace it in place
   /// with [server] (UPDATE, so local_id is kept and history_content bumps),
   /// clear pending and any failure record, in one transaction.
-  Future<void> keepServerVersion(String bindingToken, HistoryServerEvent server) =>
-      _binding.runFenced(bindingToken, () async {
-        _validatePayload(server.payload);
-        final uuid = server.payload.eventUuid;
-        final local = await (_db.select(_db.historyEvents)
-              ..where((t) => t.eventUuid.equals(uuid)))
-            .getSingle();
-        if (_payload(local).samePayload(server.payload)) return;
-        await _db.into(_db.historyConflictArchive).insert(
+  Future<void> keepServerVersion(
+    String bindingToken,
+    HistoryServerEvent server,
+  ) => _binding.runFenced(bindingToken, () async {
+    _validatePayload(server.payload);
+    final uuid = server.payload.eventUuid;
+    final local = await (_db.select(
+      _db.historyEvents,
+    )..where((t) => t.eventUuid.equals(uuid))).getSingle();
+    if (_payload(local).samePayload(server.payload)) return;
+    await _db
+        .into(_db.historyConflictArchive)
+        .insert(
           HistoryConflictArchiveCompanion.insert(
             eventUuid: uuid,
             payloadJson: jsonEncode(_payload(local).toJson()),
             archivedAt: DateTime.now().millisecondsSinceEpoch,
           ),
         );
-        await (_db.update(_db.historyEvents)
-              ..where((t) => t.eventUuid.equals(uuid)))
-            .write(_values(server.payload).copyWith(
-              pendingUpload: const Value(false),
-              serverRevision: Value(server.revision),
-              receivedAt: Value(server.receivedAt),
-            ));
-        await (_db.delete(_db.historySyncFailures)
-              ..where((t) => t.eventUuid.equals(uuid)))
-            .go();
-      });
+    await (_db.update(
+      _db.historyEvents,
+    )..where((t) => t.eventUuid.equals(uuid))).write(
+      _values(server.payload).copyWith(
+        pendingUpload: const Value(false),
+        serverRevision: Value(server.revision),
+        receivedAt: Value(server.receivedAt),
+      ),
+    );
+    await (_db.delete(
+      _db.historySyncFailures,
+    )..where((t) => t.eventUuid.equals(uuid))).go();
+  });
 
   /// Quarantines [eventUuid] (excluded from upload until cleared), only
   /// while it is still pending upload.
@@ -384,8 +418,10 @@ class HistoryRepository {
     String eventUuid, {
     required String reason,
     String? detail,
-  }) => _binding.runFenced(bindingToken, () =>
-      _recordFailureIn(eventUuid, reason: reason, detail: detail));
+  }) => _binding.runFenced(
+    bindingToken,
+    () => _recordFailureIn(eventUuid, reason: reason, detail: detail),
+  );
 
   Future<void> _recordFailureIn(
     String eventUuid, {
@@ -395,19 +431,23 @@ class HistoryRepository {
     // Only a still-pending event is held back: a response handled after the
     // event was resolved meanwhile (Keep server version, an echo) would
     // otherwise leave a failure nothing can clear.
-    final pending = await (_db.select(_db.historyEvents)
-          ..where((t) =>
-              t.eventUuid.equals(eventUuid) & t.pendingUpload.equals(true)))
-        .getSingleOrNull();
+    final pending =
+        await (_db.select(_db.historyEvents)..where(
+              (t) =>
+                  t.eventUuid.equals(eventUuid) & t.pendingUpload.equals(true),
+            ))
+            .getSingleOrNull();
     if (pending == null) return;
-    await _db.into(_db.historySyncFailures).insertOnConflictUpdate(
-      HistorySyncFailuresCompanion.insert(
-        eventUuid: eventUuid,
-        reason: reason,
-        detail: Value(detail),
-        failedAt: DateTime.now().millisecondsSinceEpoch,
-      ),
-    );
+    await _db
+        .into(_db.historySyncFailures)
+        .insertOnConflictUpdate(
+          HistorySyncFailuresCompanion.insert(
+            eventUuid: eventUuid,
+            reason: reason,
+            detail: Value(detail),
+            failedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        );
   }
 
   Future<HistorySyncCounts> counts() async =>
@@ -440,14 +480,16 @@ class HistoryRepository {
     readsFrom: {_db.historyEvents, _db.historySyncFailures},
   );
 
-  static HistorySyncCounts _countsFrom(QueryRow row) =>
-      (pending: row.read<int>('pending'), quarantined: row.read<int>('quarantined'));
+  static HistorySyncCounts _countsFrom(QueryRow row) => (
+    pending: row.read<int>('pending'),
+    quarantined: row.read<int>('quarantined'),
+  );
 
   /// This device's payload for [eventUuid], or null when it has none.
   Future<HistoryEventPayload?> localPayload(String eventUuid) async {
-    final row = await (_db.select(_db.historyEvents)
-          ..where((t) => t.eventUuid.equals(eventUuid)))
-        .getSingleOrNull();
+    final row = await (_db.select(
+      _db.historyEvents,
+    )..where((t) => t.eventUuid.equals(eventUuid))).getSingleOrNull();
     return row == null ? null : _payload(row);
   }
 
@@ -455,9 +497,9 @@ class HistoryRepository {
   /// resolves those), so the events upload again.
   Future<void> clearRetryableFailures(String bindingToken) =>
       _binding.runFenced(bindingToken, () async {
-        await (_db.delete(_db.historySyncFailures)
-              ..where((t) =>
-                  t.reason.equals(HistoryFailureReason.conflict).not()))
+        await (_db.delete(_db.historySyncFailures)..where(
+              (t) => t.reason.equals(HistoryFailureReason.conflict).not(),
+            ))
             .go();
       });
 
@@ -466,9 +508,14 @@ class HistoryRepository {
   static int _eventBytes(HistoryEventPayload event) =>
       utf8.encode(jsonEncode(event.toJson())).length;
 
-  static Uint8List _encode(List<HistoryEventPayload> events) => Uint8List.fromList(
-    utf8.encode(jsonEncode({'events': [for (final event in events) event.toJson()]})),
-  );
+  static Uint8List _encode(List<HistoryEventPayload> events) =>
+      Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'events': [for (final event in events) event.toJson()],
+          }),
+        ),
+      );
 
   static HistoryEventPayload _payload(HistoryEvent row) => HistoryEventPayload(
     eventUuid: row.eventUuid,
@@ -493,14 +540,16 @@ class HistoryRepository {
 
   static void _validatePayload(HistoryEventPayload event) {
     bool validText(String value, int maxLength) =>
-        value.isNotEmpty && value.runes.length <= maxLength &&
+        value.isNotEmpty &&
+        value.runes.length <= maxLength &&
         !value.runes.any((c) => c < 32 || c == 127);
     final seconds = event.secondsPlayed;
     final length = event.trackLength;
     if (!validText(event.kind, 64) ||
         !validText(event.entityType, 64) ||
         !validText(event.entityRef, 256) ||
-        event.occurredAt < 0 || event.occurredAt > 253402300799999 ||
+        event.occurredAt < 0 ||
+        event.occurredAt > 253402300799999 ||
         (seconds != null && (!seconds.isFinite || seconds < 0)) ||
         (length != null && (!length.isFinite || length <= 0))) {
       throw HistoryProtocolException('Invalid history payload fields');
@@ -513,7 +562,9 @@ class HistoryRepository {
     for (final event in page.events) {
       _validatePayload(event.payload);
       if (event.revision <= previous || !ids.add(event.payload.eventUuid)) {
-        throw HistoryProtocolException('History page is unordered or has duplicate UUIDs');
+        throw HistoryProtocolException(
+          'History page is unordered or has duplicate UUIDs',
+        );
       }
       previous = event.revision;
     }
@@ -523,11 +574,15 @@ class HistoryRepository {
     }
     if (page.latestRevision < requestedAfter) {
       throw ServerRegressedException(
-        requestedAfter: requestedAfter, latestRevision: page.latestRevision,
+        requestedAfter: requestedAfter,
+        latestRevision: page.latestRevision,
       );
     }
-    if (page.events.isNotEmpty && page.latestRevision < page.events.last.revision) {
-      throw HistoryProtocolException('History page exceeds its latest revision');
+    if (page.events.isNotEmpty &&
+        page.latestRevision < page.events.last.revision) {
+      throw HistoryProtocolException(
+        'History page exceeds its latest revision',
+      );
     }
   }
 }

@@ -13,12 +13,14 @@ import 'package:frontend/ui/widgets/library_action_menu.dart';
 class TrackTile extends StatelessWidget {
   final TrackUI track;
   final VoidCallback? onTap;
+
   /// This track's current conversion job, if any (caller-supplied -- the
   /// tile stays a plain StatelessWidget, same as `isHighlighted`/`isDimmed`;
   /// the page watches `conversionJobsProvider` and passes the result down).
   final ConversionJob? conversionJob;
   final bool isHighlighted;
   final bool isDimmed;
+
   /// When `false`, the row's primary tap does nothing (offline and not
   /// playable). The overflow menu stays available: its play/queue entries
   /// are disabled by availability, inspection (Get info) is not.
@@ -70,10 +72,7 @@ class TrackTile extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(
                 children: [
-                  if (leading != null) ...[
-                    leading!,
-                    const SizedBox(width: 8),
-                  ],
+                  if (leading != null) ...[leading!, const SizedBox(width: 8)],
                   Opacity(
                     opacity: opacity,
                     child: isHighlighted
@@ -99,8 +98,10 @@ class TrackTile extends StatelessWidget {
                                 color: colors.primaryContainer,
                                 borderRadius: BorderRadius.circular(4),
                               ),
-                              child: Icon(Icons.music_note,
-                                  color: colors.onPrimaryContainer),
+                              child: Icon(
+                                Icons.music_note,
+                                color: colors.onPrimaryContainer,
+                              ),
                             ),
                           ),
                   ),
@@ -116,8 +117,9 @@ class TrackTile extends StatelessWidget {
                             track.title ?? 'Unknown Title',
                             style: textTheme.bodyLarge?.copyWith(
                               color: isHighlighted ? colors.primary : null,
-                              fontWeight:
-                                  isHighlighted ? FontWeight.bold : null,
+                              fontWeight: isHighlighted
+                                  ? FontWeight.bold
+                                  : null,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -135,27 +137,26 @@ class TrackTile extends StatelessWidget {
                     ),
                   ),
                   if (trailing != null) trailing!,
-                  if (trailing == null && (conversionJob?.isActive ?? false)) ...[
+                  if (trailing == null &&
+                      (conversionJob?.isActive ?? false)) ...[
                     const SizedBox(width: 8),
                     Opacity(
                       opacity: opacity,
-                      child: Icon(
-                        Icons.sync,
-                        size: 16,
-                        color: colors.primary,
-                      ),
+                      child: Icon(Icons.sync, size: 16, color: colors.primary),
                     ),
                   ],
                   if (trailing == null && unsupportedCodec != null) ...[
                     const SizedBox(width: 8),
                     Tooltip(
-                      message: 'This device can’t play $unsupportedCodec. '
+                      message:
+                          'This device can’t play $unsupportedCodec. '
                           'Online it streams transcoded; offline it is '
                           'skipped.',
                       child: Text(
                         'Unsupported codec',
-                        style: textTheme.labelSmall
-                            ?.copyWith(color: colors.error),
+                        style: textTheme.labelSmall?.copyWith(
+                          color: colors.error,
+                        ),
                       ),
                     ),
                   ],
@@ -186,8 +187,11 @@ class TrackTile extends StatelessWidget {
                       height: 36,
                       child: IconButton(
                         padding: EdgeInsets.zero,
-                        icon: Icon(Icons.more_vert,
-                            size: 20, color: colors.onSurfaceVariant),
+                        icon: Icon(
+                          Icons.more_vert,
+                          size: 20,
+                          color: colors.onSurfaceVariant,
+                        ),
                         // The menu stays reachable even when the row isn't
                         // playable: its play/queue entries are disabled by
                         // availability, while Get info (inspection) stays
@@ -218,7 +222,6 @@ class TrackTile extends StatelessWidget {
     );
   }
 }
-
 
 /// The surface-specific conversion rows of a track menu: "Cancel conversion"
 /// while [conversionJob] is active (disabled without [onCancelConvert]),
@@ -301,8 +304,9 @@ class LibraryTrackTile extends ConsumerWidget {
     return TrackTile(
       track: track,
       trailing: trailing,
-      unsupportedCodec:
-          ref.watch(codecSupportProvider).unsupportedCodecOf(track),
+      unsupportedCodec: ref
+          .watch(codecSupportProvider)
+          .unsupportedCodecOf(track),
       conversionJob: conversionJob,
       // Offline, a track that can't play stays visible but dimmed and inert.
       isDimmed: !availability.canPlay,

@@ -122,24 +122,33 @@ class HomeSuggestionsController extends ChangeNotifier
     // Container-level subscriptions: a provider nobody listens to is paused,
     // and a paused `ref.listen` would miss these inputs.
     final container = _ref.container;
-    _inputs.add(container.listen<AsyncValue<HomeLayoutPreferences>>(
-      homeLayoutPreferencesProvider,
-      (_, next) => _onPreferences(next),
-      fireImmediately: true,
-    ));
-    _inputs.add(container.listen<String?>(
-      currentTrackProvider.select((t) => t?.uuidId),
-      (_, _) => _onCurrentTrack(),
-    ));
-    _inputs.add(container.listen<AsyncValue<({int count, int totalBytes})>>(downloadedStatsProvider, (_, next) {
-      if (!next.hasValue) return;
-      final first = !_hasStats;
-      final changed = _hasStats && next.value != _stats;
-      _hasStats = true;
-      _stats = next.value;
-      if (first || !changed) return; // the first value is the baseline
-      _onAmbient(_visibleRails.toList());
-    }));
+    _inputs.add(
+      container.listen<AsyncValue<HomeLayoutPreferences>>(
+        homeLayoutPreferencesProvider,
+        (_, next) => _onPreferences(next),
+        fireImmediately: true,
+      ),
+    );
+    _inputs.add(
+      container.listen<String?>(
+        currentTrackProvider.select((t) => t?.uuidId),
+        (_, _) => _onCurrentTrack(),
+      ),
+    );
+    _inputs.add(
+      container.listen<AsyncValue<({int count, int totalBytes})>>(
+        downloadedStatsProvider,
+        (_, next) {
+          if (!next.hasValue) return;
+          final first = !_hasStats;
+          final changed = _hasStats && next.value != _stats;
+          _hasStats = true;
+          _stats = next.value;
+          if (first || !changed) return; // the first value is the baseline
+          _onAmbient(_visibleRails.toList());
+        },
+      ),
+    );
   }
 
   final Ref _ref;
@@ -158,7 +167,8 @@ class HomeSuggestionsController extends ChangeNotifier
   HomeSuggestionsService get _service =>
       _ref.read(homeSuggestionsServiceProvider);
 
-  bool _isHidden(SuggestionRail r) => _hidden?.contains(homeSectionIdOf(r)) ?? true;
+  bool _isHidden(SuggestionRail r) =>
+      _hidden?.contains(homeSectionIdOf(r)) ?? true;
   Iterable<SuggestionRail> get _visibleRails =>
       SuggestionRail.values.where((r) => !_isHidden(r));
 
@@ -376,7 +386,8 @@ class HomeSuggestionsController extends ChangeNotifier
       if (!_live(r, started[r]!)) continue;
       final st = _rails[r]!;
       final e = _effective(st);
-      final apply = st.state is! SuggestionRailReady ||
+      final apply =
+          st.state is! SuggestionRailReady ||
           switch (cause) {
             _Cause.homeVisible =>
               e.atRest ||
@@ -403,7 +414,8 @@ class HomeSuggestionsController extends ChangeNotifier
     }
     final changed = [
       for (final r in rails)
-        if (_rails[r]!.downloadsChanged && _rails[r]!.state is SuggestionRailReady)
+        if (_rails[r]!.downloadsChanged &&
+            _rails[r]!.state is SuggestionRailReady)
           r,
     ];
     _onAmbient(changed);
@@ -414,8 +426,7 @@ class HomeSuggestionsController extends ChangeNotifier
         tracks: picks.tracks,
         emptiedByFilter: picks.emptiedByFilter,
         resetToken: token,
-        showNotice:
-            st.pending && !_atStart(st, empty: picks.tracks.isEmpty),
+        showNotice: st.pending && !_atStart(st, empty: picks.tracks.isEmpty),
       );
 
   // --- Current track (same frozen snapshot) -------------------------------

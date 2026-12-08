@@ -65,8 +65,11 @@ Future<List<int>> _canonicalPositions(AppDatabase db, int sessionId) async {
 /// Completes once [condition] holds, re-checked on every change [listenable]
 /// reports (no polling); fails after [limit] of real time, the bound for work
 /// that runs through real file I/O.
-Future<void> _whenChanged(Listenable listenable, bool Function() condition,
-    {Duration limit = const Duration(seconds: 5)}) async {
+Future<void> _whenChanged(
+  Listenable listenable,
+  bool Function() condition, {
+  Duration limit = const Duration(seconds: 5),
+}) async {
   if (condition()) return;
   final met = Completer<void>();
   void check() {
@@ -75,9 +78,10 @@ Future<void> _whenChanged(Listenable listenable, bool Function() condition,
 
   listenable.addListener(check);
   try {
-    await met.future.timeout(limit,
-        onTimeout: () =>
-            throw StateError('condition was not met within $limit'));
+    await met.future.timeout(
+      limit,
+      onTimeout: () => throw StateError('condition was not met within $limit'),
+    );
   } finally {
     listenable.removeListener(check);
   }
@@ -220,7 +224,8 @@ void main() {
         autoVerifiedGateOverride(),
         tracksApiProvider.overrideWithValue(TracksApi(api: api)),
         offlineModeProvider.overrideWith(
-            () => toggleOffline ?? TestOffline(offline)),
+          () => toggleOffline ?? TestOffline(offline),
+        ),
         if (localCoverArtStore != null)
           localCoverArtStoreProvider.overrideWithValue(localCoverArtStore),
         if (downloadDirectory != null)
@@ -250,8 +255,10 @@ void main() {
       );
 
       test('sync: no error, cursor unchanged, not syncing', () async {
-        installClient('http://localhost:8000',
-            MockClient((req) async => unauthorized()));
+        installClient(
+          'http://localhost:8000',
+          MockClient((req) async => unauthorized()),
+        );
         final c = createContainer();
         await waitForBuild(c);
         await c.read(trackSyncProvider.notifier).sync();
@@ -264,22 +271,25 @@ void main() {
       });
 
       test('sync: an earlier library error is kept, not replaced', () async {
-        installClient('http://localhost:8000',
-            MockClient((req) async => Response('server error', 500)));
+        installClient(
+          'http://localhost:8000',
+          MockClient((req) async => Response('server error', 500)),
+        );
         final c = createContainer();
         await waitForBuild(c);
         final notifier = c.read(trackSyncProvider.notifier);
         await notifier.sync();
         final before = c.read(trackSyncProvider).value!.libraryError;
         expect(before, isNotNull);
-        installClient('http://localhost:8000',
-            MockClient((req) async => unauthorized()));
+        installClient(
+          'http://localhost:8000',
+          MockClient((req) async => unauthorized()),
+        );
         await notifier.sync();
         expect(c.read(trackSyncProvider).value!.libraryError, before);
       });
 
-      test('refreshTrack: the track stays and no error is published',
-          () async {
+      test('refreshTrack: the track stays and no error is published', () async {
         installClient(
           'http://localhost:8000',
           MockClient(
@@ -290,50 +300,48 @@ void main() {
         await waitForBuild(c);
         final notifier = c.read(trackSyncProvider.notifier);
         await notifier.sync();
-        installClient('http://localhost:8000',
-            MockClient((req) async => unauthorized()));
+        installClient(
+          'http://localhost:8000',
+          MockClient((req) async => unauthorized()),
+        );
         final refreshed = await notifier.refreshTrack('uuid-1');
         expect(refreshed, isFalse);
         expect(c.read(trackSyncProvider).value!.error, isNull);
-        expect(
-          (await db.select(db.tracks).get()).map((t) => t.uuidId),
-          ['uuid-1'],
-        );
+        expect((await db.select(db.tracks).get()).map((t) => t.uuidId), [
+          'uuid-1',
+        ]);
       });
     });
 
-    test(
-      'first sync requests after_revision=0, upserts, saves the catalog '
-      'cursor',
-      () async {
-        final requestUrls = <Uri>[];
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async {
-            requestUrls.add(req.url);
-            return _changesResponse([
-              _upsert(1, _trackJson('uuid-1')),
-              _upsert(2, _trackJson('uuid-2')),
-            ]);
-          }),
-        );
+    test('first sync requests after_revision=0, upserts, saves the catalog '
+        'cursor', () async {
+      final requestUrls = <Uri>[];
+      installClient(
+        'http://localhost:8000',
+        MockClient((req) async {
+          requestUrls.add(req.url);
+          return _changesResponse([
+            _upsert(1, _trackJson('uuid-1')),
+            _upsert(2, _trackJson('uuid-2')),
+          ]);
+        }),
+      );
 
-        final c = createContainer();
-        await waitForBuild(c);
-        await c.read(trackSyncProvider.notifier).sync();
+      final c = createContainer();
+      await waitForBuild(c);
+      await c.read(trackSyncProvider.notifier).sync();
 
-        expect(requestUrls.length, 1);
-        final params = requestUrls[0].queryParameters;
-        expect(params['after_revision'], '0');
-        expect(params['limit'], '500');
+      expect(requestUrls.length, 1);
+      final params = requestUrls[0].queryParameters;
+      expect(params['after_revision'], '0');
+      expect(params['limit'], '500');
 
-        final tracks = await db.select(db.tracks).get();
-        expect(tracks.map((t) => t.uuidId).toSet(), {'uuid-1', 'uuid-2'});
-        expect((await db.select(db.trackmetadata).get()).length, 2);
+      final tracks = await db.select(db.tracks).get();
+      expect(tracks.map((t) => t.uuidId).toSet(), {'uuid-1', 'uuid-2'});
+      expect((await db.select(db.trackmetadata).get()).length, 2);
 
-        expect(await SyncCursorStore(db).read(SyncStream.catalog), 2);
-      },
-    );
+      expect(await SyncCursorStore(db).read(SyncStream.catalog), 2);
+    });
 
     test('upsert stores the per-track revision from the payload, and a later '
         'upsert overwrites it', () async {
@@ -521,71 +529,76 @@ void main() {
     // A sync flushes the edit outbox and pulls `/changes` in one locked
     // section, so an edit saved while the flush is in flight is stored only
     // after the pull (the pull's full-row upsert cannot land on top of it).
-    test('an edit saved while a sync is flushing is stored after its pull',
-        () async {
-      installClient(
-        'http://localhost:8000',
-        MockClient(
-          (req) async => _changesResponse([
-            _upsert(1, _trackJson('uuid-1')),
-            _upsert(2, _trackJson('uuid-2')),
-          ]),
-        ),
-      );
-      final c = createContainer();
-      await waitForBuild(c);
-      final notifier = c.read(trackSyncProvider.notifier);
-      await notifier.sync();
-      final outbox = c.read(editOutboxProvider);
-      await outbox.enqueue(
-        uuidId: 'uuid-1',
-        edit: const MetadataEdit.empty().set('title', 'First'),
-        writeMode: EditWriteMode.dbOnly,
-        baseRevision: 1,
-      );
+    test(
+      'an edit saved while a sync is flushing is stored after its pull',
+      () async {
+        installClient(
+          'http://localhost:8000',
+          MockClient(
+            (req) async => _changesResponse([
+              _upsert(1, _trackJson('uuid-1')),
+              _upsert(2, _trackJson('uuid-2')),
+            ]),
+          ),
+        );
+        final c = createContainer();
+        await waitForBuild(c);
+        final notifier = c.read(trackSyncProvider.notifier);
+        await notifier.sync();
+        final outbox = c.read(editOutboxProvider);
+        await outbox.enqueue(
+          uuidId: 'uuid-1',
+          edit: const MetadataEdit.empty().set('title', 'First'),
+          writeMode: EditWriteMode.dbOnly,
+          baseRevision: 1,
+        );
 
-      final events = <String>[];
-      final patchArrived = Completer<void>();
-      final releasePatch = Completer<void>();
-      installClient(
-        'http://localhost:8000',
-        MockClient((req) async {
-          if (req.method == 'PATCH') {
-            events.add('flush');
-            if (!patchArrived.isCompleted) patchArrived.complete();
-            await releasePatch.future;
-            return Response(
-              jsonEncode(
-                  {'uuid_id': 'uuid-1', 'revision': 3, 'master_written': false}),
-              200,
-              headers: {'content-type': 'application/json'},
-            );
-          }
-          events.add('pull');
-          return _changesResponse([
-            _upsert(3, _trackJson('uuid-1', revision: 3)),
-          ]);
-        }),
-      );
-      final sync = notifier.sync();
-      await patchArrived.future;
-      final saved = outbox
-          .enqueue(
-            uuidId: 'uuid-2',
-            edit: const MetadataEdit.empty().set('title', 'Second'),
-            writeMode: EditWriteMode.dbOnly,
-            baseRevision: 2,
-          )
-          .then((_) => events.add('saved'));
-      await pumpEventQueue();
-      releasePatch.complete();
-      await sync;
-      await saved;
+        final events = <String>[];
+        final patchArrived = Completer<void>();
+        final releasePatch = Completer<void>();
+        installClient(
+          'http://localhost:8000',
+          MockClient((req) async {
+            if (req.method == 'PATCH') {
+              events.add('flush');
+              if (!patchArrived.isCompleted) patchArrived.complete();
+              await releasePatch.future;
+              return Response(
+                jsonEncode({
+                  'uuid_id': 'uuid-1',
+                  'revision': 3,
+                  'master_written': false,
+                }),
+                200,
+                headers: {'content-type': 'application/json'},
+              );
+            }
+            events.add('pull');
+            return _changesResponse([
+              _upsert(3, _trackJson('uuid-1', revision: 3)),
+            ]);
+          }),
+        );
+        final sync = notifier.sync();
+        await patchArrived.future;
+        final saved = outbox
+            .enqueue(
+              uuidId: 'uuid-2',
+              edit: const MetadataEdit.empty().set('title', 'Second'),
+              writeMode: EditWriteMode.dbOnly,
+              baseRevision: 2,
+            )
+            .then((_) => events.add('saved'));
+        await pumpEventQueue();
+        releasePatch.complete();
+        await sync;
+        await saved;
 
-      expect(events, ['flush', 'pull', 'saved']);
-      final pending = await db.select(db.pendingEdits).get();
-      expect(pending.map((r) => r.uuidId), ['uuid-2']);
-    });
+        expect(events, ['flush', 'pull', 'saved']);
+        final pending = await db.select(db.pendingEdits).get();
+        expect(pending.map((r) => r.uuidId), ['uuid-2']);
+      },
+    );
 
     // A run bumps each counter once, and only for its own kind of change.
     test('a sync that only adds tracks bumps no counter; one that removes a '
@@ -815,8 +828,11 @@ void main() {
         await notifier.sync();
         state = c.read(trackSyncProvider).value!;
         expect(state.libraryError, isNotNull);
-        expect(state.libraryServerRestored, isFalse,
-            reason: 'another failure is an ordinary one, with Retry');
+        expect(
+          state.libraryServerRestored,
+          isFalse,
+          reason: 'another failure is an ordinary one, with Retry',
+        );
 
         installClient(
           'http://localhost:8000',
@@ -850,72 +866,76 @@ void main() {
     // A library sync the server refused with `retryable: false` keeps the
     // server's own sentence; a refresh carries it over, another failure and
     // a good library sync clear it.
-    test(
-      'libraryRefusal: set by a library sync refused as not retryable, '
-      'carried over by a refresh, cleared by another failure and by a good '
-      'sync',
-      () async {
-        const sentence = "This account's music folder on the server is not "
-            "usable. The server's admin needs to fix it.";
-        final refusal = MockClient(
-          (req) async => Response(
-            jsonEncode({
-              'detail': {
-                'error': 'library_folder_unusable',
-                'message': sentence,
-                'retryable': false,
-              },
-            }),
-            503,
-          ),
-        );
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse([_upsert(1, _trackJson('uuid-1'))]),
-          ),
-        );
-        final c = createContainer();
-        await waitForBuild(c);
-        final notifier = c.read(trackSyncProvider.notifier);
-        await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryRefusal, isNull);
+    test('libraryRefusal: set by a library sync refused as not retryable, '
+        'carried over by a refresh, cleared by another failure and by a good '
+        'sync', () async {
+      const sentence =
+          "This account's music folder on the server is not "
+          "usable. The server's admin needs to fix it.";
+      final refusal = MockClient(
+        (req) async => Response(
+          jsonEncode({
+            'detail': {
+              'error': 'library_folder_unusable',
+              'message': sentence,
+              'retryable': false,
+            },
+          }),
+          503,
+        ),
+      );
+      installClient(
+        'http://localhost:8000',
+        MockClient(
+          (req) async => _changesResponse([_upsert(1, _trackJson('uuid-1'))]),
+        ),
+      );
+      final c = createContainer();
+      await waitForBuild(c);
+      final notifier = c.read(trackSyncProvider.notifier);
+      await notifier.sync();
+      expect(c.read(trackSyncProvider).value!.libraryRefusal, isNull);
 
-        installClient('http://localhost:8000', refusal);
-        await notifier.sync();
-        var state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
-        expect(state.libraryRefusal, sentence);
+      installClient('http://localhost:8000', refusal);
+      await notifier.sync();
+      var state = c.read(trackSyncProvider).value!;
+      expect(state.libraryError, isNotNull);
+      expect(state.libraryRefusal, sentence);
 
-        installClient(
-          'http://localhost:8000',
-          MockClient((req) async => Response('server error', 500)),
-        );
-        await notifier.refreshTrack('uuid-1');
-        expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence,
-            reason: 'a refresh failure is not a library failure');
+      installClient(
+        'http://localhost:8000',
+        MockClient((req) async => Response('server error', 500)),
+      );
+      await notifier.refreshTrack('uuid-1');
+      expect(
+        c.read(trackSyncProvider).value!.libraryRefusal,
+        sentence,
+        reason: 'a refresh failure is not a library failure',
+      );
 
-        await notifier.sync();
-        state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNotNull);
-        expect(state.libraryRefusal, isNull,
-            reason: 'another failure is an ordinary one');
+      await notifier.sync();
+      state = c.read(trackSyncProvider).value!;
+      expect(state.libraryError, isNotNull);
+      expect(
+        state.libraryRefusal,
+        isNull,
+        reason: 'another failure is an ordinary one',
+      );
 
-        installClient('http://localhost:8000', refusal);
-        await notifier.sync();
-        expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
-        installClient(
-          'http://localhost:8000',
-          MockClient(
-            (req) async => _changesResponse(const [], latestRevision: 1),
-          ),
-        );
-        await notifier.sync();
-        state = c.read(trackSyncProvider).value!;
-        expect(state.libraryError, isNull);
-        expect(state.libraryRefusal, isNull);
-      },
-    );
+      installClient('http://localhost:8000', refusal);
+      await notifier.sync();
+      expect(c.read(trackSyncProvider).value!.libraryRefusal, sentence);
+      installClient(
+        'http://localhost:8000',
+        MockClient(
+          (req) async => _changesResponse(const [], latestRevision: 1),
+        ),
+      );
+      await notifier.sync();
+      state = c.read(trackSyncProvider).value!;
+      expect(state.libraryError, isNull);
+      expect(state.libraryRefusal, isNull);
+    });
 
     // A refusal that says a retry cannot help but has no message of its own
     // must not show the server's error code as a sentence: the view falls
@@ -966,8 +986,10 @@ void main() {
         return c.read(trackSyncProvider).value!.libraryRefusal;
       }
 
-      expect(await refusalOf({'message': '   ', 'msg': 'Ask the admin.'}),
-          'Ask the admin.');
+      expect(
+        await refusalOf({'message': '   ', 'msg': 'Ask the admin.'}),
+        'Ask the admin.',
+      );
       expect(await refusalOf({'message': '   ', 'msg': ' '}), isNull);
       expect(await refusalOf({'message': ''}), isNull);
     });
@@ -976,7 +998,8 @@ void main() {
     // refresh starts, while it succeeds and while a library sync answered
     // 401 waits.
     group('libraryRefusal is carried', () {
-      const sentence = "This account's music folder on the server is not "
+      const sentence =
+          "This account's music folder on the server is not "
           "usable. The server's admin needs to fix it.";
 
       Future<TrackSyncNotifier> refusedLibrary(ProviderContainer c) async {
@@ -1397,30 +1420,39 @@ void main() {
         'then removes row, queue entry and file', () async {
       installClient(
         'http://localhost:8000',
-        MockClient((req) async => _changesResponse([
-              _upsert(1, _trackJson('uuid-keep')),
-              _upsert(2, _trackJson('uuid-drop')),
-            ])),
+        MockClient(
+          (req) async => _changesResponse([
+            _upsert(1, _trackJson('uuid-keep')),
+            _upsert(2, _trackJson('uuid-drop')),
+          ]),
+        ),
       );
       final offline = TestOffline(false);
       final c = createContainer(
-          downloadDirectory: tempDir, toggleOffline: offline);
+        downloadDirectory: tempDir,
+        toggleOffline: offline,
+      );
       await waitForBuild(c);
       final notifier = c.read(trackSyncProvider.notifier);
       await notifier.sync();
       final file = File('${tempDir.path}/tracks/uuid-drop.audio')
         ..createSync(recursive: true)
         ..writeAsBytesSync([1, 2, 3]);
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals('uuid-drop')))
-          .write(TracksCompanion(
-        filePath: Value(file.path),
-        downloadedBitrateKbps: const Value(320),
-        fileSizeBytes: const Value(3),
-        downloadedQuality: const Value('320'),
-      ));
+      await (db.update(
+        db.tracks,
+      )..where((t) => t.uuidId.equals('uuid-drop'))).write(
+        TracksCompanion(
+          filePath: Value(file.path),
+          downloadedBitrateKbps: const Value(320),
+          fileSizeBytes: const Value(3),
+          downloadedQuality: const Value('320'),
+        ),
+      );
       final queueRepo = QueueRepository(db);
       final sessionId = await queueRepo.createSessionFromExplicitList(
-          sourceType: 'search', trackUuids: const ['uuid-keep', 'uuid-drop']);
+        sourceType: 'search',
+        trackUuids: const ['uuid-keep', 'uuid-drop'],
+      );
 
       // Another client deletes uuid-drop; this one is offline.
       var requests = 0;
@@ -1435,25 +1467,32 @@ void main() {
       await notifier.sync();
 
       expect(requests, 0);
-      expect((await db.select(db.tracks).get()).map((t) => t.uuidId).toSet(),
-          {'uuid-keep', 'uuid-drop'});
+      expect((await db.select(db.tracks).get()).map((t) => t.uuidId).toSet(), {
+        'uuid-keep',
+        'uuid-drop',
+      });
       expect(file.existsSync(), isTrue, reason: 'still playable offline');
       expect(
-          (await queueRepo.getSessionTracksInPlayOrder(sessionId))
-              .map((e) => e.uuidId),
-          ['uuid-keep', 'uuid-drop']);
+        (await queueRepo.getSessionTracksInPlayOrder(
+          sessionId,
+        )).map((e) => e.uuidId),
+        ['uuid-keep', 'uuid-drop'],
+      );
 
       offline.set(false);
       await notifier.sync();
 
       expect(requests, 1);
-      expect((await db.select(db.tracks).get()).map((t) => t.uuidId),
-          ['uuid-keep']);
+      expect((await db.select(db.tracks).get()).map((t) => t.uuidId), [
+        'uuid-keep',
+      ]);
       expect(file.existsSync(), isFalse);
       expect(
-          (await queueRepo.getSessionTracksInPlayOrder(sessionId))
-              .map((e) => e.uuidId),
-          ['uuid-keep']);
+        (await queueRepo.getSessionTracksInPlayOrder(
+          sessionId,
+        )).map((e) => e.uuidId),
+        ['uuid-keep'],
+      );
       expect(c.read(trackSyncProvider).value!.deletedTrackUuids, {'uuid-drop'});
     });
 
@@ -2116,15 +2155,14 @@ void main() {
   // each page commits on its own, so a run that fails after a page of
   // tombstones committed must still publish what it changed (queue sessions,
   // deleted uuids) and rebuild search.
-  group('TR-DELETE-01: tombstones committed before a failure are published',
-      () {
+  group('TR-DELETE-01: tombstones committed before a failure are published', () {
     late int sessionId;
 
     Response unauthorized() => Response(
-          '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
-          401,
-          headers: {'content-type': 'application/json'},
-        );
+      '{"detail":{"code":"invalid_token","message":"Sign in again."}}',
+      401,
+      headers: {'content-type': 'application/json'},
+    );
 
     Future<TrackSyncNotifier> seedLibrary(ProviderContainer c) async {
       installClient(
@@ -2133,21 +2171,25 @@ void main() {
           (req) async => _changesResponse([
             _upsert(
               1,
-              _richTrackJson('uuid-gone',
-                  title: 'Vanishing Song',
-                  artist: 'A',
-                  album: 'AL',
-                  artistId: 10,
-                  albumId: 100),
+              _richTrackJson(
+                'uuid-gone',
+                title: 'Vanishing Song',
+                artist: 'A',
+                album: 'AL',
+                artistId: 10,
+                albumId: 100,
+              ),
             ),
             _upsert(
               2,
-              _richTrackJson('uuid-keep',
-                  title: 'Keep',
-                  artist: 'B',
-                  album: 'BL',
-                  artistId: 11,
-                  albumId: 101),
+              _richTrackJson(
+                'uuid-keep',
+                title: 'Keep',
+                artist: 'B',
+                album: 'BL',
+                artistId: 11,
+                albumId: 101,
+              ),
             ),
           ]),
         ),
@@ -2181,7 +2223,8 @@ void main() {
 
     Future<List<QueryRow>> ftsMatches() => db
         .customSelect(
-            "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH '\"Vanishing\"*'")
+          "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH '\"Vanishing\"*'",
+        )
         .get();
 
     test('a failed later page: the tombstone reaches the queue, downloads '
@@ -2194,9 +2237,11 @@ void main() {
       tombstoneThen(() => Response('boom', 500));
       await notifier.sync();
 
-      expect((await db.select(db.tracks).get()).map((t) => t.uuidId),
-          ['uuid-keep'],
-          reason: 'page 1 committed');
+      expect(
+        (await db.select(db.tracks).get()).map((t) => t.uuidId),
+        ['uuid-keep'],
+        reason: 'page 1 committed',
+      );
       expect(await SyncCursorStore(db).read(SyncStream.catalog), 3);
       final state = c.read(trackSyncProvider).value!;
       expect(state.error, isNotNull);
@@ -2205,8 +2250,11 @@ void main() {
       expect(state.affectedQueueSessionIds, {sessionId});
       expect(state.downloadMutationVersion, before.downloadMutationVersion + 1);
       expect(state.deletedTrackUuids, {'uuid-gone'});
-      expect(await ftsMatches(), isEmpty,
-          reason: 'search no longer finds the deleted track');
+      expect(
+        await ftsMatches(),
+        isEmpty,
+        reason: 'search no longer finds the deleted track',
+      );
     });
 
     test('a 401 on a later page: published too, and no error', () async {
@@ -2232,11 +2280,13 @@ void main() {
         'mark', () async {
       installClient(
         'http://localhost:8000',
-        MockClient((req) async => _changesResponse([
-              _upsert(1, _trackJson('uuid-a')),
-              _upsert(2, _trackJson('uuid-b')),
-              _upsert(3, _trackJson('uuid-n')),
-            ])),
+        MockClient(
+          (req) async => _changesResponse([
+            _upsert(1, _trackJson('uuid-a')),
+            _upsert(2, _trackJson('uuid-b')),
+            _upsert(3, _trackJson('uuid-n')),
+          ]),
+        ),
       );
       final c = createContainer();
       await waitForBuild(c);
@@ -2244,9 +2294,10 @@ void main() {
       await notifier.sync();
       final queueRepo = QueueRepository(db);
       final id = await queueRepo.createSessionFromExplicitList(
-          sourceType: 'search',
-          trackUuids: const ['uuid-a', 'uuid-b'],
-          currentIndex: 1);
+        sourceType: 'search',
+        trackUuids: const ['uuid-a', 'uuid-b'],
+        currentIndex: 1,
+      );
 
       var call = 0;
       installClient(
@@ -2291,9 +2342,11 @@ void main() {
       );
       await notifier.sync();
 
-      expect((await db.select(db.tracks).get()).map((t) => t.uuidId),
-          ['uuid-keep'],
-          reason: 'page 1 committed; the fenced page 2 wrote nothing');
+      expect(
+        (await db.select(db.tracks).get()).map((t) => t.uuidId),
+        ['uuid-keep'],
+        reason: 'page 1 committed; the fenced page 2 wrote nothing',
+      );
       final state = c.read(trackSyncProvider).value!;
       expect(state.isSyncing, isFalse);
       expect(state.error, isNotNull);
@@ -2309,8 +2362,10 @@ void main() {
       final notifier = await seedLibrary(c);
       final before = c.read(trackSyncProvider).value!;
 
-      installClient('http://localhost:8000',
-          MockClient((req) async => Response('boom', 500)));
+      installClient(
+        'http://localhost:8000',
+        MockClient((req) async => Response('boom', 500)),
+      );
       await notifier.sync();
 
       final state = c.read(trackSyncProvider).value!;
@@ -2597,9 +2652,9 @@ void main() {
       ..createSync(recursive: true)
       ..writeAsBytesSync([1, 2, 3]);
     await db.transaction(
-      () => c
-          .read(ownedFileCleanupProvider)
-          .enqueueInTransaction([kept.path], localBindingId: null),
+      () => c.read(ownedFileCleanupProvider).enqueueInTransaction([
+        kept.path,
+      ], localBindingId: null),
     );
     await c.read(trackSyncProvider.notifier).sync();
     await c.read(ownedFileCleanupRunnerProvider).whenIdle();
@@ -2627,9 +2682,17 @@ void main() {
           ])
             _upsert(
               rev,
-              _richTrackJson(uuid, title: 'Song $uuid', artist: 'Artist',
-                  album: 'Album', artistId: 11, albumId: 101,
-                  createdAt: 1000 + rev, hasAlbumArt: true, coverArtId: cover),
+              _richTrackJson(
+                uuid,
+                title: 'Song $uuid',
+                artist: 'Artist',
+                album: 'Album',
+                artistId: 11,
+                albumId: 101,
+                createdAt: 1000 + rev,
+                hasAlbumArt: true,
+                coverArtId: cover,
+              ),
             ),
         ]);
       }),
@@ -2639,7 +2702,9 @@ void main() {
       apiClient: api,
     );
     final c = createContainer(
-        localCoverArtStore: covers, downloadDirectory: tempDir);
+      localCoverArtStore: covers,
+      downloadDirectory: tempDir,
+    );
     await waitForBuild(c);
     final notifier = c.read(trackSyncProvider.notifier);
     await notifier.sync();
@@ -2647,12 +2712,13 @@ void main() {
       final file = File('${tempDir.path}/tracks/$uuid.m4a')
         ..createSync(recursive: true)
         ..writeAsBytesSync([1, 2, 3]);
-      await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid)))
-          .write(TracksCompanion(
-        filePath: Value(file.path),
-        fileSizeBytes: const Value(3),
-        downloadedQuality: const Value('320'),
-      ));
+      await (db.update(db.tracks)..where((t) => t.uuidId.equals(uuid))).write(
+        TracksCompanion(
+          filePath: Value(file.path),
+          fileSizeBytes: const Value(3),
+          downloadedQuality: const Value('320'),
+        ),
+      );
     }
     covers.fileFor(5).writeAsBytesSync([5]);
     covers.fileFor(6).writeAsBytesSync([6]);
@@ -2661,10 +2727,16 @@ void main() {
     await notifier.sync();
 
     expect((await db.select(db.tracks).get()).map((t) => t.uuidId), ['u3']);
-    expect(covers.fileFor(5).existsSync(), isFalse,
-        reason: 'no download shows cover 5 any more');
-    expect(covers.fileFor(6).readAsBytesSync(), [6],
-        reason: 'u3 is still downloaded and shows cover 6');
+    expect(
+      covers.fileFor(5).existsSync(),
+      isFalse,
+      reason: 'no download shows cover 5 any more',
+    );
+    expect(
+      covers.fileFor(6).readAsBytesSync(),
+      [6],
+      reason: 'u3 is still downloaded and shows cover 6',
+    );
   });
   // Downloads in flight or queued for tombstoned UUIDs are cancelled, and a
   // late completion is fenced against an absent or current track generation so
@@ -2682,75 +2754,94 @@ void main() {
 
     Map<String, dynamic> track(int rev, String uuid) => _upsert(
       rev,
-      _richTrackJson(uuid, title: 'Song $uuid', artist: 'Artist',
-          album: 'Album', artistId: 11, albumId: 101),
+      _richTrackJson(
+        uuid,
+        title: 'Song $uuid',
+        artist: 'Artist',
+        album: 'Album',
+        artistId: 11,
+        albumId: 101,
+      ),
     );
 
-    test('a queued job is dropped and never requested; the others go on',
-        () async {
-      const busy = ['k1', 'k2', 'k3', 'k4']; // WorkerPool.maxConcurrent
-      var deleteMode = false;
-      final held = StreamController<List<int>>.broadcast();
-      addTearDown(held.close);
-      final streamed = <String>[];
-      final allBusyStreaming = Completer<void>();
-      installClient(
-        'http://localhost:8000',
-        MockClient.streaming((req, _) async {
-          final path = req.url.path;
-          if (path.endsWith('/changes')) {
-            final body = deleteMode
-                ? _changesResponse([_delete(10, 'uuid-drop')]).body
-                : _changesResponse([
-                    for (var i = 0; i < busy.length; i++) track(i + 1, busy[i]),
-                    track(5, 'uuid-drop'),
-                  ]).body;
-            return StreamedResponse(Stream.value(utf8.encode(body)), 200);
-          }
-          if (path.endsWith('/stream')) {
-            streamed.add(req.url.pathSegments[1]);
-            if (streamed.length == busy.length &&
-                !allBusyStreaming.isCompleted) {
-              allBusyStreaming.complete();
+    test(
+      'a queued job is dropped and never requested; the others go on',
+      () async {
+        const busy = ['k1', 'k2', 'k3', 'k4']; // WorkerPool.maxConcurrent
+        var deleteMode = false;
+        final held = StreamController<List<int>>.broadcast();
+        addTearDown(held.close);
+        final streamed = <String>[];
+        final allBusyStreaming = Completer<void>();
+        installClient(
+          'http://localhost:8000',
+          MockClient.streaming((req, _) async {
+            final path = req.url.path;
+            if (path.endsWith('/changes')) {
+              final body = deleteMode
+                  ? _changesResponse([_delete(10, 'uuid-drop')]).body
+                  : _changesResponse([
+                      for (var i = 0; i < busy.length; i++)
+                        track(i + 1, busy[i]),
+                      track(5, 'uuid-drop'),
+                    ]).body;
+              return StreamedResponse(Stream.value(utf8.encode(body)), 200);
             }
-            return StreamedResponse(held.stream, 200, contentLength: 999,
-                headers: {'x-audio-extension': 'audio'});
-          }
-          return StreamedResponse(Stream.value(utf8.encode('{}')), 404);
-        }),
-      );
-      final coverStore = await LocalCoverArtStore.create(
-        apiClient: api,
-        directoryProvider: () async => tempDir,
-      );
-      final c = createContainer(
-          localCoverArtStore: coverStore, downloadDirectory: tempDir);
-      await waitForBuild(c);
-      final notifier = c.read(trackSyncProvider.notifier);
-      await notifier.sync();
+            if (path.endsWith('/stream')) {
+              streamed.add(req.url.pathSegments[1]);
+              if (streamed.length == busy.length &&
+                  !allBusyStreaming.isCompleted) {
+                allBusyStreaming.complete();
+              }
+              return StreamedResponse(
+                held.stream,
+                200,
+                contentLength: 999,
+                headers: {'x-audio-extension': 'audio'},
+              );
+            }
+            return StreamedResponse(Stream.value(utf8.encode('{}')), 404);
+          }),
+        );
+        final coverStore = await LocalCoverArtStore.create(
+          apiClient: api,
+          directoryProvider: () async => tempDir,
+        );
+        final c = createContainer(
+          localCoverArtStore: coverStore,
+          downloadDirectory: tempDir,
+        );
+        await waitForBuild(c);
+        final notifier = c.read(trackSyncProvider.notifier);
+        await notifier.sync();
 
-      final manager = c.read(downloadManagerProvider);
-      Future<TrackUI> ui(String u) async =>
-          TrackUI.fromQueryRow((await db.getTrackByUuid(u)).single);
-      await manager.enqueueTracks(
-          [for (final u in [...busy, 'uuid-drop']) await ui(u)],
-          quality: '320');
-      await allBusyStreaming.future.timeout(const Duration(seconds: 5));
-      final drop = manager.snapshot().singleWhere((j) => j.uuidId == 'uuid-drop');
-      expect(drop.isQueued, isTrue);
-      final version = manager.downloadStatusVersion.value;
+        final manager = c.read(downloadManagerProvider);
+        Future<TrackUI> ui(String u) async =>
+            TrackUI.fromQueryRow((await db.getTrackByUuid(u)).single);
+        await manager.enqueueTracks([
+          for (final u in [...busy, 'uuid-drop']) await ui(u),
+        ], quality: '320');
+        await allBusyStreaming.future.timeout(const Duration(seconds: 5));
+        final drop = manager.snapshot().singleWhere(
+          (j) => j.uuidId == 'uuid-drop',
+        );
+        expect(drop.isQueued, isTrue);
+        final version = manager.downloadStatusVersion.value;
 
-      deleteMode = true;
-      await notifier.sync();
-      await _whenChanged(manager.downloadStatusVersion,
-          () => manager.downloadStatusVersion.value > version);
+        deleteMode = true;
+        await notifier.sync();
+        await _whenChanged(
+          manager.downloadStatusVersion,
+          () => manager.downloadStatusVersion.value > version,
+        );
 
-      expect(manager.snapshot().map((j) => j.uuidId).toSet(), busy.toSet());
-      expect(manager.snapshot().every((j) => j.isActive), isTrue);
-      await pumpEventQueue();
-      expect(streamed, isNot(contains('uuid-drop')));
-      expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
-    });
+        expect(manager.snapshot().map((j) => j.uuidId).toSet(), busy.toSet());
+        expect(manager.snapshot().every((j) => j.isActive), isTrue);
+        await pumpEventQueue();
+        expect(streamed, isNot(contains('uuid-drop')));
+        expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
+      },
+    );
 
     test('a download finishing after the tombstone committed restores no '
         'row and leaves no file', () async {
@@ -2766,8 +2857,12 @@ void main() {
             return StreamedResponse(Stream.value(utf8.encode(body)), 200);
           }
           if (path.endsWith('/tracks/uuid-drop/stream')) {
-            return StreamedResponse(Stream.value([1, 2, 3]), 200,
-                contentLength: 3, headers: {'x-audio-extension': 'audio'});
+            return StreamedResponse(
+              Stream.value([1, 2, 3]),
+              200,
+              contentLength: 3,
+              headers: {'x-audio-extension': 'audio'},
+            );
           }
           return StreamedResponse(Stream.value(utf8.encode('{}')), 404);
         }),
@@ -2777,7 +2872,9 @@ void main() {
         directoryProvider: () async => tempDir,
       );
       final c = createContainer(
-          localCoverArtStore: coverStore, downloadDirectory: tempDir);
+        localCoverArtStore: coverStore,
+        downloadDirectory: tempDir,
+      );
       await waitForBuild(c);
       final notifier = c.read(trackSyncProvider.notifier);
       await notifier.sync();
@@ -2789,9 +2886,9 @@ void main() {
         if (!atCommit.isCompleted) atCommit.complete();
         await release.future;
       };
-      await manager.enqueueTracks(
-          [TrackUI.fromQueryRow((await db.getTrackByUuid('uuid-drop')).single)],
-          quality: '320');
+      await manager.enqueueTracks([
+        TrackUI.fromQueryRow((await db.getTrackByUuid('uuid-drop')).single),
+      ], quality: '320');
       await atCommit.future;
       expect(audioFiles(), ['uuid-drop.audio'], reason: 'renamed, unrecorded');
 
@@ -2801,13 +2898,18 @@ void main() {
       expect(await db.getTrackByUuid('uuid-drop'), isEmpty);
       release.complete();
       // The tombstone's fence awaited the worker, then published.
-      await _whenChanged(manager.downloadStatusVersion,
-          () => manager.downloadStatusVersion.value > version);
+      await _whenChanged(
+        manager.downloadStatusVersion,
+        () => manager.downloadStatusVersion.value > version,
+      );
       expect(manager.snapshot(), isEmpty);
       await c.read(ownedFileCleanupRunnerProvider).whenIdle();
 
-      expect(await db.getTrackByUuid('uuid-drop'), isEmpty,
-          reason: 'no row restored');
+      expect(
+        await db.getTrackByUuid('uuid-drop'),
+        isEmpty,
+        reason: 'no row restored',
+      );
       expect(audioFiles(), isEmpty, reason: 'the late file is owned-cleaned');
       expect(await db.select(db.ownedFileCleanupEntries).get(), isEmpty);
     });

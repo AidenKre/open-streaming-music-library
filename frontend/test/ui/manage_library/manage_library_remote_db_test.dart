@@ -88,10 +88,9 @@ void main() {
   }
 
   test('each answer the server gives reaches the job card', () async {
-    final track = (await c
-            .read(browseRepositoryProvider)
-            .getTracksByUuids(['s1']))
-        .single;
+    final track = (await c.read(browseRepositoryProvider).getTracksByUuids([
+      's1',
+    ])).single;
     m.selection.toggle(track);
     await until(() => m.selectedItems.isNotEmpty);
     await m.review.requestPreview();
@@ -105,8 +104,12 @@ void main() {
     expect(m.jobs.single.phase, DeleteJobPhase.accepted);
 
     h.api.serverJobs[op] = deletionJobJson(op, [
-      deletionItemJson('s1', baseRevision: 4, status: 'deleted',
-          tombstoneRevision: 5),
+      deletionItemJson(
+        's1',
+        baseRevision: 4,
+        status: 'deleted',
+        tombstoneRevision: 5,
+      ),
     ], status: 'succeeded');
     h.timers.fire();
     await until(() => m.jobs.single.phase == DeleteJobPhase.completed);

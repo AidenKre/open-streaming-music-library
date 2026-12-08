@@ -67,16 +67,11 @@ void main() {
       );
 
       final entries = await repo.getSessionTracksInPlayOrder(sessionId);
-      expect(
-        entries.map((entry) => entry.uuidId),
-        ['a', 'b', 'c', 'd', 'e'],
-      );
+      expect(entries.map((entry) => entry.uuidId), ['a', 'b', 'c', 'd', 'e']);
     });
 
     test('with shuffle on randomizes future items', () async {
-      await fixture.insertSingles(
-        List.generate(20, (i) => 'track-${i + 1}'),
-      );
+      await fixture.insertSingles(List.generate(20, (i) => 'track-${i + 1}'));
 
       final sessionId = await repo.createSessionFromExplicitList(
         sourceType: 'search',
@@ -129,7 +124,11 @@ void main() {
       for (var seed = 0; seed < 20; seed++) {
         final order = managerWith(Random(seed)).initializeShuffled(canonical);
         expect(order, hasLength(canonical.length));
-        expect([...order]..sort(), [...canonical]..sort(), reason: 'seed $seed');
+        expect(
+          [...order]..sort(),
+          [...canonical]..sort(),
+          reason: 'seed $seed',
+        );
       }
     });
 
@@ -178,12 +177,16 @@ void main() {
     /// A session over [uuids] whose play order is [order] (uuids; a uuid
     /// listed twice in [uuids] is addressed as `uuid#canonicalPosition`),
     /// current at [current]. Returns the session and an id lookup.
-    Future<(int, Map<String, int>)> sessionWith(List<String> uuids,
-        {required List<String> order,
-        required String current,
-        List<String> manual = const []}) async {
+    Future<(int, Map<String, int>)> sessionWith(
+      List<String> uuids, {
+      required List<String> order,
+      required String current,
+      List<String> manual = const [],
+    }) async {
       final sessionId = await repo.createSessionFromExplicitList(
-          sourceType: 'album', trackUuids: uuids);
+        sourceType: 'album',
+        trackUuids: uuids,
+      );
       if (manual.isNotEmpty) await repo.appendManualItems(sessionId, manual);
       final ids = <String, int>{};
       final entries = await repo.getSessionTracksInPlayOrder(sessionId);
@@ -200,32 +203,42 @@ void main() {
       await repo.replacePlayOrder(sessionId, [for (final k in order) ids[k]!]);
       await repo.updateShuffleEnabled(sessionId, true);
       await repo.updatePlaybackCursor(
-          sessionId: sessionId, currentItemId: ids[current]!, positionMs: 0);
+        sessionId: sessionId,
+        currentItemId: ids[current]!,
+        positionMs: 0,
+      );
       return (sessionId, ids);
     }
 
     Future<List<String>> orderOf(int sessionId, Map<String, int> ids) async {
       final byId = {for (final e in ids.entries) e.value: e.key};
       return [
-        for (final id in await repo.getPlayOrderItemIds(sessionId)) byId[id]!
+        for (final id in await repo.getPlayOrderItemIds(sessionId)) byId[id]!,
       ];
     }
 
-    Future<void> toggle(int sessionId, Map<String, int> ids, String current,
-            {required bool on, Random? random}) =>
-        QueueOrderManager(repo, random ?? Random(0)).rebuildEffectiveOrder(
-          sessionId,
-          currentItemId: ids[current]!,
-          preserveShuffledMainFuture: false,
-          shuffleMainFuture: on,
-          isShuffleOn: !on,
-        );
+    Future<void> toggle(
+      int sessionId,
+      Map<String, int> ids,
+      String current, {
+      required bool on,
+      Random? random,
+    }) => QueueOrderManager(repo, random ?? Random(0)).rebuildEffectiveOrder(
+      sessionId,
+      currentItemId: ids[current]!,
+      preserveShuffledMainFuture: false,
+      shuffleMainFuture: on,
+      isShuffleOn: !on,
+    );
 
     test('off keeps the played prefix and puts every unplayed main item in '
         'canonical order', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'f']);
-      final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e', 'f'],
-          order: ['c', 'a', 'e', 'b', 'f', 'd'], current: 'e');
+      final (s, ids) = await sessionWith(
+        ['a', 'b', 'c', 'd', 'e', 'f'],
+        order: ['c', 'a', 'e', 'b', 'f', 'd'],
+        current: 'e',
+      );
       await toggle(s, ids, 'e', on: false);
       expect(await orderOf(s, ids), ['c', 'a', 'e', 'b', 'd', 'f']);
     });
@@ -234,14 +247,18 @@ void main() {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'f', 'g']);
       for (var seed = 0; seed < 8; seed++) {
         final (s, ids) = await sessionWith(
-            ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
-            order: ['d', 'a', 'f', 'b', 'c', 'e', 'g'],
-            current: 'f');
+          ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
+          order: ['d', 'a', 'f', 'b', 'c', 'e', 'g'],
+          current: 'f',
+        );
         await toggle(s, ids, 'f', on: true, random: Random(seed));
         final order = await orderOf(s, ids);
         expect(order.take(3), ['d', 'a', 'f'], reason: 'seed $seed');
-        expect(order.skip(3).toSet(), {'b', 'c', 'e', 'g'},
-            reason: 'seed $seed: only the unplayed members, each once');
+        expect(
+          order.skip(3).toSet(),
+          {'b', 'c', 'e', 'g'},
+          reason: 'seed $seed: only the unplayed members, each once',
+        );
         expect(order, hasLength(7));
       }
     });
@@ -249,28 +266,35 @@ void main() {
     test('a pending manual item stays next; a played one stays in the '
         'prefix', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
-      final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
-          manual: ['x', 'y'],
-          order: ['d', 'x', 'b', 'y', 'e', 'a', 'c'],
-          current: 'b');
+      final (s, ids) = await sessionWith(
+        ['a', 'b', 'c', 'd', 'e'],
+        manual: ['x', 'y'],
+        order: ['d', 'x', 'b', 'y', 'e', 'a', 'c'],
+        current: 'b',
+      );
       await toggle(s, ids, 'b', on: false);
       expect(await orderOf(s, ids), ['d', 'x', 'b', 'y', 'a', 'c', 'e']);
     });
 
     test('a manual current item keeps its place', () async {
       await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x']);
-      final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
-          manual: ['x'],
-          order: ['d', 'x', 'e', 'a', 'c', 'b'],
-          current: 'x');
+      final (s, ids) = await sessionWith(
+        ['a', 'b', 'c', 'd', 'e'],
+        manual: ['x'],
+        order: ['d', 'x', 'e', 'a', 'c', 'b'],
+        current: 'x',
+      );
       await toggle(s, ids, 'x', on: false);
       expect(await orderOf(s, ids), ['d', 'x', 'a', 'b', 'c', 'e']);
     });
 
     test('duplicate tracks are separate members of the rule', () async {
       await fixture.insertSingles(['a', 'b', 'c']);
-      final (s, ids) = await sessionWith(['a', 'b', 'a', 'c'],
-          order: ['a#2', 'c', 'a#0', 'b'], current: 'c');
+      final (s, ids) = await sessionWith(
+        ['a', 'b', 'a', 'c'],
+        order: ['a#2', 'c', 'a#0', 'b'],
+        current: 'c',
+      );
       await toggle(s, ids, 'c', on: false);
       expect(await orderOf(s, ids), ['a#2', 'c', 'a#0', 'b']);
     });
@@ -282,11 +306,13 @@ void main() {
       Future<bool> restart(int sessionId) =>
           QueueOrderManager(repo, Random(0)).restoreCanonicalOrder(sessionId);
 
-      test('the guide example: heard a then c, now on c: a b c d e',
-          () async {
+      test('the guide example: heard a then c, now on c: a b c d e', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
-        final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
-            order: ['a', 'c', 'e', 'b', 'd'], current: 'c');
+        final (s, ids) = await sessionWith(
+          ['a', 'b', 'c', 'd', 'e'],
+          order: ['a', 'c', 'e', 'b', 'd'],
+          current: 'c',
+        );
         expect(await restart(s), isTrue);
         expect(await orderOf(s, ids), ['a', 'b', 'c', 'd', 'e']);
       });
@@ -294,10 +320,12 @@ void main() {
       test('a played queued item whose track lies ahead of the current one '
           'is kept, after that track (Phase 5 dropped it)', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
-        final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
-            manual: ['x', 'y'],
-            order: ['d', 'x', 'b', 'y', 'e', 'a', 'c'],
-            current: 'b');
+        final (s, ids) = await sessionWith(
+          ['a', 'b', 'c', 'd', 'e'],
+          manual: ['x', 'y'],
+          order: ['d', 'x', 'b', 'y', 'e', 'a', 'c'],
+          current: 'b',
+        );
         expect(await restart(s), isTrue);
         expect(await orderOf(s, ids), ['a', 'b', 'y', 'c', 'd', 'x', 'e']);
       });
@@ -306,63 +334,88 @@ void main() {
           'track stays after the track it followed', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x']);
         // x was queued at c; the listener then went back to e.
-        final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
-            manual: ['x'],
-            order: ['e', 'a', 'c', 'x', 'd', 'b'],
-            current: 'e');
+        final (s, ids) = await sessionWith(
+          ['a', 'b', 'c', 'd', 'e'],
+          manual: ['x'],
+          order: ['e', 'a', 'c', 'x', 'd', 'b'],
+          current: 'e',
+        );
         expect(await restart(s), isTrue);
         expect(await orderOf(s, ids), ['a', 'b', 'c', 'x', 'd', 'e']);
       });
 
-      test('a queued current item stays right after the track it followed',
-          () async {
-        await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
-        final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
+      test(
+        'a queued current item stays right after the track it followed',
+        () async {
+          await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
+          final (s, ids) = await sessionWith(
+            ['a', 'b', 'c', 'd', 'e'],
             manual: ['x', 'y'],
             order: ['d', 'b', 'x', 'y', 'e', 'a', 'c'],
-            current: 'x');
-        expect(await restart(s), isTrue);
-        expect(await orderOf(s, ids), ['a', 'b', 'x', 'y', 'c', 'd', 'e']);
-      });
+            current: 'x',
+          );
+          expect(await restart(s), isTrue);
+          expect(await orderOf(s, ids), ['a', 'b', 'x', 'y', 'c', 'd', 'e']);
+        },
+      );
 
       test('a shuffled prefix becomes canonical order', () async {
         await fixture.insertSingles(['a', 'b', 'c', 'd', 'e']);
-        final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
-            order: ['d', 'b', 'e', 'a', 'c'], current: 'c');
+        final (s, ids) = await sessionWith(
+          ['a', 'b', 'c', 'd', 'e'],
+          order: ['d', 'b', 'e', 'a', 'c'],
+          current: 'c',
+        );
         expect(await restart(s), isTrue);
         expect(await orderOf(s, ids), ['a', 'b', 'c', 'd', 'e']);
       });
 
-      test('a manual item stays right after the main item it followed',
-          () async {
-        await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
-        final (s, ids) = await sessionWith(['a', 'b', 'c', 'd', 'e'],
+      test(
+        'a manual item stays right after the main item it followed',
+        () async {
+          await fixture.insertSingles(['a', 'b', 'c', 'd', 'e', 'x', 'y']);
+          final (s, ids) = await sessionWith(
+            ['a', 'b', 'c', 'd', 'e'],
             manual: ['x', 'y'],
             order: ['y', 'd', 'x', 'b', 'e', 'a', 'c'],
-            current: 'c');
-        expect(await restart(s), isTrue);
-        expect(await orderOf(s, ids), ['y', 'a', 'b', 'c', 'd', 'x', 'e'],
-            reason: 'y came before any main item; x followed d');
-      });
+            current: 'c',
+          );
+          expect(await restart(s), isTrue);
+          expect(
+            await orderOf(s, ids),
+            ['y', 'a', 'b', 'c', 'd', 'x', 'e'],
+            reason: 'y came before any main item; x followed d',
+          );
+        },
+      );
 
       test('duplicate tracks keep one entry per canonical position', () async {
         await fixture.insertSingles(['a', 'b', 'c']);
-        final (s, ids) = await sessionWith(['a', 'b', 'a', 'c'],
-            order: ['a#2', 'c', 'a#0', 'b'], current: 'b');
+        final (s, ids) = await sessionWith(
+          ['a', 'b', 'a', 'c'],
+          order: ['a#2', 'c', 'a#0', 'b'],
+          current: 'b',
+        );
         expect(await restart(s), isTrue);
         expect(await orderOf(s, ids), ['a#0', 'b', 'a#2', 'c']);
       });
 
-      test('an order whose main items are already canonical is left as is',
-          () async {
-        await fixture.insertSingles(['a', 'b', 'c', 'x']);
-        final (s, ids) = await sessionWith(['a', 'b', 'c'],
-            manual: ['x'], order: ['a', 'x', 'b', 'c'], current: 'c');
-        final before = await repo.getPlayOrderItemIds(s);
-        expect(await restart(s), isFalse);
-        expect(await repo.getPlayOrderItemIds(s), before);
-        expect(await orderOf(s, ids), ['a', 'x', 'b', 'c']);
-      });
+      test(
+        'an order whose main items are already canonical is left as is',
+        () async {
+          await fixture.insertSingles(['a', 'b', 'c', 'x']);
+          final (s, ids) = await sessionWith(
+            ['a', 'b', 'c'],
+            manual: ['x'],
+            order: ['a', 'x', 'b', 'c'],
+            current: 'c',
+          );
+          final before = await repo.getPlayOrderItemIds(s);
+          expect(await restart(s), isFalse);
+          expect(await repo.getPlayOrderItemIds(s), before);
+          expect(await orderOf(s, ids), ['a', 'x', 'b', 'c']);
+        },
+      );
     });
   });
 }

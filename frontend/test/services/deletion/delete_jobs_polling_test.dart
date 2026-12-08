@@ -33,44 +33,43 @@ void main() {
   });
   tearDown(() => h.dispose());
 
-  void serverSays(
-    String op,
-    String status,
-    List<Map<String, dynamic>> items,
-  ) => h.api.serverJobs[op] = deletionJobJson(op, items, status: status);
+  void serverSays(String op, String status, List<Map<String, dynamic>> items) =>
+      h.api.serverJobs[op] = deletionJobJson(op, items, status: status);
 
   // A poll whose token is withheld skips that job for this pass; the other
   // jobs are still polled, and it is polled again later.
-  test('a poll with the token withheld skips that job for this pass only',
-      () async {
-    await h.submitAll([('a', 1)]);
-    await h.submitAll([('b', 2)]);
-    await h.settlePass();
-    expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
-    expect(h.job('op-2')!.phase, DeleteJobPhase.accepted);
+  test(
+    'a poll with the token withheld skips that job for this pass only',
+    () async {
+      await h.submitAll([('a', 1)]);
+      await h.submitAll([('b', 2)]);
+      await h.settlePass();
+      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
+      expect(h.job('op-2')!.phase, DeleteJobPhase.accepted);
 
-    final readable = h.api.onGetJob;
-    h.api.onGetJob = (op) async => op == 'op-1'
-        ? throw const TokenWithheldException()
-        : readable(op);
-    serverSays('op-2', 'running', [
-      deletionItemJson('b', status: 'running', baseRevision: 2),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    expect(h.job('op-2')!.phase, DeleteJobPhase.running,
-        reason: 'the pass went on to op-2');
-    expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
-    expect(h.timers.active, isNotEmpty, reason: 'polled again later');
+      final readable = h.api.onGetJob;
+      h.api.onGetJob = (op) async =>
+          op == 'op-1' ? throw const TokenWithheldException() : readable(op);
+      serverSays('op-2', 'running', [
+        deletionItemJson('b', status: 'running', baseRevision: 2),
+      ]);
+      h.timers.fire();
+      await h.settlePass();
+      expect(
+        h.job('op-2')!.phase,
+        DeleteJobPhase.running,
+        reason: 'the pass went on to op-2',
+      );
+      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
+      expect(h.timers.active, isNotEmpty, reason: 'polled again later');
 
-    h.api.onGetJob = readable;
-    serverSays('op-1', 'running', [
-      deletionItemJson('a', status: 'running'),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    expect(h.job('op-1')!.phase, DeleteJobPhase.running);
-  });
+      h.api.onGetJob = readable;
+      serverSays('op-1', 'running', [deletionItemJson('a', status: 'running')]);
+      h.timers.fire();
+      await h.settlePass();
+      expect(h.job('op-1')!.phase, DeleteJobPhase.running);
+    },
+  );
 
   // The server no longer knows an accepted job (its database was restored
   // from an older backup): what happened to it is unknown. It says so and is
@@ -105,48 +104,53 @@ void main() {
     expect(h.syncRequests, 0);
   });
 
-  test('an accepted job is polled until it is finished, then never again',
-      () async {
-    await h.submitAll([('a', 1), ('b', 2)]);
-    await h.settlePass();
-    expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
+  test(
+    'an accepted job is polled until it is finished, then never again',
+    () async {
+      await h.submitAll([('a', 1), ('b', 2)]);
+      await h.settlePass();
+      expect(h.job('op-1')!.phase, DeleteJobPhase.accepted);
 
-    serverSays('op-1', 'running', [
-      deletionItemJson('a', status: 'running'),
-      deletionItemJson('b', baseRevision: 2),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    expect(h.job('op-1')!.phase, DeleteJobPhase.running);
-    expect(h.job('op-1')!.items.first.status, DeleteItemStatus.running);
+      serverSays('op-1', 'running', [
+        deletionItemJson('a', status: 'running'),
+        deletionItemJson('b', baseRevision: 2),
+      ]);
+      h.timers.fire();
+      await h.settlePass();
+      expect(h.job('op-1')!.phase, DeleteJobPhase.running);
+      expect(h.job('op-1')!.items.first.status, DeleteItemStatus.running);
 
-    serverSays('op-1', 'succeeded', [
-      deletionItemJson('a', status: 'deleted', tombstoneRevision: 50),
-      deletionItemJson(
-        'b',
-        baseRevision: 2,
-        status: 'already_deleted',
-        tombstoneRevision: 31,
-      ),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    final job = h.job('op-1')!;
-    expect(job.phase, DeleteJobPhase.completed);
-    expect(job.items.map((i) => i.status), [
-      DeleteItemStatus.deleted,
-      DeleteItemStatus.alreadyDeleted,
-    ]);
-    expect(job.items.map((i) => i.tombstoneRevision), [50, 31]);
-    expect(job.items.every((i) => i.isGone), isTrue);
+      serverSays('op-1', 'succeeded', [
+        deletionItemJson('a', status: 'deleted', tombstoneRevision: 50),
+        deletionItemJson(
+          'b',
+          baseRevision: 2,
+          status: 'already_deleted',
+          tombstoneRevision: 31,
+        ),
+      ]);
+      h.timers.fire();
+      await h.settlePass();
+      final job = h.job('op-1')!;
+      expect(job.phase, DeleteJobPhase.completed);
+      expect(job.items.map((i) => i.status), [
+        DeleteItemStatus.deleted,
+        DeleteItemStatus.alreadyDeleted,
+      ]);
+      expect(job.items.map((i) => i.tombstoneRevision), [50, 31]);
+      expect(job.items.every((i) => i.isGone), isTrue);
 
-    final polls = h.api.callsOf('getJob').length;
-    expect(h.timers.active, isEmpty, reason: 'no retry scheduled');
-    h.manager.request('appResume', bypassBackoff: true);
-    await h.settlePass();
-    expect(h.api.callsOf('getJob').length, polls,
-        reason: 'a finished job is not polled again');
-  });
+      final polls = h.api.callsOf('getJob').length;
+      expect(h.timers.active, isEmpty, reason: 'no retry scheduled');
+      h.manager.request('appResume', bypassBackoff: true);
+      await h.settlePass();
+      expect(
+        h.api.callsOf('getJob').length,
+        polls,
+        reason: 'a finished job is not polled again',
+      );
+    },
+  );
 
   test('a partial result surfaces each target with its own reason', () async {
     await h.submitAll([('a', 1), ('b', 2), ('c', 3), ('d', 4)]);
@@ -158,9 +162,19 @@ void main() {
         tombstoneRevision: 60,
         details: ['master_missing', 'storage_cleanup_pending'],
       ),
-      deletionItemJson('b', baseRevision: 2, status: 'conflict', error: 'conflict'),
+      deletionItemJson(
+        'b',
+        baseRevision: 2,
+        status: 'conflict',
+        error: 'conflict',
+      ),
       deletionItemJson('c', baseRevision: 3, status: 'busy', error: 'busy'),
-      deletionItemJson('d', baseRevision: 4, status: 'failed', error: 'path_rejected'),
+      deletionItemJson(
+        'd',
+        baseRevision: 4,
+        status: 'failed',
+        error: 'path_rejected',
+      ),
     ]);
     h.timers.fire();
     await h.settlePass();
@@ -194,62 +208,77 @@ void main() {
     expect(h.syncRequests, 0, reason: 'nothing was deleted');
   });
 
-  test('a status this client does not know is kept and keeps the job polled',
-      () async {
-    await h.submitAll([('a', 1)]);
-    await h.settlePass();
-    serverSays('op-1', 'archiving', [
-      deletionItemJson('a', status: 'quarantined'),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    final job = h.job('op-1')!;
-    expect(job.phase.isTerminal, isFalse);
-    expect(job.items.single.status, DeleteItemStatus.unrecognized);
-    expect(job.items.single.rawStatus, 'quarantined');
-    expect(h.timers.active, isNotEmpty, reason: 'still polled');
-  });
+  test(
+    'a status this client does not know is kept and keeps the job polled',
+    () async {
+      await h.submitAll([('a', 1)]);
+      await h.settlePass();
+      serverSays('op-1', 'archiving', [
+        deletionItemJson('a', status: 'quarantined'),
+      ]);
+      h.timers.fire();
+      await h.settlePass();
+      final job = h.job('op-1')!;
+      expect(job.phase.isTerminal, isFalse);
+      expect(job.items.single.status, DeleteItemStatus.unrecognized);
+      expect(job.items.single.rawStatus, 'quarantined');
+      expect(h.timers.active, isNotEmpty, reason: 'still polled');
+    },
+  );
 
-  test('one /changes sync is requested when a target newly becomes deleted',
-      () async {
-    await h.submitAll([('a', 1), ('b', 2)]);
-    await h.settlePass();
-    expect(h.syncRequests, 0);
+  test(
+    'one /changes sync is requested when a target newly becomes deleted',
+    () async {
+      await h.submitAll([('a', 1), ('b', 2)]);
+      await h.settlePass();
+      expect(h.syncRequests, 0);
 
-    serverSays('op-1', 'running', [
-      deletionItemJson('a', status: 'deleted', tombstoneRevision: 9),
-      deletionItemJson('b', baseRevision: 2, status: 'running'),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    expect(h.syncRequests, 1);
+      serverSays('op-1', 'running', [
+        deletionItemJson('a', status: 'deleted', tombstoneRevision: 9),
+        deletionItemJson('b', baseRevision: 2, status: 'running'),
+      ]);
+      h.timers.fire();
+      await h.settlePass();
+      expect(h.syncRequests, 1);
 
-    h.timers.fire(); // the same answer again: nothing new
-    await h.settlePass();
-    expect(h.syncRequests, 1);
+      h.timers.fire(); // the same answer again: nothing new
+      await h.settlePass();
+      expect(h.syncRequests, 1);
 
-    serverSays('op-1', 'succeeded', [
-      deletionItemJson('a', status: 'deleted', tombstoneRevision: 9),
-      deletionItemJson('b', baseRevision: 2, status: 'already_deleted', tombstoneRevision: 4),
-    ]);
-    h.timers.fire();
-    await h.settlePass();
-    expect(h.syncRequests, 2);
-  });
+      serverSays('op-1', 'succeeded', [
+        deletionItemJson('a', status: 'deleted', tombstoneRevision: 9),
+        deletionItemJson(
+          'b',
+          baseRevision: 2,
+          status: 'already_deleted',
+          tombstoneRevision: 4,
+        ),
+      ]);
+      h.timers.fire();
+      await h.settlePass();
+      expect(h.syncRequests, 2);
+    },
+  );
 
-  test('an acceptance that already carries a deletion requests a sync',
-      () async {
-    h.api.onCreateJob = (body) async {
-      h.api.serverJobs['op-1'] = deletionJobJson('op-1', [
-        deletionItemJson('a', status: 'already_deleted', tombstoneRevision: 3),
-      ], status: 'succeeded');
-      return h.api.onGetJob('op-1');
-    };
-    await h.submitAll([('a', 1)]);
-    await h.settlePass();
-    expect(h.job('op-1')!.phase, DeleteJobPhase.completed);
-    expect(h.syncRequests, 1);
-  });
+  test(
+    'an acceptance that already carries a deletion requests a sync',
+    () async {
+      h.api.onCreateJob = (body) async {
+        h.api.serverJobs['op-1'] = deletionJobJson('op-1', [
+          deletionItemJson(
+            'a',
+            status: 'already_deleted',
+            tombstoneRevision: 3,
+          ),
+        ], status: 'succeeded');
+        return h.api.onGetJob('op-1');
+      };
+      await h.submitAll([('a', 1)]);
+      await h.settlePass();
+      expect(h.job('op-1')!.phase, DeleteJobPhase.completed);
+      expect(h.syncRequests, 1);
+    },
+  );
 
   // The server accepted the job (2xx) but its receipt could not be read.
   // The submission is settled as accepted (nothing is resent, the tracks
@@ -279,8 +308,9 @@ void main() {
     await h.settlePass();
     expect(h.job('op-1')!.phase, DeleteJobPhase.completed);
     expect(h.syncRequests, 1);
-    expect(h.api.callsOf('createJob'), ['createJob op-1'],
-        reason: 'never sent again');
+    expect(h.api.callsOf('createJob'), [
+      'createJob op-1',
+    ], reason: 'never sent again');
   });
 
   // The post-deletion sync is kept owed until one actually ran (offline,
@@ -316,10 +346,17 @@ void main() {
 
   group('no network work without a live block, or offline', () {
     for (final (name, feature) in [
-      ('a cached block', const AdvertisedFeature(
-        LibraryToolsFeature(version: 1, serverDelete: true, duplicateReview: false),
-        fromCache: true,
-      )),
+      (
+        'a cached block',
+        const AdvertisedFeature(
+          LibraryToolsFeature(
+            version: 1,
+            serverDelete: true,
+            duplicateReview: false,
+          ),
+          fromCache: true,
+        ),
+      ),
       ('no block', null),
     ]) {
       test('$name: polling and resuming send nothing', () async {
@@ -339,18 +376,25 @@ void main() {
     test('a relaunch with only the cached block never starts a pending '
         'submission', () async {
       // A previous run froze a confirmation and was killed before sending.
-      await DurableSubmission(db: h.db, binding: h.binding, clock: h.clock)
-          .prepare(
-            kind: 'track_deletion',
-            operationUuid: 'op-old',
-            frozenBodyJson:
-                '{"operation_uuid":"op-old","targets":[{"uuid_id":"a",'
-                '"base_revision":1}],"confirmed_count":1}',
-            bindingToken: h.token,
-          );
+      await DurableSubmission(
+        db: h.db,
+        binding: h.binding,
+        clock: h.clock,
+      ).prepare(
+        kind: 'track_deletion',
+        operationUuid: 'op-old',
+        frozenBodyJson:
+            '{"operation_uuid":"op-old","targets":[{"uuid_id":"a",'
+            '"base_revision":1}],"confirmed_count":1}',
+        bindingToken: h.token,
+      );
       await h.manager.quiesce();
       h.feature = const AdvertisedFeature(
-        LibraryToolsFeature(version: 1, serverDelete: true, duplicateReview: false),
+        LibraryToolsFeature(
+          version: 1,
+          serverDelete: true,
+          duplicateReview: false,
+        ),
         fromCache: true,
       );
       h.manager = h.build();
@@ -388,8 +432,11 @@ void main() {
     h.timers.fire();
     await h.settlePass();
     final sent = h.api.calls.length;
-    expect(h.job('op-1')!.phase, DeleteJobPhase.accepted,
-        reason: 'the job keeps its last known state');
+    expect(
+      h.job('op-1')!.phase,
+      DeleteJobPhase.accepted,
+      reason: 'the job keeps its last known state',
+    );
 
     h.timers.fire();
     h.manager.request('networkRecovered', bypassBackoff: true);
@@ -414,14 +461,15 @@ void main() {
     h.manager.resumeAfterBoundServerBack();
     h.manager.request('boundServerBack', bypassBackoff: true);
     await h.settlePass();
-    expect(h.api.calls.length, greaterThan(sent),
-        reason: 'the deletion pass polls again');
+    expect(
+      h.api.calls.length,
+      greaterThan(sent),
+      reason: 'the deletion pass polls again',
+    );
   });
 
   test('follow polls a job known only from the receipt list', () async {
-    serverSays('op-x', 'running', [
-      deletionItemJson('z', status: 'running'),
-    ]);
+    serverSays('op-x', 'running', [deletionItemJson('z', status: 'running')]);
     h.manager.follow('op-x');
     await h.settlePass();
 

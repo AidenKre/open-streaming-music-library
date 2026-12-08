@@ -118,16 +118,18 @@ void main() {
     expect(_auth(transport.wire.single), 'Bearer api-token-A');
   });
 
-  test('without credentials the client sends no Authorization header',
-      () async {
-    final none = scope(null);
-    addTearDown(none.dispose);
-    await none.read(apiClientProvider).getJson(['tracks']);
-    expect(
-      transport.wire.single.headers.keys.map((k) => k.toLowerCase()),
-      isNot(contains('authorization')),
-    );
-  });
+  test(
+    'without credentials the client sends no Authorization header',
+    () async {
+      final none = scope(null);
+      addTearDown(none.dispose);
+      await none.read(apiClientProvider).getJson(['tracks']);
+      expect(
+        transport.wire.single.headers.keys.map((k) => k.toLowerCase()),
+        isNot(contains('authorization')),
+      );
+    },
+  );
 
   test("a request created in scope A carries A's token after the switch to "
       'B', () async {
@@ -150,8 +152,11 @@ void main() {
     final byPath = {for (final r in transport.wire) r.url.path: _auth(r)};
     expect(byPath['/tracks/slow'], 'Bearer api-token-A');
     expect(byPath['/tracks/fast'], 'Bearer api-token-B');
-    expect(transport.closed, isFalse,
-        reason: "disposing a scope never closes the shared transport");
+    expect(
+      transport.closed,
+      isFalse,
+      reason: "disposing a scope never closes the shared transport",
+    );
   });
 
   test("a retry of scope A's request after the switch to B never carries "
@@ -220,34 +225,38 @@ void main() {
     expect(await store.read(), _alice);
   });
 
-  test("a 401 arriving after the scope was disposed doesn't call its hook",
-      () async {
-    transport
-      ..status = 401
-      ..held.add('/tracks');
-    var hookCalls = 0;
-    final a = scope(_alice, hook: (_) => hookCalls++);
-    final pending = a.read(apiClientProvider).getJson(['tracks']);
-    a.dispose();
-    transport.release.complete();
-    await expectLater(pending, throwsA(anything));
-    expect(hookCalls, 0);
-  });
+  test(
+    "a 401 arriving after the scope was disposed doesn't call its hook",
+    () async {
+      transport
+        ..status = 401
+        ..held.add('/tracks');
+      var hookCalls = 0;
+      final a = scope(_alice, hook: (_) => hookCalls++);
+      final pending = a.read(apiClientProvider).getJson(['tracks']);
+      a.dispose();
+      transport.release.complete();
+      await expectLater(pending, throwsA(anything));
+      expect(hookCalls, 0);
+    },
+  );
 
   // The scope's token-free client (`withoutToken`, for
   // public paths) has no 401 hook, and its lost connection is the scope's.
-  test("a 401 on the scope's token-free client doesn't call the scope's hook",
-      () async {
-    transport.status = 401;
-    var hookCalls = 0;
-    final a = scope(_alice, hook: (_) => hookCalls++);
-    addTearDown(a.dispose);
-    final bare = a.read(apiClientProvider).withoutToken();
-    await expectLater(bare.getJson(['app', 'info']), throwsA(anything));
-    expect(transport.wire, isNotEmpty);
-    expect(_auth(transport.wire.last), isNull);
-    expect(hookCalls, 0);
-  });
+  test(
+    "a 401 on the scope's token-free client doesn't call the scope's hook",
+    () async {
+      transport.status = 401;
+      var hookCalls = 0;
+      final a = scope(_alice, hook: (_) => hookCalls++);
+      addTearDown(a.dispose);
+      final bare = a.read(apiClientProvider).withoutToken();
+      await expectLater(bare.getJson(['app', 'info']), throwsA(anything));
+      expect(transport.wire, isNotEmpty);
+      expect(_auth(transport.wire.last), isNull);
+      expect(hookCalls, 0);
+    },
+  );
 
   test("a lost connection on the scope's token-free client reaches the "
       "scope client's network-failure listeners", () async {
@@ -297,8 +306,10 @@ void main() {
     await expectLater(pre.getJson(['app', 'info']), throwsA(anything));
     final r = transport.wire.single;
     expect(r.url.host, 'other');
-    expect(r.headers.keys.map((k) => k.toLowerCase()),
-        isNot(contains('authorization')));
+    expect(
+      r.headers.keys.map((k) => k.toLowerCase()),
+      isNot(contains('authorization')),
+    );
     expect(hookCalls, 0);
   });
 }

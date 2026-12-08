@@ -199,8 +199,7 @@ class SessionService {
       _resets.resetForBlockedServer();
 
   /// The Disconnect / reset confirmation's "will be lost" lines.
-  Future<List<String>> pendingLossSummaries() =>
-      _resets.pendingLossSummaries();
+  Future<List<String>> pendingLossSummaries() => _resets.pendingLossSummaries();
 
   /// Never throws: a counter that cannot be built or read is unknown.
   Future<LogoutLosses> pendingLogoutLosses() => _resets.pendingLogoutLosses();

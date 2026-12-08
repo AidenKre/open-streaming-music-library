@@ -7,7 +7,7 @@ class QueueOrderManager {
   final Random _random;
 
   QueueOrderManager(this._queueRepo, [Random? random])
-      : _random = random ?? Random();
+    : _random = random ?? Random();
 
   static List<int> shuffleItems(List<int> itemIds, [Random? random]) {
     final shuffled = List<int>.from(itemIds);
@@ -31,7 +31,9 @@ class QueueOrderManager {
   /// Whether the main items of [entries] are in canonical order (manual items
   /// are ignored).
   static bool _mainOrderIsCanonical(
-      List<QueuePlaybackEntry> entries, List<int> canonicalMainIds) {
+    List<QueuePlaybackEntry> entries,
+    List<int> canonicalMainIds,
+  ) {
     final mainIds = [
       for (final e in entries)
         if (e.queueType == QueueItemTypes.main) e.itemId,
