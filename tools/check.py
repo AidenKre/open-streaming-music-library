@@ -778,6 +778,15 @@ def cmd_codegen(session: Session, _args: argparse.Namespace) -> None:
 
 # --- coverage ----------------------------------------------------------------------
 
+# A coverage run records nothing for these, even when a test loaded them
+DECLARATION_ONLY = (
+    "frontend/lib/api/token_permit.dart",
+    "frontend/lib/models/library_permission_text.dart",
+    "frontend/lib/models/server_blocked_reason.dart",
+    "frontend/lib/services/local_resettable.dart",
+    "frontend/lib/ui/shell/shell_tab.dart",
+)
+
 
 def library_files(front: Path) -> list[str]:
     """Every library in lib/, from frontend/: generated and part files are not one."""
@@ -845,6 +854,7 @@ def cmd_coverage_assert(session: Session, args: argparse.Namespace) -> None:
         and f.endswith(".dart")
         and not f.endswith(".g.dart")
         and f not in recorded
+        and f not in DECLARATION_ONLY
     ]
     if unrecorded:
         session.problem("these changed files have no record in coverage/lcov.info:", unrecorded)
