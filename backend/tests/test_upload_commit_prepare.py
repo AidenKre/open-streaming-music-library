@@ -29,9 +29,23 @@ from tests.upload_commit_fixtures import (
 from tests.upload_validation_fixtures import detected, item_row
 
 FINAL_KEYS = {
-    "v", "title", "artist", "album", "album_artist", "year", "date", "genre", "track_number",
-    "disc_number", "codec", "duration", "bitrate_kbps", "sample_rate_hz", "channels",
-    "has_album_art", "cover_art_id",
+    "v",
+    "title",
+    "artist",
+    "album",
+    "album_artist",
+    "year",
+    "date",
+    "genre",
+    "track_number",
+    "disc_number",
+    "codec",
+    "duration",
+    "bitrate_kbps",
+    "sample_rate_hz",
+    "channels",
+    "has_album_art",
+    "cover_art_id",
 }
 
 
@@ -88,7 +102,9 @@ def test_the_staged_source_is_never_modified(db, music):
 
 
 def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(db, music):
-    commit = accept(db, _ready(db, music), edits={"title": "New title", "album": None, "year": 1997})
+    commit = accept(
+        db, _ready(db, music), edits={"title": "New title", "album": None, "year": 1997}
+    )
     probe = FakeProbe(detected(title="Airbag"))
 
     make_commit_worker(db, music, probe=probe).process_one()
@@ -100,8 +116,13 @@ def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(db, music):
     assert (final["title"], final["album"], final["year"]) == ("New title", None, 1997)
     assert final["artist"] == "Radiohead"
     # technical fields come from the probe of the work copy
-    assert (final["codec"], final["duration"], final["bitrate_kbps"], final["sample_rate_hz"],
-            final["channels"]) == ("flac", 12.5, 900.0, 44100, 2)
+    assert (
+        final["codec"],
+        final["duration"],
+        final["bitrate_kbps"],
+        final["sample_rate_hz"],
+        final["channels"],
+    ) == ("flac", 12.5, 900.0, 44100, 2)
     assert (final["has_album_art"], final["cover_art_id"]) == (False, None)
     assert [call["path"] for call in probe.calls] == [commit["work"]]
 
@@ -109,8 +130,12 @@ def test_the_final_metadata_is_the_probe_plus_the_reviewed_overlay(db, music):
 def test_db_only_edits_survive_the_reprobe(db, music):
     """write_tags=false: the work copy keeps the source tags, yet the catalog
     takes the reviewed values."""
-    commit = accept(db, _ready(db, music), edits={"title": "Mine", "genre": "Rock", "artist": None},
-                    write_tags=False)
+    commit = accept(
+        db,
+        _ready(db, music),
+        edits={"title": "Mine", "genre": "Rock", "artist": None},
+        write_tags=False,
+    )
 
     make_commit_worker(db, music, probe=FakeProbe(detected(title="Source title"))).process_one()
 
@@ -126,8 +151,12 @@ def test_unknown_technical_fields_stay_unknown(db, music):
     make_commit_worker(db, music, probe=FakeProbe(meta)).process_one()
 
     final = json.loads(journal(db, commit)["final_metadata"])
-    assert (final["duration"], final["bitrate_kbps"], final["sample_rate_hz"], final["channels"]) == (
-        None, None, None, None)
+    assert (
+        final["duration"],
+        final["bitrate_kbps"],
+        final["sample_rate_hz"],
+        final["channels"],
+    ) == (None, None, None, None)
 
 
 def test_the_final_path_is_the_sanitized_name_under_the_owners_library(db, music):
@@ -142,8 +171,9 @@ def test_the_final_path_is_the_sanitized_name_under_the_owners_library(db, music
 
 
 def test_the_folders_follow_the_reviewed_artist_and_album(db, music):
-    commit = accept(db, _ready(db, music, filename="a.flac"),
-                    edits={"artist": "AC/DC", "album": None})
+    commit = accept(
+        db, _ready(db, music, filename="a.flac"), edits={"artist": "AC/DC", "album": None}
+    )
 
     make_commit_worker(db, music).process_one()
 
@@ -208,8 +238,18 @@ def test_the_work_copy_holds_a_durable_staged_reservation(db, music):
     make_commit_worker(db, music).process_one()
 
     assert reservations(db, commit["owner_id"]) == [
-        {"purpose": "upload_source", "subject_ref": commit["item_uuid"], "bytes": 1000, "lease_boot_id": None},
-        {"purpose": "upload_work", "subject_ref": commit["op"], "bytes": 1000, "lease_boot_id": None},
+        {
+            "purpose": "upload_source",
+            "subject_ref": commit["item_uuid"],
+            "bytes": 1000,
+            "lease_boot_id": None,
+        },
+        {
+            "purpose": "upload_work",
+            "subject_ref": commit["op"],
+            "bytes": 1000,
+            "lease_boot_id": None,
+        },
     ]
 
 
@@ -249,21 +289,27 @@ def test_the_named_seam_runs_after_prepared(db, music):
 
 def test_an_item_no_longer_committing_is_not_prepared(db, music):
     commit = accept(db, _ready(db, music))
-    sql(db, "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?", (commit["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?",
+        (commit["item_uuid"],),
+    )
 
     assert make_commit_worker(db, music).process_one() == "idle"
     assert not commit["work"].exists()
 
 
 def test_an_artist_or_album_named_like_an_internal_dir_is_prepared_beside_it(db, music):
-    commit = accept(db, _ready(db, music, filename="a.flac"),
-                    edits={"artist": ".uploads", "album": ".staging"})
+    commit = accept(
+        db, _ready(db, music, filename="a.flac"), edits={"artist": ".uploads", "album": ".staging"}
+    )
 
     assert make_commit_worker(db, music).process_one() == "prepared"
 
     root = library_root(db, music, commit["owner_id"])
     assert journal(db, commit)["final_path"] == str(
-        root / ".uploads_" / ".staging_" / f"a-{commit['track']}.flac")
+        root / ".uploads_" / ".staging_" / f"a-{commit['track']}.flac"
+    )
 
 
 def test_the_final_metadata_and_path_are_nfc(db, music):
@@ -285,6 +331,10 @@ def test_the_final_metadata_and_path_are_nfc(db, music):
     row = journal(db, commit)
     final = json.loads(row["final_metadata"])
     assert (final["title"], final["artist"], final["album"], final["genre"]) == (
-        "Café", "Beyoncé", "Ágætis", "Pop é")
+        "Café",
+        "Beyoncé",
+        "Ágætis",
+        "Pop é",
+    )
     parts = Path(row["final_path"]).parts
     assert parts[-3:-1] == ("Beyoncé", "Ágætis")

@@ -109,7 +109,9 @@ def _serve_one_request(app, target: str, on_loop=None) -> bytes:
 
 
 def _formatted(record) -> str:
-    return AccessFormatter(fmt='%(client_addr)s - "%(request_line)s" %(status_code)s').format(record)
+    return AccessFormatter(fmt='%(client_addr)s - "%(request_line)s" %(status_code)s').format(
+        record
+    )
 
 
 def test_the_running_app_redacts_the_media_token_from_real_access_records(
@@ -179,6 +181,7 @@ def test_the_filter_is_attached_once_even_after_repeated_startups(configure_app)
 
 
 # ── F-pre-1: a session lookup slower than the harness's patience ────────────
+
 
 class _LoopTickGate:
     """Blocks the session lookup's worker thread until the event loop has run

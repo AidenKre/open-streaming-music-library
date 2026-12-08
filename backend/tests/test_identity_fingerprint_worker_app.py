@@ -31,11 +31,21 @@ ENCODERS = ("aac", "libopus")
 
 def _settled(db, path, owner, digest):
     """A track whose exact layer is current and whose fingerprint is pending."""
-    return add_track(db, path, owner_id=owner, identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "pending", "match_state": "current",
-    })
+    return add_track(
+        db,
+        path,
+        owner_id=owner,
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "pending",
+            "match_state": "current",
+        },
+    )
 
 
 def _first_start(configure_app, **overrides):
@@ -63,7 +73,8 @@ def _converge_two(configure_app, monkeypatch, db, uuids, env):
 
 
 def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_converges(
-        configure_app, monkeypatch, tmp_path):
+    configure_app, monkeypatch, tmp_path
+):
     db, owner = _first_start(configure_app)
     music = tmp_path / "music" / "admin"
     music.mkdir(parents=True)
@@ -78,10 +89,19 @@ def test_the_worker_fingerprints_with_the_apps_fingerprinter_and_the_library_con
 
     assert state.fingerprinter is found
     assert sorted(found.paths()) == sorted(str(p) for p in paths)
-    assert all(call["registry"] is state.identity_registry and call["low_priority"] for call in found.calls)
-    [pair] = sql(db, "SELECT owner_id, uuid_a, uuid_b, kind, status FROM track_duplicate_candidates")
-    assert pair == {"owner_id": owner, "uuid_a": min(uuids), "uuid_b": max(uuids),
-                    "kind": "fingerprint", "status": "open"}
+    assert all(
+        call["registry"] is state.identity_registry and call["low_priority"] for call in found.calls
+    )
+    [pair] = sql(
+        db, "SELECT owner_id, uuid_a, uuid_b, kind, status FROM track_duplicate_candidates"
+    )
+    assert pair == {
+        "owner_id": owner,
+        "uuid_a": min(uuids),
+        "uuid_b": max(uuids),
+        "kind": "fingerprint",
+        "status": "open",
+    }
 
 
 def _fpcalc_marker(path):
@@ -93,7 +113,9 @@ def _fpcalc_marker(path):
     return path
 
 
-def test_shutdown_kills_a_fingerprint_in_flight_and_it_is_not_an_attempt(configure_app, monkeypatch, tmp_path):
+def test_shutdown_kills_a_fingerprint_in_flight_and_it_is_not_an_attempt(
+    configure_app, monkeypatch, tmp_path
+):
     db, owner = _first_start(configure_app, encoders=ENCODERS)
     master = tmp_path / "music" / "admin" / "a.flac"
     master.parent.mkdir(parents=True)
@@ -131,7 +153,16 @@ def test_shutdown_kills_a_fingerprint_in_flight_and_it_is_not_an_attempt(configu
     [call] = capture.calls
     assert call["registry"] is registry
     assert registry.closed  # the shutdown closed the identity registry
-    assert child.args == [str(stub), "-raw", "-json", "-algorithm", "2", "-length", "120", str(master.absolute())]
+    assert child.args == [
+        str(stub),
+        "-raw",
+        "-json",
+        "-algorithm",
+        "2",
+        "-length",
+        "120",
+        str(master.absolute()),
+    ]
     assert capture.kills and all(k is child for k in capture.kills)
     assert set(capture.stop_set_at_kill) == {True}
     assert killed is not None and killed < 0  # killed by a signal, not finished

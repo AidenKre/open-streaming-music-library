@@ -43,7 +43,9 @@ NOW = 1_800_000_000
 
 
 def make(tmp_path, name="db", cls=Database):
-    database = cls(DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL))
+    database = cls(
+        DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL)
+    )
     assert database.initialize()
     return database
 
@@ -68,8 +70,12 @@ _n = iter(range(1, 10_000_000))
 
 def job(db, owner: int, *, status: str = "queued") -> int:
     uuid = f"track-{next(_n):07d}"
-    run(db, "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id)"
-            " VALUES (?, 'aac', 'm4a', ?, ?)", (uuid, status, owner))
+    run(
+        db,
+        "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id)"
+        " VALUES (?, 'aac', 'm4a', ?, ?)",
+        (uuid, status, owner),
+    )
     return run(db, "SELECT id FROM conversion_jobs WHERE uuid_id = ?", (uuid,))[0]["id"]
 
 
@@ -245,7 +251,9 @@ def test_concurrent_claims_never_take_the_same_job(db):
 def traced(monkeypatch):
     """Every statement the database's own connections run."""
     statements: list[str] = []
-    monkeypatch.setattr(core, "open_connection", trace_connections(core.open_connection, statements))
+    monkeypatch.setattr(
+        core, "open_connection", trace_connections(core.open_connection, statements)
+    )
     return statements
 
 
@@ -268,7 +276,11 @@ def test_the_claim_picks_its_job_through_the_queue_index(db, traced):
     assert claim(db, UserTurns()) is not None
 
     plans = _plans(db, traced)
-    picks = [plan for s, plan in plans.items() if s.startswith("SELECT") and "FROM conversion_jobs WHERE" in s]
+    picks = [
+        plan
+        for s, plan in plans.items()
+        if s.startswith("SELECT") and "FROM conversion_jobs WHERE" in s
+    ]
     assert len(picks) == 1, plans
     assert any("INDEX idx_conversion_jobs_queue" in d for d in picks[0]), picks[0]
     for s, plan in plans.items():
@@ -365,7 +377,10 @@ def test_a_real_transcode_failure_is_still_failed(tmp_path, monkeypatch):
     _run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"]) == ("failed", "The conversion failed. The original was kept.")
+    assert (job["status"], job["error_text"]) == (
+        "failed",
+        "The conversion failed. The original was kept.",
+    )
 
 
 def test_putting_a_job_back_moves_only_the_owners_running_row(db):
@@ -459,7 +474,9 @@ def _stopped_in_the_hash_of_the_converted_file(orch, monkeypatch):
 def _stopped_in_the_re_hash_of_the_original(orch, monkeypatch):
     def hashed(path, codec, **kwargs):
         if ".tagged." in Path(path).name:
-            return _identity_of(OTHER)  # disagrees with the stored digest: the original is hashed again
+            return _identity_of(
+                OTHER
+            )  # disagrees with the stored digest: the original is hashed again
         orch.shutdown()
         return _identity_of(KILLED)
 
@@ -476,14 +493,19 @@ def _stopped_in_the_tag_write(orch, monkeypatch):
     )
 
 
-@pytest.mark.parametrize("stop, stored", [
-    (_stopped_in_the_strict_decode, False),
-    (_stopped_in_the_hash_of_the_converted_file, False),
-    (_stopped_in_the_re_hash_of_the_original, True),
-    (_stopped_in_the_tag_write, False),
-], ids=["strict decode", "hash check", "re-hash of the original", "tag write"])
+@pytest.mark.parametrize(
+    "stop, stored",
+    [
+        (_stopped_in_the_strict_decode, False),
+        (_stopped_in_the_hash_of_the_converted_file, False),
+        (_stopped_in_the_re_hash_of_the_original, True),
+        (_stopped_in_the_tag_write, False),
+    ],
+    ids=["strict decode", "hash check", "re-hash of the original", "tag write"],
+)
 def test_a_job_whose_step_is_killed_by_the_stop_returns_to_queued(
-        tmp_path, monkeypatch, stop, stored):
+    tmp_path, monkeypatch, stop, stored
+):
     db, orch, coordinator, source, job_id = _lossless_job(tmp_path, monkeypatch, stored=stored)
     stop(orch, monkeypatch)
 

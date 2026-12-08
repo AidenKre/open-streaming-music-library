@@ -5,7 +5,6 @@ Rows are written with plain SQL; the expected matches come from how the rows
 were built. The staged lookup runs through ``idx_upload_identity_exact``.
 """
 
-
 import pytest
 
 from app.core.upload_states import STAGED_MATCH_STATES
@@ -37,18 +36,32 @@ def ident(exact) -> AudioIdentity:
 
 
 def track(db, name, owner_id=None, digest=DIGEST_A, rate=44100, channels=2):
-    return add_track(db, f"/music/{name}.flac", owner_id=owner_id, identity={
-        "exact_state": "current", "exact_kind": KIND_PCM, "exact_digest": digest,
-        "sample_rate_hz": rate, "channels": channels, "bits_per_sample": 16,
-    })
+    return add_track(
+        db,
+        f"/music/{name}.flac",
+        owner_id=owner_id,
+        identity={
+            "exact_state": "current",
+            "exact_kind": KIND_PCM,
+            "exact_digest": digest,
+            "sample_rate_hz": rate,
+            "channels": channels,
+            "bits_per_sample": 16,
+        },
+    )
 
 
-def staged(db, tmp_path, *, owner_id=None, state="review_ready", digest=DIGEST_A, rate=44100, channels=2):
+def staged(
+    db, tmp_path, *, owner_id=None, state="review_ready", digest=DIGEST_A, rate=44100, channels=2
+):
     item = stage_item(db, tmp_path, owner_id=owner_id, state=state)
-    sql(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind, "
-            "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state) "
-            "VALUES (?, ?, 'current', ?, ?, ?, ?, 16, ?, 'unavailable')",
-        (item["owner_id"], item["item_uuid"], KIND_PCM, digest, rate, channels, T))
+    sql(
+        db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind, "
+        "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state) "
+        "VALUES (?, ?, 'current', ?, ?, ?, ?, 16, ?, 'unavailable')",
+        (item["owner_id"], item["item_uuid"], KIND_PCM, digest, rate, channels, T),
+    )
     return item["item_uuid"]
 
 
@@ -63,7 +76,9 @@ def test_the_library_exact_matches_are_the_ones_the_report_lists(db, conn):
     found = exact_library_matches(conn, pcm(), db.owner_id, frozenset())
 
     report = find_duplicates(conn, ident(pcm()), owner_id=db.owner_id)
-    assert found == tuple(m.subject.uuid_id for m in report.matches if isinstance(m.subject, TrackRef))
+    assert found == tuple(
+        m.subject.uuid_id for m in report.matches if isinstance(m.subject, TrackRef)
+    )
     assert set(found) == {a, b}
 
 
@@ -112,14 +127,19 @@ def test_the_staged_exact_matches_never_list_another_users_item(db, conn, tmp_pa
 
 
 def test_the_staged_exact_lookup_reads_through_the_exact_index(conn):
-    plan = [r[3] for r in conn.execute(
-        "EXPLAIN QUERY PLAN " + duplicate_detection._STAGED_EXACT_SQL,
-        (1, KIND_PCM, DIGEST_A, None, *STAGED_MATCH_STATES),
-    )]
+    plan = [
+        r[3]
+        for r in conn.execute(
+            "EXPLAIN QUERY PLAN " + duplicate_detection._STAGED_EXACT_SQL,
+            (1, KIND_PCM, DIGEST_A, None, *STAGED_MATCH_STATES),
+        )
+    ]
 
     uses_index = [line for line in plan if "idx_upload_identity_exact" in line]
     assert uses_index and all(line.startswith("SEARCH") for line in uses_index), plan
-    assert not [line for line in plan if line.startswith("SCAN") and "upload_item_audio_identity" in line], plan
+    assert not [
+        line for line in plan if line.startswith("SCAN") and "upload_item_audio_identity" in line
+    ], plan
 
 
 # --- the coverage and the finders built on the parts ------------------------------------------
@@ -131,7 +151,10 @@ def test_the_coverage_is_the_reports_coverage(db, conn):
 
     report = find_duplicates(conn, ident(pcm()), owner_id=db.owner_id)
 
-    assert coverage(conn, ident(pcm()), db.owner_id, frozenset()) == (report.exact, report.fingerprint)
+    assert coverage(conn, ident(pcm()), db.owner_id, frozenset()) == (
+        report.exact,
+        report.fingerprint,
+    )
     assert report.exact.library_pending == 1
 
 
@@ -201,7 +224,12 @@ def test_a_request_without_waiting_prints_reads_no_upload_identity_row(db, tmp_p
     _helper_connection_to(helper_side).set_trace_callback(statements.append)
 
     found = fingerprint_matches(
-        helper_side, db.owner_id, subject().fingerprint, EXPLICIT, frozenset(), None,
+        helper_side,
+        db.owner_id,
+        subject().fingerprint,
+        EXPLICIT,
+        frozenset(),
+        None,
         include_waiting=False,
     )
 
@@ -213,8 +241,11 @@ def test_a_request_without_waiting_prints_reads_no_upload_identity_row(db, tmp_p
 def _report(*matches):
     from app.services.duplicate_detection import DuplicateReport, LayerCoverage
 
-    return DuplicateReport(exact=LayerCoverage("current", 0, 0, 0),
-                           fingerprint=LayerCoverage("current", 1, 0, 0), matches=tuple(matches))
+    return DuplicateReport(
+        exact=LayerCoverage("current", 0, 0, 0),
+        fingerprint=LayerCoverage("current", 1, 0, 0),
+        matches=tuple(matches),
+    )
 
 
 def test_the_merge_keeps_the_new_exact_matches_and_the_strongest_print_match_per_subject():

@@ -28,16 +28,12 @@ class UsersPart(DatabaseCore):
 
     def get_master_admin(self) -> dict | None:
         with self._connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE is_master_admin = 1"
-            ).fetchone()
+            row = conn.execute("SELECT * FROM users WHERE is_master_admin = 1").fetchone()
         return dict(row) if row else None
 
     def get_user(self, user_id: int) -> dict | None:
         with self._connection() as conn:
-            row = conn.execute(
-                "SELECT * FROM users WHERE id = ?", (user_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         return dict(row) if row else None
 
     def get_library_folders(self) -> list[str]:
@@ -98,9 +94,7 @@ class UsersPart(DatabaseCore):
                     "UPDATE users SET password_hash = ? WHERE id = ?",
                     (new_hash, user_id),
                 )
-            self._insert_auth_session_in(
-                conn, token_hash, media_hash, user_id, created_at
-            )
+            self._insert_auth_session_in(conn, token_hash, media_hash, user_id, created_at)
             return True
 
     def get_user_by_username_key(self, username_key: str) -> dict | None:
@@ -156,12 +150,8 @@ class UsersPart(DatabaseCore):
                 (username, username_key, password_hash, folder, created_at),
             )
             user_id = cursor.lastrowid
-            self._insert_auth_session_in(
-                conn, token_hash, media_hash, user_id, created_at
-            )
-            return dict(
-                conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-            )
+            self._insert_auth_session_in(conn, token_hash, media_hash, user_id, created_at)
+            return dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
 
     def set_password_hash(self, user_id: int, password_hash: str) -> None:
         with self._connection(commit=True) as conn:
@@ -179,8 +169,7 @@ class UsersPart(DatabaseCore):
                 (password_hash, user_id),
             )
             conn.execute(
-                "UPDATE auth_sessions SET revoked_at = ? "
-                "WHERE user_id = ? AND revoked_at IS NULL",
+                "UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL",
                 (revoked_at, user_id),
             )
 
@@ -239,9 +228,7 @@ class UsersPart(DatabaseCore):
                 entry = REGISTRY[table]
                 if entry.fts_rowid:
                     continue
-                conn.execute(
-                    f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,)
-                )
+                conn.execute(f"DELETE FROM {table} WHERE {owner_predicate(table)}", (user_id,))
             for (art_id,) in conn.execute(
                 "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
                 (user_id,),
@@ -250,9 +237,7 @@ class UsersPart(DatabaseCore):
 
     def delete_user_row(self, user_id: int) -> None:
         with self._connection(commit=True) as conn:
-            conn.execute(
-                "DELETE FROM user_delete_art_capture WHERE user_id = ?", (user_id,)
-            )
+            conn.execute("DELETE FROM user_delete_art_capture WHERE user_id = ?", (user_id,))
             conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
 
     @staticmethod
@@ -299,8 +284,7 @@ class UsersPart(DatabaseCore):
         _require_owner(owner_id)
         with self._connection(commit=True) as conn:
             conn.execute(
-                "INSERT OR IGNORE INTO user_settings (user_id, key, value) "
-                "VALUES (?, ?, ?)",
+                "INSERT OR IGNORE INTO user_settings (user_id, key, value) VALUES (?, ?, ?)",
                 (owner_id, key, value),
             )
 
@@ -339,9 +323,7 @@ class UsersPart(DatabaseCore):
 
     def get_deleting_user_ids(self) -> set[int]:
         with self._connection() as conn:
-            rows = conn.execute(
-                "SELECT id FROM users WHERE deleting_at IS NOT NULL"
-            ).fetchall()
+            rows = conn.execute("SELECT id FROM users WHERE deleting_at IS NOT NULL").fetchall()
         return {row[0] for row in rows}
 
     def list_user_track_uuids_for_delete(self, user_id: int) -> set[str]:

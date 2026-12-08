@@ -11,7 +11,13 @@ from unittest.mock import patch
 from app.database import DatabaseContext
 from app.models import Track, TrackMetaData
 from app.services import audio_identity
-from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable, compute_identity
+from app.services.audio_identity import (
+    KIND_PCM,
+    AudioIdentity,
+    ExactAudioHash,
+    ExactUnavailable,
+    compute_identity,
+)
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.pipeline import make_pipeline
 from tests.owned_database import OwnedTestDatabase
@@ -23,23 +29,34 @@ META = TrackMetaData(title="Song", artist="Artist", album="Album", codec="flac",
 
 def identity_of(label: str) -> AudioIdentity:
     if label == "unavailable":
-        return AudioIdentity(exact=ExactUnavailable("failed", "decode_error"),
-                             tool_versions="ffmpeg 9", computed_at=1)
+        return AudioIdentity(
+            exact=ExactUnavailable("failed", "decode_error"),
+            tool_versions="ffmpeg 9",
+            computed_at=1,
+        )
     digest = hashlib.sha256(label.encode()).hexdigest()
-    return AudioIdentity(exact=ExactAudioHash(KIND_PCM, digest, 44100, 2, 16),
-                         tool_versions="ffmpeg 9", computed_at=1)
+    return AudioIdentity(
+        exact=ExactAudioHash(KIND_PCM, digest, 44100, 2, 16),
+        tool_versions="ffmpeg 9",
+        computed_at=1,
+    )
 
 
 class Rig:
     def __init__(self, tmp_path: Path, monkeypatch):
         self.tmp = tmp_path
         self.db = OwnedTestDatabase(
-            DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL))
+            DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
+        )
         assert self.db.initialize()
         manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=self.db))
         self.organizer, self.ingestor = make_pipeline(
-            self.db.get_user(self.db.owner_id), database=self.db, cover_art_manager=manager,
-            music_library_dir=tmp_path / "music", workspace_root=tmp_path / "workspace")
+            self.db.get_user(self.db.owner_id),
+            database=self.db,
+            cover_art_manager=manager,
+            music_library_dir=tmp_path / "music",
+            workspace_root=tmp_path / "workspace",
+        )
         self.root = self.organizer.ctx.music_library_dir
         self.folder = self.root / "Artist" / "Album"
         self.decoded: list[Path] = []
@@ -56,8 +73,9 @@ class Rig:
                 if isinstance(failure, BaseException):
                     raise failure
                 state, reason = failure if isinstance(failure, tuple) else ("failed", failure)
-                return AudioIdentity(exact=ExactUnavailable(state, reason),
-                                     tool_versions="ffmpeg 9", computed_at=1)
+                return AudioIdentity(
+                    exact=ExactUnavailable(state, reason), tool_versions="ffmpeg 9", computed_at=1
+                )
             return identity_of(Path(path).read_bytes().split(b"|")[0].decode())
 
         monkeypatch.setattr(audio_identity, "compute_identity", fake_compute)
@@ -82,8 +100,9 @@ class Rig:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         label = content.split(b"|")[0].decode()
-        track = Track(file_path=path, metadata=META,
-                      audio_identity=identity_of(label) if stored else None)
+        track = Track(
+            file_path=path, metadata=META, audio_identity=identity_of(label) if stored else None
+        )
         assert self.db.add_track(track)
         return path
 

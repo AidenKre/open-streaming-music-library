@@ -16,7 +16,10 @@ from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
 from app.core.sqlite_busy import is_sqlite_busy
 from app.core.storage_limit import StorageLimitKind
 from app.services.library_check import (
-    ReportNotWritten, ReportOutput, check_library, files_tracks_reach,
+    ReportNotWritten,
+    ReportOutput,
+    check_library,
+    files_tracks_reach,
 )
 from app.services.work_monitor import (
     MONITOR_INTERVAL_S,
@@ -63,7 +66,8 @@ def _build_parser() -> argparse.ArgumentParser:
     users = command(sub, "users", "Manage user accounts.")
     cmds = users.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
-        cmds, "list",
+        cmds,
+        "list",
         "List every user with their role, folder and track count. A limit that follows "
         "the default is shown with the value of STORAGE_LIMIT_DEFAULT_BYTES in this "
         "tool's settings; the running server uses a changed value only after a restart.",
@@ -76,7 +80,8 @@ def _build_parser() -> argparse.ArgumentParser:
     ):
         command(cmds, name, text).add_argument("name", help="the username")
     limit = command(
-        cmds, "set-storage-limit",
+        cmds,
+        "set-storage-limit",
         "Set a user's storage limit for uploads from the app: a size such as 200G, none, "
         "or default. Files in the user's import folder count toward it but are never "
         "refused for it. The default is STORAGE_LIMIT_DEFAULT_BYTES in this tool's "
@@ -87,14 +92,15 @@ def _build_parser() -> argparse.ArgumentParser:
     lastfm = command(sub, "lastfm", "Manage the Last.fm data of every user.")
     lastfm_cmds = lastfm.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
-        lastfm_cmds, "purge",
-        "Delete every user's Last.fm connection and queued scrobbles; "
-        "the server must be stopped.",
+        lastfm_cmds,
+        "purge",
+        "Delete every user's Last.fm connection and queued scrobbles; the server must be stopped.",
     )
     library = command(sub, "library", "Check users' music folders against their tracks.")
     library_cmds = library.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
-        library_cmds, "check",
+        library_cmds,
+        "check",
         # The promise first, so help's line wrapping never splits it.
         "A report: it writes no library file and no database row, and runs beside "
         "the server. It lists the files no track uses, the tracks whose file is "
@@ -103,7 +109,8 @@ def _build_parser() -> argparse.ArgumentParser:
     work = command(sub, "work", "Look at the server's background work.")
     work_cmds = work.add_subparsers(dest="command", required=True, parser_class=_Parser)
     command(
-        work_cmds, "status",
+        work_cmds,
+        "status",
         "Print what waits in each background source, the budget and the age of the "
         "figures; it runs beside the server and writes nothing.",
     )
@@ -302,10 +309,19 @@ def _list(db: Database, settings, out) -> int:
             "\t".join(
                 str(v)
                 for v in (
-                    u["id"], u["username"], role, u["library_folder"],
-                    _iso(u["created_at"]), _iso(u["disabled_at"]),
-                    _iso(u["deleting_at"]), u["track_count"],
-                    usage.library_known, usage.sizes_unknown, usage.counted, limit, source,
+                    u["id"],
+                    u["username"],
+                    role,
+                    u["library_folder"],
+                    _iso(u["created_at"]),
+                    _iso(u["disabled_at"]),
+                    _iso(u["deleting_at"]),
+                    u["track_count"],
+                    usage.library_known,
+                    usage.sizes_unknown,
+                    usage.counted,
+                    limit,
+                    source,
                 )
             ),
             file=out,
@@ -517,8 +533,7 @@ def _library_check(db: Database, settings, name, out, err) -> int:
         return 1
     except DatabaseError as exc:  # its text holds no path
         print(
-            f"The check stopped: the database could not be read ({exc}); "
-            "run library check again.",
+            f"The check stopped: the database could not be read ({exc}); run library check again.",
             file=err,
         )
         return 1

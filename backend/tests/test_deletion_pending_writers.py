@@ -24,7 +24,9 @@ from tests.test_identity_settle import _world as _settle_world
 def _revision(db, uuid_id):
     conn = sqlite3.connect(db.context.database_path)
     try:
-        return conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[0]
+        return conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[
+            0
+        ]
     finally:
         conn.close()
 
@@ -36,7 +38,10 @@ def test_the_settle_refresh_defers_a_pending_track_and_writes_nothing(tmp_path):
     db, path, track, _ = _settle_world(tmp_path)
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     refresh = make_settle_refresh(
-        database=db, track_locks=TrackLocks(), cache=Mock(), default_cache=Mock(),
+        database=db,
+        track_locks=TrackLocks(),
+        cache=Mock(),
+        default_cache=Mock(),
         encoder_coordinator=Mock(),
     )
     revision = _revision(db, track.uuid_id)
@@ -80,7 +85,10 @@ def test_after_a_rollback_the_deferred_change_is_applied(tmp_path):
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     now = [0.0]
     refresh = make_settle_refresh(
-        database=db, track_locks=TrackLocks(), cache=Mock(), default_cache=Mock(),
+        database=db,
+        track_locks=TrackLocks(),
+        cache=Mock(),
+        default_cache=Mock(),
         encoder_coordinator=Mock(),
     )
     check = SettleCheck(refresh=refresh, clock=lambda: now[0], window=10)
@@ -137,7 +145,12 @@ def test_a_deletion_that_stays_pending_is_looked_at_less_and_less_often(tmp_path
 
 def test_after_many_deferrals_a_rolled_back_deletion_still_gets_its_refresh(tmp_path):
     check, now, looks, answers = _always_deferred(tmp_path)
-    answers += [Refresh.DEFER, Refresh.DEFER, Refresh.DEFER, Refresh.KEEP_CHECKING]  # undone before the fourth look
+    answers += [
+        Refresh.DEFER,
+        Refresh.DEFER,
+        Refresh.DEFER,
+        Refresh.KEEP_CHECKING,
+    ]  # undone before the fourth look
     dropped_at = None
 
     for _ in range(40):

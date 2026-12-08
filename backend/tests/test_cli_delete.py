@@ -245,7 +245,13 @@ def test_remove_matching_uses_a_set_and_keeps_names_that_only_start_like_a_uuid(
 
     assert result.code == 0, result.err
     assert given and all(isinstance(keys, (set, frozenset)) for keys in given)
-    for gone in ("sam_cache", "sam_default_cache", "sam_edit_temp", "sam_convert_temp", "sam_bare_temp"):
+    for gone in (
+        "sam_cache",
+        "sam_default_cache",
+        "sam_edit_temp",
+        "sam_convert_temp",
+        "sam_bare_temp",
+    ):
         assert not world.files[gone].exists(), gone
     for kept in ("alex_cache", "alex_default_cache", "alex_edit_temp"):
         assert world.files[kept].exists(), kept

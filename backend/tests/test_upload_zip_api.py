@@ -16,7 +16,13 @@ from tests.tool_call_capture import tool_call
 from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
 from tests.upload_zip_fixtures import (
-    Entry, children_of, files_under, make_expander, stage_zip, tiny_limits, zip_worker,
+    Entry,
+    children_of,
+    files_under,
+    make_expander,
+    stage_zip,
+    tiny_limits,
+    zip_worker,
 )
 
 NOW = 1_700_000_000
@@ -42,8 +48,12 @@ class Env(UploadApi):
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
     def run(self, probe=None, limit=50):
-        expander = make_expander(self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20))
-        worker = zip_worker(self.db, self.root, self.tmp, expander=expander, probe=probe or ContentProbe())
+        expander = make_expander(
+            self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20)
+        )
+        worker = zip_worker(
+            self.db, self.root, self.tmp, expander=expander, probe=probe or ContentProbe()
+        )
         for _ in range(limit):
             if worker.process_one() == "idle":
                 return
@@ -65,34 +75,61 @@ def good(i, n=30):
 
 
 def test_item_dtos_carry_kind_and_skipped_members(env):
-    zipped = env.stage_zip([good(1), good(0), Entry("cover.jpg", b"j"), Entry("notes.txt", b"t"),
-                            Entry("disc", is_dir=True)])
+    zipped = env.stage_zip(
+        [
+            good(1),
+            good(0),
+            Entry("cover.jpg", b"j"),
+            Entry("notes.txt", b"t"),
+            Entry("disc", is_dir=True),
+        ]
+    )
     direct = stage_item(env.db, env.root, owner_id=env.owner)
     waiting = env.client.post("/tracks/uploads", json=batch([item(1)])).json()["items"][0]
     assert (waiting["kind"], waiting["skipped_members"]) == (None, None)
-    assert (env.get(waiting["item_uuid"])["kind"], env.get(waiting["item_uuid"])["skipped_members"]) == (None, None)
+    assert (
+        env.get(waiting["item_uuid"])["kind"],
+        env.get(waiting["item_uuid"])["skipped_members"],
+    ) == (None, None)
     before = env.get(zipped["item_uuid"])
     assert (before["kind"], before["skipped_members"]) == (None, None)
 
     env.run()
 
     parent = env.get(zipped["item_uuid"])
-    assert (parent["kind"], parent["skipped_members"], parent["state"], parent["parent_item_uuid"]) == (
-        "zip", 2, "expanded", None)
+    assert (
+        parent["kind"],
+        parent["skipped_members"],
+        parent["state"],
+        parent["parent_item_uuid"],
+    ) == ("zip", 2, "expanded", None)
     kids = children_of(env.db, zipped)
     assert [k["filename"] for k in kids] == ["m0.flac", "m1.flac"]
     for k in kids:
         body = env.get(k["item_uuid"])
         assert (body["parent_item_uuid"], body["kind"], body["skipped_members"], body["state"]) == (
-            zipped["item_uuid"], "audio", None, "review_ready")
+            zipped["item_uuid"],
+            "audio",
+            None,
+            "review_ready",
+        )
         assert body["filename"] == k["filename"]
     one = env.get(direct["item_uuid"])
     assert (one["kind"], one["skipped_members"]) == ("audio", None)
 
 
 def test_mixed_children_report_exact_counts(env):
-    zipped = env.stage_zip([good(0), Entry("bad1.flac", b"BAD-one"), good(1), Entry("bad2.flac", b"BAD-two"),
-                            good(2), Entry("a.txt", b"a"), Entry("b.jpg", b"b")])
+    zipped = env.stage_zip(
+        [
+            good(0),
+            Entry("bad1.flac", b"BAD-one"),
+            good(1),
+            Entry("bad2.flac", b"BAD-two"),
+            good(2),
+            Entry("a.txt", b"a"),
+            Entry("b.jpg", b"b"),
+        ]
+    )
     env.run()
     page = env.client.get(f"/tracks/uploads/{zipped['batch_uuid']}").json()
     assert page["state_counts"] == {"expanded": 1, "review_ready": 3, "failed": 2}

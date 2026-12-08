@@ -30,7 +30,9 @@ BEA_KEY = "made-up-session-key-of-bea"
 
 
 def _form(request) -> dict:
-    return dict(parse_qsl(request.content.decode("utf-8"), keep_blank_values=True, strict_parsing=True))
+    return dict(
+        parse_qsl(request.content.decode("utf-8"), keep_blank_values=True, strict_parsing=True)
+    )
 
 
 def _scrobble_answer(request):
@@ -71,15 +73,32 @@ def _by_key(requests) -> dict:
 def test_two_users_listens_reach_only_their_own_session_keys(lastfm_app_client, tmp_path):
     with outbox_rig(lastfm_app_client) as rig:
         admin, bea, bea_headers = _two_connected_users(rig)
-        admin_track = add_track(rig, tmp_path, admin, title="Airbag", artist="Radiohead",
-                                album="OK Computer", album_artist=None)
-        bea_track = add_track(rig, tmp_path, bea, title="Teardrop", artist="Massive Attack",
-                              album="Mezzanine Compiled", album_artist="Various Artists")
+        admin_track = add_track(
+            rig,
+            tmp_path,
+            admin,
+            title="Airbag",
+            artist="Radiohead",
+            album="OK Computer",
+            album_artist=None,
+        )
+        bea_track = add_track(
+            rig,
+            tmp_path,
+            bea,
+            title="Teardrop",
+            artist="Massive Attack",
+            album="Mezzanine Compiled",
+            album_artist="Various Artists",
+        )
         admin_at = rig.wall.ms - 900_000
         bea_at = rig.wall.ms - 600_500
         post(rig, [listen(admin_track, admin_at)])
-        post(rig, [listen(bea_track, bea_at, seconds_played=150.0, track_length=299.4)],
-             headers=bea_headers)
+        post(
+            rig,
+            [listen(bea_track, bea_at, seconds_played=150.0, track_length=299.4)],
+            headers=bea_headers,
+        )
         assert len(outbox(rig)) == 2
         rig.fake.queue(_scrobble_answer, _scrobble_answer)
 
@@ -116,17 +135,35 @@ def test_two_users_listens_reach_only_their_own_session_keys(lastfm_app_client, 
 def test_two_users_now_playing_reaches_only_their_own_session_keys(lastfm_app_client, tmp_path):
     with outbox_rig(lastfm_app_client) as rig:
         admin, bea, bea_headers = _two_connected_users(rig)
-        admin_track = add_track(rig, tmp_path, admin, duration=284.2, title="Airbag",
-                                artist="Radiohead", album="OK Computer", album_artist=None)
-        bea_track = add_track(rig, tmp_path, bea, duration=299.4, title="Teardrop",
-                              artist="Massive Attack", album="Mezzanine Compiled",
-                              album_artist="Various Artists")
+        admin_track = add_track(
+            rig,
+            tmp_path,
+            admin,
+            duration=284.2,
+            title="Airbag",
+            artist="Radiohead",
+            album="OK Computer",
+            album_artist=None,
+        )
+        bea_track = add_track(
+            rig,
+            tmp_path,
+            bea,
+            duration=299.4,
+            title="Teardrop",
+            artist="Massive Attack",
+            album="Mezzanine Compiled",
+            album_artist="Various Artists",
+        )
         sender = _sender(rig, wall_ms=rig.wall.ms)
         rig.fake.queue(ok_now_playing(), ok_now_playing())
 
         path = f"{BASE}/now-playing"
         assert rig.client.post(path, json={"track_uuid": admin_track}).status_code == 202
-        assert rig.client.post(path, json={"track_uuid": bea_track}, headers=bea_headers).status_code == 202
+        assert (
+            rig.client.post(path, json={"track_uuid": bea_track}, headers=bea_headers).status_code
+            == 202
+        )
         assert sender.run_pass() is True
 
         assert [_form(r)["method"] for r in rig.fake.requests] == ["track.updateNowPlaying"] * 2
@@ -134,10 +171,16 @@ def test_two_users_now_playing_reaches_only_their_own_session_keys(lastfm_app_cl
         assert set(by_key) == {ADMIN_KEY, BEA_KEY}
         track_fields = ("artist", "track", "album", "albumArtist", "duration")
         assert {k: v for k, v in by_key[ADMIN_KEY].items() if k in track_fields} == {
-            "artist": "Radiohead", "track": "Airbag", "album": "OK Computer", "duration": "285",
+            "artist": "Radiohead",
+            "track": "Airbag",
+            "album": "OK Computer",
+            "duration": "285",
         }
         assert {k: v for k, v in by_key[BEA_KEY].items() if k in track_fields} == {
-            "artist": "Massive Attack", "track": "Teardrop", "album": "Mezzanine Compiled",
-            "albumArtist": "Various Artists", "duration": "300",
+            "artist": "Massive Attack",
+            "track": "Teardrop",
+            "album": "Mezzanine Compiled",
+            "albumArtist": "Various Artists",
+            "duration": "300",
         }
         assert outbox(rig) == []

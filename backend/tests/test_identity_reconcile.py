@@ -19,15 +19,22 @@ from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _reconcile(db, tools=TOOLS, fingerprinter_present=False, **kwargs):
-    reconcile_audio_identity(db, tool_versions=tools, fingerprinter_present=fingerprinter_present, **kwargs)
+    reconcile_audio_identity(
+        db, tool_versions=tools, fingerprinter_present=fingerprinter_present, **kwargs
+    )
 
 
 def _table(db):
     return sql(db, "SELECT * FROM track_audio_identity ORDER BY uuid_id")
 
 
-FAILED = {"exact_state": "failed", "attempts": 3, "failure_reason": "decode_error",
-          "exact_digest": DIGEST_A, "exact_kind": "pcm_sha256"}
+FAILED = {
+    "exact_state": "failed",
+    "attempts": 3,
+    "failure_reason": "decode_error",
+    "exact_digest": DIGEST_A,
+    "exact_kind": "pcm_sha256",
+}
 RESET = {"exact_state": "pending", "attempts": 0, "next_attempt_at": None, "failure_reason": None}
 
 
@@ -45,21 +52,47 @@ def test_a_track_without_a_row_gets_a_pending_one_first_in_line(db, present, fp_
 
     for uuid_id in (mine, theirs):
         row = identity(db, uuid_id)
-        assert _pick(row, ("exact_state", "fp_state", "match_state", "priority", "attempts",
-                           "next_attempt_at", "exact_digest")) == {
-            "exact_state": "pending", "fp_state": fp_state, "match_state": "pending",
-            "priority": 0, "attempts": 0, "next_attempt_at": None, "exact_digest": None,
+        assert _pick(
+            row,
+            (
+                "exact_state",
+                "fp_state",
+                "match_state",
+                "priority",
+                "attempts",
+                "next_attempt_at",
+                "exact_digest",
+            ),
+        ) == {
+            "exact_state": "pending",
+            "fp_state": fp_state,
+            "match_state": "pending",
+            "priority": 0,
+            "attempts": 0,
+            "next_attempt_at": None,
+            "exact_digest": None,
         }
 
 
 def test_existing_rows_are_left_alone(db, music):
     (music / "a.flac").write_bytes(b"x")
     rows = [
-        add_track(db, music / "a.flac", identity={"exact_state": "current", "exact_digest": DIGEST_A,
-                                                  "exact_kind": "pcm_sha256", "tool_versions": "old"}),
+        add_track(
+            db,
+            music / "a.flac",
+            identity={
+                "exact_state": "current",
+                "exact_digest": DIGEST_A,
+                "exact_kind": "pcm_sha256",
+                "tool_versions": "old",
+            },
+        ),
         add_track(db, "/m/b.flac", identity={"exact_state": "unsupported", "tool_versions": "old"}),
-        add_track(db, "/m/c.flac", identity={"attempts": 1, "next_attempt_at": 5,
-                                             "failure_reason": "decode_error"}),
+        add_track(
+            db,
+            "/m/c.flac",
+            identity={"attempts": 1, "next_attempt_at": 5, "failure_reason": "decode_error"},
+        ),
         add_track(db, "/m/d.flac", identity={**FAILED, "tool_versions": TOOLS}),
     ]
     before = _table(db)
@@ -91,14 +124,25 @@ def test_a_missing_tool_is_not_a_version_change(db):
 def test_a_missing_master_that_is_back_is_retried(db, music):
     back = music / "back.flac"
     back.write_bytes(b"x")
-    failed_back = add_track(db, back, identity={
-        **FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS})
-    still_gone = add_track(db, music / "gone.flac", identity={
-        **FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS})
+    failed_back = add_track(
+        db, back, identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS}
+    )
+    still_gone = add_track(
+        db,
+        music / "gone.flac",
+        identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS},
+    )
     for name in ("backing-off.flac", "other.flac"):  # back as well, each its own file
         (music / name).write_bytes(b"x")
-    backing_off = add_track(db, music / "backing-off.flac", identity={
-        "attempts": 2, "next_attempt_at": 9_999_999_999, "failure_reason": "master_missing"})
+    backing_off = add_track(
+        db,
+        music / "backing-off.flac",
+        identity={
+            "attempts": 2,
+            "next_attempt_at": 9_999_999_999,
+            "failure_reason": "master_missing",
+        },
+    )
     other_failure = add_track(db, music / "other.flac", identity={**FAILED, "tool_versions": TOOLS})
 
     _reconcile(db)
@@ -114,9 +158,14 @@ def test_reconcile_run_twice_gives_the_same_rows(db, music):
     back.write_bytes(b"x")
     add_track(db, "/m/a.flac", identity={"_none": True})
     add_track(db, "/m/b.flac", identity={**FAILED, "tool_versions": "ffmpeg 8.1"})
-    add_track(db, back, identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS})
-    add_track(db, music / "gone.flac", identity={
-        **FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS})
+    add_track(
+        db, back, identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS}
+    )
+    add_track(
+        db,
+        music / "gone.flac",
+        identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS},
+    )
 
     _reconcile(db)
     once = _table(db)
@@ -129,8 +178,13 @@ def test_the_missing_master_sweep_works_in_batches(db, music):
     for i in range(7):
         path = music / f"{i}.flac"
         path.write_bytes(b"x")
-        rows.append(add_track(db, path, identity={
-            **FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS}))
+        rows.append(
+            add_track(
+                db,
+                path,
+                identity={**FAILED, "failure_reason": "master_missing", "tool_versions": TOOLS},
+            )
+        )
 
     _reconcile(db, batch_size=3)
 
@@ -143,27 +197,38 @@ def test_a_reconcile_failure_never_stops_startup(db, monkeypatch, caplog):
     def boom(*args, **kwargs):
         raise RuntimeError("disk on fire")
 
-    for name in ("insert_missing_identity_rows", "reset_failed_identity_rows",
-                 "list_master_missing_identity", "reset_master_missing_identity"):
+    for name in (
+        "insert_missing_identity_rows",
+        "reset_failed_identity_rows",
+        "list_master_missing_identity",
+        "reset_master_missing_identity",
+    ):
         monkeypatch.setattr(db, name, boom)
 
     _reconcile(db)  # does not raise
     assert caplog.records
 
 
-@pytest.mark.parametrize("name", [
-    "insert_missing_identity_rows", "reset_failed_identity_rows",
-    "list_master_missing_identity", "reset_master_missing_identity",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "insert_missing_identity_rows",
+        "reset_failed_identity_rows",
+        "list_master_missing_identity",
+        "reset_master_missing_identity",
+    ],
+)
 def test_the_reconcile_primitives_take_any_owner_only(db, name):
     import inspect
 
     method = getattr(db, name)
     params = inspect.signature(method).parameters
     assert params["owner_id"].kind is inspect.Parameter.KEYWORD_ONLY
-    args = {"insert_missing_identity_rows": dict(fingerprinter_present=False),
-            "reset_failed_identity_rows": dict(tool_versions=TOOLS),
-            "list_master_missing_identity": {},
-            "reset_master_missing_identity": dict(uuids=[])}[name]
+    args = {
+        "insert_missing_identity_rows": dict(fingerprinter_present=False),
+        "reset_failed_identity_rows": dict(tool_versions=TOOLS),
+        "list_master_missing_identity": {},
+        "reset_master_missing_identity": dict(uuids=[]),
+    }[name]
     with pytest.raises(TypeError):
         method(**args, owner_id=db.owner_id)

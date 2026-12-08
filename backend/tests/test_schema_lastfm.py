@@ -27,10 +27,16 @@ def fresh(tmp_path):
 
 def _connection(conn, owner, **values):
     row = {
-        "owner_id": owner, "connection_id": None, "account_name": None,
-        "session_key_enc": None, "opted_in": 0, "needs_reconnect": 0,
-        "pending_token_enc": None, "pending_token_expires_at": None,
-        "created_at": 1000, "updated_at": 1000,
+        "owner_id": owner,
+        "connection_id": None,
+        "account_name": None,
+        "session_key_enc": None,
+        "opted_in": 0,
+        "needs_reconnect": 0,
+        "pending_token_enc": None,
+        "pending_token_expires_at": None,
+        "created_at": 1000,
+        "updated_at": 1000,
     }
     row.update(values)
     conn.execute(
@@ -52,11 +58,20 @@ def test_the_connection_table_has_the_spec_columns(fresh):
         columns = [r[1] for r in conn.execute("PRAGMA table_info('lastfm_connections')")]
     finally:
         conn.close()
-    assert sorted(columns) == sorted([
-        "owner_id", "connection_id", "account_name", "session_key_enc", "opted_in",
-        "needs_reconnect", "pending_token_enc", "pending_token_expires_at",
-        "created_at", "updated_at",
-    ])
+    assert sorted(columns) == sorted(
+        [
+            "owner_id",
+            "connection_id",
+            "account_name",
+            "session_key_enc",
+            "opted_in",
+            "needs_reconnect",
+            "pending_token_enc",
+            "pending_token_expires_at",
+            "created_at",
+            "updated_at",
+        ]
+    )
 
 
 def test_each_user_holds_at_most_one_connection(fresh):
@@ -189,9 +204,16 @@ PAYLOAD = '{"artist": "Radiohead", "track": "Lucky", "timestamp": 1700000000}'
 
 def _outbox(conn, owner, event="e1", **values):
     row = {
-        "event_uuid": event, "owner_id": owner, "payload": PAYLOAD,
-        "listened_at_s": 1_700_000_000, "status": "pending", "result_code": None,
-        "attempts": 0, "alone": 0, "created_at": 1000, "done_at": None,
+        "event_uuid": event,
+        "owner_id": owner,
+        "payload": PAYLOAD,
+        "listened_at_s": 1_700_000_000,
+        "status": "pending",
+        "result_code": None,
+        "attempts": 0,
+        "alone": 0,
+        "created_at": 1000,
+        "done_at": None,
     }
     row.update(values)
     conn.execute(
@@ -209,10 +231,20 @@ def test_the_outbox_table_has_the_spec_columns(fresh):
         columns = [r[1] for r in conn.execute("PRAGMA table_info('scrobble_outbox')")]
     finally:
         conn.close()
-    assert sorted(columns) == sorted([
-        "event_uuid", "owner_id", "payload", "listened_at_s", "status", "result_code",
-        "attempts", "alone", "created_at", "done_at",
-    ])
+    assert sorted(columns) == sorted(
+        [
+            "event_uuid",
+            "owner_id",
+            "payload",
+            "listened_at_s",
+            "status",
+            "result_code",
+            "attempts",
+            "alone",
+            "created_at",
+            "done_at",
+        ]
+    )
 
 
 def test_an_event_is_queued_at_most_once(fresh):
@@ -332,8 +364,14 @@ def test_the_status_result_code_and_done_time_fit_together(fresh, status, result
 
 @pytest.mark.parametrize(
     "column,value",
-    [("attempts", -1), ("attempts", None), ("alone", 2), ("alone", None),
-     ("listened_at_s", None), ("created_at", None)],
+    [
+        ("attempts", -1),
+        ("attempts", None),
+        ("alone", 2),
+        ("alone", None),
+        ("listened_at_s", None),
+        ("created_at", None),
+    ],
 )
 def test_counters_flags_and_times_are_well_formed(fresh, column, value):
     conn = connect(fresh)
@@ -357,14 +395,22 @@ def _index_columns(path, name):
 
 
 def test_the_owner_index_leads_with_the_owner(fresh):
-    assert _index_columns(fresh, "idx_scrobble_outbox_owner") == ["owner_id", "status", "listened_at_s"]
+    assert _index_columns(fresh, "idx_scrobble_outbox_owner") == [
+        "owner_id",
+        "status",
+        "listened_at_s",
+    ]
 
 
 def test_the_due_index_holds_only_pending_rows(fresh):
     """The sender's due scan: per user, the earliest-queued
     pending row whose listen time has arrived. The partial index holds only
     pending rows."""
-    assert _index_columns(fresh, "idx_scrobble_outbox_due") == ["owner_id", "created_at", "listened_at_s"]
+    assert _index_columns(fresh, "idx_scrobble_outbox_due") == [
+        "owner_id",
+        "created_at",
+        "listened_at_s",
+    ]
     conn = sqlite3.connect(fresh)
     try:
         partial = conn.execute(
@@ -379,7 +425,9 @@ def _index_sql(path, name):
     conn = sqlite3.connect(path)
     try:
         return " ".join(
-            conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (name,)).fetchone()[0].split()
+            conn.execute("SELECT sql FROM sqlite_master WHERE name = ?", (name,))
+            .fetchone()[0]
+            .split()
         )
     finally:
         conn.close()
@@ -389,7 +437,10 @@ def test_the_index_of_rows_to_send_alone_holds_only_those_rows(fresh):
     """The read of the next row to send alone walks only such rows; an index
     of every outbox row would give the same plan text and walk them all."""
     assert _index_columns(fresh, "idx_scrobble_outbox_alone") == [
-        "owner_id", "listened_at_s", "created_at", "event_uuid"
+        "owner_id",
+        "listened_at_s",
+        "created_at",
+        "event_uuid",
     ]
     assert _index_sql(fresh, "idx_scrobble_outbox_alone").endswith(
         "WHERE status = 'pending' AND alone = 1"

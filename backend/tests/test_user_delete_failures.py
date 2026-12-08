@@ -47,8 +47,11 @@ def test_art_gained_after_the_capture_is_released(world, monkeypatch):
     late_id = world.db.insert_cover_art(
         sha256="f" * 64, phash="1" * 16, phash_prefix="11", file_path=str(late)
     )
-    sql(world.db, "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?",
-        (late_id, world.sam_uuids[0]))
+    sql(
+        world.db,
+        "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?",
+        (late_id, world.sam_uuids[0]),
+    )
 
     run_user_delete(world.db, world.sam, _paths(world))
 

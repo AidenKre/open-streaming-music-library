@@ -29,8 +29,14 @@ NOW = 1_800_000_000
 
 
 def hashed(digest=DIGEST_A, **extra):
-    values = {"exact_state": "current", "exact_kind": KIND_PCM, "exact_digest": digest,
-              "sample_rate_hz": 44100, "channels": 2, "match_state": "current"}
+    values = {
+        "exact_state": "current",
+        "exact_kind": KIND_PCM,
+        "exact_digest": digest,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "match_state": "current",
+    }
     values.update(extra)
     return values
 
@@ -44,15 +50,21 @@ def pair(a, b):
 
 
 def candidates(db):
-    return {(r["uuid_a"], r["uuid_b"]): r["status"]
-            for r in sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")}
+    return {
+        (r["uuid_a"], r["uuid_b"]): r["status"]
+        for r in sql(db, "SELECT uuid_a, uuid_b, status FROM track_duplicate_candidates")
+    }
 
 
 def seed_pair(db, a, b, status="open"):
     ua, ub = pair(a, b)
-    sql(db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-            "sort_score, matcher_version, detected_at, status) "
-            "VALUES (?, ?, ?, 'exact', 0, 1.0, 'm', 1, ?)", (db.owner_id, ua, ub, status))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
+        "sort_score, matcher_version, detected_at, status) "
+        "VALUES (?, ?, ?, 'exact', 0, 1.0, 'm', 1, ?)",
+        (db.owner_id, ua, ub, status),
+    )
 
 
 # --- the view itself --------------------------------------------------------------------------
@@ -88,9 +100,13 @@ def _find_exact(db, subject_uuid):
     try:
         report = find_duplicates(
             conn,
-            AudioIdentity(exact=ExactAudioHash(KIND_PCM, DIGEST_A, 44100, 2, None),
-                          tool_versions=None, computed_at=NOW),
-            owner_id=db.owner_id, exclude=frozenset({subject_uuid}),
+            AudioIdentity(
+                exact=ExactAudioHash(KIND_PCM, DIGEST_A, 44100, 2, None),
+                tool_versions=None,
+                computed_at=NOW,
+            ),
+            owner_id=db.owner_id,
+            exclude=frozenset({subject_uuid}),
         )
     finally:
         conn.close()
@@ -115,7 +131,9 @@ def test_the_fingerprint_layer_never_matches_a_pending_track(db):
     twin = fp_track(db, "twin")
     exact = ExactAudioHash(KIND_PCM, "ff" * 32, 44100, 2, 16)
     identity = AudioIdentity(
-        exact=exact, tool_versions=None, computed_at=NOW,
+        exact=exact,
+        tool_versions=None,
+        computed_at=NOW,
         fingerprint=FingerprintIdentity("current", "fpcalc", ALGO, 200.0, tuple(BASE)),
     )
 
@@ -181,12 +199,20 @@ def test_a_pair_with_a_pending_member_cannot_be_dismissed_or_restored(db):
 
 
 def _store(db, subject, matches):
-    row = sql(db, "SELECT generation, exact_state, fp_state FROM track_audio_identity "
-                  "WHERE uuid_id = ?", (subject,))[0]
+    row = sql(
+        db,
+        "SELECT generation, exact_state, fp_state FROM track_audio_identity WHERE uuid_id = ?",
+        (subject,),
+    )[0]
     sql(db, "UPDATE track_audio_identity SET match_state = 'pending' WHERE uuid_id = ?", (subject,))
     return db.store_duplicate_candidates(
-        subject, generation=row["generation"], exact_state=row["exact_state"],
-        fp_state=row["fp_state"], matches=tuple(matches), matcher_version="m2", now=NOW,
+        subject,
+        generation=row["generation"],
+        exact_state=row["exact_state"],
+        fp_state=row["fp_state"],
+        matches=tuple(matches),
+        matcher_version="m2",
+        now=NOW,
         owner_id=db.owner_id,
     )
 
@@ -268,12 +294,19 @@ class _Refused(Exception):
 def test_the_upload_duplicate_resolution_sees_a_pending_track_as_gone(db):
     existing = track(db, "existing")
     item = str(uuidlib.uuid4())
-    sql(db, "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) "
-            "VALUES (?, 'b', 0, 0)", (db.owner_id,))
-    sql(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, "
-            "selection_index, expected_bytes, expected_sha256, state, created_at, updated_at, "
-            "progress_at) VALUES (?, ?, 'b', 'audio', 'a.flac', 0, 1, ?, 'review_ready', 0, 0, 0)",
-        (db.owner_id, item, "0" * 64))
+    sql(
+        db,
+        "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) "
+        "VALUES (?, 'b', 0, 0)",
+        (db.owner_id,),
+    )
+    sql(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, "
+        "selection_index, expected_bytes, expected_sha256, state, created_at, updated_at, "
+        "progress_at) VALUES (?, ?, 'b', 'audio', 'a.flac', 0, 1, ?, 'review_ready', 0, 0, 0)",
+        (db.owner_id, item, "0" * 64),
+    )
 
     def is_live():
         seen = []
@@ -284,7 +317,10 @@ def test_the_upload_duplicate_resolution_sees_a_pending_track_as_gone(db):
 
         with pytest.raises(_Refused):
             db.resolve_upload_duplicate(
-                item, owner_id=db.owner_id, now=NOW, decide=decide,
+                item,
+                owner_id=db.owner_id,
+                now=NOW,
+                decide=decide,
                 request_model=_Request(request=_Inner(operation_uuid=str(uuidlib.uuid4()))),
             )
         return seen
@@ -349,9 +385,18 @@ def test_the_identity_write_is_discarded_for_a_pending_track(db):
 
     def write():
         return db.update_identity_if_unchanged(
-            uuid_id, generation=3, file_path="/m/w.flac", owner_id=db.owner_id,
-            values={"exact_state": "current", "exact_kind": KIND_PCM, "exact_digest": DIGEST_A,
-                    "sample_rate_hz": 44100, "channels": 2, "computed_at": NOW},
+            uuid_id,
+            generation=3,
+            file_path="/m/w.flac",
+            owner_id=db.owner_id,
+            values={
+                "exact_state": "current",
+                "exact_kind": KIND_PCM,
+                "exact_digest": DIGEST_A,
+                "sample_rate_hz": 44100,
+                "channels": 2,
+                "computed_at": NOW,
+            },
         )
 
     mark_pending_deletion(db.context.database_path, uuid_id)
@@ -360,5 +405,6 @@ def test_the_identity_write_is_discarded_for_a_pending_track(db):
 
     clear_pending_deletion(db.context.database_path, uuid_id)
     assert write() is True
-    assert sql(db, "SELECT exact_state FROM track_audio_identity WHERE uuid_id = ?",
-               (uuid_id,)) == [{"exact_state": "current"}]
+    assert sql(
+        db, "SELECT exact_state FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)
+    ) == [{"exact_state": "current"}]

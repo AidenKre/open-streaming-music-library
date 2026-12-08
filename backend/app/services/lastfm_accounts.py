@@ -169,9 +169,7 @@ class LastfmAccounts:
                 raise lastfm_approval_expired()
             library.store_lastfm_pending_token(token_enc, expires_at, now)
         return {
-            "authorization_url": authorization_url(
-                config.api_key.get_secret_value(), answer.token
-            ),
+            "authorization_url": authorization_url(config.api_key.get_secret_value(), answer.token),
             "expires_at": expires_at,
         }
 
@@ -207,6 +205,7 @@ class LastfmAccounts:
         except CredentialUndecryptable:
             library.clear_lastfm_pending_token(token_enc, now)
             raise lastfm_approval_expired() from None
+
         def pending_token_unchanged() -> bool:
             current = library.get_lastfm_connection()
             return current is not None and current["pending_token_enc"] == token_enc
@@ -227,7 +226,11 @@ class LastfmAccounts:
             library.clear_lastfm_pending_token(token_enc, now)
             raise lastfm_approval_expired()
         name, session_key = answer.account_name, answer.session_key
-        if kind is not AnswerKind.OK or not _usable_account_name(name) or not _plausible_credential(session_key):
+        if (
+            kind is not AnswerKind.OK
+            or not _usable_account_name(name)
+            or not _plausible_credential(session_key)
+        ):
             raise lastfm_unavailable()
         result = library.bind_lastfm_session(
             token_enc,

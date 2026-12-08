@@ -24,9 +24,7 @@ def orphan(tmp_path):
     binary.parent.mkdir()
     binary.symlink_to("/bin/sh")
     target = tmp_path / "music" / ".staging" / "u.1.convert.m4a.partial"
-    proc = subprocess.Popen(
-        [str(binary), "-c", "sleep 30; :", str(target)], start_new_session=True
-    )
+    proc = subprocess.Popen([str(binary), "-c", "sleep 30; :", str(target)], start_new_session=True)
     yield proc
     proc.kill()
     proc.wait()

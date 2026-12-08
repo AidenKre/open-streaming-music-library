@@ -30,8 +30,15 @@ def tag_write_supported(detected: dict | None) -> bool | None:
 
 
 def commit_journal_fields(
-    row: dict, *, owner_id: int, uploads_root, operation_uuid: str, edits: dict, write_tags: bool,
-    acknowledged: dict, new_uuid: str,
+    row: dict,
+    *,
+    owner_id: int,
+    uploads_root,
+    operation_uuid: str,
+    edits: dict,
+    write_tags: bool,
+    acknowledged: dict,
+    new_uuid: str,
 ) -> dict:
     """The journal fields an accepted commit freezes, whoever made the commit. ``row`` is the item
     with its private ``source_path`` and ``detected_metadata``; ``acknowledged`` holds the
@@ -46,10 +53,14 @@ def commit_journal_fields(
         "reserved_track_uuid": new_uuid,
         "edits": json.dumps(edits),
         "write_tags": 1 if write_tags else 0,
-        "acknowledged_duplicates": json.dumps({
-            "library_tracks": sorted(str(u) for u in acknowledged.get("library_tracks", ())),
-            "staged_items": sorted(str(u) for u in acknowledged.get("staged_items", ())),
-        }),
+        "acknowledged_duplicates": json.dumps(
+            {
+                "library_tracks": sorted(str(u) for u in acknowledged.get("library_tracks", ())),
+                "staged_items": sorted(str(u) for u in acknowledged.get("staged_items", ())),
+            }
+        ),
         "source_path": row["source_path"],
-        "work_path": str(_item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"),
+        "work_path": str(
+            _item_dir(uploads_root, owner_id, row) / f"work-{operation_uuid}{extension}"
+        ),
     }

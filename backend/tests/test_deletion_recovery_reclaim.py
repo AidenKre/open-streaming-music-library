@@ -106,7 +106,9 @@ def test_terminal_and_pending_items_are_never_touched(world):
     assert executor.run_one() and executor.run_one()  # done → deleted, stale → conflict
     before = {u: item(world, op, u) for u in (done, stale, waiting)}
     assert [before[u]["status"] for u in (done, stale, waiting)] == [
-        "deleted", "conflict", "pending",
+        "deleted",
+        "conflict",
+        "pending",
     ]
 
     assert deletion_recovery.reclaim_deletion_items(world.db, boot_id=NEW_BOOT) == 0

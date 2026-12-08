@@ -24,8 +24,13 @@ from tests.upload_test_fixtures import music  # noqa: F401
 
 ORIGINAL = ExactAudioHash("pcm_sha256", DIGEST_A, 44100, 2, 16)
 CURRENT = {
-    "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
-    "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "match_state": "current",
+    "exact_state": "current",
+    "exact_kind": "pcm_sha256",
+    "exact_digest": DIGEST_A,
+    "sample_rate_hz": 44100,
+    "channels": 2,
+    "bits_per_sample": 16,
+    "match_state": "current",
 }
 
 
@@ -37,9 +42,12 @@ def _twins(db, music):
         path.write_bytes(b"audio")
         uuids.append(add_track(db, path, identity=dict(CURRENT)))
     a, b = sorted(uuids)
-    sql(db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
-            " sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)",
-        (db.owner_id, a, b))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,"
+        " sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm1', 0)",
+        (db.owner_id, a, b),
+    )
     return uuids
 
 
@@ -50,23 +58,41 @@ def _exact_matches_of_the_original(db, *, exclude=frozenset()):
     with db._connection() as conn:
         report = find_duplicates(conn, original, owner_id=db.owner_id, exclude=exclude)
         _, refused = Database._exact_library_matches_in(
-            conn, owner_id=db.owner_id, item_uuid="item-1", identity=original, acknowledged={},
-            exclude=exclude)
-    finder = [m.subject.uuid_id for m in report.matches
-              if isinstance(m.subject, TrackRef) and m.kind == "exact"]
+            conn,
+            owner_id=db.owner_id,
+            item_uuid="item-1",
+            identity=original,
+            acknowledged={},
+            exclude=exclude,
+        )
+    finder = [
+        m.subject.uuid_id
+        for m in report.matches
+        if isinstance(m.subject, TrackRef) and m.kind == "exact"
+    ]
     return finder, refused
 
 
 def _open_exact_pairs(db):
-    return sql(db, "SELECT uuid_a, uuid_b FROM track_duplicate_candidates"
-                   " WHERE kind = 'exact' AND status = 'open'")
+    return sql(
+        db,
+        "SELECT uuid_a, uuid_b FROM track_duplicate_candidates"
+        " WHERE kind = 'exact' AND status = 'open'",
+    )
 
 
 def _settle(db, uuid_id):
     """The settle check found the file changed after import (settle_check.make_settle_refresh)."""
     return db.refresh_track_audio_properties(
-        uuid_id, codec="flac", bitrate_kbps=None, sample_rate_hz=44100, channels=2,
-        duration=None, owner_id=db.owner_id, file_size=None)
+        uuid_id,
+        codec="flac",
+        bitrate_kbps=None,
+        sample_rate_hz=44100,
+        channels=2,
+        duration=None,
+        owner_id=db.owner_id,
+        file_size=None,
+    )
 
 
 def _conversion_recovered(db, uuid_id):
@@ -80,7 +106,10 @@ AUDIO_CHANGED = {"settle": _settle, "conversion": _conversion_recovered}
 @pytest.mark.parametrize("reason", sorted(AUDIO_CHANGED))
 def test_after_an_audio_change_the_old_digest_no_longer_matches_as_exact(db, music, reason):
     original, changed = _twins(db, music)
-    assert _exact_matches_of_the_original(db, exclude=frozenset({original})) == ([changed], [changed])
+    assert _exact_matches_of_the_original(db, exclude=frozenset({original})) == (
+        [changed],
+        [changed],
+    )
 
     assert AUDIO_CHANGED[reason](db, changed)
 
@@ -98,8 +127,9 @@ def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(db, music, reaso
 
     AUDIO_CHANGED[reason](db, changed)
 
-    assert sql(db, "SELECT status, status_changed_at FROM track_duplicate_candidates") \
-        == [{"status": "dismissed", "status_changed_at": 5}]
+    assert sql(db, "SELECT status, status_changed_at FROM track_duplicate_candidates") == [
+        {"status": "dismissed", "status_changed_at": 5}
+    ]
 
 
 def test_a_tag_write_keeps_the_digest_matchable(db, music):

@@ -137,8 +137,12 @@ def put(client, item_uuid, steps, *, content_length="auto", headers=None):
 
     async def run():
         return await request(
-            client, "PUT", content_path(item_uuid), steps,
-            content_length=content_length, headers=headers,
+            client,
+            "PUT",
+            content_path(item_uuid),
+            steps,
+            content_length=content_length,
+            headers=headers,
         )
 
     return anyio.run(run)

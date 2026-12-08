@@ -87,8 +87,9 @@ def test_each_registry_owner_predicate_selects_exactly_that_users_rows(world):
     for uid in (world.sam, world.alex):
         expected = user_rows(world.db, uid)
         for table in set(USER_ROWS) - {"users"}:
-            selected = set(sql(world.db, f'SELECT * FROM "{table}" WHERE {owner_predicate(table)}',
-                               (uid,)))
+            selected = set(
+                sql(world.db, f'SELECT * FROM "{table}" WHERE {owner_predicate(table)}', (uid,))
+            )
             assert selected == expected[table], table
 
 
@@ -163,10 +164,20 @@ def test_step_1_marks_revokes_and_captures_the_users_art(world, paths, monkeypat
         run_user_delete(world.db, world.sam, paths)
 
     assert _sam(world)["deleting_at"] is not None
-    assert sql(world.db, "SELECT count(*) FROM auth_sessions WHERE user_id = ?", (world.sam,)) == [(0,)]
-    assert sql(world.db, "SELECT count(*) FROM auth_sessions WHERE user_id = ?", (world.alex,)) == [(1,)]
-    captured = {r[0] for r in sql(world.db, "SELECT cover_art_id FROM user_delete_art_capture "
-                                            "WHERE user_id = ?", (world.sam,))}
+    assert sql(world.db, "SELECT count(*) FROM auth_sessions WHERE user_id = ?", (world.sam,)) == [
+        (0,)
+    ]
+    assert sql(world.db, "SELECT count(*) FROM auth_sessions WHERE user_id = ?", (world.alex,)) == [
+        (1,)
+    ]
+    captured = {
+        r[0]
+        for r in sql(
+            world.db,
+            "SELECT cover_art_id FROM user_delete_art_capture WHERE user_id = ?",
+            (world.sam,),
+        )
+    }
     assert captured == {world.art["a"][0], world.art["b"][0]}
     after = dump(world.db)
     for table in set(before) - {"users", "auth_sessions", "user_delete_art_capture"}:
@@ -203,7 +214,8 @@ def test_step_2_removes_only_the_users_files_and_follows_no_symlink(world, paths
         assert exists(path), path
     assert world.files["alex_master"].read_bytes().startswith(b"not really flac")
     assert sorted(p.name for p in world.files["alex_music"].rglob("*.flac")) == [
-        "01 Lucky.flac", "08 Idioteque.flac"
+        "01 Lucky.flac",
+        "08 Idioteque.flac",
     ]
     assert world.settings.music_library_dir.is_dir()
     assert (world.settings.music_library_dir / ".staging").is_dir()
@@ -234,7 +246,9 @@ def test_step_3_deletes_every_row_of_the_user_and_nothing_else(world, paths, mon
         assert after[table] == before[table] - sam_before[table], table
     art_b = world.art["b"][0]
     assert {r[0] for r in after["cover_arts"]} == {
-        world.art["a"][0], world.art["c"][0], world.art["d"][0]
+        world.art["a"][0],
+        world.art["c"][0],
+        world.art["d"][0],
     }
     assert art_b not in {r[0] for r in after["cover_arts"]}
     assert after["revision_counter"] == before["revision_counter"]
@@ -268,7 +282,9 @@ def test_step_3_leaves_no_fts_ghost_of_the_user(world, paths, monkeypatch):
     for token in ("zebrafish", "renamedtitle", "uniquesam", "samonly", "samvarious"):
         for table in FTS_TABLES:
             assert after[(table, token)] == set(), (table, token)
-    assert after[("fts_tracks", "lucky")] == before[("fts_tracks", "lucky")] & alex_ids["fts_tracks"]
+    assert (
+        after[("fts_tracks", "lucky")] == before[("fts_tracks", "lucky")] & alex_ids["fts_tracks"]
+    )
     assert after[("fts_tracks", "lucky")]
 
 
@@ -280,7 +296,9 @@ def _assert_fully_deleted(world, before, sam_before):
     for table in USER_ROWS:
         assert after[table] == before[table] - sam_before[table], table
     assert {r[0] for r in after["cover_arts"]} == {
-        world.art["a"][0], world.art["c"][0], world.art["d"][0]
+        world.art["a"][0],
+        world.art["c"][0],
+        world.art["d"][0],
     }
     assert world.db.get_user(world.sam) is None
     assert world.db.get_user(world.alex) is not None
@@ -313,6 +331,7 @@ def test_a_full_run_deletes_the_user_last_and_only_their_unreferenced_art(
         def step(*args, **kwargs):
             seen.append((index, world.db.get_user(world.sam) is not None))
             return original[index](*args, **kwargs)
+
         return step
 
     monkeypatch.setattr(user_delete, "STEPS", [spy(i) for i in range(5)])
@@ -381,8 +400,11 @@ def test_the_art_sweep_matches_by_name_not_by_stored_directory(world, paths, bas
     backup) must not make every referenced art file look orphaned."""
     for name in ("a", "c", "d"):
         art_id, path = world.art[name]
-        sql(world.db, "UPDATE cover_arts SET file_path = ? WHERE id = ?",
-            (f"/somewhere/else/cover_art/{path.name}", art_id))
+        sql(
+            world.db,
+            "UPDATE cover_arts SET file_path = ? WHERE id = ?",
+            (f"/somewhere/else/cover_art/{path.name}", art_id),
+        )
 
     run_user_delete(world.db, world.sam, paths)
 
@@ -504,15 +526,21 @@ def test_a_users_import_unpack_reservations_and_unpack_folders_go_with_the_user(
 
     workspace = world.settings.music_library_dir / ".import-unpack"
     for uid in (world.sam, world.alex):
-        sql(world.db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
-                      "lease_boot_id, created_at) VALUES (?, ?, NULL, 500, 'boot', 0)", (uid, IMPORT_UNPACK))
+        sql(
+            world.db,
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
+            "lease_boot_id, created_at) VALUES (?, ?, NULL, 500, 'boot', 0)",
+            (uid, IMPORT_UNPACK),
+        )
         folder = workspace / f"u{uid}" / ("unpack-" + "a" * 32) / "Album"
         folder.mkdir(parents=True)
         (folder / "a.mp3").write_bytes(b"a")
 
     run_user_delete(world.db, world.sam, paths)
 
-    rows = sql(world.db, "SELECT owner_id FROM storage_reservations WHERE purpose = ?", (IMPORT_UNPACK,))
+    rows = sql(
+        world.db, "SELECT owner_id FROM storage_reservations WHERE purpose = ?", (IMPORT_UNPACK,)
+    )
     assert [tuple(r) for r in rows] == [(world.alex,)]
     assert not exists(workspace / f"u{world.sam}")
     assert (workspace / f"u{world.alex}" / ("unpack-" + "a" * 32) / "Album" / "a.mp3").exists()

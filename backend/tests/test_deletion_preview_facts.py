@@ -54,8 +54,10 @@ def test_an_own_tombstone_reports_its_existing_revision(db, me):
     uuid_id = _add(me, "Gone")
     assert delete_track(me, uuid_id)
     [tombstone_revision] = [
-        r[0] for r in sqlite3.connect(db.context.database_path).execute(
-            "SELECT revision FROM track_tombstones WHERE uuid_id = ?", (uuid_id,))
+        r[0]
+        for r in sqlite3.connect(db.context.database_path).execute(
+            "SELECT revision FROM track_tombstones WHERE uuid_id = ?", (uuid_id,)
+        )
     ]
 
     facts = me.get_deletion_preview_facts([uuid_id])
@@ -90,15 +92,25 @@ def test_many_targets_in_one_call(db, me):
         db.close()
 
 
-@pytest.mark.parametrize("status,busy", [
-    ("queued", True), ("running", True),
-    ("done", False), ("failed", False), ("cancelled", False),
-])
+@pytest.mark.parametrize(
+    "status,busy",
+    [
+        ("queued", True),
+        ("running", True),
+        ("done", False),
+        ("failed", False),
+        ("cancelled", False),
+    ],
+)
 def test_an_active_conversion_makes_the_track_busy(me, status, busy):
     uuid_id = _add(me, "Converting")
     job_id = me.insert_conversion_job(uuid_id, "aac", "m4a", 192)
     if status != "queued":
-        sql_exec(me.unbound_database, "UPDATE conversion_jobs SET status = ? WHERE id = ?", (status, job_id))
+        sql_exec(
+            me.unbound_database,
+            "UPDATE conversion_jobs SET status = ? WHERE id = ?",
+            (status, job_id),
+        )
 
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is busy
 
@@ -110,10 +122,17 @@ def test_an_edit_journal_row_makes_the_track_busy(me):
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is True
 
 
-@pytest.mark.parametrize("state,busy", [
-    ("committing", True), ("prepared", True), ("moved", True),
-    ("imported", False), ("duplicate_conflict", False), ("failed", False),
-])
+@pytest.mark.parametrize(
+    "state,busy",
+    [
+        ("committing", True),
+        ("prepared", True),
+        ("moved", True),
+        ("imported", False),
+        ("duplicate_conflict", False),
+        ("failed", False),
+    ],
+)
 def test_a_non_terminal_upload_commit_journal_makes_the_track_busy(me, state, busy):
     uuid_id = _add(me, "Publishing")
     sql_exec(
@@ -141,12 +160,17 @@ def test_a_pending_deletion_makes_the_track_busy(me):
 def test_another_users_busy_rows_do_not_make_my_track_busy(me, sam):
     # Track UUIDs are global, but a foreign row naming my UUID is not mine.
     uuid_id = _add(me, "Mine")
-    sql_exec(me.unbound_database,
-         "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', ?, 0, ?)",
-         (uuid_id, sam.owner_id))
-    sql_exec(me.unbound_database,
-         "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id)"
-         " VALUES (?, 'aac', 'm4a', 'running', ?)", (uuid_id, sam.owner_id))
+    sql_exec(
+        me.unbound_database,
+        "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', ?, 0, ?)",
+        (uuid_id, sam.owner_id),
+    )
+    sql_exec(
+        me.unbound_database,
+        "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id)"
+        " VALUES (?, 'aac', 'm4a', 'running', ?)",
+        (uuid_id, sam.owner_id),
+    )
 
     assert me.get_deletion_preview_facts([uuid_id])[uuid_id]["busy"] is False
 

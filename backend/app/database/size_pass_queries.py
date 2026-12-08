@@ -58,16 +58,21 @@ class SizePassQueriesPart(DatabaseCore):
         if limit <= 0:
             return found
         with self._connection() as conn:
-            owners = [row[0] for row in conn.execute(
-                "SELECT id FROM users u WHERE u.deleting_at IS NULL AND EXISTS (SELECT 1 FROM tracks t"
-                " WHERE t.owner_id = u.id AND t.file_size IS NULL) ORDER BY u.id"
-            )]
+            owners = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT id FROM users u WHERE u.deleting_at IS NULL AND EXISTS (SELECT 1 FROM tracks t"
+                    " WHERE t.owner_id = u.id AND t.file_size IS NULL) ORDER BY u.id"
+                )
+            ]
             if resume is not None:
                 listed = set(owners)
                 for owner in [o for o in resume if o not in listed]:
                     del resume[owner]
             if last_owner is not None:
-                owners = [o for o in owners if o > last_owner] + [o for o in owners if o <= last_owner]
+                owners = [o for o in owners if o > last_owner] + [
+                    o for o in owners if o <= last_owner
+                ]
             for owner in owners:
                 wanted = limit - len(found)
                 after_id = None if resume is None else resume.get(owner)
@@ -84,7 +89,10 @@ class SizePassQueriesPart(DatabaseCore):
                         resume[owner] = rows[-1][0]
                     else:
                         resume.pop(owner, None)
-                found.extend(MissingSize(owner, uuid_id, path, revision) for _id, uuid_id, path, revision in rows)
+                found.extend(
+                    MissingSize(owner, uuid_id, path, revision)
+                    for _id, uuid_id, path, revision in rows
+                )
                 if len(found) >= limit:
                     break
         return found

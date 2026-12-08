@@ -82,18 +82,14 @@ def test_setting_above_detected_count_is_clamped_and_warned_once(caplog):
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         result = hard_maximum(16, affinity=lambda: set(range(4)))
     assert result == 4
-    assert _warnings(caplog) == [
-        "WORK_POOL_MAX_SLOTS=16 is above the 4 usable cores; using 4"
-    ]
+    assert _warnings(caplog) == ["WORK_POOL_MAX_SLOTS=16 is above the 4 usable cores; using 4"]
 
 
 def test_setting_above_the_cpu_max_lowered_count_is_clamped(caplog):
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
         result = hard_maximum(6, affinity=lambda: set(range(8)), cpu_max=lambda: 2)
     assert result == 2
-    assert _warnings(caplog) == [
-        "WORK_POOL_MAX_SLOTS=6 is above the 2 usable cores; using 2"
-    ]
+    assert _warnings(caplog) == ["WORK_POOL_MAX_SLOTS=6 is above the 2 usable cores; using 2"]
 
 
 def test_setting_within_the_count_logs_nothing(caplog):
@@ -102,9 +98,7 @@ def test_setting_within_the_count_logs_nothing(caplog):
     assert _warnings(caplog) == []
 
 
-@pytest.mark.parametrize(
-    "hard_max, expected", [(1, 1), (2, 1), (3, 2), (8, 7), (12, 11)]
-)
+@pytest.mark.parametrize("hard_max, expected", [(1, 1), (2, 1), (3, 2), (8, 7), (12, 11)])
 def test_base_budget_default_is_one_less_than_the_maximum_and_at_least_one(
     hard_max, expected, caplog
 ):
@@ -169,9 +163,7 @@ def test_the_weight_three_is_written_only_as_the_named_constant():
         if tok.type == tokenize.NUMBER and tok.string == "3"
     ]
     text = source.splitlines()
-    assert [text[n - 1].strip() for n in lines_with_three] == [
-        "WIDE_DECODE_SLOTS = 3"
-    ]
+    assert [text[n - 1].strip() for n in lines_with_three] == ["WIDE_DECODE_SLOTS = 3"]
 
 
 def _never():
@@ -200,9 +192,7 @@ def _waiting(pool):
 class _Waiter:
     """A thread that asks the pool for a slot and holds it until told to let go."""
 
-    def __init__(
-        self, pool, name, order, *, source="upload_check", level=WorkLevel.BULK, slots=1
-    ):
+    def __init__(self, pool, name, order, *, source="upload_check", level=WorkLevel.BULK, slots=1):
         self.slot = None
         self.let_go = threading.Event()
         self.stop = threading.Event()
@@ -332,16 +322,19 @@ def test_a_finished_release_is_counted_for_its_source(hard_max):
 @pytest.mark.parametrize("hard_max", [1, 12])
 def test_a_finished_release_is_counted_for_its_source_and_level(hard_max):
     pool = _pool(hard_max)
-    pool.acquire(WorkLevel.INTERACTIVE, source="upload_check", should_stop=_never).release(finished=True)
+    pool.acquire(WorkLevel.INTERACTIVE, source="upload_check", should_stop=_never).release(
+        finished=True
+    )
     for _ in range(2):
-        pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never).release(finished=True)
+        pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never).release(
+            finished=True
+        )
     pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never).release()
 
     snapshot = pool.snapshot()
     assert snapshot.finished_by_level["upload_check/interactive"] == 1
     assert snapshot.finished_by_level["upload_check/bulk"] == 2
     assert snapshot.finished["upload_check"] == 3
-
 
 
 def _queue(pool, order, waiters, name, level, source, slots=1):
@@ -829,9 +822,7 @@ def test_a_grant_that_lands_while_should_stop_runs_is_returned(hard_max):
         return True
 
     def run():
-        result.append(
-            pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=should_stop)
-        )
+        result.append(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=should_stop))
 
     asker = threading.Thread(target=run, daemon=True)
     asker.start()
@@ -1172,7 +1163,8 @@ def test_the_fixed_levels_are_those_written_out_here():
     }
     assert fixed == _FIXED_LEVELS
     per_request = [
-        kind.value for kind, definition in work_pool.WORK_KINDS.items()
+        kind.value
+        for kind, definition in work_pool.WORK_KINDS.items()
         if isinstance(definition.level, work_pool.PerRequest)
     ]
     assert per_request == list(_PER_REQUEST)
@@ -1207,8 +1199,10 @@ def test_a_submitted_fixed_kind_runs_at_its_defined_level():
     pool = _pool(4)
     seen = []
     future = work_pool.submit_for(
-        pool, work_pool.WorkSource.WARMUP, lambda slot, n: seen.append(
-            (n, pool.snapshot().running[WorkLevel.MAINTENANCE])), 7
+        pool,
+        work_pool.WorkSource.WARMUP,
+        lambda slot, n: seen.append((n, pool.snapshot().running[WorkLevel.MAINTENANCE])),
+        7,
     )
     future.result(timeout=5)
     assert seen == [(7, 1)]

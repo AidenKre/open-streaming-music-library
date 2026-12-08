@@ -160,7 +160,9 @@ def test_a_new_path_that_is_not_a_regular_file_is_no_proof(tmp_path, intent):
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_land(tmp_path, intent):
+def test_runtime_recovery_never_deletes_the_staged_copy_of_a_move_that_did_not_land(
+    tmp_path, intent
+):
     """The runtime case: old master gone, new file missing, staged copy left.
     Recovery inside a running server must not delete that last copy either."""
     db, old, new, temp, track = _world(tmp_path, db_at="new", old=0, new=0, temp=1)
@@ -183,8 +185,9 @@ def test_the_idle_finisher_keeps_an_unproven_row_and_logs_it_once(tmp_path, inte
     caplog.set_level("WARNING", logger="app.services.track_editor")
     reported = set()
 
-    finished = [finish_kept_journal_rows(db, tmp_path, TrackLocks(), reported=reported)
-                for _ in range(3)]
+    finished = [
+        finish_kept_journal_rows(db, tmp_path, TrackLocks(), reported=reported) for _ in range(3)
+    ]
 
     assert finished == [0, 0, 0]
     assert old.read_bytes() == OLD
@@ -235,7 +238,9 @@ def test_the_undo_of_an_uncommitted_move_leaves_only_the_old_master(tmp_path, in
 UNDO_ROWS = [(1, 1), (1, 0), (0, 1)]  # state-table rows 5, 6, 7
 
 
-@pytest.mark.parametrize("n,t", UNDO_ROWS, ids=["row5-new1-temp1", "row6-new1-temp0", "row7-new0-temp1"])
+@pytest.mark.parametrize(
+    "n,t", UNDO_ROWS, ids=["row5-new1-temp1", "row6-new1-temp0", "row7-new0-temp1"]
+)
 @pytest.mark.parametrize("intent", INTENTS)
 @pytest.mark.parametrize("recovery", ["startup", "finisher-then-startup"])
 def test_undoing_a_move_whose_old_master_is_missing_adopts_a_copy(
@@ -302,7 +307,9 @@ def test_a_row_whose_track_moved_on_to_a_missing_master_adopts_the_staged_copy(t
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])
-def test_an_in_place_row_of_a_track_whose_master_is_missing_adopts_its_staged_copy(tmp_path, intent):
+def test_an_in_place_row_of_a_track_whose_master_is_missing_adopts_its_staged_copy(
+    tmp_path, intent
+):
     """State-table I5 with the track's current master missing: the staged copy may
     be the track's last audio, so it is put where the track points."""
     db = _db(tmp_path)
@@ -344,7 +351,9 @@ def test_a_symlink_at_new_path_is_no_proof_even_to_a_real_file(tmp_path, intent)
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_undoing_when_the_database_points_at_a_folder_deletes_nothing_it_cannot_prove(tmp_path, intent):
+def test_undoing_when_the_database_points_at_a_folder_deletes_nothing_it_cannot_prove(
+    tmp_path, intent
+):
     """A folder where the old master should be is not the track's audio.
     The staged copy is adopted under the recovered name (new_path is taken); the
     copy at new_path has the same audio; the folder stays."""

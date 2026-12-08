@@ -47,41 +47,75 @@ def _write(db, statements):
 
 def _track(db, owner_id) -> str:
     track_uuid = str(uuid.uuid4())
-    _write(db, [(
-        f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-        (track_uuid, *path_values(f"/m/{owner_id}/{track_uuid}.flac"), owner_id),
-    )])
+    _write(
+        db,
+        [
+            (
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+                (track_uuid, *path_values(f"/m/{owner_id}/{track_uuid}.flac"), owner_id),
+            )
+        ],
+    )
     return track_uuid
 
 
 def _remember(db, owner_id, sha, length, track_uuid):
-    _write(db, [(
-        "INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)"
-        " VALUES (?, ?, ?, ?, 1)",
-        (owner_id, sha, length, track_uuid),
-    )])
+    _write(
+        db,
+        [
+            (
+                "INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)"
+                " VALUES (?, ?, ?, ?, 1)",
+                (owner_id, sha, length, track_uuid),
+            )
+        ],
+    )
 
 
 def _item(
-    db, owner_id, sha, length, state, *, created_at=1, error_code=None, result_track_uuid=None,
+    db,
+    owner_id,
+    sha,
+    length,
+    state,
+    *,
+    created_at=1,
+    error_code=None,
+    result_track_uuid=None,
     detected_metadata=None,
 ) -> str:
     item_uuid = str(uuid.uuid4())
     batch = f"batch-{owner_id}-{db.context.database_path.parent.name}"
-    statements = [(
-        "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-        " VALUES (?, ?, 0, 0)",
-        (owner_id, batch),
-    ), (
-        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,"
-        " selection_index, expected_bytes, expected_sha256, state, error_code, created_at,"
-        " updated_at, progress_at, result_track_uuid, result_revision, duplicate_kind,"
-        " detected_metadata)"
-        " VALUES (?, ?, ?, 'audio', 'a.flac', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (owner_id, item_uuid, batch, length, sha, state, error_code, created_at, created_at,
-         created_at, result_track_uuid, 1 if state == "imported" else None,
-         "exact" if state == "duplicate" else None, detected_metadata),
-    )]
+    statements = [
+        (
+            "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+            " VALUES (?, ?, 0, 0)",
+            (owner_id, batch),
+        ),
+        (
+            "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,"
+            " selection_index, expected_bytes, expected_sha256, state, error_code, created_at,"
+            " updated_at, progress_at, result_track_uuid, result_revision, duplicate_kind,"
+            " detected_metadata)"
+            " VALUES (?, ?, ?, 'audio', 'a.flac', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                owner_id,
+                item_uuid,
+                batch,
+                length,
+                sha,
+                state,
+                error_code,
+                created_at,
+                created_at,
+                created_at,
+                result_track_uuid,
+                1 if state == "imported" else None,
+                "exact" if state == "duplicate" else None,
+                detected_metadata,
+            ),
+        ),
+    ]
     _write(db, statements)
     return item_uuid
 
@@ -97,13 +131,23 @@ def _imported(db, tmp_path, owner, *, content=b"audio-A", acks=None) -> str:
     (music / ".uploads").mkdir(parents=True, exist_ok=True)
     commit = prepared_commit(db, music, state="moved", owner_id=owner, content=content, acks=acks)
     row = journal(db, commit)
-    track = Track(uuid_id=row["reserved_track_uuid"], file_path=row["final_path"],
-                  metadata=TrackMetaData(title="Airbag", artist="Radiohead"),
-                  created_at=1_700_000_000, last_updated=1_700_000_000,
-                  audio_identity=identity_from_columns(row))
+    track = Track(
+        uuid_id=row["reserved_track_uuid"],
+        file_path=row["final_path"],
+        metadata=TrackMetaData(title="Airbag", artist="Radiohead"),
+        created_at=1_700_000_000,
+        last_updated=1_700_000_000,
+        audio_identity=identity_from_columns(row),
+    )
     status, _ = db.publish_upload_commit(
-        owner_id=owner, operation_uuid=commit["op"], track=track, stat=(len(content), 1, 1),
-        fingerprinter_present=False, work_removed=True, now=1_700_000_100)
+        owner_id=owner,
+        operation_uuid=commit["op"],
+        track=track,
+        stat=(len(content), 1, 1),
+        fingerprinter_present=False,
+        work_removed=True,
+        now=1_700_000_100,
+    )
     assert status == "imported"
     return row["reserved_track_uuid"]
 
@@ -121,23 +165,42 @@ def _convert(db, owner, track) -> int:
 
 def _track_with_metadata(db, owner_id) -> str:
     track = _track(db, owner_id)
-    _write(db, [(
-        "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
-        "SELECT id, uuid_id, 'flac', 0 FROM tracks WHERE uuid_id = ?",
-        (track,),
-    )])
+    _write(
+        db,
+        [
+            (
+                "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
+                "SELECT id, uuid_id, 'flac', 0 FROM tracks WHERE uuid_id = ?",
+                (track,),
+            )
+        ],
+    )
     return track
 
 
 def _end_as_duplicate(db, owner_id, item, track, now):
-    _write(db, [(
-        "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = ? AND item_uuid = ?",
-        (owner_id, item),
-    )])
+    _write(
+        db,
+        [
+            (
+                "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = ? AND item_uuid = ?",
+                (owner_id, item),
+            )
+        ],
+    )
     with db._connection(commit=True, immediate=True) as conn:
-        assert db._end_item_as_duplicate_in(
-            conn, owner_id=owner_id, item_uuid=item, from_states=("review_ready",),
-            track_uuid=track, kind="exact", now=now) is True
+        assert (
+            db._end_item_as_duplicate_in(
+                conn,
+                owner_id=owner_id,
+                item_uuid=item,
+                from_states=("review_ready",),
+                track_uuid=track,
+                kind="exact",
+                now=now,
+            )
+            is True
+        )
 
 
 @pytest.fixture
@@ -234,14 +297,25 @@ def test_an_expired_item_with_a_content_code_still_answers_failed_before(kdb, ow
     _item(kdb, owner, SHA_A, 10, "expired", error_code="upload_unsupported_audio")
 
     assert _lookup(kdb, owner, (SHA_A, 10)) == [
-        {"sha256": SHA_A, "byte_length": 10, "status": "failed_before",
-         "error_code": "upload_unsupported_audio"}
+        {
+            "sha256": SHA_A,
+            "byte_length": 10,
+            "status": "failed_before",
+            "error_code": "upload_unsupported_audio",
+        }
     ]
 
 
 def test_an_item_that_expired_in_review_after_passing_its_check_is_unknown(kdb, owner):
-    _item(kdb, owner, SHA_A, 10, "expired", error_code="upload_unsupported_audio",
-          detected_metadata='{"v": 1}')
+    _item(
+        kdb,
+        owner,
+        SHA_A,
+        10,
+        "expired",
+        error_code="upload_unsupported_audio",
+        detected_metadata='{"v": 1}',
+    )
 
     assert _lookup(kdb, owner, (SHA_A, 10)) == []
 
@@ -259,8 +333,12 @@ def test_only_the_newest_item_decides_failed_before(kdb, owner):
     _item(kdb, owner, SHA_B, 10, "failed", created_at=2, error_code="upload_unsupported_audio")
 
     assert _lookup(kdb, owner, (SHA_A, 10), (SHA_B, 10)) == [
-        {"sha256": SHA_B, "byte_length": 10, "status": "failed_before",
-         "error_code": "upload_unsupported_audio"}
+        {
+            "sha256": SHA_B,
+            "byte_length": 10,
+            "status": "failed_before",
+            "error_code": "upload_unsupported_audio",
+        }
     ]
 
 
@@ -279,13 +357,20 @@ def test_an_item_still_allocated_or_receiving_is_unknown(kdb, owner, state):
 
 
 def test_content_failure_codes_are_exactly_the_contracts_list():
-    assert CONTENT_FAILURE_CODES == frozenset({
-        "upload_unsupported_audio", "upload_archive_corrupt",
-        "upload_archive_encrypted", "upload_archive_invalid", "upload_archive_nested",
-        "upload_archive_unsafe_path", "upload_archive_unsafe_member",
-        "upload_archive_unsupported", "upload_archive_unsupported_compression",
-        "upload_archive_duplicate_names",
-    })
+    assert CONTENT_FAILURE_CODES == frozenset(
+        {
+            "upload_unsupported_audio",
+            "upload_archive_corrupt",
+            "upload_archive_encrypted",
+            "upload_archive_invalid",
+            "upload_archive_nested",
+            "upload_archive_unsafe_path",
+            "upload_archive_unsafe_member",
+            "upload_archive_unsupported",
+            "upload_archive_unsupported_compression",
+            "upload_archive_duplicate_names",
+        }
+    )
 
 
 def test_every_content_failure_code_is_a_code_the_server_defines():
@@ -438,7 +523,8 @@ def test_500_digests_are_looked_up_through_the_indexes_and_cost_the_same_for_a_s
 def _record(db, owner_id, sha, length, track_uuid, now=5):
     with db._connection(commit=True, immediate=True) as conn:
         DatabaseCore._record_uploaded_file_in(
-            conn, owner_id=owner_id, sha256=sha, byte_length=length, track_uuid=track_uuid, now=now)
+            conn, owner_id=owner_id, sha256=sha, byte_length=length, track_uuid=track_uuid, now=now
+        )
 
 
 def test_recording_the_same_bytes_twice_keeps_one_row(kdb, owner):
@@ -454,7 +540,8 @@ def test_recording_the_same_bytes_twice_keeps_one_row(kdb, owner):
 
 
 def test_a_file_imported_again_while_its_old_track_is_pending_deletion_is_known_as_the_new_track(
-    kdb, owner,
+    kdb,
+    owner,
 ):
     old_track = _track(kdb, owner)
     _record(kdb, owner, SHA_A, 10, old_track, now=5)
@@ -463,29 +550,46 @@ def test_a_file_imported_again_while_its_old_track_is_pending_deletion_is_known_
 
     _record(kdb, owner, SHA_A, 10, new_track, now=9)
     assert _lookup(kdb, owner, (SHA_A, 10)) == [
-        {"sha256": SHA_A, "byte_length": 10, "status": "in_library", "track_uuid": new_track}]
+        {"sha256": SHA_A, "byte_length": 10, "status": "in_library", "track_uuid": new_track}
+    ]
 
     # The deletion job ends: the old track's row goes, and the file stays known.
     _write(kdb, [("DELETE FROM tracks WHERE uuid_id = ?", (old_track,))])
     assert _lookup(kdb, owner, (SHA_A, 10)) == [
-        {"sha256": SHA_A, "byte_length": 10, "status": "in_library", "track_uuid": new_track}]
+        {"sha256": SHA_A, "byte_length": 10, "status": "in_library", "track_uuid": new_track}
+    ]
 
 
 def test_an_item_ended_as_duplicate_is_known_as_in_library_with_that_track(kdb, owner):
     track = _track(kdb, owner)
     item = _item(kdb, owner, SHA_B, 20, "review_ready")
-    _write(kdb, [(
-        "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = ? AND item_uuid = ?",
-        (owner, item),
-    )])
+    _write(
+        kdb,
+        [
+            (
+                "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = ? AND item_uuid = ?",
+                (owner, item),
+            )
+        ],
+    )
 
     with kdb._connection(commit=True, immediate=True) as conn:
-        assert kdb._end_item_as_duplicate_in(
-            conn, owner_id=owner, item_uuid=item, from_states=("review_ready",),
-            track_uuid=track, kind="exact", now=7) is True
+        assert (
+            kdb._end_item_as_duplicate_in(
+                conn,
+                owner_id=owner,
+                item_uuid=item,
+                from_states=("review_ready",),
+                track_uuid=track,
+                kind="exact",
+                now=7,
+            )
+            is True
+        )
 
     assert _lookup(kdb, owner, (SHA_B, 20)) == [
-        {"sha256": SHA_B, "byte_length": 20, "status": "in_library", "track_uuid": track}]
+        {"sha256": SHA_B, "byte_length": 20, "status": "in_library", "track_uuid": track}
+    ]
 
 
 def test_a_converted_tracks_original_file_is_no_longer_known_but_another_tracks_file_is(kdb, owner):
@@ -528,7 +632,9 @@ def test_an_imported_files_track_converted_afterwards_is_not_known(kdb, owner, t
 
 
 def test_the_other_kept_copy_stays_known_when_the_remembered_track_is_converted(
-    kdb, owner, tmp_path,
+    kdb,
+    owner,
+    tmp_path,
 ):
     sha, length = _pair()
     t1 = _imported(kdb, tmp_path, owner)
@@ -538,11 +644,14 @@ def test_the_other_kept_copy_stays_known_when_the_remembered_track_is_converted(
     _convert(kdb, owner, t1)
 
     assert _lookup(kdb, owner, (sha, length)) == [
-        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": t2}]
+        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": t2}
+    ]
 
 
 def test_the_original_imported_again_after_a_conversion_is_sent_once_that_new_track_goes(
-    kdb, owner, tmp_path,
+    kdb,
+    owner,
+    tmp_path,
 ):
     sha, length = _pair()
     t1 = _imported(kdb, tmp_path, owner)
@@ -550,7 +659,8 @@ def test_the_original_imported_again_after_a_conversion_is_sent_once_that_new_tr
     t2 = _imported(kdb, tmp_path, owner, acks={"library_tracks": [t1]})
 
     assert _lookup(kdb, owner, (sha, length)) == [
-        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": t2}]
+        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": t2}
+    ]
 
     mark_pending_deletion(kdb.context.database_path, t2)
     assert _lookup(kdb, owner, (sha, length)) == []
@@ -578,7 +688,8 @@ def test_a_file_skipped_as_a_copy_of_an_already_converted_track_stays_known(kdb,
     _write(kdb, [("DELETE FROM tracks WHERE uuid_id = ?", (holder,))])
 
     assert _lookup(kdb, owner, (SHA_B, 20)) == [
-        {"sha256": SHA_B, "byte_length": 20, "status": "in_library", "track_uuid": converted}]
+        {"sha256": SHA_B, "byte_length": 20, "status": "in_library", "track_uuid": converted}
+    ]
 
     # A conversion finished in the same second as the item counts as after it.
     _write(kdb, [("UPDATE conversion_jobs SET updated_at = 100 WHERE id = ?", (job,))])
@@ -591,16 +702,37 @@ def test_an_undone_conversion_leaves_the_original_known(kdb, owner, tmp_path):
     job = kdb.insert_conversion_job(track, "opus", "ogg", 96, owner_id=owner)
     assert kdb.mark_conversion_job_running(job, owner_id=owner)
     _, journal_id = kdb.complete_conversion_job(
-        job, track, "opus", 96.0, 48000, 2, inplace_journal=("/m/old.flac", "/m/tmp.flac"),
-        owner_id=owner, file_size=5)
+        job,
+        track,
+        "opus",
+        96.0,
+        48000,
+        2,
+        inplace_journal=("/m/old.flac", "/m/tmp.flac"),
+        owner_id=owner,
+        file_size=5,
+    )
 
-    assert kdb.undo_inplace_conversion(
-        job, track, journal_id, "undone", codec="flac", bitrate_kbps=None,
-        sample_rate_hz=44100, channels=2, owner_id=owner, file_size=7) is not None
+    assert (
+        kdb.undo_inplace_conversion(
+            job,
+            track,
+            journal_id,
+            "undone",
+            codec="flac",
+            bitrate_kbps=None,
+            sample_rate_hz=44100,
+            channels=2,
+            owner_id=owner,
+            file_size=7,
+        )
+        is not None
+    )
 
     assert table_count(kdb, "uploaded_files") == 0
     assert _lookup(kdb, owner, (sha, length)) == [
-        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": track}]
+        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": track}
+    ]
 
 
 def test_another_users_conversion_does_not_change_the_answer(kdb, owner, tmp_path):
@@ -612,5 +744,6 @@ def test_another_users_conversion_does_not_change_the_answer(kdb, owner, tmp_pat
     _item(kdb, other, sha, length, "imported", result_track_uuid=other_track)
 
     assert _lookup(kdb, other, (sha, length)) == [
-        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": other_track}]
+        {"sha256": sha, "byte_length": length, "status": "in_library", "track_uuid": other_track}
+    ]
     assert _lookup(kdb, owner, (sha, length)) == []

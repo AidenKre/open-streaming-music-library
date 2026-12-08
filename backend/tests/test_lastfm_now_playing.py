@@ -43,7 +43,10 @@ def test_one_notice_per_user_the_newest_replaces_it_and_every_put_wakes_the_send
     notices.put(2, "other")
 
     assert len(notices) == 2
-    assert sorted((n.owner_id, n.track_uuid) for n in notices.waiting()) == [(1, "second"), (2, "other")]
+    assert sorted((n.owner_id, n.track_uuid) for n in notices.waiting()) == [
+        (1, "second"),
+        (2, "other"),
+    ]
     assert len(wakes) == 3
 
 
@@ -118,8 +121,12 @@ def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_t
     assert method(rig) == "track.updateNowPlaying"
     assert sk(rig) == session_key_for("ana")
     # The track's fields and the length rounded up; no timestamp.
-    assert track_fields(rig) == {"artist": "Radiohead", "track": "Airbag", "album": "OK Computer",
-                                 "duration": "285"}
+    assert track_fields(rig) == {
+        "artist": "Radiohead",
+        "track": "Airbag",
+        "album": "OK Computer",
+        "duration": "285",
+    }
     assert len(rig.sender.notices) == 0
 
 
@@ -127,21 +134,49 @@ def test_a_waiting_notice_goes_out_as_track_update_now_playing_with_the_owners_t
     "tags, expected",
     [
         # A deliberately bad but real tag is sent as it is; Last.fm judges it.
-        ({"artist": "Unknown Artist", "title": "Track 1", "album": None},
-         {"artist": "Unknown Artist", "track": "Track 1", "duration": "285"}),
+        (
+            {"artist": "Unknown Artist", "title": "Track 1", "album": None},
+            {"artist": "Unknown Artist", "track": "Track 1", "duration": "285"},
+        ),
         # Punctuation is user content, sent unchanged.
-        ({"artist": "Simon & Garfunkel", "title": "Don’t Stop / Go + 100% [live]", "album": "Bookends"},
-         {"artist": "Simon & Garfunkel", "track": "Don’t Stop / Go + 100% [live]", "album": "Bookends",
-          "duration": "285"}),
+        (
+            {
+                "artist": "Simon & Garfunkel",
+                "title": "Don’t Stop / Go + 100% [live]",
+                "album": "Bookends",
+            },
+            {
+                "artist": "Simon & Garfunkel",
+                "track": "Don’t Stop / Go + 100% [live]",
+                "album": "Bookends",
+                "duration": "285",
+            },
+        ),
         # The album artist stands in for an empty artist; it then equals the artist and is not repeated.
-        ({"artist": "  ", "album_artist": "Björk"},
-         {"artist": "Björk", "track": "Airbag", "album": "OK Computer", "duration": "285"}),
+        (
+            {"artist": "  ", "album_artist": "Björk"},
+            {"artist": "Björk", "track": "Airbag", "album": "OK Computer", "duration": "285"},
+        ),
         # A compilation: "VA" is never sent as the album artist.
-        ({"artist": "Daft Punk", "title": "One More Time", "album": "Hits", "album_artist": "VA"},
-         {"artist": "Daft Punk", "track": "One More Time", "album": "Hits", "duration": "285"}),
-        ({"album_artist": "Various Artists (2001)"},
-         {"artist": "Radiohead", "track": "Airbag", "album": "OK Computer",
-          "albumArtist": "Various Artists", "duration": "285"}),
+        (
+            {
+                "artist": "Daft Punk",
+                "title": "One More Time",
+                "album": "Hits",
+                "album_artist": "VA",
+            },
+            {"artist": "Daft Punk", "track": "One More Time", "album": "Hits", "duration": "285"},
+        ),
+        (
+            {"album_artist": "Various Artists (2001)"},
+            {
+                "artist": "Radiohead",
+                "track": "Airbag",
+                "album": "OK Computer",
+                "albumArtist": "Various Artists",
+                "duration": "285",
+            },
+        ),
     ],
     ids=["unknown-artist", "punctuation", "album-artist-stands-in", "va", "various-artists"],
 )
@@ -217,7 +252,9 @@ def test_each_user_gets_their_own_request_with_their_own_key_one_gap_apart(rig, 
     rig.sender.run_pass()
 
     assert [(sk(rig, i), track_fields(rig, i)["track"]) for i in (0, 1)] == [
-        (session_key_for("ana"), "Ana's"), (session_key_for("ben"), "Ben's")]
+        (session_key_for("ana"), "Ana's"),
+        (session_key_for("ben"), "Ben's"),
+    ]
     assert times[1] - times[0] >= GAP_S
 
 
@@ -235,9 +272,13 @@ def test_another_users_track_or_an_unknown_one_sends_nothing(rig, tmp_path):
     assert len(rig.sender.notices) == 0
 
 
-@pytest.mark.parametrize("setup", ["not_opted_in", "needs_reconnect", "no_connection", "disabled", "being_deleted"])
+@pytest.mark.parametrize(
+    "setup", ["not_opted_in", "needs_reconnect", "no_connection", "disabled", "being_deleted"]
+)
 def test_a_user_who_must_not_be_sent_for_gets_no_request(rig, tmp_path, setup):
-    ana = connect_user(rig, "ana", opted_in=setup != "not_opted_in", needs_reconnect=setup == "needs_reconnect")
+    ana = connect_user(
+        rig, "ana", opted_in=setup != "not_opted_in", needs_reconnect=setup == "needs_reconnect"
+    )
     track = add_track(rig, tmp_path, ana)
     if setup == "disabled":
         execute(rig, "UPDATE users SET disabled_at = ? WHERE id = ?", (WALL_MS - 1, ana))
@@ -317,7 +358,9 @@ def test_a_notice_younger_than_ten_seconds_is_sent(rig, tmp_path):
     assert len(rig.fake.requests) == 1
 
 
-def test_a_notice_waits_at_the_gate_only_for_what_is_left_of_its_ten_seconds(rig, tmp_path, monkeypatch):
+def test_a_notice_waits_at_the_gate_only_for_what_is_left_of_its_ten_seconds(
+    rig, tmp_path, monkeypatch
+):
     """The age is measured on the clock the notice was queued on."""
     ana = connect_user(rig, "ana")
     rig.sender.notices.put(ana, add_track(rig, tmp_path, ana))

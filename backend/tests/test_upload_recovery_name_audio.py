@@ -40,10 +40,13 @@ def _hp(db, music, *, final_bytes=b"audio-A", digest_check="verified", final=Non
     commit = prepared_commit(db, music)
     root = library_root(db, music, commit["owner_id"])
     final = final or root / "Radiohead" / f"Airbag-{commit['track']}.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ?, digest_check = ?,"
-            " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-            " WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), digest_check, commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ?, digest_check = ?,"
+        " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), digest_check, commit["owner_id"], commit["op"]),
+    )
     final.parent.mkdir(parents=True, exist_ok=True)
     if final_bytes is not None:
         final.write_bytes(final_bytes)
@@ -88,6 +91,7 @@ def assert_untouched(db, commit, final, final_bytes):
 
 # ── match: the import is finished ───────────────────────────────────────────
 
+
 def test_a_final_whose_audio_matches_finishes_the_import(world, db, music, caplog):
     commit, final = _hp(db, music)
     exact = FakeExact()
@@ -101,8 +105,17 @@ def test_a_final_whose_audio_matches_finishes_the_import(world, db, music, caplo
     assert journal(db, commit)["state"] == "imported"
     assert not commit["source"].exists()  # the staged source is released as for any import
     # One bounded decode at restart: the final, its probed demuxer forced, low priority.
-    assert exact.calls == [{"path": final, "codec_hint": "flac", "registry": None, "job_id": None,
-                            "low_priority": True, "input_format": "flac", "held": ToolLane.STARTUP}]
+    assert exact.calls == [
+        {
+            "path": final,
+            "codec_hint": "flac",
+            "registry": None,
+            "job_id": None,
+            "low_priority": True,
+            "input_format": "flac",
+            "held": ToolLane.STARTUP,
+        }
+    ]
     [line] = lines
     assert f"user {commit['owner_id']} " in line and "imported" in line
     assert commit["op"] not in line and commit["item_uuid"] not in line
@@ -121,6 +134,7 @@ def test_the_next_start_cleans_the_finished_journal(world, db, music):
 
 # ── mismatch: back to review ────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("reason", [None, "decode_error"])
 def test_a_final_with_other_audio_goes_back_to_review_untouched(world, db, music, caplog, reason):
     commit, final = _hp(db, music, final_bytes=b"audio-B")
@@ -136,6 +150,7 @@ def test_a_final_with_other_audio_goes_back_to_review_untouched(world, db, music
 
 
 # ── unknown: nothing changes, checked again at the next start ──────────────
+
 
 @pytest.mark.parametrize("reason", ["timeout", "tool_missing", "killed", None])
 def test_a_digest_that_cannot_be_computed_now_leaves_everything(world, db, music, caplog, reason):
@@ -176,16 +191,26 @@ def test_a_final_that_changes_while_it_is_checked_is_unknown(world, db, music, c
 
 # ── the stored digest must describe the prepared work file ─────────────────
 
+
 @pytest.mark.parametrize("stored", ["unverified", "exact_failed", "exact_unsupported"])
 def test_a_journal_without_a_checked_current_digest_behaves_as_before(world, db, music, stored):
-    commit, final = _hp(db, music, digest_check="unverified" if stored == "unverified" else "verified")
+    commit, final = _hp(
+        db, music, digest_check="unverified" if stored == "unverified" else "verified"
+    )
     if stored != "unverified":
-        sql(db, "UPDATE upload_commit_journal SET exact_state = ?, exact_kind = NULL,"
-                " exact_digest = NULL, sample_rate_hz = NULL, channels = NULL,"
-                " bits_per_sample = NULL, failure_reason = ?"
-                " WHERE owner_id = ? AND operation_uuid = ?",
-            (stored.split("_")[1], "timeout" if stored == "exact_failed" else None,
-             commit["owner_id"], commit["op"]))
+        sql(
+            db,
+            "UPDATE upload_commit_journal SET exact_state = ?, exact_kind = NULL,"
+            " exact_digest = NULL, sample_rate_hz = NULL, channels = NULL,"
+            " bits_per_sample = NULL, failure_reason = ?"
+            " WHERE owner_id = ? AND operation_uuid = ?",
+            (
+                stored.split("_")[1],
+                "timeout" if stored == "exact_failed" else None,
+                commit["owner_id"],
+                commit["op"],
+            ),
+        )
     exact = FakeExact()
 
     world.recover(compute_exact=exact)
@@ -199,8 +224,11 @@ def test_an_item_without_a_known_demuxer_is_never_decoded(world, db, music, cont
     commit, final = _hp(db, music)
     item = item_row(db, commit)
     detected = {**json.loads(item["detected_metadata"]), "container": container}
-    sql(db, "UPDATE upload_items SET detected_metadata = ? WHERE owner_id = ? AND item_uuid = ?",
-        (json.dumps(detected), commit["owner_id"], commit["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET detected_metadata = ? WHERE owner_id = ? AND item_uuid = ?",
+        (json.dumps(detected), commit["owner_id"], commit["item_uuid"]),
+    )
     exact = FakeExact()
 
     world.recover(compute_exact=exact)
@@ -210,6 +238,7 @@ def test_an_item_without_a_known_demuxer_is_never_decoded(world, db, music, cont
 
 
 # ── only when the work file is proven gone, only a regular file in the root ─
+
 
 def test_with_the_work_file_present_the_audio_is_never_consulted(world, db, music):
     """A matching file at the final name that is not the work file's own link
@@ -256,12 +285,15 @@ def test_a_final_name_outside_the_owners_root_is_never_opened(world, db, music, 
 
 # ── the commit worker's in-process retry uses no audio check ───────────────
 
+
 def test_the_runtime_retry_never_decodes(db, music, monkeypatch):
     commit, final = _hp(db, music)
     exact = FakeExact()
     monkeypatch.setattr(upload_recovery.audio_identity, "compute_exact", exact)
     worker = make_commit_worker(db, music, exact=exact, after_prepared=make_publisher(db, music))
-    worker._resume_at[(commit["owner_id"], commit["op"])] = _KeptImport(WorkLevel.INTERACTIVE, 0.0)  # an outcome this process could not record
+    worker._resume_at[(commit["owner_id"], commit["op"])] = _KeptImport(
+        WorkLevel.INTERACTIVE, 0.0
+    )  # an outcome this process could not record
 
     worker.process_one()
 
@@ -273,12 +305,14 @@ def test_advance_if_placed_without_the_audio_check_leaves_the_journal(db, music)
     commit, _final = _hp(db, music)
 
     row = upload_recovery.advance_if_placed(
-        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music)
+        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music
+    )
 
     assert row["state"] == "prepared" and journal(db, commit)["state"] == "prepared"
 
 
 # ── the digest check and its failures ───────────────────────────────────────
+
 
 @pytest.mark.parametrize("digest_check", ["computed", "changed"])
 def test_every_checked_digest_state_finishes_the_import(world, db, music, digest_check):
@@ -303,8 +337,10 @@ def test_a_final_the_server_cannot_open_is_unknown_not_other_audio(world, db, mu
     try:
         lines = _recover(world, exact, caplog)
         assert exact.calls == []
-        assert any("could not be checked" in line and "Permission denied" in line
-                   and "EACCES" not in line for line in lines)
+        assert any(
+            "could not be checked" in line and "Permission denied" in line and "EACCES" not in line
+            for line in lines
+        )
     finally:
         final.chmod(0o644)
     assert_untouched(db, commit, final, b"audio-A")
@@ -319,8 +355,11 @@ def test_a_symlink_loop_above_the_final_is_not_ours_and_never_raises(world, db, 
     (root / "a").symlink_to(root / "b")
     (root / "b").symlink_to(root / "a")
     looped = root / "a" / "Airbag.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(looped), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(looped), commit["owner_id"], commit["op"]),
+    )
     exact = FakeExact()
 
     world.recover(compute_exact=exact)
@@ -331,7 +370,9 @@ def test_a_symlink_loop_above_the_final_is_not_ours_and_never_raises(world, db, 
     assert track_row(db, commit["track"]) is None
 
 
-def test_a_database_error_while_preparing_the_check_is_unknown(world, db, music, monkeypatch, caplog):
+def test_a_database_error_while_preparing_the_check_is_unknown(
+    world, db, music, monkeypatch, caplog
+):
     """Reading the item's demuxer fails: the operator is told it could
     not be checked; nothing changes."""
     import sqlite3
@@ -362,7 +403,9 @@ def test_a_decoder_that_raises_is_unknown(world, db, music, caplog):
     assert "RuntimeError" not in line
 
 
-def test_an_adopted_final_that_meets_a_duplicate_in_the_transaction_is_removed_as_ours(world, db, music):
+def test_an_adopted_final_that_meets_a_duplicate_in_the_transaction_is_removed_as_ours(
+    world, db, music
+):
     """Once proven, the final is this import's own file: a duplicate
     found by the insert transaction removes it, as for any moved journal."""
     from tests.upload_publish_fixtures import library_track

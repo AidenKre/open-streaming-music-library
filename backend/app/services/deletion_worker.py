@@ -18,6 +18,7 @@ from app.library import Library, library_root
 from app.services import file_ops
 from app.services.encoded_cache import evict_track_caches
 from app.services.journal_recovery import finish_track_journal_rows, reached_durable_point
+
 # The master-path judgements live in master_paths.py, re-exported here.
 from app.services.master_paths import (  # noqa: F401
     MasterState,
@@ -76,9 +77,22 @@ class RunResult(enum.Enum):
 
 
 class DeletionExecutor:
-    def __init__(self, database, *, music_library_dir, track_locks, cover_art, cache,
-                 default_cache, boot_id, lock_timeout_s=2.0, clock=time.time, seam=None,
-                 pending_old_masters=None, identity_signal=None):
+    def __init__(
+        self,
+        database,
+        *,
+        music_library_dir,
+        track_locks,
+        cover_art,
+        cache,
+        default_cache,
+        boot_id,
+        lock_timeout_s=2.0,
+        clock=time.time,
+        seam=None,
+        pending_old_masters=None,
+        identity_signal=None,
+    ):
         self._database = database
         self._music_library_dir = music_library_dir
         self._track_locks = track_locks
@@ -230,15 +244,11 @@ class DeletionExecutor:
         is released."""
         # Ownership first, lock-free: a foreign or unknown uuid must neither
         # wait on nor create a track lock (an existence oracle).
-        facts = self._database.read_deletion_target(
-            item["uuid_id"], owner_id=item["owner_id"]
-        )
+        facts = self._database.read_deletion_target(item["uuid_id"], owner_id=item["owner_id"])
         if facts["state"] == "absent":
             return self._finish(item, "failed", error="not_found")
         if facts["state"] == "tombstone":
-            return self._finish(
-                item, "already_deleted", tombstone_revision=facts["revision"]
-            )
+            return self._finish(item, "already_deleted", tombstone_revision=facts["revision"])
         lock = self._track_locks.lock_for(item["uuid_id"])
         # A short bounded wait, never an unbounded one under another lock.
         if not lock.acquire(timeout=self._lock_timeout_s):
@@ -274,8 +284,11 @@ class DeletionExecutor:
             and self._database.has_journal_entry_for_uuid(uuid_id, owner_id=owner)
         ):
             finish_track_journal_rows(
-                Library(self._database, owner), uuid_id, self._music_library_dir,
-                self._identity_signal, self._pending_old_masters,
+                Library(self._database, owner),
+                uuid_id,
+                self._music_library_dir,
+                self._identity_signal,
+                self._pending_old_masters,
             )
             facts = self._database.read_deletion_target(uuid_id, owner_id=owner)
         return facts
@@ -284,9 +297,7 @@ class DeletionExecutor:
         uuid_id, owner = item["uuid_id"], item["owner_id"]
         facts = self._read_target(uuid_id, owner)
         if facts["state"] == "tombstone":
-            return self._finish(
-                item, "already_deleted", tombstone_revision=facts["revision"]
-            ), None
+            return self._finish(item, "already_deleted", tombstone_revision=facts["revision"]), None
         if facts["state"] == "absent":
             return self._finish(item, "failed", error="not_found"), None
         if facts["revision"] != item["base_revision"]:
@@ -303,7 +314,11 @@ class DeletionExecutor:
             if verdict.refusal is not None:
                 path, attempt, exc = verdict.refusal
                 report_permission_refusal(
-                    user_id=owner, root=verdict.root, path=path, attempt=attempt, exc=exc,
+                    user_id=owner,
+                    root=verdict.root,
+                    path=path,
+                    attempt=attempt,
+                    exc=exc,
                 )
                 return self._finish(item, "failed", error="permission_refused"), None
             return self._finish(item, "failed", error="path_rejected"), None
@@ -319,9 +334,7 @@ class DeletionExecutor:
         original = Path(facts["file_path"])
         owner_quarantine = quarantine_dir(self._music_library_dir, owner)
         suffix = original.suffix if _EXTENSION.match(original.suffix) else ""
-        quarantine = (
-            owner_quarantine / item["operation_uuid"] / f"{item['uuid_id']}{suffix}"
-        )
+        quarantine = owner_quarantine / item["operation_uuid"] / f"{item['uuid_id']}{suffix}"
         identity = None
         if missing:
             quarantine = None  # no file to move: the journal names no quarantine
@@ -435,8 +448,11 @@ class DeletionExecutor:
         if named is not None and Path(os.fsdecode(named)).is_relative_to(root.parent):
             path = Path(os.fsdecode(named))
         report_permission_refusal(
-            user_id=owner, root=root, path=path,
-            attempt=OPEN_FOR_WRITING, exc=refusal,
+            user_id=owner,
+            root=root,
+            path=path,
+            attempt=OPEN_FOR_WRITING,
+            exc=refusal,
         )
 
     def _rename_failed(self, deletion: _Deletion, *, refused: bool = False) -> str:
@@ -471,9 +487,7 @@ class DeletionExecutor:
         caught)."""
         item = deletion.item
         try:
-            facts = self._database.read_deletion_target(
-                item["uuid_id"], owner_id=item["owner_id"]
-            )
+            facts = self._database.read_deletion_target(item["uuid_id"], owner_id=item["owner_id"])
         except Exception as exc:
             logger.warning("deletion state re-read failed: %s", type(exc).__name__)
             return self._release_held(item, cause=exc)
@@ -507,9 +521,7 @@ class DeletionExecutor:
         requirement, because the file is the one this call just moved.
         ``deletion.cause`` is the error that led here (None: none), for a
         keep site."""
-        if not put_back_file(
-            deletion.original, deletion.quarantine, prove_identity=prove_identity
-        ):
+        if not put_back_file(deletion.original, deletion.quarantine, prove_identity=prove_identity):
             return self._release_held(deletion.item, cause=deletion.cause)
         if not self._clear_journal(deletion.key):
             return self._release_held(deletion.item, cause=deletion.cause)
@@ -533,9 +545,7 @@ class DeletionExecutor:
             uuid_id=row["uuid_id"],
         )
         identity = (
-            None
-            if row["src_dev"] is None
-            else (row["src_dev"], row["src_ino"], row["src_size"])
+            None if row["src_dev"] is None else (row["src_dev"], row["src_ino"], row["src_size"])
         )
         deletion = _Deletion(
             item=dict(key),
@@ -544,9 +554,7 @@ class DeletionExecutor:
             quarantine=None if missing else Path(row["quarantine_path"]),
             identity=identity,
         )
-        self._cleanup(
-            deletion, row["cover_art_id"], user, ["master_missing"] if missing else []
-        )
+        self._cleanup(deletion, row["cover_art_id"], user, ["master_missing"] if missing else [])
 
     def _cleanup(self, deletion: _Deletion, cover_art_id, user, final_details):
         """Post-commit storage cleanup. A failure leaves the committed journal
@@ -563,9 +571,10 @@ class DeletionExecutor:
                 except FileNotFoundError:
                     pass
                 else:
-                    if not stat.S_ISREG(st.st_mode) or (
-                        st.st_dev, st.st_ino, st.st_size
-                    ) != deletion.identity[:3]:
+                    if (
+                        not stat.S_ISREG(st.st_mode)
+                        or (st.st_dev, st.st_ino, st.st_size) != deletion.identity[:3]
+                    ):
                         return
                     os.unlink(quarantine)
                 self._at("after_unlink")
@@ -599,8 +608,9 @@ class DeletionWorker(PollingWorkerThread):
 
     thread_name = "deletion worker"
 
-    def __init__(self, executor, *, idle_poll_s, janitor=None, janitor_interval_s=None,
-                 clock=time.monotonic):
+    def __init__(
+        self, executor, *, idle_poll_s, janitor=None, janitor_interval_s=None, clock=time.monotonic
+    ):
         super().__init__(idle_poll_s=idle_poll_s)
         self._executor = executor
         self._janitor = janitor

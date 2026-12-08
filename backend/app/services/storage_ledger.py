@@ -40,8 +40,9 @@ logger = logging.getLogger(__name__)
 
 
 class InsufficientStorage(Exception):
-    def __init__(self, code, message, *, needed, available, limit=None, used=None,
-                 sizes_unknown=None):
+    def __init__(
+        self, code, message, *, needed, available, limit=None, used=None, sizes_unknown=None
+    ):
         super().__init__(message)
         self.code = code
         self.message = message
@@ -60,8 +61,16 @@ def _non_negative_int(name, value) -> None:
 
 
 class StorageLedger:
-    def __init__(self, database, *, path, floor_bytes, boot_id,
-                 default_limit_bytes: int | None, disk_usage=shutil.disk_usage):
+    def __init__(
+        self,
+        database,
+        *,
+        path,
+        floor_bytes,
+        boot_id,
+        default_limit_bytes: int | None,
+        disk_usage=shutil.disk_usage,
+    ):
         if not isinstance(boot_id, str) or not boot_id:
             # A NULL lease would look durable and never be reconciled.
             raise ValueError("boot_id must be a non-empty str")
@@ -100,9 +109,7 @@ class StorageLedger:
                 owner = totals.owner
                 limit = owner.limit_bytes
                 # Without a limit the sums were not read (None), and nothing is checked.
-                used = (
-                    owner.library_known + owner.counted - credit if limit is not None else None
-                )
+                used = owner.library_known + owner.counted - credit if limit is not None else None
                 # While sizes are unknown, only the known bytes are checked against the limit.
                 if limit is not None and used + counts > limit:
                     raise InsufficientStorage(
@@ -115,12 +122,14 @@ class StorageLedger:
                         sizes_unknown=owner.sizes_unknown,
                     )
             # What the live reservations hold is asked for with the bytes: one subtraction.
-            answer = room_for(self._path, nbytes + totals.reserved, self._floor,
-                              reader=self._disk_usage)
+            answer = room_for(
+                self._path, nbytes + totals.reserved, self._floor, reader=self._disk_usage
+            )
             if answer.answer is Room.UNKNOWN:
-                logger.warning("storage free space unreadable (%s)",
-                               type(answer.error).__name__ if answer.error is not None
-                               else "not a folder")  # nothing raised: the path is a file
+                logger.warning(
+                    "storage free space unreadable (%s)",
+                    type(answer.error).__name__ if answer.error is not None else "not a folder",
+                )  # nothing raised: the path is a file
                 raise InsufficientStorage(
                     "free_space_unknown",
                     "Free disk space could not be determined.",
@@ -138,8 +147,7 @@ class StorageLedger:
 
         return admit
 
-    def reserve(self, *, owner_id, purpose, nbytes, subject_ref=None, counts=None,
-                credit=0) -> int:
+    def reserve(self, *, owner_id, purpose, nbytes, subject_ref=None, counts=None, credit=0) -> int:
         self._validate(owner_id, purpose, nbytes)
         counts, credit = self._counted(purpose, nbytes, counts, credit)
         return self._database.reserve_storage(

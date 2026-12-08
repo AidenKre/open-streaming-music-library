@@ -15,7 +15,12 @@ from pathlib import Path
 from typing import Any, Optional
 
 from app import config
-from app.services.audio_identity import AudioIdentity, ExactAudioHash, FingerprintIdentity, compute_identity
+from app.services.audio_identity import (
+    AudioIdentity,
+    ExactAudioHash,
+    FingerprintIdentity,
+    compute_identity,
+)
 from app.core.job_runtime import CancelTokens
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import UploadValidationWorker, probe_upload, upload_check_level
@@ -34,10 +39,22 @@ def new_uuid() -> str:
 STAGE_COLUMNS = ("part_path", "updated_at")  # the columns a caller may set in the insert
 
 
-def stage_item(db, uploads_root: Path, *, owner_id: Optional[int] = None, content: bytes = b"audio-A",
-               batch_uuid: Optional[str] = None, item_uuid: Optional[str] = None, filename: str = "a.flac",
-               state: str = "validating", lease: Optional[str] = None, progress_at: Optional[int] = None,
-               batch_created_at: int = 100, record_source: bool = True, **columns) -> dict:
+def stage_item(
+    db,
+    uploads_root: Path,
+    *,
+    owner_id: Optional[int] = None,
+    content: bytes = b"audio-A",
+    batch_uuid: Optional[str] = None,
+    item_uuid: Optional[str] = None,
+    filename: str = "a.flac",
+    state: str = "validating",
+    lease: Optional[str] = None,
+    progress_at: Optional[int] = None,
+    batch_created_at: int = 100,
+    record_source: bool = True,
+    **columns,
+) -> dict:
     """One staged item (and its batch, if new) as the upload PUT leaves it. ``columns``
     (only ``STAGE_COLUMNS``) are written with the insert. Without ``record_source``
     the file is still planted and returned, but the row records no ``source_path``
@@ -53,32 +70,63 @@ def stage_item(db, uploads_root: Path, *, owner_id: Optional[int] = None, conten
     folder.mkdir(parents=True, exist_ok=True)
     source = folder / "source"
     source.write_bytes(content)
-    sql(db, "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?)", (owner, batch, batch_created_at, batch_created_at))
+    sql(
+        db,
+        "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?)",
+        (owner, batch, batch_created_at, batch_created_at),
+    )
     row = {"updated_at": 100, **columns}
     extra = [name for name in STAGE_COLUMNS if name in row]
-    sql(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
-            "expected_bytes, expected_sha256, received_bytes, received_sha256, source_path, state, "
-            f"lease_boot_id, created_at, progress_at, {', '.join(extra)}) "
-            f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {', '.join('?' * len(extra))})",
-        (owner, item, batch, filename, n, len(content), hashlib.sha256(content).hexdigest(), len(content),
-         hashlib.sha256(content).hexdigest(), str(source) if record_source else None, state, lease, 100,
-         progress_at if progress_at is not None else 1000 + n, *(row[name] for name in extra)))
+    sql(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
+        "expected_bytes, expected_sha256, received_bytes, received_sha256, source_path, state, "
+        f"lease_boot_id, created_at, progress_at, {', '.join(extra)}) "
+        f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {', '.join('?' * len(extra))})",
+        (
+            owner,
+            item,
+            batch,
+            filename,
+            n,
+            len(content),
+            hashlib.sha256(content).hexdigest(),
+            len(content),
+            hashlib.sha256(content).hexdigest(),
+            str(source) if record_source else None,
+            state,
+            lease,
+            100,
+            progress_at if progress_at is not None else 1000 + n,
+            *(row[name] for name in extra),
+        ),
+    )
     if record_source:
-        sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-                "created_at) VALUES (?, ?, ?, ?, NULL, 0)", (owner, UPLOAD_SOURCE, item, len(content)))
+        sql(
+            db,
+            "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
+            "created_at) VALUES (?, ?, ?, ?, NULL, 0)",
+            (owner, UPLOAD_SOURCE, item, len(content)),
+        )
     return {"owner_id": owner, "item_uuid": item, "batch_uuid": batch, "source": source}
 
 
 def item_row(db, staged: dict) -> dict:
-    [row] = sql(db, "SELECT * FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-                (staged["owner_id"], staged["item_uuid"]))
+    [row] = sql(
+        db,
+        "SELECT * FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return row
 
 
 def identity_row(db, staged: dict) -> Optional[dict]:
-    rows = sql(db, "SELECT * FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
-               (staged["owner_id"], staged["item_uuid"]))
+    rows = sql(
+        db,
+        "SELECT * FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return rows[0] if rows else None
 
 
@@ -88,17 +136,42 @@ def report_of(db, staged: dict) -> Optional[dict]:
 
 
 def source_rows(db, staged: dict) -> list[dict]:
-    return sql(db, "SELECT purpose, bytes FROM storage_reservations WHERE owner_id = ? AND subject_ref = ?",
-               (staged["owner_id"], staged["item_uuid"]))
+    return sql(
+        db,
+        "SELECT purpose, bytes FROM storage_reservations WHERE owner_id = ? AND subject_ref = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
 
 
-def detected(codec="flac", *, duration_s: Optional[float] = 12.5, mime="audio/flac", container="flac",
-             title="Airbag") -> dict:
+def detected(
+    codec="flac",
+    *,
+    duration_s: Optional[float] = 12.5,
+    mime="audio/flac",
+    container="flac",
+    title="Airbag",
+) -> dict:
     return {
-        "v": 1, "container": container, "codec": codec, "mime": mime, "duration_s": duration_s,
-        "bitrate_kbps": 900.0, "sample_rate_hz": 44100, "channels": 2, "has_album_art": False,
-        "tags": {"title": title, "artist": "Radiohead", "album": "OK Computer", "album_artist": None,
-                 "date": None, "year": None, "genre": None, "track_number": None, "disc_number": None},
+        "v": 1,
+        "container": container,
+        "codec": codec,
+        "mime": mime,
+        "duration_s": duration_s,
+        "bitrate_kbps": 900.0,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "has_album_art": False,
+        "tags": {
+            "title": title,
+            "artist": "Radiohead",
+            "album": "OK Computer",
+            "album_artist": None,
+            "date": None,
+            "year": None,
+            "genre": None,
+            "track_number": None,
+            "disc_number": None,
+        },
     }
 
 
@@ -157,8 +230,10 @@ class FakeCompute:
         if call["fingerprinter"] is not None:
             fingerprint = self.prints.get(content, print_of())
         return AudioIdentity(
-            exact=self.exact.get(content, exact_for(content)), tool_versions="ffmpeg 8.1",
-            computed_at=1700, fingerprint=fingerprint,
+            exact=self.exact.get(content, exact_for(content)),
+            tool_versions="ffmpeg 8.1",
+            computed_at=1700,
+            fingerprint=fingerprint,
         )
 
 
@@ -177,13 +252,29 @@ class FakeRegistry:
 FINGERPRINTER = object()  # a "tool present" marker; the fake compute never calls it
 
 
-def make_worker(db, uploads_root: Path, *, probe=None, compute=None, fingerprinter=None, boot_id=BOOT,
-                tokens=None, registry=None, **kwargs) -> UploadValidationWorker:
+def make_worker(
+    db,
+    uploads_root: Path,
+    *,
+    probe=None,
+    compute=None,
+    fingerprinter=None,
+    boot_id=BOOT,
+    tokens=None,
+    registry=None,
+    **kwargs,
+) -> UploadValidationWorker:
     kwargs.setdefault("settings", config.settings)
     return UploadValidationWorker(
-        db, uploads_root=uploads_root, boot_id=boot_id, tokens=tokens or CancelTokens(),
-        registry=registry or FakeRegistry(), fingerprinter=fingerprinter,
-        probe=probe or FakeProbe(), compute_identity=compute or FakeCompute(), **kwargs,
+        db,
+        uploads_root=uploads_root,
+        boot_id=boot_id,
+        tokens=tokens or CancelTokens(),
+        registry=registry or FakeRegistry(),
+        fingerprinter=fingerprinter,
+        probe=probe or FakeProbe(),
+        compute_identity=compute or FakeCompute(),
+        **kwargs,
     )
 
 
@@ -191,8 +282,22 @@ class CheckPool(SourcePoolRig):
     """The checkers' pool: one ``upload_check`` level on ``check_queue_level``;
     its wake wakes every worker built through ``worker``."""
 
-    def __init__(self, db, *, hard_maximum: int = 2, budget: Optional[int] = None, boot_id: str = BOOT,
-                 query=None):
-        super().__init__(db, source="upload_check", queue_level=lambda **kw: upload_check_level(db, **kw),
-                         make_worker=make_worker, hard_maximum=hard_maximum, budget=budget,
-                         boot_id=boot_id, query=query)
+    def __init__(
+        self,
+        db,
+        *,
+        hard_maximum: int = 2,
+        budget: Optional[int] = None,
+        boot_id: str = BOOT,
+        query=None,
+    ):
+        super().__init__(
+            db,
+            source="upload_check",
+            queue_level=lambda **kw: upload_check_level(db, **kw),
+            make_worker=make_worker,
+            hard_maximum=hard_maximum,
+            budget=budget,
+            boot_id=boot_id,
+            query=query,
+        )

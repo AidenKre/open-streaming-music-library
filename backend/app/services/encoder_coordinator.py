@@ -58,6 +58,7 @@ class PrefetchOutcome(enum.Enum):
     SKIPPED_ORIGINAL = "skipped_original"
     INVALID = "invalid"
 
+
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal
 from app.services.encoded_cache import CACHE_FILE_SUFFIX, EncodedCache
@@ -135,6 +136,7 @@ class EncodeResult:
     making transcoding pointless). Callers must use the source codec's MIME
     type, not ``audio/mp4``, when ``transcoded`` is False.
     """
+
     path: Path
     # None when the source's bitrate is unknown (passthrough of a file
     # ffprobe reported no bitrate for).
@@ -145,6 +147,7 @@ class EncodeResult:
 @dataclass(frozen=True)
 class GenerationToken:
     """An encode cache's per-uuid generation, captured before the row is read."""
+
     cache: EncodedCache
     uuid_id: str
     generation: int
@@ -163,11 +166,12 @@ def _require_pool(pool: Optional[WorkPool]) -> WorkPool:
 
 # ── Priority pool ─────────────────────────────────────────────────────────────
 
+
 @dataclass(order=True)
 class _Task:
     priority: int
-    neg_seq: int          # negated seq so higher seq → wins within same priority (LIFO)
-    fn: Any = field(compare=False, default=None)   # None = shutdown sentinel
+    neg_seq: int  # negated seq so higher seq → wins within same priority (LIFO)
+    fn: Any = field(compare=False, default=None)  # None = shutdown sentinel
     args: tuple = field(compare=False, default_factory=tuple)
     kwargs: dict = field(compare=False, default_factory=dict)
 
@@ -184,6 +188,7 @@ class _PriorityPool:
     _submit_warm), not here.
     Within each level the newest submitted task runs first (LIFO).
     """
+
     PRIORITY_HIGH = 0
     PRIORITY_LOW = 1
 
@@ -207,7 +212,7 @@ class _PriorityPool:
     def _loop(self) -> None:
         while True:
             task = self._q.get()
-            if task.fn is None:   # shutdown sentinel
+            if task.fn is None:  # shutdown sentinel
                 return
             try:
                 task.fn(*task.args, **task.kwargs)
@@ -230,6 +235,7 @@ class _PriorityPool:
 
 
 # ── Coordinator ───────────────────────────────────────────────────────────────
+
 
 @dataclass
 class EncoderCoordinator:
@@ -271,9 +277,7 @@ class EncoderCoordinator:
         self._scratch_dir = self.cache.ctx.cache_dir / SCRATCH_DIR_NAME
         self._scratch_dir.mkdir(parents=True, exist_ok=True)
         self._owns_registry = self.registry is None
-        self._registry = (
-            FfmpegProcessRegistry() if self.registry is None else self.registry
-        )
+        self._registry = FfmpegProcessRegistry() if self.registry is None else self.registry
 
     def shutdown(self) -> None:
         """Drop the queued work; with its own registry, also kill every encode's
@@ -322,7 +326,8 @@ class EncoderCoordinator:
 
         if default_cache is not None:
             self._executor.submit(
-                self._delete_default_cache_files, default_cache,
+                self._delete_default_cache_files,
+                default_cache,
                 priority=_PriorityPool.PRIORITY_LOW,
             )
 
@@ -356,7 +361,12 @@ class EncoderCoordinator:
 
     def _submit_warm(self, uuid_id: str, quality: str, generation: int) -> None:
         submit_for(
-            _require_pool(self.pool), WorkSource.WARMUP, self._warm_one, uuid_id, quality, generation,
+            _require_pool(self.pool),
+            WorkSource.WARMUP,
+            self._warm_one,
+            uuid_id,
+            quality,
+            generation,
         )
 
     # ── Cache tier helpers ────────────────────────────────────────────────
@@ -397,9 +407,7 @@ class EncoderCoordinator:
                 return True
         return self.cache.has(uuid_id, quality)
 
-    def capture_generation(
-        self, uuid_id: str, quality: str, *, owner_id: int
-    ) -> GenerationToken:
+    def capture_generation(self, uuid_id: str, quality: str, *, owner_id: int) -> GenerationToken:
         """Capture the target cache's generation; call before resolving the row."""
         cache = self._write_cache(quality, owner_id)
         return GenerationToken(cache, uuid_id, cache.generation(uuid_id))
@@ -551,7 +559,12 @@ class EncoderCoordinator:
         )
 
     def _transcode_counted(
-        self, source: Path, scratch: Path, bitrate: int, options: ToolOptions, cause: EncodeCause,
+        self,
+        source: Path,
+        scratch: Path,
+        bitrate: int,
+        options: ToolOptions,
+        cause: EncodeCause,
     ) -> bool:
         """Run the transcode; a stream's or a prefetch's counts as playback on
         the work pool while it runs."""
@@ -584,7 +597,10 @@ class EncoderCoordinator:
         if self._has_cached(uuid_id, quality):
             return PrefetchOutcome.ALREADY_CACHED
         self._executor.submit(
-            self._prefetch_one, uuid_id, quality, source_bitrate_kbps,
+            self._prefetch_one,
+            uuid_id,
+            quality,
+            source_bitrate_kbps,
             priority=_PriorityPool.PRIORITY_HIGH,
         )
         return PrefetchOutcome.QUEUED
@@ -610,7 +626,8 @@ class EncoderCoordinator:
 
         if old_default_cache is not None:
             self._executor.submit(
-                self._delete_default_cache_files, old_default_cache,
+                self._delete_default_cache_files,
+                old_default_cache,
                 priority=_PriorityPool.PRIORITY_LOW,
             )
 
@@ -663,8 +680,12 @@ class EncoderCoordinator:
             if owner is None:
                 return
             self.encode_for_stream(
-                uuid_id, quality, source_bitrate_kbps, owner_id=owner,
-                cause=EncodeCause.PREFETCH, held=ToolLane.PLAYBACK,
+                uuid_id,
+                quality,
+                source_bitrate_kbps,
+                owner_id=owner,
+                cause=EncodeCause.PREFETCH,
+                held=ToolLane.PLAYBACK,
             )
         except Exception as e:
             # Background prefetches must never propagate.
@@ -738,11 +759,16 @@ class EncoderCoordinator:
         try:
             stored_bitrate = (
                 self.stored_bitrate_lookup(uuid_id)
-                if self.stored_bitrate_lookup is not None else None
+                if self.stored_bitrate_lookup is not None
+                else None
             )
             self.encode_for_stream(
-                uuid_id, quality, stored_bitrate, owner_id=self.admin_owner_id,
-                cause=EncodeCause.WARMUP, held=slot,
+                uuid_id,
+                quality,
+                stored_bitrate,
+                owner_id=self.admin_owner_id,
+                cause=EncodeCause.WARMUP,
+                held=slot,
             )
         except Exception as e:
             logger.debug("warm-up encode failed: %s", type(e).__name__)

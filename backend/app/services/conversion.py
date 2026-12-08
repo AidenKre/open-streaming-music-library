@@ -85,12 +85,10 @@ AUDIO_CHECK_STOPPED_ERROR = (
     "Conversion stopped before its audio check finished, so the original was kept."
 )
 AUDIO_UNREADABLE_ERROR = (
-    "Conversion stopped: the converted audio could not be read back, "
-    "so the original was kept."
+    "Conversion stopped: the converted audio could not be read back, so the original was kept."
 )
 AUDIO_MISMATCH_ERROR = (
-    "Conversion stopped: the converted audio did not match the original, "
-    "so the original was kept."
+    "Conversion stopped: the converted audio did not match the original, so the original was kept."
 )
 AUDIO_UNVERIFIED_ERROR = (
     "Conversion stopped: the converted audio could not be verified against "
@@ -104,13 +102,9 @@ SOURCE_DAMAGED_ERROR = (
 # the original is still the track's file.
 CONVERSION_FAILED_ERROR = "The conversion failed. The original was kept."
 TRACK_DELETING_ERROR = "This track is being deleted, so it was not converted."
-MASTER_MISSING_ERROR = (
-    "The track's file is missing on the server, so it was not converted."
-)
+MASTER_MISSING_ERROR = "The track's file is missing on the server, so it was not converted."
 TRACK_GONE_ERROR = "This track no longer exists, so it was not converted."
-OUTSIDE_LIBRARY_ERROR = (
-    "This track's file is outside the library folder, so it was not converted."
-)
+OUTSIDE_LIBRARY_ERROR = "This track's file is outside the library folder, so it was not converted."
 # The places a job's run refuses, each with the sentence that is true for it: the
 # track's own file (OUTSIDE_LIBRARY_ERROR), the name the converted file would
 # take, and the owner's library folder.
@@ -135,12 +129,10 @@ TAG_WRITE_FAILED_ERROR = (
     "so the original was kept."
 )
 WRITE_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be written to disk, "
-    "so the original was kept."
+    "Conversion stopped: the converted file could not be written to disk, so the original was kept."
 )
 PLACEMENT_FAILED_ERROR = (
-    "Conversion stopped: the converted file could not be put in place, "
-    "so the original was kept."
+    "Conversion stopped: the converted file could not be put in place, so the original was kept."
 )
 TARGET_FILE_TAKEN_ERROR = (
     "A file already exists where the converted file would go, so the track was not converted."
@@ -159,8 +151,7 @@ CONVERSION_DISK_FULL_ERROR = (
 # A same-file swap that was refused is taken back once: the conversion fails and
 # says to convert again.
 SWAP_REFUSED_ERROR = (
-    "The converted file could not replace the original, so the original was kept. "
-    "Convert it again."
+    "The converted file could not replace the original, so the original was kept. Convert it again."
 )
 # Only when that could not be taken back: the committed conversion and
 # its journal row stay, and every start reads the row again: it settles the job
@@ -207,9 +198,7 @@ class LibraryFolderUnusable(Exception):
     cannot be entered or read."""
 
 
-def master_is_there(
-    source: Path, root: Optional[Path], *, owner_id: Optional[int] = None
-) -> bool:
+def master_is_there(source: Path, root: Optional[Path], *, owner_id: Optional[int] = None) -> bool:
     """Whether the track's file is there: False only when it is missing. A file
     that cannot be examined is never missing: the folder is probed again to
     tell whose problem it is. With ``owner_id`` a refusal of access is named
@@ -302,8 +291,15 @@ class _KeptFailure:
     state. Refused again, it waits again; landed or moved on, its wait ends. No
     new run of the job."""
 
-    def __init__(self, database: Database, waiting_work: Any, job_id: int, owner_id: int,
-                 text: str, retryable: bool):
+    def __init__(
+        self,
+        database: Database,
+        waiting_work: Any,
+        job_id: int,
+        owner_id: int,
+        text: str,
+        retryable: bool,
+    ):
         self._database = database
         self._waiting = waiting_work
         self._job_id = job_id
@@ -318,7 +314,10 @@ class _KeptFailure:
     def __call__(self) -> None:
         try:
             self._database.mark_conversion_job_failed(
-                self._job_id, self._text, owner_id=self._owner_id, expect="running",
+                self._job_id,
+                self._text,
+                owner_id=self._owner_id,
+                expect="running",
                 retryable=self._retryable,
             )
         except Exception:
@@ -343,7 +342,8 @@ class ConversionJobStatus(enum.Enum):
 
 def _audio_stream_count(raw: Optional[dict]) -> int:
     return sum(
-        1 for st in (raw or {}).get("streams", [])
+        1
+        for st in (raw or {}).get("streams", [])
         if {k.lower(): v for k, v in st.items()}.get("codec_type") == "audio"
     )
 
@@ -393,14 +393,16 @@ def _probe_intrinsic_fields(
         # What it reads as is for the log; a person reads the job's text.
         logger.warning(
             "the converted file reads as %s, not as %s",
-            metadata.codec if metadata is not None else "nothing readable", target_codec,
+            metadata.codec if metadata is not None else "nothing readable",
+            target_codec,
         )
         raise ConversionFailed(CONVERSION_FAILED_ERROR)
     return metadata.codec, metadata.bitrate_kbps, metadata.sample_rate_hz, metadata.channels
 
 
-def _estimate_output_bytes(track: Track, source_size: int, target_codec: str,
-                           target_bitrate_kbps: Optional[int]) -> int:
+def _estimate_output_bytes(
+    track: Track, source_size: int, target_codec: str, target_bitrate_kbps: Optional[int]
+) -> int:
     meta = track.metadata
     duration = meta.duration or 0.0
     if is_lossy(target_codec) and target_bitrate_kbps and duration > 0:
@@ -434,9 +436,14 @@ def _art_bytes(library: Library, track: Track) -> Optional[int]:
         return None
 
 
-def _reservation_bytes(track: Track, source: Path, target_codec: str,
-                       target_bitrate_kbps: Optional[int], *,
-                       art_bytes: Optional[int] = None) -> int:
+def _reservation_bytes(
+    track: Track,
+    source: Path,
+    target_codec: str,
+    target_bitrate_kbps: Optional[int],
+    *,
+    art_bytes: Optional[int] = None,
+) -> int:
     """Peak usage is the transcoded temp + the tag-baked temp side by side
     (the final move is a same-filesystem rename, the old master already
     exists), so reserve ~2x the estimated output plus headroom. The picture is
@@ -482,8 +489,12 @@ def _master_identity(path: Path) -> Optional[tuple]:
     return None if own is None or read_as is None else (own, read_as)
 
 
-def _validate_request(track: Track, target_codec: str, target_bitrate_kbps: Optional[int],
-                      available_encoders: FrozenSet[str]) -> None:
+def _validate_request(
+    track: Track,
+    target_codec: str,
+    target_bitrate_kbps: Optional[int],
+    available_encoders: FrozenSet[str],
+) -> None:
     if target_codec not in SUPPORTED_TARGET_CODECS or target_codec not in available_encoders:
         raise ConversionRequestInvalid(
             f"unsupported or unavailable target codec: {target_codec}",
@@ -614,7 +625,10 @@ class ConversionOrchestrator:
         """Finish this track's kept journal rows at runtime; the caller holds the
         track lock."""
         finish_track_journal_rows(
-            library, uuid_id, self.music_library_dir, self.identity_signal,
+            library,
+            uuid_id,
+            self.music_library_dir,
+            self.identity_signal,
             self.pending_old_masters,
         )
 
@@ -669,8 +683,11 @@ class ConversionOrchestrator:
             if refused is not None:
                 if library.root is not None:
                     report_permission_refusal(
-                        user_id=library.owner_id, root=library.root, path=source,
-                        attempt=OPEN_FOR_READING, exc=refused,
+                        user_id=library.owner_id,
+                        root=library.root,
+                        path=source,
+                        attempt=OPEN_FOR_READING,
+                        exc=refused,
                     )
                 raise TrackFileUnreadable(refused=True) from refused
 
@@ -687,15 +704,22 @@ class ConversionOrchestrator:
             self.staging_dir.mkdir(parents=True, exist_ok=True)
             # Read-only: a queued job holds nothing; the run reserves.
             self.storage_ledger.check(
-                owner_id=library.owner_id, purpose=CONVERSION,
+                owner_id=library.owner_id,
+                purpose=CONVERSION,
                 nbytes=_reservation_bytes(
-                    track, source, target_codec, target_bitrate_kbps,
+                    track,
+                    source,
+                    target_codec,
+                    target_bitrate_kbps,
                     art_bytes=_art_bytes(library, track),
                 ),
             )
 
             job_id = library.insert_conversion_job(
-                uuid_id, target_codec, CODEC_TO_EXT[target_codec], target_bitrate_kbps,
+                uuid_id,
+                target_codec,
+                CODEC_TO_EXT[target_codec],
+                target_bitrate_kbps,
                 base_revision=base_revision,
             )
         self.encoder_coordinator.submit_conversion(self._claim_and_run)
@@ -706,9 +730,7 @@ class ConversionOrchestrator:
         queue doesn't survive a restart). Each claimed job re-validates when it
         starts."""
         deleting = self.database.get_deleting_user_ids()
-        for job in self.database.list_conversion_jobs_with_status(
-            "queued", owner_id=ANY_OWNER
-        ):
+        for job in self.database.list_conversion_jobs_with_status("queued", owner_id=ANY_OWNER):
             if job["owner_id"] in deleting:
                 continue
             self.encoder_coordinator.submit_conversion(self._claim_and_run)
@@ -736,9 +758,7 @@ class ConversionOrchestrator:
         back does not keep the others ``running``; the first error is raised
         after the last, so the stop still reports it."""
         first_error = None
-        for job in self.database.list_conversion_jobs_with_status(
-            "running", owner_id=ANY_OWNER
-        ):
+        for job in self.database.list_conversion_jobs_with_status("running", owner_id=ANY_OWNER):
             try:
                 self.database.requeue_conversion_job(job["id"], owner_id=job["owner_id"])
             except Exception as e:
@@ -783,7 +803,14 @@ class ConversionOrchestrator:
         if isinstance(e, InsufficientDiskSpace):
             return True
         if isinstance(
-            e, (TrackPendingDeletion, PathEscapesRoot, MasterNotFound, TargetPathTaken, NoOpConversion)
+            e,
+            (
+                TrackPendingDeletion,
+                PathEscapesRoot,
+                MasterNotFound,
+                TargetPathTaken,
+                NoOpConversion,
+            ),
         ):
             return False
         return True
@@ -816,10 +843,16 @@ class ConversionOrchestrator:
         failed, and no claim is owed (every queued job has its own call)."""
         logger.error("conversion failed: %s", type(e).__name__)
         # The job's own text when its first write was refused: the server knew the reason.
-        text, retryable = self._refused_texts.pop(job["id"], None) or (CONVERSION_FAILED_ERROR, True)
+        text, retryable = self._refused_texts.pop(job["id"], None) or (
+            CONVERSION_FAILED_ERROR,
+            True,
+        )
         try:
             self.database.mark_conversion_job_failed(
-                job["id"], text, owner_id=job["owner_id"], expect="running",
+                job["id"],
+                text,
+                owner_id=job["owner_id"],
+                expect="running",
                 retryable=retryable,
             )
         except Exception as mark_error:
@@ -943,9 +976,14 @@ class ConversionOrchestrator:
         track, root, source, dest = self._preflight(library, job)
         self.staging_dir.mkdir(parents=True, exist_ok=True)
         reservation = self.storage_ledger.reserve(
-            owner_id=library.owner_id, purpose=CONVERSION,
+            owner_id=library.owner_id,
+            purpose=CONVERSION,
             nbytes=_reservation_bytes(
-                track, source, target_codec, target_bitrate, art_bytes=_art_bytes(library, track),
+                track,
+                source,
+                target_codec,
+                target_bitrate,
+                art_bytes=_art_bytes(library, track),
             ),
             subject_ref=str(job_id),
         )
@@ -953,8 +991,11 @@ class ConversionOrchestrator:
         # (and unlink) a temp an earlier job's journal row still owns.
         ext = "." + CODEC_TO_EXT[target_codec]
         run = _Run(
-            job_id=job_id, uuid_id=uuid_id, target_codec=target_codec,
-            target_bitrate=target_bitrate, slot=slot,
+            job_id=job_id,
+            uuid_id=uuid_id,
+            target_codec=target_codec,
+            target_bitrate=target_bitrate,
+            slot=slot,
             transcoded_temp=self.staging_dir / f"{uuid_id}.{job_id}.convert{ext}",
             tagged_temp=self.staging_dir / f"{uuid_id}.{job_id}.tagged{ext}",
         )
@@ -998,7 +1039,9 @@ class ConversionOrchestrator:
             dest = _resolve_dest(source, target_codec, self._named_by_another_track(uuid_id))
         except TargetPathTaken as e:
             raise ConversionFailed(
-                TARGET_FILE_TAKEN_ERROR if e.taken_by == TAKEN_BY_FILE else TARGET_TRACK_TAKEN_ERROR,
+                TARGET_FILE_TAKEN_ERROR
+                if e.taken_by == TAKEN_BY_FILE
+                else TARGET_TRACK_TAKEN_ERROR,
                 retryable=False,
             ) from e
         assert_within(source, root)
@@ -1019,9 +1062,7 @@ class ConversionOrchestrator:
         folder that cannot be entered says so. A missing user row raises here
         and fails the job."""
         try:
-            root = library_root(
-                self.music_library_dir, self.database.get_user(library.owner_id)
-            )
+            root = library_root(self.music_library_dir, self.database.get_user(library.owner_id))
         except PathEscapesRoot as e:
             raise ConversionFailed(LIBRARY_FOLDER_ERROR, retryable=False) from e
         refusal = folder_entry_refusal(root)
@@ -1033,9 +1074,7 @@ class ConversionOrchestrator:
         return root
 
     @staticmethod
-    def _require_readable_master(
-        library: Library, uuid_id: str, source: Path, root: Path
-    ) -> None:
+    def _require_readable_master(library: Library, uuid_id: str, source: Path, root: Path) -> None:
         """The master is there and the system lets the server open it."""
         try:
             there = master_is_there(source, root, owner_id=library.owner_id)
@@ -1051,8 +1090,11 @@ class ConversionOrchestrator:
         refused = read_refusal(source)
         if refused is not None:
             report_permission_refusal(
-                user_id=library.owner_id, root=root, path=source,
-                attempt=OPEN_FOR_READING, exc=refused,
+                user_id=library.owner_id,
+                root=root,
+                path=source,
+                attempt=OPEN_FOR_READING,
+                exc=refused,
             )
             raise ConversionFailed(PERMISSION_REFUSED_MESSAGE, retryable=False) from refused
 
@@ -1071,8 +1113,13 @@ class ConversionOrchestrator:
             library, run.uuid_id, source, track, run.target_codec, run.job_id, raw_probe, run.slot
         )
         result = transcode(
-            source, run.transcoded_temp, run.target_codec, run.target_bitrate,
-            source_params=source_params, strip_video=False, options=self._tool_options(run),
+            source,
+            run.transcoded_temp,
+            run.target_codec,
+            run.target_bitrate,
+            source_params=source_params,
+            strip_video=False,
+            options=self._tool_options(run),
         )
         self._raise_if_cancelled(library, run.job_id)
         if not result.ok:
@@ -1093,12 +1140,15 @@ class ConversionOrchestrator:
         database-only edit leaves stale. An empty column is left out, not
         cleared: the database cannot tell "cleared" from "never read"."""
         fields = {
-            col: value for col in EDITABLE_METADATA_COLUMNS
+            col: value
+            for col in EDITABLE_METADATA_COLUMNS
             if (value := getattr(track.metadata, col)) is not None
         }
         try:
             write_metadata_tags(
-                run.transcoded_temp, run.tagged_temp, build_ffmpeg_tags(fields),
+                run.transcoded_temp,
+                run.tagged_temp,
+                build_ffmpeg_tags(fields),
                 options=self._tool_options(run),
             )
         except TagWriteError as e:
@@ -1165,8 +1215,13 @@ class ConversionOrchestrator:
         return current
 
     def _place_at_new_path(
-        self, library: Library, run: _Run, converted: _Converted,
-        source: Path, dest: Path, root: Path,
+        self,
+        library: Library,
+        run: _Run,
+        converted: _Converted,
+        source: Path,
+        dest: Path,
+        root: Path,
     ) -> None:
         """Commit the conversion with the staged copy moved to ``dest``. The
         caller holds the track lock."""
@@ -1186,29 +1241,47 @@ class ConversionOrchestrator:
         def commit():
             stat = audio_identity.stat_snapshot(dest)
             return library.complete_conversion_job(
-                run.job_id, run.uuid_id, converted.codec, converted.bitrate_kbps,
-                converted.sample_rate_hz, converted.channels,
+                run.job_id,
+                run.uuid_id,
+                converted.codec,
+                converted.bitrate_kbps,
+                converted.sample_rate_hz,
+                converted.channels,
                 file_path=str(dest),
-                identity=converted.identity, audio_unchanged=converted.audio_unchanged,
-                stat=stat, file_size=audio_identity.snapshot_size(stat),
+                identity=converted.identity,
+                audio_unchanged=converted.audio_unchanged,
+                stat=stat,
+                file_size=audio_identity.snapshot_size(stat),
             )
 
         try:
             # A commit that raises (a cancel in the meantime included) is undone
             # by the sequence: the copy goes back to staging, the old master stays.
             move_to_new_path(
-                library, run.uuid_id, intent="convert", source=source, dest=dest,
-                staged=run.tagged_temp, root=root,
+                library,
+                run.uuid_id,
+                intent="convert",
+                source=source,
+                dest=dest,
+                staged=run.tagged_temp,
+                root=root,
                 pending_old_masters=self.pending_old_masters,
-                commit=commit, release_staged=release_staged, after_commit=after_commit,
+                commit=commit,
+                release_staged=release_staged,
+                after_commit=after_commit,
             )
         except MoveRefused as refused:
             raise self._placement_error(library, run.uuid_id, root, dest, refused) from None
         self._notify_identity()
 
     def _swap_in_place(
-        self, library: Library, run: _Run, converted: _Converted,
-        current: Track, source: Path, root: Path,
+        self,
+        library: Library,
+        run: _Run,
+        converted: _Converted,
+        current: Track,
+        source: Path,
+        root: Path,
     ) -> None:
         """Commit the conversion and replace the master at its own path by the
         staged copy. The caller holds the track lock; ``current`` is the track
@@ -1218,9 +1291,14 @@ class ConversionOrchestrator:
         # means "database advanced": what start-up recovery assumes when it
         # redoes a pending replace. From here the journal owns the staged copy.
         _, entry = library.complete_conversion_job(
-            run.job_id, run.uuid_id, converted.codec, converted.bitrate_kbps,
-            converted.sample_rate_hz, converted.channels,
-            file_path=None, inplace_journal=(str(source), str(staged)),
+            run.job_id,
+            run.uuid_id,
+            converted.codec,
+            converted.bitrate_kbps,
+            converted.sample_rate_hz,
+            converted.channels,
+            file_path=None,
+            inplace_journal=(str(source), str(staged)),
             file_size=audio_identity.snapshot_size(audio_identity.stat_snapshot(staged)),
         )
         run.committed = True
@@ -1245,7 +1323,9 @@ class ConversionOrchestrator:
         self._evict(run.uuid_id)
         try:
             library.write_conversion_identity(
-                run.uuid_id, converted.identity, audio_unchanged=converted.audio_unchanged,
+                run.uuid_id,
+                converted.identity,
+                audio_unchanged=converted.audio_unchanged,
                 stat=audio_identity.stat_snapshot(source),
             )
         except Exception as e:
@@ -1253,15 +1333,23 @@ class ConversionOrchestrator:
             # (when idle) or start-up recovery mark the identity stale.
             logger.warning(
                 "conversion identity write failed for %s: %s",
-                run.uuid_id, type(e).__name__,
+                run.uuid_id,
+                type(e).__name__,
             )
             return
         library.delete_journal_entry(entry)
         self._notify_identity()
 
     def _swap_failed(
-        self, library: Library, run: _Run, entry: int, current: Track, source: Path,
-        root: Path, original: Optional[tuple], error: OSError,
+        self,
+        library: Library,
+        run: _Run,
+        entry: int,
+        current: Track,
+        source: Path,
+        root: Path,
+        original: Optional[tuple],
+        error: OSError,
     ) -> None:
         """The one attempt at the swap failed: say why once, and take the commit
         back so the conversion fails and the original is kept. ``original`` is
@@ -1270,19 +1358,26 @@ class ConversionOrchestrator:
         if refused:
             # The operator's one line for this path is the whole report.
             report_permission_refusal(
-                user_id=library.owner_id, root=root, path=source,
-                attempt=OPEN_FOR_WRITING, exc=error,
+                user_id=library.owner_id,
+                root=root,
+                path=source,
+                attempt=OPEN_FOR_WRITING,
+                exc=error,
             )
         else:
             logger.warning(
-                "conversion of %s: the converted file could not replace"
-                " the original (%s)", run.uuid_id, type(error).__name__,
+                "conversion of %s: the converted file could not replace the original (%s)",
+                run.uuid_id,
+                type(error).__name__,
             )
         self._undo_refused_swap(
-            library, run.job_id, run.uuid_id, entry, current, run.tagged_temp,
-            original_in_place=(
-                original is not None and _master_identity(source) == original
-            ),
+            library,
+            run.job_id,
+            run.uuid_id,
+            entry,
+            current,
+            run.tagged_temp,
+            original_in_place=(original is not None and _master_identity(source) == original),
             original_size=None if original is None else original[1][2],
             refused=refused,
         )
@@ -1318,8 +1413,16 @@ class ConversionOrchestrator:
         return ConversionFailed(PLACEMENT_FAILED_ERROR)
 
     def _undo_refused_swap(
-        self, library: Library, job_id: int, uuid_id: str, entry: int, before: Track,
-        staged: Path, *, original_in_place: bool, original_size: Optional[int],
+        self,
+        library: Library,
+        job_id: int,
+        uuid_id: str,
+        entry: int,
+        before: Track,
+        staged: Path,
+        *,
+        original_in_place: bool,
+        original_size: Optional[int],
         refused: Optional[PermissionError] = None,
     ) -> None:
         """The same-file swap was refused after its commit: take the commit back.
@@ -1352,23 +1455,30 @@ class ConversionOrchestrator:
             meta = before.metadata
             try:
                 undone = library.undo_inplace_conversion(
-                    job_id, uuid_id, entry,
+                    job_id,
+                    uuid_id,
+                    entry,
                     SWAP_REFUSED_ERROR if refused is None else PERMISSION_REFUSED_MESSAGE,
-                    codec=meta.codec, bitrate_kbps=meta.bitrate_kbps,
-                    sample_rate_hz=meta.sample_rate_hz, channels=meta.channels,
-                    file_size=original_size, retryable=refused is None,
+                    codec=meta.codec,
+                    bitrate_kbps=meta.bitrate_kbps,
+                    sample_rate_hz=meta.sample_rate_hz,
+                    channels=meta.channels,
+                    file_size=original_size,
+                    retryable=refused is None,
                 )
             except Exception as e:
                 logger.warning(
                     "conversion of %s: the commit could not be taken back (%s)",
-                    uuid_id, type(e).__name__,
+                    uuid_id,
+                    type(e).__name__,
                 )
         if undone is None:
             operator_logger.warning(
                 'conversion of "%s" of user %s: the swap of its new file for the old one '
                 "reported an error and the change could not be taken back; the track cannot be "
                 "edited or converted until the server is next started, and the start settles it",
-                escape_unprintable(Path(before.file_path).name), before.owner_id,
+                escape_unprintable(Path(before.file_path).name),
+                before.owner_id,
             )
             library.mark_conversion_job_failed(
                 job_id, SWAP_PENDING_ERROR, expect="done", retryable=False
@@ -1376,16 +1486,15 @@ class ConversionOrchestrator:
             return
         self._notify_identity()
         if not reached_durable_point(self.database):
-            logger.warning(
-                "conversion of %s: its staged copy waits for the next start", uuid_id
-            )
+            logger.warning("conversion of %s: its staged copy waits for the next start", uuid_id)
             return
         try:
             staged.unlink(missing_ok=True)
         except OSError as e:
             logger.warning(
                 "conversion of %s: its staged copy could not be removed (%s)",
-                uuid_id, type(e).__name__,
+                uuid_id,
+                type(e).__name__,
             )
 
     def _release(self, reservation: int) -> None:
@@ -1405,8 +1514,15 @@ class ConversionOrchestrator:
         logger.info("conversion audio check skipped for %s: %s", uuid_id, reason)
 
     def _source_exact(
-        self, library: Library, uuid_id: str, source: Path, track: Track,
-        target_codec: str, job_id: int, raw_probe: Optional[dict], slot: Slot,
+        self,
+        library: Library,
+        uuid_id: str,
+        source: Path,
+        track: Track,
+        target_codec: str,
+        job_id: int,
+        raw_probe: Optional[dict],
+        slot: Slot,
     ) -> Optional[_SourceSide]:
         """The source side, taken before the transcode, or None when the check
         cannot apply (logged). Where it applies, the original is first decoded
@@ -1436,24 +1552,34 @@ class ConversionOrchestrator:
         row = library.get_audio_identity(uuid_id)
         generation = row["generation"] if row is not None else None
         if (
-            row is not None and row["exact_state"] == "current"
+            row is not None
+            and row["exact_state"] == "current"
             and row["exact_kind"] == audio_identity.KIND_PCM
         ):
             stored = True
             exact = ExactAudioHash(
-                row["exact_kind"], row["exact_digest"], row["sample_rate_hz"],
-                row["channels"], row["bits_per_sample"],
+                row["exact_kind"],
+                row["exact_digest"],
+                row["sample_rate_hz"],
+                row["channels"],
+                row["bits_per_sample"],
             )
         else:
             stored = False
             exact = self.compute_identity(
-                source, codec,
+                source,
+                codec,
                 options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
             ).exact
         return _SourceSide(exact, generation, stored, source, codec)
 
     def _check_source_decodes(
-        self, library: Library, uuid_id: str, source: Path, job_id: int, codec: str,
+        self,
+        library: Library,
+        uuid_id: str,
+        source: Path,
+        job_id: int,
+        codec: str,
         slot: Slot,
     ) -> None:
         """Strict decode of the original: damaged audio fails the
@@ -1463,9 +1589,7 @@ class ConversionOrchestrator:
         file); that second result is the verdict when it is one (a pass, damaged
         or killed), else the first stands. The retry tries each candidate audio
         end (a last CRC byte 0x00 can read as padding) until one is not damaged."""
-        options = ToolOptions(
-            registry=self._registry, job_id=job_id, low_priority=True, held=slot
-        )
+        options = ToolOptions(registry=self._registry, job_id=job_id, low_priority=True, held=slot)
         reason = self.check_strict_decode(source, options=options)
         if reason == audio_identity.REASON_DECODE_ERROR and codec == "flac":
             ends = audio_identity.audio_end_candidates(source)
@@ -1476,14 +1600,14 @@ class ConversionOrchestrator:
                     if retry != audio_identity.REASON_DECODE_ERROR:
                         break
                 if retry in (
-                    None, audio_identity.REASON_DECODE_ERROR, audio_identity.REASON_KILLED
+                    None,
+                    audio_identity.REASON_DECODE_ERROR,
+                    audio_identity.REASON_KILLED,
                 ):
                     reason = retry
                 else:
                     # No verdict from the retry: the first one (damaged) stands.
-                    logger.info(
-                        "strict decode retry for %s gave no verdict: %s", uuid_id, retry
-                    )
+                    logger.info("strict decode retry for %s gave no verdict: %s", uuid_id, retry)
         if reason is None:
             return
         if reason == audio_identity.REASON_DECODE_ERROR:
@@ -1498,8 +1622,13 @@ class ConversionOrchestrator:
         )
 
     def _verify_lossless(
-        self, library: Library, uuid_id: str, job_id: int,
-        source_side: Optional[_SourceSide], identity: AudioIdentity, slot: Slot,
+        self,
+        library: Library,
+        uuid_id: str,
+        job_id: int,
+        source_side: Optional[_SourceSide],
+        identity: AudioIdentity,
+        slot: Slot,
     ) -> tuple[bool, Optional[_SourceSide]]:
         """The check: ``(audio_unchanged, source_side)``. ``audio_unchanged`` is
         True when the PCM digest is unchanged (fingerprint kept), False when the
@@ -1531,13 +1660,10 @@ class ConversionOrchestrator:
                     if self._registry.closed:
                         raise _StoppedByShutdown()
                     raise ConversionFailed(AUDIO_CHECK_STOPPED_ERROR)
-        if (
-            not isinstance(temp_hash, ExactAudioHash)
-            and getattr(temp_hash, "reason", None) in (
-                audio_identity.REASON_DECODE_ERROR,
-                audio_identity.REASON_PROBE_ERROR,
-                audio_identity.REASON_OUTPUT_ERROR,
-            )
+        if not isinstance(temp_hash, ExactAudioHash) and getattr(temp_hash, "reason", None) in (
+            audio_identity.REASON_DECODE_ERROR,
+            audio_identity.REASON_PROBE_ERROR,
+            audio_identity.REASON_OUTPUT_ERROR,
         ):
             raise ConversionFailed(AUDIO_UNREADABLE_ERROR)
         for exact in (source_hash, temp_hash):
@@ -1561,7 +1687,8 @@ class ConversionOrchestrator:
         ):
             return True, source_side
         fresh = self.compute_identity(
-            source_side.path, source_side.codec,
+            source_side.path,
+            source_side.codec,
             options=ToolOptions(registry=self._registry, job_id=job_id, held=slot),
         ).exact
         if not isinstance(fresh, ExactAudioHash):
@@ -1598,7 +1725,8 @@ class ConversionOrchestrator:
     @staticmethod
     def _same_parameters(source: ExactAudioHash, converted: ExactAudioHash) -> bool:
         return (
-            source.sample_rate_hz is not None and source.channels is not None
+            source.sample_rate_hz is not None
+            and source.channels is not None
             and source.sample_rate_hz == converted.sample_rate_hz
             and source.channels == converted.channels
         )
@@ -1636,19 +1764,19 @@ def reconcile_conversion_jobs(database: Database, staging_dir: Path) -> None:
     those before it comes here (``main``: ``kill_orphaned_ffmpeg`` over every
     internal dir, staging among them, before any ffmpeg of this process
     exists); this function lists no processes itself."""
-    for job in database.list_conversion_jobs_with_status(
-        "running", owner_id=ANY_OWNER
-    ):
+    for job in database.list_conversion_jobs_with_status("running", owner_id=ANY_OWNER):
         database.mark_conversion_job_failed(
             job["id"], INTERRUPTED_ERROR, owner_id=job["owner_id"], retryable=True
         )
-    owned = {e["temp_path"] for e in database.list_journal_entries(owner_id=ANY_OWNER) if e["temp_path"]}
+    owned = {
+        e["temp_path"] for e in database.list_journal_entries(owner_id=ANY_OWNER) if e["temp_path"]
+    }
     if not staging_dir.is_dir():
         return
     for path in staging_dir.iterdir():
-        if (
-            ".convert." in path.name or ".tagged." in path.name or ".edit." in path.name
-        ) and str(path) not in owned:
+        if (".convert." in path.name or ".tagged." in path.name or ".edit." in path.name) and str(
+            path
+        ) not in owned:
             _remove_staged_entry(path)
 
 

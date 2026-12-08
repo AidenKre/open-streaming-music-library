@@ -15,7 +15,13 @@ from app.core.job_runtime import CancelTokens
 from app.services import upload_validation
 from app.services.upload_errors import probe_timeout
 from app.services.upload_validation import UploadValidationWorker, validation_token_key
-from app.services.work_pool import BUSY_RETRY_S, WIDE_DECODE_SLOTS, SourceLevel, UserTurns, WorkLevel
+from app.services.work_pool import (
+    BUSY_RETRY_S,
+    WIDE_DECODE_SLOTS,
+    SourceLevel,
+    UserTurns,
+    WorkLevel,
+)
 from tests.conftest import acquire_on_own_thread, on_own_thread
 from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
@@ -51,10 +57,16 @@ def pools():
 
 def stage_bulk(db, root, **kwargs) -> dict:
     staged = stage_item(db, root, **kwargs)
-    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]))
-    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return staged
 
 
@@ -106,6 +118,7 @@ def claims_of(db) -> list:
 
 # ── the constructor ──────────────────────────────────────────────────────
 
+
 def test_a_pooled_checker_needs_the_shared_sources_and_turns(db, root, pools):
     setup = pools(db)
 
@@ -132,6 +145,7 @@ def test_two_instances_have_distinct_job_ids(db, root, pools):
 
 # ── one step ─────────────────────────────────────────────────────────────
 
+
 def test_a_stopping_worker_releases_its_slot_without_claiming(db, root, pools):
     setup = pools(db)
     staged = stage_item(db, root)
@@ -148,7 +162,9 @@ def test_a_stopping_worker_releases_its_slot_without_claiming(db, root, pools):
     assert (row["state"], row["lease_boot_id"]) == ("validating", None)
 
 
-def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_item(db, root, pools):
+def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_item(
+    db, root, pools
+):
     answers = iter([WorkLevel.INTERACTIVE])
     setup = pools(db, query=lambda: next(answers, None) or setup.database_level())
     staged = stage_bulk(db, root)
@@ -174,8 +190,11 @@ def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_
 def test_a_finish_releases_the_slot_as_finished_then_refreshes_the_source(db, root, pools):
     setup = pools(db)
     level = RecordingLevel(
-        "upload_check", setup.database_level, pool=setup.pool,
-        wake=lambda: [w.wake() for w in setup.workers])
+        "upload_check",
+        setup.database_level,
+        pool=setup.pool,
+        wake=lambda: [w.wake() for w in setup.workers],
+    )
     setup.sources["upload_check"] = level
     staged = stage_item(db, root)
     level.refresh()
@@ -190,6 +209,7 @@ def test_a_finish_releases_the_slot_as_finished_then_refreshes_the_source(db, ro
 
 
 # ── several threads ──────────────────────────────────────────────────────
+
 
 class GatedProbe(FakeProbe):
     """Counts the probes running at once; each waits for ``parties`` probes to run together."""
@@ -303,7 +323,9 @@ def test_at_one_core_an_interactive_item_is_checked_beside_a_lone_bulk_flac_chec
         compute.interactive_done.set()
 
     compute.on_first = stage_interactive
-    workers = [setup.worker(db, root, probe=probe, compute=compute, idle_poll_s=60) for _ in range(2)]
+    workers = [
+        setup.worker(db, root, probe=probe, compute=compute, idle_poll_s=60) for _ in range(2)
+    ]
     setup.level.refresh()
 
     for worker in workers:
@@ -319,6 +341,7 @@ def test_at_one_core_an_interactive_item_is_checked_beside_a_lone_bulk_flac_chec
 
 
 # ── the app ──────────────────────────────────────────────────────────────
+
 
 def test_the_app_runs_its_checkers_on_one_shared_source_and_turns(configure_app):
     env = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true", "WORK_POOL_MAX_SLOTS": "1"}
@@ -339,6 +362,7 @@ def test_the_app_runs_its_checkers_on_one_shared_source_and_turns(configure_app)
 
 # ── a busy database ──────────────────────────────────────────────────────
 
+
 def recorded_waits(worker) -> list:
     """The worker's waits, recorded instead of waited."""
     waits: list = []
@@ -351,7 +375,8 @@ def busy() -> sqlite3.OperationalError:
 
 
 def test_a_held_write_lock_during_the_finish_leaves_the_item_validating_and_it_is_checked_again(
-        db, root, pools):
+    db, root, pools
+):
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
@@ -422,7 +447,8 @@ def test_a_busy_give_back_is_tried_again_until_it_lands(db, root, pools):
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_failed_check_whose_failure_write_and_release_are_busy_is_given_back_not_failed(
-        db, root, pools, hard_maximum):
+    db, root, pools, hard_maximum
+):
     setup = pools(db, hard_maximum=hard_maximum)
     staged = stage_item(db, root)
     setup.level.refresh()
@@ -474,30 +500,41 @@ def release_outcome(db, worker, staged, outcome: str) -> None:
         db.finish_upload_validation = lambda **kwargs: False
     elif outcome == "cancelled":
         worker._probe.mid = lambda: worker._tokens.cancel(
-            validation_token_key(staged["owner_id"], staged["item_uuid"]))
+            validation_token_key(staged["owner_id"], staged["item_uuid"])
+        )
     elif outcome == "interrupted":
+
         def hit():
             worker._stop_hit_step = True
+
         worker._probe.mid = hit
     else:
         worker._probe.result = upload_validation.ValidationFailed(probe_timeout())
 
         def fail(**kwargs):
             raise RuntimeError("not recorded")
+
         db.fail_upload_validation = fail
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("outcome", ["stale", "cancelled", "interrupted", "error"])
 def test_a_release_after_an_unwritten_outcome_is_tried_again_through_a_busy_database(
-        db, root, pools, hard_maximum, outcome):
+    db, root, pools, hard_maximum, outcome
+):
     setup = pools(db, hard_maximum=hard_maximum)
     staged = stage_item(db, root)
     setup.level.refresh()
     worker = setup.worker(db, root, probe=FakeProbe())
     waits = recorded_waits(worker)
-    real = {name: getattr(db, name) for name in (
-        "finish_upload_validation", "fail_upload_validation", "release_upload_validation_lease")}
+    real = {
+        name: getattr(db, name)
+        for name in (
+            "finish_upload_validation",
+            "fail_upload_validation",
+            "release_upload_validation_lease",
+        )
+    }
     releases = []
 
     def release(**kwargs):
@@ -573,6 +610,7 @@ def test_a_checkers_own_refresh_after_a_step_does_not_end_its_next_wait(db, root
 
 # ── a wide decode re-weighs after the probe ──────────────────────────────
 
+
 def watch_reweigh(pool, on_wait=None) -> dict:
     """Records every re-weigh (the slots held, the slots asked) and the slots
     the pool holds the first time the re-weigh waits; ``on_wait`` runs then."""
@@ -588,6 +626,7 @@ def watch_reweigh(pool, on_wait=None) -> dict:
                 if on_wait is not None:
                     on_wait()
             return should_stop()
+
         return real(slot, slots, watched, between, level)
 
     pool._reweigh = reweigh
@@ -618,7 +657,8 @@ def test_a_flac_check_keeps_its_claim_through_the_reweigh(db, root, pools):
     worker = setup.worker(db, root, compute=compute)
     during = []
     compute.mid = lambda: during.append(
-        (worker.slot.count, item_row(db, staged)["lease_boot_id"], item_row(db, staged)["state"]))
+        (worker.slot.count, item_row(db, staged)["lease_boot_id"], item_row(db, staged)["state"])
+    )
 
     worker.run_step()
 
@@ -634,7 +674,9 @@ def test_a_lossy_check_keeps_its_one_slot(db, root, pools):
     staged = stage_item(db, root)
     setup.level.refresh()
     seen = watch_reweigh(setup.pool)
-    worker = setup.worker(db, root, probe=FakeProbe(detected("mp3", mime="audio/mpeg", container="mp3")))
+    worker = setup.worker(
+        db, root, probe=FakeProbe(detected("mp3", mime="audio/mpeg", container="mp3"))
+    )
 
     worker.run_step()
 
@@ -661,7 +703,9 @@ def test_the_tools_of_a_check_carry_the_checkers_slot(db, root, pools):
 
 def test_the_reweigh_waits_with_no_slot_held(db, root, pools):
     setup = pools(db, budget=2)
-    other = acquire_on_own_thread(setup.pool, WorkLevel.BULK, source="identity", should_stop=lambda: False)
+    other = acquire_on_own_thread(
+        setup.pool, WorkLevel.BULK, source="identity", should_stop=lambda: False
+    )
     staged = stage_bulk(db, root)
     setup.level.refresh()
     seen = watch_reweigh(setup.pool, on_wait=other.release)
@@ -678,7 +722,9 @@ def test_the_reweigh_waits_with_no_slot_held(db, root, pools):
 def waiting_reweigh(db, root, pools, *, boot_id=BOOT):
     """A bulk FLAC check whose re-weigh waits behind another job's slot."""
     setup = pools(db, budget=2)
-    other = acquire_on_own_thread(setup.pool, WorkLevel.BULK, source="identity", should_stop=lambda: False)
+    other = acquire_on_own_thread(
+        setup.pool, WorkLevel.BULK, source="identity", should_stop=lambda: False
+    )
     staged = stage_bulk(db, root)
     setup.level.refresh()
     tokens = CancelTokens()
@@ -690,8 +736,12 @@ def waiting_reweigh(db, root, pools, *, boot_id=BOOT):
 def test_a_cancel_during_the_reweigh_releases_the_lease_and_writes_nothing(db, root, pools):
     setup, other, staged, tokens, compute, worker = waiting_reweigh(db, root, pools)
     before = item_row(db, staged)
-    seen = watch_reweigh(setup.pool, on_wait=lambda: tokens.cancel(
-        validation_token_key(staged["owner_id"], staged["item_uuid"])))
+    seen = watch_reweigh(
+        setup.pool,
+        on_wait=lambda: tokens.cancel(
+            validation_token_key(staged["owner_id"], staged["item_uuid"])
+        ),
+    )
 
     worker.run_step()
 
@@ -717,7 +767,9 @@ def test_a_stop_while_the_reweigh_waits_releases_the_lease_and_writes_nothing(db
 
 
 def test_a_kill_between_release_and_grant_is_recovered_by_the_lease_rule(db, root, pools):
-    setup, other, staged, tokens, compute, worker = waiting_reweigh(db, root, pools, boot_id=DEAD_BOOT)
+    setup, other, staged, tokens, compute, worker = waiting_reweigh(
+        db, root, pools, boot_id=DEAD_BOOT
+    )
     mid = []
     real_release = db.release_upload_validation_lease
 
@@ -751,6 +803,7 @@ def test_a_kill_between_release_and_grant_is_recovered_by_the_lease_rule(db, roo
 
 
 # ── the matcher token ────────────────────────────────────────────────────
+
 
 class RecordingToken:
     """The pool's matcher token, recording every take and release, and the
@@ -789,7 +842,9 @@ def recorded_token(setup, monkeypatch, worker_of) -> RecordingToken:
     return token
 
 
-def test_the_fingerprint_layer_runs_under_the_matcher_token_taken_under_the_slot(db, root, pools, monkeypatch):
+def test_the_fingerprint_layer_runs_under_the_matcher_token_taken_under_the_slot(
+    db, root, pools, monkeypatch
+):
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
@@ -819,13 +874,17 @@ def test_a_stop_while_waiting_for_the_token_gives_the_lease_back(db, root, pools
 
     assert token.events == ["not taken"]
     assert item_row(db, staged) == before
-    assert db.upload_item_identity_row(owner_id=staged["owner_id"], item_uuid=staged["item_uuid"]) is None
+    assert (
+        db.upload_item_identity_row(owner_id=staged["owner_id"], item_uuid=staged["item_uuid"])
+        is None
+    )
     assert setup.pool.running == 0
     real.release()
 
 
 def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerprint_loop(
-        db, root, pools, monkeypatch):
+    db, root, pools, monkeypatch
+):
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
@@ -834,7 +893,9 @@ def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerp
     token = recorded_token(setup, monkeypatch, lambda: worker)
     real = setup.pool.matcher_token._real
     assert on_own_thread(real.try_take)  # another lookup holds the token
-    token.on_take = lambda: tokens.cancel(validation_token_key(staged["owner_id"], staged["item_uuid"]))
+    token.on_take = lambda: tokens.cancel(
+        validation_token_key(staged["owner_id"], staged["item_uuid"])
+    )
     # A wait that ignores the cancel ends after an upper bound, so the test fails instead of hanging.
     bound = threading.Timer(WAIT_S, real.release)
     bound.start()
@@ -845,13 +906,18 @@ def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerp
 
     assert token.events == ["not taken"]  # no fingerprint loop, and no token to release
     assert item_row(db, staged) == before
-    assert db.upload_item_identity_row(owner_id=staged["owner_id"], item_uuid=staged["item_uuid"]) is None
+    assert (
+        db.upload_item_identity_row(owner_id=staged["owner_id"], item_uuid=staged["item_uuid"])
+        is None
+    )
     assert setup.pool.running == 0
     real.release()
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
-def test_only_a_finished_or_failed_check_counts_in_the_pool_finished_jobs(db, root, pools, hard_maximum):
+def test_only_a_finished_or_failed_check_counts_in_the_pool_finished_jobs(
+    db, root, pools, hard_maximum
+):
     setup = pools(db, hard_maximum=hard_maximum)
     real_finish = db.finish_upload_validation
     worker = setup.worker(db, root, probe=FakeProbe())
@@ -866,9 +932,15 @@ def test_only_a_finished_or_failed_check_counts_in_the_pool_finished_jobs(db, ro
         elif outcome != "finished":
             release_outcome(db, worker, staged, outcome)
         worker.run_step()
-        if outcome not in ("finished", "failed"):  # the lease was given back; take the item out of the queue
-            sql(db, "DELETE FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-                (staged["owner_id"], staged["item_uuid"]))
+        if outcome not in (
+            "finished",
+            "failed",
+        ):  # the lease was given back; take the item out of the queue
+            sql(
+                db,
+                "DELETE FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+                (staged["owner_id"], staged["item_uuid"]),
+            )
 
     for outcome in ("finished", "failed", "stale", "cancelled", "interrupted"):
         step(outcome)

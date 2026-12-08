@@ -89,9 +89,7 @@ def register(request: Request, credentials: Credentials = Depends(_credentials))
             floor=state.settings.storage_free_space_floor_bytes,
         )
 
-    return _run(
-        database, state.settings, credentials, accounts.register, prepare_import_folder
-    )
+    return _run(database, state.settings, credentials, accounts.register, prepare_import_folder)
 
 
 @router.post("/login", response_model=AuthResponse)

@@ -18,7 +18,10 @@ PASSWORD = "a long enough password"
 @pytest.fixture
 def client(open_app_client):
     with open_app_client() as c:
-        assert c.post("/auth/register", json={"username": "Sam", "password": PASSWORD}).status_code == 201
+        assert (
+            c.post("/auth/register", json={"username": "Sam", "password": PASSWORD}).status_code
+            == 201
+        )
         yield c
 
 
@@ -71,4 +74,7 @@ def test_login_answers_auth_busy_and_creates_no_session(client, both_slots_held)
 
 
 def test_login_works_again_once_a_slot_is_free(client):
-    assert client.post("/auth/login", json={"username": "Sam", "password": PASSWORD}).status_code == 200
+    assert (
+        client.post("/auth/login", json={"username": "Sam", "password": PASSWORD}).status_code
+        == 200
+    )

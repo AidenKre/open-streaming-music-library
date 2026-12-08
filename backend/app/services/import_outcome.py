@@ -58,8 +58,12 @@ class ImportOutcome(Enum):
 
 
 _FILES_OWN = frozenset(
-    {ImportOutcome.DUPLICATE, ImportOutcome.ALREADY_IN, ImportOutcome.NOT_AUDIO,
-     ImportOutcome.FAILS_CHECK}
+    {
+        ImportOutcome.DUPLICATE,
+        ImportOutcome.ALREADY_IN,
+        ImportOutcome.NOT_AUDIO,
+        ImportOutcome.FAILS_CHECK,
+    }
 )
 
 
@@ -158,7 +162,8 @@ class EntryMemory:
 # the ``entry_key`` it saw: if another entry (a regular file) lies there by the
 # time the ingest looks, that is a new file, not imported without its wait.
 expected_special_entry: contextvars.ContextVar = contextvars.ContextVar(
-    "expected_special_entry", default=None)
+    "expected_special_entry", default=None
+)
 
 
 @dataclass(eq=False)
@@ -195,7 +200,8 @@ attempt_note: contextvars.ContextVar = contextvars.ContextVar("attempt_note", de
 # True while an archive's members are imported: the archive, their only other
 # copy, may be deleted afterwards, so each move is forced to disk before its row.
 importing_archive_members: contextvars.ContextVar = contextvars.ContextVar(
-    "importing_archive_members", default=False)
+    "importing_archive_members", default=False
+)
 
 
 def tell_operator(fmt: str, *args, promise: bool = False, own_logger=None) -> None:

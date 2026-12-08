@@ -57,7 +57,9 @@ def test_no_answer_puts_a_secret_or_a_track_field_in_a_log_and_nothing_is_stored
 ):
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
-    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM))
+    rig.sender.notices.put(
+        ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM)
+    )
     rig.fake.queue(answer())
 
     rig.sender.run_step()
@@ -67,10 +69,14 @@ def test_no_answer_puts_a_secret_or_a_track_field_in_a_log_and_nothing_is_stored
     assert query(rig, "SELECT * FROM scrobble_outbox") == []  # a notice is never stored
 
 
-def test_an_error_while_sending_a_notice_logs_its_class_only(tmp_path, rig, caplog, capsys, monkeypatch):
+def test_an_error_while_sending_a_notice_logs_its_class_only(
+    tmp_path, rig, caplog, capsys, monkeypatch
+):
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
-    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM))
+    rig.sender.notices.put(
+        ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM)
+    )
 
     def broken(**kwargs):
         raise RuntimeError(f"{TITLE} {ARTIST} {planted.SESSION_KEY}")
@@ -89,7 +95,9 @@ def test_an_error_while_sending_a_notice_logs_its_class_only(tmp_path, rig, capl
 def test_an_undecryptable_key_leaks_nothing(tmp_path, rig, caplog, capsys):
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana", session_key_enc="gAAAAA-garbage-" + planted.SESSION_KEY)
-    rig.sender.notices.put(ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM))
+    rig.sender.notices.put(
+        ana, add_track(rig, tmp_path, ana, title=TITLE, artist=ARTIST, album=ALBUM)
+    )
 
     rig.sender.run_step()
 

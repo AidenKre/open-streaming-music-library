@@ -55,8 +55,14 @@ class FreeSpace:
 
 
 def make_ledger(db, music: Path, *, free=10**12, boot_id=BOOT) -> StorageLedger:
-    return StorageLedger(db, path=music, floor_bytes=0, boot_id=boot_id,
-                         default_limit_bytes=None, disk_usage=FreeSpace(free))
+    return StorageLedger(
+        db,
+        path=music,
+        floor_bytes=0,
+        boot_id=boot_id,
+        default_limit_bytes=None,
+        disk_usage=FreeSpace(free),
+    )
 
 
 class FakeExact:
@@ -87,8 +93,14 @@ class FakeTagWriter:
 
     def __call__(self, source, dest, tags, **kwargs):
         options = tool_call(write_metadata_tags, source, dest, tags, **kwargs)["options"]
-        self.calls.append({"source": Path(source), "dest": Path(dest), "tags": dict(tags),
-                           **option_fields(options)})
+        self.calls.append(
+            {
+                "source": Path(source),
+                "dest": Path(dest),
+                "tags": dict(tags),
+                **option_fields(options),
+            }
+        )
         if self.raises is not None:
             raise self.raises
         Path(dest).write_bytes(Path(source).read_bytes() + self.extra)
@@ -140,67 +152,130 @@ class FakeCoverArt:
         return CoverArtAddResult(cover_art_id=self.ids[image], was_created=True)
 
 
-def ready_item(db, uploads_root: Path, *, meta=None, identity: Optional[AudioIdentity] = None,
-               identity_columns: Optional[dict] = None, **kwargs) -> dict:
+def ready_item(
+    db,
+    uploads_root: Path,
+    *,
+    meta=None,
+    identity: Optional[AudioIdentity] = None,
+    identity_columns: Optional[dict] = None,
+    **kwargs,
+) -> dict:
     """A review_ready item with its detected metadata and staged identity (plain SQL)."""
     staged = stage_item(db, uploads_root, state="review_ready", **kwargs)
     content = staged["source"].read_bytes()
     meta = meta or detected()
-    sql(db, "UPDATE upload_items SET detected_metadata = ?, kind = 'audio', duplicate_report = ?"
-            " WHERE owner_id = ? AND item_uuid = ?",
-        (json.dumps(meta), '{"v":1,"status":"failed","exact":null,"fingerprint":null,"matches":[]}',
-         staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET detected_metadata = ?, kind = 'audio', duplicate_report = ?"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (
+            json.dumps(meta),
+            '{"v":1,"status":"failed","exact":null,"fingerprint":null,"matches":[]}',
+            staged["owner_id"],
+            staged["item_uuid"],
+        ),
+    )
     if identity_columns is None:
-        identity = identity or AudioIdentity(exact=exact_for(content), tool_versions="ffmpeg 8.1",
-                                             computed_at=1700)
+        identity = identity or AudioIdentity(
+            exact=exact_for(content), tool_versions="ffmpeg 8.1", computed_at=1700
+        )
         identity_columns = staged_identity_columns(identity)
     names = list(identity_columns)
-    sql(db, f"INSERT INTO upload_item_audio_identity (owner_id, item_uuid, {', '.join(names)})"
-            f" VALUES (?, ?, {', '.join('?' * len(names))})",
-        (staged["owner_id"], staged["item_uuid"], *identity_columns.values()))
+    sql(
+        db,
+        f"INSERT INTO upload_item_audio_identity (owner_id, item_uuid, {', '.join(names)})"
+        f" VALUES (?, ?, {', '.join('?' * len(names))})",
+        (staged["owner_id"], staged["item_uuid"], *identity_columns.values()),
+    )
     return {**staged, "meta": meta, "content": content}
 
 
-def accept(db, staged: dict, *, edits: Optional[dict] = None, write_tags: bool = False,
-           acks: str = NO_ACKS, op: Optional[str] = None, track: Optional[str] = None,
-           ext: str = ".flac", created_at: int = NOW, lease: Optional[str] = None) -> dict:
+def accept(
+    db,
+    staged: dict,
+    *,
+    edits: Optional[dict] = None,
+    write_tags: bool = False,
+    acks: str = NO_ACKS,
+    op: Optional[str] = None,
+    track: Optional[str] = None,
+    ext: str = ".flac",
+    created_at: int = NOW,
+    lease: Optional[str] = None,
+) -> dict:
     """What an accepted commit leaves: receipt, item committing, journal committing."""
     op = op or str(uuid_mod.uuid4())
     track = track or str(uuid_mod.uuid4())
     owner, item = staged["owner_id"], staged["item_uuid"]
     work = staged["source"].parent / f"work-{op}{ext}"
-    sql(db, "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-            " result_ref) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
-        (owner, op, hashlib.sha256(op.encode()).hexdigest(), created_at, item))
-    sql(db, "UPDATE upload_items SET state = 'committing', lease_boot_id = ?"
-            " WHERE owner_id = ? AND item_uuid = ?", (lease, owner, item))
-    sql(db, "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
-            " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-            " source_path, work_path, lease_boot_id, created_at, updated_at)"
-            " VALUES (?, ?, ?, 'committing', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (owner, op, item, track, json.dumps(edits or {}), int(write_tags), acks,
-         str(staged["source"]), str(work), lease, created_at, created_at))
+    sql(
+        db,
+        "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
+        " result_ref) VALUES (?, ?, 'upload_commit', ?, ?, ?)",
+        (owner, op, hashlib.sha256(op.encode()).hexdigest(), created_at, item),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'committing', lease_boot_id = ?"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (lease, owner, item),
+    )
+    sql(
+        db,
+        "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
+        " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
+        " source_path, work_path, lease_boot_id, created_at, updated_at)"
+        " VALUES (?, ?, ?, 'committing', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            owner,
+            op,
+            item,
+            track,
+            json.dumps(edits or {}),
+            int(write_tags),
+            acks,
+            str(staged["source"]),
+            str(work),
+            lease,
+            created_at,
+            created_at,
+        ),
+    )
     return {**staged, "op": op, "track": track, "work": work}
 
 
 def import_without_review(db, staged: dict) -> dict:
     """Mark the item's upload as Import without review (batch and item)."""
-    sql_exec(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-             (staged["owner_id"], staged["batch_uuid"]))
-    sql_exec(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-             (staged["owner_id"], staged["item_uuid"]))
+    sql_exec(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]),
+    )
+    sql_exec(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return staged
 
 
 def journal(db, commit: dict) -> dict:
-    [row] = sql(db, "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
-                (commit["owner_id"], commit["op"]))
+    [row] = sql(
+        db,
+        "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
     return row
 
 
 def reservations(db, owner_id: int) -> list[dict]:
-    return sql(db, "SELECT purpose, subject_ref, bytes, lease_boot_id FROM storage_reservations"
-                   " WHERE owner_id = ? ORDER BY id", (owner_id,))
+    return sql(
+        db,
+        "SELECT purpose, subject_ref, bytes, lease_boot_id FROM storage_reservations"
+        " WHERE owner_id = ? ORDER BY id",
+        (owner_id,),
+    )
 
 
 def library_root(db, music: Path, owner_id: int) -> Path:
@@ -208,9 +283,21 @@ def library_root(db, music: Path, owner_id: int) -> Path:
     return music / user["library_folder"]
 
 
-def make_commit_worker(db, music: Path, *, probe=None, exact=None, tag_writer=None, art=None,
-                       cover_art=None, ledger=None, boot_id=BOOT, registry=None, clock=None,
-                       **kwargs) -> UploadCommitWorker:
+def make_commit_worker(
+    db,
+    music: Path,
+    *,
+    probe=None,
+    exact=None,
+    tag_writer=None,
+    art=None,
+    cover_art=None,
+    ledger=None,
+    boot_id=BOOT,
+    registry=None,
+    clock=None,
+    **kwargs,
+) -> UploadCommitWorker:
     return UploadCommitWorker(
         db,
         uploads_root=music / ".uploads",
@@ -232,11 +319,25 @@ class CommitPool(SourcePoolRig):
     """The importers' pool: one ``upload_import`` level on ``import_queue_level``;
     its wake wakes every worker built through ``worker``."""
 
-    def __init__(self, db, *, hard_maximum: int = 2, budget: Optional[int] = None, boot_id: str = BOOT,
-                 query=None):
-        super().__init__(db, source="upload_import", queue_level=lambda **kw: db.import_queue_level(**kw),
-                         make_worker=make_commit_worker, hard_maximum=hard_maximum, budget=budget,
-                         boot_id=boot_id, query=query)
+    def __init__(
+        self,
+        db,
+        *,
+        hard_maximum: int = 2,
+        budget: Optional[int] = None,
+        boot_id: str = BOOT,
+        query=None,
+    ):
+        super().__init__(
+            db,
+            source="upload_import",
+            queue_level=lambda **kw: db.import_queue_level(**kw),
+            make_worker=make_commit_worker,
+            hard_maximum=hard_maximum,
+            budget=budget,
+            boot_id=boot_id,
+            query=query,
+        )
 
 
 def sha(path: Path) -> str:
@@ -245,4 +346,3 @@ def sha(path: Path) -> str:
 
 def copy_tree_hashes(root: Path) -> dict:
     return {str(p.relative_to(root)): sha(p) for p in sorted(root.rglob("*")) if p.is_file()}
-

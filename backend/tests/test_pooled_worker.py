@@ -8,7 +8,11 @@ import pytest
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork
 from app.services.work_pool import BUSY_RETRY_S, SourceLevel, WorkLevel, WorkPool
 from app.services.worker_thread import (
-    GIVE_BACK_TRIES, PollingWorkerThread, PooledPollingWorker, PooledWorker)
+    GIVE_BACK_TRIES,
+    PollingWorkerThread,
+    PooledPollingWorker,
+    PooledWorker,
+)
 
 WAIT_S = 5.0
 
@@ -196,8 +200,9 @@ class _CheckerShape(PooledPollingWorker):
     job_kind = "fake-checker"
 
     def __init__(self, items, *, pool, level, instance=0, source="upload_check", run=None):
-        super().__init__(pool=pool, source=source, instance=instance, level=level,
-                         idle_poll_s=WAIT_S)
+        super().__init__(
+            pool=pool, source=source, instance=instance, level=level, idle_poll_s=WAIT_S
+        )
         self.items = items
         self._run = run
         self.claims = []  # (level asked, slot held at the claim)
@@ -230,8 +235,9 @@ class _CheckerShape(PooledPollingWorker):
 
 
 def _source_level(items, pool, workers, query=None):
-    return SourceLevel("upload_check", query or items.best, pool=pool,
-                       wake=lambda: [w.wake() for w in workers])
+    return SourceLevel(
+        "upload_check", query or items.best, pool=pool, wake=lambda: [w.wake() for w in workers]
+    )
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
@@ -426,8 +432,7 @@ def test_the_importer_shape_retries_unrecorded_work_in_one_bulk_slot(hard_maximu
             return items.best() or WorkLevel.BULK
         return items.best()
 
-    level = SourceLevel("upload_import", query, pool=pool,
-                        wake=lambda: [w.wake() for w in workers])
+    level = SourceLevel("upload_import", query, pool=pool, wake=lambda: [w.wake() for w in workers])
     worker = _ImporterShape(items, pool=pool, level=level)
     workers.append(worker)
     level.refresh()
@@ -493,8 +498,9 @@ class _BusyShape(_CheckerShape):
     """The checker's shape with hooks that can meet a busy database. Its wait
     only records the timeout (and runs ``on_wait``), so no test waits for real."""
 
-    def __init__(self, items, *, claim_errors=(), give_back_errors=(), fail_errors=(),
-                 on_wait=None, **kw):
+    def __init__(
+        self, items, *, claim_errors=(), give_back_errors=(), fail_errors=(), on_wait=None, **kw
+    ):
         super().__init__(items, **kw)
         self._claim_errors = list(claim_errors)
         self._give_back_errors = list(give_back_errors)
@@ -569,8 +575,9 @@ def test_a_busy_give_back_is_tried_again_until_it_lands(hard_maximum):
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_busy(), _busy()])
+    worker = _BusyShape(
+        items, pool=pool, level=WorkLevel.BULK, run=_raise_busy, give_back_errors=[_busy(), _busy()]
+    )
     worker.run_step()
     assert worker.give_back_tries == 3
     assert worker.given_back == ["a"]
@@ -677,23 +684,39 @@ def test_a_busy_wait_holds_no_slot(hard_maximum):
     at_waits = []  # (timeout, give_back tries, slots running, run's slot released)
 
     def on_wait(worker):
-        at_waits.append((worker.idle_waits[-1], worker.give_back_tries, pool.running,
-                         worker.runs[0][1].released))
+        at_waits.append(
+            (
+                worker.idle_waits[-1],
+                worker.give_back_tries,
+                pool.running,
+                worker.runs[0][1].released,
+            )
+        )
         if len(at_waits) == 1:
             in_first_wait.set()
             may_go_on.wait(WAIT_S)
         if worker.idle_waits[-1] is None:
             worker.request_stop()
 
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_busy(), _busy()], on_wait=on_wait)
+    worker = _BusyShape(
+        items,
+        pool=pool,
+        level=WorkLevel.BULK,
+        run=_raise_busy,
+        give_back_errors=[_busy(), _busy()],
+        on_wait=on_wait,
+    )
     worker.start()
     try:
         assert in_first_wait.wait(WAIT_S)
         assert pool.running == 0
         if hard_maximum == 1:
-            interactive = pool.acquire(WorkLevel.INTERACTIVE, source="upload_check",
-                                       should_stop=lambda: False, timeout_s=0.0)
+            interactive = pool.acquire(
+                WorkLevel.INTERACTIVE,
+                source="upload_check",
+                should_stop=lambda: False,
+                timeout_s=0.0,
+            )
             assert interactive is not None
             interactive.release()
     finally:
@@ -716,9 +739,14 @@ def test_a_stop_during_the_give_back_retries_ends_the_loop(hard_maximum):
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_busy() for _ in range(100)],
-                        on_wait=lambda w: w.request_stop())
+    worker = _BusyShape(
+        items,
+        pool=pool,
+        level=WorkLevel.BULK,
+        run=_raise_busy,
+        give_back_errors=[_busy() for _ in range(100)],
+        on_wait=lambda w: w.request_stop(),
+    )
     worker.start()
     assert worker.join(WAIT_S)
     assert worker.give_back_tries == 1
@@ -751,8 +779,10 @@ def _disk_error():
     return sqlite3.OperationalError("disk I/O error")
 
 
-CLAIM_FAILED_LINE = ("fake-checker-0: claim failed (OperationalError); the worker goes on"
-                     " (repeats are logged once an hour)")
+CLAIM_FAILED_LINE = (
+    "fake-checker-0: claim failed (OperationalError); the worker goes on"
+    " (repeats are logged once an hour)"
+)
 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
@@ -767,8 +797,13 @@ def test_a_claim_error_is_logged_and_the_worker_goes_on(hard_maximum, caplog):
         if worker.runs:
             worker.request_stop()
 
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK,
-                        claim_errors=[_disk_error(), _disk_error()], on_wait=on_wait)
+    worker = _BusyShape(
+        items,
+        pool=pool,
+        level=WorkLevel.BULK,
+        claim_errors=[_disk_error(), _disk_error()],
+        on_wait=on_wait,
+    )
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
         assert worker.process_one(level=WorkLevel.BULK) == "error"
         worker.start()
@@ -794,8 +829,13 @@ def test_a_claim_error_that_repeats_every_step_is_logged_once(hard_maximum, capl
         if len(worker.idle_waits) >= steps:
             worker.request_stop()
 
-    worker = _BusyShape(_Items(), pool=pool, level=WorkLevel.BULK,
-                        claim_errors=[_disk_error() for _ in range(steps)], on_wait=on_wait)
+    worker = _BusyShape(
+        _Items(),
+        pool=pool,
+        level=WorkLevel.BULK,
+        claim_errors=[_disk_error() for _ in range(steps)],
+        on_wait=on_wait,
+    )
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
         worker.start()
         assert worker.join(WAIT_S)
@@ -804,11 +844,14 @@ def test_a_claim_error_that_repeats_every_step_is_logged_once(hard_maximum, capl
     assert lines.count(CLAIM_FAILED_LINE) == 1
 
 
-def test_a_repeating_claim_error_is_logged_again_after_an_hour_and_after_a_claim_that_returned(caplog):
+def test_a_repeating_claim_error_is_logged_again_after_an_hour_and_after_a_claim_that_returned(
+    caplog,
+):
     now = {"t": 1000.0}
     items = _Items()
-    worker = _BusyShape(items, pool=_pool(1), level=WorkLevel.BULK,
-                        claim_errors=[_disk_error() for _ in range(3)])
+    worker = _BusyShape(
+        items, pool=_pool(1), level=WorkLevel.BULK, claim_errors=[_disk_error() for _ in range(3)]
+    )
     worker.hook_clock = lambda: now["t"]
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
         for t in (1000.0, 1010.0, 4601.0):
@@ -837,17 +880,19 @@ def test_a_failed_fail_gives_the_item_back_and_the_worker_goes_on(hard_maximum, 
             raise RuntimeError("the step broke")
         return "done"
 
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=run,
-                        fail_errors=[_disk_error()])
+    worker = _BusyShape(
+        items, pool=pool, level=WorkLevel.BULK, run=run, fail_errors=[_disk_error()]
+    )
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
         worker.run_step()
     assert worker.given_back == ["a"]
     assert worker.failed == []
     assert pool.running == 0
     assert worker.slot is None
-    assert ("fake-checker-0: fail failed (OperationalError); the worker goes on"
-            " (repeats are logged once an hour)"
-            in [r.getMessage() for r in caplog.records])
+    assert (
+        "fake-checker-0: fail failed (OperationalError); the worker goes on"
+        " (repeats are logged once an hour)" in [r.getMessage() for r in caplog.records]
+    )
     items.add(WorkLevel.BULK, "b")
     worker.run_step()
     assert worker.runs[-1][0] == "b"
@@ -856,7 +901,8 @@ def test_a_failed_fail_gives_the_item_back_and_the_worker_goes_on(hard_maximum, 
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_give_back_error_that_is_not_busy_is_logged_once_and_tried_again_until_it_lands(
-        hard_maximum, caplog):
+    hard_maximum, caplog
+):
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -866,8 +912,13 @@ def test_a_give_back_error_that_is_not_busy_is_logged_once_and_tried_again_until
             raise _busy()
         return "done"
 
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=run,
-                        give_back_errors=[_disk_error(), _disk_error()])
+    worker = _BusyShape(
+        items,
+        pool=pool,
+        level=WorkLevel.BULK,
+        run=run,
+        give_back_errors=[_disk_error(), _disk_error()],
+    )
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
         assert worker.process_one(level=WorkLevel.BULK) == "busy"
     assert worker.give_back_tries == 3
@@ -875,7 +926,8 @@ def test_a_give_back_error_that_is_not_busy_is_logged_once_and_tried_again_until
     assert worker.given_back == ["a"] and worker.failed == []
     assert worker.idle_waits == [BUSY_RETRY_S, BUSY_RETRY_S]
     assert [r.getMessage() for r in caplog.records].count(
-        "fake-checker-0: give_back failed (OperationalError); the worker goes on") == 1
+        "fake-checker-0: give_back failed (OperationalError); the worker goes on"
+    ) == 1
     items.add(WorkLevel.BULK, "b")
     worker.run_step()
     assert worker.runs[-1][0] == "b"
@@ -884,7 +936,8 @@ def test_a_give_back_error_that_is_not_busy_is_logged_once_and_tried_again_until
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_give_back_that_keeps_failing_waits_on_the_list_after_a_bound_with_one_warning(
-        hard_maximum, caplog):
+    hard_maximum, caplog
+):
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
@@ -895,8 +948,13 @@ def test_a_give_back_that_keeps_failing_waits_on_the_list_after_a_bound_with_one
         return "done"
 
     tries = GIVE_BACK_TRIES + 10
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=run,
-                        give_back_errors=[_disk_error() for _ in range(tries)])
+    worker = _BusyShape(
+        items,
+        pool=pool,
+        level=WorkLevel.BULK,
+        run=run,
+        give_back_errors=[_disk_error() for _ in range(tries)],
+    )
     now = [0.0]
     worker.waiting_work = WaitingWork(clock=lambda: now[0])
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
@@ -925,8 +983,13 @@ def test_a_give_back_that_keeps_failing_waits_on_the_list_after_a_bound_with_one
 
 
 def test_without_the_list_a_give_back_that_keeps_failing_is_given_up_with_one_warning(caplog):
-    worker = _BusyShape(_Items(), pool=_pool(1), level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_disk_error() for _ in range(GIVE_BACK_TRIES)])
+    worker = _BusyShape(
+        _Items(),
+        pool=_pool(1),
+        level=WorkLevel.BULK,
+        run=_raise_busy,
+        give_back_errors=[_disk_error() for _ in range(GIVE_BACK_TRIES)],
+    )
     with caplog.at_level(logging.WARNING, logger="app.services.worker_thread"):
         worker._give_back_until_done("a")
     assert worker.given_back == []
@@ -938,8 +1001,13 @@ def test_a_busy_give_back_is_tried_again_beyond_the_bound(hard_maximum):
     pool = WorkPool(hard_maximum=hard_maximum, base_budget=hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_busy() for _ in range(GIVE_BACK_TRIES + 10)])
+    worker = _BusyShape(
+        items,
+        pool=pool,
+        level=WorkLevel.BULK,
+        run=_raise_busy,
+        give_back_errors=[_busy() for _ in range(GIVE_BACK_TRIES + 10)],
+    )
     assert worker.process_one(level=WorkLevel.BULK) == "busy"
     assert worker.give_back_tries == GIVE_BACK_TRIES + 11
     assert worker.given_back == ["a"]
@@ -947,12 +1015,14 @@ def test_a_busy_give_back_is_tried_again_beyond_the_bound(hard_maximum):
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_give_back_in_the_loop_that_is_not_busy_is_tried_again_after_the_slot_is_released(
-        hard_maximum):
+    hard_maximum,
+):
     pool = _pool(hard_maximum)
     items = _Items()
     items.add(WorkLevel.BULK, "a")
-    worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_disk_error()])
+    worker = _BusyShape(
+        items, pool=pool, level=WorkLevel.BULK, run=_raise_busy, give_back_errors=[_disk_error()]
+    )
     worker.run_step()
     assert worker.give_back_tries == 2
     assert worker.given_back == ["a"]
@@ -976,8 +1046,10 @@ def test_a_claimed_step_that_ends_in_error_waits_before_the_next_claim(hard_maxi
         return "done"
 
     worker = _BusyShape(items, pool=pool, level=WorkLevel.BULK, run=run)
-    worker.give_back = lambda claim: (worker.given_back.append(claim),
-                                      items.add(WorkLevel.BULK, claim))
+    worker.give_back = lambda claim: (
+        worker.given_back.append(claim),
+        items.add(WorkLevel.BULK, claim),
+    )
 
     worker.run_step()
 
@@ -1004,7 +1076,9 @@ def _queue_statements(tmp_path, monkeypatch, *, users: int) -> dict:
     from tests.test_upload_queue import item, user
 
     init_sql = Path(__file__).parent.parent / "app" / "database" / "init.sql"
-    db = Database(DatabaseContext(database_path=tmp_path / f"users-{users}.sqlite", init_sql_path=init_sql))
+    db = Database(
+        DatabaseContext(database_path=tmp_path / f"users-{users}.sqlite", init_sql_path=init_sql)
+    )
     assert db.initialize()
     owners = [user(db, f"u{n:02d}") for n in range(users)]
     item(db, owners[-1], auto_import=0, uuid="reviewed")
@@ -1025,23 +1099,36 @@ def _queue_statements(tmp_path, monkeypatch, *, users: int) -> dict:
     for name, call in calls.items():
         statements.clear()
         got = call()
-        counts[name] = (len(statements), got if isinstance(got, (str, type(None))) else got["owner_id"])
+        counts[name] = (
+            len(statements),
+            got if isinstance(got, (str, type(None))) else got["owner_id"],
+        )
     monkeypatch.setattr(core, "open_connection", real_open)
     return counts, owners[-1]
 
 
 def test_a_claim_and_a_level_read_run_as_many_statements_with_fifty_users_as_with_one(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     one, one_owner = _queue_statements(tmp_path, monkeypatch, users=1)
     fifty, fifty_owner = _queue_statements(tmp_path, monkeypatch, users=50)
 
     assert all(n > 0 for n, _ in one.values()), one  # the trace saw each call's statements
 
-    expected = {"check level": "interactive", "check empty claim": None, "check claim": one_owner,
-                "import level": "interactive", "import empty claim": None, "import claim": one_owner}
+    expected = {
+        "check level": "interactive",
+        "check empty claim": None,
+        "check claim": one_owner,
+        "import level": "interactive",
+        "import empty claim": None,
+        "import claim": one_owner,
+    }
     assert {name: got for name, (_, got) in one.items()} == expected
-    assert {name: got for name, (_, got) in fifty.items()} == {**expected, "check claim": fifty_owner,
-                                                               "import claim": fifty_owner}
+    assert {name: got for name, (_, got) in fifty.items()} == {
+        **expected,
+        "check claim": fifty_owner,
+        "import claim": fifty_owner,
+    }
     assert {name: n for name, (n, _) in fifty.items()} == {name: n for name, (n, _) in one.items()}
 
 
@@ -1076,7 +1163,9 @@ def test_a_worker_without_a_pool_never_starts_a_loop():
     assert worker.process_one() == "done"
 
 
-def test_a_teardown_ends_workers_waiting_for_a_slot_within_the_one_deadline(configure_app, monkeypatch):
+def test_a_teardown_ends_workers_waiting_for_a_slot_within_the_one_deadline(
+    configure_app, monkeypatch
+):
     """The shutdown half of the crash case: workers blocked in ``acquire`` end
     when the teardown closes the pool, within the one join deadline, and none
     of them holds or leaves a leased item."""
@@ -1089,9 +1178,7 @@ def test_a_teardown_ends_workers_waiting_for_a_slot_within_the_one_deadline(conf
     pool = WorkPool(hard_maximum=2, base_budget=0, stop_poll_s=60.0)
     items = _Items()
     items.add(WorkLevel.BULK, "leased-if-claimed")
-    workers = [
-        _CheckerShape(items, pool=pool, level=WorkLevel.BULK, instance=n) for n in range(2)
-    ]
+    workers = [_CheckerShape(items, pool=pool, level=WorkLevel.BULK, instance=n) for n in range(2)]
     for worker in workers:
         worker.start()
     # Both are waiting in the pool's queue; nothing is granted at budget 0.
@@ -1111,8 +1198,13 @@ def test_a_teardown_ends_workers_waiting_for_a_slot_within_the_one_deadline(conf
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_late_give_back_that_fails_again_waits_on_the_list_again(hard_maximum):
-    worker = _BusyShape(_Items(), pool=_pool(hard_maximum), level=WorkLevel.BULK, run=_raise_busy,
-                        give_back_errors=[_disk_error() for _ in range(GIVE_BACK_TRIES + 1)])
+    worker = _BusyShape(
+        _Items(),
+        pool=_pool(hard_maximum),
+        level=WorkLevel.BULK,
+        run=_raise_busy,
+        give_back_errors=[_disk_error() for _ in range(GIVE_BACK_TRIES + 1)],
+    )
     now = [0.0]
     worker.waiting_work = WaitingWork(clock=lambda: now[0])
     worker._give_back_until_done("a")
@@ -1175,8 +1267,11 @@ def test_owed_work_handed_back_while_a_slot_is_awaited_runs_before_a_new_check(h
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     holder = []
-    worker = _CheckerShape(items, pool=_OrderedPool(pool, order, during=lambda: holder[0].pass_due(now[0])),
-                           level=WorkLevel.BULK)
+    worker = _CheckerShape(
+        items,
+        pool=_OrderedPool(pool, order, during=lambda: holder[0].pass_due(now[0])),
+        level=WorkLevel.BULK,
+    )
     _owed_work(worker, order, now)
     holder.append(worker.waiting_work)
 
@@ -1200,8 +1295,11 @@ def test_owed_work_handed_back_while_a_slot_is_awaited_runs_holding_no_slot(hard
     items = _Items()
     items.add(WorkLevel.BULK, "a")
     holder = []
-    worker = _CheckerShape(items, pool=_OrderedPool(pool, order, during=lambda: holder[0].pass_due(now[0])),
-                           level=WorkLevel.BULK)
+    worker = _CheckerShape(
+        items,
+        pool=_OrderedPool(pool, order, during=lambda: holder[0].pass_due(now[0])),
+        level=WorkLevel.BULK,
+    )
     seen = []
     worker.waiting_work = WaitingWork(clock=lambda: now[0])
     worker._wait_on_list(
@@ -1241,7 +1339,6 @@ def test_a_failed_handed_back_retry_waits_again_and_the_next_one_still_runs(capl
 
     assert ran == ["second"]
     assert worker.waiting_work.waits == [("first",)]
-    assert (
-        f"{worker.thread_name}: a handed-back retry failed (RuntimeError); it waits again"
-        in [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-    )
+    assert f"{worker.thread_name}: a handed-back retry failed (RuntimeError); it waits again" in [
+        r.getMessage() for r in caplog.records if r.levelno == logging.WARNING
+    ]

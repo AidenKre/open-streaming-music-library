@@ -29,17 +29,13 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
         )
 
     if "=" not in range_header:
-        raise HTTPException(
-            status_code=416, detail=f"Invalid Range Header: {range_header}"
-        )
+        raise HTTPException(status_code=416, detail=f"Invalid Range Header: {range_header}")
 
     rng = range_header.partition("=")[2].strip()
     # Exactly one "-" separator; partition guarantees that. The earlier
     # split("-") accepted "1-2-3" by silently dropping the tail.
     if rng.count("-") != 1:
-        raise HTTPException(
-            status_code=416, detail=f"Invalid Range Header: {range_header}"
-        )
+        raise HTTPException(status_code=416, detail=f"Invalid Range Header: {range_header}")
     start_s, end_s = rng.split("-")
 
     try:
@@ -64,15 +60,11 @@ def parse_byte_range(range_header: str, file_size: int) -> tuple[int, int]:
             if end < 0:
                 raise ValueError("negative end")
     except ValueError:
-        raise HTTPException(
-            status_code=416, detail=f"Invalid Range Header: {range_header}"
-        )
+        raise HTTPException(status_code=416, detail=f"Invalid Range Header: {range_header}")
 
     end = min(end, file_size - 1)
     if start >= file_size or start > end:
-        raise HTTPException(
-            status_code=416, detail=f"Range not satisfiable: {range_header}"
-        )
+        raise HTTPException(status_code=416, detail=f"Range not satisfiable: {range_header}")
 
     return start, end
 

@@ -40,10 +40,13 @@ def _error(row):
 
 # ── item failures ─────────────────────────────────────────────────────────
 
+
 def test_a_probe_timeout_fails_the_item_retryably_and_keeps_its_source(db, root):
     staged = stage_item(db, root, content=b"abc")
 
-    outcome = make_worker(db, root, probe=FakeProbe(ValidationFailed(probe_timeout()))).process_one()
+    outcome = make_worker(
+        db, root, probe=FakeProbe(ValidationFailed(probe_timeout()))
+    ).process_one()
 
     row = item_row(db, staged)
     assert outcome == "failed"
@@ -78,7 +81,9 @@ def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(db, root, mo
 
     with monkeypatch.context() as scoped:
         scoped.setattr(os, "unlink", refuse)
-        make_worker(db, root, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))).process_one()
+        make_worker(
+            db, root, probe=FakeProbe(ValidationFailed(upload_invalid_audio()))
+        ).process_one()
 
     row = item_row(db, staged)
     assert _error(row) == ("failed", "upload_invalid_audio", 0)
@@ -102,7 +107,11 @@ def test_a_recorded_source_outside_the_uploads_tree_is_never_read_or_removed(db,
     staged = stage_item(db, root)
     outside = tmp_path / "elsewhere.flac"
     outside.write_bytes(b"not ours")
-    sql(db, "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?", (str(outside), staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
+        (str(outside), staged["item_uuid"]),
+    )
     probe = FakeProbe(ValidationFailed(upload_invalid_audio()))
 
     make_worker(db, root, probe=probe).process_one()
@@ -164,11 +173,13 @@ def test_an_interrupted_probe_writes_nothing(db, root):
     assert outcome == "interrupted"
     assert (row["state"], row["error_code"], row["duplicate_report"]) == ("validating", None, None)
     assert {k: row[k] for k in ("detected_metadata", "review_version", "source_path")} == {
-        k: before[k] for k in ("detected_metadata", "review_version", "source_path")}
+        k: before[k] for k in ("detected_metadata", "review_version", "source_path")
+    }
     assert identity_row(db, staged) is None
 
 
 # ── advisory failures: the item is still reviewable ───────────────────────
+
 
 def test_an_identity_computation_that_raises_is_advisory(db, root):
     staged = stage_item(db, root)
@@ -196,27 +207,41 @@ def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(db, root, mon
 
     row = item_row(db, staged)
     assert (row["state"], row["error_code"]) == ("review_ready", None)
-    assert report_of(db, staged) == {"v": 1, "status": "failed", "exact": None, "fingerprint": None,
-                                     "matches": []}
+    assert report_of(db, staged) == {
+        "v": 1,
+        "status": "failed",
+        "exact": None,
+        "fingerprint": None,
+        "matches": [],
+    }
     assert identity_row(db, staged) is not None
 
 
 @pytest.mark.parametrize("duration_s", [None, 0.0, -3.0])
-def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(db, root, duration_s):
+def test_a_print_that_would_not_read_back_is_stored_failed_never_fails_the_item(
+    db, root, duration_s
+):
     # A current print without a positive duration.
     staged = stage_item(db, root, content=b"a")
     compute = FakeCompute()
-    compute.prints[b"a"] = FingerprintIdentity("current", "fakeprint", "chromaprint-2", duration_s, (1, 2, 3))
+    compute.prints[b"a"] = FingerprintIdentity(
+        "current", "fakeprint", "chromaprint-2", duration_s, (1, 2, 3)
+    )
 
     make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
 
     assert item_row(db, staged)["state"] == "review_ready"
     stored = identity_row(db, staged)
-    assert (stored["fp_state"], stored["fp_failure_reason"], stored["fp_data"]) == ("failed", "output_error", None)
+    assert (stored["fp_state"], stored["fp_failure_reason"], stored["fp_data"]) == (
+        "failed",
+        "output_error",
+        None,
+    )
     assert report_of(db, staged)["fingerprint"]["subject_state"] == "failed"
 
 
 # ── ZIP: the dispatch point ───────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("magic", [b"PK\x03\x04", b"PK\x05\x06"])
 def test_a_zip_is_never_probed_as_audio_and_by_default_is_refused(db, root, magic):
@@ -234,7 +259,9 @@ def test_a_zip_goes_to_the_zip_handler_when_one_is_plugged_in(db, root):
     handled = []
     probe = FakeProbe()
 
-    make_worker(db, root, probe=probe, zip_handler=lambda item, **_: handled.append(item) or "expanded").process_one()
+    make_worker(
+        db, root, probe=probe, zip_handler=lambda item, **_: handled.append(item) or "expanded"
+    ).process_one()
 
     [item] = handled
     assert (item["owner_id"], item["item_uuid"]) == (staged["owner_id"], staged["item_uuid"])
@@ -243,16 +270,31 @@ def test_a_zip_goes_to_the_zip_handler_when_one_is_plugged_in(db, root):
 
 # ── re-check from the stored identity (retry of duplicate_conflict) ───────
 
+
 def test_an_item_with_a_stored_identity_is_rechecked_without_probing_or_hashing(db, root):
     staged = stage_item(db, root, content=b"audio-A")
     make_worker(db, root).process_one()
     stored = identity_row(db, staged)
     # The same audio arrived in the library; the item is retried.
-    track = add_track(db, "/m/arrived.flac", identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(b"audio-A").digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16, "match_state": "current"})
-    sql(db, "UPDATE upload_items SET state = 'validating', duplicate_report = NULL, review_version = 1 "
-            "WHERE item_uuid = ?", (staged["item_uuid"],))
+    track = add_track(
+        db,
+        "/m/arrived.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(b"audio-A").digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "match_state": "current",
+        },
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'validating', duplicate_report = NULL, review_version = 1 "
+        "WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     probe, compute = FakeProbe(), FakeCompute()
 
     make_worker(db, root, probe=probe, compute=compute).process_one()
@@ -268,7 +310,11 @@ def test_a_flagged_item_never_blocks_the_queue(db, root):
     # A validating row that carries the durable cancel flag is
     # never claimed, and the items behind it are still validated.
     flagged = stage_item(db, root, content=b"flagged", progress_at=1)
-    sql(db, "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid = ?", (flagged["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid = ?",
+        (flagged["item_uuid"],),
+    )
     behind = stage_item(db, root, content=b"behind", progress_at=2)
 
     make_worker(db, root).process_one()

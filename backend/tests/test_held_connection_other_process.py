@@ -94,8 +94,12 @@ class Holder:
     def __init__(self, database_path, cwd, *write):
         self.proc = subprocess.Popen(
             [sys.executable, "-c", HOLDER, str(database_path), str(INIT_SQL), *write],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-            cwd=cwd, env={**os.environ, "PYTHONPATH": str(BACKEND)},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            cwd=cwd,
+            env={**os.environ, "PYTHONPATH": str(BACKEND)},
         )
         line = self.proc.stdout.readline().strip()
         if line != "ready":
@@ -244,7 +248,8 @@ def test_the_lastfm_purge_compacts_the_files_while_an_idle_process_holds_the_dat
 
 
 def test_after_the_holder_is_killed_the_next_start_reads_its_commit_from_the_log(
-        db, hold, settings, tmp_path):
+    db, hold, settings, tmp_path
+):
     """A server process killed right after one of its commits returned: its
     held connection never closed, so nothing was checkpointed."""
     holder = hold("committed by the process that was killed")
@@ -265,7 +270,8 @@ def test_after_the_holder_is_killed_the_next_start_reads_its_commit_from_the_log
 
 @pytest.mark.real_sqlite_durability
 def test_after_the_holders_own_durable_point_another_process_close_leaves_the_log(
-        db, hold, settings, tmp_path):
+    db, hold, settings, tmp_path
+):
     """The server reaches a durable point (every tag edit that moves a file,
     conversion and deletion does). Afterwards it must still hold the database:
     an admin command run beside it must not be taken for the last connection.
@@ -303,7 +309,9 @@ def test_after_the_holders_own_durable_point_another_process_close_leaves_the_lo
     holder.kill()
     reopened = Database(DatabaseContext(database_path=path, init_sql_path=INIT_SQL))
     assert reopened.initialize() is True
-    seen["after reopening"] = {key: reopened.read_setting(key) for key in ("probe", "other", "later")}
+    seen["after reopening"] = {
+        key: reopened.read_setting(key) for key in ("probe", "other", "later")
+    }
 
     assert seen == {
         "the holder's lock before its durable point": True,

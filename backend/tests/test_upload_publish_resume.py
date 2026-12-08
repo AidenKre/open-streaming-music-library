@@ -20,7 +20,8 @@ from tests.upload_validation_fixtures import item_row
 def _crash_at(db, music, point):
     commit = accept(db, ready_item(db, music / ".uploads"))
     worker = make_commit_worker(
-        db, music, after_prepared=make_publisher(db, music, seam=RecordingSeam(crash_at=point)))
+        db, music, after_prepared=make_publisher(db, music, seam=RecordingSeam(crash_at=point))
+    )
     with pytest.raises(SimulatedCrash):
         worker.process_one()
     return commit
@@ -54,7 +55,9 @@ def test_an_unrelated_file_at_the_final_path_is_still_a_collision_after_a_crash(
 
 
 @pytest.mark.parametrize("method", ["upload_commit_preflight", "mark_upload_commit_moved"])
-def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(db, music, monkeypatch, method):
+def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(
+    db, music, monkeypatch, method
+):
     commit = accept(db, ready_item(db, music / ".uploads"))
     version = item_row(db, commit)["review_version"]
     real = getattr(db, method)
@@ -68,11 +71,17 @@ def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(db, musi
 
     monkeypatch.setattr(db, method, flaky)
 
-    assert make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one() == "failed"
+    assert (
+        make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one()
+        == "failed"
+    )
 
     item = item_row(db, commit)
     assert (item["state"], item["review_version"], item["error_code"]) == (
-        "review_ready", version + 1, "upload_commit_failed")
+        "review_ready",
+        version + 1,
+        "upload_commit_failed",
+    )
     assert journal(db, commit)["state"] == "failed"
     assert track_row(db, commit["track"]) is None
     assert not commit["work"].exists()
@@ -127,6 +136,9 @@ def test_a_resumed_publish_syncs_the_folders_an_earlier_attempt_made(db, music, 
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
-    synced = {e[1] for e in events[:events.index(("moved",))] if e[0] == "sync"}
-    assert {final.parent.resolve(), final.parent.parent.resolve(),
-            final.parent.parent.parent.resolve()} <= synced
+    synced = {e[1] for e in events[: events.index(("moved",))] if e[0] == "sync"}
+    assert {
+        final.parent.resolve(),
+        final.parent.parent.resolve(),
+        final.parent.parent.parent.resolve(),
+    } <= synced

@@ -30,7 +30,10 @@ def _principal(**overrides) -> Principal:
 
 def test_a_principal_carries_exactly_the_spec_fields():
     assert [f.name for f in dataclasses.fields(Principal)] == [
-        "user_id", "is_admin", "is_master_admin", "session_hash",
+        "user_id",
+        "is_admin",
+        "is_master_admin",
+        "session_hash",
     ]
 
 

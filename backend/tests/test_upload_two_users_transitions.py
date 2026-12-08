@@ -3,6 +3,7 @@ the same batch and item uuids, both rows in the same state. Every public
 item transition, run for one user, changes that user's row only. Dropping the
 owner predicate from the central compare-and-swap must fail here for every
 transition, not only for cancel."""
+
 import json
 import uuid
 
@@ -27,15 +28,20 @@ NOW = 1_700_000_000
 def pair(db, music):
     """Alice (the admin) and Sam each with a review_ready item of the same uuids."""
     sam = add_test_user(db, "sam")
-    staged = [ready_item(db, music / ".uploads", owner_id=o, batch_uuid=BATCH, item_uuid=ITEM)
-              for o in (db.owner_id, sam)]
+    staged = [
+        ready_item(db, music / ".uploads", owner_id=o, batch_uuid=BATCH, item_uuid=ITEM)
+        for o in (db.owner_id, sam)
+    ]
     return staged  # [alice's, sam's]
 
 
 def _set(db, staged, state, **fields):
     extra = "".join(f", {k} = ?" for k in fields)
-    sql(db, f"UPDATE upload_items SET state = ?{extra} WHERE owner_id = ? AND item_uuid = ?",
-        (state, *fields.values(), staged["owner_id"], ITEM))
+    sql(
+        db,
+        f"UPDATE upload_items SET state = ?{extra} WHERE owner_id = ? AND item_uuid = ?",
+        (state, *fields.values(), staged["owner_id"], ITEM),
+    )
 
 
 def _both(db, pair, state, **fields):
@@ -44,45 +50,72 @@ def _both(db, pair, state, **fields):
 
 
 def _cancel(db, music, mine):
-    return db.cancel_upload_item(ITEM, owner_id=mine["owner_id"], from_states=["review_ready"], now=NOW)[0]
+    return db.cancel_upload_item(
+        ITEM, owner_id=mine["owner_id"], from_states=["review_ready"], now=NOW
+    )[0]
 
 
 def _transition(db, music, mine):
     # The central compare-and-swap itself, as every public transition calls it.
     with db._connection(commit=True, immediate=True) as conn:
         return db._transition_upload_item_in(
-            conn, owner_id=mine["owner_id"], item_uuid=ITEM, from_states=("review_ready",),
-            to_state="failed", now=NOW, fields={"error_code": "probe_failed"})
+            conn,
+            owner_id=mine["owner_id"],
+            item_uuid=ITEM,
+            from_states=("review_ready",),
+            to_state="failed",
+            now=NOW,
+            fields={"error_code": "probe_failed"},
+        )
 
 
 def _expire(db, music, mine):
-    return db.expire_upload_item(ITEM, owner_id=mine["owner_id"], from_state="review_ready",
-                                 progress_before=NOW * 2, now=NOW)
+    return db.expire_upload_item(
+        ITEM, owner_id=mine["owner_id"], from_state="review_ready", progress_before=NOW * 2, now=NOW
+    )
 
 
 def _retry(db, music, mine):
-    return db.retry_upload_item(ITEM, owner_id=mine["owner_id"], expected_review_version=0,
-                                source_checked=(db.get_upload_item_source_path(ITEM, owner_id=mine["owner_id"]), True),
-                                now=NOW)[0] == "validating"
+    return (
+        db.retry_upload_item(
+            ITEM,
+            owner_id=mine["owner_id"],
+            expected_review_version=0,
+            source_checked=(db.get_upload_item_source_path(ITEM, owner_id=mine["owner_id"]), True),
+            now=NOW,
+        )[0]
+        == "validating"
+    )
 
 
 def _accept_commit(db, music, mine):
-    request = CommitRequest.model_validate({
-        "operation_uuid": str(uuid.uuid4()), "base_review_version": 0, "edits": {}, "write_tags": False,
-        "acknowledged_duplicates": {"library_tracks": [], "staged_items": []}})
-    status, _row = upload_commit.accept(Library(db, mine["owner_id"]), request, ITEM,
-                                        uploads_root=music / ".uploads", now=NOW)
+    request = CommitRequest.model_validate(
+        {
+            "operation_uuid": str(uuid.uuid4()),
+            "base_review_version": 0,
+            "edits": {},
+            "write_tags": False,
+            "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
+        }
+    )
+    status, _row = upload_commit.accept(
+        Library(db, mine["owner_id"]), request, ITEM, uploads_root=music / ".uploads", now=NOW
+    )
     return status == 202
 
 
 def _resolve(db, music, mine):
     track = library_track(db, music, owner_id=mine["owner_id"])
-    request = ResolveDuplicateRequest(operation_uuid=uuid.uuid4(), expected_review_version=0,
-                                      existing_track_uuid=uuid.UUID(track))
+    request = ResolveDuplicateRequest(
+        operation_uuid=uuid.uuid4(), expected_review_version=0, existing_track_uuid=uuid.UUID(track)
+    )
     outcome, _row = db.resolve_upload_duplicate(
-        ITEM, owner_id=mine["owner_id"],
+        ITEM,
+        owner_id=mine["owner_id"],
         request_model=ResolveDuplicateOperation(item_uuid=ITEM, request=request),
-        decide=lambda row, is_live, imported_track_of: (track, "exact"), now=NOW)
+        decide=lambda row, is_live, imported_track_of: (track, "exact"),
+        now=NOW,
+    )
     return outcome == "resolved"
 
 
@@ -111,27 +144,43 @@ def test_an_item_transition_touches_only_the_callers_row(db, music, pair, case):
 
 # ── the journal-driven transitions of a commit (both users committing) ─────
 
+
 @pytest.fixture
 def committing(db, music, pair):
     """Both users' items committing, each with a prepared journal of its own."""
     commits = [prepared_commit(db, music, staged=s) for s in pair]
     for c in commits:
-        sql(db, "UPDATE upload_items SET state = 'committing' WHERE owner_id = ? AND item_uuid = ?",
-            (c["owner_id"], ITEM))
+        sql(
+            db,
+            "UPDATE upload_items SET state = 'committing' WHERE owner_id = ? AND item_uuid = ?",
+            (c["owner_id"], ITEM),
+        )
         final = library_root(db, music, c["owner_id"]) / f"{c['track']}.flac"
-        sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-            (str(final), c["owner_id"], c["op"]))
+        sql(
+            db,
+            "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+            (str(final), c["owner_id"], c["op"]),
+        )
     return commits
 
 
 def _record_conflict(db, music, mine):
-    return db.record_upload_commit_conflict(owner_id=mine["owner_id"], operation_uuid=mine["op"],
-                                            track_uuids=[str(uuid.uuid4())], now=NOW)
+    return db.record_upload_commit_conflict(
+        owner_id=mine["owner_id"],
+        operation_uuid=mine["op"],
+        track_uuids=[str(uuid.uuid4())],
+        now=NOW,
+    )
 
 
 def _fail_publish(db, music, mine):
-    return db.fail_upload_publish(owner_id=mine["owner_id"], operation_uuid=mine["op"],
-                                  error_code="upload_commit_failed", error_message="x", now=NOW)
+    return db.fail_upload_publish(
+        owner_id=mine["owner_id"],
+        operation_uuid=mine["op"],
+        error_code="upload_commit_failed",
+        error_message="x",
+        now=NOW,
+    )
 
 
 def _publish(db, music, mine):
@@ -141,8 +190,11 @@ def _publish(db, music, mine):
     return True
 
 
-JOURNAL_CASES = {"record_conflict": _record_conflict, "fail_publish": _fail_publish,
-                 "publish": _publish}
+JOURNAL_CASES = {
+    "record_conflict": _record_conflict,
+    "fail_publish": _fail_publish,
+    "publish": _publish,
+}
 
 
 @pytest.mark.parametrize("case", sorted(JOURNAL_CASES))

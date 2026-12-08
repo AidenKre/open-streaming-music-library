@@ -45,9 +45,7 @@ def test_a_busy_database_answers_503_with_retry_after(app_client, monkeypatch):
     assert response.json() == {"detail": database_busy_error().detail}
 
 
-def test_another_fault_is_not_turned_into_a_text_without_a_log_line(
-    app_client, monkeypatch
-):
+def test_another_fault_is_not_turned_into_a_text_without_a_log_line(app_client, monkeypatch):
     _library_get_changes_raises(monkeypatch, app_client, RuntimeError("boom"))
 
     response = _quiet_client(app_client).get("/changes")

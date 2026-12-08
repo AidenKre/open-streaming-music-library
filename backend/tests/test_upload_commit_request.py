@@ -51,6 +51,7 @@ def hashed(data, item=ITEM) -> str:
 
 # ── the request model ───────────────────────────────────────────────────────
 
+
 def test_a_skip_commit_parses():
     request = parse(body())
     assert request.write_tags is False
@@ -59,7 +60,8 @@ def test_a_skip_commit_parses():
 
 
 @pytest.mark.parametrize(
-    "field", ["operation_uuid", "base_review_version", "edits", "write_tags", "acknowledged_duplicates"]
+    "field",
+    ["operation_uuid", "base_review_version", "edits", "write_tags", "acknowledged_duplicates"],
 )
 def test_every_top_level_field_is_required(field):
     data = body()
@@ -113,12 +115,17 @@ def test_a_missing_edit_is_untouched_and_an_explicit_null_clears():
 
 
 def test_acknowledgements_are_sets():
-    request = parse(body(acknowledged_duplicates={"library_tracks": [T2, T1, T2], "staged_items": [S1]}))
-    assert request.acknowledged_duplicates.library_tracks == frozenset({uuid.UUID(T1), uuid.UUID(T2)})
+    request = parse(
+        body(acknowledged_duplicates={"library_tracks": [T2, T1, T2], "staged_items": [S1]})
+    )
+    assert request.acknowledged_duplicates.library_tracks == frozenset(
+        {uuid.UUID(T1), uuid.UUID(T2)}
+    )
     assert request.acknowledged_duplicates.staged_items == frozenset({uuid.UUID(S1)})
 
 
 # ── the receipt hash ────────────────────────────────────────────────────────
+
 
 def test_the_hash_ignores_acknowledgement_order_and_repeats():
     a = body(acknowledged_duplicates={"library_tracks": [T1, T2], "staged_items": [S1]})
@@ -151,6 +158,7 @@ def test_an_explicit_null_edit_hashes_unlike_an_absent_one():
 
 # ── the validated extension and tag-write support ─────────────────────────
 
+
 @pytest.mark.parametrize(
     "container, codec, ext, supported",
     [
@@ -180,6 +188,7 @@ def test_an_unknown_container_has_no_extension_and_unknown_support():
 
 
 # ── the item DTO ────────────────────────────────────────────────────────────
+
 
 def _validated(client, meta):
     db = client.app.state.database

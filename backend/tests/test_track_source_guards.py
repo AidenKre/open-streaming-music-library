@@ -11,7 +11,11 @@ import app.main as main_module
 from app.services import track_source
 
 APP = Path(main_module.__file__).resolve().parent
-ENCODER_FILES = ("services/encoder_coordinator.py", "services/transcoder.py", "services/encoded_cache.py")
+ENCODER_FILES = (
+    "services/encoder_coordinator.py",
+    "services/transcoder.py",
+    "services/encoded_cache.py",
+)
 
 
 def _tree(relative: str) -> ast.AST:

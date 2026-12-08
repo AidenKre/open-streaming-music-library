@@ -18,7 +18,17 @@ import pytest
 
 from app.services.lastfm_client import AnswerKind, LastfmClient
 from tests import lastfm_secrets as planted
-from tests.lastfm_fake import ChunkStream, FakeLastfm, make_config, ok_now_playing, ok_scrobbles, ok_session, ok_token, scrobble_result, xml_reply
+from tests.lastfm_fake import (
+    ChunkStream,
+    FakeLastfm,
+    make_config,
+    ok_now_playing,
+    ok_scrobbles,
+    ok_session,
+    ok_token,
+    scrobble_result,
+    xml_reply,
+)
 
 ROW = {"artist": "A", "track": "T", "timestamp": 1700000000}
 
@@ -37,9 +47,15 @@ def _echo(status: int, code: int | None):
         form = dict(parse_qsl(request.content.decode("utf-8")))
         echoed = " ".join(form.get(k, "") for k in ("api_key", "sk", "token", "api_sig"))
         echoed += " " + request.content.decode("utf-8")
-        inner = f'<error code="{code}">echo {echoed}</error>' if code is not None else f"<x>{echoed}</x>"
+        inner = (
+            f'<error code="{code}">echo {echoed}</error>'
+            if code is not None
+            else f"<x>{echoed}</x>"
+        )
         status_attr = "failed" if code is not None else "ok"
-        return xml_reply(f'<lfm status="{status_attr}">{inner}</lfm>'.replace("&", "&amp;"), status=status)
+        return xml_reply(
+            f'<lfm status="{status_attr}">{inner}</lfm>'.replace("&", "&amp;"), status=status
+        )
 
     return reply
 
@@ -51,7 +67,9 @@ def _run(call: str, *replies):
         "getToken": lambda: client.get_token().answer,
         "getSession": lambda: client.get_session(planted.TOKEN).answer,
         "scrobble": lambda: client.scrobble(planted.SESSION_KEY, [ROW]).answer,
-        "nowPlaying": lambda: client.update_now_playing(planted.SESSION_KEY, {"artist": "A", "track": "T"}),
+        "nowPlaying": lambda: client.update_now_playing(
+            planted.SESSION_KEY, {"artist": "A", "track": "T"}
+        ),
     }
     answer = calls[call]()
     sig = dict(fake.form(-1))["api_sig"] if fake.requests else None
@@ -70,7 +88,9 @@ def _assert_clean(caplog, sig):
     secrets = list(planted.ALL) + ([sig] if sig else [])
     planted.assert_no_secret(caplog.text, "captured logs", secrets=_secret_forms(secrets))
     for record in caplog.records:
-        planted.assert_no_secret(str(record.args), "log record args", secrets=_secret_forms(secrets))
+        planted.assert_no_secret(
+            str(record.args), "log record args", secrets=_secret_forms(secrets)
+        )
         assert record.exc_info is None
 
 
@@ -131,7 +151,9 @@ def test_a_status_try_later_is_logged_without_a_secret(caplog, call, status):
 
 
 @pytest.mark.parametrize("call", CALLS)
-@pytest.mark.parametrize("error", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError])
+@pytest.mark.parametrize(
+    "error", [httpx.ConnectError, httpx.ReadTimeout, httpx.RemoteProtocolError]
+)
 def test_an_exception_is_logged_by_its_class_only(caplog, call, error):
     caplog.set_level(logging.DEBUG)
     message = (

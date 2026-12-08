@@ -16,8 +16,14 @@ def _track(title="Airbag"):
     return Track(
         file_path=f"/music/{title}.flac",
         metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac",
-            duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
+            title=title,
+            artist="Radiohead",
+            album="OK Computer",
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
         ),
     )
 
@@ -25,9 +31,9 @@ def _track(title="Airbag"):
 def _track_owner(db, uuid_id):
     conn = sqlite3.connect(db.context.database_path)
     try:
-        return conn.execute(
-            "SELECT owner_id FROM tracks WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0]
+        return conn.execute("SELECT owner_id FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[
+            0
+        ]
     finally:
         conn.close()
 

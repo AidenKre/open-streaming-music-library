@@ -29,10 +29,20 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
     rows = []
     for uuid_id, target in zip(uuids, request.targets):
         row = dict(
-            uuid_id=uuid_id, base_revision=target.base_revision, revision=None,
-            title=None, artist=None, album=None, master_exists=None, master_size=None,
-            unknown=False, already_deleted=False, missing_master=False,
-            conflict=False, busy=False, master_error=None,
+            uuid_id=uuid_id,
+            base_revision=target.base_revision,
+            revision=None,
+            title=None,
+            artist=None,
+            album=None,
+            master_exists=None,
+            master_size=None,
+            unknown=False,
+            already_deleted=False,
+            missing_master=False,
+            conflict=False,
+            busy=False,
+            master_error=None,
         )
         fact = facts.get(uuid_id)
         if fact is None:
@@ -42,18 +52,25 @@ def preview(library, request: DeletionPreviewRequest) -> DeletionPreviewResponse
         else:
             master = check_master_in_root(library.root, fact["file_path"])
             row.update(
-                revision=fact["revision"], title=fact["title"], artist=fact["artist"],
+                revision=fact["revision"],
+                title=fact["title"],
+                artist=fact["artist"],
                 album=fact["album"],
                 master_exists=master.exists,
                 master_size=master.st.st_size if master.exists else None,
                 missing_master=master.exists is False,
-                conflict=fact["revision"] != target.base_revision, busy=fact["busy"],
+                conflict=fact["revision"] != target.base_revision,
+                busy=fact["busy"],
             )
             if master.refusal is not None:
                 path, attempt, exc = master.refusal
                 row["master_error"] = "permission_refused"
                 report_permission_refusal(
-                    user_id=library.owner_id, root=library.root, path=path, attempt=attempt, exc=exc,
+                    user_id=library.owner_id,
+                    root=library.root,
+                    path=path,
+                    attempt=attempt,
+                    exc=exc,
                 )
         rows.append(DeletionPreviewTarget(**row))
     return DeletionPreviewResponse(targets=rows)

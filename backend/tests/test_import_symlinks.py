@@ -38,14 +38,18 @@ def _entries(folder: Path) -> list[str]:
     """Every file and every link under ``folder`` (links are not followed)."""
     if not folder.exists():
         return []
-    return sorted(str(p.relative_to(folder)) for p in folder.rglob("*")
-                  if p.is_symlink() or p.is_file())
+    return sorted(
+        str(p.relative_to(folder)) for p in folder.rglob("*") if p.is_symlink() or p.is_file()
+    )
 
 
 def _same_file(path: Path, before: os.stat_result, data: bytes) -> bool:
     after = os.lstat(path)
     return (after.st_ino, after.st_size, after.st_mtime_ns) == (
-        before.st_ino, before.st_size, before.st_mtime_ns) and path.read_bytes() == data
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+    ) and path.read_bytes() == data
 
 
 @dataclass
@@ -60,7 +64,10 @@ class Server:
 
     def alices_master(self) -> Path:
         """Alice imports a song of her own; the path of its master file."""
-        assert self.dispatcher.dispatch(write_import_mp3(self.root / "alice" / "Lucky.mp3")) is ImportOutcome.IMPORTED
+        assert (
+            self.dispatcher.dispatch(write_import_mp3(self.root / "alice" / "Lucky.mp3"))
+            is ImportOutcome.IMPORTED
+        )
         [track] = self.db.get_tracks(owner_id=self.alice)
         assert track.file_path.is_relative_to(self.music / "alice")
         return track.file_path
@@ -75,12 +82,16 @@ def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
     (root / "sam").mkdir(parents=True)
     (root / "alice").mkdir()
     dispatcher = ImportDispatcher(
-        user_import_dir=root, database=db,
+        user_import_dir=root,
+        database=db,
         make_pipeline=partial(
-            make_pipeline, database=db,
+            make_pipeline,
+            database=db,
             cover_art_manager=CoverArtManager(
-                CoverArtContext(cover_art_dir=tmp_path / "art", database=db)),
-            music_library_dir=tmp_path / "music", workspace_root=tmp_path / "data" / "workspace",
+                CoverArtContext(cover_art_dir=tmp_path / "art", database=db)
+            ),
+            music_library_dir=tmp_path / "music",
+            workspace_root=tmp_path / "data" / "workspace",
         ),
     )
     return Server(db, sam, alice, tmp_path / "music", root, dispatcher, tmp_path)
@@ -89,9 +100,14 @@ def server(tmp_path, db, mp3_import_probes, mp3_import_exact) -> Server:
 # --- end to end: the real pipeline ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("target", [
-    "another user's master", "an audio file outside every library", "nothing (a dangling link)",
-])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "another user's master",
+        "an audio file outside every library",
+        "nothing (a dangling link)",
+    ],
+)
 def test_a_link_in_an_import_folder_is_never_imported(server, target):
     """Sam drops ``x.mp3``, a link. Sam gets no track, nothing appears in Sam's
     library, the link stays in his folder and what it points to is untouched."""
@@ -142,9 +158,13 @@ def test_a_linked_archive_in_an_import_folder_is_never_unpacked(server):
 
 
 def _ingestor(tmp_path, organize):
-    return Ingestor(IngestorContext(
-        workspace_dir=tmp_path / "workspace" / "u7", organize_function=organize,
-        archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=lambda: tiny_limits())))
+    return Ingestor(
+        IngestorContext(
+            workspace_dir=tmp_path / "workspace" / "u7",
+            organize_function=organize,
+            archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=lambda: tiny_limits()),
+        )
+    )
 
 
 @pytest.mark.parametrize("name", ["x.flac", "album.zip"])
@@ -187,7 +207,10 @@ def test_a_file_reached_through_a_linked_folder_is_never_imported(server):
     before = (os.lstat(master), master.read_bytes())
     (server.root / "sam" / "albums").symlink_to(master.parent, target_is_directory=True)
 
-    assert server.dispatcher.dispatch(server.root / "sam" / "albums" / master.name) is ImportOutcome.NOT_AUDIO
+    assert (
+        server.dispatcher.dispatch(server.root / "sam" / "albums" / master.name)
+        is ImportOutcome.NOT_AUDIO
+    )
 
     assert _same_file(master, *before), "another user's master was moved or changed"
     assert server.db.get_tracks(owner_id=server.sam) == []
@@ -332,8 +355,10 @@ def test_move_file_never_moves_a_link(tmp_path, monkeypatch, pointed_exists):
     real_replace = pathlib.Path.replace
     renames = []
     monkeypatch.setattr(
-        pathlib.Path, "replace",
-        lambda self, target: renames.append(self) or real_replace(self, target))
+        pathlib.Path,
+        "replace",
+        lambda self, target: renames.append(self) or real_replace(self, target),
+    )
 
     assert file_ops.move_file(link, dest) == file_ops.MoveResult(moved=False)
 
@@ -341,9 +366,7 @@ def test_move_file_never_moves_a_link(tmp_path, monkeypatch, pointed_exists):
     assert link.is_symlink() and not os.path.lexists(dest)
 
 
-def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(
-    tmp_path, monkeypatch
-):
+def test_a_link_swapped_in_just_before_the_move_does_not_stay_in_the_library(tmp_path, monkeypatch):
     """The file was a regular file when it was looked at and is a link at the
     moment of the rename (someone keeps swapping it). The link that was moved
     is moved back and the move answers False: no link is left at the
@@ -397,7 +420,8 @@ def test_an_archive_is_never_set_aside_through_a_linked_imported_folder(
     data = archive.read_bytes()
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert outcome is ImportOutcome.MOVE_FAILED
     assert archive.read_bytes() == data
@@ -418,9 +442,7 @@ def _set_aside_world(tmp_path, monkeypatch):
     return sams, alices, archive
 
 
-def test_a_link_put_at_imported_right_after_the_look_is_not_written_through(
-    tmp_path, monkeypatch
-):
+def test_a_link_put_at_imported_right_after_the_look_is_not_written_through(tmp_path, monkeypatch):
     """Someone keeps swapping: ``.imported`` was not there when it was looked
     at and is a link to another user's folder a moment later. The folder is
     opened without following a link, so the archive stays where it is."""
@@ -436,7 +458,8 @@ def test_a_link_put_at_imported_right_after_the_look_is_not_written_through(
     monkeypatch.setattr(pathlib.Path, "is_symlink", is_symlink_then_the_link_appears)
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert outcome is ImportOutcome.MOVE_FAILED
     assert archive.exists() and _entries(alices) == []
@@ -465,7 +488,8 @@ def test_an_archive_goes_into_the_folder_that_was_opened_not_where_its_name_poin
     monkeypatch.setattr(os, "open", open_then_the_name_is_swapped)
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert swapped, "the folder was never opened: the move went by its name"
     assert _entries(alices) == []
@@ -481,7 +505,8 @@ def test_setting_aside_never_replaces_anything_in_imported_not_even_a_dangling_l
     (sams / ".imported" / "readme.zip").symlink_to(tmp_path / "nowhere")
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert outcome is ImportOutcome.IMPORTED
     assert _entries(sams / ".imported") == ["readme-2.zip", "readme.zip"]
@@ -503,7 +528,8 @@ def test_a_dangling_link_put_at_imported_right_after_the_look_is_a_failed_move(
     monkeypatch.setattr(pathlib.Path, "is_symlink", is_symlink_then_the_link_appears)
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert outcome is ImportOutcome.MOVE_FAILED
     assert archive.exists() and not (tmp_path / "nowhere").exists()
@@ -524,7 +550,8 @@ def test_an_imported_folder_on_another_filesystem_is_a_failed_move_not_a_copy(
     monkeypatch.setattr(ingestion.os, "rename", other_filesystem)
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert outcome is ImportOutcome.MOVE_FAILED
     assert archive.read_bytes() == data and _entries(sams / ".imported") == []
@@ -563,10 +590,13 @@ def test_an_archive_that_is_no_longer_the_file_that_was_read_is_not_set_aside(
             os.symlink(alices, sub, target_is_directory=True)
         return real_signature(path)
 
-    monkeypatch.setattr(ingestion, "file_signature", signature_and_the_folder_is_swapped_after_the_unpack)
+    monkeypatch.setattr(
+        ingestion, "file_signature", signature_and_the_folder_is_swapped_after_the_unpack
+    )
 
     outcome = _ingestor(tmp_path, MagicMock(return_value=ImportOutcome.IMPORTED)).ingest(
-        archive, imported_dir=sams / ".imported")
+        archive, imported_dir=sams / ".imported"
+    )
 
     assert len(looks) == 3 and sub.is_symlink(), "the swap was not made after the unpack"
     assert outcome is ImportOutcome.CHANGED
@@ -588,7 +618,14 @@ def test_the_scan_does_not_walk_into_a_linked_folder(tmp_path, monkeypatch):
     (root / "sam").mkdir(parents=True)
     (root / "sam" / "own.flac").write_bytes(b"sam's file")
     (root / "sam" / "albums").symlink_to(elsewhere, target_is_directory=True)
-    watcher = FileWatcher(root, on_file=lambda path: True, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+    watcher = FileWatcher(
+        root,
+        on_file=lambda path: True,
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
     submitted = []
     monkeypatch.setattr(watcher, "_submit_new", lambda path, **_: submitted.append(path))
 

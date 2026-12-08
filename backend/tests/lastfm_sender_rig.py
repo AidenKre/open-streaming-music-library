@@ -60,9 +60,13 @@ class SenderRig:
         """Another sender over the same database (a restart): fresh gate and memory."""
         gate = LastfmGate(self.state, gap_s=GAP_S, clock=self.gate_clock, wait=self.gate_clock.wait)
         return ScrobbleSender(
-            self.db, self.state, client=self.client, gate=gate,
+            self.db,
+            self.state,
+            client=self.client,
+            gate=gate,
             notices=NowPlayingNotices(clock=self.gate_clock),
-            settle_delay_s=SETTLE_S, now_ms=self.wall,
+            settle_delay_s=SETTLE_S,
+            now_ms=self.wall,
         )
 
 
@@ -76,9 +80,13 @@ def make_rig(tmp_path, *, settle_delay_s: int = SETTLE_S, db=None) -> SenderRig:
     client = LastfmClient(config, transport=fake.transport, clock=gate_clock)
     gate = LastfmGate(state, gap_s=GAP_S, clock=gate_clock, wait=gate_clock.wait)
     sender = ScrobbleSender(
-        db, state, client=client, gate=gate,
+        db,
+        state,
+        client=client,
+        gate=gate,
         notices=NowPlayingNotices(clock=gate_clock),  # a notice's age is on the gate's clock
-        settle_delay_s=settle_delay_s, now_ms=wall,
+        settle_delay_s=settle_delay_s,
+        now_ms=wall,
     )
     return SenderRig(db, state, fake, gate_clock, wall, client, gate, sender)
 
@@ -148,13 +156,27 @@ def connect_user(
 ) -> int:
     """A user with a bound Last.fm connection; returns the user id."""
     owner = add_test_user(rig.db, name)
-    bind(rig, owner, opted_in=opted_in, needs_reconnect=needs_reconnect,
-         session_key=session_key or session_key_for(name), session_key_enc=session_key_enc)
+    bind(
+        rig,
+        owner,
+        opted_in=opted_in,
+        needs_reconnect=needs_reconnect,
+        session_key=session_key or session_key_for(name),
+        session_key_enc=session_key_enc,
+    )
     return owner
 
 
-def bind(rig, owner, *, opted_in=True, needs_reconnect=False, session_key=None,
-         session_key_enc=None, account="alpha") -> str:
+def bind(
+    rig,
+    owner,
+    *,
+    opted_in=True,
+    needs_reconnect=False,
+    session_key=None,
+    session_key_enc=None,
+    account="alpha",
+) -> str:
     """(Re)bind ``owner``'s connection with a new connection_id; returns it."""
     connection_id = str(uuid.uuid4())
     key_enc = session_key_enc or encrypt(planted.CREDENTIAL_KEY, session_key or planted.SESSION_KEY)
@@ -163,8 +185,16 @@ def bind(rig, owner, *, opted_in=True, needs_reconnect=False, session_key=None,
         rig,
         "INSERT INTO lastfm_connections (owner_id, connection_id, account_name, session_key_enc,"
         " opted_in, needs_reconnect, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (owner, connection_id, account, key_enc, int(opted_in), int(needs_reconnect),
-         rig.wall.ms - 1, rig.wall.ms - 1),
+        (
+            owner,
+            connection_id,
+            account,
+            key_enc,
+            int(opted_in),
+            int(needs_reconnect),
+            rig.wall.ms - 1,
+            rig.wall.ms - 1,
+        ),
     )
     return connection_id
 
@@ -186,15 +216,29 @@ def queue_row(
 ) -> str:
     """One outbox row as the subscriber writes it (settled by default); returns its uuid."""
     event_uuid = str(uuid.uuid4())
-    payload = {"artist": artist, "track": track or f"Track {listened_at_s}", "timestamp": listened_at_s}
+    payload = {
+        "artist": artist,
+        "track": track or f"Track {listened_at_s}",
+        "timestamp": listened_at_s,
+    }
     payload.update(extra or {})
     created = rig.wall.ms - SETTLE_S * 1000 - 1 if created_at is None else created_at
     execute(
         rig,
         "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, status,"
         " result_code, attempts, alone, created_at, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (event_uuid, owner, json.dumps(payload, ensure_ascii=False), listened_at_s, status, code,
-         attempts, int(alone), created, done_at),
+        (
+            event_uuid,
+            owner,
+            json.dumps(payload, ensure_ascii=False),
+            listened_at_s,
+            status,
+            code,
+            attempts,
+            int(alone),
+            created,
+            done_at,
+        ),
     )
     return event_uuid
 
@@ -208,7 +252,8 @@ def rows(rig: SenderRig, owner: int | None = None) -> list[dict]:
     if owner is None:
         return query(rig, "SELECT * FROM scrobble_outbox ORDER BY listened_at_s, event_uuid")
     return query(
-        rig, "SELECT * FROM scrobble_outbox WHERE owner_id = ? ORDER BY listened_at_s, event_uuid",
+        rig,
+        "SELECT * FROM scrobble_outbox WHERE owner_id = ? ORDER BY listened_at_s, event_uuid",
         (owner,),
     )
 
@@ -240,7 +285,14 @@ def sent(rig: SenderRig) -> list[Sent]:
                 field, index = name[:-1].split("[")
                 by_index.setdefault(int(index), {})[field] = value
         fields = [by_index[i] for i in sorted(by_index)]
-        out.append(Sent(form["method"], form.get("sk"), [int(f["timestamp"]) for f in fields if "timestamp" in f], fields))
+        out.append(
+            Sent(
+                form["method"],
+                form.get("sk"),
+                [int(f["timestamp"]) for f in fields if "timestamp" in f],
+                fields,
+            )
+        )
     return out
 
 
@@ -255,19 +307,37 @@ def add_track(rig, tmp_path, owner, *, duration=284.2, **tags) -> str:
     path.write_bytes(b"not really flac")
     track = Track(
         file_path=path,
-        metadata=TrackMetaData(codec="flac", duration=284.0, bitrate_kbps=900.0,
-                               sample_rate_hz=44100, channels=2, title="Airbag", artist="Radiohead"),
+        metadata=TrackMetaData(
+            codec="flac",
+            duration=284.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
+            title="Airbag",
+            artist="Radiohead",
+        ),
     )
     assert rig.db.add_track(track, owner_id=owner)
-    values = {"title": "Airbag", "artist": "Radiohead", "album": "OK Computer", "album_artist": None}
+    values = {
+        "title": "Airbag",
+        "artist": "Radiohead",
+        "album": "OK Computer",
+        "album_artist": None,
+    }
     values.update(tags)
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         conn.execute(
             "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, album_artist = ?, duration = ?"
             " WHERE uuid_id = ?",
-            (values["title"], values["artist"], values["album"], values["album_artist"], duration,
-             track.uuid_id),
+            (
+                values["title"],
+                values["artist"],
+                values["album"],
+                values["album_artist"],
+                duration,
+                track.uuid_id,
+            ),
         )
         conn.commit()
     finally:
@@ -309,7 +379,9 @@ class FakeSender:
         self.events.append("wake")
 
     def join(self, timeout=None):
-        self.events.append("join while the client is " + ("closed" if self.client._client.is_closed else "open"))
+        self.events.append(
+            "join while the client is " + ("closed" if self.client._client.is_closed else "open")
+        )
         if self.join_ends_thread:
             self.finish()
         return not self.alive

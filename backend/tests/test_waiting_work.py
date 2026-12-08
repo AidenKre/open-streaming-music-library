@@ -101,7 +101,8 @@ def test_room_hands_the_work_back_exactly_once(work, clock, disk, tmp_path):
 
 @pytest.mark.parametrize("free", [5, OSError(errno.EIO, "I/O error")])
 def test_not_enough_and_unknown_keep_waiting_with_no_second_line(
-        work, clock, disk, tmp_path, caplog, free):
+    work, clock, disk, tmp_path, caplog, free
+):
     disk.free[tmp_path] = free
     back = HandBack()
     with caplog.at_level(logging.INFO, logger=OPERATOR):
@@ -262,18 +263,29 @@ def test_the_same_reason_with_another_diagnostic_is_written_once(work, caplog):
     with caplog.at_level(logging.INFO, logger=OPERATOR):
         work.wait("a", 1, ("Failed to add track: one", generic), HandBack(), own=(generic,))
         work.wait("a", 1, ("Failed to add track: two", generic), HandBack(), own=(generic,))
-        work.wait("a", 1, ("Failed to add track: two", "A file was not imported now (move_failed);"
-                           " it is tried again later."), HandBack(),
-                  own=("A file was not imported now (move_failed); it is tried again later.",))
+        work.wait(
+            "a",
+            1,
+            (
+                "Failed to add track: two",
+                "A file was not imported now (move_failed); it is tried again later.",
+            ),
+            HandBack(),
+            own=("A file was not imported now (move_failed); it is tried again later.",),
+        )
 
     assert len(_lines(caplog, generic)) == 1
     assert [r.getMessage() for r in caplog.records if r.name == OPERATOR] == [
-        "Failed to add track: one", generic,
+        "Failed to add track: one",
+        generic,
         "Failed to add track: two",
-        "A file was not imported now (move_failed); it is tried again later."]
+        "A file was not imported now (move_failed); it is tried again later.",
+    ]
 
 
-def test_an_entry_is_stamped_at_its_own_look_not_at_the_start_of_the_pass(work, clock, disk, tmp_path):
+def test_an_entry_is_stamped_at_its_own_look_not_at_the_start_of_the_pass(
+    work, clock, disk, tmp_path
+):
     slow, other = tmp_path / "slow", tmp_path / "other"
     slow.mkdir()
     other.mkdir()
@@ -293,7 +305,9 @@ def test_an_entry_is_stamped_at_its_own_look_not_at_the_start_of_the_pass(work, 
 
     work.pass_due(start + LOOK_INTERVAL_S)
     asked_before = disk.asked.count(other)
-    work.pass_due(start + 2 * LOOK_INTERVAL_S)  # one interval after the pass, but not after the other's look
+    work.pass_due(
+        start + 2 * LOOK_INTERVAL_S
+    )  # one interval after the pass, but not after the other's look
 
     assert disk.asked.count(other) == asked_before == 1
 
@@ -320,8 +334,10 @@ def test_two_threads_registering_while_a_pass_runs_lose_no_entry(work, clock):
     runner.start()
     assert in_pass.wait(5)
     backs = {key: HandBack() for key in ("one", "two")}
-    threads = [threading.Thread(target=work.wait, args=(key, 1, f"{key} waits.", back))
-               for key, back in backs.items()]
+    threads = [
+        threading.Thread(target=work.wait, args=(key, 1, f"{key} waits.", back))
+        for key, back in backs.items()
+    ]
     for thread in threads:
         thread.start()
     for thread in threads:
@@ -451,7 +467,9 @@ def test_forget_with_an_old_version_keeps_a_newer_registration(work, clock):
     assert new.calls == 1
 
 
-def test_a_failing_room_question_keeps_its_entry_and_the_pass_goes_on(work, clock, disk, tmp_path, caplog):
+def test_a_failing_room_question_keeps_its_entry_and_the_pass_goes_on(
+    work, clock, disk, tmp_path, caplog
+):
     broken, roomy = tmp_path / "broken", tmp_path / "roomy"
     broken.mkdir()
     roomy.mkdir()
@@ -504,7 +522,8 @@ def test_a_new_reason_at_the_same_version_writes_one_new_line(work, caplog):
 
 
 def test_a_handed_back_work_that_could_not_be_tried_waits_again_as_it_was(
-        work, clock, disk, tmp_path, caplog):
+    work, clock, disk, tmp_path, caplog
+):
     disk.free[tmp_path] = 10**9
     back = HandBack()
     with caplog.at_level(logging.INFO, logger=OPERATOR):

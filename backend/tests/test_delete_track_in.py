@@ -29,7 +29,11 @@ class Boom(Exception):
 
 def add(db, tmp_path, uuid_id, title, artist, album, owner_id=None, year=None):
     metadata = TrackMetaData(
-        codec="flac", duration=2.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
+        codec="flac",
+        duration=2.0,
+        bitrate_kbps=900.0,
+        sample_rate_hz=44100,
+        channels=2,
     )
     metadata.title = title
     metadata.artist = artist
@@ -71,7 +75,8 @@ def track_present(db, uuid_id):
 
 def tombstone(db, uuid_id):
     return one(
-        db, "SELECT revision, owner_id, deleted_at FROM track_tombstones WHERE uuid_id = ?",
+        db,
+        "SELECT revision, owner_id, deleted_at FROM track_tombstones WHERE uuid_id = ?",
         (uuid_id,),
     )
 
@@ -307,7 +312,9 @@ def test_it_deletes_a_track_whose_journal_row_exists_and_leaves_the_row(library)
     with db._connection(commit=True, immediate=True) as conn:
         revision = db._delete_track_in(conn, "lonely", owner_id=db.owner_id)
         # The deletion worker marks its journal committed in the same transaction.
-        conn.execute("UPDATE deletion_journal SET stage = 'committed' WHERE uuid_id = ?", ("lonely",))
+        conn.execute(
+            "UPDATE deletion_journal SET stage = 'committed' WHERE uuid_id = ?", ("lonely",)
+        )
 
     assert tombstone(db, "lonely")[0] == revision
     assert not track_present(db, "lonely")

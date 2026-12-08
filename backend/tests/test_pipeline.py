@@ -78,7 +78,9 @@ def _organize(organizer, tmp, name):
         patch("app.services.organizer.extract_cover_art_bytes", return_value=None),
     ):
         get_track_metadata.return_value = TrackMetaData(
-            title=name, artist="Radiohead", duration=1.0,
+            title=name,
+            artist="Radiohead",
+            duration=1.0,
         )
         return organizer.organize(file_path=source) is ImportOutcome.IMPORTED
 

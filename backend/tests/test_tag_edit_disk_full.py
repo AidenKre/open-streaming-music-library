@@ -54,7 +54,11 @@ def _tag_write_rows(db):
 
 def _ledger(db, tmp_path, *, free=PLENTY, floor=0, boot_id="boot-now"):
     return StorageLedger(
-        db, path=tmp_path, floor_bytes=floor, boot_id=boot_id, default_limit_bytes=None,
+        db,
+        path=tmp_path,
+        floor_bytes=floor,
+        boot_id=boot_id,
+        default_limit_bytes=None,
         disk_usage=lambda _p: SimpleNamespace(free=free),
     )
 
@@ -79,8 +83,13 @@ def _add_http_track(client, tmp_path):
     path = folder / "song.flac"
     path.write_bytes(b"fake-audio-bytes")
     metadata = TrackMetaData(
-        codec="flac", duration=1.0, bitrate_kbps=1000.0, sample_rate_hz=44100,
-        channels=2, title="T", artist="Art",
+        codec="flac",
+        duration=1.0,
+        bitrate_kbps=1000.0,
+        sample_rate_hz=44100,
+        channels=2,
+        title="T",
+        artist="Art",
     )
     track = Track(file_path=path, metadata=metadata)
     owner = client.app.state.admin_library.owner_id
@@ -129,9 +138,7 @@ def test_a_master_edit_on_a_disk_below_the_floor_answers_507_and_starts_no_tool(
     assert _tag_write_rows(db) == []
 
 
-def test_a_database_only_edit_is_not_checked_against_the_disk(
-    app_client, tmp_path, monkeypatch
-):
+def test_a_database_only_edit_is_not_checked_against_the_disk(app_client, tmp_path, monkeypatch):
     track = _add_http_track(app_client, tmp_path)
     _below_the_floor(app_client, monkeypatch)
 
@@ -174,15 +181,16 @@ def _world(tmp_path, monkeypatch, *, fail_stage=False):
     track = _add_track(db, audio, "Old", "Art")
     seen = _Seen(db)
     monkeypatch.setattr(editor_mod, "write_metadata_tags", _fake_stage(seen, fail=fail_stage))
-    editor = TrackEditor(
-        library, library / ".staging", storage_ledger=_ledger(db, tmp_path)
-    )
+    editor = TrackEditor(library, library / ".staging", storage_ledger=_ledger(db, tmp_path))
     return db, track, editor, seen
 
 
 def _edit(db, editor, track, **fields):
     return editor.apply_edit(
-        _lib(db), track.uuid_id, fields or {"title": "New"}, track.revision,
+        _lib(db),
+        track.uuid_id,
+        fields or {"title": "New"},
+        track.revision,
         WriteMode.db_and_master,
     )
 
@@ -393,14 +401,20 @@ def _commit_fails(error):
 
 
 FULL_POINTS = {
-    "the staged write": ("write_metadata_tags", _stage_fails(
-        FfmpegError("ffmpeg failed", "No space left on device", category=DISK_FULL_CATEGORY))),
+    "the staged write": (
+        "write_metadata_tags",
+        _stage_fails(
+            FfmpegError("ffmpeg failed", "No space left on device", category=DISK_FULL_CATEGORY)
+        ),
+    ),
     "the flush": ("fsync_file", _flush_fails(OSError(errno.ENOSPC, "No space left on device"))),
     "the commit": ("commit", _commit_fails(sqlite3.OperationalError("database or disk is full"))),
 }
 OTHER_POINTS = {
-    "the staged write": ("write_metadata_tags", _stage_fails(
-        FfmpegError("ffmpeg failed", "", category="exit 1"))),
+    "the staged write": (
+        "write_metadata_tags",
+        _stage_fails(FfmpegError("ffmpeg failed", "", category="exit 1")),
+    ),
     "the flush": ("fsync_file", _flush_fails(OSError(errno.EIO, "Input/output error"))),
 }
 EDITS = {"in place": {"title": "New"}, "relocating": {"artist": "Elsewhere"}}
@@ -669,7 +683,11 @@ def test_an_edit_whose_swap_is_pending_answers_200_with_the_master_not_written(
     # The app's next edit rests on the revision it was given: no conflict for its own save.
     again = app_client.patch(
         f"/tracks/{track.uuid_id}",
-        json={"base_revision": response.json()["revision"], "write_mode": "db_only", "title": "Newer"},
+        json={
+            "base_revision": response.json()["revision"],
+            "write_mode": "db_only",
+            "title": "Newer",
+        },
     )
     assert again.status_code == 200, again.text
 
@@ -685,8 +703,11 @@ def test_a_swap_refused_by_permission_is_named_to_the_operator(
         response = _master_patch(app_client, track, {"title": "New"})
 
     assert response.status_code == 200, response.text
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
     assert len(lines) == 1, lines
     assert Path(track.file_path).relative_to(tmp_path / "music").as_posix() in lines[0]
     assert str(tmp_path) not in lines[0]

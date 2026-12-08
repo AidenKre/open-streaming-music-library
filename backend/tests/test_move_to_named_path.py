@@ -22,18 +22,21 @@ from app.services import master_replace
 from app.services.conversion import TargetPathTaken
 from app.services.track_editor import NameInUse
 from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixture)
-    ANY_TEXT, OLD, WRITERS, Expect, check_settled, replace_worlds)
+    ANY_TEXT,
+    OLD,
+    WRITERS,
+    Expect,
+    check_settled,
+    replace_worlds,
+)
 from tests.test_shared_master_path import a_track_whose_master_is_missing
 
 PLACEMENT_FAILED = (
-    "Conversion stopped: the converted file could not be put in place, "
-    "so the original was kept."
+    "Conversion stopped: the converted file could not be put in place, so the original was kept."
 )
 TARGET_TRACK_TAKEN = (
     "Another track is recorded where the converted file would go, so the track was not converted."
 )
-
-
 
 
 def _other_case(path: Path) -> Path:
@@ -146,7 +149,8 @@ def test_a_conversion_request_is_refused_when_another_tracks_row_names_the_new_p
 
     with pytest.raises(TargetPathTaken):
         world.orchestrator.enqueue(
-            world.library(), world.uuid, "mp3", 128, world.track()["revision"])
+            world.library(), world.uuid, "mp3", 128, world.track()["revision"]
+        )
 
     assert world.sql("SELECT COUNT(*) AS n FROM conversion_jobs")[0]["n"] == 0
     check_settled(world, Expect(OLD, 0, "kept"))

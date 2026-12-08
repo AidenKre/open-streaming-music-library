@@ -84,7 +84,8 @@ def post_job(
         if e.refused:
             raise permission_refused_error(503, "track_file_unreadable")
         raise api_error(
-            503, "track_file_unreadable",
+            503,
+            "track_file_unreadable",
             "The server can't read this track's file. The server's admin needs to fix it.",
             retryable=False,
         )
@@ -97,9 +98,7 @@ def post_job(
             },
         )
     except ConversionJobActive as e:
-        raise HTTPException(
-            status_code=409, detail={"error": "job_active", "job_id": e.job_id}
-        )
+        raise HTTPException(status_code=409, detail={"error": "job_active", "job_id": e.job_id})
     except TargetPathTaken as e:
         # ``taken_by`` says what holds the converted file's path: "file" (a file
         # is there) or "track" (nothing is there; another track's row names it).
@@ -119,9 +118,7 @@ def post_job(
     except ConversionRequestInvalid as e:
         raise HTTPException(status_code=422, detail=str(e))
     except InsufficientDiskSpace as e:
-        raise api_error(
-            507, e.code, e.message, retryable=True, needed=e.needed
-        )
+        raise api_error(507, e.code, e.message, retryable=True, needed=e.needed)
 
     job = library.get_conversion_job(job_id)
     return _job_to_response(job)
@@ -153,17 +150,16 @@ def get_jobs(
         valid = {s.value for s in ConversionJobStatus}
         unknown = [s for s in statuses if s not in valid]
         if unknown or not statuses:
-            raise HTTPException(
-                status_code=422, detail=f"unsupported job status: {status}"
-            )
+            raise HTTPException(status_code=422, detail=f"unsupported job status: {status}")
 
     jobs, next_cursor = library.list_conversion_jobs(
-        uuid_id=uuid_id, statuses=statuses, batch_id=batch_id,
-        after_id=cursor, limit=limit,
+        uuid_id=uuid_id,
+        statuses=statuses,
+        batch_id=batch_id,
+        after_id=cursor,
+        limit=limit,
     )
-    return GetJobsResponse(
-        data=[_job_to_response(job) for job in jobs], nextCursor=next_cursor
-    )
+    return GetJobsResponse(data=[_job_to_response(job) for job in jobs], nextCursor=next_cursor)
 
 
 @router.delete("/jobs/{job_id}", response_model=DeleteJobResponse)

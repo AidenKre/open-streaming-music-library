@@ -45,7 +45,15 @@ from app.services.duplicate_detection import (
     find_duplicates,
     fingerprint_matches,
 )
-from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy, pin_matcher_settings, random_print
+from tests.fingerprint_fixtures import (
+    ALGO,
+    BASE,
+    EXPLICIT,
+    fp_track,
+    noisy,
+    pin_matcher_settings,
+    random_print,
+)
 from app.services.fingerprinter import pack_fingerprint
 from app.services.upload_validation import staged_identity_from_row
 from tests.identity_worker_fixtures import sql
@@ -61,8 +69,9 @@ def subject(items=BASE, *, duration=200.0, state="current", algorithm=ALGO, fing
     if fingerprint is ...:
         fingerprint = FingerprintIdentity(state, "fpcalc", algorithm, duration, tuple(items))
     exact = ExactAudioHash(KIND_PCM, "ff" * 32, 44100, 2, 16)
-    return AudioIdentity(exact=exact, tool_versions="ffmpeg 9; fpcalc 1.6.2", computed_at=T,
-                         fingerprint=fingerprint)
+    return AudioIdentity(
+        exact=exact, tool_versions="ffmpeg 9; fpcalc 1.6.2", computed_at=T, fingerprint=fingerprint
+    )
 
 
 def find(db, conn, identity=None, **kwargs):
@@ -86,10 +95,14 @@ def test_an_identical_print_is_a_strong_fingerprint_match(db, conn):
     assert report.matches == (DuplicateMatch(TrackRef(twin), "fingerprint", "strong", 1.0),)
 
 
-@pytest.mark.parametrize("bits, band, score", [
-    (2, "strong", 1 - 2 / 32), (4, "possible", 1 - 4 / 32),
-    (6, "possible", 1 - 6 / 32),  # 0.8125: possible at 0.80
-])
+@pytest.mark.parametrize(
+    "bits, band, score",
+    [
+        (2, "strong", 1 - 2 / 32),
+        (4, "possible", 1 - 4 / 32),
+        (6, "possible", 1 - 6 / 32),  # 0.8125: possible at 0.80
+    ],
+)
 def test_a_close_print_is_banded_by_its_score(db, conn, bits, band, score):
     close = fp_track(db, "close", noisy(BASE, bits))
 
@@ -118,11 +131,20 @@ def test_a_lookup_prepares_the_subject_once_for_every_candidate(db, conn, monkey
     # and its diversity computed once, not once per candidate (library and staged).
     library = {fp_track(db, f"c{i}", noisy(BASE, 2 + i % 3)) for i in range(4)}
     fp_track(db, "unrelated", random_print(5))  # compared, below possible
-    staged = StagedIdentity(StagedRef("item-1"), AudioIdentity(
-        exact=ExactAudioHash(KIND_PCM, "ee" * 32, 44100, 2, 16), tool_versions="ffmpeg 9; fpcalc 1.6.2",
-        computed_at=T, fingerprint=FingerprintIdentity("current", "fpcalc", ALGO, 200.0, noisy(BASE, 2))))
+    staged = StagedIdentity(
+        StagedRef("item-1"),
+        AudioIdentity(
+            exact=ExactAudioHash(KIND_PCM, "ee" * 32, 44100, 2, 16),
+            tool_versions="ffmpeg 9; fpcalc 1.6.2",
+            computed_at=T,
+            fingerprint=FingerprintIdentity("current", "fpcalc", ALGO, 200.0, noisy(BASE, 2)),
+        ),
+    )
     with_subject = {"diversity": 0, "pack": 0}
-    real_diversity, real_pack = duplicate_detection._penalty_diversity, duplicate_detection.struct.pack
+    real_diversity, real_pack = (
+        duplicate_detection._penalty_diversity,
+        duplicate_detection.struct.pack,
+    )
     real_unpack = duplicate_detection.struct.unpack
 
     def diversity(items):
@@ -134,7 +156,9 @@ def test_a_lookup_prepares_the_subject_once_for_every_candidate(db, conn, monkey
         return real_pack(fmt, *items)
 
     monkeypatch.setattr(duplicate_detection, "_penalty_diversity", diversity)
-    monkeypatch.setattr(duplicate_detection, "struct", SimpleNamespace(pack=pack, unpack=real_unpack))
+    monkeypatch.setattr(
+        duplicate_detection, "struct", SimpleNamespace(pack=pack, unpack=real_unpack)
+    )
 
     report = find(db, conn, extra_subjects=[staged])
 
@@ -189,7 +213,8 @@ def test_a_copy_5_s_longer_by_its_lead_in_is_compared_and_found_at_the_defaults(
     copy = fp_track(db, "lead-in", lead_in(41), duration=200.0 + seconds(41))
 
     assert find(db, conn, params=DEFAULTS).matches == (
-        DuplicateMatch(TrackRef(copy), "fingerprint", "strong", 1.0),)
+        DuplicateMatch(TrackRef(copy), "fingerprint", "strong", 1.0),
+    )
     assert find(db, conn, params=EXPLICIT).matches == ()  # the 3 s window never compared it
 
 
@@ -200,14 +225,17 @@ def test_a_copy_7_5_s_longer_is_still_not_compared_at_the_defaults(db, conn):
     assert find(db, conn, params=DEFAULTS).matches == ()
 
 
-@pytest.mark.parametrize("subject_s, partner_s, expected", [
-    (200.0, 206.9, True),    # the 7 s floor (2% of 206.9 is 4.14 s)
-    (200.0, 193.1, True),
-    (200.0, 207.1, False),
-    (200.0, 192.9, False),
-    (400.0, 407.9, True),    # 2% wins above 350 s: 8.158 s
-    (400.0, 408.3, False),   # 8.3 > 2% of 408.3 = 8.166
-])
+@pytest.mark.parametrize(
+    "subject_s, partner_s, expected",
+    [
+        (200.0, 206.9, True),  # the 7 s floor (2% of 206.9 is 4.14 s)
+        (200.0, 193.1, True),
+        (200.0, 207.1, False),
+        (200.0, 192.9, False),
+        (400.0, 407.9, True),  # 2% wins above 350 s: 8.158 s
+        (400.0, 408.3, False),  # 8.3 > 2% of 408.3 = 8.166
+    ],
+)
 def test_the_default_window_is_max_7s_or_2_percent(db, conn, subject_s, partner_s, expected):
     # Identical prints, so only the window (SQL prefilter and rule) decides.
     partner = fp_track(db, "p", duration=partner_s)
@@ -217,13 +245,16 @@ def test_the_default_window_is_max_7s_or_2_percent(db, conn, subject_s, partner_
     assert (TrackRef(partner) in fp_matches(report)) is expected
 
 
-@pytest.mark.parametrize("bits, band", [
-    (3, "strong"),     # 0.90625: strong stays at 0.90
-    (4, "possible"),   # 0.875
-    (8, "possible"),   # 0.75: below EXPLICIT's 0.80
-    (9, "possible"),   # 0.71875
-    (10, None),        # 0.6875: below 0.70
-])
+@pytest.mark.parametrize(
+    "bits, band",
+    [
+        (3, "strong"),  # 0.90625: strong stays at 0.90
+        (4, "possible"),  # 0.875
+        (8, "possible"),  # 0.75: below EXPLICIT's 0.80
+        (9, "possible"),  # 0.71875
+        (10, None),  # 0.6875: below 0.70
+    ],
+)
 def test_the_default_bands_are_strong_090_and_possible_070(db, conn, bits, band):
     close = fp_track(db, "close", noisy(BASE, bits))
 
@@ -242,16 +273,19 @@ def test_without_params_the_finder_reads_the_settings_at_call_time(db, conn, mon
 # --- the duration prefilter --------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("subject_s, partner_s, expected", [
-    (100.0, 102.9, True),    # 3 s floor (2% of 102.9 is 2.06 s)
-    (100.0, 97.1, True),
-    (100.0, 103.1, False),
-    (100.0, 96.9, False),
-    (200.0, 203.9, True),    # 2% wins above 150 s
-    (200.0, 196.1, True),
-    (200.0, 204.2, False),   # 4.2 > 2% of 204.2 = 4.084
-    (200.0, 195.8, False),   # 4.2 > 2% of 200 = 4.0
-])
+@pytest.mark.parametrize(
+    "subject_s, partner_s, expected",
+    [
+        (100.0, 102.9, True),  # 3 s floor (2% of 102.9 is 2.06 s)
+        (100.0, 97.1, True),
+        (100.0, 103.1, False),
+        (100.0, 96.9, False),
+        (200.0, 203.9, True),  # 2% wins above 150 s
+        (200.0, 196.1, True),
+        (200.0, 204.2, False),  # 4.2 > 2% of 204.2 = 4.084
+        (200.0, 195.8, False),  # 4.2 > 2% of 200 = 4.0
+    ],
+)
 def test_candidates_must_be_within_max_3s_or_2_percent(db, conn, subject_s, partner_s, expected):
     partner = fp_track(db, "p", duration=partner_s)
 
@@ -291,7 +325,9 @@ def test_the_window_uses_the_fingerprint_duration_never_trackmetadata(db, conn):
 
 
 @pytest.mark.parametrize("state", ["low_information", "pending", "failed", "unavailable"])
-def test_a_partner_whose_print_is_not_current_never_matches_even_with_a_stored_blob(db, conn, state):
+def test_a_partner_whose_print_is_not_current_never_matches_even_with_a_stored_blob(
+    db, conn, state
+):
     fp_track(db, "stale", state=state)
 
     assert find(db, conn).matches == ()
@@ -303,12 +339,15 @@ def test_a_too_short_partner_has_no_print_and_never_matches(db, conn):
     assert find(db, conn).matches == ()
 
 
-@pytest.mark.parametrize("fingerprint", [
-    None,
-    FingerprintUnavailable("timeout"),
-    FingerprintIdentity("low_information", "fpcalc", ALGO, 200.0, BASE),
-    FingerprintIdentity("too_short", "fpcalc", ALGO, None, ()),
-])
+@pytest.mark.parametrize(
+    "fingerprint",
+    [
+        None,
+        FingerprintUnavailable("timeout"),
+        FingerprintIdentity("low_information", "fpcalc", ALGO, 200.0, BASE),
+        FingerprintIdentity("too_short", "fpcalc", ALGO, None, ()),
+    ],
+)
 def test_a_subject_without_a_current_print_gets_no_fingerprint_match(db, conn, fingerprint):
     fp_track(db, "twin")
 
@@ -363,8 +402,13 @@ def _traced(db, conn, identity):
 def test_the_blobs_come_from_one_query_that_uses_the_duration_index(db, conn):
     other_user = add_test_user(db, "other")
     for i in range(40):
-        fp_track(db, f"t{i}", random_print(100 + i), duration=120.0 + 7 * i,
-                 owner_id=other_user if i % 2 else None)
+        fp_track(
+            db,
+            f"t{i}",
+            random_print(100 + i),
+            duration=120.0 + 7 * i,
+            owner_id=other_user if i % 2 else None,
+        )
 
     queries = _traced(db, conn, subject())
 
@@ -397,36 +441,54 @@ def helper_view(db):
     _close_helper_connection()
 
 
-def waiting_print(db, tmp_path, items=BASE, *, owner_id=None, state="review_ready", duration=200.0,
-                  algorithm=ALGO):
+def waiting_print(
+    db, tmp_path, items=BASE, *, owner_id=None, state="review_ready", duration=200.0, algorithm=ALGO
+):
     item = stage_item(db, tmp_path, owner_id=owner_id, state=state)
-    sql(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind, "
-            "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state, fp_algorithm, "
-            "fp_backend, fp_duration_s, fp_item_count, fp_data) "
-            "VALUES (?, ?, 'current', ?, ?, 44100, 2, 16, ?, 'current', ?, 'fpcalc', ?, ?, ?)",
-        (item["owner_id"], item["item_uuid"], KIND_PCM, "ee" * 32, T, algorithm, duration, len(items),
-         pack_fingerprint(items)))
+    sql(
+        db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind, "
+        "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state, fp_algorithm, "
+        "fp_backend, fp_duration_s, fp_item_count, fp_data) "
+        "VALUES (?, ?, 'current', ?, ?, 44100, 2, 16, ?, 'current', ?, 'fpcalc', ?, ?, ?)",
+        (
+            item["owner_id"],
+            item["item_uuid"],
+            KIND_PCM,
+            "ee" * 32,
+            T,
+            algorithm,
+            duration,
+            len(items),
+            pack_fingerprint(items),
+        ),
+    )
     return item["item_uuid"]
 
 
 def waiting_identities(db, owner_id=None):
-    rows = sql(db, "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "
-                   "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-                   "WHERE i.owner_id = ? AND u.state IN (%s) ORDER BY i.item_uuid"
-                   % ", ".join("?" * len(STAGED_MATCH_STATES)),
-               (owner_id or db.owner_id, *STAGED_MATCH_STATES))
+    rows = sql(
+        db,
+        "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "
+        "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
+        "WHERE i.owner_id = ? AND u.state IN (%s) ORDER BY i.item_uuid"
+        % ", ".join("?" * len(STAGED_MATCH_STATES)),
+        (owner_id or db.owner_id, *STAGED_MATCH_STATES),
+    )
     return [StagedIdentity(StagedRef(r["item_uuid"]), staged_identity_from_row(r)) for r in rows]
 
 
 def test_the_helper_finder_gives_the_matches_of_the_in_process_finder_in_the_same_order(
-        db, conn, tmp_path, helper_view):
+    db, conn, tmp_path, helper_view
+):
     for i in range(5):
         fp_track(db, f"lib{i}", noisy(BASE, i % 4))
     fp_track(db, "unrelated", random_print(5))
     for i, bits in enumerate((0, 2, 4, 3)):
         waiting_print(db, tmp_path, noisy(BASE, bits))
     expected = _fingerprint_matches(
-        conn, subject().fingerprint, db.owner_id, frozenset(), waiting_identities(db), EXPLICIT)
+        conn, subject().fingerprint, db.owner_id, frozenset(), waiting_identities(db), EXPLICIT
+    )
 
     found = helper_view()
 
@@ -452,10 +514,14 @@ def test_the_staged_item_is_left_out(db, tmp_path, helper_view):
     mine = waiting_print(db, tmp_path)
     other = waiting_print(db, tmp_path)
 
-    assert helper_view(staged=mine) == [DuplicateMatch(StagedRef(other), "fingerprint", "strong", 1.0)]
+    assert helper_view(staged=mine) == [
+        DuplicateMatch(StagedRef(other), "fingerprint", "strong", 1.0)
+    ]
 
 
-def test_another_owners_library_print_and_waiting_print_are_never_matched(db, tmp_path, helper_view):
+def test_another_owners_library_print_and_waiting_print_are_never_matched(
+    db, tmp_path, helper_view
+):
     other_user = add_test_user(db, "other")
     fp_track(db, "theirs", owner_id=other_user)
     waiting_print(db, tmp_path, owner_id=other_user)

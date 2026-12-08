@@ -62,7 +62,9 @@ def _slow_workers():
 
 
 @pytest.mark.parametrize("last", ["commit", "validation", "identity", "import"])
-def test_the_lock_is_kept_until_the_last_worker_or_import_ends(configure_app, fakes, monkeypatch, tmp_path, last):
+def test_the_lock_is_kept_until_the_last_worker_or_import_ends(
+    configure_app, fakes, monkeypatch, tmp_path, last
+):
     """No live worker is dropped from shutdown's wait because an
     import outlived its bound too (and the other way round)."""
     main = configure_app(env=ALL_ON)
@@ -100,8 +102,10 @@ def test_shutdown_waits_on_every_listed_worker(configure_app, fakes, tmp_path):
 
 @pytest.mark.parametrize("last", ["commit", "validation"])
 def test_a_failing_startup_keeps_the_lock_until_the_last_started_worker_ends(
-        configure_app, fakes, monkeypatch, tmp_path, last):
+    configure_app, fakes, monkeypatch, tmp_path, last
+):
     """Startup's failure path stops the same list and keeps the lock the same way."""
+
     def failing_start(self):
         # The upload workers started first; neither ends at its join.
         for worker in (FakeCommit.instances[0], FakeValidation.instances[0]):
@@ -129,9 +133,11 @@ def test_a_failing_startup_keeps_the_lock_until_the_last_started_worker_ends(
 
 
 def test_a_worker_whose_stop_request_raises_does_not_keep_the_others_running(
-        configure_app, fakes, monkeypatch, tmp_path, caplog):
+    configure_app, fakes, monkeypatch, tmp_path, caplog
+):
     """One worker failing to take its stop
     request is logged; every other worker is still asked to stop and joined."""
+
     def broken_request_stop(self):
         FakeCommit.events.append("commit request_stop")
         raise RuntimeError("could not signal")
@@ -150,7 +156,8 @@ def test_a_worker_whose_stop_request_raises_does_not_keep_the_others_running(
 
 
 def test_a_failing_startup_asks_a_worker_to_stop_before_closing_its_registry(
-        configure_app, fakes, monkeypatch):
+    configure_app, fakes, monkeypatch
+):
     """Startup's failure path uses shutdown's order, so a killed
     process reads as a stop, not as a failure."""
     from app.main import FfmpegProcessRegistry
@@ -177,10 +184,12 @@ def test_a_failing_startup_asks_a_worker_to_stop_before_closing_its_registry(
 
 
 def test_a_worker_whose_join_raises_does_not_cut_the_shutdown_short(
-        configure_app, fakes, monkeypatch, tmp_path, caplog):
+    configure_app, fakes, monkeypatch, tmp_path, caplog
+):
     """One failing join is logged; every later worker is still
     joined, conversions are still shut down (the encoder pool was asked to stop
     first), and the lock is kept until the worker whose join failed has ended."""
+
     def broken_join(self, timeout=None):
         FakeCommit.events.append("commit join")
         raise RuntimeError("join failed")
@@ -194,7 +203,9 @@ def test_a_worker_whose_join_raises_does_not_cut_the_shutdown_short(
         for name in ("conversion_orchestrator", "encoder_coordinator"):
             target = getattr(state, name)
             real = target.shutdown
-            monkeypatch.setattr(target, "shutdown", lambda real=real, name=name: (shut.append(name), real()))
+            monkeypatch.setattr(
+                target, "shutdown", lambda real=real, name=name: (shut.append(name), real())
+            )
         identity = FakeWorker.instances[0]
 
     assert "validation join" in FakeValidation.events
@@ -249,7 +260,9 @@ def test_no_queued_encode_starts_while_the_watchers_stop(configure_app, monkeypa
         # Another interactive job holds the work pool, so the conversion waits.
         pool = main.app.state.work_pool
         held = pool.acquire(
-            WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False,
+            WorkLevel.INTERACTIVE,
+            source="tag_edit",
+            should_stop=lambda: False,
             slots=max(1, pool.budget),
         )
         coordinator.submit_conversion(lambda slot: queued_encode("conversion"))
@@ -261,13 +274,17 @@ def test_no_queued_encode_starts_while_the_watchers_stop(configure_app, monkeypa
     assert started_late == []
 
 
-def test_a_raising_encoder_stop_does_not_cut_the_shutdown_short(configure_app, fakes, monkeypatch, tmp_path):
+def test_a_raising_encoder_stop_does_not_cut_the_shutdown_short(
+    configure_app, fakes, monkeypatch, tmp_path
+):
     """The encoder pool is asked to stop first; if that raises, every worker is
     still asked to stop and joined, the watchers are stopped, conversions are
     shut down, the lock is released, and the error still surfaces."""
     main = configure_app(env=ALL_ON)
     stopped_watchers = []
-    monkeypatch.setattr(main, "stop_watchers", lambda watchers, timeout: stopped_watchers.append(timeout) or [])
+    monkeypatch.setattr(
+        main, "stop_watchers", lambda watchers, timeout: stopped_watchers.append(timeout) or []
+    )
     shut = []
 
     client = TestClient(main.app)
@@ -279,7 +296,9 @@ def test_a_raising_encoder_stop_does_not_cut_the_shutdown_short(configure_app, f
 
     monkeypatch.setattr(state.encoder_coordinator, "shutdown", broken_shutdown)
     real = state.conversion_orchestrator.shutdown
-    monkeypatch.setattr(state.conversion_orchestrator, "shutdown", lambda: (shut.append("conversions"), real()))
+    monkeypatch.setattr(
+        state.conversion_orchestrator, "shutdown", lambda: (shut.append("conversions"), real())
+    )
     identity = FakeWorker.instances[0]
     with pytest.raises(RuntimeError, match="encoder stop failed"):
         client.__exit__(None, None, None)

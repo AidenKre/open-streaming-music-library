@@ -32,4 +32,3 @@ def test_a_second_users_journal_owned_temp_is_kept_and_their_orphans_swept(db, t
     assert owned.exists()
     assert not orphan_convert.exists()
     assert not orphan_tagged.exists()
-

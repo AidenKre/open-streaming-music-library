@@ -27,7 +27,8 @@ STAT = (4321, 1_700_000_000_123_456_789, 98765)
 def _identity():
     return AudioIdentity(
         exact=ExactAudioHash("pcm_sha256", DIGEST, 44100, 2, 16),
-        tool_versions="ffmpeg 8.1", computed_at=1700,
+        tool_versions="ffmpeg 8.1",
+        computed_at=1700,
     )
 
 
@@ -35,8 +36,14 @@ def _track(path, *, title="Airbag", identity=None):
     track = Track(
         file_path=path,
         metadata=TrackMetaData(
-            title=title, artist="Radiohead", album="OK Computer", codec="flac",
-            duration=287.5, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
+            title=title,
+            artist="Radiohead",
+            album="OK Computer",
+            codec="flac",
+            duration=287.5,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
         ),
     )
     track.audio_identity = identity if identity is not None else _identity()
@@ -51,8 +58,11 @@ def _master(tmp_path, name="a.flac", content=b"audio bytes"):
 
 
 def _stat_of(db, uuid_id):
-    rows = sql(db, "SELECT stat_size, stat_mtime_ns, stat_inode FROM track_audio_identity"
-                   " WHERE uuid_id = ?", (uuid_id,))
+    rows = sql(
+        db,
+        "SELECT stat_size, stat_mtime_ns, stat_inode FROM track_audio_identity WHERE uuid_id = ?",
+        (uuid_id,),
+    )
     return None if not rows else tuple(rows[0].values())
 
 
@@ -61,7 +71,14 @@ def test_the_helper_stores_exactly_the_stat_it_is_given_not_the_files(db, tmp_pa
     track = _track(master)
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
+        db._insert_track_in(
+            conn,
+            track,
+            owner_id=db.owner_id,
+            fingerprinter_present=False,
+            stat=STAT,
+            file_size=4321,
+        )
 
     assert _stat_of(db, track.uuid_id) == STAT
     real = os.stat(master)
@@ -73,20 +90,35 @@ def test_the_helper_inserts_the_track_its_metadata_search_row_and_identity(db, t
 
     with db._connection(commit=True) as conn:
         revision = db._insert_track_in(
-            conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
+            conn,
+            track,
+            owner_id=db.owner_id,
+            fingerprinter_present=False,
+            stat=STAT,
+            file_size=4321,
+        )
 
-    [row] = sql(db, "SELECT owner_id, file_path, revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
+    [row] = sql(
+        db, "SELECT owner_id, file_path, revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,)
+    )
     assert row == {"owner_id": db.owner_id, "file_path": str(track.file_path), "revision": revision}
     assert revision > 0
-    [meta] = sql(db, "SELECT title, codec, duration FROM trackmetadata WHERE uuid_id = ?", (track.uuid_id,))
+    [meta] = sql(
+        db, "SELECT title, codec, duration FROM trackmetadata WHERE uuid_id = ?", (track.uuid_id,)
+    )
     assert meta == {"title": "Airbag", "codec": "flac", "duration": 287.5}
     # fts_tracks is contentless: find the row by matching each column.
-    [track_id] = [r["id"] for r in sql(db, "SELECT id FROM tracks WHERE uuid_id = ?", (track.uuid_id,))]
-    for query in ('title:airbag', 'artist_name:radiohead', 'album_name:"ok computer"'):
+    [track_id] = [
+        r["id"] for r in sql(db, "SELECT id FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
+    ]
+    for query in ("title:airbag", "artist_name:radiohead", 'album_name:"ok computer"'):
         hits = sql(db, "SELECT rowid FROM fts_tracks WHERE fts_tracks MATCH ?", (query,))
         assert [h["rowid"] for h in hits] == [track_id], query
-    [ident] = sql(db, "SELECT exact_state, exact_digest FROM track_audio_identity WHERE uuid_id = ?",
-                  (track.uuid_id,))
+    [ident] = sql(
+        db,
+        "SELECT exact_state, exact_digest FROM track_audio_identity WHERE uuid_id = ?",
+        (track.uuid_id,),
+    )
     assert ident == {"exact_state": "current", "exact_digest": DIGEST}
 
 
@@ -98,11 +130,22 @@ def test_adding_a_track_leaves_another_users_tombstone_alone(db, tmp_path):
 
     other = add_test_user(db, "other")
     track = _track(_master(tmp_path))
-    sql(db, "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
-            "VALUES (?, 0, 1, ?)", (track.uuid_id, other))
+    sql(
+        db,
+        "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
+        "VALUES (?, 0, 1, ?)",
+        (track.uuid_id, other),
+    )
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
+        db._insert_track_in(
+            conn,
+            track,
+            owner_id=db.owner_id,
+            fingerprinter_present=False,
+            stat=STAT,
+            file_size=4321,
+        )
 
     assert sql(db, "SELECT owner_id FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,)) == [
         {"owner_id": other}
@@ -111,20 +154,40 @@ def test_adding_a_track_leaves_another_users_tombstone_alone(db, tmp_path):
 
 def test_adding_a_track_clears_its_owners_own_tombstone(db, tmp_path):
     track = _track(_master(tmp_path))
-    sql(db, "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
-            "VALUES (?, 0, 1, ?)", (track.uuid_id, db.owner_id))
+    sql(
+        db,
+        "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
+        "VALUES (?, 0, 1, ?)",
+        (track.uuid_id, db.owner_id),
+    )
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
+        db._insert_track_in(
+            conn,
+            track,
+            owner_id=db.owner_id,
+            fingerprinter_present=False,
+            stat=STAT,
+            file_size=4321,
+        )
 
-    assert sql(db, "SELECT owner_id FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,)) == []
+    assert (
+        sql(db, "SELECT owner_id FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,)) == []
+    )
 
 
 def test_a_none_stat_is_stored_as_unknown_never_zero(db, tmp_path):
     track = _track(_master(tmp_path))
 
     with db._connection(commit=True) as conn:
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=None, file_size=None)
+        db._insert_track_in(
+            conn,
+            track,
+            owner_id=db.owner_id,
+            fingerprinter_present=False,
+            stat=None,
+            file_size=None,
+        )
 
     assert _stat_of(db, track.uuid_id) == (None, None, None)
 
@@ -145,7 +208,14 @@ def test_the_helper_leaves_the_transaction_to_its_caller(db, tmp_path):
         conn.row_factory = sqlite3.Row  # what Database._connection sets
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("BEGIN IMMEDIATE")
-        db._insert_track_in(conn, track, owner_id=db.owner_id, fingerprinter_present=False, stat=STAT, file_size=4321)
+        db._insert_track_in(
+            conn,
+            track,
+            owner_id=db.owner_id,
+            fingerprinter_present=False,
+            stat=STAT,
+            file_size=4321,
+        )
         assert conn.in_transaction
         conn.rollback()
     finally:
@@ -159,14 +229,22 @@ def test_the_helper_raises_where_add_track_answers_false(db, tmp_path):
     """A malformed carried print raises out of the helper; through
     add_track the same failure is ``False`` with nothing stored."""
     bad = AudioIdentity(
-        exact=ExactAudioHash("pcm_sha256", DIGEST, 44100, 2, 16), tool_versions="ffmpeg 8.1",
+        exact=ExactAudioHash("pcm_sha256", DIGEST, 44100, 2, 16),
+        tool_versions="ffmpeg 8.1",
         computed_at=1700,
         fingerprint=FingerprintIdentity("current", "fpcalc", "chromaprint-2", -1.0, (1, 2, 3)),
     )
     first = _track(_master(tmp_path, "a.flac"), identity=bad)
     with pytest.raises(ValueError):
         with db._connection(commit=True) as conn:
-            db._insert_track_in(conn, first, owner_id=db.owner_id, fingerprinter_present=True, stat=STAT, file_size=4321)
+            db._insert_track_in(
+                conn,
+                first,
+                owner_id=db.owner_id,
+                fingerprinter_present=True,
+                stat=STAT,
+                file_size=4321,
+            )
     assert sql(db, "SELECT uuid_id FROM tracks") == []
 
     second = _track(_master(tmp_path, "b.flac"), identity=bad)

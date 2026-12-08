@@ -46,9 +46,17 @@ def _file(music, name="a.flac", content=b"audio bytes"):
 
 
 def _settled(db, path, **values):
-    row = {"exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-           "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-           "fp_state": "pending", "match_state": "current", "generation": 2}
+    row = {
+        "exact_state": "current",
+        "exact_kind": "pcm_sha256",
+        "exact_digest": bytes_digest(path),
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "bits_per_sample": 16,
+        "fp_state": "pending",
+        "match_state": "current",
+        "generation": 2,
+    }
     row.update(values)
     return add_track(db, path, identity=row)
 
@@ -87,12 +95,19 @@ FAILURES = {
 @pytest.mark.parametrize("reason", sorted(FAILURES))
 def test_a_failing_print_backs_off_then_fails_with_its_reason(db, music, reason, monkeypatch):
     # The decoded duration is unknown too (the file is not real audio).
-    monkeypatch.setattr(audio_identity, "measure_decoded_duration",
-                        bound_to(audio_identity.measure_decoded_duration)(lambda *a, **k: None))
+    monkeypatch.setattr(
+        audio_identity,
+        "measure_decoded_duration",
+        bound_to(audio_identity.measure_decoded_duration)(lambda *a, **k: None),
+    )
     path = _file(music)
     uuid_id = _settled(db, path)
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')", (uuid_id,))
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+        "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
+        (uuid_id,),
+    )
     exact_before = _exact(db, uuid_id)
     clock = FakeClock()
     fp = _failing(FAILURES[reason])
@@ -178,27 +193,32 @@ def test_a_missing_fpcalc_pauses_fingerprints_but_not_exact_work(db, music, capl
     worker = make_worker(db, clock=clock, compute=compute, fingerprinter=fp)
 
     with caplog.at_level(logging.WARNING):
-        first = worker.process_one()       # exact work comes first among rows of one priority
-        second = worker.process_one()      # fpcalc missing: pause the fingerprint work
+        first = worker.process_one()  # exact work comes first among rows of one priority
+        second = worker.process_one()  # fpcalc missing: pause the fingerprint work
         later = add_track(db, _file(music, "c.flac", b"more audio"))
         exact_while_paused = worker.process_one()  # exact work goes on at once
-        third = worker.process_one()       # the paused print is not retried yet
+        third = worker.process_one()  # the paused print is not retried yet
         calls_while_paused = len(fp.calls)
         clock.advance(TOOL_MISSING_RETRY_S)
-        fourth = worker.process_one()      # retried once after the pause: still missing
+        fourth = worker.process_one()  # retried once after the pause: still missing
         calls_after_retry = len(fp.calls)
         clock.advance(TOOL_MISSING_RETRY_S)
-        fifth = worker.process_one()       # fpcalc is back
+        fifth = worker.process_one()  # fpcalc is back
 
-    assert first.outcome == "written" and identity(db, hashed)["exact_digest"] == bytes_digest(hashed_path)
+    assert first.outcome == "written" and identity(db, hashed)["exact_digest"] == bytes_digest(
+        hashed_path
+    )
     assert second.outcome == "tool_missing" and second.delay_s == 0
     assert exact_while_paused.outcome == "written" and exact_while_paused.uuid_id == later
     assert third.outcome in ("idle", "matched") and calls_while_paused == 1
     assert fourth.outcome == "tool_missing" and calls_after_retry == 2
     assert fifth.outcome == "written" and identity(db, printed)["fp_state"] == "current"
     assert identity(db, printed)["attempts"] == 0
-    tool_logs = [r for r in caplog.records if "fpcalc" in r.getMessage().lower()
-                 or "fingerprint" in r.getMessage().lower()]
+    tool_logs = [
+        r
+        for r in caplog.records
+        if "fpcalc" in r.getMessage().lower() or "fingerprint" in r.getMessage().lower()
+    ]
     assert len(tool_logs) == 1
 
 
@@ -228,13 +248,18 @@ def test_a_missing_master_whose_path_changed_retries_at_once(db, music):
 def test_a_locked_database_is_not_an_attempt(db, music, monkeypatch):
     uuid_id = _settled(db, _file(music))
     worker = make_worker(db, fingerprinter=FakeFingerprinter())
-    monkeypatch.setattr(db, "update_identity_if_unchanged", lambda *a, **k: (_ for _ in ()).throw(
-        sqlite3.OperationalError("database is locked")))
+    monkeypatch.setattr(
+        db,
+        "update_identity_if_unchanged",
+        lambda *a, **k: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+    )
     assert worker.process_one().outcome == "busy"
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_an_unexpected_exception_counts_against_the_print_not_the_exact_layer(db, music, monkeypatch):
+def test_an_unexpected_exception_counts_against_the_print_not_the_exact_layer(
+    db, music, monkeypatch
+):
     uuid_id = _settled(db, _file(music))
     exact_before = _exact(db, uuid_id)
     real = db.update_identity_if_unchanged
@@ -257,15 +282,27 @@ def test_an_unexpected_exception_counts_against_the_print_not_the_exact_layer(db
 
 
 def test_with_every_track_in_a_final_state_the_worker_idles(db, music):
-    for i, (exact, fp_state) in enumerate([
-        ("current", "too_short"), ("current", "low_information"), ("current", "failed"),
-        ("current", "unavailable"), ("unsupported", "too_short"),
-        ("failed", "pending"),  # an unreadable file: the print waits for the exact layer
-    ]):
-        add_track(db, _file(music, f"{i}.flac"), identity={
-            "exact_state": exact, "fp_state": fp_state, "match_state": "current",
-            "attempts": 3 if exact == "failed" else 0,
-            "failure_reason": "decode_error" if exact == "failed" else None})
+    for i, (exact, fp_state) in enumerate(
+        [
+            ("current", "too_short"),
+            ("current", "low_information"),
+            ("current", "failed"),
+            ("current", "unavailable"),
+            ("unsupported", "too_short"),
+            ("failed", "pending"),  # an unreadable file: the print waits for the exact layer
+        ]
+    ):
+        add_track(
+            db,
+            _file(music, f"{i}.flac"),
+            identity={
+                "exact_state": exact,
+                "fp_state": fp_state,
+                "match_state": "current",
+                "attempts": 3 if exact == "failed" else 0,
+                "failure_reason": "decode_error" if exact == "failed" else None,
+            },
+        )
     fp, compute = FakeFingerprinter(), FakeCompute()
     worker = make_worker(db, fingerprinter=fp, compute=compute)
 
@@ -274,7 +311,9 @@ def test_with_every_track_in_a_final_state_the_worker_idles(db, music):
     assert fp.calls == [] and compute.calls == []
 
 
-def test_an_exception_before_the_layer_is_known_never_resets_a_settled_exact_layer(db, music, monkeypatch):
+def test_an_exception_before_the_layer_is_known_never_resets_a_settled_exact_layer(
+    db, music, monkeypatch
+):
     # The subject read fails for a row that only has fingerprint work: the
     # failure must not be booked against (and so re-pend) the current exact layer.
     uuid_id = _settled(db, _file(music))

@@ -7,7 +7,6 @@ is ``current`` on each claimed layer, and that layer has nothing pending or
 failed; not-comparable rows are disclosed but do not block the claim.
 """
 
-
 import pytest
 
 from app.services.audio_identity import (
@@ -30,7 +29,16 @@ def ident(exact=None) -> AudioIdentity:
     return AudioIdentity(exact=exact, tool_versions="ffmpeg 9", computed_at=T)
 
 
-def track(db, name, *, owner_id=None, exact_state="current", digest=DIGEST_B, fp_state="unavailable", none=False):
+def track(
+    db,
+    name,
+    *,
+    owner_id=None,
+    exact_state="current",
+    digest=DIGEST_B,
+    fp_state="unavailable",
+    none=False,
+):
     if none:
         return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity={"_none": True})
     values = {"exact_state": exact_state, "fp_state": fp_state}
@@ -202,10 +210,20 @@ def test_a_report_with_unknown_counts_cannot_claim_no_duplicates():
     unknown_fp = LayerCoverage("not_run", None, None, None)
     complete = LayerCoverage("current", 0, 0, 0)
 
-    assert DuplicateReport(unknown, unknown_fp, ()).no_duplicates_found(layers=("exact", "fingerprint")) is False
+    assert (
+        DuplicateReport(unknown, unknown_fp, ()).no_duplicates_found(
+            layers=("exact", "fingerprint")
+        )
+        is False
+    )
     assert DuplicateReport(unknown, complete, ()).no_duplicates_found(layers=("exact",)) is False
-    assert DuplicateReport(complete, unknown, ()).no_duplicates_found(layers=("fingerprint",)) is False
-    assert DuplicateReport(complete, complete, ()).no_duplicates_found(layers=("exact", "fingerprint")) is True
+    assert (
+        DuplicateReport(complete, unknown, ()).no_duplicates_found(layers=("fingerprint",)) is False
+    )
+    assert (
+        DuplicateReport(complete, complete, ()).no_duplicates_found(layers=("exact", "fingerprint"))
+        is True
+    )
 
 
 @pytest.mark.parametrize("which", ["library_pending", "library_failed"])
@@ -221,7 +239,12 @@ def test_a_stored_layer_with_null_counts_is_read_as_unknown():
     from app.services.upload_validation import _layer_from_json
 
     layer = _layer_from_json(
-        {"subject_state": "not_run", "library_pending": None, "library_failed": None, "library_not_comparable": None}
+        {
+            "subject_state": "not_run",
+            "library_pending": None,
+            "library_failed": None,
+            "library_not_comparable": None,
+        }
     )
 
     assert layer == LayerCoverage("not_run", None, None, None)
@@ -232,5 +255,10 @@ def test_a_stored_layer_with_a_non_integer_count_is_still_malformed():
 
     with pytest.raises(ValueError):
         _layer_from_json(
-            {"subject_state": "current", "library_pending": "0", "library_failed": 0, "library_not_comparable": 0}
+            {
+                "subject_state": "current",
+                "library_pending": "0",
+                "library_failed": 0,
+                "library_not_comparable": 0,
+            }
         )

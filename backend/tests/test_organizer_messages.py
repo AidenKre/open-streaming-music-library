@@ -16,8 +16,14 @@ from app.models.track_meta_data import TrackMetaData
 
 LOGGER = "app.services.organizer"
 # Distinctive path components of the fixtures: none may reach the output.
-SECRETS = ("private-source-folder", "Hidden Song", "library-root-x", "Secret Artist",
-           "Secret Album", "parent-file")
+SECRETS = (
+    "private-source-folder",
+    "Hidden Song",
+    "library-root-x",
+    "Secret Artist",
+    "Secret Album",
+    "parent-file",
+)
 
 
 @pytest.fixture
@@ -44,19 +50,25 @@ def _assert_no_path_in_output(capsys, caplog, tmp_path):
 
 def _refusing_replace(*paths):
     """An OSError as the OS raises it: its text names both files."""
+
     def replace(self, target):
         raise PermissionError(errno.EACCES, "Permission denied", str(self), None, str(target))
+
     return replace
 
 
-def test_a_move_onto_an_existing_file_logs_the_reason_without_paths(world, tmp_path, capsys, caplog):
+def test_a_move_onto_an_existing_file_logs_the_reason_without_paths(
+    world, tmp_path, capsys, caplog
+):
     caplog.set_level(logging.DEBUG)
     source, root = world
     destination = root / "Secret Artist" / "Hidden Song.flac"
     destination.parent.mkdir()
     destination.write_bytes(b"other")
 
-    assert organizer.move_file(file_path=source, destination_path=destination) == MoveResult(moved=False)
+    assert organizer.move_file(file_path=source, destination_path=destination) == MoveResult(
+        moved=False
+    )
 
     records = _assert_no_path_in_output(capsys, caplog, tmp_path)
     assert [r.levelno for r in records] == [logging.WARNING]
@@ -71,7 +83,9 @@ def test_a_destination_parent_that_is_a_file_logs_the_reason_without_paths(
     (root / "parent-file").write_bytes(b"not a folder")
     destination = root / "parent-file" / "Hidden Song.flac"
 
-    assert organizer.move_file(file_path=source, destination_path=destination) == MoveResult(moved=False)
+    assert organizer.move_file(file_path=source, destination_path=destination) == MoveResult(
+        moved=False
+    )
 
     records = _assert_no_path_in_output(capsys, caplog, tmp_path)
     assert [r.levelno for r in records] == [logging.WARNING]
@@ -117,12 +131,21 @@ def test_an_import_onto_a_taken_destination_logs_the_refusal_without_paths(
     # A taken name refuses only the same content (here the same bytes,
     # no hashes); a different track would get a numbered name.
     taken.write_bytes(b"audio bytes")
-    org = organizer.Organizer(organizer.OrganizerContext(
-        music_library_dir=root, should_organize_files=True, should_copy_files=False,
-        add_to_database=lambda track: True,
-    ))
-    meta = TrackMetaData(title="Hidden Song", artist="Secret Artist", album="Secret Album",
-                         codec="flac", duration=1.0)
+    org = organizer.Organizer(
+        organizer.OrganizerContext(
+            music_library_dir=root,
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=lambda track: True,
+        )
+    )
+    meta = TrackMetaData(
+        title="Hidden Song",
+        artist="Secret Artist",
+        album="Secret Album",
+        codec="flac",
+        duration=1.0,
+    )
 
     with patch("app.services.organizer.get_track_metadata", return_value=meta):
         assert org.organize(source) == organizer.ImportOutcome.DUPLICATE

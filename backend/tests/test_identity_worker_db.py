@@ -65,18 +65,30 @@ def test_a_pending_fingerprint_alone_is_not_work_without_a_fingerprinter(db, sta
     # The queue read without fingerprint=True (no fingerprinter): a pending
     # print alone would make the worker spin over every row forever. The
     # fingerprinter-on twin is in test_identity_fingerprint_queue.py.
-    add_track(db, "/m/1.flac", identity={
-        "exact_state": state, "fp_state": "pending", "match_state": "current",
-    })
+    add_track(
+        db,
+        "/m/1.flac",
+        identity={
+            "exact_state": state,
+            "fp_state": "pending",
+            "match_state": "current",
+        },
+    )
     assert _next(db) is None
 
 
 @pytest.mark.parametrize("state", ["current", "failed", "unsupported"])
 def test_a_pending_match_is_work_once_the_exact_layer_is_settled(db, state):
     # The matching step makes match_state='pending' queue work.
-    uuid_id = add_track(db, "/m/1.flac", identity={
-        "exact_state": state, "fp_state": "pending", "match_state": "pending",
-    })
+    uuid_id = add_track(
+        db,
+        "/m/1.flac",
+        identity={
+            "exact_state": state,
+            "fp_state": "pending",
+            "match_state": "pending",
+        },
+    )
     assert _next(db) == uuid_id
 
 
@@ -98,21 +110,25 @@ def test_a_deferred_row_is_skipped_until_its_generation_moves(db):
 def test_a_track_another_worker_has_in_flight_is_skipped_whatever_its_generation(db):
     first = add_track(db, "/m/1.flac", identity={"priority": 0, "generation": 5})
     second = add_track(db, "/m/2.flac", identity={"priority": 1})
-    assert db.next_identity_work(
-        NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset({first})
-    ) == second
+    assert (
+        db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset({first}))
+        == second
+    )
     set_identity(db, first, generation=6)
-    assert db.next_identity_work(
-        NOW, skip={first: 5}, owner_id=ANY_OWNER, in_flight=frozenset({first})
-    ) == second
-    assert db.next_identity_work(
-        NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset()
-    ) == first
+    assert (
+        db.next_identity_work(
+            NOW, skip={first: 5}, owner_id=ANY_OWNER, in_flight=frozenset({first})
+        )
+        == second
+    )
+    assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, in_flight=frozenset()) == first
 
 
 def test_a_pending_hash_goes_before_a_pending_print_and_a_pending_match_of_the_same_priority(db):
     match_row = add_track(
-        db, "/m/1.flac", identity={"priority": 0, "exact_state": "current", "match_state": "pending"}
+        db,
+        "/m/1.flac",
+        identity={"priority": 0, "exact_state": "current", "match_state": "pending"},
     )
     add_track(
         db, "/m/2.flac", identity={"priority": 0, "exact_state": "current", "fp_state": "pending"}
@@ -124,21 +140,33 @@ def test_a_pending_hash_goes_before_a_pending_print_and_a_pending_match_of_the_s
 
 
 def test_a_higher_priority_match_goes_before_a_lower_priority_hash(db):
-    mine = add_track(db, "/m/1.flac", identity={
-        "priority": 0, "exact_state": "current", "fp_state": "current", "match_state": "pending",
-    })
+    mine = add_track(
+        db,
+        "/m/1.flac",
+        identity={
+            "priority": 0,
+            "exact_state": "current",
+            "fp_state": "current",
+            "match_state": "pending",
+        },
+    )
     backlog = add_track(db, "/m/2.flac", identity={"priority": 1, "exact_state": "pending"})
     assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == mine
-    assert db.next_identity_work(
-        NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, in_flight=frozenset({mine})
-    ) == backlog
+    assert (
+        db.next_identity_work(
+            NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, in_flight=frozenset({mine})
+        )
+        == backlog
+    )
     set_identity(db, mine, match_state="current")
     assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True) == backlog
 
 
 def test_with_no_pending_hash_the_order_is_by_priority_then_row(db):
     later = add_track(
-        db, "/m/1.flac", identity={"priority": 1, "exact_state": "current", "match_state": "pending"}
+        db,
+        "/m/1.flac",
+        identity={"priority": 1, "exact_state": "current", "match_state": "pending"},
     )
     first = add_track(
         db, "/m/2.flac", identity={"priority": 0, "exact_state": "current", "fp_state": "pending"}
@@ -149,37 +177,65 @@ def test_with_no_pending_hash_the_order_is_by_priority_then_row(db):
 
 
 def test_a_caller_that_cannot_match_does_not_get_a_row_whose_only_pending_layer_is_the_match(db):
-    add_track(db, "/m/1.flac", identity={
-        "priority": 0, "exact_state": "current", "fp_state": "current", "match_state": "pending",
-    })
-    both = add_track(db, "/m/2.flac", identity={
-        "priority": 1, "exact_state": "current", "fp_state": "pending", "match_state": "pending",
-    })
+    add_track(
+        db,
+        "/m/1.flac",
+        identity={
+            "priority": 0,
+            "exact_state": "current",
+            "fp_state": "current",
+            "match_state": "pending",
+        },
+    )
+    both = add_track(
+        db,
+        "/m/2.flac",
+        identity={
+            "priority": 1,
+            "exact_state": "current",
+            "fp_state": "pending",
+            "match_state": "pending",
+        },
+    )
     layers = ("exact", "fingerprint")
-    assert db.next_identity_work(
-        NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, layers=layers
-    ) == both
+    assert (
+        db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, layers=layers)
+        == both
+    )
     set_identity(db, both, fp_state="current")
-    assert db.next_identity_work(
-        NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, layers=layers
-    ) is None
+    assert (
+        db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True, layers=layers)
+        is None
+    )
 
 
 def test_the_default_layers_return_a_hash_a_print_and_a_match(db):
     hash_row = add_track(db, "/m/1.flac", identity={"priority": 0, "exact_state": "pending"})
-    print_row = add_track(db, "/m/2.flac", identity={
-        "priority": 0, "exact_state": "current", "fp_state": "pending", "match_state": "current",
-    })
-    match_row = add_track(db, "/m/3.flac", identity={
-        "priority": 0, "exact_state": "current", "fp_state": "current", "match_state": "pending",
-    })
+    print_row = add_track(
+        db,
+        "/m/2.flac",
+        identity={
+            "priority": 0,
+            "exact_state": "current",
+            "fp_state": "pending",
+            "match_state": "current",
+        },
+    )
+    match_row = add_track(
+        db,
+        "/m/3.flac",
+        identity={
+            "priority": 0,
+            "exact_state": "current",
+            "fp_state": "current",
+            "match_state": "pending",
+        },
+    )
     seen = []
     for _ in range(3):
         uuid_id = db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=True)
         seen.append(uuid_id)
-        set_identity(
-            db, uuid_id, exact_state="current", fp_state="current", match_state="current"
-        )
+        set_identity(db, uuid_id, exact_state="current", fp_state="current", match_state="current")
     assert seen == [hash_row, print_row, match_row]
 
 
@@ -190,17 +246,22 @@ def test_both_queries_skip_a_journaled_track_and_one_pending_deletion(db):
     mark_pending_deletion(db.context.database_path, deleting)
     assert _next(db) is None  # the hash query finds nothing, and neither does the other
     ready = add_track(
-        db, "/m/3.flac", identity={"priority": 1, "exact_state": "current", "match_state": "pending"}
+        db,
+        "/m/3.flac",
+        identity={"priority": 1, "exact_state": "current", "match_state": "pending"},
     )
     set_identity(db, journaled, exact_state="current", match_state="pending")
     set_identity(db, deleting, exact_state="current", match_state="pending")
     assert _next(db) == ready
 
 
-@pytest.mark.parametrize("name, params", [
-    ("_IDENTITY_QUEUE_EXACT_SQL", (NOW, 0)),
-    ("_IDENTITY_QUEUE_SQL", (NOW,)),
-])
+@pytest.mark.parametrize(
+    "name, params",
+    [
+        ("_IDENTITY_QUEUE_EXACT_SQL", (NOW, 0)),
+        ("_IDENTITY_QUEUE_SQL", (NOW,)),
+    ],
+)
 def test_both_queue_queries_read_through_the_work_index(db, name, params):
     add_track(db, "/m/1.flac", identity={"priority": 0})
     conn = sqlite3.connect(db.context.database_path)
@@ -235,7 +296,10 @@ def test_the_worker_write_names_the_rows_owner(db, owner):
     uuid_id = add_track(db, "/m/1.flac")
     with pytest.raises(TypeError):
         db.update_identity_if_unchanged(
-            uuid_id, generation=1, file_path="/m/1.flac", values={"attempts": 1},
+            uuid_id,
+            generation=1,
+            file_path="/m/1.flac",
+            values={"attempts": 1},
             owner_id=owner,
         )
 
@@ -245,18 +309,44 @@ def test_the_worker_write_names_the_rows_owner(db, owner):
 
 def test_the_subject_read_returns_the_row_the_owner_and_the_codec(db):
     other_owner = add_test_user(db, "alex")
-    uuid_id = add_track(db, "/m/alex.m4a", codec="alac", owner_id=other_owner, identity={
-        "generation": 7, "exact_digest": DIGEST_A, "exact_kind": "pcm_sha256",
-        "fp_state": "current", "attempts": 2,
-    })
+    uuid_id = add_track(
+        db,
+        "/m/alex.m4a",
+        codec="alac",
+        owner_id=other_owner,
+        identity={
+            "generation": 7,
+            "exact_digest": DIGEST_A,
+            "exact_kind": "pcm_sha256",
+            "fp_state": "current",
+            "attempts": 2,
+        },
+    )
     subject = db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)
-    assert {k: subject[k] for k in (
-        "uuid_id", "owner_id", "generation", "file_path", "codec", "exact_state",
-        "exact_kind", "exact_digest", "fp_state", "attempts",
-    )} == {
-        "uuid_id": uuid_id, "owner_id": other_owner, "generation": 7,
-        "file_path": "/m/alex.m4a", "codec": "alac", "exact_state": "pending",
-        "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A, "fp_state": "current",
+    assert {
+        k: subject[k]
+        for k in (
+            "uuid_id",
+            "owner_id",
+            "generation",
+            "file_path",
+            "codec",
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "fp_state",
+            "attempts",
+        )
+    } == {
+        "uuid_id": uuid_id,
+        "owner_id": other_owner,
+        "generation": 7,
+        "file_path": "/m/alex.m4a",
+        "codec": "alac",
+        "exact_state": "pending",
+        "exact_kind": "pcm_sha256",
+        "exact_digest": DIGEST_A,
+        "fp_state": "current",
         "attempts": 2,
     }
 
@@ -270,18 +360,32 @@ def test_the_subject_read_of_a_deleted_track_is_none(db):
 # --- the CAS write -----------------------------------------------------------------------
 
 RESULT = {
-    "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
-    "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-    "stat_size": 10, "stat_mtime_ns": 20, "stat_inode": 30,
-    "computed_at": NOW, "tool_versions": "ffmpeg 9.0.2",
-    "attempts": 0, "next_attempt_at": None, "failure_reason": None,
+    "exact_state": "current",
+    "exact_kind": "pcm_sha256",
+    "exact_digest": DIGEST_A,
+    "sample_rate_hz": 44100,
+    "channels": 2,
+    "bits_per_sample": 16,
+    "stat_size": 10,
+    "stat_mtime_ns": 20,
+    "stat_inode": 30,
+    "computed_at": NOW,
+    "tool_versions": "ffmpeg 9.0.2",
+    "attempts": 0,
+    "next_attempt_at": None,
+    "failure_reason": None,
 }
 
 
-def _cas(db, uuid_id, *, generation=3, file_path="/m/1.flac", values=None, verify=None, owner_id=None):
+def _cas(
+    db, uuid_id, *, generation=3, file_path="/m/1.flac", values=None, verify=None, owner_id=None
+):
     return db.update_identity_if_unchanged(
-        uuid_id, generation=generation, file_path=file_path,
-        values=RESULT if values is None else values, verify=verify,
+        uuid_id,
+        generation=generation,
+        file_path=file_path,
+        values=RESULT if values is None else values,
+        verify=verify,
         owner_id=db.owner_id if owner_id is None else owner_id,
     )
 
@@ -350,10 +454,18 @@ def test_verification_runs_inside_the_write_transaction(db):
     assert seen and "locked" in seen[0]
 
 
-@pytest.mark.parametrize("column", [
-    "generation", "uuid_id", "match_state", "matcher_version", "priority", "fp_algorithm",
-    "exact_state = 'current', priority",
-])
+@pytest.mark.parametrize(
+    "column",
+    [
+        "generation",
+        "uuid_id",
+        "match_state",
+        "matcher_version",
+        "priority",
+        "fp_algorithm",
+        "exact_state = 'current', priority",
+    ],
+)
 def test_only_worker_columns_can_be_written(db, column):
     uuid_id = add_track(db, "/m/1.flac", identity={"generation": 3})
     before = identity(db, uuid_id)
@@ -377,4 +489,9 @@ def test_the_cas_write_leaves_other_owners_rows_alone(db):
     before = identity(db, theirs)
     assert _cas(db, mine) is True
     assert identity(db, theirs) == before
-    assert sql(db, "SELECT count(*) AS n FROM track_audio_identity WHERE exact_state = 'current'")[0]["n"] == 1
+    assert (
+        sql(db, "SELECT count(*) AS n FROM track_audio_identity WHERE exact_state = 'current'")[0][
+            "n"
+        ]
+        == 1
+    )

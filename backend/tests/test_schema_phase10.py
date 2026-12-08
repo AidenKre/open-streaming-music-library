@@ -60,10 +60,11 @@ def test_every_phase10_object_is_in_a_fresh_database(conn, tmp_path):
         "hold_reason IS NULL OR hold_reason IN ('needs_tags','check_incomplete',"
         "'import_failed','same_audio_other_tags')"
     ) in _table_sql(conn, "upload_items")
-    assert "CHECK (hold_reason IS NULL OR state = 'review_ready')" in _table_sql(conn, "upload_items")
-    assert (
-        "CHECK (conflict_track_uuids IS NULL OR state = 'duplicate_conflict')"
-        in _table_sql(conn, "upload_items")
+    assert "CHECK (hold_reason IS NULL OR state = 'review_ready')" in _table_sql(
+        conn, "upload_items"
+    )
+    assert "CHECK (conflict_track_uuids IS NULL OR state = 'duplicate_conflict')" in _table_sql(
+        conn, "upload_items"
     )
 
     # 5: who made a commit
@@ -92,40 +93,60 @@ def test_every_phase10_object_is_in_a_fresh_database(conn, tmp_path):
 
     # 8-13: the new lookups, with the partial ones' conditions
     assert _index_columns(conn, "idx_upload_items_check_queue") == [
-        "owner_id", "auto_import", "progress_at", "member_order_key", "item_uuid",
+        "owner_id",
+        "auto_import",
+        "progress_at",
+        "member_order_key",
+        "item_uuid",
     ]
     assert _index_sql(conn, "idx_upload_items_check_queue").endswith(
         "WHERE state = 'validating' AND source_path IS NOT NULL"
     )
     assert _index_columns(conn, "idx_upload_journal_queue") == [
-        "owner_id", "decided_by", "created_at", "operation_uuid",
+        "owner_id",
+        "decided_by",
+        "created_at",
+        "operation_uuid",
     ]
     assert _index_sql(conn, "idx_upload_journal_queue").endswith("WHERE state = 'committing'")
     assert _index_columns(conn, "idx_upload_identity_exact") == [
-        "owner_id", "exact_kind", "exact_digest",
+        "owner_id",
+        "exact_kind",
+        "exact_digest",
     ]
     assert _index_sql(conn, "idx_upload_identity_exact").endswith("WHERE exact_digest IS NOT NULL")
     assert _index_columns(conn, "idx_conversion_jobs_queue") == ["owner_id", "id"]
     assert _index_sql(conn, "idx_conversion_jobs_queue").endswith("WHERE status = 'queued'")
-    assert _index_columns(conn, "idx_upload_items_owner_state") == ["owner_id", "state", "auto_import"]
+    assert _index_columns(conn, "idx_upload_items_owner_state") == [
+        "owner_id",
+        "state",
+        "auto_import",
+    ]
     assert _index_columns(conn, "idx_upload_items_digest") == ["owner_id", "expected_sha256"]
     assert _index_sql(conn, "idx_upload_items_digest").endswith("WHERE expected_sha256 IS NOT NULL")
     assert _index_columns(conn, "idx_deletion_jobs_unfinished") == [
-        "owner_id", "created_at", "operation_uuid",
+        "owner_id",
+        "created_at",
+        "operation_uuid",
     ]
     assert _index_sql(conn, "idx_deletion_jobs_unfinished").endswith("WHERE status = 'accepted'")
 
     # 14: reservation sums; one owner index, redefined
     assert _index_columns(conn, "idx_storage_reservations_purpose") == ["purpose", "bytes"]
     assert _index_columns(conn, "idx_storage_reservations_owner") == [
-        "owner_id", "purpose", "subject_ref", "bytes",
+        "owner_id",
+        "purpose",
+        "subject_ref",
+        "bytes",
     ]
     reservation_indexes = {
-        row[1] for row in conn.execute("PRAGMA index_list(storage_reservations)")
+        row[1]
+        for row in conn.execute("PRAGMA index_list(storage_reservations)")
         if not row[1].startswith("sqlite_autoindex")
     }
     assert reservation_indexes == {
-        "idx_storage_reservations_owner", "idx_storage_reservations_purpose",
+        "idx_storage_reservations_owner",
+        "idx_storage_reservations_purpose",
     }
 
     # 15: a cover that cannot be used
@@ -155,7 +176,10 @@ def test_the_copied_schema_holds_the_same_objects_as_a_freshly_initialised_one(c
         fresh.executescript(INIT_SQL.read_text())
         query = "SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name"
         assert conn.execute(query).fetchall() == fresh.execute(query).fetchall()
-        assert conn.execute("PRAGMA user_version").fetchone() == fresh.execute("PRAGMA user_version").fetchone()
+        assert (
+            conn.execute("PRAGMA user_version").fetchone()
+            == fresh.execute("PRAGMA user_version").fetchone()
+        )
     finally:
         fresh.close()
 
@@ -170,8 +194,10 @@ def test_a_copy_enforces_foreign_keys_and_isolation_only_when_asked(schema_templ
         assert strict.execute("PRAGMA foreign_keys").fetchone() == (1,)
         with pytest.raises(sqlite3.IntegrityError):
             strict.execute(child)
-        strict.execute("INSERT INTO users (username, username_key, password_hash, library_folder, created_at) "
-                       "VALUES ('Bo', 'bo', 'h', 'bo', 0)")
+        strict.execute(
+            "INSERT INTO users (username, username_key, password_hash, library_folder, created_at) "
+            "VALUES ('Bo', 'bo', 'h', 'bo', 0)"
+        )
         assert not strict.in_transaction
 
 
@@ -202,7 +228,6 @@ def test_the_journal_takes_the_three_intents_that_are_written(conn, intent):
     )
 
 
-
 def test_the_users_table_stores_the_storage_limit_as_two_typed_columns(conn):
     kind = _columns(conn, "users")["storage_limit_kind"]
     assert (kind[2], kind[3], kind[4]) == ("TEXT", 1, "'default'")
@@ -215,9 +240,21 @@ def test_the_users_table_stores_the_storage_limit_as_two_typed_columns(conn):
 
 
 DROPPED_METADATA_INDEXES = (
-    "idx_title", "idx_artist", "idx_album", "idx_album_artist", "idx_year", "idx_date",
-    "idx_genre", "idx_track_number", "idx_disc_number", "idx_codec", "idx_duration",
-    "idx_bitrate_kbps", "idx_sample_rate_hz", "idx_channels", "idx_has_album_art",
+    "idx_title",
+    "idx_artist",
+    "idx_album",
+    "idx_album_artist",
+    "idx_year",
+    "idx_date",
+    "idx_genre",
+    "idx_track_number",
+    "idx_disc_number",
+    "idx_codec",
+    "idx_duration",
+    "idx_bitrate_kbps",
+    "idx_sample_rate_hz",
+    "idx_channels",
+    "idx_has_album_art",
 )
 
 
@@ -227,6 +264,10 @@ def test_trackmetadata_keeps_three_indexes_and_the_art_backfills_partial_one(con
     for kept in ("idx_tm_artist_id", "idx_tm_album_id", "idx_tm_cover_art_id"):
         assert kept in names
     assert _index_columns(conn, "idx_tm_art_missing") == [
-        "has_album_art", "cover_art_unusable", "cover_art_id"]
+        "has_album_art",
+        "cover_art_unusable",
+        "cover_art_id",
+    ]
     assert _index_sql(conn, "idx_tm_art_missing").endswith(
-        "WHERE has_album_art = 1 AND cover_art_id IS NULL AND cover_art_unusable = 0")
+        "WHERE has_album_art = 1 AND cover_art_id IS NULL AND cover_art_unusable = 0"
+    )

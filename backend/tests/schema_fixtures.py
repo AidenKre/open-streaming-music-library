@@ -31,7 +31,9 @@ def allowed_upload_item_states() -> set[str]:
     sql = INIT_SQL.read_text()
     table = re.search(r"CREATE TABLE IF NOT EXISTS upload_items \((.*?)\n\);", sql, re.S)
     assert table is not None, "upload_items is not in init.sql"
-    check = re.search(r"^\s*state\s+TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)", table.group(1), re.M)
+    check = re.search(
+        r"^\s*state\s+TEXT NOT NULL CHECK \(state IN \(([^)]*)\)\)", table.group(1), re.M
+    )
     assert check is not None, "upload_items.state has no CHECK list"
     return set(re.findall(r"'([a-z_]+)'", check.group(1)))
 
@@ -155,9 +157,7 @@ def seed_two_user_library(conn: sqlite3.Connection) -> None:
         conn.execute(
             "INSERT INTO albums (id, name, artist_id) VALUES (?, 'OK Computer', ?)", (uid, uid)
         )
-        conn.execute(
-            "INSERT INTO fts_artists (rowid, name) VALUES (?, 'Radiohead')", (uid,)
-        )
+        conn.execute("INSERT INTO fts_artists (rowid, name) VALUES (?, 'Radiohead')", (uid,))
         conn.execute(
             "INSERT INTO fts_albums (rowid, name, artist_name) "
             "VALUES (?, 'OK Computer', 'Radiohead')",
@@ -212,8 +212,7 @@ def seed_two_user_library(conn: sqlite3.Connection) -> None:
         )
     conn.execute("DELETE FROM conversion_jobs WHERE id = 3")
     conn.execute(
-        "INSERT INTO history_events VALUES ('e1', 1, 'play', 'track', 'u-sam-1', 0, "
-        "1.0, 2.0, 0, 1)"
+        "INSERT INTO history_events VALUES ('e1', 1, 'play', 'track', 'u-sam-1', 0, 1.0, 2.0, 0, 1)"
     )
 
 

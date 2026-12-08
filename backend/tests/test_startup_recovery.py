@@ -55,7 +55,11 @@ def test_a_failing_non_fatal_step_is_logged_and_the_later_steps_still_run(caplog
         run_startup_recovery(steps)
 
     assert calls == ["first", "broken", "last"]
-    lines = [r.getMessage() for r in caplog.records if r.name == OPERATOR and r.levelno >= logging.WARNING]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == OPERATOR and r.levelno >= logging.WARNING
+    ]
     assert len(lines) == 1
     assert "broken" in lines[0] and "OSError" in lines[0]
     # The exception text may carry a path: it never reaches the operator line.

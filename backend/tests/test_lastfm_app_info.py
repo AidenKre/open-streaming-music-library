@@ -19,9 +19,9 @@ from tests.lastfm_routes import admin_id, clean_lastfm_env, open_rig, seed_conne
 @pytest.mark.parametrize(
     ("server_state", "available"),
     [
-        ("off", False),        # LASTFM_ENABLED false
+        ("off", False),  # LASTFM_ENABLED false
         ("running", True),
-        ("stopped", False),    # enabled with an invalid configuration (stopped at startup)
+        ("stopped", False),  # enabled with an invalid configuration (stopped at startup)
     ],
 )
 def test_the_block_says_whether_last_fm_is_configured(open_app_client, server_state, available):
@@ -40,7 +40,8 @@ def test_a_run_time_stop_keeps_the_block_available(open_app_client):
         rig.state.stop("a fixed test cause")
 
         assert rig.client.get("/app/info").json()["integrations"] == {
-            "version": 1, "lastfm": {"available": True},
+            "version": 1,
+            "lastfm": {"available": True},
         }
         assert rig.client.get("/settings/integrations/lastfm").json()["service"] == "stopped"
 
@@ -67,5 +68,13 @@ def test_the_other_feature_blocks_are_unchanged(open_app_client):
 
         assert info["history"] == {"version": 1}
         assert info["library_tools"]["version"] == 1
-        assert {"entities", "conversion", "server", "history", "auth", "uploads",
-                "library_tools", "integrations"} == set(info)
+        assert {
+            "entities",
+            "conversion",
+            "server",
+            "history",
+            "auth",
+            "uploads",
+            "library_tools",
+            "integrations",
+        } == set(info)

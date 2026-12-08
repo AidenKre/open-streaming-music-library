@@ -49,7 +49,9 @@ PRINT = FingerprintIdentity("current", "fpcalc", "chromaprint-2", 31.5, (1, 2, 3
 
 
 def _identity(exact=EXACT, fingerprint=None):
-    return AudioIdentity(exact=exact, tool_versions="ffmpeg 8.1", computed_at=1700, fingerprint=fingerprint)
+    return AudioIdentity(
+        exact=exact, tool_versions="ffmpeg 8.1", computed_at=1700, fingerprint=fingerprint
+    )
 
 
 def test_without_a_fingerprinter_the_print_layer_is_stored_unavailable():
@@ -66,9 +68,7 @@ def test_without_a_fingerprinter_the_print_layer_is_stored_unavailable():
 
 
 def test_a_print_that_could_not_be_made_is_stored_failed_with_its_reason():
-    columns = staged_identity_columns(
-        _identity(fingerprint=FingerprintUnavailable("timeout"))
-    )
+    columns = staged_identity_columns(_identity(fingerprint=FingerprintUnavailable("timeout")))
 
     assert (columns["fp_state"], columns["fp_failure_reason"]) == ("failed", "timeout")
     assert columns["fp_data"] is None
@@ -89,8 +89,20 @@ def test_a_computed_print_is_stored_with_its_blob():
         (_identity(fingerprint=PRINT), True),
         (_identity(exact=ExactUnavailable("failed", "decode_error"), fingerprint=PRINT), True),
         (_identity(exact=ExactUnavailable("unsupported", None)), False),
-        (_identity(fingerprint=FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())), True),
-        (_identity(fingerprint=FingerprintIdentity("low_information", "fpcalc", "chromaprint-2", 9.0, (5,) * 4)), True),
+        (
+            _identity(
+                fingerprint=FingerprintIdentity("too_short", "fpcalc", "chromaprint-2", None, ())
+            ),
+            True,
+        ),
+        (
+            _identity(
+                fingerprint=FingerprintIdentity(
+                    "low_information", "fpcalc", "chromaprint-2", 9.0, (5,) * 4
+                )
+            ),
+            True,
+        ),
     ],
     ids=["current", "exact-failed", "unsupported", "too-short", "low-information"],
 )
@@ -141,8 +153,12 @@ def _report():
         exact=LayerCoverage("current", 2, 1, 3),
         fingerprint=LayerCoverage("unavailable", 0, 0, 0),
         matches=(
-            DuplicateMatch(TrackRef("11111111-1111-4111-8111-111111111111"), "exact", "exact", None),
-            DuplicateMatch(StagedRef("22222222-2222-4222-8222-222222222222"), "fingerprint", "strong", 0.93),
+            DuplicateMatch(
+                TrackRef("11111111-1111-4111-8111-111111111111"), "exact", "exact", None
+            ),
+            DuplicateMatch(
+                StagedRef("22222222-2222-4222-8222-222222222222"), "fingerprint", "strong", 0.93
+            ),
         ),
     )
 
@@ -153,15 +169,33 @@ def test_the_report_is_stored_as_versioned_json_of_refs_only():
     assert stored == {
         "v": 1,
         "status": "complete",
-        "exact": {"subject_state": "current", "library_pending": 2, "library_failed": 1,
-                  "library_not_comparable": 3},
-        "fingerprint": {"subject_state": "unavailable", "library_pending": 0, "library_failed": 0,
-                        "library_not_comparable": 0},
+        "exact": {
+            "subject_state": "current",
+            "library_pending": 2,
+            "library_failed": 1,
+            "library_not_comparable": 3,
+        },
+        "fingerprint": {
+            "subject_state": "unavailable",
+            "library_pending": 0,
+            "library_failed": 0,
+            "library_not_comparable": 0,
+        },
         "matches": [
-            {"ref": "library_track", "id": "11111111-1111-4111-8111-111111111111",
-             "kind": "exact", "band": "exact", "score": None},
-            {"ref": "staged_item", "id": "22222222-2222-4222-8222-222222222222",
-             "kind": "fingerprint", "band": "strong", "score": 0.93},
+            {
+                "ref": "library_track",
+                "id": "11111111-1111-4111-8111-111111111111",
+                "kind": "exact",
+                "band": "exact",
+                "score": None,
+            },
+            {
+                "ref": "staged_item",
+                "id": "22222222-2222-4222-8222-222222222222",
+                "kind": "fingerprint",
+                "band": "strong",
+                "score": 0.93,
+            },
         ],
     }
 
@@ -173,7 +207,13 @@ def test_the_stored_report_reads_back_to_the_same_report():
 def test_a_check_that_failed_is_stored_as_failed_and_reads_back_as_none():
     stored = duplicate_report_to_json(None)
 
-    assert json.loads(stored) == {"v": 1, "status": "failed", "exact": None, "fingerprint": None, "matches": []}
+    assert json.loads(stored) == {
+        "v": 1,
+        "status": "failed",
+        "exact": None,
+        "fingerprint": None,
+        "matches": [],
+    }
     assert duplicate_report_from_json(stored) is None
 
 
@@ -186,7 +226,11 @@ def _stored(**changes):
     [
         lambda: "not json",
         lambda: json.dumps({"v": 2, "status": "complete"}),
-        lambda: _stored(matches=[{"ref": "elsewhere", "id": "x", "kind": "exact", "band": "exact", "score": None}]),
+        lambda: _stored(
+            matches=[
+                {"ref": "elsewhere", "id": "x", "kind": "exact", "band": "exact", "score": None}
+            ]
+        ),
         lambda: _stored(status="maybe"),
     ],
     ids=["not-json", "unknown-version", "unknown-ref", "unknown-status"],
@@ -207,26 +251,38 @@ ROW_COLUMNS = {"exact_state": "failed", "computed_at": 1, "fp_state": "unavailab
 
 
 def _plant_identity(db, staged, rowid):
-    sql(db, "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, computed_at,"
-            " fp_state) VALUES (?, ?, ?, 'failed', 1, 'unavailable')",
-        (rowid, staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, computed_at,"
+        " fp_state) VALUES (?, ?, ?, 'failed', 1, 'unavailable')",
+        (rowid, staged["owner_id"], staged["item_uuid"]),
+    )
 
 
 @pytest.mark.parametrize("source_present", [True, False])
 def test_retrying_a_failed_item_that_holds_the_newest_identity_row_keeps_the_watermark(
-        db, music, source_present):
+    db, music, source_present
+):
     conflict = stage_item(db, music / ".uploads", state="duplicate_conflict")
     failed = stage_item(db, music / ".uploads", state="validating")
-    sql(db, "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
-            " error_retryable = 1"
-            " WHERE owner_id = ? AND item_uuid = ?", (failed["owner_id"], failed["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
+        " error_retryable = 1"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (failed["owner_id"], failed["item_uuid"]),
+    )
     _plant_identity(db, conflict, 50)
     _plant_identity(db, failed, 100)
     assert db.upload_identity_watermark() == 100
 
     outcome, _ = db.retry_upload_item(
-        failed["item_uuid"], owner_id=failed["owner_id"], expected_review_version=0,
-        source_checked=(str(failed["source"]), source_present), now=NOW)
+        failed["item_uuid"],
+        owner_id=failed["owner_id"],
+        expected_review_version=0,
+        source_checked=(str(failed["source"]), source_present),
+        now=NOW,
+    )
 
     assert outcome == ("validating" if source_present else "allocated")
     assert db.upload_identity_watermark() >= 100
@@ -234,24 +290,42 @@ def test_retrying_a_failed_item_that_holds_the_newest_identity_row_keeps_the_wat
 
 def _retryable_failed_item(db, music):
     failed = stage_item(db, music / ".uploads", state="validating")
-    sql(db, "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
-            " error_retryable = 1"
-            " WHERE owner_id = ? AND item_uuid = ?", (failed["owner_id"], failed["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout', error_message = 'x',"
+        " error_retryable = 1"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (failed["owner_id"], failed["item_uuid"]),
+    )
     return failed
 
 
 def _plant_exact_identity(db, staged, rowid, content):
     exact = exact_for(content)
-    sql(db, "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, exact_kind,"
-            " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, tool_versions, fp_state)"
-            " VALUES (?, ?, ?, 'current', ?, ?, ?, ?, ?, 1, 'ffmpeg 8.1', 'unavailable')",
-        (rowid, staged["owner_id"], staged["item_uuid"], exact.kind, exact.digest, exact.sample_rate_hz,
-         exact.channels, exact.bits_per_sample))
+    sql(
+        db,
+        "INSERT INTO upload_item_audio_identity (rowid, owner_id, item_uuid, exact_state, exact_kind,"
+        " exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, tool_versions, fp_state)"
+        " VALUES (?, ?, ?, 'current', ?, ?, ?, ?, ?, 1, 'ffmpeg 8.1', 'unavailable')",
+        (
+            rowid,
+            staged["owner_id"],
+            staged["item_uuid"],
+            exact.kind,
+            exact.digest,
+            exact.sample_rate_hz,
+            exact.channels,
+            exact.bits_per_sample,
+        ),
+    )
 
 
-@pytest.mark.parametrize("source_present, retried_state", [(True, "validating"), (False, "allocated")])
+@pytest.mark.parametrize(
+    "source_present, retried_state", [(True, "validating"), (False, "allocated")]
+)
 def test_the_kept_identity_row_of_a_retried_item_is_never_a_match_for_another_check(
-        db, music, source_present, retried_state):
+    db, music, source_present, retried_state
+):
     waiting = stage_item(db, music / ".uploads", state="review_ready")
     checked = stage_item(db, music / ".uploads", state="validating")
     retried = _retryable_failed_item(db, music)
@@ -259,8 +333,12 @@ def test_the_kept_identity_row_of_a_retried_item_is_never_a_match_for_another_ch
     _plant_exact_identity(db, retried, 100, b"audio-A")
 
     outcome, _ = db.retry_upload_item(
-        retried["item_uuid"], owner_id=retried["owner_id"], expected_review_version=0,
-        source_checked=(str(retried["source"]), source_present), now=NOW)
+        retried["item_uuid"],
+        owner_id=retried["owner_id"],
+        expected_review_version=0,
+        source_checked=(str(retried["source"]), source_present),
+        now=NOW,
+    )
     assert outcome == retried_state
     assert identity_row(db, retried) is not None  # the newest row is kept
 
@@ -275,8 +353,12 @@ def test_a_retry_with_no_look_at_the_file_of_a_failed_item_is_a_conflict(db, mus
     failed = _retryable_failed_item(db, music)
 
     outcome, _ = db.retry_upload_item(
-        failed["item_uuid"], owner_id=failed["owner_id"], expected_review_version=0,
-        source_checked=None, now=NOW)
+        failed["item_uuid"],
+        owner_id=failed["owner_id"],
+        expected_review_version=0,
+        source_checked=None,
+        now=NOW,
+    )
 
     assert outcome == "version_conflict"
     row = item_row(db, failed)
@@ -288,15 +370,26 @@ def _old_ended_item(db, music):
     owner, item = staged["owner_id"], staged["item_uuid"]
     staged["source"].unlink()
     staged["source"].parent.rmdir()
-    sql(db, "UPDATE upload_items SET state = 'cancelled', source_path = NULL, updated_at = ?"
-            " WHERE owner_id = ? AND item_uuid = ?", (OLD, owner, item))
-    sql(db, "UPDATE upload_batches SET updated_at = ? WHERE owner_id = ? AND batch_uuid = ?",
-        (OLD, owner, staged["batch_uuid"]))
-    sql(db, "DELETE FROM storage_reservations WHERE owner_id = ? AND subject_ref = ?", (owner, item))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'cancelled', source_path = NULL, updated_at = ?"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (OLD, owner, item),
+    )
+    sql(
+        db,
+        "UPDATE upload_batches SET updated_at = ? WHERE owner_id = ? AND batch_uuid = ?",
+        (OLD, owner, staged["batch_uuid"]),
+    )
+    sql(
+        db, "DELETE FROM storage_reservations WHERE owner_id = ? AND subject_ref = ?", (owner, item)
+    )
     return staged
 
 
-def test_a_batch_holding_the_newest_identity_row_is_pruned_only_after_a_later_check_finishes(db, music):
+def test_a_batch_holding_the_newest_identity_row_is_pruned_only_after_a_later_check_finishes(
+    db, music
+):
     waiting = stage_item(db, music / ".uploads", state="review_ready")
     ended = _old_ended_item(db, music)
     _plant_identity(db, waiting, 50)
@@ -308,11 +401,24 @@ def test_a_batch_holding_the_newest_identity_row_is_pruned_only_after_a_later_ch
 
     checked = stage_item(db, music / ".uploads", state="validating", lease=BOOT)
     assert db.finish_upload_validation(
-        owner_id=checked["owner_id"], item_uuid=checked["item_uuid"], boot_id=BOOT, review_version=0,
-        detected_metadata=json.dumps(detected()), identity_columns=ROW_COLUMNS,
-        check=lambda conn, own, newer: REPORT, watermark=100, now=NOW)
+        owner_id=checked["owner_id"],
+        item_uuid=checked["item_uuid"],
+        boot_id=BOOT,
+        review_version=0,
+        detected_metadata=json.dumps(detected()),
+        identity_columns=ROW_COLUMNS,
+        check=lambda conn, own, newer: REPORT,
+        watermark=100,
+        now=NOW,
+    )
 
     assert db.upload_identity_watermark() > 100
     assert db.prune_upload_batch(**prune) is True
-    assert sql(db, "SELECT 1 FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
-               (ended["owner_id"], ended["batch_uuid"])) == []
+    assert (
+        sql(
+            db,
+            "SELECT 1 FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
+            (ended["owner_id"], ended["batch_uuid"]),
+        )
+        == []
+    )

@@ -52,4 +52,7 @@ def test_the_identity_queue_skips_a_user_being_deleted(db):
     _deleting(db, sam)
 
     for fingerprint in (False, True):
-        assert db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=fingerprint) == theirs
+        assert (
+            db.next_identity_work(NOW, skip={}, owner_id=ANY_OWNER, fingerprint=fingerprint)
+            == theirs
+        )

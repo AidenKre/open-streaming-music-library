@@ -14,8 +14,18 @@ import pytest
 
 import app.services.matching_helper as helper_module
 from app.services import duplicate_detection
-from app.services.duplicate_detection import StagedRef, TrackRef, _close_helper_connection, fingerprint_matches
-from app.services.matching_helper import _DEATH_CHECK_S, _REAP_WAIT_S, MATCH_PAUSE_FIRST_S, MatchingHelper
+from app.services.duplicate_detection import (
+    StagedRef,
+    TrackRef,
+    _close_helper_connection,
+    fingerprint_matches,
+)
+from app.services.matching_helper import (
+    _DEATH_CHECK_S,
+    _REAP_WAIT_S,
+    MATCH_PAUSE_FIRST_S,
+    MatchingHelper,
+)
 from app.services.work_pool import MatcherToken
 from tests.fake_matching_pool import (
     GATE_WAIT_S,
@@ -148,8 +158,10 @@ def test_the_stand_in_and_the_real_helper_answer_alike_and_both_refuse_a_caller_
     assert token.try_take()
     try:
         answers = [
-            (_request(helper, db.owner_id, staged=staged[0]),
-             _request(helper, db.owner_id, subject_print=no_match, staged=staged[0]))
+            (
+                _request(helper, db.owner_id, staged=staged[0]),
+                _request(helper, db.owner_id, subject_print=no_match, staged=staged[0]),
+            )
             for helper in (real, stand_in)
         ]
     finally:
@@ -334,10 +346,14 @@ def test_a_request_without_waiting_prints_gives_the_library_matches_only(db, tmp
     assert len(expected) == 5
     assert found == [m for m in expected if isinstance(m.subject, TrackRef)]
     assert len(found) == 3
-    assert [m.subject for m in with_waiting if isinstance(m.subject, StagedRef)] == [StagedRef(staged[1])]
+    assert [m.subject for m in with_waiting if isinstance(m.subject, StagedRef)] == [
+        StagedRef(staged[1])
+    ]
 
 
-def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_close_print(db, tmp_path):
+def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_close_print(
+    db, tmp_path
+):
     from tests.test_upload_report_outside_lock import _checked_in_a_slot, _helper_world
     from tests.upload_validation_fixtures import CheckPool, report_of
 
@@ -345,7 +361,9 @@ def test_an_upload_check_through_the_helper_still_finds_a_waiting_upload_with_a_
     root.mkdir(parents=True)
     waiting = waiting_print(db, root, noisy(random_print(11), 2))
     setup = CheckPool(db, hard_maximum=2)
-    helper = MatchingHelper(database_path=str(db.context.database_path), token=setup.pool.matcher_token)
+    helper = MatchingHelper(
+        database_path=str(db.context.database_path), token=setup.pool.matcher_token
+    )
     assert helper.start() is True
     try:
         worker, staged, _, _ = _helper_world(db, root, setup, helper)
@@ -414,7 +432,10 @@ def test_a_request_past_the_time_out_restarts_the_helper_once_and_fails_as_retry
     assert new_pid != old_pid
     assert [child.pid for child in pools.running()] == [new_pid]
     assert pools.log == [
-        ("build", old_pid), ("kill", old_pid), ("join", old_pid), ("build", new_pid)
+        ("build", old_pid),
+        ("kill", old_pid),
+        ("join", old_pid),
+        ("build", new_pid),
     ]
 
 
@@ -520,9 +541,7 @@ def _ping_gate(pools):
     return gate
 
 
-def test_a_close_during_the_restart_ping_ends_the_request_within_one_second(
-    tmp_path, pools
-):
+def test_a_close_during_the_restart_ping_ends_the_request_within_one_second(tmp_path, pools):
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=token)
 
@@ -555,9 +574,7 @@ def test_a_close_during_a_request_ends_it_within_one_second(
     assert len(child.kills) == 1 and len(child.joins) == 1
 
 
-def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_second(
-    tmp_path, pools
-):
+def test_a_child_killed_during_the_restart_ping_ends_the_request_within_one_second(tmp_path, pools):
     token = MatcherToken()
     helper = MatchingHelper(database_path=str(tmp_path / "x.db"), token=token)
 
@@ -622,8 +639,7 @@ def test_with_the_helper_down_a_late_ping_and_a_hung_request_end_within_the_time
     assert ping.sent_at == pytest.approx(request_began + BUILD_S)
     assert request.sent_at - request_began >= LATE_PING_FRACTION * DOWN_HELPER_TIMEOUT_S
     # The request gets only what the start left of the time-out.
-    assert request.sent_at + request.waited == pytest.approx(
-        request_began + DOWN_HELPER_TIMEOUT_S)
+    assert request.sent_at + request.waited == pytest.approx(request_began + DOWN_HELPER_TIMEOUT_S)
     assert took <= 1.2 * DOWN_HELPER_TIMEOUT_S
     assert pools.running() == []
 
@@ -866,7 +882,9 @@ def test_a_running_helper_that_stops_answering_is_logged_once_and_again_when_it_
 
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _answers_its_owner)
     token = MatcherToken()
-    helper = MatchingHelper(database_path=str(tmp_path / "x.db"), timeout_s=SMALL_START_TIMEOUT_S, token=token)
+    helper = MatchingHelper(
+        database_path=str(tmp_path / "x.db"), timeout_s=SMALL_START_TIMEOUT_S, token=token
+    )
     try:
         with caplog.at_level(logging.INFO):
             assert helper.start() is True
@@ -892,7 +910,11 @@ def test_a_running_helper_that_stops_answering_is_logged_once_and_again_when_it_
 
 
 def _infos(caplog):
-    return [r.getMessage() for r in caplog.records if r.levelno == logging.INFO and "matching helper" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.INFO and "matching helper" in r.getMessage()
+    ]
 
 
 # --- a pause after a failure ------------------------------------------------------------------------
@@ -1356,7 +1378,8 @@ def test_a_start_that_uses_the_whole_deadline_does_not_rebuild(tmp_path, monkeyp
     # The helper is down: the request's start gets its ping answered a hair
     # before the request's own deadline, which leaves the request no time.
     helper._build_child = lambda: _SlowStartChild(
-        clock, built, ping_answers_at=clock.now + 30.0 - 0.01)
+        clock, built, ping_answers_at=clock.now + 30.0 - 0.01
+    )
 
     assert token.try_take()
     try:
@@ -1453,7 +1476,9 @@ def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_a
     check = _checker_world()
     monkeypatch.setattr(duplicate_detection, "fingerprint_matches", _raises_in_the_child)
     setup = check.CheckPool(db, hard_maximum=2)
-    helper = MatchingHelper(database_path=str(db.context.database_path), token=setup.pool.matcher_token)
+    helper = MatchingHelper(
+        database_path=str(db.context.database_path), token=setup.pool.matcher_token
+    )
     assert helper.start() is True
     try:
         worker, staged, exact_copy, print_copy = check._helper_world(db, upload_root, setup, helper)
@@ -1470,11 +1495,14 @@ def test_an_upload_check_whose_match_raises_in_the_child_stores_a_failed_layer_a
     assert check._matches(db, staged) == [("library_track", exact_copy, "exact")]
 
 
-def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(db, upload_root, monkeypatch):
+def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(
+    db, upload_root, monkeypatch
+):
     check = _checker_world()
     setup = check.CheckPool(db, hard_maximum=2)
     helper = check._FakeHelper(
-        setup.pool.matcher_token, raises=check.MatchingUnavailable("the helper is not running"))
+        setup.pool.matcher_token, raises=check.MatchingUnavailable("the helper is not running")
+    )
     items = random_print(12)
     compute = check.FakeCompute()
     compute.prints[b"first"] = check.print_of(items, 200.0)
@@ -1482,8 +1510,11 @@ def test_a_failed_layer_holds_no_fingerprint_match_after_the_second_look(db, upl
     a = check.stage_item(db, upload_root, content=b"first", progress_at=5000)
     b = check.stage_item(db, upload_root, content=b"second", progress_at=6000)
     worker_a = setup.worker(
-        db, upload_root, compute=compute, fingerprinter=check.FINGERPRINTER, matching_helper=helper)
-    worker_b = check.make_worker(db, upload_root, compute=compute, fingerprinter=check.FINGERPRINTER)
+        db, upload_root, compute=compute, fingerprinter=check.FINGERPRINTER, matching_helper=helper
+    )
+    worker_b = check.make_worker(
+        db, upload_root, compute=compute, fingerprinter=check.FINGERPRINTER
+    )
     check._while_a_finishes(db, monkeypatch, worker_b)
     try:
         assert check._checked_in_a_slot(worker_a, setup.pool) == "review_ready"
@@ -1505,7 +1536,8 @@ def test_reviewed_files_checked_after_a_stopped_child_finish_with_the_failed_lay
     setup = check.CheckPool(db, hard_maximum=2)
     token = setup.pool.matcher_token
     helper = MatchingHelper(
-        database_path=str(db.context.database_path), timeout_s=SHORT_TIMEOUT_S, token=token)
+        database_path=str(db.context.database_path), timeout_s=SHORT_TIMEOUT_S, token=token
+    )
     assert helper.start() is True
     pools.children()[0].never_reaped = True
     try:

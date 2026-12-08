@@ -27,18 +27,20 @@ def _limits(**overrides):
 
 
 def _request(prefix, sizes):
-    return AllocationRequest.model_validate({
-        "batch_uuid": f"{prefix}000000-0000-4000-8000-000000000000",
-        "items": [
-            {
-                "item_uuid": f"{prefix}000000-0000-4000-8000-{index + 1:012d}",
-                "filename": f"Song {index}.flac",
-                "byte_length": size,
-                "sha256": "ab" * 32,
-            }
-            for index, size in enumerate(sizes)
-        ],
-    })
+    return AllocationRequest.model_validate(
+        {
+            "batch_uuid": f"{prefix}000000-0000-4000-8000-000000000000",
+            "items": [
+                {
+                    "item_uuid": f"{prefix}000000-0000-4000-8000-{index + 1:012d}",
+                    "filename": f"Song {index}.flac",
+                    "byte_length": size,
+                    "sha256": "ab" * 32,
+                }
+                for index, size in enumerate(sizes)
+            ],
+        }
+    )
 
 
 def _allocate(library, request, limits=None, *, default_limit_bytes=LIMIT):
@@ -131,11 +133,14 @@ def _refused(library, request, **kwargs):
     error = caught.value
     batch_uuid = str(request.batch_uuid)
     assert library.get_upload_batch(batch_uuid) is None
-    assert sql(
-        library.unbound_database,
-        "SELECT 1 FROM operation_receipts WHERE operation_uuid = ?",
-        (batch_uuid,),
-    ) == []
+    assert (
+        sql(
+            library.unbound_database,
+            "SELECT 1 FROM operation_receipts WHERE operation_uuid = ?",
+            (batch_uuid,),
+        )
+        == []
+    )
     return error
 
 
@@ -186,8 +191,11 @@ def test_another_announced_batch_of_the_user_counts(library):
 def test_while_sizes_are_unknown_only_the_known_bytes_are_checked(db, library):
     _fill(db, library.owner_id)
     fill_user(db, owner_id=library.owner_id, tracks=3)
-    sql(db, "UPDATE tracks SET file_size = NULL WHERE owner_id = ? AND file_size = 1000000",
-        (library.owner_id,))
+    sql(
+        db,
+        "UPDATE tracks SET file_size = NULL WHERE owner_id = ? AND file_size = 1000000",
+        (library.owner_id,),
+    )
 
     error = _refused(library, _request("d4", [ROOM + 1]))
     assert (error.extra["used_bytes"], error.extra["sizes_unknown"]) == (USED, 3)
@@ -286,10 +294,14 @@ def small_default_client(open_app_client):
 def _body(prefix, size):
     return {
         "batch_uuid": f"{prefix}000000-0000-4000-8000-000000000000",
-        "items": [{
-            "item_uuid": f"{prefix}000000-0000-4000-8000-000000000001",
-            "filename": "Lucky.flac", "byte_length": size, "sha256": "ab" * 32,
-        }],
+        "items": [
+            {
+                "item_uuid": f"{prefix}000000-0000-4000-8000-000000000001",
+                "filename": "Lucky.flac",
+                "byte_length": size,
+                "sha256": "ab" * 32,
+            }
+        ],
     }
 
 
@@ -300,7 +312,10 @@ def test_the_server_default_limits_the_master_admin_too(small_default_client):
     assert refused.status_code == 413, refused.text
     error = refused.json()["detail"]
     assert (error["error"], error["retryable"], error["limit_bytes"], error["needed_bytes"]) == (
-        "storage_limit_exceeded", False, 1000, 1001,
+        "storage_limit_exceeded",
+        False,
+        1000,
+        1001,
     )
 
     assert client.post("/tracks/uploads", json=_body("b2", 1000)).status_code == 201
@@ -318,13 +333,16 @@ def test_an_import_is_never_refused_for_the_limit(small_default_client):
         worker = make_worker(db, root, probe=FakeProbe(detected()))
         assert worker.process_one() == "review_ready"
 
-        response = client.post(f"/tracks/uploads/items/{staged['item_uuid']}/commit", json={
-            "operation_uuid": str(uuid.uuid4()),
-            "base_review_version": 0,
-            "edits": {},
-            "write_tags": False,
-            "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
-        })
+        response = client.post(
+            f"/tracks/uploads/items/{staged['item_uuid']}/commit",
+            json={
+                "operation_uuid": str(uuid.uuid4()),
+                "base_review_version": 0,
+                "edits": {},
+                "write_tags": False,
+                "acknowledged_duplicates": {"library_tracks": [], "staged_items": []},
+            },
+        )
     finally:
         client.app.state.upload_commit_worker = None
 

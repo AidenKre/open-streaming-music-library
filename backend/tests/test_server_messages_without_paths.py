@@ -29,8 +29,11 @@ PRINTING_ALLOWED = {APP_DIR / "cli.py"}
 def _print_calls(path: Path) -> list[int]:
     tree = source_and_tree(path)[1]
     return [
-        node.lineno for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "print"
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "print"
     ]
 
 
@@ -50,8 +53,15 @@ def test_the_guard_sees_a_print_call(tmp_path):
 
 
 def _metadata(**fields) -> TrackMetaData:
-    values = dict(title="Hidden Song", artist="Secret Artist", album="Secret Album", codec="flac",
-                  duration=1.0, track_number=1, disc_number=1)
+    values = dict(
+        title="Hidden Song",
+        artist="Secret Artist",
+        album="Secret Album",
+        codec="flac",
+        duration=1.0,
+        track_number=1,
+        disc_number=1,
+    )
     values.update(fields)
     return TrackMetaData(**values)
 
@@ -122,8 +132,11 @@ def test_a_move_that_cannot_be_rolled_back(tmp_path, lines):
 
 
 def test_a_cover_art_backfill_that_skips_a_missing_file(tmp_path, lines):
-    missing = Track(file_path=tmp_path / "library" / "Hidden Song.flac",
-                    metadata=_metadata(has_album_art=True), owner_id=1)
+    missing = Track(
+        file_path=tmp_path / "library" / "Hidden Song.flac",
+        metadata=_metadata(has_album_art=True),
+        owner_id=1,
+    )
 
     class Database:
         def get_tracks_missing_cover_art(self, *, owner_id):
@@ -133,7 +146,9 @@ def test_a_cover_art_backfill_that_skips_a_missing_file(tmp_path, lines):
         def get_deleting_user_ids(self):
             return set()
 
-    CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=Database())).backfill_cover_art()
+    CoverArtManager(
+        CoverArtContext(cover_art_dir=tmp_path / "art", database=Database())
+    ).backfill_cover_art()
 
     lines()
 
@@ -154,8 +169,11 @@ def test_an_import_file_without_tags(tmp_path, lines, monkeypatch):
     source.write_bytes(b"audio")
     monkeypatch.setattr(organizer, "get_track_metadata", lambda file_path: None)
     ctx = organizer.OrganizerContext(
-        music_library_dir=tmp_path / "library", should_organize_files=True,
-        should_copy_files=False, add_to_database=lambda track: True, owner_id=7,
+        music_library_dir=tmp_path / "library",
+        should_organize_files=True,
+        should_copy_files=False,
+        add_to_database=lambda track: True,
+        owner_id=7,
     )
 
     assert organizer.Organizer(ctx).organize(source) is organizer.ImportOutcome.FAILS_CHECK
@@ -199,11 +217,13 @@ def test_an_import_file_the_server_cannot_use(tmp_path, lines):
     notes = folder / "Album" / "notes.txt"
     notes.parent.mkdir(parents=True)
     notes.write_bytes(b"not audio")
-    ingestor = Ingestor(IngestorContext(
-        workspace_dir=tmp_path / "workspace",
-        organize_function=lambda path: ImportOutcome.IMPORTED,
-        archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=default_limits),
-    ))
+    ingestor = Ingestor(
+        IngestorContext(
+            workspace_dir=tmp_path / "workspace",
+            organize_function=lambda path: ImportOutcome.IMPORTED,
+            archives=ArchiveUnpacker(owner_id=7, ledger=None, limits=default_limits),
+        )
+    )
 
     assert ingestor.ingest(notes, imported_dir=folder / ".imported") is ImportOutcome.NOT_AUDIO
 
@@ -225,7 +245,14 @@ def test_an_import_that_raises_in_the_watcher(tmp_path, lines, monkeypatch, capl
         raise PermissionError(errno.EACCES, "Permission denied", str(p))
 
     monkeypatch.setattr(file_watcher, "wait_until_ready", lambda p, **kw: True)
-    watcher = file_watcher.FileWatcher(import_dir=root, on_file=refuse, pool=None, threads=8, quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S, poll_s=0.2)
+    watcher = file_watcher.FileWatcher(
+        import_dir=root,
+        on_file=refuse,
+        pool=None,
+        threads=8,
+        quiet_window_s=file_watcher.STABILITY_QUIET_WINDOW_S,
+        poll_s=0.2,
+    )
     try:
         assert watcher.process_file_after_stable(path) is False
     finally:

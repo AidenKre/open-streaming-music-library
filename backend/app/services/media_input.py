@@ -13,7 +13,11 @@ UPLOAD_DEMUXERS = ("flac", "mp3", "wav", "mov")
 REFUSED_DEMUXERS = ("ogg", "aiff", "wv", "ape", "asf", "dsf")
 
 UPLOAD_PROBE_ARGS = [
-    "-protocol_whitelist", "file", "-format_whitelist", ",".join((*UPLOAD_DEMUXERS, *REFUSED_DEMUXERS))]
+    "-protocol_whitelist",
+    "file",
+    "-format_whitelist",
+    ",".join((*UPLOAD_DEMUXERS, *REFUSED_DEMUXERS)),
+]
 
 
 def demuxer_for(container: str | None) -> str | None:

@@ -47,8 +47,11 @@ def _mode_000(path):
 
 
 def _lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "Permission refused" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused" in r.getMessage()
+    ]
 
 
 def _disk(world):
@@ -67,7 +70,8 @@ def _delete_under(world, uuid_id, folder, caplog):
 
 def _assert_nothing_changed(world, uuid_id, op, rev):
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "permission_refused",
+        "failed",
+        "permission_refused",
     )
     assert journal(world, uuid_id) is None
     assert revision(world, uuid_id) == rev and tombstone(world, uuid_id) is None
@@ -84,22 +88,24 @@ def test_a_library_folder_the_system_refuses_ends_permission_refused(world, capl
     assert _disk(world) == before
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner" in the music folder: the'
-        ' server tried to enter the folder, and the system answered "Permission denied".']
+        ' server tried to enter the folder, and the system answered "Permission denied".'
+    ]
 
 
 def test_an_album_folder_the_system_refuses_names_the_file_it_could_not_read(
-        world, caplog, fresh_names):
+    world, caplog, fresh_names
+):
     uuid_id = add_master(world, REL)
 
-    op, rev, before = _delete_under(
-        world, uuid_id, world.root(world.owner) / "Radiohead", caplog)
+    op, rev, before = _delete_under(world, uuid_id, world.root(world.owner) / "Radiohead", caplog)
 
     _assert_nothing_changed(world, uuid_id, op, rev)
     assert _disk(world) == before
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer" in the music'
-        ' folder: the server tried to read the file\'s details, and the system answered'
-        ' "Permission denied".']
+        " folder: the server tried to read the file's details, and the system answered"
+        ' "Permission denied".'
+    ]
 
 
 def test_a_symlinked_folder_on_the_way_stays_path_rejected(world, tmp_path, caplog, fresh_names):
@@ -115,7 +121,8 @@ def test_a_symlinked_folder_on_the_way_stays_path_rejected(world, tmp_path, capl
         make_executor(world).run_one()
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "path_rejected",
+        "failed",
+        "path_rejected",
     )
     assert _lines(caplog) == []
 
@@ -154,12 +161,17 @@ def _delete_with_move(world, uuid_id, caplog):
 
 
 def test_a_move_into_the_holding_folder_the_system_refuses_ends_permission_refused(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     from app.services.file_ops import MoveResult
 
     uuid_id = add_master(world, REL)
-    _move_answers(monkeypatch, lambda src, dst: MoveResult(
-        moved=False, refusal=PermissionError(13, "Permission denied", str(dst.parent))))
+    _move_answers(
+        monkeypatch,
+        lambda src, dst: MoveResult(
+            moved=False, refusal=PermissionError(13, "Permission denied", str(dst.parent))
+        ),
+    )
     before = _disk(world)
 
     op, rev = _delete_with_move(world, uuid_id, caplog)
@@ -168,25 +180,30 @@ def test_a_move_into_the_holding_folder_the_system_refuses_ends_permission_refus
     assert _disk(world) == before
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on ".deleting/{world.owner}/{op}" in the music'
-        ' folder: the server tried to open the file for writing, and the system answered'
-        ' "Permission denied".']
+        " folder: the server tried to open the file for writing, and the system answered"
+        ' "Permission denied".'
+    ]
 
 
 def test_a_refusal_that_names_no_path_is_told_with_the_masters_own_path(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     from app.services.file_ops import MoveResult
 
     uuid_id = add_master(world, REL)
-    _move_answers(monkeypatch, lambda src, dst: MoveResult(
-        moved=False, refusal=PermissionError(13, "Permission denied")))
+    _move_answers(
+        monkeypatch,
+        lambda src, dst: MoveResult(moved=False, refusal=PermissionError(13, "Permission denied")),
+    )
 
     op, rev = _delete_with_move(world, uuid_id, caplog)
 
     _assert_nothing_changed(world, uuid_id, op, rev)
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer/01 Lucky.flac"'
-        ' in the music folder: the server tried to open the file for writing, and the system'
-        ' answered "Permission denied".']
+        " in the music folder: the server tried to open the file for writing, and the system"
+        ' answered "Permission denied".'
+    ]
 
 
 def test_a_move_that_fails_for_another_reason_stays_rename(world, monkeypatch, caplog, fresh_names):
@@ -196,14 +213,17 @@ def test_a_move_that_fails_for_another_reason_stays_rename(world, monkeypatch, c
     op, rev = _delete_with_move(world, uuid_id, caplog)
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "rename",
+        "failed",
+        "rename",
     )
     assert journal(world, uuid_id) is None
     assert live(world, uuid_id) and revision(world, uuid_id) == rev
     assert _lines(caplog) == []
 
 
-def test_a_move_that_raises_a_permission_error_stays_rename(world, monkeypatch, caplog, fresh_names):
+def test_a_move_that_raises_a_permission_error_stays_rename(
+    world, monkeypatch, caplog, fresh_names
+):
     def raises(src, dst):
         raise PermissionError(13, "Permission denied", str(dst.parent))
 
@@ -247,7 +267,8 @@ def _preview_row(world, uuid_id):
 
     library = Library(world.db, world.owner, root=world.root(world.owner))
     request = DeletionPreviewRequest(
-        targets=[{"uuid_id": uuid_id, "base_revision": revision(world, uuid_id)}])
+        targets=[{"uuid_id": uuid_id, "base_revision": revision(world, uuid_id)}]
+    )
     [row] = deletions.preview(library, request).targets
     return row
 
@@ -261,7 +282,8 @@ def _eio():
 
 
 def test_a_refusal_that_is_gone_at_the_second_look_still_ends_permission_refused(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     uuid_id = add_master(world, REL)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     _script_lstat(monkeypatch, world, [_eacces()])
@@ -270,16 +292,19 @@ def test_a_refusal_that_is_gone_at_the_second_look_still_ends_permission_refused
         make_executor(world).run_one()
 
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["error"]) == (
-        "failed", "permission_refused",
+        "failed",
+        "permission_refused",
     )
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer" in the music'
-        ' folder: the server tried to read the file\'s details, and the system answered'
-        ' "Permission denied".']
+        " folder: the server tried to read the file's details, and the system answered"
+        ' "Permission denied".'
+    ]
 
 
 def test_an_io_fault_then_a_refusal_ends_path_rejected_and_names_nothing(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     uuid_id = add_master(world, REL)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))
     remaining = _script_lstat(monkeypatch, world, [_eio(), _eacces()])
@@ -293,7 +318,8 @@ def test_an_io_fault_then_a_refusal_ends_path_rejected_and_names_nothing(
 
 
 def test_a_preview_names_the_refusal_of_its_one_look_even_when_it_is_gone_after(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     uuid_id = add_master(world, REL)
     _script_lstat(monkeypatch, world, [_eacces()])
 
@@ -303,12 +329,14 @@ def test_a_preview_names_the_refusal_of_its_one_look_even_when_it_is_gone_after(
     assert (row.master_error, row.master_exists) == ("permission_refused", None)
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer" in the music'
-        ' folder: the server tried to read the file\'s details, and the system answered'
-        ' "Permission denied".']
+        " folder: the server tried to read the file's details, and the system answered"
+        ' "Permission denied".'
+    ]
 
 
 def test_a_preview_whose_look_met_an_io_fault_names_no_permission(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     uuid_id = add_master(world, REL)
     remaining = _script_lstat(monkeypatch, world, [_eio(), _eacces()])
 
@@ -346,7 +374,8 @@ def _refuse_the_moves_own_look(monkeypatch, master, error):
 
 
 def test_a_master_the_move_is_refused_a_look_at_ends_permission_refused_untouched(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     # The worker's own look at the master succeeds; the move's look, a moment
     # later, is refused (access taken away in between).
     uuid_id = add_master(world, REL)
@@ -365,12 +394,14 @@ def test_a_master_the_move_is_refused_a_look_at_ends_permission_refused_untouche
     assert (world.root(world.owner) / REL).read_bytes() == f"master {REL}".encode()
     assert _lines(caplog) == [
         f'Permission refused for user {world.owner} on "owner/Radiohead/OK Computer/01 Lucky.flac"'
-        ' in the music folder: the server tried to open the file for writing, and the system'
-        ' answered "Permission denied".']
+        " in the music folder: the server tried to open the file for writing, and the system"
+        ' answered "Permission denied".'
+    ]
 
 
 def test_a_master_the_move_cannot_look_at_for_another_reason_stays_rename(
-        world, monkeypatch, caplog, fresh_names):
+    world, monkeypatch, caplog, fresh_names
+):
     uuid_id = add_master(world, REL)
     master = str(world.root(world.owner) / REL)
     op = accept_job(world, (uuid_id, revision(world, uuid_id)))

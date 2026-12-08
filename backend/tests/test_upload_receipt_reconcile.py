@@ -68,7 +68,12 @@ def world(configure_app, monkeypatch):
     with server.start() as client:
         client.headers.update(bearer(log_in(client)["token"]))
         items = [
-            {"item_uuid": uid(i + 1), "filename": f"{i}.flac", "byte_length": len(c), "sha256": sha(c)}
+            {
+                "item_uuid": uid(i + 1),
+                "filename": f"{i}.flac",
+                "byte_length": len(c),
+                "sha256": sha(c),
+            }
             for i, c in enumerate(CONTENTS)
         ]
         r = client.post("/tracks/uploads", json={"batch_uuid": BATCH, "items": items})
@@ -91,12 +96,18 @@ def allocated_image(tmp_path_factory):
     database = plain_database(folder)
     owner = add_test_user(database, "uploader")
     items = [
-        AllocationItem(item_uuid=uid(i + 1), filename=f"{i}.flac", byte_length=len(c), sha256=sha(c))
+        AllocationItem(
+            item_uuid=uid(i + 1), filename=f"{i}.flac", byte_length=len(c), sha256=sha(c)
+        )
         for i, c in enumerate(CONTENTS)
     ]
     request = AllocationRequest(batch_uuid=BATCH, items=items)
     assert database.allocate_upload_batch(
-        request, owner_id=owner, now=1, admit=lambda totals: None, default_limit_bytes=None,
+        request,
+        owner_id=owner,
+        now=1,
+        admit=lambda totals: None,
+        default_limit_bytes=None,
     )
     path = folder / "db.sqlite"
     rows = sql_rows(
@@ -121,7 +132,10 @@ def receipt_world(allocated_image, tmp_path):
     root = tmp_path / ".uploads"
     root.mkdir()
     return SimpleNamespace(
-        db_path=db_path, owner=owner, root=root.resolve(), items=[uid(i + 1) for i in range(4)],
+        db_path=db_path,
+        owner=owner,
+        root=root.resolve(),
+        items=[uid(i + 1) for i in range(4)],
     )
 
 
@@ -167,11 +181,21 @@ def item(server, n):
         "source_path, lease_boot_id FROM upload_items WHERE item_uuid = ?",
         (server.items[n],),
     )
-    return dict(zip(
-        ("state", "error_code", "error_retryable", "received_bytes", "received_sha256",
-         "part_path", "source_path", "lease_boot_id"),
-        row,
-    ))
+    return dict(
+        zip(
+            (
+                "state",
+                "error_code",
+                "error_retryable",
+                "received_bytes",
+                "received_sha256",
+                "part_path",
+                "source_path",
+                "lease_boot_id",
+            ),
+            row,
+        )
+    )
 
 
 def reservations(server):
@@ -186,6 +210,7 @@ def files(server):
 
 
 # ── receiving rows ──────────────────────────────────────────────────────────
+
 
 def test_a_complete_source_left_by_a_dead_transfer_advances_to_validating(receipt_world):
     died_while_receiving(receipt_world, 0, part=None, source=CONTENTS[0])
@@ -205,7 +230,9 @@ def test_a_complete_source_left_by_a_dead_transfer_advances_to_validating(receip
     }
     assert source.read_bytes() == CONTENTS[0]
     # Its bytes stay on the quota as a durable on-disk row.
-    assert reservations(receipt_world) == [("upload_source", receipt_world.items[0], len(CONTENTS[0]), None)]
+    assert reservations(receipt_world) == [
+        ("upload_source", receipt_world.items[0], len(CONTENTS[0]), None)
+    ]
 
 
 def test_a_complete_source_whose_reservation_is_gone_gets_its_quota_row_back(receipt_world):
@@ -214,7 +241,9 @@ def test_a_complete_source_whose_reservation_is_gone_gets_its_quota_row_back(rec
     reconcile(receipt_world)
 
     assert item(receipt_world, 0)["state"] == "validating"
-    assert reservations(receipt_world) == [("upload_source", receipt_world.items[0], len(CONTENTS[0]), None)]
+    assert reservations(receipt_world) == [
+        ("upload_source", receipt_world.items[0], len(CONTENTS[0]), None)
+    ]
 
 
 def test_a_partial_transfer_is_removed_and_the_item_returns_to_allocated(receipt_world):
@@ -224,10 +253,15 @@ def test_a_partial_transfer_is_removed_and_the_item_returns_to_allocated(receipt
 
     row = item(receipt_world, 1)
     assert (row["state"], row["error_code"], row["error_retryable"]) == (
-        "allocated", "upload_interrupted", 1,
+        "allocated",
+        "upload_interrupted",
+        1,
     )
     assert (row["received_bytes"], row["part_path"], row["source_path"], row["lease_boot_id"]) == (
-        0, None, None, None,
+        0,
+        None,
+        None,
+        None,
     )
     assert not part.exists()
     assert files(receipt_world) == []
@@ -246,7 +280,9 @@ def test_a_source_that_is_not_the_allocated_bytes_is_never_trusted(receipt_world
 
     row = item(receipt_world, 2)
     assert (row["state"], row["error_code"], row["source_path"]) == (
-        "allocated", "upload_interrupted", None,
+        "allocated",
+        "upload_interrupted",
+        None,
     )
     assert files(receipt_world) == []
     assert reservations(receipt_world) == []
@@ -267,13 +303,19 @@ def test_after_a_restart_the_interrupted_item_takes_a_complete_resend(world):
 
 # ── leftovers of a cancel race, and the received files' quota rows ──────────
 
+
 def test_a_cancelled_items_leftover_part_and_source_are_removed(receipt_world):
     """DELETE won while the transfer was finishing and the server then died
     before the transfer's own cleanup: the item is cancelled but still names
     its part."""
-    part = died_while_receiving(receipt_world, 3, part=b"four", source=CONTENTS[3], reservation=False)
-    sql(receipt_world, "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
-        (receipt_world.items[3],))
+    part = died_while_receiving(
+        receipt_world, 3, part=b"four", source=CONTENTS[3], reservation=False
+    )
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
+        (receipt_world.items[3],),
+    )
 
     reconcile(receipt_world)
 
@@ -290,10 +332,17 @@ def _staged(world, n, *, state, source=True):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(CONTENTS[n])
     error = "x" if state == "failed" else None
-    sql(world, "UPDATE upload_items SET state = ?, source_path = ?, error_code = ? WHERE item_uuid = ?",
-        (state, str(path), error, it))
-    sql(world, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-               "created_at) VALUES (?, 'upload_source', ?, ?, NULL, 1)", (world.owner, it, len(CONTENTS[n])))
+    sql(
+        world,
+        "UPDATE upload_items SET state = ?, source_path = ?, error_code = ? WHERE item_uuid = ?",
+        (state, str(path), error, it),
+    )
+    sql(
+        world,
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
+        "created_at) VALUES (?, 'upload_source', ?, ?, NULL, 1)",
+        (world.owner, it, len(CONTENTS[n])),
+    )
 
 
 def test_a_received_files_quota_row_stays_while_its_item_holds_the_source(receipt_world):
@@ -315,8 +364,12 @@ def test_a_quota_row_whose_item_no_longer_holds_its_source_is_released(receipt_w
     _staged(receipt_world, 0, state="cancelled", source=False)
     _staged(receipt_world, 1, state="validating", source=False)  # the file is gone
     _staged(receipt_world, 2, state="expired")  # ended, but its file is still there
-    sql(receipt_world, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-               "created_at) VALUES (?, 'upload_source', ?, 5, NULL, 1)", (receipt_world.owner, uid(77)))
+    sql(
+        receipt_world,
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
+        "created_at) VALUES (?, 'upload_source', ?, 5, NULL, 1)",
+        (receipt_world.owner, uid(77)),
+    )
     _staged(receipt_world, 3, state="validating")
 
     reconcile(receipt_world)
@@ -329,22 +382,31 @@ def test_a_quota_row_whose_item_no_longer_holds_its_source_is_released(receipt_w
 
 @pytest.mark.parametrize("where", ["outside the uploads tree", "another owner's folder"])
 def test_an_ended_items_source_recorded_outside_its_owners_folder_keeps_no_quota_row(
-        receipt_world, tmp_path, where):
+    receipt_world, tmp_path, where
+):
     """An ended item's recorded source is counted only while it is a file in
     the item's own owner's folder, as for an item that still holds it: a path
     anywhere else is not this upload's, and the file there is never touched."""
-    elsewhere = (tmp_path / "precious.flac" if where == "outside the uploads tree"
-                 else receipt_world.root / str(receipt_world.owner + 1000) / BATCH / "source")
+    elsewhere = (
+        tmp_path / "precious.flac"
+        if where == "outside the uploads tree"
+        else receipt_world.root / str(receipt_world.owner + 1000) / BATCH / "source"
+    )
     elsewhere.parent.mkdir(parents=True, exist_ok=True)
     elsewhere.write_bytes(b"keep me")
     _staged(receipt_world, 2, state="expired", source=False)
-    sql(receipt_world, "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
-        (str(elsewhere), receipt_world.items[2]))
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
+        (str(elsewhere), receipt_world.items[2]),
+    )
     _staged(receipt_world, 3, state="expired")  # its own source, still on disk: stays counted
 
     reconcile(receipt_world)
 
-    assert reservations(receipt_world) == [("upload_source", receipt_world.items[3], len(CONTENTS[3]), None)]
+    assert reservations(receipt_world) == [
+        ("upload_source", receipt_world.items[3], len(CONTENTS[3]), None)
+    ]
     assert elsewhere.read_bytes() == b"keep me"
 
 
@@ -353,7 +415,11 @@ def test_a_recorded_path_outside_the_uploads_tree_is_never_touched(receipt_world
     outside = tmp_path / "precious.part"
     outside.write_bytes(b"keep me")
     died_while_receiving(receipt_world, 1, part=b"x")
-    sql(receipt_world, "UPDATE upload_items SET part_path = ? WHERE item_uuid = ?", (str(outside), receipt_world.items[1]))
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET part_path = ? WHERE item_uuid = ?",
+        (str(outside), receipt_world.items[1]),
+    )
 
     reconcile(receipt_world)
 
@@ -368,7 +434,11 @@ def test_a_recorded_path_in_another_owners_folder_is_never_touched(receipt_world
     theirs.parent.mkdir(parents=True)
     theirs.write_bytes(b"keep me")
     died_while_receiving(receipt_world, 1, part=b"x")
-    sql(receipt_world, "UPDATE upload_items SET part_path = ? WHERE item_uuid = ?", (str(theirs), receipt_world.items[1]))
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET part_path = ? WHERE item_uuid = ?",
+        (str(theirs), receipt_world.items[1]),
+    )
 
     reconcile(receipt_world)
 
@@ -376,6 +446,7 @@ def test_a_recorded_path_in_another_owners_folder_is_never_touched(receipt_world
 
 
 # ── the registry step ───────────────────────────────────────────────────────
+
 
 def test_the_receipt_reconcile_is_a_non_fatal_step_right_before_the_reservation_reconcile(world):
     with world.start(capture=True):
@@ -425,10 +496,14 @@ import os  # noqa: E402
 
 
 def test_r1_1_a_leftover_that_cannot_be_removed_stays_recorded_for_the_next_start(
-        receipt_world, monkeypatch):
+    receipt_world, monkeypatch
+):
     part = died_while_receiving(receipt_world, 3, part=b"four", reservation=False)
-    sql(receipt_world, "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
-        (receipt_world.items[3],))
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
+        (receipt_world.items[3],),
+    )
     with monkeypatch.context() as refused:
         _refuse(refused, part)
         reconcile(receipt_world)
@@ -440,14 +515,17 @@ def test_r1_1_a_leftover_that_cannot_be_removed_stays_recorded_for_the_next_star
 
 
 def test_r1_1_a_dead_partial_that_cannot_be_removed_fails_the_item_and_stays_recorded(
-        receipt_world, monkeypatch):
+    receipt_world, monkeypatch
+):
     part = died_while_receiving(receipt_world, 1, part=CONTENTS[1][:5])
     with monkeypatch.context() as refused:
         _refuse(refused, part)
         reconcile(receipt_world)
         row = item(receipt_world, 1)
         assert (row["state"], row["error_code"], row["part_path"]) == (
-            "failed", "upload_cleanup_failed", str(part),
+            "failed",
+            "upload_cleanup_failed",
+            str(part),
         )
 
     reconcile(receipt_world)
@@ -466,13 +544,16 @@ def test_r1_5_an_unreadable_source_is_not_trusted_and_does_not_stall_the_row(wor
 
     row = item(world, 0)
     assert (row["state"], row["error_code"], row["source_path"]) == (
-        "allocated", "upload_interrupted", None,
+        "allocated",
+        "upload_interrupted",
+        None,
     )
     assert not source.exists()
     assert reservations(world) == []
 
 
 # ── the reconcile alone (no other start-up step runs) ───────────────────────
+
 
 def reconcile(server):
     """``reconcile_upload_receipts`` by itself, as a new boot's first start-up
@@ -482,7 +563,9 @@ def reconcile(server):
     return reconcile_upload_receipts(_database(server), server.root, boot_id="boot-of-this-start")
 
 
-def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_quota_row(receipt_world, monkeypatch):
+def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_quota_row(
+    receipt_world, monkeypatch
+):
     """The part goes, but the fixed-name source, which is not the allocated
     bytes, cannot be removed: the item is not returned to ``allocated``; it
     fails recording the source (the file on disk), its ``upload_receive`` row
@@ -506,7 +589,9 @@ def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_q
 
     row = item(receipt_world, 2)
     assert (row["state"], row["error_code"], row["part_path"]) == (
-        "failed", "upload_cleanup_failed", str(source),
+        "failed",
+        "upload_cleanup_failed",
+        str(source),
     )
     assert not part.exists() and source.exists()
     held = [("upload_receive", receipt_world.items[2], len(CONTENTS[2]), None)]
@@ -514,8 +599,13 @@ def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_q
     assert _counted(receipt_world) == (len(CONTENTS[2]), len(CONTENTS[2]))
 
     monkeypatch.undo()
-    UploadJanitor(_database(receipt_world), uploads_root=receipt_world.root, music_library_dir=receipt_world.root.parent,
-                  cover_art=None, clock=lambda: 2_000_000_000).run_once()
+    UploadJanitor(
+        _database(receipt_world),
+        uploads_root=receipt_world.root,
+        music_library_dir=receipt_world.root.parent,
+        cover_art=None,
+        clock=lambda: 2_000_000_000,
+    ).run_once()
 
     assert not source.exists() and item(receipt_world, 2)["part_path"] is None
     assert reservations(receipt_world) == []
@@ -523,6 +613,7 @@ def test_a_dead_transfers_source_that_cannot_be_removed_keeps_the_item_and_its_q
 
 
 # ── a leftover part stays counted until its file is gone ────────────────────
+
 
 def _database(server):
     from app.database import Database, DatabaseContext
@@ -547,14 +638,25 @@ def _record_leftover(server, n, how):
     database = _database(server)
     if how == "end_upload_receipt":
         assert database.end_upload_receipt(
-            server.items[n], owner_id=server.owner, boot_id=DEAD, part_path=str(part),
-            to_state="failed", error_code="upload_cleanup_failed", error_message="x",
-            error_retryable=False, now=1, keep_part=True,
+            server.items[n],
+            owner_id=server.owner,
+            boot_id=DEAD,
+            part_path=str(part),
+            to_state="failed",
+            error_code="upload_cleanup_failed",
+            error_message="x",
+            error_retryable=False,
+            now=1,
+            keep_part=True,
         )
     else:
         assert database.fail_dead_upload_receipt(
-            owner_id=server.owner, item_uuid=server.items[n], boot_id="boot-of-this-start",
-            error_code="upload_cleanup_failed", error_message="x", now=1,
+            owner_id=server.owner,
+            item_uuid=server.items[n],
+            boot_id="boot-of-this-start",
+            error_code="upload_cleanup_failed",
+            error_message="x",
+            now=1,
         )
     return part
 
@@ -574,7 +676,8 @@ def _refuse(monkeypatch, path):
 
 @pytest.mark.parametrize("how", ["end_upload_receipt", "fail_dead_upload_receipt"])
 def test_a_leftover_part_stays_counted_through_two_restarts_until_its_file_is_gone(
-        receipt_world, monkeypatch, how):
+    receipt_world, monkeypatch, how
+):
     part = _record_leftover(receipt_world, 1, how)
     held = [("upload_receive", receipt_world.items[1], len(CONTENTS[1]), None)]
     assert reservations(receipt_world) == held
@@ -600,26 +703,44 @@ def test_when_the_janitor_removes_a_leftover_part_its_reservation_goes_with_the_
     from app.services.upload_janitor import UploadJanitor
 
     part = died_while_receiving(receipt_world, 3, part=b"four")
-    sql(receipt_world, "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
-        (receipt_world.items[3],))
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
+        (receipt_world.items[3],),
+    )
     database = _database(receipt_world)
     assert not database.end_upload_receipt(
-        receipt_world.items[3], owner_id=receipt_world.owner, boot_id=DEAD, part_path=str(part),
-        to_state="failed", error_code="upload_cleanup_failed", error_message="x",
-        error_retryable=False, now=1, keep_part=True,
+        receipt_world.items[3],
+        owner_id=receipt_world.owner,
+        boot_id=DEAD,
+        part_path=str(part),
+        to_state="failed",
+        error_code="upload_cleanup_failed",
+        error_message="x",
+        error_retryable=False,
+        now=1,
+        keep_part=True,
     )
     assert item(receipt_world, 3)["part_path"] == str(part)
-    assert reservations(receipt_world) == [("upload_receive", receipt_world.items[3], len(CONTENTS[3]), None)]
+    assert reservations(receipt_world) == [
+        ("upload_receive", receipt_world.items[3], len(CONTENTS[3]), None)
+    ]
 
-    UploadJanitor(database, uploads_root=receipt_world.root, music_library_dir=receipt_world.root.parent,
-                  cover_art=None, clock=lambda: 2_000_000_000).run_once()
+    UploadJanitor(
+        database,
+        uploads_root=receipt_world.root,
+        music_library_dir=receipt_world.root.parent,
+        cover_art=None,
+        clock=lambda: 2_000_000_000,
+    ).run_once()
 
     assert not part.exists() and item(receipt_world, 3)["part_path"] is None
     assert reservations(receipt_world) == []
 
 
 def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_until_it_is_gone(
-        receipt_world, monkeypatch):
+    receipt_world, monkeypatch
+):
     """The part was already renamed to the source when the item was cancelled,
     so the receipt cannot commit, and the source cannot be removed: the row
     records the source (the file on disk), and its bytes stay counted until a
@@ -633,12 +754,23 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
     part = died_while_receiving(receipt_world, 3, part=None)
     source = item_dir(receipt_world, receipt_world.items[3]) / "source"
     source.write_bytes(CONTENTS[3])
-    sql(receipt_world, "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
-        (receipt_world.items[3],))
+    sql(
+        receipt_world,
+        "UPDATE upload_items SET state = 'cancelled', cancel_requested = 1 WHERE item_uuid = ?",
+        (receipt_world.items[3],),
+    )
     database = _database(receipt_world)
-    runtime = ReceiptRuntime(ledger=None, slots=None, tokens=None, uploads_root=receipt_world.root,
-                             boot_id=DEAD, files=ReceiptFiles())
-    receipt = _Receipt(runtime, Library(database, receipt_world.owner), receipt_world.items[3], now=1)
+    runtime = ReceiptRuntime(
+        ledger=None,
+        slots=None,
+        tokens=None,
+        uploads_root=receipt_world.root,
+        boot_id=DEAD,
+        files=ReceiptFiles(),
+    )
+    receipt = _Receipt(
+        runtime, Library(database, receipt_world.owner), receipt_world.items[3], now=1
+    )
     receipt.claimed = True
     receipt.part = part
     receipt.source = source
@@ -652,8 +784,13 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
     assert reservations(receipt_world) == held
     assert _counted(receipt_world) == (len(CONTENTS[3]), len(CONTENTS[3]))
 
-    janitor = UploadJanitor(database, uploads_root=receipt_world.root, music_library_dir=receipt_world.root.parent,
-                            cover_art=None, clock=lambda: 2_000_000_000)
+    janitor = UploadJanitor(
+        database,
+        uploads_root=receipt_world.root,
+        music_library_dir=receipt_world.root.parent,
+        cover_art=None,
+        clock=lambda: 2_000_000_000,
+    )
     janitor.run_once()
     assert source.exists() and item(receipt_world, 3)["part_path"] == str(source)
     assert reservations(receipt_world) == held
@@ -668,9 +805,11 @@ def test_a_renamed_source_that_cannot_be_removed_stays_recorded_and_counted_unti
 
 # ── a source that cannot be inspected stays counted ─────────────────────────
 
+
 def _lstat_answering(monkeypatch, path, error):
     """Every look at ``path`` (``os.lstat`` and ``os.stat``) raises ``error``."""
     for name in ("lstat", "stat"):
+
         def look(target, *args, _real=getattr(os, name), **kwargs):
             if str(target) == str(path):
                 raise error

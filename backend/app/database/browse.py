@@ -81,9 +81,7 @@ class SearchParameter:
             raise ValueError("operator must be in ALLOWED_OPERATORS")
 
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
-            raise ValueError(
-                "column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS"
-            )
+            raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
 
 @dataclass(frozen=True)
@@ -93,9 +91,7 @@ class OrderParameter:
 
     def __post_init__(self):
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
-            raise ValueError(
-                "column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS"
-            )
+            raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
 
 @dataclass(frozen=True)
@@ -105,9 +101,7 @@ class RowFilterParameter:
 
     def __post_init__(self):
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
-            raise ValueError(
-                "column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS"
-            )
+            raise ValueError("column must be in ALLOWED_TRACK_COLUMNS or ALLOWED_METADATA_COLUMNS")
 
 
 @dataclass(frozen=True)
@@ -185,9 +179,7 @@ def filter_for_cursor(
 
     order_columns = [op.column for op in order_parameters]
     if columns != order_columns:
-        raise ValueError(
-            "row_filter_parameters columns must match order_parameters columns"
-        )
+        raise ValueError("row_filter_parameters columns must match order_parameters columns")
 
     constraints: List[str] = []
     values: List[str] = []
@@ -268,9 +260,7 @@ def filter_for_album_cursor(
 
     order_columns = [op.column for op in order_parameters]
     if columns != order_columns:
-        raise ValueError(
-            "row_filter_parameters columns must match order_parameters columns"
-        )
+        raise ValueError("row_filter_parameters columns must match order_parameters columns")
 
     constraints: List[str] = []
     values: List[str] = []
@@ -286,9 +276,9 @@ def filter_for_album_cursor(
             collate = " COLLATE NOCASE" if col in ALBUM_TEXT_COLUMNS else ""
             param = "CAST(? AS INTEGER)" if col in ALBUM_INTEGER_COLUMNS else "?"
             if value is None:
-                equality_parts.append(f'{col_ref} IS NULL')
+                equality_parts.append(f"{col_ref} IS NULL")
             else:
-                equality_parts.append(f'{col_ref}{collate} = {param}')
+                equality_parts.append(f"{col_ref}{collate} = {param}")
                 equality_values.append(value)
 
         col = row_filter_list[depth].column
@@ -304,7 +294,7 @@ def filter_for_album_cursor(
                 continue
             elif order_parameters[depth].isAscending:
                 # NULLs sort first (default): any non-null comes after NULL
-                final_part = f'{col_ref} IS NOT NULL'
+                final_part = f"{col_ref} IS NOT NULL"
             else:
                 # DESC with NULLs first: nothing is "less than" NULL
                 continue
@@ -314,11 +304,11 @@ def filter_for_album_cursor(
             op = ">" if order_parameters[depth].isAscending else "<"
             if nulls_last:
                 # Non-NULL cursor with nullsLast: greater values OR NULLs come after
-                final_part = f'({col_ref}{collate} {op} {param} OR {col_ref} IS NULL)'
+                final_part = f"({col_ref}{collate} {op} {param} OR {col_ref} IS NULL)"
                 all_parts = equality_parts + [final_part]
                 all_values = equality_values + [cursor_value]
             else:
-                final_part = f'{col_ref}{collate} {op} {param}'
+                final_part = f"{col_ref}{collate} {op} {param}"
                 all_parts = equality_parts + [final_part]
                 all_values = equality_values + [cursor_value]
 
@@ -353,9 +343,7 @@ def filter_for_artist_cursor(
 
     order_columns = [op.column for op in order_parameters]
     if columns != order_columns:
-        raise ValueError(
-            "row_filter_parameters columns must match order_parameters columns"
-        )
+        raise ValueError("row_filter_parameters columns must match order_parameters columns")
 
     constraints: List[str] = []
     values: List[str] = []
@@ -432,7 +420,8 @@ class BrowsePart(DatabaseCore):
         if limit <= 0 or limit > 1000 or offset < 0:
             operator_logger.warning(
                 "Limit %s or Offset %s was set incorrectly for database.get_tracks",
-                limit, offset,
+                limit,
+                offset,
             )
             raise ValueError
 
@@ -513,9 +502,7 @@ class BrowsePart(DatabaseCore):
         search_query += " LIMIT " + str(limit) + " OFFSET " + str(offset)
 
         with self._connection(timeout=timeout) as conn:
-            rows = (
-                conn.cursor().execute(search_query, tuple(search_values)).fetchall()
-            )
+            rows = conn.cursor().execute(search_query, tuple(search_values)).fetchall()
 
         tracks: List[Track] = [_row_to_track(row) for row in rows]
 
@@ -563,9 +550,7 @@ class BrowsePart(DatabaseCore):
                 (after_revision, owner_id, after_revision, owner_id, limit),
             ).fetchall()
 
-            upsert_uuids = [
-                r["uuid_id"] for r in stream if r["change_type"] == "upsert"
-            ]
+            upsert_uuids = [r["uuid_id"] for r in stream if r["change_type"] == "upsert"]
             track_by_uuid: dict[str, Track] = {}
             if upsert_uuids:
                 placeholders = ",".join("?" * len(upsert_uuids))
@@ -576,9 +561,7 @@ class BrowsePart(DatabaseCore):
                     f"WHERE t.uuid_id IN ({placeholders}) AND t.owner_id = ?",
                     (*upsert_uuids, owner_id),
                 ).fetchall()
-                track_by_uuid = {
-                    row["uuid_id"]: _row_to_track(row) for row in hydrated
-                }
+                track_by_uuid = {row["uuid_id"]: _row_to_track(row) for row in hydrated}
 
             changes: List[TrackChange] = []
             for r in stream:
@@ -608,9 +591,7 @@ class BrowsePart(DatabaseCore):
             # a cursor even on a short final page so clients can advance
             # past the consumed revision instead of requesting it forever.
             last_consumed_revision = stream[-1]["revision"] if stream else None
-            last_returned_revision = (
-                changes[-1].revision if changes else after_revision
-            )
+            last_returned_revision = changes[-1].revision if changes else after_revision
             should_advance_past_dropped_rows = (
                 last_consumed_revision is not None
                 and last_consumed_revision > last_returned_revision
@@ -643,9 +624,7 @@ class BrowsePart(DatabaseCore):
             raise ValueError("Cannot filter by album without artist")
 
         search_query = (
-            "SELECT COUNT(*) FROM tracks as t "
-            "JOIN trackmetadata AS tm ON "
-            " t.uuid_id = tm.uuid_id"
+            "SELECT COUNT(*) FROM tracks as t JOIN trackmetadata AS tm ON  t.uuid_id = tm.uuid_id"
         )
 
         search_clauses = []
@@ -686,11 +665,7 @@ class BrowsePart(DatabaseCore):
             search_query += " WHERE " + " AND ".join(search_clauses)
 
         with self._connection(timeout=timeout) as conn:
-            count = int(
-                conn.cursor()
-                .execute(search_query, tuple(search_values))
-                .fetchone()[0]
-            )
+            count = int(conn.cursor().execute(search_query, tuple(search_values)).fetchone()[0])
         return count
 
     def get_artists(
@@ -710,7 +685,8 @@ class BrowsePart(DatabaseCore):
         if limit <= 0 or limit > 1000 or offset < 0:
             operator_logger.warning(
                 "Limit %s or Offset %s was set incorrectly for database.get_artists",
-                limit, offset,
+                limit,
+                offset,
             )
             raise ValueError
         parameters: list = []
@@ -779,9 +755,7 @@ class BrowsePart(DatabaseCore):
             query += "WHERE " + " AND ".join(where_clauses) + " "
 
         with self._connection(timeout=timeout) as conn:
-            artist_count = int(
-                conn.cursor().execute(query, tuple(parameters)).fetchone()[0]
-            )
+            artist_count = int(conn.cursor().execute(query, tuple(parameters)).fetchone()[0])
         return artist_count
 
     def get_albums(
@@ -802,7 +776,8 @@ class BrowsePart(DatabaseCore):
         if limit <= 0 or limit > 1000 or offset < 0:
             operator_logger.warning(
                 "Limit %s or Offset %s was set incorrectly for database.get_albums",
-                limit, offset,
+                limit,
+                offset,
             )
             raise ValueError
 
@@ -840,8 +815,8 @@ class BrowsePart(DatabaseCore):
             direction = "ASC" if param.isAscending else "DESC"
             collate = " COLLATE NOCASE" if col in ALBUM_TEXT_COLUMNS else ""
             if param.nullsLast:
-                order_parts.append(f'{col_ref} IS NULL ASC')
-            order_parts.append(f'{col_ref}{collate} {direction}')
+                order_parts.append(f"{col_ref} IS NULL ASC")
+            order_parts.append(f"{col_ref}{collate} {direction}")
 
         if order_parts:
             query += " ORDER BY " + ", ".join(order_parts)
@@ -850,9 +825,7 @@ class BrowsePart(DatabaseCore):
         parameters.extend([limit, offset])
 
         with self._connection(timeout=timeout) as conn:
-            album_rows = (
-                conn.cursor().execute(query, tuple(parameters)).fetchall()
-            )
+            album_rows = conn.cursor().execute(query, tuple(parameters)).fetchall()
 
         return [
             Album(
@@ -882,10 +855,7 @@ class BrowsePart(DatabaseCore):
 
         parameters: list = []
 
-        query = (
-            "SELECT COUNT(*) FROM albums a "
-            "JOIN artists ar ON a.artist_id = ar.id"
-        )
+        query = "SELECT COUNT(*) FROM albums a JOIN artists ar ON a.artist_id = ar.id"
 
         owner_clause, owner_values = _owner_predicate("ar.owner_id", owner_id)
         where_clauses: list[str] = [owner_clause] if owner_clause else []
@@ -906,15 +876,15 @@ class BrowsePart(DatabaseCore):
             query += " WHERE " + " AND ".join(where_clauses)
 
         with self._connection(timeout=timeout) as conn:
-            album_count = int(
-                conn.cursor().execute(query, tuple(parameters)).fetchone()[0]
-            )
+            album_count = int(conn.cursor().execute(query, tuple(parameters)).fetchone()[0])
         return album_count
 
     def get_search_results(
         self,
         query: str,
-        return_types: SearchEntityType = SearchEntityType.TRACKS | SearchEntityType.ARTISTS | SearchEntityType.ALBUMS,
+        return_types: SearchEntityType = SearchEntityType.TRACKS
+        | SearchEntityType.ARTISTS
+        | SearchEntityType.ALBUMS,
         limit_per_type: int = 10,
         timeout: float = 5,
         *,
@@ -975,13 +945,8 @@ class BrowsePart(DatabaseCore):
                         (*artist_ids, owner_id),
                     ).fetchall()
                     id_order = {aid: i for i, aid in enumerate(artist_ids)}
-                    full_rows_sorted = sorted(
-                        full_rows, key=lambda r: id_order.get(r["id"], 999)
-                    )
-                    result_artists = [
-                        Artist(id=r["id"], name=r["name"])
-                        for r in full_rows_sorted
-                    ]
+                    full_rows_sorted = sorted(full_rows, key=lambda r: id_order.get(r["id"], 999))
+                    result_artists = [Artist(id=r["id"], name=r["name"]) for r in full_rows_sorted]
 
             if SearchEntityType.ALBUMS in return_types:
                 album_rows = conn.execute(
@@ -1004,9 +969,7 @@ class BrowsePart(DatabaseCore):
                         (*album_ids, owner_id),
                     ).fetchall()
                     id_order = {aid: i for i, aid in enumerate(album_ids)}
-                    full_rows_sorted = sorted(
-                        full_rows, key=lambda r: id_order.get(r["id"], 999)
-                    )
+                    full_rows_sorted = sorted(full_rows, key=lambda r: id_order.get(r["id"], 999))
                     result_albums = [
                         Album(
                             id=r["id"],
@@ -1019,6 +982,4 @@ class BrowsePart(DatabaseCore):
                         for r in full_rows_sorted
                     ]
 
-        return SearchResults(
-            tracks=result_tracks, artists=result_artists, albums=result_albums
-        )
+        return SearchResults(tracks=result_tracks, artists=result_artists, albums=result_albums)

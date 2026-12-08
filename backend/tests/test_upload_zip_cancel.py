@@ -20,7 +20,14 @@ from app.services.uploads import cancel
 from tests.identity_worker_fixtures import make_db, sql
 from tests.upload_test_fixtures import UploadApi, client, second_user  # noqa: F401
 from tests.upload_zip_fixtures import (
-    CallbackFiles, Entry, children_of, files_under, make_expander, make_ledger, stage_zip, zip_worker,
+    CallbackFiles,
+    Entry,
+    children_of,
+    files_under,
+    make_expander,
+    make_ledger,
+    stage_zip,
+    zip_worker,
 )
 from tests.upload_validation_fixtures import item_row
 
@@ -38,10 +45,13 @@ def all_rows(db, owner):
 
 def rows_of(db, uuids):
     marks = ",".join("?" * len(uuids))
-    return sql(db, f"SELECT * FROM storage_reservations WHERE subject_ref IN ({marks})", tuple(uuids))
+    return sql(
+        db, f"SELECT * FROM storage_reservations WHERE subject_ref IN ({marks})", tuple(uuids)
+    )
 
 
 # ── worker level ────────────────────────────────────────────────────────────
+
 
 @pytest.fixture
 def plain(tmp_path):
@@ -55,10 +65,16 @@ def test_cancel_during_expansion(plain, tmp_path):
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(3))
     tokens, seam = CancelTokens(), CallbackFiles()
-    worker = zip_worker(db, root, tmp_path, tokens=tokens,
-                        expander=make_expander(db, root, tmp_path, files=seam))
-    seam.callback = lambda: cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW,
-                                   tokens=tokens, uploads_root=root)
+    worker = zip_worker(
+        db, root, tmp_path, tokens=tokens, expander=make_expander(db, root, tmp_path, files=seam)
+    )
+    seam.callback = lambda: cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        tokens=tokens,
+        uploads_root=root,
+    )
     assert worker.process_one() == "cancelled"
     assert item_row(db, staged)["state"] == "cancelled"
     kids = children_of(db, staged)
@@ -86,11 +102,17 @@ def test_cancel_after_a_stop_before_any_restart(plain, tmp_path):
     assert files_under(root) == set()
 
 
-def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(plain, tmp_path, monkeypatch):
+def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
+    plain, tmp_path, monkeypatch
+):
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(2))
     zip_worker(db, root, tmp_path).process_one()
-    sql(db, "UPDATE upload_items SET state = 'validating' WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'validating' WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     kids = sorted(children_of(db, staged), key=lambda k: k["item_uuid"])
     assert [k["state"] for k in kids] == ["validating", "validating"]
     assert all(k["source_path"] for k in kids)
@@ -108,13 +130,18 @@ def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
     with monkeypatch.context() as m:
         m.setattr(db, "_connection", connection)
         with pytest.raises(sqlite3.OperationalError):
-            db.cancel_upload_item(staged["item_uuid"], owner_id=staged["owner_id"],
-                                  from_states=sorted(CANCELLABLE), now=NOW)
+            db.cancel_upload_item(
+                staged["item_uuid"],
+                owner_id=staged["owner_id"],
+                from_states=sorted(CANCELLABLE),
+                now=NOW,
+            )
     assert item_row(db, staged)["state"] == "cancelled"
     assert item_row(db, last)["state"] == "validating"
 
-    UploadJanitor(db, uploads_root=root, music_library_dir=root.parent, cover_art=None,
-                  clock=lambda: NOW + 60).run_once()
+    UploadJanitor(
+        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: NOW + 60
+    ).run_once()
 
     row = item_row(db, last)
     assert (row["state"], row["source_path"]) == ("cancelled", None)
@@ -123,7 +150,8 @@ def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
 
 
 def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by_the_janitor(
-        plain, tmp_path, monkeypatch):
+    plain, tmp_path, monkeypatch
+):
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(2))
     zip_worker(db, root, tmp_path).process_one()
@@ -145,15 +173,20 @@ def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by
     with monkeypatch.context() as m:
         m.setattr(db, "_connection", connection)
         with pytest.raises(sqlite3.OperationalError):
-            db.cancel_upload_item(staged["item_uuid"], owner_id=staged["owner_id"],
-                                  from_states=sorted(CANCELLABLE), now=NOW)
+            db.cancel_upload_item(
+                staged["item_uuid"],
+                owner_id=staged["owner_id"],
+                from_states=sorted(CANCELLABLE),
+                now=NOW,
+            )
     parent = item_row(db, staged)
     assert (parent["state"], parent["cancel_requested"]) == ("expanded", 1)
     assert item_row(db, last)["state"] == "validating"
     assert db.claim_upload_validation(boot_id="other", level=None) is None
 
-    UploadJanitor(db, uploads_root=root, music_library_dir=root.parent, cover_art=None,
-                  clock=lambda: NOW + 60).run_once()
+    UploadJanitor(
+        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: NOW + 60
+    ).run_once()
 
     row = item_row(db, last)
     assert (row["state"], row["source_path"]) == ("cancelled", None)
@@ -161,19 +194,26 @@ def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by
 
 
 def janitor(db, root, now=NOW + 60):
-    return UploadJanitor(db, uploads_root=root, music_library_dir=root.parent, cover_art=None,
-                         clock=lambda: now)
+    return UploadJanitor(
+        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: now
+    )
 
 
 def cancelled_archive(db, root, tmp_path, n=1):
     """An expanded archive whose parent is cancelled while its children are left behind."""
     staged = stage_zip(db, root, tmp_path, entries(n))
     zip_worker(db, root, tmp_path).process_one()
-    sql(db, "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?", (staged["item_uuid"],))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'cancelled' WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     return staged
 
 
-def test_the_search_for_left_over_children_takes_no_write_lock_when_there_are_none(plain, tmp_path, monkeypatch):
+def test_the_search_for_left_over_children_takes_no_write_lock_when_there_are_none(
+    plain, tmp_path, monkeypatch
+):
     db, root = plain
     staged = stage_zip(db, root, tmp_path, entries(1))
     assert item_row(db, staged)["state"] == "validating"
@@ -189,13 +229,19 @@ def test_the_search_for_left_over_children_takes_no_write_lock_when_there_are_no
     assert writes == []
 
 
-def test_one_failing_chunk_of_left_over_children_does_not_stop_the_others(plain, tmp_path, monkeypatch, caplog):
+def test_one_failing_chunk_of_left_over_children_does_not_stop_the_others(
+    plain, tmp_path, monkeypatch, caplog
+):
     db, root = plain
-    parents = sorted((cancelled_archive(db, root, tmp_path) for _ in range(2)),
-                     key=lambda s: (s["owner_id"], s["batch_uuid"], s["item_uuid"]))
+    parents = sorted(
+        (cancelled_archive(db, root, tmp_path) for _ in range(2)),
+        key=lambda s: (s["owner_id"], s["batch_uuid"], s["item_uuid"]),
+    )
     kids = [children_of(db, p) for p in parents]
     assert [[k["state"] for k in ks] for ks in kids] == [["validating"], ["validating"]]
-    assert all(Path(ks[0]["source_path"]).exists() and rows_of(db, [ks[0]["item_uuid"]]) for ks in kids)
+    assert all(
+        Path(ks[0]["source_path"]).exists() and rows_of(db, [ks[0]["item_uuid"]]) for ks in kids
+    )
     failed, done = kids[0][0], kids[1][0]
     real, writes = db._connection, []
 
@@ -221,8 +267,11 @@ def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(plain, tm
     db, root = plain
     staged = cancelled_archive(db, root, tmp_path)
     (kid,) = children_of(db, staged)
-    sql(db, "UPDATE upload_items SET state = 'review_ready', progress_at = ? WHERE item_uuid = ?",
-        (NOW - 8 * 86_400, kid["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET state = 'review_ready', progress_at = ? WHERE item_uuid = ?",
+        (NOW - 8 * 86_400, kid["item_uuid"]),
+    )
 
     janitor(db, root, now=NOW).run_once()
 
@@ -230,6 +279,7 @@ def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(plain, tm
 
 
 # ── API level, real expansion ───────────────────────────────────────────────
+
 
 class Env(UploadApi):
     def __init__(self, client, tmp_path):
@@ -247,14 +297,19 @@ class Env(UploadApi):
 
     def set_state(self, name, state, **cols):
         sets = ", ".join(f"{k} = ?" for k in {"state": 0, **cols})
-        sql(self.db, f"UPDATE upload_items SET {sets} WHERE item_uuid = ?",
-            (state, *cols.values(), self.kids[name]["item_uuid"]))
+        sql(
+            self.db,
+            f"UPDATE upload_items SET {sets} WHERE item_uuid = ?",
+            (state, *cols.values(), self.kids[name]["item_uuid"]),
+        )
 
     def source(self, name):
         return Path(self.kids[name]["source_path"])
 
     def row(self, name):
-        return item_row(self.db, {"owner_id": self.owner, "item_uuid": self.kids[name]["item_uuid"]})
+        return item_row(
+            self.db, {"owner_id": self.owner, "item_uuid": self.kids[name]["item_uuid"]}
+        )
 
 
 @pytest.fixture
@@ -265,7 +320,9 @@ def env(client, tmp_path):
 def mixed(env):
     env.set_state("a.flac", "review_ready", kind="audio")
     # b.flac stays validating (published, with its source)
-    env.set_state("c.flac", "imported", kind="audio", result_track_uuid=str(uuid.uuid4()), result_revision=1)
+    env.set_state(
+        "c.flac", "imported", kind="audio", result_track_uuid=str(uuid.uuid4()), result_revision=1
+    )
     env.set_state("d.flac", "committing", kind="audio")
 
 

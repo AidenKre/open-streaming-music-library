@@ -32,10 +32,17 @@ def rar5(members) -> tuple[bytes, list[int], int]:
     for name, data in members:
         raw = name.encode()
         body = (
-            v(2) + v(0x0002) + v(len(data))  # file header, has a data area
-            + v(0x0004) + v(len(data)) + v(0o100644)  # CRC present, size, mode
+            v(2)
+            + v(0x0002)
+            + v(len(data))  # file header, has a data area
+            + v(0x0004)
+            + v(len(data))
+            + v(0o100644)  # CRC present, size, mode
             + zlib.crc32(data).to_bytes(4, "little")
-            + v(0) + v(1) + v(len(raw)) + raw  # stored, Unix, name
+            + v(0)
+            + v(1)
+            + v(len(raw))
+            + raw  # stored, Unix, name
         )
         offsets.append(len(out))
         out += header(body) + data
@@ -54,9 +61,21 @@ def rar4(members) -> tuple[bytes, list[int], int]:
     offsets = []
     for name, data in members:
         raw = name.encode()
-        rest = struct.pack(
-            "<IIBIIBBHI", len(data), len(data), 3, zlib.crc32(data), 0x21, 20, 0x30, len(raw), 0o100644
-        ) + raw
+        rest = (
+            struct.pack(
+                "<IIBIIBBHI",
+                len(data),
+                len(data),
+                3,
+                zlib.crc32(data),
+                0x21,
+                20,
+                0x30,
+                len(raw),
+                0o100644,
+            )
+            + raw
+        )
         offsets.append(len(out))
         out += block(0x74, 0x8000, rest) + data
     end = len(out)

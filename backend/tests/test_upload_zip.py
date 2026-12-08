@@ -9,7 +9,9 @@ from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_z
 
 
 def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(db, root, tmp_path, monkeypatch):
-    staged = stage_zip(db, root, tmp_path, [Entry("disc1/01.flac", b"A" * 30), Entry("disc1/02.flac", b"B" * 30)])
+    staged = stage_zip(
+        db, root, tmp_path, [Entry("disc1/01.flac", b"A" * 30), Entry("disc1/02.flac", b"B" * 30)]
+    )
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path))
     constructed = []
     real_init = zipfile.ZipFile.__init__
@@ -42,7 +44,10 @@ def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
-    archives = [stage_zip(db, root, tmp_path, [Entry("a.flac", bytes(range(40)))], lease=BOOT) for _ in range(3)]
+    archives = [
+        stage_zip(db, root, tmp_path, [Entry("a.flac", bytes(range(40)))], lease=BOOT)
+        for _ in range(3)
+    ]
 
     def always_busy(**kw):
         raise sqlite3.OperationalError("database is locked")
@@ -59,6 +64,9 @@ def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(tmp_
     first, second, third = staged_by_archive
 
     assert all(len(files) == 1 for files in staged_by_archive)
-    assert {key.item_uuid for key in upload_zip.kept_members._archives} == {archives[1]["item_uuid"], archives[2]["item_uuid"]}
+    assert {key.item_uuid for key in upload_zip.kept_members._archives} == {
+        archives[1]["item_uuid"],
+        archives[2]["item_uuid"],
+    }
     assert not any(path.exists() for path in first)
     assert all(path.exists() for path in second | third)

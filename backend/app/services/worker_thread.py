@@ -110,7 +110,9 @@ class WorkerThread:
     def start(self):
         if self._thread is not None:
             raise RuntimeError(f"{self.thread_name} is already started")
-        self._thread = threading.Thread(target=self._thread_main, name=self.thread_name, daemon=True)
+        self._thread = threading.Thread(
+            target=self._thread_main, name=self.thread_name, daemon=True
+        )
         try:
             self._thread.start()
         except BaseException:
@@ -231,8 +233,13 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
     arguments claims at any level with no slot."""
 
     def __init__(self, *, pool, source, instance, level, idle_poll_s, kill_registry=None):
-        super().__init__(pool=pool, source=source, instance=instance,
-                         idle_poll_s=idle_poll_s, kill_registry=kill_registry)
+        super().__init__(
+            pool=pool,
+            source=source,
+            instance=instance,
+            idle_poll_s=idle_poll_s,
+            kill_registry=kill_registry,
+        )
         self.level = level
         self._claimed = False
         self._job_ended = False
@@ -241,7 +248,9 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         # When a claim or fail failure was last logged, by hook and kind of error.
         self._hook_failure_logged_at: dict[tuple[str, str], float] = {}
         self._own_refresh = None  # the thread running this worker's own refresh
-        self.waiting_work: "WaitingWork | None" = None  # None: a give-back that keeps failing is given up until the next start
+        self.waiting_work: "WaitingWork | None" = (
+            None  # None: a give-back that keeps failing is given up until the next start
+        )
         # What the list handed back, by its key: run by the next step. Guarded:
         # the list's thread adds.
         self._handed_back = {}
@@ -268,7 +277,9 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
 
     def start(self):
         if self.pool is None:
-            raise RuntimeError(f"{self.thread_name} has no pool: it runs only through process_one()")
+            raise RuntimeError(
+                f"{self.thread_name} has no pool: it runs only through process_one()"
+            )
         super().start()
 
     def claim(self, level: WorkLevel | None) -> object | None:
@@ -340,8 +351,12 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         if not failure_line_due(self._hook_failure_logged_at.get((hook, kind)), now):
             return
         self._hook_failure_logged_at[(hook, kind)] = now
-        log.warning("%s: %s failed (%s); the worker goes on (repeats are logged once an hour)",
-                    self.thread_name, hook, kind)
+        log.warning(
+            "%s: %s failed (%s); the worker goes on (repeats are logged once an hour)",
+            self.thread_name,
+            hook,
+            kind,
+        )
 
     def _hook_recovered(self, hook: str) -> None:
         """A claim or fail that returned ends its run of failures: the next is logged at once."""
@@ -368,16 +383,23 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
                         logged = True
                     failures += 1
                     if failures >= GIVE_BACK_TRIES and self.waiting_work is not None:
-                        log.warning("%s: give_back kept failing (%s); it is tried again by itself",
-                                    self.thread_name, type(e).__name__)
+                        log.warning(
+                            "%s: give_back kept failing (%s); it is tried again by itself",
+                            self.thread_name,
+                            type(e).__name__,
+                        )
                         key = ("give back", self.thread_name, object())
-                        self._wait_on_list(key, (), functools.partial(self._give_back_late, key, claim))
+                        self._wait_on_list(
+                            key, (), functools.partial(self._give_back_late, key, claim)
+                        )
                         return
                     if failures >= GIVE_BACK_TRIES:
                         log.warning(
                             "%s: give_back kept failing (%s); the item stays held "
                             "until the server is started again",
-                            self.thread_name, type(e).__name__)
+                            self.thread_name,
+                            type(e).__name__,
+                        )
                         return
             if self._stop.is_set():
                 return
@@ -409,8 +431,11 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             try:
                 retry()
             except Exception as e:
-                log.warning("%s: a handed-back retry failed (%s); it waits again",
-                            self.thread_name, type(e).__name__)
+                log.warning(
+                    "%s: a handed-back retry failed (%s); it waits again",
+                    self.thread_name,
+                    type(e).__name__,
+                )
                 if self.waiting_work is not None:
                     self._wait_on_list(key, (), retry)
         return bool(due)

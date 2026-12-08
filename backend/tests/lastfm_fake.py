@@ -61,12 +61,16 @@ class FakeLastfm:
 def xml_reply(body: str | bytes, status: int = 200, headers: dict | None = None) -> httpx.Response:
     content = body.encode("utf-8") if isinstance(body, str) else body
     return httpx.Response(
-        status, content=content, headers={"Content-Type": "text/xml; charset=utf-8", **(headers or {})}
+        status,
+        content=content,
+        headers={"Content-Type": "text/xml; charset=utf-8", **(headers or {})},
     )
 
 
 def ok_token(token: str) -> httpx.Response:
-    return xml_reply(f'<?xml version="1.0" encoding="utf-8"?>\n<lfm status="ok"><token>{token}</token></lfm>')
+    return xml_reply(
+        f'<?xml version="1.0" encoding="utf-8"?>\n<lfm status="ok"><token>{token}</token></lfm>'
+    )
 
 
 def ok_session(name: str, key: str) -> httpx.Response:

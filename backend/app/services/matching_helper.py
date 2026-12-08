@@ -48,9 +48,7 @@ _STOPPED_ANSWERING_WARNING = (
     "the matching helper did not answer in time; possible duplicates are not being matched "
     "until it answers again"
 )
-_ANSWERS_AGAIN_INFO = (
-    "the matching helper answers again; possible duplicates are being matched"
-)
+_ANSWERS_AGAIN_INFO = "the matching helper answers again; possible duplicates are being matched"
 
 
 class MatchingUnavailable(Exception):
@@ -163,8 +161,8 @@ class _HelperChild:
         self._lock = threading.Lock()
         self._killed = False
         self._process = ctx.Process(
-            target=_child_main, args=(there, initializer),
-            name="matching-helper", daemon=True)
+            target=_child_main, args=(there, initializer), name="matching-helper", daemon=True
+        )
         try:
             self._process.start()
         except BaseException:
@@ -188,7 +186,9 @@ class _HelperChild:
             thread = threading.Thread(
                 target=self._exchange_one,
                 args=((func, tuple(args), dict(kwds or {})), reply),
-                name="matching-helper-exchange", daemon=True)
+                name="matching-helper-exchange",
+                daemon=True,
+            )
             thread.start()
             self._exchange = thread
         return reply
@@ -276,17 +276,17 @@ class MatchingHelper:
                 return result.get(timeout=max(0.0, min(remaining, _DEATH_CHECK_S)))
             except _ChildLost as e:
                 raise MatchingUnavailable(
-                    "the matching helper is not running" if self._closed
-                    else "the matching helper stopped") from e
+                    "the matching helper is not running"
+                    if self._closed
+                    else "the matching helper stopped"
+                ) from e
             except multiprocessing.TimeoutError as e:
                 if self._closed:
                     raise MatchingUnavailable("the matching helper is not running") from e
                 if child.exitcode is not None:
                     raise MatchingUnavailable("the matching helper stopped") from e
                 if remaining <= _DEATH_CHECK_S:
-                    raise MatchingUnavailable(
-                        "the matching helper did not answer in time"
-                    ) from e
+                    raise MatchingUnavailable("the matching helper did not answer in time") from e
 
     def match(
         self,
@@ -333,7 +333,8 @@ class MatchingHelper:
             # only, since a database error's text may hold a path.
             log.warning(
                 "matching helper request failed: %s",
-                e.name if isinstance(e, _ChildFailure) else type(e).__name__)
+                e.name if isinstance(e, _ChildFailure) else type(e).__name__,
+            )
             raise MatchingUnavailable("the matching helper request failed") from e
 
     def _ready_child(self) -> tuple[_HelperChild, float]:
@@ -459,7 +460,8 @@ class MatchingHelper:
                 log.warning("matching helper kill failed: %s", type(e).__name__)
             if not self._reap(child, _REAP_WAIT_S):
                 log.warning(
-                    "matching helper child did not end within %.0f s of its kill", _REAP_WAIT_S)
+                    "matching helper child did not end within %.0f s of its kill", _REAP_WAIT_S
+                )
                 still.append(child)
         if still:
             with self._lock:

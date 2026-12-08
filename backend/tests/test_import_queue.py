@@ -33,23 +33,41 @@ def db(tmp_path):
         database.close()
 
 
-def commit(db, owner: int, *, decided_by: str = "user", created_at: int = 1000,
-           lease: str | None = None, item_state: str = "committing", sha: str | None = SHA) -> str:
+def commit(
+    db,
+    owner: int,
+    *,
+    decided_by: str = "user",
+    created_at: int = 1000,
+    lease: str | None = None,
+    item_state: str = "committing",
+    sha: str | None = SHA,
+) -> str:
     """A ``committing`` journal and its item; returns the operation UUID."""
     n = next(_n)
     op, item = f"op-{n:07d}", f"item-{n:07d}"
-    sql_dicts(db, "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-            " VALUES (?, 'b', 0, 0)", (owner,))
-    sql_dicts(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, selection_index,"
-            " expected_bytes, expected_sha256, received_sha256, source_path, detected_metadata, state,"
-            " created_at, updated_at, progress_at) VALUES (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?,"
-            " '/staged/source', '{}', ?, 0, 0, 0)",
-        (owner, item, n, f"{n:064x}", sha, item_state))
-    sql_dicts(db, "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
-            " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-            " source_path, lease_boot_id, created_at, updated_at, decided_by)"
-            " VALUES (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', '/staged/source', ?, ?, ?, ?)",
-        (owner, op, item, f"track-{n}", lease, created_at, created_at, decided_by))
+    sql_dicts(
+        db,
+        "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+        " VALUES (?, 'b', 0, 0)",
+        (owner,),
+    )
+    sql_dicts(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, selection_index,"
+        " expected_bytes, expected_sha256, received_sha256, source_path, detected_metadata, state,"
+        " created_at, updated_at, progress_at) VALUES (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?,"
+        " '/staged/source', '{}', ?, 0, 0, 0)",
+        (owner, item, n, f"{n:064x}", sha, item_state),
+    )
+    sql_dicts(
+        db,
+        "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
+        " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
+        " source_path, lease_boot_id, created_at, updated_at, decided_by)"
+        " VALUES (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', '/staged/source', ?, ?, ?, ?)",
+        (owner, op, item, f"track-{n}", lease, created_at, created_at, decided_by),
+    )
     return op
 
 
@@ -59,8 +77,9 @@ def claimed(db, **kw):
 
 
 def journal_lease(db, op):
-    return sql_dicts(db, "SELECT lease_boot_id FROM upload_commit_journal WHERE operation_uuid = ?",
-               (op,))[0]["lease_boot_id"]
+    return sql_dicts(
+        db, "SELECT lease_boot_id FROM upload_commit_journal WHERE operation_uuid = ?", (op,)
+    )[0]["lease_boot_id"]
 
 
 def test_an_interactive_claim_takes_only_a_users_commit_and_a_bulk_claim_only_a_server_made_one(db):
@@ -100,8 +119,10 @@ def test_users_take_turns_and_a_user_never_served_comes_first(db):
     turns = Turns()
     turns.served(sam)  # sam was served before this run: alex and kim have not been
 
-    order = [claimed(db, level="interactive", turns=turns.order, served=turns.served)[0]
-             for _ in range(6)]
+    order = [
+        claimed(db, level="interactive", turns=turns.order, served=turns.served)[0]
+        for _ in range(6)
+    ]
 
     assert order[:2] == [alex, kim]  # never served first, in ID order
     assert order == [alex, kim, sam, alex, kim, sam]
@@ -131,12 +152,18 @@ def test_served_without_turns_is_refused(db):
 def test_a_claimed_journal_is_stamped_and_not_claimed_again_by_this_boot(db):
     sam = add_test_user(db, "sam")
     only = commit(db, sam)
-    item_uuid = sql_dicts(db, "SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?", (only,))[0]["item_uuid"]
+    item_uuid = sql_dicts(
+        db, "SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?", (only,)
+    )[0]["item_uuid"]
 
     assert claimed(db, level="interactive") == (sam, only)
     assert journal_lease(db, only) == BOOT
-    assert sql_dicts(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?",
-               (item_uuid,))[0]["lease_boot_id"] == BOOT
+    assert (
+        sql_dicts(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?", (item_uuid,))[
+            0
+        ]["lease_boot_id"]
+        == BOOT
+    )
     assert claimed(db, level="interactive") is None
     assert claimed(db) is None
 
@@ -249,8 +276,11 @@ def test_a_journal_taken_by_another_boot_between_the_read_and_the_lock_is_not_st
     def turns(ids):
         leases.append(journal_lease(db, only))  # what each read of the claim starts from
         # The claim's read snapshot is open: this write is not in what it reads.
-        sql_dicts(db, "UPDATE upload_commit_journal SET lease_boot_id = 'another-boot' WHERE operation_uuid = ?",
-            (only,))
+        sql_dicts(
+            db,
+            "UPDATE upload_commit_journal SET lease_boot_id = 'another-boot' WHERE operation_uuid = ?",
+            (only,),
+        )
         return list(ids)
 
     # The claim reads again; another boot's lease is work, so that read's claim takes it.
@@ -320,10 +350,15 @@ def test_a_received_digest_that_is_unknown_stays_none(db):
 def test_the_dict_holds_the_staged_identity_row_with_its_state(db):
     sam = add_test_user(db, "sam")
     only = commit(db, sam)
-    item_uuid = sql_dicts(db, "SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?", (only,))[0]["item_uuid"]
-    sql_dicts(db, "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state)"
+    item_uuid = sql_dicts(
+        db, "SELECT item_uuid FROM upload_commit_journal WHERE operation_uuid = ?", (only,)
+    )[0]["item_uuid"]
+    sql_dicts(
+        db,
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state)"
         " VALUES (?, ?, 'unsupported', 1, 'unavailable')",
-        (sam, item_uuid))
+        (sam, item_uuid),
+    )
 
     got = db.claim_upload_commit(boot_id=BOOT)
 
@@ -344,7 +379,9 @@ def test_with_no_level_and_no_turns_the_claim_takes_the_oldest_journal_of_any_le
 
 def _world(tmp_path, name, *, big: int):
     """25 users; the first has ``big`` server-made commits, the others two each."""
-    database = Database(DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL))
+    database = Database(
+        DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL)
+    )
     assert database.initialize()
     owners = [add_test_user(database, f"u{n:02d}") for n in range(25)]
     conn = sqlite3.connect(database.context.database_path)
@@ -352,20 +389,28 @@ def _world(tmp_path, name, *, big: int):
         with conn:
             for position, owner in enumerate(owners):
                 count = big if position == 0 else 2
-                conn.execute("INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-                             " VALUES (?, 'b', 0, 0)", (owner,))
+                conn.execute(
+                    "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+                    " VALUES (?, 'b', 0, 0)",
+                    (owner,),
+                )
                 conn.executemany(
                     "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,"
                     " selection_index, expected_bytes, expected_sha256, received_sha256, source_path,"
                     " state, created_at, updated_at, progress_at) VALUES"
                     " (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?, '/staged/source', 'committing', 0, 0, 0)",
-                    [(owner, f"i{owner}-{i}", i, f"{i:064x}", SHA) for i in range(count)])
+                    [(owner, f"i{owner}-{i}", i, f"{i:064x}", SHA) for i in range(count)],
+                )
                 conn.executemany(
                     "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
                     " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
                     " source_path, created_at, updated_at, decided_by) VALUES"
                     " (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', '/staged/source', ?, ?, 'server')",
-                    [(owner, f"o{owner}-{i}", f"i{owner}-{i}", f"t{owner}-{i}", i, i) for i in range(count)])
+                    [
+                        (owner, f"o{owner}-{i}", f"i{owner}-{i}", f"t{owner}-{i}", i, i)
+                        for i in range(count)
+                    ],
+                )
     finally:
         conn.close()
     return database, owners
@@ -392,8 +437,11 @@ def _measured_claim(db, *, level, turns=None):
         conn.set_progress_handler(None, 1)
         conn.set_trace_callback(None)
         elapsed_ms = (time.perf_counter() - started) * 1000
-        plans = {s: [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {s}")]
-                 for s in statements if s.startswith("SELECT") and "upload_commit_journal" in s}
+        plans = {
+            s: [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {s}")]
+            for s in statements
+            if s.startswith("SELECT") and "upload_commit_journal" in s
+        }
     finally:
         conn.close()
     return got, steps[0], statements, plans, elapsed_ms
@@ -417,8 +465,11 @@ def _measure_both(small, large, owners, record_property):
     results = {}
     for name, database in (("small", small), ("large", large)):
         nothing, empty_steps, empty_statements, empty_plans, empty_ms = _measured_claim(
-            database, level="interactive")
-        got, found_steps, found_statements, found_plans, found_ms = _measured_claim(database, level="bulk")
+            database, level="interactive"
+        )
+        got, found_steps, found_statements, found_plans, found_ms = _measured_claim(
+            database, level="bulk"
+        )
         assert nothing is None
         assert got is not None and got["owner_id"] == owners[0]
         probes = [s for s in empty_statements if "FROM upload_commit_journal j" in s]
@@ -427,7 +478,9 @@ def _measure_both(small, large, owners, record_property):
             # The users are read in the statement that finds those with work; the queue never.
             assert not any(d.startswith("SCAN") and d != "SCAN users" for d in plan), plan
         for s in probes:
-            assert any("SEARCH j USING INDEX idx_upload_journal_queue" in d for d in empty_plans[s]), s
+            assert any(
+                "SEARCH j USING INDEX idx_upload_journal_queue" in d for d in empty_plans[s]
+            ), s
         results[name] = (empty_steps, found_steps, len(empty_statements), len(found_statements))
         record_property(f"{name}_empty_claim_ms", round(empty_ms, 2))
         record_property(f"{name}_found_claim_ms", round(found_ms, 2))
@@ -444,13 +497,20 @@ def test_the_check_claim_and_the_import_claim_share_one_skeleton():
     from app.core import job_runtime
     from app.database import import_queue, upload_queue
 
-    for module, claim in ((upload_queue, "_claim_upload_validation_in"),
-                          (import_queue, "_claim_upload_commit_in")):
+    for module, claim in (
+        (upload_queue, "_claim_upload_validation_in"),
+        (import_queue, "_claim_upload_commit_in"),
+    ):
         source = inspect.getsource(module)
         assert '"BEGIN IMMEDIATE"' not in source, module.__name__
         assert ".commit(" not in source, module.__name__
-        [function] = [node for node in ast.parse(source).body
-                      if isinstance(node, ast.FunctionDef) and node.name == claim]
-        calls = {ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)}
+        [function] = [
+            node
+            for node in ast.parse(source).body
+            if isinstance(node, ast.FunctionDef) and node.name == claim
+        ]
+        calls = {
+            ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)
+        }
         assert "job_runtime.claim_next" in calls, claim
     assert inspect.getsource(job_runtime).count('"BEGIN IMMEDIATE"') == 1

@@ -16,7 +16,7 @@ _MAX_BOUND = 30000
 
 def _in_chunks(keys: Iterable[str]) -> list[list[str]]:
     unique = list(dict.fromkeys(keys))
-    return [unique[i:i + _MAX_BOUND - 1] for i in range(0, len(unique), _MAX_BOUND - 1)]
+    return [unique[i : i + _MAX_BOUND - 1] for i in range(0, len(unique), _MAX_BOUND - 1)]
 
 
 class UploadPagePart(DatabaseCore):
@@ -39,9 +39,13 @@ class UploadPagePart(DatabaseCore):
                 ).fetchall()
                 for row in rows:
                     found[row["uuid_id"]] = {
-                        "title": row["title"], "artist": row["artist"], "album": row["album"],
-                        "codec": row["codec"], "bitrate_kbps": row["bitrate_kbps"],
-                        "sample_rate_hz": row["sample_rate_hz"], "duration_s": row["duration"],
+                        "title": row["title"],
+                        "artist": row["artist"],
+                        "album": row["album"],
+                        "codec": row["codec"],
+                        "bitrate_kbps": row["bitrate_kbps"],
+                        "sample_rate_hz": row["sample_rate_hz"],
+                        "duration_s": row["duration"],
                         "pending_deletion": bool(row["pending_deletion"]),
                     }
         return found
@@ -66,8 +70,10 @@ class UploadPagePart(DatabaseCore):
                 ).fetchall()
                 for row in rows:
                     found[row["item_uuid"]] = {
-                        "item_uuid": row["item_uuid"], "batch_uuid": row["batch_uuid"],
-                        "state": row["state"], "filename": row["filename"],
+                        "item_uuid": row["item_uuid"],
+                        "batch_uuid": row["batch_uuid"],
+                        "state": row["state"],
+                        "filename": row["filename"],
                         "result_track_uuid": row["result_track_uuid"],
                         "batch_created_at": row["batch_created_at"],
                     }

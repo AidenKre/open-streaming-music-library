@@ -37,9 +37,7 @@ def rig(open_app_client, monkeypatch):
 
     monkeypatch.setattr(tracks_router, "acquire_for", acquire_for)
     with open_app_client() as client:
-        monkeypatch.setattr(
-            client.app.state.track_editor, "apply_edit", lambda *a, **k: (8, True)
-        )
+        monkeypatch.setattr(client.app.state.track_editor, "apply_edit", lambda *a, **k: (8, True))
         db = client.app.state.database
         other = add_test_user(db, "bea")
         headers = {"Authorization": f"Bearer {create_session(db, other).token}"}

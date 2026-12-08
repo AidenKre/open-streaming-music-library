@@ -55,8 +55,10 @@ def _world(tmp_path):
 def _finisher_passes(db, tmp_path, caplog, passes=3):
     caplog.set_level("WARNING", logger="app.services.track_editor")
     reported = set()
-    finished = [finish_kept_journal_rows(db, tmp_path, TrackLocks(), reported=reported)
-                for _ in range(passes)]
+    finished = [
+        finish_kept_journal_rows(db, tmp_path, TrackLocks(), reported=reported)
+        for _ in range(passes)
+    ]
     warnings = [r for r in caplog.records if "journal finish failed" in r.getMessage()]
     return finished, warnings
 
@@ -287,8 +289,11 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
 
     install_media_tools(media_tools)
     library, audio, db, track, before = _world(
-        tmp_path, write_audio=lambda path, title, artist: write_master(
-            path, "aac_edit_source", title=title, artist=artist))
+        tmp_path,
+        write_audio=lambda path, title, artist: write_master(
+            path, "aac_edit_source", title=title, artist=artist
+        ),
+    )
     dest = library / "owner" / "New" / audio.name
 
     def commit_fails(*args, **kwargs):
@@ -300,7 +305,8 @@ def test_a_master_edit_whose_commit_failed_never_costs_a_file_that_appears_later
 
     with pytest.raises(sqlite3.OperationalError):
         _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master)
+            _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master
+        )
     monkeypatch.undo()
 
     assert [e["intent"] for e in db.list_journal_entries()] == ["relocate"]
@@ -331,8 +337,11 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
 
     install_media_tools(media_tools)
     library, audio, db, track, before = _world(
-        tmp_path, write_audio=lambda path, title, artist: write_master(
-            path, "aac_edit_source", title=title, artist=artist))
+        tmp_path,
+        write_audio=lambda path, title, artist: write_master(
+            path, "aac_edit_source", title=title, artist=artist
+        ),
+    )
     blocked = library / "owner" / "New" / audio.name
     blocked.parent.mkdir(parents=True)
     blocked.write_bytes(b"a file that is not a track")
@@ -340,12 +349,14 @@ def test_a_later_edit_of_the_same_track_never_consumes_a_kept_rows_temp(
 
     with pytest.raises(sqlite3.OperationalError):
         _editor(library).apply_edit(
-            _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master)
+            _lib(db), track.uuid_id, {"artist": "New"}, track.revision, WriteMode.db_and_master
+        )
     monkeypatch.undo()
     assert [e["intent"] for e in db.list_journal_entries()] == ["relocate"]
 
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "Other"}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "Other"}, track.revision, WriteMode.db_and_master
+    )
     moved = library / "owner" / "Other" / audio.name
     assert db.get_track_file_path(track.uuid_id) == str(moved)
 
@@ -381,7 +392,9 @@ def test_the_startup_sweep_removes_an_edit_temp_no_journal_row_owns(tmp_path):
 
 
 @pytest.mark.parametrize("intent", INTENTS)
-def test_a_new_path_that_differs_from_a_tracks_master_only_in_case_is_never_touched(tmp_path, intent):
+def test_a_new_path_that_differs_from_a_tracks_master_only_in_case_is_never_touched(
+    tmp_path, intent
+):
     """On a case-insensitive filesystem (macOS) ``art/song.m4a`` is the same file as
     ``Art/song.m4a``. Recovery treats a case-only difference as the same path."""
     db, root, staging, old, track = _world(tmp_path)
@@ -393,7 +406,9 @@ def test_a_new_path_that_differs_from_a_tracks_master_only_in_case_is_never_touc
     if not variant.exists():  # case-sensitive filesystem: a separate file of the same name
         variant.parent.mkdir()
         variant.write_bytes(b"another track's master")
-    db.insert_journal_entry(intent, track.uuid_id, str(old), str(variant), str(staging / "gone.m4a"))
+    db.insert_journal_entry(
+        intent, track.uuid_id, str(old), str(variant), str(staging / "gone.m4a")
+    )
 
     reconcile_journal(db, tmp_path)
 
@@ -408,7 +423,9 @@ def test_a_new_path_that_differs_from_a_tracks_master_only_in_case_is_never_touc
 
 @pytest.mark.parametrize("intent", INTENTS)
 @pytest.mark.parametrize("recovery", ["finisher", "startup"])
-def test_finishing_a_committed_row_keeps_another_tracks_master_at_old_path(tmp_path, intent, recovery, caplog):
+def test_finishing_a_committed_row_keeps_another_tracks_master_at_old_path(
+    tmp_path, intent, recovery, caplog
+):
     """The move committed and the old master was removed, but the row's delete failed.
     Another track has since landed at the old path; finishing the row must not delete it."""
     db = _db(tmp_path)
@@ -421,7 +438,9 @@ def test_finishing_a_committed_row_keeps_another_tracks_master_at_old_path(tmp_p
     track = _add_track(db, new, "T", "Art")  # the database moved to new_path
     old.write_bytes(b"a later track's master")
     _add_track(db, old, "Later", "Art")
-    db.insert_journal_entry(intent, track.uuid_id, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a"))
+    db.insert_journal_entry(
+        intent, track.uuid_id, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
+    )
 
     if recovery == "finisher":
         _finisher_passes(db, tmp_path, caplog)
@@ -454,7 +473,9 @@ def _case_world(tmp_path, *, db_at):
 @pytest.mark.parametrize("intent", INTENTS)
 def test_reverting_a_case_only_move_of_the_track_itself_keeps_its_master(tmp_path, intent):
     db, upper, lower, track = _case_world(tmp_path, db_at="upper")
-    db.insert_journal_entry(intent, track.uuid_id, str(upper), str(lower), str(tmp_path / ".staging" / "moved.m4a"))
+    db.insert_journal_entry(
+        intent, track.uuid_id, str(upper), str(lower), str(tmp_path / ".staging" / "moved.m4a")
+    )
 
     reconcile_journal(db, tmp_path)
 
@@ -466,7 +487,9 @@ def test_reverting_a_case_only_move_of_the_track_itself_keeps_its_master(tmp_pat
 @pytest.mark.parametrize("intent", INTENTS)
 def test_finishing_a_case_only_move_of_the_track_itself_keeps_its_master(tmp_path, intent):
     db, upper, lower, track = _case_world(tmp_path, db_at="lower")
-    db.insert_journal_entry(intent, track.uuid_id, str(upper), str(lower), str(tmp_path / ".staging" / "moved.m4a"))
+    db.insert_journal_entry(
+        intent, track.uuid_id, str(upper), str(lower), str(tmp_path / ".staging" / "moved.m4a")
+    )
 
     reconcile_journal(db, tmp_path)
 
@@ -518,8 +541,8 @@ def test_an_in_place_row_never_replays_after_the_track_moved(tmp_path, caplog, i
 # --- another track's master at a Unicode variant of the row's path ------------------------
 
 UNICODE_VARIANTS = [
-    ("Élan", "élan"),       # non-ASCII case: SQLite's NOCASE folds ASCII only
-    ("Café", "Café"),      # NFC vs NFD: APFS ignores the difference
+    ("Élan", "élan"),  # non-ASCII case: SQLite's NOCASE folds ASCII only
+    ("Café", "Café"),  # NFC vs NFD: APFS ignores the difference
 ]
 
 
@@ -546,7 +569,9 @@ def test_finishing_a_row_keeps_a_master_at_a_unicode_variant_of_old_path(
     track = _add_track(db, new, "T", "Other")  # the move committed
     b = _variant_master(db, root, other_spelling)
     old = root / row_spelling / "song.m4a"
-    db.insert_journal_entry(intent, track.uuid_id, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a"))
+    db.insert_journal_entry(
+        intent, track.uuid_id, str(old), str(new), str(tmp_path / ".staging" / "moved.m4a")
+    )
 
     if recovery == "finisher":
         _finisher_passes(db, tmp_path, caplog)
@@ -590,15 +615,20 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
 
     install_media_tools(media_tools)
     library, audio, db, track, before = _editor_world(
-        tmp_path, write_audio=lambda path, title, artist: write_master(
-            path, "aac_edit_source", title=title, artist=artist))
+        tmp_path,
+        write_audio=lambda path, title, artist: write_master(
+            path, "aac_edit_source", title=title, artist=artist
+        ),
+    )
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": first_artist}, track.revision, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": first_artist}, track.revision, WriteMode.db_and_master
+    )
     first = Path(db.get_track_file_path(track.uuid_id))
     rev = db.get_track_by_uuid(track.uuid_id).revision
     _locked_once(monkeypatch, db)
     _editor(library).apply_edit(
-        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master)
+        _lib(db), track.uuid_id, {"artist": "Other"}, rev, WriteMode.db_and_master
+    )
     monkeypatch.undo()
     assert [e["old_path"] for e in db.list_journal_entries()] == [str(first)]
     assert not first.exists()
@@ -615,8 +645,15 @@ def test_a_kept_committed_edit_row_never_deletes_a_master_at_a_unicode_variant(
 
 def _the_original_reads_as_aac(path):
     """The reading start-up recovery makes of the original on disk (no ffprobe)."""
-    meta = TrackMetaData(codec="aac", bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-                         duration=1.0, title="T", artist="Art")
+    meta = TrackMetaData(
+        codec="aac",
+        bitrate_kbps=128.0,
+        sample_rate_hz=44100,
+        channels=2,
+        duration=1.0,
+        title="T",
+        artist="Art",
+    )
     return AudioReading(PROBE_OK, meta, None)
 
 
@@ -633,13 +670,21 @@ def _converted_columns_over_the_original(tmp_path, recorded_size):
     master = root / "song.m4a"
     master.write_bytes(b"the original aac master")
     track = _add_track(db, master, "T", "Art")  # aac, 128 kbps: the original
-    job_id = db.insert_conversion_job(track.uuid_id, "alac", "m4a", None, base_revision=track.revision)
+    job_id = db.insert_conversion_job(
+        track.uuid_id, "alac", "m4a", None, base_revision=track.revision
+    )
     assert db.mark_conversion_job_running(job_id)
     temp = staging / f"{track.uuid_id}.{job_id}.tagged.m4a"  # never there: lost before the swap
     size = master.stat().st_size if recorded_size == "the file's" else recorded_size
     db.complete_conversion_job(
-        job_id, track.uuid_id, "alac", 900.0, 48000, 2,
-        inplace_journal=(str(master), str(temp)), file_size=size,
+        job_id,
+        track.uuid_id,
+        "alac",
+        900.0,
+        48000,
+        2,
+        inplace_journal=(str(master), str(temp)),
+        file_size=size,
     )
     assert db.get_conversion_job(job_id)["status"] == "done"
     return db, master, track
@@ -662,8 +707,7 @@ def test_the_idle_finisher_leaves_converted_columns_it_cannot_prove_to_the_next_
     assert finished == [0, 0, 0]
     assert [e["intent"] for e in db.list_journal_entries()] == ["convert"]
     assert _columns(db, track) == ("alac", 900.0, 48000)  # untouched by the pass
-    kept = [r for r in caplog.records if r.name == "uvicorn.error"
-            and r.getMessage() == _KEPT_LINE]
+    kept = [r for r in caplog.records if r.name == "uvicorn.error" and r.getMessage() == _KEPT_LINE]
     assert len(kept) == 1
 
     _the_start_puts_the_catalog_on_the_original(db, master, track, tmp_path)
@@ -706,8 +750,13 @@ def _a_tag_edit(db, track, tmp_path, monkeypatch):
     editor = track_editor.TrackEditor(tmp_path, tmp_path / ".staging")
     revision = db.get_track_by_uuid(track.uuid_id).revision
     with pytest.raises(Exception) as raised:
-        editor.apply_edit(_owner_library(db, tmp_path), track.uuid_id, {"title": "New"},
-                          revision, WriteMode.db_and_master)
+        editor.apply_edit(
+            _owner_library(db, tmp_path),
+            track.uuid_id,
+            {"title": "New"},
+            revision,
+            WriteMode.db_and_master,
+        )
     return raised.value
 
 
@@ -715,9 +764,14 @@ def _a_conversion_start(db, track, tmp_path, monkeypatch):
     from app.services.conversion import ConversionOrchestrator
 
     orchestrator = ConversionOrchestrator(
-        database=db, music_library_dir=tmp_path, staging_dir=tmp_path / ".staging",
-        track_locks=TrackLocks(), encoder_coordinator=conv._FakeCoordinator(), cache=None,
-        default_cache=None, available_encoders=frozenset({"aac", "alac", "flac"}),
+        database=db,
+        music_library_dir=tmp_path,
+        staging_dir=tmp_path / ".staging",
+        track_locks=TrackLocks(),
+        encoder_coordinator=conv._FakeCoordinator(),
+        cache=None,
+        default_cache=None,
+        available_encoders=frozenset({"aac", "alac", "flac"}),
         storage_ledger=None,
     )
     revision = db.get_track_by_uuid(track.uuid_id).revision
@@ -730,8 +784,13 @@ def _a_deletion(db, track, tmp_path, monkeypatch):
     from app.services.deletion_worker import DeletionExecutor
 
     executor = DeletionExecutor(
-        db, music_library_dir=tmp_path, track_locks=TrackLocks(), cover_art=None, cache=None,
-        default_cache=None, boot_id="test-boot",
+        db,
+        music_library_dir=tmp_path,
+        track_locks=TrackLocks(),
+        cover_art=None,
+        cache=None,
+        default_cache=None,
+        boot_id="test-boot",
     )
     return executor._read_target(track.uuid_id, db.owner_id)
 
@@ -749,8 +808,11 @@ def _answered_as_refused(path, answer):
         assert answer["state"] == "live" and answer["busy"] is True
 
 
-_ON_DEMAND = {"a tag edit": _a_tag_edit, "a conversion start": _a_conversion_start,
-              "a deletion": _a_deletion}
+_ON_DEMAND = {
+    "a tag edit": _a_tag_edit,
+    "a conversion start": _a_conversion_start,
+    "a deletion": _a_deletion,
+}
 
 
 @pytest.mark.parametrize("recorded_size", [None, 1], ids=["unknown size", "another size"])

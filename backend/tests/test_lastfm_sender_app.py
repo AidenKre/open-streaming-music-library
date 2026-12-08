@@ -21,7 +21,9 @@ def fake_sender(monkeypatch):
     return FakeSender
 
 
-def test_a_running_server_starts_one_sender_on_the_holders_gate_and_client(configure_app, fake_sender):
+def test_a_running_server_starts_one_sender_on_the_holders_gate_and_client(
+    configure_app, fake_sender
+):
     main = configure_app(env=valid_env(LASTFM_SETTLE_DELAY_S="42", **SENDER_ON))
     with TestClient(main.app):
         [sender] = fake_sender.instances
@@ -71,7 +73,9 @@ def test_shutdown_stops_the_sender_before_the_client_closes(configure_app, fake_
     assert not _lock_is_held(tmp_path / "data")
 
 
-def test_the_instance_lock_is_kept_while_the_sender_is_still_alive(configure_app, fake_sender, tmp_path):
+def test_the_instance_lock_is_kept_while_the_sender_is_still_alive(
+    configure_app, fake_sender, tmp_path
+):
     main = configure_app(env=valid_env(**SENDER_ON))
     with TestClient(main.app):
         [sender] = fake_sender.instances
@@ -85,7 +89,9 @@ def test_the_instance_lock_is_kept_while_the_sender_is_still_alive(configure_app
 # --- failures and stragglers around the instance lock and the Last.fm client -----------------
 
 
-def test_a_raising_shutdown_step_still_removes_the_history_hook(configure_app, fake_sender, tmp_path):
+def test_a_raising_shutdown_step_still_removes_the_history_hook(
+    configure_app, fake_sender, tmp_path
+):
     from app.services import history_hooks
     from app.services.lastfm_outbox import HOOK_NAME
 
@@ -107,7 +113,8 @@ def test_a_raising_shutdown_step_still_removes_the_history_hook(configure_app, f
 
 
 def test_a_second_server_that_cannot_take_the_instance_lock_opens_no_lastfm_client(
-        configure_app, fake_sender, monkeypatch, tmp_path):
+    configure_app, fake_sender, monkeypatch, tmp_path
+):
     from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
     from app.services import lastfm_accounts
 
@@ -134,7 +141,9 @@ def test_a_second_server_that_cannot_take_the_instance_lock_opens_no_lastfm_clie
     assert fake_sender.instances == []
 
 
-def test_r1_a_sender_outliving_the_join_keeps_the_client_open_until_it_ends(configure_app, fake_sender, tmp_path):
+def test_r1_a_sender_outliving_the_join_keeps_the_client_open_until_it_ends(
+    configure_app, fake_sender, tmp_path
+):
     main = configure_app(env=valid_env(**SENDER_ON))
     with TestClient(main.app):
         [sender] = fake_sender.instances
@@ -146,7 +155,8 @@ def test_r1_a_sender_outliving_the_join_keeps_the_client_open_until_it_ends(conf
 
 
 def test_r1_a_failure_building_the_lastfm_holder_releases_the_instance_lock(
-        configure_app, fake_sender, monkeypatch, tmp_path):
+    configure_app, fake_sender, monkeypatch, tmp_path
+):
     from app.services import lastfm_accounts
 
     def broken(state):

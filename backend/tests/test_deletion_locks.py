@@ -98,9 +98,15 @@ def test_an_edit_waiting_behind_a_deletion_answers_404_without_a_deadlock(client
     deletion.start()
     assert at_pause.wait(WAIT_S)
     result = {}
-    edit = threading.Thread(target=lambda: result.setdefault("r", client.patch(
-        f"/tracks/{track.uuid_id}", json={"base_revision": track.revision, "title": "Late"},
-    )))
+    edit = threading.Thread(
+        target=lambda: result.setdefault(
+            "r",
+            client.patch(
+                f"/tracks/{track.uuid_id}",
+                json={"base_revision": track.revision, "title": "Late"},
+            ),
+        )
+    )
     edit.start()
     assert waiting.wait(WAIT_S)  # the edit now waits for the deletion's lock
     go.set()
@@ -129,8 +135,11 @@ def test_a_conversion_request_waiting_behind_a_deletion_queues_nothing(client):
     deletion.start()
     assert at_pause.wait(WAIT_S)
     result = {}
-    convert = threading.Thread(target=lambda: result.setdefault(
-        "r", _post_job(client, track.uuid_id, "aac", track.revision, 192)))
+    convert = threading.Thread(
+        target=lambda: result.setdefault(
+            "r", _post_job(client, track.uuid_id, "aac", track.revision, 192)
+        )
+    )
     convert.start()
     assert waiting.wait(WAIT_S)
     go.set()
@@ -140,9 +149,10 @@ def test_a_conversion_request_waiting_behind_a_deletion_queues_nothing(client):
     assert not deletion.is_alive() and not convert.is_alive()
     assert item(world, op, track.uuid_id)["status"] == "deleted"
     assert result["r"].status_code == 404, result["r"].text
-    assert client.app.state.database.list_conversion_jobs_with_status(
-        "queued", owner_id=world.owner
-    ) == []
+    assert (
+        client.app.state.database.list_conversion_jobs_with_status("queued", owner_id=world.owner)
+        == []
+    )
 
 
 def test_a_deletion_meeting_a_writer_that_holds_the_lock_is_busy_at_once(client):
@@ -154,8 +164,7 @@ def test_a_deletion_meeting_a_writer_that_holds_the_lock_is_busy_at_once(client)
     assert held.acquire()  # a conversion commit or a master edit in progress
     try:
         done = threading.Event()
-        deletion = threading.Thread(
-            target=lambda: (_executor(client, locks).run_one(), done.set()))
+        deletion = threading.Thread(target=lambda: (_executor(client, locks).run_one(), done.set()))
         deletion.start()
         assert done.wait(WAIT_S)
         deletion.join(WAIT_S)
@@ -163,6 +172,7 @@ def test_a_deletion_meeting_a_writer_that_holds_the_lock_is_busy_at_once(client)
         held.release()
 
     assert item(world, op, track.uuid_id)["status"] == "busy"
-    assert client.app.state.database.get_track_by_uuid(
-        track.uuid_id, owner_id=world.owner
-    ).revision == track.revision
+    assert (
+        client.app.state.database.get_track_by_uuid(track.uuid_id, owner_id=world.owner).revision
+        == track.revision
+    )

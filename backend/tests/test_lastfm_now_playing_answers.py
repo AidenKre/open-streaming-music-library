@@ -141,7 +141,9 @@ def test_a_try_later_answer_makes_the_next_scrobble_wait_the_gates_hold(rig, tmp
     assert scrobble_times[0] - notice_times[0] >= 60  # the first try-later wait
 
 
-@pytest.mark.parametrize("reply", [lambda: failed(6), lambda: ok_now_playing()], ids=["rejected", "ok"])
+@pytest.mark.parametrize(
+    "reply", [lambda: failed(6), lambda: ok_now_playing()], ids=["rejected", "ok"]
+)
 def test_now_playing_answers_never_touch_the_ten_rejections_count(rig, tmp_path, reply):
     ana = connect_user(rig, "ana")
     track = add_track(rig, tmp_path, ana)

@@ -19,18 +19,22 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ee"
 
 
 def _track(library, name, **fields):
-    track = Track(file_path=f"/music/{name}.flac",
-                  metadata=TrackMetaData(codec="flac", duration=1.0, **fields))
+    track = Track(
+        file_path=f"/music/{name}.flac",
+        metadata=TrackMetaData(codec="flac", duration=1.0, **fields),
+    )
     assert library.add_track(track=track)
     return library.get_track_by_uuid(track.uuid_id)
 
 
 def _request(*targets):
-    return DeletionJobRequest.model_validate({
-        "operation_uuid": OP,
-        "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
-        "confirmed_count": len(targets),
-    })
+    return DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": OP,
+            "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
+            "confirmed_count": len(targets),
+        }
+    )
 
 
 def _names(db):
@@ -84,7 +88,8 @@ def test_a_job_names_each_target_in_request_order(db, me, sam):
     theirs = _track(sam, "Lucky", title="Lucky", artist="Radiohead", album="OK Computer")
 
     assert me.create_deletion_job(
-        _request((theirs.uuid_id, 1), (UNKNOWN, 1), (mine.uuid_id, mine.revision)), now=500)
+        _request((theirs.uuid_id, 1), (UNKNOWN, 1), (mine.uuid_id, mine.revision)), now=500
+    )
 
     assert _names(db) == [
         (theirs.uuid_id, None, None, None),
@@ -137,8 +142,10 @@ def test_the_202_answer_and_the_get_carry_each_items_names(client):
         (UNKNOWN, None, None, None),
     ]
 
-    posted = client.post(API, json=_body(
-        (track.uuid_id, track.revision), (bare.uuid_id, bare.revision), (UNKNOWN, 1)))
+    posted = client.post(
+        API,
+        json=_body((track.uuid_id, track.revision), (bare.uuid_id, bare.revision), (UNKNOWN, 1)),
+    )
     fetched = client.get(f"{API}/{OP}")
 
     assert (posted.status_code, fetched.status_code) == (202, 200)

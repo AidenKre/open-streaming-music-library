@@ -26,7 +26,10 @@ from app.database.database import Database
 from app.library import Library
 from tests.owned_database import add_test_user
 from tests.import_startup_fixtures import (  # noqa: F401  (fixture)
-    WATCH, _drain_imports, import_marker_media, zip_of_marker,
+    WATCH,
+    _drain_imports,
+    import_marker_media,
+    zip_of_marker,
 )
 from tests.tool_stand_ins import quick_check_passes  # noqa: F401  (autouse fixture)
 
@@ -48,9 +51,7 @@ def _boot_and_drain(configure_app):
         return db, c.app.state.admin_user_id
 
 
-def test_imported_archives_are_deleted_and_the_workspace_is_left_empty(
-    configure_app, tmp_path
-):
+def test_imported_archives_are_deleted_and_the_workspace_is_left_empty(configure_app, tmp_path):
     with TestClient(configure_app(encoders=()).app) as c:
         sam_id = add_test_user(c.app.state.database, "sam")
     admin_zip = zip_of_marker(tmp_path / "import" / "admin-album.zip", "Airbag")
@@ -103,8 +104,7 @@ def _sam_zip_kept_then_imported(configure_app, tmp_path, caplog, inject):
     assert [f for f in _workspace_files(tmp_path) if "/" in f] == []
     assert [p for p in (tmp_path / "music").rglob("*") if p.is_file()] == []
     warnings = [
-        r for r in caplog.records
-        if r.levelno >= logging.WARNING and "album.zip" in r.getMessage()
+        r for r in caplog.records if r.levelno >= logging.WARNING and "album.zip" in r.getMessage()
     ]
     assert len(warnings) == 1, [r.getMessage() for r in warnings]
 
@@ -135,7 +135,9 @@ def test_an_archive_whose_track_hits_a_locked_database_stays_for_the_next_scan(
             return real_add_track(self, track, timeout, owner_id=owner_id, **kwargs)
 
     _sam_zip_kept_then_imported(
-        configure_app, tmp_path, caplog,
+        configure_app,
+        tmp_path,
+        caplog,
         lambda: patch.object(Database, "add_track", add_track_on_a_locked_database),
     )
 
@@ -154,6 +156,8 @@ def test_an_archive_whose_tracks_cannot_be_renamed_across_mounts_stays_for_the_n
         return real_replace(self, target)
 
     _sam_zip_kept_then_imported(
-        configure_app, tmp_path, caplog,
+        configure_app,
+        tmp_path,
+        caplog,
         lambda: patch.object(pathlib.Path, "replace", cross_device),
     )

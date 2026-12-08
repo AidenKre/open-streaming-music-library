@@ -29,9 +29,20 @@ from tests.track_removal import delete_track
 PATH = "/tracks/deletions/preview"
 UNKNOWN = "00000000-0000-4000-8000-0000000000ee"
 KEYS = {
-    "uuid_id", "base_revision", "revision", "title", "artist", "album",
-    "master_exists", "master_size", "unknown", "already_deleted",
-    "missing_master", "conflict", "busy", "master_error",
+    "uuid_id",
+    "base_revision",
+    "revision",
+    "title",
+    "artist",
+    "album",
+    "master_exists",
+    "master_size",
+    "unknown",
+    "already_deleted",
+    "missing_master",
+    "conflict",
+    "busy",
+    "master_error",
 }
 
 
@@ -78,7 +89,9 @@ def sam(client):
 
 def _root(library, tmp_path):
     """The owner's library root (MUSIC_LIBRARY_DIR is ``tmp_path / "music"``)."""
-    return tmp_path / "music" / library.unbound_database.get_user(library.owner_id)["library_folder"]
+    return (
+        tmp_path / "music" / library.unbound_database.get_user(library.owner_id)["library_folder"]
+    )
 
 
 def _add(library, tmp_path, title, *, content=b"0123456789", write=True):
@@ -91,30 +104,41 @@ def _add(library, tmp_path, title, *, content=b"0123456789", write=True):
         path.write_bytes(content)
     track = Track(
         file_path=path,
-        metadata=TrackMetaData(title=title, artist="Radiohead", album="OK Computer",
-                               codec="flac", duration=1.0),
+        metadata=TrackMetaData(
+            title=title, artist="Radiohead", album="OK Computer", codec="flac", duration=1.0
+        ),
     )
     assert library.add_track(track=track)
     return library.get_track_by_uuid(track.uuid_id)
 
 
 def _preview(client, *targets):
-    return client.post(PATH, json={"targets": [
-        {"uuid_id": u, "base_revision": r} for u, r in targets
-    ]})
+    return client.post(
+        PATH, json={"targets": [{"uuid_id": u, "base_revision": r} for u, r in targets]}
+    )
 
 
 def _unknown_row(uuid_id, base_revision):
     return {
-        "uuid_id": uuid_id, "base_revision": base_revision, "revision": None,
-        "title": None, "artist": None, "album": None,
-        "master_exists": None, "master_size": None,
-        "unknown": True, "already_deleted": False, "missing_master": False,
-        "conflict": False, "busy": False, "master_error": None,
+        "uuid_id": uuid_id,
+        "base_revision": base_revision,
+        "revision": None,
+        "title": None,
+        "artist": None,
+        "album": None,
+        "master_exists": None,
+        "master_size": None,
+        "unknown": True,
+        "already_deleted": False,
+        "missing_master": False,
+        "conflict": False,
+        "busy": False,
+        "master_error": None,
     }
 
 
 # ── what each target answers ────────────────────────────────────────────────
+
 
 def test_a_live_track_with_its_master(client, me, tmp_path):
     track = _add(me, tmp_path, "Airbag", content=b"x" * 1234)
@@ -122,13 +146,26 @@ def test_a_live_track_with_its_master(client, me, tmp_path):
     response = _preview(client, (track.uuid_id, track.revision))
 
     assert response.status_code == 200, response.text
-    assert response.json() == {"targets": [{
-        "uuid_id": track.uuid_id, "base_revision": track.revision, "revision": track.revision,
-        "title": "Airbag", "artist": "Radiohead", "album": "OK Computer",
-        "master_exists": True, "master_size": 1234,
-        "unknown": False, "already_deleted": False, "missing_master": False,
-        "conflict": False, "busy": False, "master_error": None,
-    }]}
+    assert response.json() == {
+        "targets": [
+            {
+                "uuid_id": track.uuid_id,
+                "base_revision": track.revision,
+                "revision": track.revision,
+                "title": "Airbag",
+                "artist": "Radiohead",
+                "album": "OK Computer",
+                "master_exists": True,
+                "master_size": 1234,
+                "unknown": False,
+                "already_deleted": False,
+                "missing_master": False,
+                "conflict": False,
+                "busy": False,
+                "master_error": None,
+            }
+        ]
+    }
 
 
 def test_a_missing_master_is_flagged_and_still_a_live_track(client, me, tmp_path):
@@ -177,23 +214,31 @@ def test_a_master_under_a_symlinked_folder_is_judged_like_the_worker_judges_it(
 
 
 def test_a_master_the_system_refuses_to_look_at_names_the_cause(
-        client, me, tmp_path, caplog, fresh_names):
+    client, me, tmp_path, caplog, fresh_names
+):
     track = _add(me, tmp_path, "Shut", content=b"x")
 
     with _mode_000(track.file_path.parent):
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
             [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
 
-    assert (row["master_error"], row["master_exists"], row["master_size"],
-            row["missing_master"]) == ("permission_refused", None, None, False)
+    assert (
+        row["master_error"],
+        row["master_exists"],
+        row["master_size"],
+        row["missing_master"],
+    ) == ("permission_refused", None, None, False)
     assert row["title"] == "Shut"
-    lines = [r.getMessage() for r in caplog.records if "Permission refused for user" in r.getMessage()]
+    lines = [
+        r.getMessage() for r in caplog.records if "Permission refused for user" in r.getMessage()
+    ]
     assert len(lines) == 1
     assert "the server tried to read the file's details" in lines[0]
 
 
 def test_an_io_fault_on_the_way_is_not_named_as_a_permission_refusal(
-        client, me, tmp_path, monkeypatch, caplog, fresh_names):
+    client, me, tmp_path, monkeypatch, caplog, fresh_names
+):
     track = _add(me, tmp_path, "Faulty", content=b"x")
     folder = os.fspath(track.file_path.parent)
     real_lstat = os.lstat
@@ -240,14 +285,19 @@ def test_a_master_outside_the_owners_root_is_not_reported_present(client, me, tm
 def test_an_own_tombstone_is_already_deleted_with_its_revision(client, me, tmp_path):
     track = _add(me, tmp_path, "Gone")
     assert delete_track(me, track.uuid_id)
-    [[tombstone_revision]] = sqlite3.connect(me.unbound_database.context.database_path).execute(
-        "SELECT revision FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,)).fetchall()
+    [[tombstone_revision]] = (
+        sqlite3.connect(me.unbound_database.context.database_path)
+        .execute("SELECT revision FROM track_tombstones WHERE uuid_id = ?", (track.uuid_id,))
+        .fetchall()
+    )
 
     [row] = _preview(client, (track.uuid_id, track.revision)).json()["targets"]
 
     assert row == {
         **_unknown_row(track.uuid_id, track.revision),
-        "unknown": False, "already_deleted": True, "revision": tombstone_revision,
+        "unknown": False,
+        "already_deleted": True,
+        "revision": tombstone_revision,
     }
 
 
@@ -264,7 +314,10 @@ def test_a_revision_mismatch_is_a_conflict(client, me, tmp_path):
     [row] = _preview(client, (track.uuid_id, track.revision - 1)).json()["targets"]
 
     assert (row["conflict"], row["revision"], row["base_revision"]) == (
-        True, track.revision, track.revision - 1)
+        True,
+        track.revision,
+        track.revision - 1,
+    )
     assert row["unknown"] is False
 
 
@@ -292,7 +345,9 @@ def test_another_users_live_track_and_tombstone_answer_like_unknown(client, sam,
     assert delete_track(sam, their_gone.uuid_id)
 
     rows = _preview(
-        client, (theirs.uuid_id, theirs.revision), (their_gone.uuid_id, their_gone.revision),
+        client,
+        (theirs.uuid_id, theirs.revision),
+        (their_gone.uuid_id, their_gone.revision),
         (UNKNOWN, theirs.revision),
     ).json()["targets"]
 
@@ -320,8 +375,9 @@ def test_the_preview_writes_nothing(client, me, sam, tmp_path):
     theirs = _add(sam, tmp_path, "Theirs")
     before = dump(me.unbound_database)
 
-    response = _preview(client, (mine.uuid_id, mine.revision), (gone.uuid_id, 1),
-                        (theirs.uuid_id, 1), (UNKNOWN, 1))
+    response = _preview(
+        client, (mine.uuid_id, mine.revision), (gone.uuid_id, 1), (theirs.uuid_id, 1), (UNKNOWN, 1)
+    )
 
     assert response.status_code == 200
     assert dump(me.unbound_database) == before
@@ -339,6 +395,7 @@ def test_the_response_carries_no_path(client, me, tmp_path):
 
 # ── shape and count (0/1/100/101 and duplicate IDs) ─────────────────────────
 
+
 def test_one_and_a_hundred_distinct_targets_are_accepted(module_app_client):
     client = module_app_client
     one = _preview(client, (UNKNOWN, 1))
@@ -348,25 +405,51 @@ def test_one_and_a_hundred_distinct_targets_are_accepted(module_app_client):
     assert (hundred.status_code, len(hundred.json()["targets"])) == (200, 100)
 
 
-@pytest.mark.parametrize("body", [
-    {"targets": []},
-    {"targets": [{"uuid_id": str(uuid.uuid4()), "base_revision": 1} for _ in range(101)]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1}, {"uuid_id": UNKNOWN, "base_revision": 2}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1},
-                 {"uuid_id": UNKNOWN.upper(), "base_revision": 1}]},
-    {},
-    {"targets": [{"uuid_id": "not-a-uuid", "base_revision": 1}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": "1"}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": -1}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1.5}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": 2**63}]},
-    {"targets": [{"uuid_id": UNKNOWN}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1, "extra": 1}]},
-    {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1}], "extra": 1},
-    {"targets": {"uuid_id": UNKNOWN, "base_revision": 1}},
-], ids=["zero", "101", "duplicate", "duplicate-case", "no-targets", "bad-uuid",
-        "string-revision", "negative-revision", "float-revision", "huge-revision", "no-revision",
-        "extra-target-field", "extra-field", "not-a-list"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"targets": []},
+        {"targets": [{"uuid_id": str(uuid.uuid4()), "base_revision": 1} for _ in range(101)]},
+        {
+            "targets": [
+                {"uuid_id": UNKNOWN, "base_revision": 1},
+                {"uuid_id": UNKNOWN, "base_revision": 2},
+            ]
+        },
+        {
+            "targets": [
+                {"uuid_id": UNKNOWN, "base_revision": 1},
+                {"uuid_id": UNKNOWN.upper(), "base_revision": 1},
+            ]
+        },
+        {},
+        {"targets": [{"uuid_id": "not-a-uuid", "base_revision": 1}]},
+        {"targets": [{"uuid_id": UNKNOWN, "base_revision": "1"}]},
+        {"targets": [{"uuid_id": UNKNOWN, "base_revision": -1}]},
+        {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1.5}]},
+        {"targets": [{"uuid_id": UNKNOWN, "base_revision": 2**63}]},
+        {"targets": [{"uuid_id": UNKNOWN}]},
+        {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1, "extra": 1}]},
+        {"targets": [{"uuid_id": UNKNOWN, "base_revision": 1}], "extra": 1},
+        {"targets": {"uuid_id": UNKNOWN, "base_revision": 1}},
+    ],
+    ids=[
+        "zero",
+        "101",
+        "duplicate",
+        "duplicate-case",
+        "no-targets",
+        "bad-uuid",
+        "string-revision",
+        "negative-revision",
+        "float-revision",
+        "huge-revision",
+        "no-revision",
+        "extra-target-field",
+        "extra-field",
+        "not-a-list",
+    ],
+)
 def test_an_invalid_body_is_422_without_echoing_input(module_app_client, body):
     client = module_app_client
     response = client.post(PATH, json=body)
@@ -385,6 +468,7 @@ def test_malformed_json_is_422(module_app_client):
 
 
 # ── the 64 KiB body cap ─────────────────────────────────────────────────────
+
 
 def _padded(size: int) -> bytes:
     body = json.dumps({"targets": [{"uuid_id": UNKNOWN, "base_revision": 1}]}).encode()
@@ -405,8 +489,9 @@ def test_a_body_over_64_kib_without_content_length_is_413(module_app_client):
     client = module_app_client
     raw = _padded(64 * 1024 + 1)
 
-    response = client.post(PATH, content=iter([raw[:1000], raw[1000:]]),
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        PATH, content=iter([raw[:1000], raw[1000:]]), headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 413
     assert response.json()["detail"]["error"] == "request_too_large"
@@ -420,8 +505,9 @@ def test_a_chunked_body_of_exactly_64_kib_is_read(module_app_client):
     client = module_app_client
     raw = _padded(64 * 1024)
 
-    response = client.post(PATH, content=iter([raw[:1000], raw[1000:]]),
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        PATH, content=iter([raw[:1000], raw[1000:]]), headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 200, response.text
 
@@ -488,7 +574,9 @@ def test_possible_duplicates_and_the_preview_give_the_same_answer(client, me, tm
         conn.execute(
             "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
             "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, 'exact', 0, 1.0, "
-            "'m', 100, 'open')", (me.owner_id, a, b))
+            "'m', 100, 'open')",
+            (me.owner_id, a, b),
+        )
         conn.commit()
     finally:
         conn.close()

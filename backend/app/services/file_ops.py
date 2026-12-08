@@ -122,15 +122,19 @@ def left_its_path(path: Path, source: OpenedSource | None = None) -> bool:
     return source is not None and (st.st_dev, st.st_ino) != tuple(source.identity[:2])
 
 
-def move_file(file_path: Path, destination_path: Path, *,
-              source: OpenedSource | None = None) -> MoveResult:
+def move_file(
+    file_path: Path, destination_path: Path, *, source: OpenedSource | None = None
+) -> MoveResult:
     """Move ``file_path`` to ``destination_path`` without replacing anything.
     A refusal by permission is carried in the answer and not logged here: the
     caller names the refused path once. With ``source`` the file is taken by
     its name in that opened folder, never through the path."""
     try:
-        source_mode = (os.lstat(file_path) if source is None else os.stat(
-            source.name, dir_fd=source.folder, follow_symlinks=False)).st_mode
+        source_mode = (
+            os.lstat(file_path)
+            if source is None
+            else os.stat(source.name, dir_fd=source.folder, follow_symlinks=False)
+        ).st_mode
     except PermissionError as e:
         return MoveResult(moved=False, refusal=e)
     except OSError:
@@ -203,8 +207,10 @@ def is_own_hard_link(a, b, *, strict: bool = False) -> bool:
             raise LinkUnknown(e.errno, e.strerror) from e
         return False
     return (
-        stat.S_ISREG(sa.st_mode) and stat.S_ISREG(sb.st_mode)
-        and sa.st_dev == sb.st_dev and sa.st_ino == sb.st_ino
+        stat.S_ISREG(sa.st_mode)
+        and stat.S_ISREG(sb.st_mode)
+        and sa.st_dev == sb.st_dev
+        and sa.st_ino == sb.st_ino
     )
 
 
@@ -233,9 +239,19 @@ def is_temp_name(name: str) -> bool:
     return _TEMP_NAME.fullmatch(name) is not None
 
 
-def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback=None,
-                     allow_copy: bool = True, copy_floor_bytes=None, seam=None, before_temp=None,
-                     made=None, root=None):
+def place_no_replace(
+    source: Path,
+    destination: Path,
+    *,
+    in_use,
+    before_fallback=None,
+    allow_copy: bool = True,
+    copy_floor_bytes=None,
+    seam=None,
+    before_temp=None,
+    made=None,
+    root=None,
+):
     """Put ``source`` at ``destination`` under the destination directory lock
     without ever replacing anything: ``"linked"`` (hard link, or our own earlier
     link), ``"moved"``, ``"copied"``, or None when the name is taken, is a
@@ -295,8 +311,9 @@ def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback
                     copy = True
                 else:
                     try:
-                        return _made(_rename_fallback(source, destination, before_fallback),
-                                     created, made)
+                        return _made(
+                            _rename_fallback(source, destination, before_fallback), created, made
+                        )
                     except Exception as fallback_error:
                         # The refused link is not why the move failed.
                         fallback_error.__context__ = None
@@ -307,8 +324,13 @@ def place_no_replace(source: Path, destination: Path, *, in_use, before_fallback
             failure = e
     if copy:
         try:
-            return _made(_copy_through_temp(source, destination, before_fallback,
-                                            copy_floor_bytes, seam, before_temp), created, made)
+            return _made(
+                _copy_through_temp(
+                    source, destination, before_fallback, copy_floor_bytes, seam, before_temp
+                ),
+                created,
+                made,
+            )
         except Exception as copy_error:  # never BaseException: a kill keeps the temp
             failure = copy_error
     for directory in created:  # after the parent's lock: an ancestor may be in use
@@ -363,8 +385,9 @@ def _is_absent(path) -> bool:
     return False
 
 
-def _copy_through_temp(source, destination, before_fallback, copy_floor_bytes, seam,
-                       before_temp=None):
+def _copy_through_temp(
+    source, destination, before_fallback, copy_floor_bytes, seam, before_temp=None
+):
     """The EXDEV fallback: copy ``source`` into a fresh temp beside ``destination``
     (O_EXCL), fsync it, then link it to ``destination`` (rename where links are
     refused), so a taken name is never replaced and no partial file ever has the
@@ -503,13 +526,14 @@ def _name_taken_in(source: OpenedSource) -> bool:
         return False
 
 
-def rollback_move(destination_path: Path, original_path: Path, *,
-                  source: OpenedSource | None = None) -> bool:
+def rollback_move(
+    destination_path: Path, original_path: Path, *, source: OpenedSource | None = None
+) -> bool:
     """Undo an import's move. With ``source`` the file goes back by its name
     into that opened folder, never through the path."""
     if not destination_path.exists():
         return False
-    if (original_path.exists() if source is None else _name_taken_in(source)):
+    if original_path.exists() if source is None else _name_taken_in(source):
         operator_logger.warning(
             "Cannot roll back move because the original name is taken: %s",
             original_path.name,
@@ -525,6 +549,7 @@ def rollback_move(destination_path: Path, original_path: Path, *,
     except (PermissionError, FileExistsError, OSError) as e:
         operator_logger.warning(
             "Could not roll back the move of %s: %s",
-            destination_path.name, getattr(e, "strerror", None) or type(e).__name__,
+            destination_path.name,
+            getattr(e, "strerror", None) or type(e).__name__,
         )
         return False

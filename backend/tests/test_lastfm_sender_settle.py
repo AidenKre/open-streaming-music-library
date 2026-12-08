@@ -86,9 +86,7 @@ def test_while_the_write_keeps_failing_that_user_is_not_served_again(rig, ana, m
     assert _status(rig, uuids) == [("sent", None), ("ignored", "1")]
 
 
-def test_a_rejected_batch_whose_alone_marks_fail_is_never_resent_as_a_batch(
-    rig, ana, monkeypatch
-):
+def test_a_rejected_batch_whose_alone_marks_fail_is_never_resent_as_a_batch(rig, ana, monkeypatch):
     uuids = [queue_row(rig, ana, listened_at_s=t) for t in (T1, T2, T3)]
     rig.fake.queue(failed(13))
     _lock_held(monkeypatch, rig, "mark_lastfm_alone", times=1)
@@ -120,7 +118,9 @@ def test_other_users_are_still_served_while_one_users_outcome_waits(rig, ana, mo
     ben = connect_user(rig, "ben")
     ana_row = queue_row(rig, ana, listened_at_s=T1)
     queue_row(rig, ben, listened_at_s=T1)
-    rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(T1)]), ok_scrobbles(1, 0, [scrobble_result(T1)]))
+    rig.fake.queue(
+        ok_scrobbles(1, 0, [scrobble_result(T1)]), ok_scrobbles(1, 0, [scrobble_result(T1)])
+    )
     lock = _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=99, owner=ana)
 
     rig.sender.run_pass()
@@ -152,7 +152,11 @@ def test_a_row_the_client_refuses_is_failed_and_the_rest_of_the_batch_is_sent(ri
     rig.sender.run_pass()
 
     assert [s.timestamps for s in sent(rig)] == [[T1, T3]]
-    assert _status(rig, [first, refused, last]) == [("sent", None), ("failed", "invalid_row"), ("sent", None)]
+    assert _status(rig, [first, refused, last]) == [
+        ("sent", None),
+        ("failed", "invalid_row"),
+        ("sent", None),
+    ]
     assert row(rig, refused)["done_at"] == WALL_MS
 
 
@@ -162,7 +166,13 @@ def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(rig
         rig,
         "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, created_at)"
         " VALUES (?, ?, ?, ?, ?)",
-        (refused, ana, '{"artist": "A", "track": "\\ud800", "timestamp": %d}' % T1, T1, WALL_MS - 61_000),
+        (
+            refused,
+            ana,
+            '{"artist": "A", "track": "\\ud800", "timestamp": %d}' % T1,
+            T1,
+            WALL_MS - 61_000,
+        ),
     )
     good = queue_row(rig, ana, listened_at_s=T2)
     rig.fake.queue(ok_scrobbles(1, 0, [scrobble_result(T2)]))
@@ -249,7 +259,9 @@ def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
     try:
         assert rig.sender.join(timeout=10)
     finally:
-        rig.sender.stop(timeout=10)  # a failed assertion must not leave the thread on a closed client
+        rig.sender.stop(
+            timeout=10
+        )  # a failed assertion must not leave the thread on a closed client
 
     assert _status(rig, uuids) == [("sent", None)] * 2
     assert len(rig.fake.requests) == 1
@@ -257,13 +269,17 @@ def test_a_kept_outcome_is_written_when_the_sender_stops(rig, ana, monkeypatch):
     assert len(rig.fake.requests) == 1
 
 
-def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(rig, ana, monkeypatch, caplog):
+def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(
+    rig, ana, monkeypatch, caplog
+):
     """When the stop-time replay cannot record a known answer either, the rows stay
     pending and the next process may send them again. That is accepted; it is said
     once at ERROR, with no user text."""
     caplog.set_level(logging.DEBUG)
-    uuids = [queue_row(rig, ana, listened_at_s=t, artist="Secret Artist", track="Secret Track")
-             for t in (T1, T2)]
+    uuids = [
+        queue_row(rig, ana, listened_at_s=t, artist="Secret Artist", track="Secret Track")
+        for t in (T1, T2)
+    ]
     rig.fake.queue(ok_scrobbles(2, 0, [scrobble_result(T1), scrobble_result(T2)]))
     _lock_held(monkeypatch, rig, "settle_lastfm_rows", times=2)  # the pass, then the stop replay
     rig.sender.run_pass()
@@ -273,7 +289,9 @@ def test_an_answer_still_unrecorded_at_stop_is_logged_once_as_an_error(rig, ana,
     try:
         assert rig.sender.join(timeout=10)
     finally:
-        rig.sender.stop(timeout=10)  # a failed assertion must not leave the thread on a closed client
+        rig.sender.stop(
+            timeout=10
+        )  # a failed assertion must not leave the thread on a closed client
 
     assert _status(rig, uuids) == [("pending", None)] * 2
     errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
@@ -295,7 +313,9 @@ def test_a_stop_with_every_answer_recorded_logs_no_error(rig, ana, monkeypatch, 
     try:
         assert rig.sender.join(timeout=10)
     finally:
-        rig.sender.stop(timeout=10)  # a failed assertion must not leave the thread on a closed client
+        rig.sender.stop(
+            timeout=10
+        )  # a failed assertion must not leave the thread on a closed client
 
     assert _status(rig, uuids) == [("sent", None)]
     assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []

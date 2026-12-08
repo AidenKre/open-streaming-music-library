@@ -69,28 +69,53 @@ def _assert_untouched(path: Path, before) -> None:
     "found,latest,minimum,sentence",
     [
         # One or more steps behind a server that has steps: only the admin tool says this.
-        (1, 2, 1,
-         "This database is at schema 1; start the server once to upgrade it to schema 2, "
-         "then run this command again."),
+        (
+            1,
+            2,
+            1,
+            "This database is at schema 1; start the server once to upgrade it to schema 2, "
+            "then run this command again.",
+        ),
         # Every version no upgrade reaches gets one sentence:
         # below the oldest version the server upgrades from,
-        (0, 1, 1,
-         "This database has schema 0; this server reads schema 1. Back it up and start "
-         "with a fresh APP_DATA_DIR."),
+        (
+            0,
+            1,
+            1,
+            "This database has schema 0; this server reads schema 1. Back it up and start "
+            "with a fresh APP_DATA_DIR.",
+        ),
         # above the latest version (today also a database from before the reset),
-        (17, 1, 1,
-         "This database has schema 17; this server reads schema 1. Back it up and start "
-         "with a fresh APP_DATA_DIR."),
+        (
+            17,
+            1,
+            1,
+            "This database has schema 17; this server reads schema 1. Back it up and start "
+            "with a fresh APP_DATA_DIR.",
+        ),
         # and the same on a server that has steps, below and above its window.
-        (1, 3, 2,
-         "This database has schema 1; this server reads schema 3. Back it up and start "
-         "with a fresh APP_DATA_DIR."),
-        (4, 3, 2,
-         "This database has schema 4; this server reads schema 3. Back it up and start "
-         "with a fresh APP_DATA_DIR."),
+        (
+            1,
+            3,
+            2,
+            "This database has schema 1; this server reads schema 3. Back it up and start "
+            "with a fresh APP_DATA_DIR.",
+        ),
+        (
+            4,
+            3,
+            2,
+            "This database has schema 4; this server reads schema 3. Back it up and start "
+            "with a fresh APP_DATA_DIR.",
+        ),
     ],
-    ids=["behind-a-server-with-steps", "below-the-window", "above-the-window",
-         "below-the-window-of-a-server-with-steps", "above-the-window-of-a-server-with-steps"],
+    ids=[
+        "behind-a-server-with-steps",
+        "below-the-window",
+        "above-the-window",
+        "below-the-window-of-a-server-with-steps",
+        "above-the-window-of-a-server-with-steps",
+    ],
 )
 def test_the_refusal_sentences(found, latest, minimum, sentence):
     refused = SchemaVersionRefused(found, latest, minimum)
@@ -412,9 +437,7 @@ def test_an_unreadable_wal_file_is_refused_with_what_to_check(tmp_path):
     finally:
         os.chmod(wal, 0o600)
 
-    assert str(refused.value) == _permissions_hint(
-        path, f"[Errno 13] Permission denied: '{wal}'"
-    )
+    assert str(refused.value) == _permissions_hint(path, f"[Errno 13] Permission denied: '{wal}'")
 
 
 @pytest.mark.requires_chmod_denial
@@ -435,9 +458,7 @@ def test_a_database_in_a_folder_the_server_cannot_search_is_refused_with_what_to
     finally:
         os.chmod(folder, 0o700)
 
-    assert str(refused.value) == _permissions_hint(
-        path, f"[Errno 13] Permission denied: '{path}'"
-    )
+    assert str(refused.value) == _permissions_hint(path, f"[Errno 13] Permission denied: '{path}'")
 
 
 def test_a_directory_at_the_database_path_keeps_the_back_it_up_sentence(tmp_path):
@@ -464,10 +485,13 @@ def _temporary_folder_hint(path: Path, error: str, check: str) -> str:
         f"{path} could not be copied to the temporary folder ({error}) to check its "
         "version. Set TMPDIR to a folder "
     )
-    return hint + {
-        "initialize": "the server can write to that has room, then start the server again.",
-        "require_current_schema": "this command can write to that has room, then run it again.",
-    }[check]
+    return (
+        hint
+        + {
+            "initialize": "the server can write to that has room, then start the server again.",
+            "require_current_schema": "this command can write to that has room, then run it again.",
+        }[check]
+    )
 
 
 def _wal_without_shm(tmp_path) -> Path:
@@ -501,9 +525,7 @@ def test_a_full_temporary_folder_while_copying_the_wal_says_to_set_tmpdir(
 
 
 @pytest.mark.parametrize("check", ["require_current_schema", "initialize"])
-def test_a_temporary_folder_that_cannot_be_created_says_to_set_tmpdir(
-    tmp_path, monkeypatch, check
-):
+def test_a_temporary_folder_that_cannot_be_created_says_to_set_tmpdir(tmp_path, monkeypatch, check):
     """Creating the temporary folder is denied. That is no problem of
     the database file, so it gets neither the permissions nor the back-it-up advice."""
     path = _wal_without_shm(tmp_path)

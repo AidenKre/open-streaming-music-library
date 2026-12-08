@@ -20,12 +20,14 @@ ITEM = "abcdef00-0000-4000-8000-000000000002"
 def _one_item_request() -> dict:
     return {
         "batch_uuid": BATCH,
-        "items": [{
-            "item_uuid": ITEM,
-            "filename": "Track 1.flac",
-            "byte_length": 10,
-            "sha256": hashlib.sha256(b"1").hexdigest(),
-        }],
+        "items": [
+            {
+                "item_uuid": ITEM,
+                "filename": "Track 1.flac",
+                "byte_length": 10,
+                "sha256": hashlib.sha256(b"1").hexdigest(),
+            }
+        ],
     }
 
 
@@ -49,9 +51,9 @@ def test_a_staged_item_is_the_admins_and_can_be_read_back(client):
     staged = api.stage()
 
     assert api.get(staged)["item_uuid"] == staged["item_uuid"]
-    assert sql_rows(client, "SELECT owner_id FROM upload_items WHERE item_uuid = ?", (staged["item_uuid"],)) == [
-        (api.admin,)
-    ]
+    assert sql_rows(
+        client, "SELECT owner_id FROM upload_items WHERE item_uuid = ?", (staged["item_uuid"],)
+    ) == [(api.admin,)]
 
 
 def test_the_second_user_is_not_the_admin_and_holds_a_session_of_their_own(client):

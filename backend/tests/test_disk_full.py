@@ -7,7 +7,12 @@ import sqlite3
 import pytest
 
 from app.core import disk_full
-from app.core.disk_full import DISK_FULL_CATEGORY, NO_SPACE_TEXT, is_disk_full, output_says_disk_full
+from app.core.disk_full import (
+    DISK_FULL_CATEGORY,
+    NO_SPACE_TEXT,
+    is_disk_full,
+    output_says_disk_full,
+)
 from app.services.ffmpeg_runner import FfmpegError
 from app.services.metadata import TagWriteError
 from app.services.upload_validation import ValidationFailed

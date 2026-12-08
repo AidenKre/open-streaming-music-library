@@ -14,10 +14,7 @@ from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture co
 
 
 def _tables(conn):
-    return {
-        row[0]
-        for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-    }
+    return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
 def test_the_fresh_schema_verifies_cleanly(conn):
@@ -88,7 +85,8 @@ def test_the_spec_classification(table, kind):
 
 
 @pytest.mark.parametrize(
-    "child, parent", [
+    "child, parent",
+    [
         ("trackmetadata", "tracks"),
         ("albums", "artists"),
         ("history_hook_failures", "history_events"),
@@ -202,6 +200,7 @@ def test_a_server_wide_table_with_a_foreign_key_to_a_per_user_table_fails(conn):
 
 # ── delete order ────────────────────────────────────────────────────────────
 
+
 def _fk_edges(conn):
     """(child, parent) for every foreign key between tables in the delete order."""
     edges = set()
@@ -264,11 +263,15 @@ def test_every_foreign_key_child_is_deleted_before_its_parent(conn):
 
 def test_the_delete_order_covers_exactly_the_per_user_tables(conn):
     per_user = {
-        table for table in _tables(conn)
+        table
+        for table in _tables(conn)
         if registry.classify(table) is not None
-        and registry.classify(table).kind in (
-            registry.OWNER_TABLE, registry.OWNED_BY_USER_ID,
-            registry.OWNED, registry.OWNED_THROUGH,
+        and registry.classify(table).kind
+        in (
+            registry.OWNER_TABLE,
+            registry.OWNED_BY_USER_ID,
+            registry.OWNED,
+            registry.OWNED_THROUGH,
         )
     }
 

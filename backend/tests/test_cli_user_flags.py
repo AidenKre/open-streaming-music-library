@@ -104,8 +104,13 @@ def test_the_master_admin_is_refused(db, settings, tmp_path, command):
     confirmed = []
 
     result = run_cli(
-        settings, tmp_path, "users", command, ADMIN,
-        prompt=prompt, confirm=lambda text: confirmed.append(text) or ADMIN,
+        settings,
+        tmp_path,
+        "users",
+        command,
+        ADMIN,
+        prompt=prompt,
+        confirm=lambda text: confirmed.append(text) or ADMIN,
     )
 
     assert result.code == 1
@@ -164,7 +169,8 @@ def test_reset_password_prompts_twice_sets_the_hash_and_revokes_sessions(
     assert verify_password(settings, _user(db, "Sam")[1], NEW_PASSWORD)
     assert _live_sessions(db, sam) == 0
     assert sql(
-        db, "SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE token_hash = ?",
+        db,
+        "SELECT revoked_at IS NOT NULL FROM auth_sessions WHERE token_hash = ?",
         (hash_token(tokens.token),),
     ) == [(1,)]
     for text in (result.out, result.err, caplog.text, *prompt.asked):
@@ -176,7 +182,11 @@ def test_reset_password_normalizes_like_registration(db, settings, tmp_path):
     decomposed = "café-password"  # NFD; NFC is "café-password"
 
     result = run_cli(
-        settings, tmp_path, "users", "reset-password", "Sam",
+        settings,
+        tmp_path,
+        "users",
+        "reset-password",
+        "Sam",
         prompt=_prompts(decomposed, decomposed),
     )
 

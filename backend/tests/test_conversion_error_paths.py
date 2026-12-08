@@ -35,8 +35,7 @@ from tests.tool_call_capture import bound_to
 
 # conversion.py's text for a converted master its move could not place.
 PLACEMENT_FAILED = (
-    "Conversion stopped: the converted file could not be put in place, "
-    "so the original was kept."
+    "Conversion stopped: the converted file could not be put in place, so the original was kept."
 )
 
 
@@ -82,7 +81,10 @@ def test_ffmpeg_stderr_naming_the_source_is_not_stored(tmp_path, monkeypatch, ca
     db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     stderr = f"{source}: Invalid data found when processing input"
     monkeypatch.setattr(
-        conv_mod, "transcode", bound_to(transcode)(lambda *a, **k: TranscodeResult(ok=False, stderr=stderr)))
+        conv_mod,
+        "transcode",
+        bound_to(transcode)(lambda *a, **k: TranscodeResult(ok=False, stderr=stderr)),
+    )
 
     with caplog.at_level(logging.INFO):
         conv._run_submitted(coordinator)
@@ -227,8 +229,7 @@ def test_a_file_placed_at_the_target_while_the_job_waits_says_a_file_exists(tmp_
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", TARGET_FILE_TAKEN, 0)
+    assert (job["status"], job["error_text"], job["retryable"]) == ("failed", TARGET_FILE_TAKEN, 0)
 
 
 def test_a_move_refused_because_another_track_has_the_path_says_so_without_a_retry(
@@ -244,8 +245,7 @@ def test_a_move_refused_because_another_track_has_the_path_says_so_without_a_ret
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", TARGET_TRACK_TAKEN, 0)
+    assert (job["status"], job["error_text"], job["retryable"]) == ("failed", TARGET_TRACK_TAKEN, 0)
 
 
 def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(tmp_path, monkeypatch):
@@ -260,8 +260,7 @@ def test_a_move_refused_with_a_file_at_the_target_says_a_file_exists(tmp_path, m
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", TARGET_FILE_TAKEN, 0)
+    assert (job["status"], job["error_text"], job["retryable"]) == ("failed", TARGET_FILE_TAKEN, 0)
 
 
 def test_a_move_refused_with_nothing_at_the_target_keeps_the_placement_sentence_and_a_retry(
@@ -277,8 +276,7 @@ def test_a_move_refused_with_nothing_at_the_target_keeps_the_placement_sentence_
     conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
-    assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", PLACEMENT_FAILED, 1)
+    assert (job["status"], job["error_text"], job["retryable"]) == ("failed", PLACEMENT_FAILED, 1)
 
 
 @pytest.mark.parametrize("error", [conv_mod.ConversionFailed(), conv_mod.PendingRecovery()])
@@ -311,7 +309,8 @@ def test_a_converted_file_that_is_not_the_requested_codec_fails_with_the_plain_t
     staged.write_bytes(b"x")
     monkeypatch.setattr(conv_mod, "ffprobe_for_metadata", lambda path: {"streams": []})
     monkeypatch.setattr(
-        conv_mod, "build_track_metadata",
+        conv_mod,
+        "build_track_metadata",
         lambda raw: None if read_as is None else SimpleNamespace(codec=read_as),
     )
 
@@ -374,15 +373,26 @@ def _assert_stopped_for_a_full_disk(tmp_path, db, job_id, source, original, trac
 
 def _flac_job_with_original(tmp_path, monkeypatch):
     db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
-    return db, coordinator, source, job_id, source.read_bytes(), db.get_track_by_uuid(db.get_conversion_job(job_id)["uuid_id"])
+    return (
+        db,
+        coordinator,
+        source,
+        job_id,
+        source.read_bytes(),
+        db.get_track_by_uuid(db.get_conversion_job(job_id)["uuid_id"]),
+    )
 
 
 def test_a_transcode_that_meets_a_full_disk_reads_the_disk_full_text(tmp_path, monkeypatch):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
 
     def full(cmd, output_path, timeout, **kwargs):
         raise FfmpegError(
-            "ffmpeg exited 1: No space left on device", "No space left on device", category=DISK_FULL_CATEGORY
+            "ffmpeg exited 1: No space left on device",
+            "No space left on device",
+            category=DISK_FULL_CATEGORY,
         )
 
     monkeypatch.setattr(transcoder, "run_ffmpeg", full)
@@ -393,11 +403,18 @@ def test_a_transcode_that_meets_a_full_disk_reads_the_disk_full_text(tmp_path, m
     _assert_stopped_for_a_full_disk(tmp_path, db, job_id, source, original, track)
 
 
-def test_a_failed_transcode_result_that_says_no_space_reads_the_disk_full_text(tmp_path, monkeypatch):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+def test_a_failed_transcode_result_that_says_no_space_reads_the_disk_full_text(
+    tmp_path, monkeypatch
+):
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
     monkeypatch.setattr(
-        conv_mod, "transcode",
-        bound_to(transcode)(lambda *a, **k: TranscodeResult(ok=False, stderr="x: No space left on device")),
+        conv_mod,
+        "transcode",
+        bound_to(transcode)(
+            lambda *a, **k: TranscodeResult(ok=False, stderr="x: No space left on device")
+        ),
     )
 
     conv._run_submitted(coordinator)
@@ -406,12 +423,16 @@ def test_a_failed_transcode_result_that_says_no_space_reads_the_disk_full_text(t
 
 
 def test_a_tag_write_that_meets_a_full_disk_reads_the_disk_full_text(tmp_path, monkeypatch):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
 
     @bound_to(write_metadata_tags)
     def full(src, dest, *a, **k):
         try:
-            raise FfmpegError("ffmpeg exited 1", "No space left on device", category=DISK_FULL_CATEGORY)
+            raise FfmpegError(
+                "ffmpeg exited 1", "No space left on device", category=DISK_FULL_CATEGORY
+            )
         except FfmpegError as error:
             raise TagWriteError("tag write failed") from error
 
@@ -423,7 +444,9 @@ def test_a_tag_write_that_meets_a_full_disk_reads_the_disk_full_text(tmp_path, m
 
 
 def test_a_commit_that_meets_a_full_database_disk_reads_the_disk_full_text(tmp_path, monkeypatch):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
 
     def full(*a, **k):
         raise sqlite3.OperationalError("database or disk is full")
@@ -438,7 +461,9 @@ def test_a_commit_that_meets_a_full_database_disk_reads_the_disk_full_text(tmp_p
 def test_a_flush_of_the_tagged_copy_that_meets_a_full_disk_reads_the_disk_full_text(
     tmp_path, monkeypatch
 ):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
     flushed = []
 
     def full(path):
@@ -475,7 +500,9 @@ def _reservation_count(db):
 def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_succeeds(
     tmp_path, monkeypatch, caplog
 ):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
     real_delete = db.delete_journal_entry
     calls = []
 
@@ -525,7 +552,9 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_full_disk_still_su
 def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_behaves_as_before(
     tmp_path, monkeypatch
 ):
-    db, coordinator, source, job_id, original, track = _flac_job_with_original(tmp_path, monkeypatch)
+    db, coordinator, source, job_id, original, track = _flac_job_with_original(
+        tmp_path, monkeypatch
+    )
 
     def busy(*a, **k):
         raise sqlite3.OperationalError("database is locked")
@@ -554,7 +583,9 @@ def test_a_relocating_conversion_whose_journal_delete_meets_a_busy_database_beha
 DELETING_TEXT = "This track is being deleted, so it was not converted."
 MASTER_MISSING_TEXT = "The track's file is missing on the server, so it was not converted."
 OUTSIDE_LIBRARY_TEXT = "This track's file is outside the library folder, so it was not converted."
-TRACK_CHANGED_SENTENCE = "The track changed after the conversion was asked for. The original was kept."
+TRACK_CHANGED_SENTENCE = (
+    "The track changed after the conversion was asked for. The original was kept."
+)
 
 
 def _assert_whole_sentence(text):
@@ -614,12 +645,10 @@ TAG_WRITE_FAILED_TEXT = (
     "so the original was kept."
 )
 WRITE_FAILED_TEXT = (
-    "Conversion stopped: the converted file could not be written to disk, "
-    "so the original was kept."
+    "Conversion stopped: the converted file could not be written to disk, so the original was kept."
 )
 PLACEMENT_FAILED_TEXT = (
-    "Conversion stopped: the converted file could not be put in place, "
-    "so the original was kept."
+    "Conversion stopped: the converted file could not be put in place, so the original was kept."
 )
 UNFINISHED_OPERATION_TEXT = (
     "This track had an unfinished file operation that the server had not settled "
@@ -630,9 +659,7 @@ DESTINATION_OUTSIDE_TEXT = (
     "The place the converted file would go is outside the library folder, "
     "so the track was not converted."
 )
-LIBRARY_FOLDER_TEXT = (
-    "This account's library folder is not usable, so the track was not converted."
-)
+LIBRARY_FOLDER_TEXT = "This account's library folder is not usable, so the track was not converted."
 
 
 def _is_whole_sentence(text):
@@ -650,9 +677,15 @@ def test_no_text_constant_a_conversion_job_stores_is_a_fragment():
                 assert _is_whole_sentence(value), (name, value)
     # These constants are among them: deleting one must fail this test.
     for expected in (
-        "PROBE_FAILED_ERROR", "TAG_WRITE_FAILED_ERROR", "WRITE_FAILED_ERROR",
-        "PLACEMENT_FAILED_ERROR", "UNFINISHED_OPERATION_ERROR", "TRACK_GONE_ERROR",
-        "DESTINATION_OUTSIDE_ERROR", "LIBRARY_FOLDER_ERROR", "INTERRUPTED_ERROR",
+        "PROBE_FAILED_ERROR",
+        "TAG_WRITE_FAILED_ERROR",
+        "WRITE_FAILED_ERROR",
+        "PLACEMENT_FAILED_ERROR",
+        "UNFINISHED_OPERATION_ERROR",
+        "TRACK_GONE_ERROR",
+        "DESTINATION_OUTSIDE_ERROR",
+        "LIBRARY_FOLDER_ERROR",
+        "INTERRUPTED_ERROR",
     ):
         assert f"app.services.conversion.{expected}" in names
     assert "app.services.journal_settle.SWAP_UNPROVEN_TEXT" in names
@@ -679,7 +712,8 @@ def _stubbed_job(tmp_path, monkeypatch):
 
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     orch.compute_identity = lambda *a, **k: AudioIdentity(
-        exact=ExactUnavailable("failed", None), tool_versions=None, computed_at=0)
+        exact=ExactUnavailable("failed", None), tool_versions=None, computed_at=0
+    )
     source = conv._root(tmp_path) / "song.flac"
     source.write_bytes(b"fake")
     track = conv._add_track(db, source, codec="flac")
@@ -697,9 +731,11 @@ def _stubbed_job(tmp_path, monkeypatch):
     monkeypatch.setattr(conv_mod, "write_metadata_tags", tagged)
     monkeypatch.setattr(conv_mod, "ffprobe_for_metadata", lambda path, *a, **k: {"streams": []})
     monkeypatch.setattr(
-        conv_mod, "build_track_metadata",
+        conv_mod,
+        "build_track_metadata",
         lambda raw: SimpleNamespace(
-            codec="aac", bitrate_kbps=192.0, sample_rate_hz=44100, channels=2),
+            codec="aac", bitrate_kbps=192.0, sample_rate_hz=44100, channels=2
+        ),
     )
     return db, orch, coordinator, source, job_id
 
@@ -707,7 +743,8 @@ def _stubbed_job(tmp_path, monkeypatch):
 def test_a_failed_probe_of_the_converted_file_is_stored_as_a_sentence(tmp_path, monkeypatch):
     db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     monkeypatch.setattr(
-        conv_mod, "ffprobe_for_metadata",
+        conv_mod,
+        "ffprobe_for_metadata",
         lambda path, *a, **k: None if ".tagged." in str(path) else {"streams": []},
     )
 
@@ -732,9 +769,7 @@ def test_a_failed_tag_write_is_stored_as_a_sentence(tmp_path, monkeypatch):
     assert (job["status"], job["error_text"]) == ("failed", TAG_WRITE_FAILED_TEXT)
 
 
-def test_a_tag_write_whose_read_back_failed_is_stored_as_the_probe_sentence(
-    tmp_path, monkeypatch
-):
+def test_a_tag_write_whose_read_back_failed_is_stored_as_the_probe_sentence(tmp_path, monkeypatch):
     """The tags were written; it is the read-back of the written copy that failed,
     so the sentence says the converted file could not be read, not that the tags
     could not be written."""
@@ -787,7 +822,9 @@ def test_a_flush_that_fails_for_another_reason_is_stored_as_a_sentence(tmp_path,
 
 def test_a_refused_placement_is_stored_as_a_sentence(tmp_path, monkeypatch):
     db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
-    monkeypatch.setattr(master_replace, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False))
+    monkeypatch.setattr(
+        master_replace, "move_file", lambda *a, **k: file_ops.MoveResult(moved=False)
+    )
 
     conv._run_submitted(coordinator)
 
@@ -825,7 +862,8 @@ def _refused_failure(tmp_path, monkeypatch, refusals, waiting=None):
     transcodes = []
     real_transcode = conv_mod.transcode
     monkeypatch.setattr(
-        conv_mod, "transcode",
+        conv_mod,
+        "transcode",
         bound_to(transcode)(lambda *a, **k: transcodes.append(1) or real_transcode(*a, **k)),
     )
 
@@ -852,8 +890,16 @@ def _refused_failure(tmp_path, monkeypatch, refusals, waiting=None):
     orch._clock = lambda: now[0]
 
     conv._run_submitted(coordinator)
-    return SimpleNamespace(db=db, orch=orch, job_id=job_id, transcodes=transcodes,
-                           refused=refused, writes=writes, waiting=waiting, now=now)
+    return SimpleNamespace(
+        db=db,
+        orch=orch,
+        job_id=job_id,
+        transcodes=transcodes,
+        refused=refused,
+        writes=writes,
+        waiting=waiting,
+        now=now,
+    )
 
 
 def test_a_failure_that_could_not_be_recorded_waits_in_the_list_of_waiting_work(
@@ -990,15 +1036,18 @@ def _inline_sentences(source):
     return inline
 
 
-@pytest.mark.parametrize("source, flagged", [
-    ('raise ConversionFailed("written here")', True),
-    ('raise ConversionFailed(f"{reason}")', True),
-    ('raise PendingRecovery("tag " + "write failed")', True),
-    ('raise ConversionFailed(e.text or "fragment")', True),
-    ('raise PendingRecovery(uuid_id, message="written here")', True),
-    ("raise ConversionFailed(NAMED_ERROR)", False),
-    ("raise ConversionFailed(str(e))", False),
-])
+@pytest.mark.parametrize(
+    "source, flagged",
+    [
+        ('raise ConversionFailed("written here")', True),
+        ('raise ConversionFailed(f"{reason}")', True),
+        ('raise PendingRecovery("tag " + "write failed")', True),
+        ('raise ConversionFailed(e.text or "fragment")', True),
+        ('raise PendingRecovery(uuid_id, message="written here")', True),
+        ("raise ConversionFailed(NAMED_ERROR)", False),
+        ("raise ConversionFailed(str(e))", False),
+    ],
+)
 def test_the_inline_sentence_scan_finds_a_string_anywhere_in_the_arguments(source, flagged):
     assert bool(_inline_sentences(source)) is flagged
 
@@ -1074,13 +1123,28 @@ def test_a_destination_and_a_library_folder_the_job_refuses_each_say_so(tmp_path
 @pytest.mark.parametrize(
     "codec, bitrate, tampered, available, expected",
     [
-        ("aac", 192, (None, None), frozenset({"flac"}),
-         "The server cannot convert to aac, so the track was not converted."),
-        ("mp3", 320, (None, 96), None,
-         "Converting to mp3 needs a target bitrate of 320, 256, 192 or 128 kbps, "
-         "so the track was not converted."),
-        ("flac", None, (None, 192), None,
-         "Converting to flac takes no target bitrate, so the track was not converted."),
+        (
+            "aac",
+            192,
+            (None, None),
+            frozenset({"flac"}),
+            "The server cannot convert to aac, so the track was not converted.",
+        ),
+        (
+            "mp3",
+            320,
+            (None, 96),
+            None,
+            "Converting to mp3 needs a target bitrate of 320, 256, 192 or 128 kbps, "
+            "so the track was not converted.",
+        ),
+        (
+            "flac",
+            None,
+            (None, 192),
+            None,
+            "Converting to flac takes no target bitrate, so the track was not converted.",
+        ),
     ],
     ids=["unavailable codec", "bitrate not offered", "lossless with a bitrate"],
 )
@@ -1096,8 +1160,9 @@ def test_a_request_the_job_finds_invalid_is_stored_as_a_sentence(
         orch.available_encoders = available
     if tampered[1] is not None:
         with db._connection(commit=True) as conn:
-            conn.execute("UPDATE conversion_jobs SET target_bitrate = ? WHERE id = ?",
-                         (tampered[1], job_id))
+            conn.execute(
+                "UPDATE conversion_jobs SET target_bitrate = ? WHERE id = ?", (tampered[1], job_id)
+            )
 
     conv._run_submitted(coordinator)
 
@@ -1112,7 +1177,7 @@ def test_a_request_the_job_finds_invalid_is_stored_as_a_sentence(
 UNUSABLE_FOLDER = {
     "error": "library_folder_unusable",
     "message": "This account's music folder on the server is not usable. The server's admin"
-               " needs to fix it.",
+    " needs to fix it.",
     "retryable": False,
 }
 UNREADABLE_TRACK = {
@@ -1124,9 +1189,16 @@ UNREADABLE_TRACK = {
 PERMISSION_SENTENCE = (
     "The server doesn't have permission to read this music. The server's admin needs to fix it."
 )
-REFUSED_TRACK = {"error": "track_file_unreadable", "message": PERMISSION_SENTENCE, "retryable": False}
+REFUSED_TRACK = {
+    "error": "track_file_unreadable",
+    "message": PERMISSION_SENTENCE,
+    "retryable": False,
+}
 REFUSED_FOLDER = {
-    "error": "library_folder_unusable", "message": PERMISSION_SENTENCE, "retryable": False}
+    "error": "library_folder_unusable",
+    "message": PERMISSION_SENTENCE,
+    "retryable": False,
+}
 
 
 @contextlib.contextmanager
@@ -1164,35 +1236,55 @@ def ana(app_client, tmp_path):
     """Ana, signed up, holding one track in an album folder of her library."""
     db = app_client.app.state.database
     body = app_client.post(
-        "/auth/register", json={"username": "Ana", "password": "correct horse battery"}).json()
+        "/auth/register", json={"username": "Ana", "password": "correct horse battery"}
+    ).json()
     user_id = body["user"]["id"]
     root = tmp_path / "music" / db.get_user(user_id)["library_folder"]
     source = root / "Album" / "song.flac"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"not really flac")
-    track = Track(file_path=source, metadata=TrackMetaData(
-        title="T", artist="Art", album="Album", codec="flac", duration=1.0,
-        bitrate_kbps=900.0, sample_rate_hz=44100, channels=2))
+    track = Track(
+        file_path=source,
+        metadata=TrackMetaData(
+            title="T",
+            artist="Art",
+            album="Album",
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
+        ),
+    )
     assert Library(db, user_id).add_track(track)
     revision = db.get_track_by_uuid(track.uuid_id, owner_id=user_id).revision
     return {"token": body["token"], "track": track.uuid_id, "revision": revision, "root": root}
 
 
 def _post_job(app_client, ana):
-    return app_client.post("/jobs", headers=bearer(ana["token"]), json={
-        "type": "conversion", "uuid_id": ana["track"],
-        "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
-        "base_revision": ana["revision"]})
+    return app_client.post(
+        "/jobs",
+        headers=bearer(ana["token"]),
+        json={
+            "type": "conversion",
+            "uuid_id": ana["track"],
+            "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
+            "base_revision": ana["revision"],
+        },
+    )
 
 
 def _no_jobs(app_client):
     db = app_client.app.state.database
-    return all(db.list_conversion_jobs_with_status(s, owner_id=ANY_OWNER) == []
-               for s in ("queued", "running", "failed"))
+    return all(
+        db.list_conversion_jobs_with_status(s, owner_id=ANY_OWNER) == []
+        for s in ("queued", "running", "failed")
+    )
 
 
 def test_a_track_file_under_a_folder_at_mode_000_is_refused_with_the_permission_sentence(
-        app_client, ana, caplog, fresh_names):
+    app_client, ana, caplog, fresh_names
+):
     with _mode_000(ana["root"] / "Album"):
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
             response = _post_job(app_client, ana)
@@ -1200,15 +1292,19 @@ def test_a_track_file_under_a_folder_at_mode_000_is_refused_with_the_permission_
     assert response.status_code == 503, response.text
     assert response.json()["detail"] == REFUSED_TRACK
     assert _no_jobs(app_client)
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
     assert len(lines) == 1, lines
     assert "the server tried to read the file's details" in lines[0]
     assert f'on "{ana["root"].name}/Album/song.flac" in the music folder' in lines[0]
 
 
 def test_a_track_file_that_cannot_be_examined_for_another_reason_keeps_its_own_sentence(
-        app_client, ana, monkeypatch, caplog, fresh_names):
+    app_client, ana, monkeypatch, caplog, fresh_names
+):
     album = ana["root"] / "Album"
     real_exists = pathlib.Path.exists
 
@@ -1228,7 +1324,8 @@ def test_a_track_file_that_cannot_be_examined_for_another_reason_keeps_its_own_s
 
 
 def test_a_track_file_that_cannot_be_examined_in_a_folder_that_cannot_be_entered(
-        app_client, ana, monkeypatch):
+    app_client, ana, monkeypatch
+):
     # The folder becomes unusable after the request's own folder check passed.
     root = ana["root"]
     probed = []
@@ -1255,7 +1352,8 @@ def test_a_track_file_that_cannot_be_examined_in_a_folder_that_cannot_be_entered
 
 
 def test_a_queued_job_whose_library_folder_became_mode_000_fails_with_the_permission_sentence(
-        tmp_path):
+    tmp_path,
+):
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "Album" / "song.flac"
     source.parent.mkdir()
@@ -1268,12 +1366,16 @@ def test_a_queued_job_whose_library_folder_became_mode_000_fails_with_the_permis
 
     job = db.get_conversion_job(job_id)
     assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", PERMISSION_SENTENCE, 0)
+        "failed",
+        PERMISSION_SENTENCE,
+        0,
+    )
     assert source.exists()
 
 
 def test_a_queued_job_whose_album_folder_became_mode_000_fails_with_the_permission_sentence(
-        tmp_path):
+    tmp_path,
+):
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "Album" / "song.flac"
     source.parent.mkdir()
@@ -1286,7 +1388,10 @@ def test_a_queued_job_whose_album_folder_became_mode_000_fails_with_the_permissi
 
     job = db.get_conversion_job(job_id)
     assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", PERMISSION_SENTENCE, 0)
+        "failed",
+        PERMISSION_SENTENCE,
+        0,
+    )
     assert source.read_bytes() == b"x"
 
 
@@ -1298,6 +1403,7 @@ def _no_tool_on(monkeypatch, orch=None):
         def record(*args, **kwargs):
             started.append(name)
             raise AssertionError("a tool was started")
+
         return record
 
     monkeypatch.setattr(conv_mod, "ffprobe_for_metadata", recorder("probe"))
@@ -1308,7 +1414,8 @@ def _no_tool_on(monkeypatch, orch=None):
 
 
 def test_a_track_file_the_server_may_not_open_is_refused_when_the_job_is_asked_for(
-        app_client, ana, monkeypatch, caplog, fresh_names):
+    app_client, ana, monkeypatch, caplog, fresh_names
+):
     started = _no_tool_on(monkeypatch)
     source = ana["root"] / "Album" / "song.flac"
 
@@ -1320,15 +1427,19 @@ def test_a_track_file_the_server_may_not_open_is_refused_when_the_job_is_asked_f
     assert response.json()["detail"] == REFUSED_TRACK
     assert _no_jobs(app_client)
     assert started == []
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
     assert len(lines) == 1, lines
     assert "the server tried to open the file for reading" in lines[0]
     assert f'on "{ana["root"].name}/Album/song.flac" in the music folder' in lines[0]
 
 
 def test_a_queued_job_whose_file_the_server_may_no_longer_open_fails_before_any_tool(
-        tmp_path, monkeypatch, caplog, fresh_names):
+    tmp_path, monkeypatch, caplog, fresh_names
+):
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "Album" / "song.flac"
     source.parent.mkdir()
@@ -1343,17 +1454,24 @@ def test_a_queued_job_whose_file_the_server_may_no_longer_open_fails_before_any_
 
     job = db.get_conversion_job(job_id)
     assert (job["status"], job["error_text"], job["retryable"]) == (
-        "failed", PERMISSION_SENTENCE, 0)
+        "failed",
+        PERMISSION_SENTENCE,
+        0,
+    )
     assert started == []
     assert source.read_bytes() == b"x"
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
     assert len(lines) == 1, lines
     assert "the server tried to open the file for reading" in lines[0]
 
 
 def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permission_sentence(
-        tmp_path, monkeypatch, caplog, fresh_names):
+    tmp_path, monkeypatch, caplog, fresh_names
+):
     db, orch, coordinator, source, job_id = _stubbed_job(tmp_path, monkeypatch)
     root = conv._root(tmp_path)
     real_replace = pathlib.Path.replace
@@ -1382,7 +1500,10 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
     for finished in (job_id, second_job):
         job = db.get_conversion_job(finished)
         assert (job["status"], job["error_text"], job["retryable"]) == (
-            "failed", PERMISSION_SENTENCE, 0)
+            "failed",
+            PERMISSION_SENTENCE,
+            0,
+        )
     # One line for the library path across every logger, however many attempts.
     warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
     lines = [r.getMessage() for r in warnings]
@@ -1396,7 +1517,9 @@ def test_a_converted_file_whose_move_the_system_refuses_fails_with_the_permissio
     assert db.list_journal_entries() == []
 
 
-def test_a_refused_swap_that_cannot_be_undone_tells_the_operator_once_naming_the_file_and_user(tmp_path, caplog):
+def test_a_refused_swap_that_cannot_be_undone_tells_the_operator_once_naming_the_file_and_user(
+    tmp_path, caplog
+):
     db, orch, _ = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.flac"
     source.write_bytes(b"fake")
@@ -1410,11 +1533,19 @@ def test_a_refused_swap_that_cannot_be_undone_tells_the_operator_once_naming_the
 
     with caplog.at_level(logging.INFO):
         orch._undo_refused_swap(
-            _MarkingLibrary(), 5, track.uuid_id, 9, track, staged,
-            original_in_place=False, original_size=4)
+            _MarkingLibrary(),
+            5,
+            track.uuid_id,
+            9,
+            track,
+            staged,
+            original_in_place=False,
+            original_size=4,
+        )
 
-    [record] = [r for r in caplog.records
-                if r.name == "uvicorn.error" and r.levelno == logging.WARNING]
+    [record] = [
+        r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
+    ]
     line = record.getMessage()
     assert "until the server is next started" in line
     assert f'conversion of "song.flac" of user {db.owner_id}:' in line
@@ -1435,15 +1566,24 @@ def test_an_unsettled_swap_line_says_only_that_the_swap_reported_an_error(tmp_pa
 
     with caplog.at_level(logging.INFO):
         orch._undo_refused_swap(
-            _MarkingLibrary(), 5, track.uuid_id, 9, track, staged,
-            original_in_place=True, original_size=4)
+            _MarkingLibrary(),
+            5,
+            track.uuid_id,
+            9,
+            track,
+            staged,
+            original_in_place=True,
+            original_size=4,
+        )
 
-    [record] = [r for r in caplog.records
-                if r.name == "uvicorn.error" and r.levelno == logging.WARNING]
+    [record] = [
+        r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
+    ]
     assert record.getMessage() == (
         f'conversion of "song.flac" of user {db.owner_id}: the swap of its new file for the old '
         "one reported an error and the change could not be taken back; the track cannot be "
-        "edited or converted until the server is next started, and the start settles it")
+        "edited or converted until the server is next started, and the start settles it"
+    )
 
 
 def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(tmp_path, caplog):
@@ -1460,11 +1600,20 @@ def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(t
     with caplog.at_level(logging.INFO):
         with pytest.raises(sqlite3.OperationalError):
             orch._undo_refused_swap(
-                _FailingLibrary(), 5, track.uuid_id, 9, track, staged,
-                original_in_place=False, original_size=4)
+                _FailingLibrary(),
+                5,
+                track.uuid_id,
+                9,
+                track,
+                staged,
+                original_in_place=False,
+                original_size=4,
+            )
 
-    [record] = [r for r in caplog.records
-                if r.name == "uvicorn.error" and r.levelno == logging.WARNING]
+    [record] = [
+        r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING
+    ]
     assert record.getMessage().endswith(
         "the track cannot be edited or converted until the server is next started, "
-        "and the start settles it")
+        "and the start settles it"
+    )

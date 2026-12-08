@@ -94,6 +94,7 @@ ALL_GRANTS = 60  # the same bound for the case with every kind of work at once
 
 # ── the rig ──────────────────────────────────────────────────────────────
 
+
 class _RecordingPool(WorkPool):
     """The work pool; records every request on entry, with the asking thread."""
 
@@ -103,7 +104,9 @@ class _RecordingPool(WorkPool):
 
     def acquire(self, level, *, source, should_stop, slots=1, timeout_s=None):
         self._events.append(("pool slot", threading.current_thread().name, source))
-        return super().acquire(level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s)
+        return super().acquire(
+            level, source=source, should_stop=should_stop, slots=slots, timeout_s=timeout_s
+        )
 
 
 class _WatchedToken(MatcherToken):
@@ -173,8 +176,11 @@ class Playback:
         self._began.clear()
         self._end.clear()
         self._thread = threading.Thread(
-            target=self.coordinator._prefetch_one, args=(f"prefetch-{len(self.seen)}", "320", 1000),
-            name="playback", daemon=True)
+            target=self.coordinator._prefetch_one,
+            args=(f"prefetch-{len(self.seen)}", "320", 1000),
+            name="playback",
+            daemon=True,
+        )
         self._thread.start()
         self._began.wait(WAIT_S)
 
@@ -217,8 +223,14 @@ class OneCore:
         self.clock = FakeClock(1000.0)
         hard_max = hard_maximum(None, affinity=lambda: {0}, cpu_count=lambda: 1)
         self.pool = _RecordingPool(
-            self.events, hard_maximum=hard_max, base_budget=base_budget(None, hard_max),
-            clock=self.clock, stop_poll_s=0.01, load_probe=NoOtherLoad(), adaptive=True)
+            self.events,
+            hard_maximum=hard_max,
+            base_budget=base_budget(None, hard_max),
+            clock=self.clock,
+            stop_poll_s=0.01,
+            load_probe=NoOtherLoad(),
+            adaptive=True,
+        )
         self.pool.matcher_token = _WatchedToken(stop_poll_s=0.01)
         self.import_stop = threading.Event()
         self.upload_sources: dict[str, SourceLevel] = {}
@@ -236,14 +248,26 @@ class OneCore:
         level = SourceLevel(
             "upload_check",
             lambda: WorkLevel(v) if (v := db.check_queue_level(boot_id=BOOT)) else None,
-            pool=self.pool, wake=lambda: [w.wake() for w in built])
+            pool=self.pool,
+            wake=lambda: [w.wake() for w in built],
+        )
         self.upload_sources["upload_check"] = level
         self.pool.register_source_level(level)
         for instance in range(max(2, self.pool.hard_maximum)):
-            built.append(make_checker(
-                db, self.uploads_root, probe=probe, compute=compute, fingerprinter=fingerprinter,
-                pool=self.pool, instance=instance, sources=self.upload_sources, turns=turns,
-                idle_poll_s=60))
+            built.append(
+                make_checker(
+                    db,
+                    self.uploads_root,
+                    probe=probe,
+                    compute=compute,
+                    fingerprinter=fingerprinter,
+                    pool=self.pool,
+                    instance=instance,
+                    sources=self.upload_sources,
+                    turns=turns,
+                    idle_poll_s=60,
+                )
+            )
         self.workers.extend(built)
         return built
 
@@ -256,24 +280,44 @@ class OneCore:
             held = [db.import_queue_level(boot_id=BOOT)] + [w.held_work_level() for w in built]
             return next((lv for lv in (WorkLevel.INTERACTIVE, WorkLevel.BULK) if lv in held), None)
 
-        level = SourceLevel("upload_import", import_query, pool=self.pool,
-                            wake=lambda: [w.wake() for w in built])
+        level = SourceLevel(
+            "upload_import", import_query, pool=self.pool, wake=lambda: [w.wake() for w in built]
+        )
         self.upload_sources["upload_import"] = level
         self.pool.register_source_level(level)
         for instance in range(max(2, self.pool.hard_maximum)):
-            built.append(make_commit_worker(
-                db, self.music, probe=probe, exact=exact, pool=self.pool, instance=instance,
-                sources=self.upload_sources, turns=turns, idle_poll_s=60,
-                after_prepared=make_publisher(db, self.music)))
+            built.append(
+                make_commit_worker(
+                    db,
+                    self.music,
+                    probe=probe,
+                    exact=exact,
+                    pool=self.pool,
+                    instance=instance,
+                    sources=self.upload_sources,
+                    turns=turns,
+                    idle_poll_s=60,
+                    after_prepared=make_publisher(db, self.music),
+                )
+            )
         self.workers.extend(built)
         return built
 
     def identity_workers(self, *, compute=None, fingerprinter=None) -> list:
         """One identity worker per slot, on one shared state object, not started."""
         shared = IdentityWorkerShared()
-        built = [make_identity_worker(self.db, compute=compute, shared=shared, instance=instance,
-                                      pool=self.pool, idle_poll_s=60, fingerprinter=fingerprinter)
-                 for instance in range(self.pool.hard_maximum)]
+        built = [
+            make_identity_worker(
+                self.db,
+                compute=compute,
+                shared=shared,
+                instance=instance,
+                pool=self.pool,
+                idle_poll_s=60,
+                fingerprinter=fingerprinter,
+            )
+            for instance in range(self.pool.hard_maximum)
+        ]
         self.workers.extend(built)
         return built
 
@@ -281,22 +325,38 @@ class OneCore:
         """The import-folder watcher and its ingest on the pool, with ``organize``
         for the organizer; the folder it watches."""
         monkeypatch = self.monkeypatch
-        monkeypatch.setattr(upload_zip, "unpack_slots",
-                            upload_zip.UnpackSlots(_UnpackSlots(upload_zip.CONCURRENT_UNPACKS, self.events)))
+        monkeypatch.setattr(
+            upload_zip,
+            "unpack_slots",
+            upload_zip.UnpackSlots(_UnpackSlots(upload_zip.CONCURRENT_UNPACKS, self.events)),
+        )
         monkeypatch.setattr(import_archive, "_SLOT_POLL_S", 0.01)
         monkeypatch.setattr(ingestion, "does_music_pass_quick_check", lambda path: True)
-        monkeypatch.setattr(file_watcher, "wait_until_ready", lambda path, **k: file_watcher.file_signature(path))
+        monkeypatch.setattr(
+            file_watcher, "wait_until_ready", lambda path, **k: file_watcher.file_signature(path)
+        )
         folder = self.tmp_path / "import"
         folder.mkdir(parents=True, exist_ok=True)
-        ingestor = ingestion.Ingestor(ingestion.IngestorContext(
-            workspace_dir=self.tmp_path / "workspace", organize_function=organize,
-            should_stop=self.import_stop.is_set,
-            archives=import_archive.ArchiveUnpacker(owner_id=None, ledger=None, limits=lambda: tiny_limits()),
-            pool=self.pool))
+        ingestor = ingestion.Ingestor(
+            ingestion.IngestorContext(
+                workspace_dir=self.tmp_path / "workspace",
+                organize_function=organize,
+                should_stop=self.import_stop.is_set,
+                archives=import_archive.ArchiveUnpacker(
+                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                ),
+                pool=self.pool,
+            )
+        )
         watcher = FileWatcher(
-            folder, lambda path: ingestor.ingest(path, imported_dir=folder / ".imported"),
-            stop_event=self.import_stop, pool=self.pool, threads=max(8, self.pool.hard_maximum),
-            quiet_window_s=0.0, poll_s=0.0)
+            folder,
+            lambda path: ingestor.ingest(path, imported_dir=folder / ".imported"),
+            stop_event=self.import_stop,
+            pool=self.pool,
+            threads=max(8, self.pool.hard_maximum),
+            quiet_window_s=0.0,
+            poll_s=0.0,
+        )
         self.watchers.append(watcher)
         return watcher, folder
 
@@ -322,7 +382,9 @@ class OneCore:
             if condition():
                 return
             assert made <= grants, f"{what}: not reached within {grants} grants ({made} made)"
-            assert time.monotonic() < deadline, f"{what}: not reached within {WAIT_S} s ({made} grants made)"
+            assert time.monotonic() < deadline, (
+                f"{what}: not reached within {WAIT_S} s ({made} grants made)"
+            )
             gap.wait(0.005)
 
     def events_of(self, thread_name: str) -> list[tuple]:
@@ -355,6 +417,7 @@ def start(workers) -> None:
 
 
 # ── the fake tools of these cases ────────────────────────────────────────
+
 
 class ByPathProbe(FakeProbe):
     """``probe_upload`` stand-in answering per file; ``mids[path]`` runs once
@@ -399,22 +462,35 @@ class TagEdit:
         source = root / "Art" / "song.m4a"
         source.parent.mkdir(parents=True)
         source.write_bytes(b"m4a audio")
-        track = Track(file_path=source, metadata=TrackMetaData(
-            codec="aac", duration=0.3, bitrate_kbps=128.0, sample_rate_hz=44100, channels=2,
-            title="Old", artist="Art"))
+        track = Track(
+            file_path=source,
+            metadata=TrackMetaData(
+                codec="aac",
+                duration=0.3,
+                bitrate_kbps=128.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="Old",
+                artist="Art",
+            ),
+        )
         assert rig.db.add_track(track)
         self.uuid_id = track.uuid_id
         self.writes: list[tuple] = []  # (held, its grant number, budget)
         self._state = SimpleNamespace(
             track_editor=track_editor.TrackEditor(rig.music, rig.tmp_path / "edit-staging"),
-            track_locks=TrackLocks(), tag_edit_counts=TagEditCounts(), work_pool=rig.pool,
-            import_stop=rig.import_stop)
+            track_locks=TrackLocks(),
+            tag_edit_counts=TagEditCounts(),
+            work_pool=rig.pool,
+            import_stop=rig.import_stop,
+        )
 
         @bound_to(metadata.write_metadata_tags)
         def write(source, dest, tags, *, options=NO_OPTIONS):
             pool = rig.pool
-            self.writes.append((options.held, pool._granted_at[WorkLevel.INTERACTIVE].get("tag_edit"),
-                                pool.budget))
+            self.writes.append(
+                (options.held, pool._granted_at[WorkLevel.INTERACTIVE].get("tag_edit"), pool.budget)
+            )
             Path(dest).write_bytes(Path(source).read_bytes() + b" tagged")
 
         monkeypatch.setattr(track_editor, "write_metadata_tags", write)
@@ -425,25 +501,33 @@ class TagEdit:
     def send(self, title: str):
         """One edit of the title: the route's answer, or the HTTPException it raised."""
         request = TrackPatchRequest(
-            base_revision=self.track().revision, write_mode="db_and_master", title=title)
+            base_revision=self.track().revision, write_mode="db_and_master", title=title
+        )
         try:
             return tracks_router.patch_track(
-                UUID(self.uuid_id), SimpleNamespace(app=SimpleNamespace(state=self._state)),
-                library=self.library, request=request)
+                UUID(self.uuid_id),
+                SimpleNamespace(app=SimpleNamespace(state=self._state)),
+                library=self.library,
+                request=request,
+            )
         except HTTPException as e:
             return e
 
     def in_thread(self, title: str) -> dict:
         """``send`` on its own thread; its answer lands under ``"answer"``."""
         answer: dict = {}
-        threading.Thread(target=lambda: answer.__setitem__("answer", self.send(title)),
-                         name="tag-edit", daemon=True).start()
+        threading.Thread(
+            target=lambda: answer.__setitem__("answer", self.send(title)),
+            name="tag-edit",
+            daemon=True,
+        ).start()
         return answer
 
 
 def convert(rig, ran: list, gate: threading.Event | None = None) -> None:
     """One conversion call through the encoder's ``submit_conversion``: it
     records its slot and the budget, then runs until ``gate`` is set."""
+
     def conversion(slot):
         ran.append((slot.level, slot.source, slot.count, rig.pool.budget))
         if gate is not None:
@@ -458,11 +542,16 @@ def edited(answer: dict) -> bool:
 
 
 def tag_edit_slot(held) -> bool:
-    return (isinstance(held, Slot) and (held.level, held.source, held.count)
-            == (WorkLevel.INTERACTIVE, "tag_edit", 1))
+    return isinstance(held, Slot) and (held.level, held.source, held.count) == (
+        WorkLevel.INTERACTIVE,
+        "tag_edit",
+        1,
+    )
 
 
-_REREAD = TrackMetaData(codec="flac", duration=2.0, bitrate_kbps=1000.0, sample_rate_hz=48000, channels=2)
+_REREAD = TrackMetaData(
+    codec="flac", duration=2.0, bitrate_kbps=1000.0, sample_rate_hz=48000, channels=2
+)
 
 
 class Settle:
@@ -475,24 +564,42 @@ class Settle:
         self.path = rig.music / "owner" / "Settle" / "settle.flac"
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(b"flac audio")
-        track = Track(file_path=self.path, metadata=TrackMetaData(
-            codec="flac", duration=1.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            title="Settle", artist="Art"))
+        track = Track(
+            file_path=self.path,
+            metadata=TrackMetaData(
+                codec="flac",
+                duration=1.0,
+                bitrate_kbps=900.0,
+                sample_rate_hz=44100,
+                channels=2,
+                title="Settle",
+                artist="Art",
+            ),
+        )
         assert rig.db.add_track(track)
         self.uuid_id = track.uuid_id
         self.locks = TrackLocks()
         self.probes: list[tuple] = []
         self.check = SettleCheck(
             refresh=make_settle_refresh(
-                database=rig.db, track_locks=self.locks, cache=MagicMock(), default_cache=MagicMock(),
-                encoder_coordinator=MagicMock(), pool=rig.pool, should_stop=rig.import_stop.is_set),
-            clock=FakeClock(0.0), stop_event=rig.import_stop)
+                database=rig.db,
+                track_locks=self.locks,
+                cache=MagicMock(),
+                default_cache=MagicMock(),
+                encoder_coordinator=MagicMock(),
+                pool=rig.pool,
+                should_stop=rig.import_stop.is_set,
+            ),
+            clock=FakeClock(0.0),
+            stop_event=rig.import_stop,
+        )
 
         def probe(file_path, timeout=None):
             with metadata.probe_registration() as options:
                 held = options.held
-                self.probes.append((held, getattr(held, "released", None), rig.pool.budget,
-                                    self.locked()))
+                self.probes.append(
+                    (held, getattr(held, "released", None), rig.pool.budget, self.locked())
+                )
             return _REREAD
 
         monkeypatch.setattr(settle_check, "get_track_metadata", probe)
@@ -502,7 +609,9 @@ class Settle:
 
     def changed(self) -> None:
         """The file grows after the import read it, and its settle window passes."""
-        self.check.schedule(self.uuid_id, self._rig.db.owner_id, self.path, file_signature(self.path))
+        self.check.schedule(
+            self.uuid_id, self._rig.db.owner_id, self.path, file_signature(self.path)
+        )
         with open(self.path, "ab") as f:
             f.write(b" and more")
         self.check.clock.advance(SETTLE_WINDOW_S)
@@ -520,8 +629,11 @@ class Settle:
 
 
 def settle_slot(held) -> bool:
-    return (isinstance(held, Slot) and (held.level, held.source, held.count)
-            == (WorkLevel.BULK, "settle_check", 1))
+    return isinstance(held, Slot) and (held.level, held.source, held.count) == (
+        WorkLevel.BULK,
+        "settle_check",
+        1,
+    )
 
 
 class HeldSeen:
@@ -551,6 +663,7 @@ class HeldSeen:
 
 # ── the cases ────────────────────────────────────────────────────────────
 
+
 def test_an_interactive_check_and_a_lone_bulk_flac_check_both_finish_around_playback(db, one_core):
     rig = one_core
     assert (rig.pool.hard_maximum, rig.pool.budget) == (1, 1)
@@ -563,29 +676,39 @@ def test_an_interactive_check_and_a_lone_bulk_flac_check_both_finish_around_play
     rig.upload_sources["upload_check"].refresh()
     start(checkers)
 
-    rig.until(lambda: rig.playback.seen and rig.waiting(WorkLevel.BULK, "upload_check") == 2,
-              "the bulk check waiting for its wide decode at budget 0")
+    rig.until(
+        lambda: rig.playback.seen and rig.waiting(WorkLevel.BULK, "upload_check") == 2,
+        "the bulk check waiting for its wide decode at budget 0",
+    )
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
     assert rig.pool.running == 0  # the wide decode waits holding no slot
 
     reviewed = stage_item(db, rig.uploads_root, content=b"reviewed-mp3")
     probe.results[reviewed["source"]] = detected("mp3", mime="audio/mpeg", container="mp3")
     rig.upload_sources["upload_check"].refresh()
-    rig.until(lambda: item_row(db, reviewed)["state"] == "review_ready",
-              "the interactive check at budget 0")
+    rig.until(
+        lambda: item_row(db, reviewed)["state"] == "review_ready",
+        "the interactive check at budget 0",
+    )
     assert item_row(db, bulk)["state"] == "validating"
     assert compute.running == {reviewed["source"]: 1}
 
     rig.playback.end()
-    rig.until(lambda: item_row(db, bulk)["state"] == "committing", "the bulk FLAC check after the playback")
+    rig.until(
+        lambda: item_row(db, bulk)["state"] == "committing",
+        "the bulk FLAC check after the playback",
+    )
     assert compute.running[bulk["source"]] == WIDE_DECODE_SLOTS  # granted alone
     rig.until(lambda: rig.pool.running == 0, "every slot given back")
 
 
 def test_a_server_made_and_a_confirmed_import_both_finish_the_confirmed_one_first_around_playback(
-        db, one_core):
+    db, one_core
+):
     rig = one_core
-    server_made = commit_of(db, rig.music, bulk=True, content=b"server-made-flac", identity=NOT_CURRENT)
+    server_made = commit_of(
+        db, rig.music, bulk=True, content=b"server-made-flac", identity=NOT_CURRENT
+    )
     real_claim = db.claim_upload_commit
 
     def claim(**kwargs):
@@ -599,19 +722,28 @@ def test_a_server_made_and_a_confirmed_import_both_finish_the_confirmed_one_firs
     rig.upload_sources["upload_import"].refresh()
     start(importers)
 
-    rig.until(lambda: rig.playback.seen and rig.waiting(WorkLevel.BULK, "upload_import") >= 1
-              and rig.pool.running == 0,
-              "the server-made import waiting for its wide decode at budget 0")
+    rig.until(
+        lambda: (
+            rig.playback.seen
+            and rig.waiting(WorkLevel.BULK, "upload_import") >= 1
+            and rig.pool.running == 0
+        ),
+        "the server-made import waiting for its wide decode at budget 0",
+    )
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
 
     confirmed = commit_of(db, rig.music, content=b"confirmed-mp3", meta=LOSSY)
     rig.upload_sources["upload_import"].refresh()
-    rig.until(lambda: item_row(db, confirmed)["state"] == "imported", "the confirmed import at budget 0")
+    rig.until(
+        lambda: item_row(db, confirmed)["state"] == "imported", "the confirmed import at budget 0"
+    )
     assert item_row(db, server_made)["state"] == "committing"
 
     rig.playback.end()
-    rig.until(lambda: item_row(db, server_made)["state"] == "imported",
-              "the server-made import after the playback")
+    rig.until(
+        lambda: item_row(db, server_made)["state"] == "imported",
+        "the server-made import after the playback",
+    )
     rig.until(lambda: rig.pool.running == 0, "every slot given back")
 
 
@@ -639,7 +771,9 @@ def test_an_import_folder_file_and_an_archive_both_finish_around_playback(one_co
     def run(name, path):
         thread = threading.Thread(
             target=lambda: results.__setitem__(name, watcher.process_file_after_stable(path)),
-            name=name, daemon=True)
+            name=name,
+            daemon=True,
+        )
         thread.start()
         return thread
 
@@ -648,8 +782,10 @@ def test_an_import_folder_file_and_an_archive_both_finish_around_playback(one_co
     rig.playback.start()
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
     threads.append(run("archive", archive))
-    rig.until(lambda: rig.waiting(WorkLevel.BULK, "import_folder") == 1,
-              "the archive asking for its pool slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.BULK, "import_folder") == 1,
+        "the archive asking for its pool slot",
+    )
     # Its unpack slot first, holding no pool slot; then its one pool slot.
     assert rig.events_of("archive") == [("unpack slot",), ("pool slot", "import_folder")]
 
@@ -669,35 +805,51 @@ def test_an_import_folder_file_and_an_archive_both_finish_around_playback(one_co
 
 
 def test_a_checker_waiting_for_the_token_on_the_only_slot_and_a_match_step_both_finish(
-        db, tmp_path, one_core):
+    db, tmp_path, one_core
+):
     rig = one_core
     token = rig.pool.matcher_token
     assert token.try_take()  # an earlier lookup holds the token
     reviewed = stage_item(db, rig.uploads_root, content=b"reviewed-mp3")
-    checkers = rig.checkers(probe=FakeProbe(LOSSY), compute=FakeCompute(), fingerprinter=FINGERPRINTER)
+    checkers = rig.checkers(
+        probe=FakeProbe(LOSSY), compute=FakeCompute(), fingerprinter=FINGERPRINTER
+    )
     rig.upload_sources["upload_check"].refresh()
     start(checkers)
-    rig.until(lambda: token.waiting == 1 and rig.pool.running == 1,
-              "the checker holding the only slot and waiting for the token")
+    rig.until(
+        lambda: token.waiting == 1 and rig.pool.running == 1,
+        "the checker holding the only slot and waiting for the token",
+    )
 
     match_id = _match_only(db, tmp_path)
     start(rig.identity_workers())
-    rig.until(lambda: rig.waiting(WorkLevel.MAINTENANCE, "identity") == 1,
-              "the match step asking for a slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.MAINTENANCE, "identity") == 1,
+        "the match step asking for a slot",
+    )
     assert rig.pool.running == 1  # the match step waits holding nothing
 
     rig.playback.start()
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
     token.release()  # the earlier lookup ends
     rig.until(lambda: item_row(db, reviewed)["state"] == "review_ready", "the checker")
-    assert identity(db, match_id)["match_state"] == "pending"  # budget 0: the match step still waits
+    assert (
+        identity(db, match_id)["match_state"] == "pending"
+    )  # budget 0: the match step still waits
 
     rig.playback.end()
-    rig.until(lambda: identity(db, match_id)["match_state"] == "current", "the match step after the playback")
-    rig.until(lambda: rig.pool.running == 0 and not token.held, "every slot and the token given back")
+    rig.until(
+        lambda: identity(db, match_id)["match_state"] == "current",
+        "the match step after the playback",
+    )
+    rig.until(
+        lambda: rig.pool.running == 0 and not token.held, "every slot and the token given back"
+    )
 
 
-def test_a_conversion_and_a_tag_edit_with_a_file_write_both_finish_around_playback(one_core, monkeypatch):
+def test_a_conversion_and_a_tag_edit_with_a_file_write_both_finish_around_playback(
+    one_core, monkeypatch
+):
     rig = one_core
     edit = TagEdit(rig, monkeypatch)
     ran: list[tuple] = []
@@ -708,8 +860,10 @@ def test_a_conversion_and_a_tag_edit_with_a_file_write_both_finish_around_playba
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
 
     answer = edit.in_thread("New")
-    rig.until(lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
-              "the tag edit waiting behind the running conversion")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
+        "the tag edit waiting behind the running conversion",
+    )
     assert edit.writes == []
     finish.set()
     rig.until(lambda: edited(answer), "the tag edit at budget 0")
@@ -726,7 +880,9 @@ def test_a_conversion_and_a_tag_edit_with_a_file_write_both_finish_around_playba
     assert rig.pool.snapshot().finished["conversion"] == 1
 
 
-def test_behind_twenty_queued_conversions_a_tag_edit_is_granted_after_at_most_one(one_core, monkeypatch):
+def test_behind_twenty_queued_conversions_a_tag_edit_is_granted_after_at_most_one(
+    one_core, monkeypatch
+):
     rig = one_core
     edit = TagEdit(rig, monkeypatch)
     ran: list[tuple] = []
@@ -735,22 +891,30 @@ def test_behind_twenty_queued_conversions_a_tag_edit_is_granted_after_at_most_on
     convert(rig, ran, first)
     for _ in range(queued):
         convert(rig, ran)
-    rig.until(lambda: len(ran) == 1 and rig.waiting(WorkLevel.INTERACTIVE, "conversion") == queued,
-              "one conversion running and twenty queued")
+    rig.until(
+        lambda: len(ran) == 1 and rig.waiting(WorkLevel.INTERACTIVE, "conversion") == queued,
+        "one conversion running and twenty queued",
+    )
     rig.playback.start()
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
 
     asked_at = rig.pool._grants
     answer = edit.in_thread("New")
-    rig.until(lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1, "the tag edit asking for its slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
+        "the tag edit asking for its slot",
+    )
     assert rig.pool._grants == asked_at
     every_grant = asked_at + queued + 1  # the running conversion, the queued ones and the tag edit
     first.set()
     # The ordering bound is measured on the pool's record of the tag edit's
     # grant: the answer comes only after the route gave its slot back, and the
     # queued conversions go on being granted from then on.
-    rig.until(lambda: rig.pool._granted_at[WorkLevel.INTERACTIVE].get("tag_edit") is not None,
-              "the tag edit behind the conversions", grants=asked_at + 2)
+    rig.until(
+        lambda: rig.pool._granted_at[WorkLevel.INTERACTIVE].get("tag_edit") is not None,
+        "the tag edit behind the conversions",
+        grants=asked_at + 2,
+    )
     # Not an ordering bound: every grant this case makes.
     rig.until(lambda: edited(answer), "the tag edit's answer", grants=every_grant)
     [(held, granted_at, _)] = edit.writes
@@ -766,7 +930,8 @@ def test_behind_twenty_queued_conversions_a_tag_edit_is_granted_after_at_most_on
 
 
 def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_then_succeeds(
-        one_core, monkeypatch):
+    one_core, monkeypatch
+):
     rig = one_core
     edit = TagEdit(rig, monkeypatch)
     before = edit.track()
@@ -778,15 +943,26 @@ def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_th
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
 
     answer = edit.in_thread("New")
-    rig.until(lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1, "the tag edit asking for its slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
+        "the tag edit asking for its slot",
+    )
     rig.clock.advance(tracks_router.TAG_EDIT_SLOT_WAIT_S)
     rig.until(lambda: "answer" in answer, "the tag edit's answer after its wait")
     busy = answer["answer"]
     assert isinstance(busy, HTTPException), busy
-    assert (busy.status_code, busy.headers, busy.detail) == (503, {"Retry-After": "5"}, BUSY_BODY["detail"])
+    assert (busy.status_code, busy.headers, busy.detail) == (
+        503,
+        {"Retry-After": "5"},
+        BUSY_BODY["detail"],
+    )
     assert edit.writes == []
     after = edit.track()
-    assert (after.metadata.title, after.revision, after.file_path) == ("Old", before.revision, before.file_path)
+    assert (after.metadata.title, after.revision, after.file_path) == (
+        "Old",
+        before.revision,
+        before.file_path,
+    )
     assert Path(before.file_path).read_bytes() == b"m4a audio"
     assert rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 0
 
@@ -802,7 +978,8 @@ def test_a_tag_edit_without_its_slot_in_time_answers_busy_and_changes_nothing_th
 
 
 def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_request_waiting(
-        one_core, monkeypatch):
+    one_core, monkeypatch
+):
     rig = one_core
     coordinator = rig.playback.coordinator
     playback_transcode = coordinator.transcode_fn
@@ -831,8 +1008,10 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
     edit = TagEdit(rig, monkeypatch)
     for uuid_id in ("w1", "w2", "w3", "w4"):
         coordinator.warm_imported(uuid_id, ADMIN_OWNER)
-    rig.until(lambda: len(warmed) == 1 and rig.waiting(WorkLevel.MAINTENANCE, "warmup") == 3,
-              "one warm-up running and three waiting")
+    rig.until(
+        lambda: len(warmed) == 1 and rig.waiting(WorkLevel.MAINTENANCE, "warmup") == 3,
+        "one warm-up running and three waiting",
+    )
 
     # An interactive job beside the warm-up, and a tag edit waiting behind it.
     ran: list[tuple] = []
@@ -840,12 +1019,17 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
     convert(rig, ran, finish)
     rig.until(lambda: len(ran) == 1, "the conversion beside the warm-up")
     answer = edit.in_thread("New")
-    rig.until(lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1, "the tag edit asking for its slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.INTERACTIVE, "tag_edit") == 1,
+        "the tag edit asking for its slot",
+    )
     warm_ups_at_request = len(warmed)
 
     warm_go.set()
     rig.until(lambda: rig.pool.running == 1, "the running warm-up ending")
-    assert rig.waiting(WorkLevel.MAINTENANCE, "warmup") == 3, "a warm-up took the slot an interactive request waits for"
+    assert rig.waiting(WorkLevel.MAINTENANCE, "warmup") == 3, (
+        "a warm-up took the slot an interactive request waits for"
+    )
     assert "answer" not in answer
 
     rig.playback.start()
@@ -857,7 +1041,9 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
     assert rig.waiting(WorkLevel.MAINTENANCE, "warmup") == 3  # budget 0: the warm-ups wait
 
     rig.playback.end()
-    rig.until(lambda: len(warmed) == 4 and rig.pool.running == 0, "every warm-up after the playback")
+    rig.until(
+        lambda: len(warmed) == 4 and rig.pool.running == 0, "every warm-up after the playback"
+    )
     assert warmed == [(WorkLevel.MAINTENANCE, "warmup", 1, True)] * 4
     assert len(probed) == 4
     assert all(isinstance(held, Slot) and held.level is WorkLevel.MAINTENANCE for held in probed)
@@ -866,7 +1052,8 @@ def test_library_warm_up_advances_at_maintenance_and_never_keeps_an_interactive_
 
 
 def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_through_the_ageing_turn(
-        db, tmp_path, one_core, monkeypatch):
+    db, tmp_path, one_core, monkeypatch
+):
     rig = one_core
     pool = rig.pool
     file = tmp_path / "identity" / "a.mp3"
@@ -885,6 +1072,7 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
             steps.append((step, pool.running, len(_bulk_holding(bulk))))
             in_step.set()
             step_go.wait(WAIT_S)
+
         return mid
 
     compute, prints = FakeHash(), FakeFingerprinter()
@@ -911,13 +1099,18 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
         assert in_step.wait(WAIT_S), f"the {step} did not start after its grant"
         in_step.clear()
         step_go.set()
-        rig.until(lambda: len(_bulk_holding(bulk)) == 1, f"bulk work taking the slot back after the {step}",
-                  grants=60)
+        rig.until(
+            lambda: len(_bulk_holding(bulk)) == 1,
+            f"bulk work taking the slot back after the {step}",
+            grants=60,
+        )
         order.append("B")
         step_go.clear()
 
     start(rig.identity_workers(compute=compute, fingerprinter=prints))
-    rig.until(lambda: rig.waiting(WorkLevel.MAINTENANCE, "identity") == 1, "the hash asking for its slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.MAINTENANCE, "identity") == 1, "the hash asking for its slot"
+    )
     for _ in range(4):
         next_grant()
     rig.clock.advance(AGEING_S - 1)
@@ -932,9 +1125,14 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
         assert order[-1] == "M", f"the {step} was not granted within four bulk grants: {order}"
         run_step(step)
         if step != "match":
-            rig.until(lambda: rig.waiting(WorkLevel.MAINTENANCE, "identity") == 1,
-                      f"the step after the {step} asking for its slot", grants=60)
-    rig.until(lambda: identity(db, uuid_id)["match_state"] == "current", "the match written", grants=60)
+            rig.until(
+                lambda: rig.waiting(WorkLevel.MAINTENANCE, "identity") == 1,
+                f"the step after the {step} asking for its slot",
+                grants=60,
+            )
+    rig.until(
+        lambda: identity(db, uuid_id)["match_state"] == "current", "the match written", grants=60
+    )
     for _ in range(4):
         next_grant()
 
@@ -943,15 +1141,24 @@ def test_under_endless_bulk_work_a_hash_a_fingerprint_and_a_match_each_come_thro
     assert steps == [("hash", 1, 0), ("fingerprint", 1, 0), ("match", 1, 0)]
     for call in compute.calls + prints.calls:
         held = call["held"]
-        assert isinstance(held, Slot) and (held.level, held.source) == (WorkLevel.MAINTENANCE, "identity")
+        assert isinstance(held, Slot) and (held.level, held.source) == (
+            WorkLevel.MAINTENANCE,
+            "identity",
+        )
     row = identity(db, uuid_id)
-    assert (row["exact_state"], row["fp_state"], row["match_state"]) == ("current", "current", "current")
+    assert (row["exact_state"], row["fp_state"], row["match_state"]) == (
+        "current",
+        "current",
+        "current",
+    )
     _bulk_holding(bulk)[0].slot.release(finished=True)
     assert pool.running == 0
     assert pool.snapshot().finished["identity"] == 3
 
 
-def test_a_settled_file_is_probed_under_a_bulk_slot_and_its_refresh_is_written(one_core, monkeypatch):
+def test_a_settled_file_is_probed_under_a_bulk_slot_and_its_refresh_is_written(
+    one_core, monkeypatch
+):
     rig = one_core
     settle = Settle(rig, monkeypatch)
     settle.changed()
@@ -969,14 +1176,18 @@ def test_a_settled_file_is_probed_under_a_bulk_slot_and_its_refresh_is_written(o
 
 
 def test_at_budget_zero_the_settle_check_waits_holding_no_lock_and_no_slot_then_goes_on(
-        one_core, monkeypatch, _lock_order_guard):
+    one_core, monkeypatch, _lock_order_guard
+):
     rig = one_core
     settle = Settle(rig, monkeypatch)
     rig.playback.start()
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)]
     settle.changed()
     thread = settle.in_thread()
-    rig.until(lambda: rig.waiting(WorkLevel.BULK, "settle_check") == 1, "the settle check asking for its slot")
+    rig.until(
+        lambda: rig.waiting(WorkLevel.BULK, "settle_check") == 1,
+        "the settle check asking for its slot",
+    )
 
     assert settle.probes == []
     assert rig.pool.running == 0  # it waits holding no slot
@@ -993,7 +1204,8 @@ def test_at_budget_zero_the_settle_check_waits_holding_no_lock_and_no_slot_then_
 
 
 def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no_tool_refused(
-        db, tmp_path, one_core, monkeypatch):
+    db, tmp_path, one_core, monkeypatch
+):
     rig = one_core
     seen = HeldSeen(monkeypatch)
     # The first playback runs while everything is queued: the budget is 0.
@@ -1004,11 +1216,14 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     # probe the second playback begins; a confirmed and a server-made import.
     bulk = stage_bulk(db, rig.uploads_root, content=b"fast-upload-flac")
     reviewed = stage_item(db, rig.uploads_root, content=b"reviewed-mp3")
-    probe = ByPathProbe({reviewed["source"]: detected("mp3", mime="audio/mpeg", container="mp3")},
-                        detected("flac"))
+    probe = ByPathProbe(
+        {reviewed["source"]: detected("mp3", mime="audio/mpeg", container="mp3")}, detected("flac")
+    )
     probe.mids[bulk["source"]] = rig.playback.start
     confirmed = commit_of(db, rig.music, content=b"confirmed-mp3", meta=LOSSY)
-    server_made = commit_of(db, rig.music, bulk=True, content=b"server-made-flac", identity=NOT_CURRENT)
+    server_made = commit_of(
+        db, rig.music, bulk=True, content=b"server-made-flac", identity=NOT_CURRENT
+    )
     checkers = rig.checkers(probe=probe, compute=FakeCompute())
     importers = rig.importers()
 
@@ -1038,8 +1253,11 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     watched: dict[str, bool] = {}
 
     def watch(name, path):
-        threading.Thread(target=lambda: watched.__setitem__(name, watcher.process_file_after_stable(path)),
-                         name=name, daemon=True).start()
+        threading.Thread(
+            target=lambda: watched.__setitem__(name, watcher.process_file_after_stable(path)),
+            name=name,
+            daemon=True,
+        ).start()
 
     # Warm-up, a conversion, a tag edit and the settle check.
     coordinator = rig.playback.coordinator
@@ -1079,30 +1297,45 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     answer = edit.in_thread("New")
 
     # At budget 0 the interactive work finishes, one job at a time; the rest waits.
-    rig.until(lambda: edited(answer) and len(ran) == 1
-              and item_row(db, reviewed)["state"] == "review_ready"
-              and item_row(db, confirmed)["state"] == "imported",
-              "the interactive work during the first playback", grants=ALL_GRANTS)
+    rig.until(
+        lambda: (
+            edited(answer)
+            and len(ran) == 1
+            and item_row(db, reviewed)["state"] == "review_ready"
+            and item_row(db, confirmed)["state"] == "imported"
+        ),
+        "the interactive work during the first playback",
+        grants=ALL_GRANTS,
+    )
     assert item_row(db, bulk)["state"] == "validating"
     assert item_row(db, server_made)["state"] == "committing"
     assert settle.probes == [] and warmed == [] and organized == []
     rig.playback.end()
 
-    rig.until(lambda: len(rig.playback.seen) == 2, "the second playback, begun inside the bulk check",
-              grants=ALL_GRANTS)
+    rig.until(
+        lambda: len(rig.playback.seen) == 2,
+        "the second playback, begun inside the bulk check",
+        grants=ALL_GRANTS,
+    )
     rig.playback.end()
 
     def finished() -> bool:
         row = identity(db, hashed)
-        return (item_row(db, bulk)["state"] == "imported"
-                and item_row(db, server_made)["state"] == "imported"
-                and watched == {"loose-file": True, "archive": True}
-                and (row["exact_state"], row["fp_state"], row["match_state"]) == ("current",) * 3
-                and len(warmed) == 2 and not settling.is_alive())
+        return (
+            item_row(db, bulk)["state"] == "imported"
+            and item_row(db, server_made)["state"] == "imported"
+            and watched == {"loose-file": True, "archive": True}
+            and (row["exact_state"], row["fp_state"], row["match_state"]) == ("current",) * 3
+            and len(warmed) == 2
+            and not settling.is_alive()
+        )
 
     rig.until(finished, "every kind of work", grants=ALL_GRANTS)
-    rig.until(lambda: rig.pool.running == 0 and not any(rig.pool.snapshot().waiting.values()),
-              "nothing running and nothing waiting", grants=ALL_GRANTS)
+    rig.until(
+        lambda: rig.pool.running == 0 and not any(rig.pool.snapshot().waiting.values()),
+        "nothing running and nothing waiting",
+        grants=ALL_GRANTS,
+    )
 
     assert rig.playback.seen == [(1, 0, ToolLane.PLAYBACK)] * 2
     assert sorted(organized) == ["a.mp3", "b.mp3", "song.mp3"]
@@ -1113,6 +1346,8 @@ def test_every_kind_of_work_queued_at_once_finishes_around_two_playbacks_with_no
     assert all(isinstance(held, Slot) and held.level is WorkLevel.MAINTENANCE for held in warmed)
     # No tool call was refused: every one was handed a live slot or the playback lane.
     assert seen.refused == []
-    assert seen.held and all(held is ToolLane.PLAYBACK or isinstance(held, Slot) for held in seen.held)
+    assert seen.held and all(
+        held is ToolLane.PLAYBACK or isinstance(held, Slot) for held in seen.held
+    )
     snapshot = rig.pool.snapshot()
     assert sum(snapshot.running.values()) == 0 and not any(snapshot.waiting.values())

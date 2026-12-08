@@ -38,16 +38,28 @@ def _file(music, name="a.flac", content=b"audio bytes"):
 
 def _settled(db, path, **values):
     """A track whose exact layer is current and whose fingerprint is pending."""
-    row = {"exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": bytes_digest(path),
-           "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-           "fp_state": "pending", "match_state": "current", "generation": 2}
+    row = {
+        "exact_state": "current",
+        "exact_kind": "pcm_sha256",
+        "exact_digest": bytes_digest(path),
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "bits_per_sample": 16,
+        "fp_state": "pending",
+        "match_state": "current",
+        "generation": 2,
+    }
     row.update(values)
     return add_track(db, path, identity=row)
 
 
 def _fingerprint_row(db, uuid_id):
-    rows = sql_dicts(db, "SELECT backend, algorithm, duration_s, item_count, data FROM track_audio_fingerprint "
-                         "WHERE uuid_id = ?", (uuid_id,))
+    rows = sql_dicts(
+        db,
+        "SELECT backend, algorithm, duration_s, item_count, data FROM track_audio_fingerprint "
+        "WHERE uuid_id = ?",
+        (uuid_id,),
+    )
     return rows[0] if rows else None
 
 
@@ -67,15 +79,30 @@ def test_a_pending_fingerprint_is_computed_stored_and_re_queues_matching(db, mus
     worker.process_one()
 
     row = identity(db, uuid_id)
-    assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == ("current", "chromaprint-2", "pending")
+    assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
+        "current",
+        "chromaprint-2",
+        "pending",
+    )
     assert (row["attempts"], row["next_attempt_at"], row["failure_reason"]) == (0, None, None)
-    assert (row["exact_state"], row["exact_digest"], row["generation"]) == ("current", bytes_digest(path), 2)
+    assert (row["exact_state"], row["exact_digest"], row["generation"]) == (
+        "current",
+        bytes_digest(path),
+        2,
+    )
     assert _fingerprint_row(db, uuid_id) == {
-        "backend": "fakeprint", "algorithm": "chromaprint-2", "duration_s": 30.0, "item_count": 200,
+        "backend": "fakeprint",
+        "algorithm": "chromaprint-2",
+        "duration_s": 30.0,
+        "item_count": 200,
         "data": VARIED_BLOB,
     }
     [call] = fp.calls
-    assert (call["path"], call["low_priority"], call["registry"]) == (str(path), True, worker.registry)
+    assert (call["path"], call["low_priority"], call["registry"]) == (
+        str(path),
+        True,
+        worker.registry,
+    )
     assert call["job_id"] is not None
 
 
@@ -87,17 +114,29 @@ def test_a_low_information_print_is_stored_without_re_queueing_matching(db, musi
 
     row = identity(db, uuid_id)
     assert (row["fp_state"], row["fp_algorithm"], row["match_state"]) == (
-        "low_information", "chromaprint-2", "current")
+        "low_information",
+        "chromaprint-2",
+        "current",
+    )
     assert _fingerprint_row(db, uuid_id)["data"] == FLAT_BLOB
 
 
-@pytest.mark.parametrize("result", [
-    RawFingerprint(VARIED_ITEMS[:50], 7.0), FingerprintFailure("empty_fingerprint"),
-], ids=["few-items", "empty"])
+@pytest.mark.parametrize(
+    "result",
+    [
+        RawFingerprint(VARIED_ITEMS[:50], 7.0),
+        FingerprintFailure("empty_fingerprint"),
+    ],
+    ids=["few-items", "empty"],
+)
 def test_a_too_short_print_stores_no_blob_and_is_final(db, music, result):
     uuid_id = _settled(db, _file(music))
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')", (uuid_id,))
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+        "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
+        (uuid_id,),
+    )
     fp = FakeFingerprinter()
     fp.results.append(result)
     worker = _worker(db, fp)
@@ -106,7 +145,11 @@ def test_a_too_short_print_stores_no_blob_and_is_final(db, music, result):
     later = worker.process_one()
 
     row = identity(db, uuid_id)
-    assert (row["fp_state"], row["fp_algorithm"], row["attempts"]) == ("too_short", "chromaprint-2", 0)
+    assert (row["fp_state"], row["fp_algorithm"], row["attempts"]) == (
+        "too_short",
+        "chromaprint-2",
+        0,
+    )
     assert _fingerprint_row(db, uuid_id) is None
     assert len(fp.calls) == 1 and later.outcome == "idle"
 
@@ -123,8 +166,12 @@ def test_an_unknown_tool_duration_stores_the_tracks_known_duration(db, music):
 
 def test_an_unsupported_exact_layer_still_gets_a_fingerprint(db, music):
     path = _file(music, "a.opus")
-    uuid_id = add_track(db, path, codec="opus", identity={
-        "exact_state": "unsupported", "fp_state": "pending", "match_state": "current"})
+    uuid_id = add_track(
+        db,
+        path,
+        codec="opus",
+        identity={"exact_state": "unsupported", "fp_state": "pending", "match_state": "current"},
+    )
     _worker(db).process_one()
     assert identity(db, uuid_id)["fp_state"] == "current"
 
@@ -138,9 +185,17 @@ def test_the_written_tool_versions_are_the_workers(db, music):
 def test_a_track_of_another_owner_is_fingerprinted_under_its_owner(db, music):
     other = add_test_user(db, "alex")
     path = _file(music)
-    uuid_id = add_track(db, path, owner_id=other, identity={
-        "exact_state": "current", "exact_digest": bytes_digest(path), "fp_state": "pending",
-        "match_state": "current"})
+    uuid_id = add_track(
+        db,
+        path,
+        owner_id=other,
+        identity={
+            "exact_state": "current",
+            "exact_digest": bytes_digest(path),
+            "fp_state": "pending",
+            "match_state": "current",
+        },
+    )
     _worker(db).process_one()
     assert identity(db, uuid_id)["fp_state"] == "current"
     assert _fingerprint_row(db, uuid_id) is not None
@@ -160,7 +215,11 @@ def test_a_new_track_is_hashed_then_fingerprinted_then_matched_once(db, music):
     assert outcomes == ["written", "written", "matched", "idle"]
     assert (len(compute.calls), len(fp.calls)) == (1, 1)
     row = identity(db, uuid_id)
-    assert (row["exact_state"], row["fp_state"], row["match_state"]) == ("current", "current", "current")
+    assert (row["exact_state"], row["fp_state"], row["match_state"]) == (
+        "current",
+        "current",
+        "current",
+    )
 
 
 def test_the_exact_step_never_runs_the_fingerprinter(db, music):
@@ -179,8 +238,14 @@ def test_without_a_fingerprinter_a_pending_print_is_never_computed(db, music):
 
 
 def test_matching_does_not_wait_for_a_print_in_backoff(db, music):
-    uuid_id = _settled(db, _file(music), match_state="pending", attempts=1,
-                       next_attempt_at=10**10, failure_reason="timeout")
+    uuid_id = _settled(
+        db,
+        _file(music),
+        match_state="pending",
+        attempts=1,
+        next_attempt_at=10**10,
+        failure_reason="timeout",
+    )
     fp = FakeFingerprinter()
     assert _worker(db, fp).process_one().outcome == "matched"
     assert fp.calls == []

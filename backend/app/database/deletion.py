@@ -81,9 +81,7 @@ class DeletionPart(DatabaseCore):
             return True
         return DeletionPart._is_pending_deletion_in(conn, uuid_id, owner)
 
-    def get_deletion_preview_facts(
-        self, uuid_ids: list[str], *, owner_id: int
-    ) -> dict[str, dict]:
+    def get_deletion_preview_facts(self, uuid_ids: list[str], *, owner_id: int) -> dict[str, dict]:
         """What the deletion preview needs per requested UUID, for the owner only:
         a live track (state, revision, title, artist, album, file_path, busy), an
         own tombstone (state, revision), else absent. Writes nothing."""
@@ -184,9 +182,7 @@ class DeletionPart(DatabaseCore):
                     " LEFT JOIN trackmetadata m ON m.uuid_id = t.uuid_id",
                     (owner, op, index, revision, uuid_id, owner),
                 )
-            self._set_operation_result_in(
-                conn, owner_id=owner, operation_uuid=op, result_ref=op
-            )
+            self._set_operation_result_in(conn, owner_id=owner, operation_uuid=op, result_ref=op)
         return True
 
     def claim_next_deletion_item(self, *, boot_id: str) -> dict | None:
@@ -250,8 +246,14 @@ class DeletionPart(DatabaseCore):
                 " WHERE owner_id = ? AND operation_uuid = ? AND uuid_id = ?"
                 " AND status = 'running' AND lease_boot_id = ?",
                 (
-                    status, error_code, tombstone_revision, json.dumps(details),
-                    owner_id, operation_uuid, uuid_id, boot_id,
+                    status,
+                    error_code,
+                    tombstone_revision,
+                    json.dumps(details),
+                    owner_id,
+                    operation_uuid,
+                    uuid_id,
+                    boot_id,
                 ),
             )
             if cursor.rowcount != 1:
@@ -328,8 +330,17 @@ class DeletionPart(DatabaseCore):
                 " stage, created_at, updated_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'intent', ?, ?)",
                 (
-                    owner, operation_uuid, uuid_id, str(original_path), quarantine_path,
-                    base_revision, *src, cover_art_id, 1 if master_missing else 0, now, now,
+                    owner,
+                    operation_uuid,
+                    uuid_id,
+                    str(original_path),
+                    quarantine_path,
+                    base_revision,
+                    *src,
+                    cover_art_id,
+                    1 if master_missing else 0,
+                    now,
+                    now,
                 ),
             )
         return "ok"
@@ -387,9 +398,7 @@ class DeletionPart(DatabaseCore):
                 raise RuntimeError("deletion journal row is missing")
         return revision
 
-    def clear_deletion_journal(
-        self, *, owner_id: int, operation_uuid: str, uuid_id: str
-    ) -> bool:
+    def clear_deletion_journal(self, *, owner_id: int, operation_uuid: str, uuid_id: str) -> bool:
         """Drop an uncommitted journal row (never a committed one); True iff
         one row went."""
         owner = _require_owner(owner_id)

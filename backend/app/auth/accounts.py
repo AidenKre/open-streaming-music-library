@@ -81,12 +81,12 @@ def register(database, settings, username: str, password: str) -> AuthResult:
         check=lambda conn: signup_policy.check(conn, settings),
         choose_folder=choose_folder,
     )
-    return AuthResult(
-        tokens=tokens, user=account_user(user), folder_choice=chosen[-1]
-    )
+    return AuthResult(tokens=tokens, user=account_user(user), folder_choice=chosen[-1])
 
 
-def _after_a_concurrent_rehash(database, settings, user: dict, password: str, session: dict) -> bool:
+def _after_a_concurrent_rehash(
+    database, settings, user: dict, password: str, session: dict
+) -> bool:
     """The session insert was refused: another sign-in may have stored its own
     rehash of this same password between our verify and our insert (whether or
     not we could rehash). Only when the stored hash changed to one at today's
@@ -130,6 +130,4 @@ def login(database, settings, username: str, password: str) -> AuthResult:
         user_id=user["id"], verified_hash=user["password_hash"], new_hash=new_hash, **session
     ) and not _after_a_concurrent_rehash(database, settings, user, password, session):
         raise InvalidCredentials("invalid credentials")
-    return AuthResult(
-        tokens=tokens, user=account_user(user), folder_choice=None
-    )
+    return AuthResult(tokens=tokens, user=account_user(user), folder_choice=None)

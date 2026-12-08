@@ -118,7 +118,10 @@ def report_permission_refusal(*, user_id, root, path, attempt, exc) -> None:
         operator_logger.warning(
             'Permission refused for user %s on "%s" in the music folder: the server tried to %s,'
             ' and the system answered "%s".',
-            user_id, shown, attempt, text,
+            user_id,
+            shown,
+            attempt,
+            text,
         )
     elif admitted == "full":
         operator_logger.warning(

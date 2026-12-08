@@ -54,7 +54,8 @@ def _world(tmp_path, monkeypatch, name="song.m4a"):
     catalog values and settled identity, with the tag writer stood in (the
     marker writer the conversion tests use, bound to the real signature)."""
     monkeypatch.setattr(
-        track_editor, "write_metadata_tags", bound_to(metadata.write_metadata_tags)(_write_tags))
+        track_editor, "write_metadata_tags", bound_to(metadata.write_metadata_tags)(_write_tags)
+    )
     library = tmp_path / "music"
     audio = library / "owner" / "Art" / name
     write_master(audio, "aac_edit_source", title="Old", artist="Art")
@@ -86,7 +87,10 @@ def _editor(library, pending):
 
 def _move_edit(editor, db, track, artist="New"):
     return editor.apply_edit(
-        _lib(db), track.uuid_id, {"artist": artist}, db.get_track_by_uuid(track.uuid_id).revision,
+        _lib(db),
+        track.uuid_id,
+        {"artist": artist},
+        db.get_track_by_uuid(track.uuid_id).revision,
         WriteMode.db_and_master,
     )
 
@@ -110,8 +114,11 @@ def _flush_failed_edit(tmp_path, monkeypatch, caplog=None):
 # --- the writers wait for the durable point --------------------------------------------------------
 
 
-@pytest.mark.parametrize("failure", [False, sqlite3.OperationalError("database is locked")],
-                         ids=["answers-false", "raises"])
+@pytest.mark.parametrize(
+    "failure",
+    [False, sqlite3.OperationalError("database is locked")],
+    ids=["answers-false", "raises"],
+)
 def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
     tmp_path, monkeypatch, caplog, failure
 ):
@@ -137,9 +144,12 @@ def test_a_failed_flush_keeps_the_old_master_and_the_row_and_the_edit_succeeds(
 # --- a later edit, conversion or idle pass settles it ----------------------------------------------
 
 
-def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds(tmp_path, monkeypatch):
+def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds(
+    tmp_path, monkeypatch
+):
     library, audio, original, dest, db, track, pending, editor, _ = _flush_failed_edit(
-        tmp_path, monkeypatch)
+        tmp_path, monkeypatch
+    )
     assert audio.read_bytes() == original and len(db.list_journal_entries()) == 1
     _durable(monkeypatch, db, [True])
 
@@ -153,7 +163,8 @@ def test_the_next_edit_of_the_track_deletes_the_old_master_once_a_flush_succeeds
 
 def test_an_old_master_that_vanished_meanwhile_lets_the_row_go(tmp_path, monkeypatch):
     library, audio, original, dest, db, track, pending, editor, _ = _flush_failed_edit(
-        tmp_path, monkeypatch)
+        tmp_path, monkeypatch
+    )
     audio.unlink()
     _durable(monkeypatch, db, [True])
 
@@ -186,7 +197,8 @@ def _rewritten_same_inode(path, data):
 
 
 @pytest.mark.parametrize(
-    "change", [_recreated, _replaced_by_rename, _rewritten_same_inode],
+    "change",
+    [_recreated, _replaced_by_rename, _rewritten_same_inode],
     ids=["unlinked-and-recreated", "another-file-renamed-onto-it", "rewritten-in-place"],
 )
 @pytest.mark.parametrize("settle", ["finisher", "next-edit"])
@@ -197,7 +209,8 @@ def test_a_file_at_the_old_path_that_is_no_longer_the_same_file_is_never_deleted
     removal, or the file changed) is not the operation's old master: the running
     server leaves it and the row waits for startup."""
     library, audio, original, dest, db, track, pending, editor, _ = _flush_failed_edit(
-        tmp_path, monkeypatch)
+        tmp_path, monkeypatch
+    )
     change(audio, b"someone else's file")
     _durable(monkeypatch, db, [True])
 
@@ -215,7 +228,8 @@ def test_an_unregistered_row_of_the_same_shape_still_waits_for_startup(tmp_path,
     """Guard: only this process's own remembered rows are settled at runtime; a
     finisher that does not know the row (another process left it) defers it."""
     library, audio, original, dest, db, track, pending, editor, _ = _flush_failed_edit(
-        tmp_path, monkeypatch)
+        tmp_path, monkeypatch
+    )
     _durable(monkeypatch, db, [True])
 
     finish_kept_journal_rows(db, library, TrackLocks(), pending_old_masters=PendingOldMasters())
@@ -242,7 +256,8 @@ def _converting(tmp_path, monkeypatch, answers):
 
 def test_the_next_conversion_is_refused_while_the_flush_still_fails(tmp_path, monkeypatch):
     db, orch, coordinator, pending, source, track, job_id, _ = _converting(
-        tmp_path, monkeypatch, [False])
+        tmp_path, monkeypatch, [False]
+    )
     conv._run_submitted(coordinator)
     current = db.get_track_by_uuid(track.uuid_id)
 
@@ -319,13 +334,17 @@ def test_an_in_place_conversion_whose_flush_failed_and_whose_replace_is_refused_
     assert source.read_bytes() == original
     lines = [line for line in _operator_lines(caplog) if track.uuid_id in line]
     assert [IN_PLACE_LINE in line for line in lines] == [True]
-    assert not any("is replaced" in line or "was replaced" in line for line in _operator_lines(caplog))
+    assert not any(
+        "is replaced" in line or "was replaced" in line for line in _operator_lines(caplog)
+    )
 
 
 # --- durability ------------------------------------
 
 
-def test_a_symlinked_old_master_is_remembered_and_its_link_removed_after_a_flush(tmp_path, monkeypatch):
+def test_a_symlinked_old_master_is_remembered_and_its_link_removed_after_a_flush(
+    tmp_path, monkeypatch
+):
     """A track whose master is a symbolic link (an imported link) is
     settled at runtime too: the link name goes, the file it pointed to stays."""
     library, audio, db, track, _ = _world(tmp_path, monkeypatch)

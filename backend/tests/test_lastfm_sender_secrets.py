@@ -29,7 +29,9 @@ ANSWERS = {
 
 
 @pytest.mark.parametrize("answer", ANSWERS.values(), ids=ANSWERS.keys())
-def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(tmp_path, rig, caplog, capsys, answer):
+def test_no_answer_puts_a_secret_in_a_log_or_the_database_file(
+    tmp_path, rig, caplog, capsys, answer
+):
     caplog.set_level(logging.DEBUG)
     ana = connect_user(rig, "ana")
     queue_row(rig, ana, listened_at_s=NOW_S - 100)

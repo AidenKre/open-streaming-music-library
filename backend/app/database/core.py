@@ -55,14 +55,26 @@ ROWS_PER_TRANSACTION = 1_000
 # (generation, match_state, attempts, priority, stat_*, ...) belong to the
 # database writers.
 IDENTITY_COLUMNS: tuple[str, ...] = (
-    "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-    "bits_per_sample", "failure_reason", "computed_at", "tool_versions",
+    "exact_state",
+    "exact_kind",
+    "exact_digest",
+    "sample_rate_hz",
+    "channels",
+    "bits_per_sample",
+    "failure_reason",
+    "computed_at",
+    "tool_versions",
 )
 
 # Fingerprint-layer value columns, disjoint from IDENTITY_COLUMNS. Written by
 # identity_to_columns only for a computed FingerprintIdentity.
 FINGERPRINT_COLUMNS: tuple[str, ...] = (
-    "fp_state", "fp_algorithm", "fp_backend", "fp_duration_s", "fp_item_count", "fp_data",
+    "fp_state",
+    "fp_algorithm",
+    "fp_backend",
+    "fp_duration_s",
+    "fp_item_count",
+    "fp_data",
 )
 
 # Why a track's audio identity went stale (see _mark_audio_identity_stale_in).
@@ -177,7 +189,9 @@ def _library_identity(
 
 
 def _track_search_text(
-    title: Optional[str], artist: Optional[str], album: Optional[str],
+    title: Optional[str],
+    artist: Optional[str],
+    album: Optional[str],
     album_artist: Optional[str],
 ) -> tuple[str, str, str]:
     """The (title, artist_name, album_name) a track's ``fts_tracks`` row holds.
@@ -436,9 +450,7 @@ class DatabaseCore:
             return OpNew()
         if row[0] == kind and row[1] == digest:
             return OpReplay(row[2])
-        raise OperationConflict(
-            f"operation {key} was already used for a different request"
-        )
+        raise OperationConflict(f"operation {key} was already used for a different request")
 
     @staticmethod
     def _set_operation_result_in(conn, *, owner_id, operation_uuid, result_ref):
@@ -612,9 +624,7 @@ class DatabaseCore:
         no two writers can observe the same value. Must be called before the
         row write that stores the returned revision."""
         conn.execute("UPDATE revision_counter SET value = value + 1 WHERE id = 0")
-        return conn.execute(
-            "SELECT value FROM revision_counter WHERE id = 0"
-        ).fetchone()[0]
+        return conn.execute("SELECT value FROM revision_counter WHERE id = 0").fetchone()[0]
 
     @staticmethod
     def _bump_track_revision(conn, uuid_id: str) -> int:
@@ -622,8 +632,7 @@ class DatabaseCore:
         written so callers don't need a redundant read-back."""
         revision = DatabaseCore._next_revision(conn)
         conn.execute(
-            "UPDATE tracks SET revision = ?, last_updated = unixepoch() "
-            "WHERE uuid_id = ?",
+            "UPDATE tracks SET revision = ?, last_updated = unixepoch() WHERE uuid_id = ?",
             (revision, uuid_id),
         )
         return revision
@@ -636,6 +645,7 @@ class DatabaseCore:
         returned: a carried fingerprint (fp_* keys) is never an identity-table value."""
         # app.services imports this module
         from app.services.audio_identity import ExactUnavailable, identity_to_columns
+
         if identity is None or (
             isinstance(identity.exact, ExactUnavailable) and identity.exact.state == "failed"
         ):
@@ -668,7 +678,11 @@ class DatabaseCore:
 
     @staticmethod
     def _insert_audio_identity_in(
-        conn, uuid_id: str, identity, *, fingerprinter_present: bool,
+        conn,
+        uuid_id: str,
+        identity,
+        *,
+        fingerprinter_present: bool,
         stat: Optional[tuple[int, int, int]] = None,
     ) -> None:
         """Transaction primitive: (re)write a track's audio-identity row on the caller's
@@ -703,7 +717,9 @@ class DatabaseCore:
         if values["exact_state"] in EXACT_NOT_COMPARABLE_STATES:
             DatabaseCore._drop_open_pairs_in(conn, uuid_id, "exact")
         if identity is not None and isinstance(identity.fingerprint, FingerprintIdentity):
-            DatabaseCore._write_fingerprint_in(conn, uuid_id, fingerprint_to_columns(identity.fingerprint))
+            DatabaseCore._write_fingerprint_in(
+                conn, uuid_id, fingerprint_to_columns(identity.fingerprint)
+            )
 
     @staticmethod
     def _mark_audio_identity_stale_in(conn, uuid_id: str, reason: str) -> bool:
@@ -722,9 +738,7 @@ class DatabaseCore:
             if reason == "tag_write"
             else "CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END"
         )
-        clear_digest = (
-            "" if reason == "tag_write" else "exact_kind = NULL, exact_digest = NULL, "
-        )
+        clear_digest = "" if reason == "tag_write" else "exact_kind = NULL, exact_digest = NULL, "
         cursor = conn.execute(
             "UPDATE track_audio_identity SET generation = generation + 1, "
             "exact_state = 'pending', match_state = 'pending', priority = 0, "
@@ -738,7 +752,11 @@ class DatabaseCore:
 
     @staticmethod
     def _write_conversion_identity_in(
-        conn, uuid_id: str, identity, *, audio_unchanged: bool,
+        conn,
+        uuid_id: str,
+        identity,
+        *,
+        audio_unchanged: bool,
         stat: Optional[tuple[int, int, int]] = None,
     ) -> bool:
         """Transaction primitive: store the identity a conversion computed. UPDATE only
@@ -762,7 +780,9 @@ class DatabaseCore:
         values.update(DatabaseCore._stat_columns(values["exact_state"], stat))
         sets = [f"{n} = ?" for n in values]
         if not audio_unchanged:
-            sets.append("fp_state = CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END")
+            sets.append(
+                "fp_state = CASE WHEN fp_state = 'unavailable' THEN fp_state ELSE 'pending' END"
+            )
         else:
             # A print failed only because the exact hash could not be made
             # (stored exact 'failed', or 'pending' again after a tag-edit mark) is retried
@@ -794,10 +814,14 @@ class DatabaseCore:
             raise ValueError("fingerprint needs fp_algorithm")
         if state in ("current", "low_information"):
             duration = fp.get("fp_duration_s")
-            if (not fp.get("fp_backend") or not isinstance(fp.get("fp_data"), (bytes, bytearray))
-                    or fp.get("fp_item_count") is None
-                    or isinstance(duration, bool) or not isinstance(duration, (int, float))
-                    or not duration > 0):
+            if (
+                not fp.get("fp_backend")
+                or not isinstance(fp.get("fp_data"), (bytes, bytearray))
+                or fp.get("fp_item_count") is None
+                or isinstance(duration, bool)
+                or not isinstance(duration, (int, float))
+                or not duration > 0
+            ):
                 raise ValueError("malformed fingerprint")
 
     @classmethod
@@ -821,8 +845,14 @@ class DatabaseCore:
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uuid_id) DO UPDATE SET backend = excluded.backend, "
                 "algorithm = excluded.algorithm, duration_s = excluded.duration_s, "
                 "item_count = excluded.item_count, data = excluded.data",
-                (uuid_id, fp["fp_backend"], fp["fp_algorithm"], float(fp["fp_duration_s"]),
-                 fp["fp_item_count"], bytes(fp["fp_data"])),
+                (
+                    uuid_id,
+                    fp["fp_backend"],
+                    fp["fp_algorithm"],
+                    float(fp["fp_duration_s"]),
+                    fp["fp_item_count"],
+                    bytes(fp["fp_data"]),
+                ),
             )
         else:
             conn.execute("DELETE FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,))
@@ -839,8 +869,14 @@ class DatabaseCore:
         return cursor.rowcount > 0
 
     def _insert_track_in(
-        self, conn, track: Track, *, owner_id: int, fingerprinter_present: bool,
-        stat: Optional[tuple[int, int, int]], file_size: Optional[int],
+        self,
+        conn,
+        track: Track,
+        *,
+        owner_id: int,
+        fingerprinter_present: bool,
+        stat: Optional[tuple[int, int, int]],
+        file_size: Optional[int],
     ) -> int:
         """Insert a track and its dependent rows inside the caller's transaction.
 
@@ -851,7 +887,11 @@ class DatabaseCore:
         metadata = track.metadata
 
         artist_id, album_id = self._upsert_identity(
-            conn, owner_id, metadata.artist, metadata.album, metadata.album_artist,
+            conn,
+            owner_id,
+            metadata.artist,
+            metadata.album,
+            metadata.album_artist,
             metadata.year,
         )
         self._assert_parents_owned(conn, owner_id, artist_id, album_id)
@@ -890,9 +930,13 @@ class DatabaseCore:
 
         # The write lock is held now: the art row cannot vanish between
         # this check and the commit.
-        if metadata.cover_art_id is not None and conn.execute(
-            "SELECT 1 FROM cover_arts WHERE id = ?", (metadata.cover_art_id,)
-        ).fetchone() is None:
+        if (
+            metadata.cover_art_id is not None
+            and conn.execute(
+                "SELECT 1 FROM cover_arts WHERE id = ?", (metadata.cover_art_id,)
+            ).fetchone()
+            is None
+        ):
             raise CoverArtGone(metadata.cover_art_id)
 
         trackmetadata_entry = (
@@ -926,12 +970,18 @@ class DatabaseCore:
         conn.cursor().execute(trackmetadata_sql_query, trackmetadata_entry)
 
         self._fts_add_track_in(
-            conn, track_db_id,
-            metadata.title, metadata.artist, metadata.album, metadata.album_artist,
+            conn,
+            track_db_id,
+            metadata.title,
+            metadata.artist,
+            metadata.album,
+            metadata.album_artist,
         )
 
         self._insert_audio_identity_in(
-            conn, track.uuid_id, track.audio_identity,
+            conn,
+            track.uuid_id,
+            track.audio_identity,
             fingerprinter_present=fingerprinter_present,
             stat=stat,
         )
@@ -940,21 +990,34 @@ class DatabaseCore:
     @staticmethod
     def _assert_parents_owned(conn, owner_id: int, artist_id, album_id) -> None:
         """Raise OwnerMismatch unless the linked artist/album belong to owner_id."""
-        if artist_id is not None and conn.execute(
-            "SELECT 1 FROM artists WHERE id = ? AND owner_id = ?",
-            (artist_id, owner_id),
-        ).fetchone() is None:
+        if (
+            artist_id is not None
+            and conn.execute(
+                "SELECT 1 FROM artists WHERE id = ? AND owner_id = ?",
+                (artist_id, owner_id),
+            ).fetchone()
+            is None
+        ):
             raise OwnerMismatch(f"artist {artist_id} is not owned by {owner_id}")
-        if album_id is not None and conn.execute(
-            "SELECT 1 FROM albums JOIN artists ON artists.id = albums.artist_id "
-            "WHERE albums.id = ? AND artists.owner_id = ?",
-            (album_id, owner_id),
-        ).fetchone() is None:
+        if (
+            album_id is not None
+            and conn.execute(
+                "SELECT 1 FROM albums JOIN artists ON artists.id = albums.artist_id "
+                "WHERE albums.id = ? AND artists.owner_id = ?",
+                (album_id, owner_id),
+            ).fetchone()
+            is None
+        ):
             raise OwnerMismatch(f"album {album_id} is not owned by {owner_id}")
 
     def _upsert_identity(
-        self, conn, owner_id: int, artist: Optional[str], album: Optional[str],
-        album_artist: Optional[str], year: Optional[int],
+        self,
+        conn,
+        owner_id: int,
+        artist: Optional[str],
+        album: Optional[str],
+        album_artist: Optional[str],
+        year: Optional[int],
     ) -> tuple[Optional[int], Optional[int]]:
         """The ids of the artist and album rows a track with these tags belongs
         to, each created when new. Both None when the track has no artist (an
@@ -1097,9 +1160,7 @@ class DatabaseCore:
 
     @staticmethod
     def _fts_delete_artist_in(conn, artist_id: int) -> None:
-        row = conn.execute(
-            "SELECT name FROM artists WHERE id = ?", (artist_id,)
-        ).fetchone()
+        row = conn.execute("SELECT name FROM artists WHERE id = ?", (artist_id,)).fetchone()
         artist_name = (row["name"] or "") if row else ""
         conn.execute(
             "INSERT INTO fts_artists(fts_artists, rowid, name) VALUES('delete', ?, ?)",
@@ -1149,7 +1210,9 @@ class DatabaseCore:
             (
                 meta_row["track_id"],
                 *_track_search_text(
-                    meta_row["title"], meta_row["artist"], meta_row["album"],
+                    meta_row["title"],
+                    meta_row["artist"],
+                    meta_row["album"],
                     meta_row["album_artist"],
                 ),
             ),
@@ -1185,8 +1248,7 @@ class DatabaseCore:
 
         if meta_row is None:
             tomb = conn.execute(
-                "SELECT revision FROM track_tombstones "
-                "WHERE uuid_id = ? AND owner_id = ?",
+                "SELECT revision FROM track_tombstones WHERE uuid_id = ? AND owner_id = ?",
                 (uuid_id, owner_id),
             ).fetchone()
             if tomb is not None:

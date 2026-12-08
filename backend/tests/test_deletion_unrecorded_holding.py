@@ -189,8 +189,14 @@ def test_a_track_in_another_users_holding_folder_is_kept(world):
 
 @pytest.mark.parametrize(
     "spelling",
-    ["wrong_extension", "upper_case_track", "upper_case_operation", "not_an_operation",
-     "padded_owner", "nested_deeper"],
+    [
+        "wrong_extension",
+        "upper_case_track",
+        "upper_case_operation",
+        "not_an_operation",
+        "padded_owner",
+        "nested_deeper",
+    ],
 )
 def test_a_name_the_worker_would_not_have_written_is_kept(world, spelling):
     uuid_id = add_master(world, "A/x.flac")
@@ -226,7 +232,9 @@ def test_a_track_with_a_journal_row_is_left_to_the_journal(world):
     other = world.music / ".deleting" / str(world.owner) / str(uuidlib.uuid4()) / f"{uuid_id}.flac"
     other.parent.mkdir(parents=True)
     other.write_bytes(b"a second copy")
-    janitor = DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music)
+    janitor = DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    )
 
     assert janitor.report_orphans() == 1
 
@@ -307,7 +315,9 @@ def test_the_periodic_pass_puts_nothing_back(world):
     uuid_id = add_master(world, "A/x.flac")
     held, data, _ = hold(world, uuid_id)
 
-    DeletionJanitor(world.db, executor=make_executor(world), music_library_dir=world.music).retry_cleanups()
+    DeletionJanitor(
+        world.db, executor=make_executor(world), music_library_dir=world.music
+    ).retry_cleanups()
 
     assert held.read_bytes() == data and not path_of(world, uuid_id).exists()
 

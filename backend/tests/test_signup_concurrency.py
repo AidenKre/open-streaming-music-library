@@ -104,9 +104,11 @@ def test_two_concurrent_signups_for_the_last_slot_let_exactly_one_win(db, tmp_pa
     def tracing_connect(*args, **kwargs):
         conn = real_connect(*args, **kwargs)
         if threading.current_thread().name == "second":
+
             def trace(statement):
                 if statement.lstrip().upper().startswith("BEGIN IMMEDIATE"):
                     second_locking.set()
+
             conn.set_trace_callback(trace)
         return conn
 

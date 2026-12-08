@@ -15,7 +15,13 @@ from app.services import organizer, upload_placement, upload_recovery
 from app.services.work_pool import BUSY_RETRY_S
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
-    NOW, FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
+    NOW,
+    FakeCoverArt,
+    accept,
+    journal,
+    library_root,
+    make_commit_worker,
+    ready_item,
 )
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
 from tests.upload_validation_fixtures import item_row
@@ -46,12 +52,16 @@ def _moved_by_fallback(db, music, *, final_bytes=None):
     root = library_root(db, music, commit["owner_id"])
     final = root / "Artist" / f"{commit['track']}.flac"
     # Startup validation reads the journaled codec (the fixture's metadata has none).
-    sql(db, "UPDATE upload_commit_journal SET final_path = ?,"
-            " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
-            " WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]))
-    upload_placement.write_record(journal(db, commit), uploads_root=music / ".uploads",
-                                  library_root=root, temp=False)
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ?,"
+        " final_metadata = json_set(final_metadata, '$.codec', 'flac')"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), commit["owner_id"], commit["op"]),
+    )
+    upload_placement.write_record(
+        journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=False
+    )
     final.parent.mkdir(parents=True, exist_ok=True)
     if final_bytes is None:
         os.rename(work, final)
@@ -62,6 +72,7 @@ def _moved_by_fallback(db, music, *, final_bytes=None):
 
 
 # ── startup: the first step proves a moved file by its record ───────────────
+
 
 def test_startup_publishes_a_moved_file_its_record_proves(world, db, music):
     commit, final = _moved_by_fallback(db, music)
@@ -102,21 +113,26 @@ def test_startup_leaves_a_final_it_cannot_read(world, db, music, monkeypatch, ca
     assert journal(db, commit)["state"] == "prepared"
     assert final.read_bytes() == b"audio-A"
     assert _record(commit).exists()
-    assert any("could not be checked" in r.getMessage() for r in caplog.records
-               if r.name == "uvicorn.error")
+    assert any(
+        "could not be checked" in r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error"
+    )
 
 
 def test_advance_if_placed_moves_a_journal_proven_by_its_record(db, music):
     commit, _final = _moved_by_fallback(db, music)
 
     row = upload_recovery.advance_if_placed(
-        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music)
+        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music
+    )
 
     assert row["state"] == "moved"
     assert journal(db, commit)["state"] == "moved"
 
 
 # ── the publisher's own proofs: preflight conflict and recovered failure ────
+
 
 def test_a_preflight_conflict_removes_a_moved_file_its_record_proves(db, music):
     commit, final = _moved_by_fallback(db, music)
@@ -150,6 +166,7 @@ def test_a_recovered_failure_removes_a_moved_file_its_record_proves(db, music):
 
 # ── the runtime retry takes the same first step ─────────────────────────────
 
+
 class _FailsFirst:
     def __init__(self, real, times=1):
         self.real, self.times, self.calls = real, times, 0
@@ -167,7 +184,9 @@ def test_the_runtime_retry_proves_a_moved_file_by_its_record(db, music, monkeypa
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
     now = [NOW + 5]
-    worker = make_commit_worker(db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music))
+    worker = make_commit_worker(
+        db, music, clock=lambda: now[0], after_prepared=make_publisher(db, music)
+    )
 
     assert worker.process_one() == "busy"  # moved, then a busy database: nothing recorded
     final = Path(journal(db, commit)["final_path"])
@@ -180,6 +199,7 @@ def test_the_runtime_retry_proves_a_moved_file_by_its_record(db, music, monkeypa
 
 # ── the journal clean-up: temp first, then the record, then the row ─────────
 
+
 def test_the_clean_up_removes_the_record_before_the_row(world, db, music, monkeypatch):
     commit = world.commit()
     _refuse(monkeypatch, errno.ENOTSUP)
@@ -187,8 +207,12 @@ def test_the_clean_up_removes_the_record_before_the_row(world, db, music, monkey
     assert _record(commit).exists()
 
     assert upload_recovery.clean_finished_journal(
-        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music,
-        cover_art=FakeCoverArt())
+        db,
+        journal(db, commit),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+    )
 
     assert not _record(commit).exists()
     assert sql(db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"] == 0
@@ -209,8 +233,12 @@ def test_a_record_that_cannot_be_removed_keeps_the_row(world, db, music, monkeyp
     monkeypatch.setattr(os, "unlink", unlink)
 
     assert not upload_recovery.clean_finished_journal(
-        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music,
-        cover_art=FakeCoverArt())
+        db,
+        journal(db, commit),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+    )
 
     assert record.exists()
     assert journal(db, commit)["state"] == "imported"

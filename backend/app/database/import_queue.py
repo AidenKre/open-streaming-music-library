@@ -52,14 +52,17 @@ def _owners_with_work(conn, *, boot_id: str, decided_by: tuple[str, ...]) -> lis
     """The users with a claimable journal made by one of ``decided_by``, in ID order: one
     statement whatever the number of users, each user one index search."""
     marks = ", ".join("?" for _ in decided_by)
-    return [r[0] for r in conn.execute(
-        "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"
-        " FROM upload_commit_journal j JOIN upload_items i"
-        " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
-        f" WHERE j.owner_id = users.id AND j.decided_by IN ({marks}) AND {_claimable()})"
-        " ORDER BY id",
-        (*decided_by, boot_id),
-    )]
+    return [
+        r[0]
+        for r in conn.execute(
+            "SELECT id FROM users WHERE deleting_at IS NULL AND EXISTS (SELECT 1"
+            " FROM upload_commit_journal j JOIN upload_items i"
+            " ON i.owner_id = j.owner_id AND i.item_uuid = j.item_uuid"
+            f" WHERE j.owner_id = users.id AND j.decided_by IN ({marks}) AND {_claimable()})"
+            " ORDER BY id",
+            (*decided_by, boot_id),
+        )
+    ]
 
 
 def _next_row(conn, *, boot_id: str, level: str | None, turns):
@@ -71,10 +74,15 @@ def _next_row(conn, *, boot_id: str, level: str | None, turns):
     ids = _owners_with_work(conn, boot_id=boot_id, decided_by=_DECIDED_BY[level])
     everyone = level is None and turns is None
     best = None
-    for owner in (turns(ids) if turns is not None else ids):
-        found = [row for row in (
-            _probe(conn, boot_id=boot_id, owner_id=owner, decided_by=decided_by)
-            for decided_by in _DECIDED_BY[level]) if row is not None]
+    for owner in turns(ids) if turns is not None else ids:
+        found = [
+            row
+            for row in (
+                _probe(conn, boot_id=boot_id, owner_id=owner, decided_by=decided_by)
+                for decided_by in _DECIDED_BY[level]
+            )
+            if row is not None
+        ]
         if not found:
             continue
         row = min(found, key=_order_key)
@@ -110,8 +118,12 @@ def _claim_upload_commit_in(
     def take(conn, row):
         owner, item = row["owner_id"], row["item_uuid"]
         if not job_runtime.claim(
-            conn, "upload_items", {"owner_id": owner, "item_uuid": item},
-            boot_id=boot_id, from_state="committing", to_state="committing",
+            conn,
+            "upload_items",
+            {"owner_id": owner, "item_uuid": item},
+            boot_id=boot_id,
+            from_state="committing",
+            to_state="committing",
         ):
             return None  # taken meanwhile
         conn.execute(
@@ -123,13 +135,18 @@ def _claim_upload_commit_in(
             "SELECT * FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
             (owner, item),
         ).fetchone()
-        return {**dict(row), "lease_boot_id": boot_id,
-                "identity": None if identity is None else dict(identity)}
+        return {
+            **dict(row),
+            "lease_boot_id": boot_id,
+            "identity": None if identity is None else dict(identity),
+        }
 
     return job_runtime.claim_next(
         conn,
         find=lambda conn: _next_row(conn, boot_id=boot_id, level=level, turns=turns),
-        reselect=reselect, take=take, served=served,
+        reselect=reselect,
+        take=take,
+        served=served,
     )
 
 
@@ -159,7 +176,8 @@ class ImportQueuePart(DatabaseCore):
         (or None). None when there is no work."""
         with self._connection() as conn:
             return _claim_upload_commit_in(
-                conn, boot_id=boot_id, level=level, turns=turns, served=served)
+                conn, boot_id=boot_id, level=level, turns=turns, served=served
+            )
 
     def import_queue_level(self, *, boot_id: str) -> str | None:
         """``"interactive"`` when a claim at interactive level would find a journal now, else

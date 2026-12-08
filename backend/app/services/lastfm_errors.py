@@ -32,11 +32,7 @@ def lastfm_unavailable() -> LastfmError:
 
 
 def lastfm_too_soon(*, retry_after_s: int) -> LastfmError:
-    if (
-        not isinstance(retry_after_s, int)
-        or isinstance(retry_after_s, bool)
-        or retry_after_s <= 0
-    ):
+    if not isinstance(retry_after_s, int) or isinstance(retry_after_s, bool) or retry_after_s <= 0:
         raise ValueError("retry_after_s must be a positive int")
     return LastfmError(
         429,

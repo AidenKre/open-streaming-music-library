@@ -18,7 +18,9 @@ from tests.lastfm_sender_rig import (
 )
 
 
-@pytest.mark.parametrize("status,code", [("sent", None), ("ignored", "1"), ("failed", "13"), ("dropped", "no_answer")])
+@pytest.mark.parametrize(
+    "status,code", [("sent", None), ("ignored", "1"), ("failed", "13"), ("dropped", "no_answer")]
+)
 def test_a_terminal_row_is_kept_30_days_then_deleted(rig, status, code):
     ana = connect_user(rig, "ana")
     kept = queue_row(rig, ana, status=status, code=code, done_at=WALL_MS - 30 * DAY_MS)
@@ -32,7 +34,9 @@ def test_a_terminal_row_is_kept_30_days_then_deleted(rig, status, code):
 
 def test_a_pending_row_is_never_deleted_by_the_30_day_rule(rig):
     ana = connect_user(rig, "ana", opted_in=False)
-    pending = queue_row(rig, ana, listened_at_s=NOW_S - 13 * DAY_S, created_at=WALL_MS - 40 * DAY_MS)
+    pending = queue_row(
+        rig, ana, listened_at_s=NOW_S - 13 * DAY_S, created_at=WALL_MS - 40 * DAY_MS
+    )
 
     rig.sender.run_pass()
 
@@ -48,7 +52,11 @@ def test_a_listen_more_than_14_days_old_is_dropped_too_old_and_not_sent(rig):
     rig.sender.run_pass()
 
     stored = row(rig, old)
-    assert (stored["status"], stored["result_code"], stored["done_at"]) == ("dropped", "too_old", WALL_MS)
+    assert (stored["status"], stored["result_code"], stored["done_at"]) == (
+        "dropped",
+        "too_old",
+        WALL_MS,
+    )
     assert [s.timestamps for s in sent(rig)] == [[NOW_S - 14 * DAY_S]]
     assert row(rig, edge)["status"] == "sent"
 
@@ -102,9 +110,11 @@ def test_the_30_day_edge_is_pinned_to_the_second(rig):
     rig.sender.run_pass()  # the first pass prunes
     rig.wall.advance_s(60)  # the next pass is due
     inside = queue_row(
-        rig, ana, status="dropped", code="too_old", done_at=rig.wall.ms - 30 * DAY_MS + 1000)
+        rig, ana, status="dropped", code="too_old", done_at=rig.wall.ms - 30 * DAY_MS + 1000
+    )
     outside = queue_row(
-        rig, ana, status="dropped", code="too_old", done_at=rig.wall.ms - 30 * DAY_MS - 1000)
+        rig, ana, status="dropped", code="too_old", done_at=rig.wall.ms - 30 * DAY_MS - 1000
+    )
 
     rig.sender.run_pass()
 

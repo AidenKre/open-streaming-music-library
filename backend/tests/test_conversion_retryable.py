@@ -156,7 +156,12 @@ def _committed_in_place(tmp_path):
     job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, track.revision)
     assert db.mark_conversion_job_running(job_id)
     _, journal_id = db.complete_conversion_job(
-        job_id, track.uuid_id, "mp3", 128.0, 22050, 1,
+        job_id,
+        track.uuid_id,
+        "mp3",
+        128.0,
+        22050,
+        1,
         inplace_journal=(str(source), str(tmp_path / ".staging" / "x.tagged.mp3")),
         file_size=333,
     )
@@ -166,11 +171,21 @@ def _committed_in_place(tmp_path):
 def test_an_undone_swap_stores_its_flag(tmp_path):
     db, track, job_id, journal_id = _committed_in_place(tmp_path)
 
-    assert db.undo_inplace_conversion(
-        job_id, track.uuid_id, journal_id, "the reason",
-        codec="mp3", bitrate_kbps=320.0, sample_rate_hz=44100, channels=2,
-        file_size=700, retryable=True,
-    ) is not None
+    assert (
+        db.undo_inplace_conversion(
+            job_id,
+            track.uuid_id,
+            journal_id,
+            "the reason",
+            codec="mp3",
+            bitrate_kbps=320.0,
+            sample_rate_hz=44100,
+            channels=2,
+            file_size=700,
+            retryable=True,
+        )
+        is not None
+    )
 
     assert _flag(db, job_id) == 1
 
@@ -178,19 +193,22 @@ def test_an_undone_swap_stores_its_flag(tmp_path):
 # ── which failures say a retry can help ──────────────────────────────────────
 
 
-@pytest.mark.parametrize("error, expected", [
-    (lambda: OSError(28, "No space left on device"), True),
-    (lambda: ConversionFailed(conv_mod.TRACK_CHANGED_ERROR), True),
-    (lambda: ConversionFailed(conv_mod.TRACK_GONE_ERROR, retryable=False), False),
-    (lambda: PendingRecovery("u", message=conv_mod.UNFINISHED_OPERATION_ERROR), True),
-    (lambda: InsufficientDiskSpace("c", "m", needed=1, available=0), True),
-    (lambda: TrackPendingDeletion("u"), False),
-    (lambda: PathEscapesRoot("p"), False),
-    (lambda: MasterNotFound("u"), False),
-    (lambda: TargetPathTaken(taken_by=conv_mod.TAKEN_BY_FILE), False),
-    (lambda: NoOpConversion("u"), False),
-    (lambda: RuntimeError("anything else"), True),
-])
+@pytest.mark.parametrize(
+    "error, expected",
+    [
+        (lambda: OSError(28, "No space left on device"), True),
+        (lambda: ConversionFailed(conv_mod.TRACK_CHANGED_ERROR), True),
+        (lambda: ConversionFailed(conv_mod.TRACK_GONE_ERROR, retryable=False), False),
+        (lambda: PendingRecovery("u", message=conv_mod.UNFINISHED_OPERATION_ERROR), True),
+        (lambda: InsufficientDiskSpace("c", "m", needed=1, available=0), True),
+        (lambda: TrackPendingDeletion("u"), False),
+        (lambda: PathEscapesRoot("p"), False),
+        (lambda: MasterNotFound("u"), False),
+        (lambda: TargetPathTaken(taken_by=conv_mod.TAKEN_BY_FILE), False),
+        (lambda: NoOpConversion("u"), False),
+        (lambda: RuntimeError("anything else"), True),
+    ],
+)
 def test_each_failure_says_whether_a_retry_can_help(error, expected):
     assert ConversionOrchestrator._job_failure_retryable(error()) is expected
 
@@ -253,7 +271,9 @@ def test_a_job_whose_track_is_gone_cannot_be_retried(tmp_path):
     got = _run(orch, db, job_id)
 
     assert (got["status"], got["error_text"], got["retryable"]) == (
-        "failed", conv_mod.TRACK_GONE_ERROR, 0
+        "failed",
+        conv_mod.TRACK_GONE_ERROR,
+        0,
     )
 
 
@@ -362,25 +382,32 @@ class _RefusingDatabase:
         raise sqlite3.OperationalError("refused")
 
 
-@pytest.mark.parametrize("kept, expected", [
-    ((conv_mod.TRACK_GONE_ERROR, False), (conv_mod.TRACK_GONE_ERROR, False)),
-    (None, (conv_mod.CONVERSION_FAILED_ERROR, True)),
-])
+@pytest.mark.parametrize(
+    "kept, expected",
+    [
+        ((conv_mod.TRACK_GONE_ERROR, False), (conv_mod.TRACK_GONE_ERROR, False)),
+        (None, (conv_mod.CONVERSION_FAILED_ERROR, True)),
+    ],
+)
 def test_the_second_write_and_the_kept_failure_carry_the_first_flag(tmp_path, kept, expected):
     _, orch, _ = _make_orchestrator(tmp_path)
     refusing = _RefusingDatabase()
     orch.database = refusing
     kept_failures = []
-    orch.waiting_work = type("W", (), {
-        "wait": lambda self, key, a, b, fn: kept_failures.append(fn),
-        "forget": lambda self, key: None,
-    })()
+    orch.waiting_work = type(
+        "W",
+        (),
+        {
+            "wait": lambda self, key, a, b, fn: kept_failures.append(fn),
+            "forget": lambda self, key: None,
+        },
+    )()
     if kept is not None:
         orch._refused_texts[7] = kept
 
     orch._run_failed({"id": 7, "owner_id": 3}, RuntimeError("x"))
 
-    (args, kwargs), = refusing.calls
+    ((args, kwargs),) = refusing.calls
     assert (args[1], kwargs["retryable"]) == expected
     [failure] = kept_failures
     failure()
@@ -441,12 +468,15 @@ def test_a_job_interrupted_by_a_restart_can_be_retried(tmp_path):
 # ── start-up recovery's texts ────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize("text, stored", [
-    (journal_settle.TRACK_CHANGED_TEXT, 1),
-    (journal_settle.SWAP_LOST_TEXT, 1),
-    (journal_settle.SWAP_UNPROVEN_TEXT, 0),
-    (None, None),
-])
+@pytest.mark.parametrize(
+    "text, stored",
+    [
+        (journal_settle.TRACK_CHANGED_TEXT, 1),
+        (journal_settle.SWAP_LOST_TEXT, 1),
+        (journal_settle.SWAP_UNPROVEN_TEXT, 0),
+        (None, None),
+    ],
+)
 def test_a_settled_swap_says_whether_a_retry_can_help(tmp_path, text, stored):
     db = make(tmp_path)
     ann = user(db, "ann")
@@ -454,7 +484,9 @@ def test_a_settled_swap_says_whether_a_retry_can_help(tmp_path, text, stored):
     _set_flag(db, job_id, 1 if stored is None else 1 - stored)
     uuid = run(db, "SELECT uuid_id FROM conversion_jobs WHERE id = ?", (job_id,))[0]["uuid_id"]
     entry = {
-        "intent": "convert", "uuid_id": uuid, "owner_id": ann,
+        "intent": "convert",
+        "uuid_id": uuid,
+        "owner_id": ann,
         "temp_path": f"/staging/{uuid}.{job_id}.tagged.m4a",
     }
 

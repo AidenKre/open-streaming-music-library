@@ -23,7 +23,11 @@ def _assert_clean(exc: BaseException, extra=()):
     __tracebackhide__ = True
     assert exc.__cause__ is None, "a cause is chained"
     assert exc.__context__ is None, "the original error stays reachable"
-    for text, where in ((str(exc), "str(exc)"), (repr(exc), "repr(exc)"), (str(exc.args), "exc.args")):
+    for text, where in (
+        (str(exc), "str(exc)"),
+        (repr(exc), "repr(exc)"),
+        (str(exc.args), "exc.args"),
+    ):
         assert_no_secret(text, where, secrets=[*extra, *planted.ALL, OTHER_KEY])
 
 
@@ -129,4 +133,8 @@ def test_a_plaintext_that_cannot_be_encoded_raises_without_it():
         encrypt(planted.CREDENTIAL_KEY, plaintext)
     assert not isinstance(info.value, UnicodeError), "the encode error carries the plaintext"
     assert info.value.__context__ is None and info.value.__cause__ is None
-    assert_no_secret(str(info.value) + repr(info.value), "the error", secrets=["planted\ud800surrogate", "surrogate"])
+    assert_no_secret(
+        str(info.value) + repr(info.value),
+        "the error",
+        secrets=["planted\ud800surrogate", "surrogate"],
+    )

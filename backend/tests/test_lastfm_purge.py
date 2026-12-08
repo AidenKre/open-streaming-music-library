@@ -33,18 +33,28 @@ def world(tmp_path, monkeypatch):
     # Real Fernet ciphertext (under a made-up key) for Sam's key and token.
     world.session_enc = encrypt(CREDENTIAL_KEY, SESSION_KEY)
     world.token_enc = encrypt(CREDENTIAL_KEY, TOKEN)
-    sql(world.db, "UPDATE lastfm_connections SET session_key_enc = ?, pending_token_enc = ? "
-                  "WHERE owner_id = ?", (world.session_enc, world.token_enc, world.sam))
-    sql(world.db, "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
-                  "created_at) VALUES ('sam-unique', ?, ?, 100, 1)",
-        (world.sam, '{"artist": "Radiohead", "track": "%s", "timestamp": 100}' % OUTBOX_ONLY))
+    sql(
+        world.db,
+        "UPDATE lastfm_connections SET session_key_enc = ?, pending_token_enc = ? "
+        "WHERE owner_id = ?",
+        (world.session_enc, world.token_enc, world.sam),
+    )
+    sql(
+        world.db,
+        "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
+        "created_at) VALUES ('sam-unique', ?, ?, 100, 1)",
+        (world.sam, '{"artist": "Radiohead", "track": "%s", "timestamp": 100}' % OUTBOX_ONLY),
+    )
     return world
 
 
 def _files(world) -> list[Path]:
     path = Path(world.db.context.database_path)
-    return [p for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm"))
-            if p.exists()]
+    return [
+        p
+        for p in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm"))
+        if p.exists()
+    ]
 
 
 def _in_files(world, value: str) -> bool:
@@ -135,8 +145,18 @@ def test_the_cli_purge_prints_no_stored_value(world, tmp_path):
     result = _purge(world, tmp_path)
 
     for text, where in ((result.out, "stdout"), (result.err, "stderr")):
-        assert_no_secret(text, where, (*ALL, world.session_enc, world.token_enc, OUTBOX_ONLY,
-                                       "sam-on-lastfm", "alex-on-lastfm"))
+        assert_no_secret(
+            text,
+            where,
+            (
+                *ALL,
+                world.session_enc,
+                world.token_enc,
+                OUTBOX_ONLY,
+                "sam-on-lastfm",
+                "alex-on-lastfm",
+            ),
+        )
 
 
 def test_a_wrong_confirmation_deletes_nothing(world, tmp_path):
@@ -167,11 +187,19 @@ def test_the_cli_purge_refuses_while_the_server_holds_the_flock(world, tmp_path)
     "lastfm",
     [
         {},
-        {"lastfm_enabled": "maybe", "lastfm_credential_key": "not-a-fernet-key",
-         "lastfm_api_key": "short", "lastfm_api_secret_file": "/nonexistent/secret",
-         "lastfm_settle_delay_s": "soon"},
-        {"lastfm_enabled": "true", "lastfm_api_key": "k" * 32, "lastfm_api_secret": "s",
-         "lastfm_credential_key": CREDENTIAL_KEY},
+        {
+            "lastfm_enabled": "maybe",
+            "lastfm_credential_key": "not-a-fernet-key",
+            "lastfm_api_key": "short",
+            "lastfm_api_secret_file": "/nonexistent/secret",
+            "lastfm_settle_delay_s": "soon",
+        },
+        {
+            "lastfm_enabled": "true",
+            "lastfm_api_key": "k" * 32,
+            "lastfm_api_secret": "s",
+            "lastfm_credential_key": CREDENTIAL_KEY,
+        },
     ],
     ids=["no_settings", "broken_settings", "valid_settings"],
 )
@@ -233,8 +261,11 @@ def test_the_cli_reports_an_incomplete_purge_and_asks_for_a_rerun(world, tmp_pat
 
     assert result.code == 1
     assert "lastfm purge" in result.err and "again" in result.err
-    assert_no_secret(result.out + result.err, "the output",
-                     (*ALL, world.session_enc, world.token_enc, OUTBOX_ONLY))
+    assert_no_secret(
+        result.out + result.err,
+        "the output",
+        (*ALL, world.session_enc, world.token_enc, OUTBOX_ONLY),
+    )
     assert _lock_is_free(world)
 
 
@@ -244,10 +275,13 @@ def test_the_purge_compacts_the_file_and_empties_the_wal(world):
     import sqlite3
 
     payload = '{"artist": "Radiohead", "track": "%s", "timestamp": 1}' % ("x" * 2000)
-    sql(world.db, "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
-                  "created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) "
-                  "SELECT 'bulk-' || i, ?, ?, 1, 1 FROM n",
-        (world.alex, payload))
+    sql(
+        world.db,
+        "INSERT INTO scrobble_outbox (event_uuid, owner_id, payload, listened_at_s, "
+        "created_at) WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400) "
+        "SELECT 'bulk-' || i, ?, ?, 1, 1 FROM n",
+        (world.alex, payload),
+    )
 
     world.db.purge_lastfm_data()
 

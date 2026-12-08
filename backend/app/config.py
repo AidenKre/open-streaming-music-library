@@ -20,17 +20,35 @@ class Settings(BaseSettings):
 
     # Feature flags
     enable_file_watcher: bool = True
-    enable_upload_commit_worker: bool = True  # prepares accepted upload commits; off leaves them committing
-    enable_upload_validation_worker: bool = True  # probes and duplicate-checks received uploads; off leaves them validating
-    enable_upload_janitor: bool = True  # periodically expires and cleans staged uploads; off leaves them until the next start
+    enable_upload_commit_worker: bool = (
+        True  # prepares accepted upload commits; off leaves them committing
+    )
+    enable_upload_validation_worker: bool = (
+        True  # probes and duplicate-checks received uploads; off leaves them validating
+    )
+    enable_upload_janitor: bool = (
+        True  # periodically expires and cleans staged uploads; off leaves them until the next start
+    )
     upload_janitor_interval_s: int = Field(3600, ge=1)  # seconds between periodic janitor passes
-    upload_stage_expiry_s: int = Field(7 * 86400, ge=1)  # an unconfirmed staged item expires after this long without progress
-    upload_stage_expiry_grace_s: int = Field(86400, ge=0)  # after the server was not running for this long, nothing expires until it has run this long again
-    upload_retention_s: int = Field(30 * 86400, ge=1)  # ended batch and item records are pruned after this long
-    library_delete_enabled: bool = False  # operator switch for server-side library delete; off hides it and refuses it
+    upload_stage_expiry_s: int = Field(
+        7 * 86400, ge=1
+    )  # an unconfirmed staged item expires after this long without progress
+    upload_stage_expiry_grace_s: int = Field(
+        86400, ge=0
+    )  # after the server was not running for this long, nothing expires until it has run this long again
+    upload_retention_s: int = Field(
+        30 * 86400, ge=1
+    )  # ended batch and item records are pruned after this long
+    library_delete_enabled: bool = (
+        False  # operator switch for server-side library delete; off hides it and refuses it
+    )
     enable_deletion_worker: bool = True  # executes accepted server deletion jobs; off leaves them pending until a start with it on
-    deletion_janitor_interval_s: int = Field(3600, ge=1)  # seconds between the deletion worker's retries of pending committed clean-ups
-    enable_identity_worker: bool = True  # background audio-identity scan; off stops identity backfill and recompute
+    deletion_janitor_interval_s: int = Field(
+        3600, ge=1
+    )  # seconds between the deletion worker's retries of pending committed clean-ups
+    enable_identity_worker: bool = (
+        True  # background audio-identity scan; off stops identity backfill and recompute
+    )
     enable_lastfm_sender: bool = True  # test seam, not an operator setting (off silently queues listens without sending); listed in the operator guide only to say: leave it on
 
     # Encoded tracks cache (used for transcoded streams)
@@ -174,9 +192,7 @@ class Settings(BaseSettings):
 
     # Absolute at load, so stored file paths and journal paths are always
     # absolute and recovery's string compares stay valid.
-    @field_validator(
-        "import_dir", "music_library_dir", "app_data_dir", "user_import_dir"
-    )
+    @field_validator("import_dir", "music_library_dir", "app_data_dir", "user_import_dir")
     @classmethod
     def _absolute(cls, value: Path) -> Path:
         return value.expanduser().resolve()

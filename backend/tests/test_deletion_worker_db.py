@@ -40,11 +40,13 @@ def sam_id(db):
 
 
 def _job(db, owner, op, *targets, now=500):
-    request = DeletionJobRequest.model_validate({
-        "operation_uuid": op,
-        "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
-        "confirmed_count": len(targets),
-    })
+    request = DeletionJobRequest.model_validate(
+        {
+            "operation_uuid": op,
+            "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
+            "confirmed_count": len(targets),
+        }
+    )
     assert Library(db, owner).create_deletion_job(request, now=now)
 
 
@@ -148,8 +150,7 @@ def test_a_claim_reads_without_sorting_every_pending_item(db, sam_id):
     conn = _real_connect(db.context.database_path)
     try:
         plans = {
-            read: [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)]
-            for read in reads
+            read: [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)] for read in reads
         }
     finally:
         conn.close()
@@ -162,25 +163,31 @@ def test_a_claim_reads_without_sorting_every_pending_item(db, sam_id):
 
 def _finish(db, owner, op, uuid_id, **kwargs):
     kwargs.setdefault("boot_id", BOOT)
-    return db.finish_deletion_item(
-        owner_id=owner, operation_uuid=op, uuid_id=uuid_id, **kwargs
-    )
+    return db.finish_deletion_item(owner_id=owner, operation_uuid=op, uuid_id=uuid_id, **kwargs)
 
 
 @pytest.mark.parametrize(
     "outcome, stored",
     [
-        ({"status": "deleted", "tombstone_revision": 42},
-         ("deleted", None, 42, "[]")),
-        ({"status": "deleted", "tombstone_revision": 42,
-          "details": ("master_missing", "storage_cleanup_pending")},
-         ("deleted", None, 42, '["master_missing", "storage_cleanup_pending"]')),
-        ({"status": "already_deleted", "tombstone_revision": 7},
-         ("already_deleted", None, 7, "[]")),
+        ({"status": "deleted", "tombstone_revision": 42}, ("deleted", None, 42, "[]")),
+        (
+            {
+                "status": "deleted",
+                "tombstone_revision": 42,
+                "details": ("master_missing", "storage_cleanup_pending"),
+            },
+            ("deleted", None, 42, '["master_missing", "storage_cleanup_pending"]'),
+        ),
+        (
+            {"status": "already_deleted", "tombstone_revision": 7},
+            ("already_deleted", None, 7, "[]"),
+        ),
         ({"status": "conflict", "error_code": "conflict"}, ("conflict", "conflict", None, "[]")),
         ({"status": "busy", "error_code": "busy"}, ("busy", "busy", None, "[]")),
-        ({"status": "failed", "error_code": "path_rejected"},
-         ("failed", "path_rejected", None, "[]")),
+        (
+            {"status": "failed", "error_code": "path_rejected"},
+            ("failed", "path_rejected", None, "[]"),
+        ),
     ],
 )
 def test_an_outcome_is_written_for_the_running_item(db, outcome, stored):
@@ -242,8 +249,15 @@ def test_an_unknown_detail_code_is_refused_before_any_write(db):
     db.claim_next_deletion_item(boot_id=BOOT)
 
     with pytest.raises(ValueError):
-        _finish(db, db.owner_id, OP1, A, status="deleted", tombstone_revision=3,
-                details=("/music/owner/a.flac",))
+        _finish(
+            db,
+            db.owner_id,
+            OP1,
+            A,
+            status="deleted",
+            tombstone_revision=3,
+            details=("/music/owner/a.flac",),
+        )
 
     assert _items(db)[0][3] == "running"
 
@@ -263,16 +277,30 @@ def _running_track(db, path="/music/a.flac"):
 
 def _begin(db, uuid_id, revision, path):
     return db.begin_track_deletion(
-        owner_id=db.owner_id, operation_uuid=OP1, uuid_id=uuid_id, boot_id=BOOT,
-        base_revision=revision, original_path=path, quarantine_path=None,
-        identity=None, cover_art_id=None, master_missing=True, now=600,
+        owner_id=db.owner_id,
+        operation_uuid=OP1,
+        uuid_id=uuid_id,
+        boot_id=BOOT,
+        base_revision=revision,
+        original_path=path,
+        quarantine_path=None,
+        identity=None,
+        cover_art_id=None,
+        master_missing=True,
+        now=600,
     )
 
 
 def _commit(db, uuid_id, revision, path):
     return db.commit_track_deletion(
-        owner_id=db.owner_id, operation_uuid=OP1, uuid_id=uuid_id, boot_id=BOOT,
-        base_revision=revision, original_path=path, details=(), now=600,
+        owner_id=db.owner_id,
+        operation_uuid=OP1,
+        uuid_id=uuid_id,
+        boot_id=BOOT,
+        base_revision=revision,
+        original_path=path,
+        details=(),
+        now=600,
     )
 
 

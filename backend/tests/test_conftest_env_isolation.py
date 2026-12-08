@@ -238,7 +238,12 @@ def test_r1_the_suites_first_settings_never_read_a_dotenv_in_the_launch_director
     )
 
     done = subprocess.run(
-        [sys.executable, "-c", code], cwd=launch, env=env, capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", code],
+        cwd=launch,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
     )
 
     assert done.returncode == 0, done.stderr[-2000:]

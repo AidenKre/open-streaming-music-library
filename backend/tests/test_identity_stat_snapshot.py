@@ -16,7 +16,12 @@ from app.models.track_meta_data import TrackMetaData
 from app.services.import_outcome import ImportOutcome
 from tests.test_identity_conversion import _writer_world, tools  # noqa: F401  (tools is a fixture)
 from tests.test_identity_ingest import (  # noqa: F401  (env is a fixture)
-    _flac, _identity_tools, _metadata_tool, _pipeline, _row, env,
+    _flac,
+    _identity_tools,
+    _metadata_tool,
+    _pipeline,
+    _row,
+    env,
 )
 from tests.identity_rows import _identity
 from tests.test_identity_writers import _current
@@ -80,7 +85,8 @@ def test_a_missing_file_leaves_the_snapshot_unknown_not_zero(db, tmp_path):
 
 def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path, tools):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "flac", "aac", 256)
+        tmp_path, tools, "flac", "aac", 256
+    )
 
     conv._run_submitted(coordinator)
 
@@ -92,7 +98,8 @@ def test_a_relocating_conversion_stores_the_new_masters_stat(tmp_path, tools):
 
 def test_an_in_place_conversion_stores_the_replaced_masters_stat(tmp_path, tools):
     db, orch, coordinator, track, source, before, wakeup, job_id = _writer_world(
-        tmp_path, tools, "mp3", "mp3", 128)
+        tmp_path, tools, "mp3", "mp3", 128
+    )
 
     conv._run_submitted(coordinator)
 

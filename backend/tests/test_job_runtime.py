@@ -133,7 +133,10 @@ def test_a_claim_can_name_other_states_for_a_typed_lease(db_path):
     key = {"owner_id": 1, "job_uuid": JOB}
 
     assert _claim_and_commit(db_path, key, BOOT_A) is False  # not 'pending'
-    assert _claim_and_commit(db_path, key, BOOT_A, from_state="allocated", to_state="receiving") is True
+    assert (
+        _claim_and_commit(db_path, key, BOOT_A, from_state="allocated", to_state="receiving")
+        is True
+    )
 
     row = job_row(db_path, TABLE, 1, JOB)
     assert (row["state"], row["lease_boot_id"]) == ("receiving", BOOT_A)
@@ -165,7 +168,12 @@ def test_an_unregistered_table_is_refused(db_path):
         with pytest.raises(ValueError):
             claim(conn, "tracks", {"uuid_id": JOB}, boot_id=BOOT_A)
         with pytest.raises(ValueError):
-            claim(conn, f"{TABLE}; DROP TABLE {TABLE}", {"owner_id": 1, "job_uuid": JOB}, boot_id=BOOT_A)
+            claim(
+                conn,
+                f"{TABLE}; DROP TABLE {TABLE}",
+                {"owner_id": 1, "job_uuid": JOB},
+                boot_id=BOOT_A,
+            )
     finally:
         conn.close()
     assert job_row(db_path, TABLE, 1, JOB) is None  # table still there, nothing written
@@ -236,11 +244,18 @@ def test_a_lease_left_by_a_previous_process_reads_dead_after_a_restart(db_path):
     ("name", "kwargs"),
     [
         ("str_key_jobs", {"key_columns": "job_uuid"}),  # a str would register ('j', 'o', 'b', ...)
-        ("str_terminal_jobs", {"terminal_states": "failed"}),  # a str would register ('f', 'a', ...)
+        (
+            "str_terminal_jobs",
+            {"terminal_states": "failed"},
+        ),  # a str would register ('f', 'a', ...)
     ],
 )
 def test_registration_refuses_a_plain_string_where_a_sequence_of_names_is_expected(name, kwargs):
-    args = {"key_columns": ("job_uuid",), "state_column": "state", "terminal_states": ("done",)} | kwargs
+    args = {
+        "key_columns": ("job_uuid",),
+        "state_column": "state",
+        "terminal_states": ("done",),
+    } | kwargs
     with pytest.raises(ValueError):
         register_job_table(name, **args)
 
@@ -270,8 +285,12 @@ def test_a_claim_whose_key_matches_more_than_one_row_is_an_error(tmp_path):
     path = tmp_path / "loose.sqlite"
     conn = connect_job_table(path)
     try:
-        conn.execute("CREATE TABLE loose_jobs (job_uuid TEXT, state TEXT, lease_boot_id TEXT, cancel_requested INTEGER DEFAULT 0)")
-        conn.executemany("INSERT INTO loose_jobs (job_uuid, state) VALUES (?, 'pending')", [(JOB,), (JOB,)])
+        conn.execute(
+            "CREATE TABLE loose_jobs (job_uuid TEXT, state TEXT, lease_boot_id TEXT, cancel_requested INTEGER DEFAULT 0)"
+        )
+        conn.executemany(
+            "INSERT INTO loose_jobs (job_uuid, state) VALUES (?, 'pending')", [(JOB,), (JOB,)]
+        )
         conn.commit()
         with pytest.raises(RuntimeError):
             claim(conn, "loose_jobs", {"job_uuid": JOB}, boot_id=BOOT_A)

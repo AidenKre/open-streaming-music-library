@@ -62,14 +62,14 @@ def test_exact_equality_follows_the_expected_groups(fixtures, results):
         ("flac24.flac", "wav24.wav"),
         ("flac16.flac", "alac16.m4a"),
         ("flac16.flac", "wav16.wav"),
-        ("flac16.flac", "flac16_padded24.flac"),      # zero-padded 24 = 16
+        ("flac16.flac", "flac16_padded24.flac"),  # zero-padded 24 = 16
         ("flac24.flac", "flac24_retag.flac"),
         ("flac24.flac", "flac24_level0.flac"),
         ("flac24.flac", "flac24_remux.mka"),
         ("mp3_320.mp3", "mp3_320_retag.mp3"),
         ("mp3_128.mp3", "mp3_128_retag.mp3"),
         ("aac256.m4a", "aac256_retag.m4a"),
-        ("mp3_320.mp3", "mp3_320_ape_id3v1.mp3"),     # recorded: same on 9.0.2
+        ("mp3_320.mp3", "mp3_320_ape_id3v1.mp3"),  # recorded: same on 9.0.2
     ],
 )
 def test_named_spec_pairs_match(results, a, b):
@@ -79,13 +79,13 @@ def test_named_spec_pairs_match(results, a, b):
 @pytest.mark.parametrize(
     "a, b",
     [
-        ("flac24.flac", "flac16.flac"),               # 16-bit is a different quantization
-        ("flac24.flac", "flac24_silence.flac"),       # +500 ms leading silence
+        ("flac24.flac", "flac16.flac"),  # 16-bit is a different quantization
+        ("flac24.flac", "flac24_silence.flac"),  # +500 ms leading silence
         ("flac24.flac", "unrelated24.flac"),
-        ("flac24.flac", "mp3_320.mp3"),               # lossy never exact-matches lossless
+        ("flac24.flac", "mp3_320.mp3"),  # lossy never exact-matches lossless
         ("mp3_320.mp3", "mp3_128.mp3"),
         ("mp3_320.mp3", "aac256.m4a"),
-        ("flac24.flac", "wav_f32.wav"),               # float kind is separate
+        ("flac24.flac", "wav_f32.wav"),  # float kind is separate
     ],
 )
 def test_named_spec_pairs_differ(results, a, b):
@@ -122,8 +122,11 @@ def test_low_priority_with_a_registry_gives_the_same_digest(fixtures, results):
     from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 
     fx = fixtures["flac24.flac"]
-    again = compute_exact(fx.path, fx.codec_hint, options=ToolOptions(
-        registry=FfmpegProcessRegistry(), job_id="identity", low_priority=True))
+    again = compute_exact(
+        fx.path,
+        fx.codec_hint,
+        options=ToolOptions(registry=FfmpegProcessRegistry(), job_id="identity", low_priority=True),
+    )
     assert again == results["flac24.flac"]
 
 

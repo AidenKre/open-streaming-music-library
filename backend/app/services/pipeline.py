@@ -98,8 +98,9 @@ def make_pipeline(
         ctx=IngestorContext(
             workspace_dir=workspace,
             organize_function=organizer.organize,
-            archives=ArchiveUnpacker(owner_id=user["id"], ledger=archive_ledger,
-                                     limits=archive_limits or default_limits),
+            archives=ArchiveUnpacker(
+                owner_id=user["id"], ledger=archive_ledger, limits=archive_limits or default_limits
+            ),
             probe_registry=identity_registry,
             pool=pool,
             **({"should_stop": stop_event.is_set} if stop_event is not None else {}),

@@ -52,7 +52,11 @@ def library_dir(tmp_path):
 
 def _ledger(db, library_dir, disk, *, floor=100, boot_id=BOOT, limit=None):
     return StorageLedger(
-        db, path=library_dir, floor_bytes=floor, boot_id=boot_id, default_limit_bytes=limit,
+        db,
+        path=library_dir,
+        floor_bytes=floor,
+        boot_id=boot_id,
+        default_limit_bytes=limit,
         disk_usage=disk,
     )
 
@@ -74,9 +78,7 @@ def _rows(db):
 def test_a_reservation_within_free_space_minus_the_floor_is_stored(db, library_dir):
     ledger = _ledger(db, library_dir, FakeDisk(1000))
 
-    rid = ledger.reserve(
-        owner_id=db.owner_id, purpose=CONVERSION, nbytes=400, subject_ref="7"
-    )
+    rid = ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=400, subject_ref="7")
 
     [row] = _rows(db)
     assert row[:6] == (rid, db.owner_id, "conversion", "7", 400, BOOT)
@@ -90,7 +92,9 @@ def test_the_exact_boundary_passes_and_one_byte_more_is_refused(db, library_dir)
         ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=901, subject_ref="1")
     assert _rows(db) == []
     assert (refused.value.code, refused.value.needed, refused.value.available) == (
-        "insufficient_storage", 901, 900,
+        "insufficient_storage",
+        901,
+        900,
     )
 
     ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=900, subject_ref="1")
@@ -152,7 +156,8 @@ def test_free_space_is_read_from_the_library_filesystem_on_every_reserve(db, lib
 
 
 def test_an_admission_asks_the_shared_room_question_once_with_the_reservations_added(
-        db, library_dir, monkeypatch):
+    db, library_dir, monkeypatch
+):
     import app.services.storage_ledger as ledger_module
     from app.core.disk_room import room_for as real
 
@@ -190,14 +195,17 @@ def test_unknown_free_space_is_refused_as_unknown_not_zero_or_unlimited(db, libr
         ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=1, subject_ref="1")
 
     assert (refused.value.code, refused.value.needed, refused.value.available) == (
-        "free_space_unknown", 1, None,
+        "free_space_unknown",
+        1,
+        None,
     )
     assert _rows(db) == []
 
 
 def _unreadable_lines(caplog):
     return [
-        r.getMessage() for r in caplog.records
+        r.getMessage()
+        for r in caplog.records
         if r.name == "app.services.storage_ledger"
         and r.getMessage().startswith("storage free space unreadable")
     ]
@@ -208,7 +216,9 @@ def _refused_as_unknown(db, ledger, caplog):
         with pytest.raises(InsufficientStorage) as refused:
             ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=1, subject_ref="1")
     assert (refused.value.code, refused.value.needed, refused.value.available) == (
-        "free_space_unknown", 1, None,
+        "free_space_unknown",
+        1,
+        None,
     )
     assert _rows(db) == []
     return _unreadable_lines(caplog)
@@ -234,9 +244,7 @@ def test_a_missing_library_folder_is_unknown_and_the_line_names_the_stat_error(
     assert disk.paths == []
 
 
-def test_a_file_at_the_library_path_is_unknown_and_the_line_says_not_a_folder(
-    db, tmp_path, caplog
-):
+def test_a_file_at_the_library_path_is_unknown_and_the_line_says_not_a_folder(db, tmp_path, caplog):
     path = tmp_path / "music"
     path.write_bytes(b"")
     disk = FakeDisk(10**12)
@@ -345,9 +353,7 @@ def test_free_space_is_read_while_the_ledger_holds_the_database_write_lock(db, l
     assert probes == ["locked"]
 
 
-def test_two_reservers_on_independent_connections_cannot_both_spend_the_same_bytes(
-    db, library_dir
-):
+def test_two_reservers_on_independent_connections_cannot_both_spend_the_same_bytes(db, library_dir):
     import threading
 
     second_db = OwnedTestDatabase(db.context)  # its own connections, no shared Python lock
@@ -405,8 +411,9 @@ def _other_user(db, name="other"):
 def _counted(ledger, owner_id, nbytes, subject_ref):
     from app.core.storage_purposes import UPLOAD_RECEIVE
 
-    return ledger.reserve(owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes,
-                          subject_ref=subject_ref)
+    return ledger.reserve(
+        owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes, subject_ref=subject_ref
+    )
 
 
 def test_a_users_limit_holds_at_the_exact_boundary(db, library_dir):
@@ -415,17 +422,23 @@ def test_a_users_limit_holds_at_the_exact_boundary(db, library_dir):
 
     with pytest.raises(InsufficientStorage) as refused:
         _counted(ledger, db.owner_id, 201, "b")
-    assert (refused.value.code, refused.value.needed, refused.value.available, refused.value.limit) == (
-        "storage_limit_exceeded", 201, 200, 500,
+    assert (
+        refused.value.code,
+        refused.value.needed,
+        refused.value.available,
+        refused.value.limit,
+    ) == (
+        "storage_limit_exceeded",
+        201,
+        200,
+        500,
     )
 
     _counted(ledger, db.owner_id, 200, "b")
     assert [r[4] for r in _rows(db)] == [300, 200]
 
 
-def test_another_users_bytes_never_count_against_my_limit_or_show_in_my_error(
-    db, library_dir
-):
+def test_another_users_bytes_never_count_against_my_limit_or_show_in_my_error(db, library_dir):
     other = _other_user(db)
     ledger = _ledger(db, library_dir, FakeDisk(BIG_DISK), floor=0, limit=500)
     _counted(ledger, other, 450, "o")
@@ -436,7 +449,9 @@ def test_another_users_bytes_never_count_against_my_limit_or_show_in_my_error(
 
     # My own numbers only: 500 - 400, never the other user's 450.
     assert (refused.value.code, refused.value.available, refused.value.limit) == (
-        "storage_limit_exceeded", 100, 500,
+        "storage_limit_exceeded",
+        100,
+        500,
     )
     assert "450" not in str(refused.value) and "450" not in refused.value.message
 
@@ -466,9 +481,7 @@ def test_no_server_wide_total_refuses_and_the_staged_quota_codes_are_never_produ
     assert not codes & {"user_staged_quota_exceeded", "staged_quota_exceeded"}
 
 
-def test_a_conversion_counts_against_free_space_but_never_against_the_limit(
-    db, library_dir
-):
+def test_a_conversion_counts_against_free_space_but_never_against_the_limit(db, library_dir):
     ledger = _ledger(db, library_dir, FakeDisk(2000), floor=100, limit=500)
     ledger.reserve(owner_id=db.owner_id, purpose=CONVERSION, nbytes=1000, subject_ref="7")
 
@@ -495,12 +508,14 @@ def test_a_reservation_takes_no_quota_any_more(db, library_dir):
     ledger = _ledger(db, library_dir, FakeDisk(BIG_DISK))
 
     with pytest.raises(TypeError):
-        ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=1, subject_ref="a",
-                       quota=object())
+        ledger.reserve(
+            owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=1, subject_ref="a", quota=object()
+        )
     with pytest.raises(TypeError):
         ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=1, quota=object())
     assert _rows(db) == []
     from app.services import storage_ledger
+
     assert not hasattr(storage_ledger, "StagedQuota")
 
 
@@ -528,8 +543,14 @@ def test_a_ledger_needs_a_boot_id_so_every_reservation_it_takes_is_leased(db, li
     """A ledger without a boot id would write unleased rows that
     look durable and that the startup reconcile never releases."""
     with pytest.raises((TypeError, ValueError)):
-        StorageLedger(db, path=library_dir, floor_bytes=0, boot_id=boot_id,
-                      default_limit_bytes=None, disk_usage=FakeDisk(1))
+        StorageLedger(
+            db,
+            path=library_dir,
+            floor_bytes=0,
+            boot_id=boot_id,
+            default_limit_bytes=None,
+            disk_usage=FakeDisk(1),
+        )
 
 
 def test_the_purposes_list_names_exactly_the_purposes_the_schema_allows(db):
@@ -555,6 +576,7 @@ def test_the_purposes_list_names_exactly_the_purposes_the_schema_allows(db):
 
 # --- the two constants decide what counts for the owner and what is on disk ---------------
 
+
 def test_the_two_constants_name_only_purposes_of_the_list():
     from app.core import storage_purposes
 
@@ -572,7 +594,9 @@ def test_the_two_constants_name_only_purposes_of_the_list():
     assert set(storage_purposes.COUNTED_FOR_OWNER) <= set(storage_purposes.ALL_PURPOSES)
     assert set(storage_purposes.ON_DISK) <= set(storage_purposes.ALL_PURPOSES)
     assert set(storage_purposes.COUNTED_FOR_OWNER) == {
-        "upload_receive", "upload_source", "upload_expand"
+        "upload_receive",
+        "upload_source",
+        "upload_expand",
     }
     assert set(storage_purposes.ON_DISK) == {"upload_source", "upload_work"}
 
@@ -601,7 +625,11 @@ from tests.rows import set_storage_limit  # noqa: E402
 
 def _limited(db, library_dir, *, default=None, disk=None):
     return StorageLedger(
-        db, path=library_dir, floor_bytes=0, boot_id=BOOT, default_limit_bytes=default,
+        db,
+        path=library_dir,
+        floor_bytes=0,
+        boot_id=BOOT,
+        default_limit_bytes=default,
         disk_usage=disk or FakeDisk(BIG_DISK),
     )
 
@@ -614,8 +642,13 @@ def _unknown_tracks(db, owner_id, count):
                 "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, "
                 "file_size, owner_id) VALUES (?, ?, ?, ?, NULL, ?)",
                 [
-                    (f"nosize-{owner_id}-{i}", f"/n/{owner_id}/{i}.flac",
-                     f"/n/{owner_id}/{i}.flac", f"/n/{owner_id}", owner_id)
+                    (
+                        f"nosize-{owner_id}-{i}",
+                        f"/n/{owner_id}/{i}.flac",
+                        f"/n/{owner_id}/{i}.flac",
+                        f"/n/{owner_id}",
+                        owner_id,
+                    )
                     for i in range(count)
                 ],
             )
@@ -625,7 +658,10 @@ def _unknown_tracks(db, owner_id, count):
 
 def _receive(ledger, owner_id, nbytes, **kwargs):
     return ledger.reserve(
-        owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes, subject_ref="r",
+        owner_id=owner_id,
+        purpose=UPLOAD_RECEIVE,
+        nbytes=nbytes,
+        subject_ref="r",
         **kwargs,
     )
 
@@ -642,7 +678,11 @@ def test_a_users_own_limit_admits_up_to_it_and_refuses_one_byte_more(db, library
     err = refused.value
     assert err.code == "storage_limit_exceeded"
     assert (err.needed, err.available, err.limit, err.used, err.sizes_unknown) == (
-        601, 600, 1000, 400, 0
+        601,
+        600,
+        1000,
+        400,
+        0,
     )
     with pytest.raises(InsufficientStorage):
         _receive(ledger, db.owner_id, 1)
@@ -693,8 +733,9 @@ def test_the_master_admin_has_a_limit_like_anyone(db, library_dir):
     conn = sqlite3.connect(db.context.database_path)
     try:
         with conn:
-            conn.execute("UPDATE users SET is_admin = 1, is_master_admin = 1 WHERE id = ?",
-                         (db.owner_id,))
+            conn.execute(
+                "UPDATE users SET is_admin = 1, is_master_admin = 1 WHERE id = ?", (db.owner_id,)
+            )
     finally:
         conn.close()
     fill_user(db, owner_id=db.owner_id, tracks=1, size=100)
@@ -761,10 +802,22 @@ def test_a_credit_is_subtracted_once_from_the_owners_bytes(db, library_dir):
     _receive(ledger, db.owner_id, 400)  # the bytes the next reservation replaces
 
     with pytest.raises(InsufficientStorage) as refused:
-        ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_SOURCE, nbytes=10,
-                       subject_ref="s", counts=901, credit=400)
-    ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_SOURCE, nbytes=10,
-                   subject_ref="s", counts=900, credit=400)
+        ledger.reserve(
+            owner_id=db.owner_id,
+            purpose=UPLOAD_SOURCE,
+            nbytes=10,
+            subject_ref="s",
+            counts=901,
+            credit=400,
+        )
+    ledger.reserve(
+        owner_id=db.owner_id,
+        purpose=UPLOAD_SOURCE,
+        nbytes=10,
+        subject_ref="s",
+        counts=900,
+        credit=400,
+    )
 
     assert refused.value.used == 100
     assert refused.value.available == 900
@@ -779,12 +832,8 @@ def test_counts_decide_the_admission_and_not_the_reserved_bytes(db, library_dir)
     _receive(ledger, db.owner_id, 10**6, counts=0)
 
 
-@pytest.mark.parametrize(
-    "purpose", [UPLOAD_WORK_RESERVE, UPLOAD_WORK, CONVERSION, IMPORT_UNPACK]
-)
-def test_a_purpose_that_does_not_count_is_never_refused_for_the_limit(
-    db, library_dir, purpose
-):
+@pytest.mark.parametrize("purpose", [UPLOAD_WORK_RESERVE, UPLOAD_WORK, CONVERSION, IMPORT_UNPACK])
+def test_a_purpose_that_does_not_count_is_never_refused_for_the_limit(db, library_dir, purpose):
     assert purpose not in COUNTED_FOR_OWNER
     fill_user(db, owner_id=db.owner_id, tracks=3, size=100)
     set_storage_limit(db, db.owner_id, 1)
@@ -801,8 +850,7 @@ def test_check_applies_the_limit_and_stores_nothing(db, library_dir):
     ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=200)
     with pytest.raises(InsufficientStorage) as refused:
         ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=201)
-    ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=10,
-                 counts=101, credit=1)
+    ledger.check(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=10, counts=101, credit=1)
 
     assert refused.value.code == "storage_limit_exceeded"
     assert _rows(db) == []

@@ -22,8 +22,13 @@ from tests.pending_deletion import mark_pending_deletion
 
 
 def track(db, name, owner_id=None, **identity_values):
-    values = {"exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST_A,
-              "sample_rate_hz": 44100, "channels": 2}
+    values = {
+        "exact_state": "current",
+        "exact_kind": "pcm_sha256",
+        "exact_digest": DIGEST_A,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+    }
     values.update(identity_values)
     return add_track(db, f"/m/{name}.flac", owner_id=owner_id, identity=values)
 
@@ -33,14 +38,19 @@ def pair(a, b):
 
 
 def rows(db):
-    return {(r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")}
+    return {
+        (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
+    }
 
 
 def seed_open(db, a, b, owner_id=None, kind="exact", band_rank=0, score=1.0):
     ua, ub = pair(a, b)
-    sql(db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-            "sort_score, matcher_version, detected_at) VALUES (?, ?, ?, ?, ?, ?, 'v', 1)",
-        (owner_id or db.owner_id, ua, ub, kind, band_rank, score))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
+        "sort_score, matcher_version, detected_at) VALUES (?, ?, ?, ?, ?, ?, 'v', 1)",
+        (owner_id or db.owner_id, ua, ub, kind, band_rank, score),
+    )
 
 
 def seed_dismissed(db, uuid_id, partners):
@@ -71,7 +81,12 @@ def test_keep_both_seeds_dismissed_exact_pairs_in_canonical_order(db):
     for r in stored.values():
         assert r["uuid_a"] < r["uuid_b"]
         assert (r["owner_id"], r["kind"], r["band_rank"], r["sort_score"], r["status"]) == (
-            db.owner_id, "exact", 0, 1.0, "dismissed")
+            db.owner_id,
+            "exact",
+            0,
+            1.0,
+            "dismissed",
+        )
         assert r["status_changed_at"] is not None
         assert r["detected_at"] is not None
 
@@ -84,7 +99,12 @@ def test_keep_both_dismisses_an_existing_open_pair_and_keeps_its_match_data(db):
     seed_dismissed(db, new, [a])
 
     r = rows(db)[pair(new, a)]
-    assert (r["status"], r["kind"], r["band_rank"], r["sort_score"]) == ("dismissed", "fingerprint", 1, 0.95)
+    assert (r["status"], r["kind"], r["band_rank"], r["sort_score"]) == (
+        "dismissed",
+        "fingerprint",
+        1,
+        0.95,
+    )
     assert r["status_changed_at"] is not None
 
 
@@ -216,8 +236,9 @@ def test_the_coverage_summary_counts_each_state_per_layer_for_the_owner_only(db)
     bob = add_test_user(db, "bob")
     track(db, "a", fp_state="too_short", match_state="current")
     track(db, "b", exact_state="failed", exact_digest=None, exact_kind=None)
-    track(db, "c", exact_state="unsupported", exact_digest=None, exact_kind=None,
-          fp_state="pending")
+    track(
+        db, "c", exact_state="unsupported", exact_digest=None, exact_kind=None, fp_state="pending"
+    )
     add_track(db, "/m/no-row.flac", identity={"_none": True})
     track(db, "his", owner_id=bob, exact_state="failed", exact_digest=None, exact_kind=None)
 
@@ -225,8 +246,14 @@ def test_the_coverage_summary_counts_each_state_per_layer_for_the_owner_only(db)
 
     assert summary == {
         "exact": {"pending": 1, "current": 1, "failed": 1, "unsupported": 1},
-        "fingerprint": {"pending": 2, "current": 0, "unavailable": 1, "too_short": 1,
-                        "low_information": 0, "failed": 0},
+        "fingerprint": {
+            "pending": 2,
+            "current": 0,
+            "unavailable": 1,
+            "too_short": 1,
+            "low_information": 0,
+            "failed": 0,
+        },
         "match": {"pending": 3, "current": 1},
     }
     his = Library(db, bob).get_identity_coverage_summary()

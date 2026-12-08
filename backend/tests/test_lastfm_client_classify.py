@@ -24,7 +24,9 @@ def _calls(client: LastfmClient):
         "getToken": lambda: client.get_token().answer,
         "getSession": lambda: client.get_session(planted.TOKEN).answer,
         "scrobble": lambda: client.scrobble(planted.SESSION_KEY, [ROW]).answer,
-        "nowPlaying": lambda: client.update_now_playing(planted.SESSION_KEY, {"artist": "A", "track": "T"}),
+        "nowPlaying": lambda: client.update_now_playing(
+            planted.SESSION_KEY, {"artist": "A", "track": "T"}
+        ),
     }
 
 
@@ -65,7 +67,15 @@ def test_last_fm_error_codes_map_to_the_five_kinds(call, code, kind):
     assert answer.connect_failed is False
 
 
-@pytest.mark.parametrize(("code", "status", "kind"), [(9, 403, AnswerKind.RECONNECT), (10, 403, AnswerKind.STOP), (13, 400, AnswerKind.REJECTED), (29, 400, AnswerKind.TRY_LATER)])
+@pytest.mark.parametrize(
+    ("code", "status", "kind"),
+    [
+        (9, 403, AnswerKind.RECONNECT),
+        (10, 403, AnswerKind.STOP),
+        (13, 400, AnswerKind.REJECTED),
+        (29, 400, AnswerKind.TRY_LATER),
+    ],
+)
 def test_a_4xx_carrying_a_last_fm_reply_is_read_by_its_code(code, status, kind):
     answer, _ = _answer("scrobble", failed(code, status=status))
 
@@ -77,7 +87,11 @@ def test_a_4xx_carrying_a_last_fm_reply_is_read_by_its_code(code, status, kind):
 @pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
 def test_429_and_5xx_are_try_later_whatever_the_body(call, status):
-    for body in (failed(10, status=status), xml_reply("<html>Bad gateway</html>", status=status), xml_reply("", status=status)):
+    for body in (
+        failed(10, status=status),
+        xml_reply("<html>Bad gateway</html>", status=status),
+        xml_reply("", status=status),
+    ):
         answer, _ = _answer(call, body)
 
         assert answer.kind is AnswerKind.TRY_LATER
@@ -86,7 +100,12 @@ def test_429_and_5xx_are_try_later_whatever_the_body(call, status):
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 405, 413])
 def test_a_4xx_with_no_last_fm_reply_is_try_later(status):
-    for body in ("", "<html><body>Forbidden</body></html>", '<lfm status="failed"></lfm>', '<lfm status="ok"><token>abc</token></lfm>'):
+    for body in (
+        "",
+        "<html><body>Forbidden</body></html>",
+        '<lfm status="failed"></lfm>',
+        '<lfm status="ok"><token>abc</token></lfm>',
+    ):
         answer, _ = _answer("getToken", xml_reply(body, status=status))
 
         assert answer.kind is AnswerKind.TRY_LATER
@@ -123,7 +142,9 @@ def test_a_failed_reply_without_a_readable_code_is_try_later(body):
 
 
 def test_an_error_code_is_read_case_insensitively():
-    answer, _ = _answer("getToken", xml_reply('<LFM STATUS="FAILED"><ERROR CODE="9">x</ERROR></LFM>'))
+    answer, _ = _answer(
+        "getToken", xml_reply('<LFM STATUS="FAILED"><ERROR CODE="9">x</ERROR></LFM>')
+    )
 
     assert answer.kind is AnswerKind.RECONNECT
     assert answer.error_code == 9
@@ -148,7 +169,13 @@ def test_a_failure_to_connect_is_try_later_and_marked_as_never_sent(call, error)
 @pytest.mark.parametrize("call", CALLS)
 @pytest.mark.parametrize(
     "error",
-    [httpx.ReadTimeout, httpx.WriteTimeout, httpx.ReadError, httpx.RemoteProtocolError, httpx.PoolTimeout],
+    [
+        httpx.ReadTimeout,
+        httpx.WriteTimeout,
+        httpx.ReadError,
+        httpx.RemoteProtocolError,
+        httpx.PoolTimeout,
+    ],
 )
 def test_a_network_error_after_connecting_is_try_later_and_counts(call, error):
     request = httpx.Request("POST", "https://ws.audioscrobbler.com/2.0/")
@@ -162,7 +189,9 @@ def test_a_network_error_after_connecting_is_try_later_and_counts(call, error):
 
 def test_a_non_ok_scrobble_answer_carries_no_row_outcomes():
     fake = FakeLastfm(failed(13))
-    result = LastfmClient(make_config(), transport=fake.transport).scrobble(planted.SESSION_KEY, [ROW])
+    result = LastfmClient(make_config(), transport=fake.transport).scrobble(
+        planted.SESSION_KEY, [ROW]
+    )
 
     assert result.answer.kind is AnswerKind.REJECTED
     assert result.rows is None

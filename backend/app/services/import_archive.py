@@ -39,12 +39,24 @@ from app.core.operator_log import operator_logger
 from app.services import upload_errors as errors
 from app.services import upload_zip
 from app.services.import_outcome import file_identity, open_no_follow, open_regular_file
-from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, assert_within, sanitize_file_name
+from app.services.path_sanitize import (
+    PathEscapesRoot,
+    UnsafePathComponent,
+    assert_within,
+    sanitize_file_name,
+)
 from app.services.storage_ledger import IMPORT_UNPACK, InsufficientStorage
 from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import (
-    ArchiveLimits, ArchivePlan, Member, archive_limits, check_member,
-    copy_declared_member, inspect_archive, is_other_audio, is_transient_read_error,
+    ArchiveLimits,
+    ArchivePlan,
+    Member,
+    archive_limits,
+    check_member,
+    copy_declared_member,
+    inspect_archive,
+    is_other_audio,
+    is_transient_read_error,
 )
 from app.services.waiting_work import RoomNeeded
 
@@ -62,6 +74,7 @@ class _Reader:
     libarchive passes data it cannot decode through untouched (a plain tar
     named .tar.gz would otherwise be read). Only the one format reader is
     enabled, so no other format can outbid it."""
+
     format_name: str
     filter_name: str
     filters: tuple[bytes, ...]
@@ -74,7 +87,7 @@ _TAR_READERS = {
 }
 # A RAR is read with the reader its signature names (libarchive-c resolves "rar5" itself).
 _RAR_READERS = {
-    b"Rar!\x1a\x07\x00": _Reader("rar", "none", ()),       # RAR 1.5-4.x
+    b"Rar!\x1a\x07\x00": _Reader("rar", "none", ()),  # RAR 1.5-4.x
     b"Rar!\x1a\x07\x01\x00": _Reader("rar5", "none", ()),  # RAR5
 }
 # The tar header walk stops at this many headers per allowed member.
@@ -82,10 +95,21 @@ HEADERS_PER_MEMBER = 4
 
 
 _SPECIAL_HEADER_MAX = 64 * 1024
-_META_TYPES = (tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK, tarfile.XHDTYPE, tarfile.XGLTYPE,
-               tarfile.SOLARIS_XHDTYPE)
-_NO_DATA_TYPES = (tarfile.LNKTYPE, tarfile.SYMTYPE, tarfile.CHRTYPE, tarfile.BLKTYPE, tarfile.DIRTYPE,
-                  tarfile.FIFOTYPE)
+_META_TYPES = (
+    tarfile.GNUTYPE_LONGNAME,
+    tarfile.GNUTYPE_LONGLINK,
+    tarfile.XHDTYPE,
+    tarfile.XGLTYPE,
+    tarfile.SOLARIS_XHDTYPE,
+)
+_NO_DATA_TYPES = (
+    tarfile.LNKTYPE,
+    tarfile.SYMTYPE,
+    tarfile.CHRTYPE,
+    tarfile.BLKTYPE,
+    tarfile.DIRTYPE,
+    tarfile.FIFOTYPE,
+)
 _CHUNK = 1024 * 1024
 _ZERO_BLOCK = bytes(512)
 _TAR_RECORD = 10240  # tar's default record size
@@ -121,6 +145,7 @@ class _TarWalk:
     """A .tar.gz's header walk, done by the completeness check and kept for
     the inspection of the same attempt: ``key`` is the file walked (device,
     inode, size, mtime_ns, ctime_ns) and the limits; ``error`` what the walk raised."""
+
     key: tuple
     error: Exception | None
 
@@ -143,7 +168,9 @@ def inspect(source, limits, *, should_stop=None, walked: _TarWalk | None = None)
         # tar or RAR too (an overlapped ZIP points many entries at one copy).
         declared = sum(m.declared_bytes for m in plan.members)
         if declared:  # nothing declared cannot exceed it: the file is not looked at
-            size = os.stat(source).st_size if _is_path(source) else os.fstat(source.fileno()).st_size
+            size = (
+                os.stat(source).st_size if _is_path(source) else os.fstat(source.fileno()).st_size
+            )
             if declared > upload_zip.ratio_budget(limits, size):
                 raise ValidationFailed(errors.upload_archive_ratio_exceeded())
         return plan
@@ -159,8 +186,9 @@ def inspect(source, limits, *, should_stop=None, walked: _TarWalk | None = None)
         raise ValidationFailed(errors.upload_archive_invalid()) from None
 
 
-def _walk_tar(f, *, gz: bool, size: int, budget: int, max_headers: int, name_budget: int,
-              should_stop=None) -> bool:
+def _walk_tar(
+    f, *, gz: bool, size: int, budget: int, max_headers: int, name_budget: int, should_stop=None
+) -> bool:
     """Walks the tar headers in Python before libarchive sees the file;
     True when the end-of-archive marker (two zero blocks) is there.
     libarchive reads a long-name or pax body into memory whole, so a special
@@ -173,6 +201,7 @@ def _walk_tar(f, *, gz: bool, size: int, budget: int, max_headers: int, name_bud
     the special headers' bodies (long names, pax records) by the name budget,
     and ``should_stop()`` is checked per header and per chunk read.
     """
+
     def stop_check():
         if should_stop is not None and should_stop():
             raise ArchiveStopped()
@@ -248,9 +277,15 @@ def _walk_tar(f, *, gz: bool, size: int, budget: int, max_headers: int, name_bud
 
 def _walk_tar_under(f, ext: str, limits, should_stop=None) -> bool:
     size = os.fstat(f.fileno()).st_size
-    return _walk_tar(f, gz=ext == ".tar.gz", size=size, budget=upload_zip.ratio_budget(limits, size),
-                     max_headers=HEADERS_PER_MEMBER * limits.max_archive_entries,
-                     name_budget=_name_budget(limits), should_stop=should_stop)
+    return _walk_tar(
+        f,
+        gz=ext == ".tar.gz",
+        size=size,
+        budget=upload_zip.ratio_budget(limits, size),
+        max_headers=HEADERS_PER_MEMBER * limits.max_archive_entries,
+        name_budget=_name_budget(limits),
+        should_stop=should_stop,
+    )
 
 
 def _list(f, ext: str, limits, should_stop=None, walked: _TarWalk | None = None) -> ArchivePlan:
@@ -274,8 +309,9 @@ def _list(f, ext: str, limits, should_stop=None, walked: _TarWalk | None = None)
     candidates: list[Member] = []
     skipped = other_audio = declared_total = names = 0
     os.lseek(f.fileno(), 0, os.SEEK_SET)
-    with libarchive.fd_reader(f.fileno(), format_name=reader.format_name,
-                              filter_name=reader.filter_name) as archive:
+    with libarchive.fd_reader(
+        f.fileno(), format_name=reader.format_name, filter_name=reader.filter_name
+    ) as archive:
         for index, entry in enumerate(archive):
             if should_stop is not None and should_stop():
                 raise ArchiveStopped()
@@ -289,10 +325,18 @@ def _list(f, ext: str, limits, should_stop=None, walked: _TarWalk | None = None)
             if names > name_budget:
                 raise ValidationFailed(errors.upload_archive_too_many_members())
             declared = entry.size or 0
-            unsafe = entry.islnk or not (entry.isreg or entry.isdir)  # links, devices, fifos, sockets
-            name = check_member(entry.pathname, is_dir=entry.isdir, declared=declared, compressed=None,
-                                limits=limits, seen=seen,
-                                refused=errors.upload_archive_unsafe_member() if unsafe else None)
+            unsafe = entry.islnk or not (
+                entry.isreg or entry.isdir
+            )  # links, devices, fifos, sockets
+            name = check_member(
+                entry.pathname,
+                is_dir=entry.isdir,
+                declared=declared,
+                compressed=None,
+                limits=limits,
+                seen=seen,
+                refused=errors.upload_archive_unsafe_member() if unsafe else None,
+            )
             declared_total += declared
             if declared_total > budget:
                 raise ValidationFailed(errors.upload_archive_ratio_exceeded())
@@ -313,10 +357,20 @@ def _check_reader(archive, reader: _Reader) -> None:
 # --- the reserved, bounded unpack ----------------------------------------------
 
 _PREFIX = "upload_archive_"
-REFUSAL_CODES = frozenset({
-    "invalid", "corrupt", "unsafe_path", "unsafe_member", "encrypted", "unsupported_compression",
-    "duplicate_names", "nested", "too_many_members", "ratio_exceeded",
-})
+REFUSAL_CODES = frozenset(
+    {
+        "invalid",
+        "corrupt",
+        "unsafe_path",
+        "unsafe_member",
+        "encrypted",
+        "unsupported_compression",
+        "duplicate_names",
+        "nested",
+        "too_many_members",
+        "ratio_exceeded",
+    }
+)
 # A member name the disk cannot hold (too long, or bytes the filesystem rejects).
 _UNWRITABLE_NAME = frozenset({errno.ENAMETOOLONG, errno.EILSEQ, errno.EINVAL})
 _UNPACK_DIR = re.compile(r"unpack-[0-9a-f]{32}")
@@ -389,7 +443,7 @@ class ArchiveChanged(Exception):
 class Unpacked:
     folder: Path
     files: tuple[Path, ...]  # the audio entries, in plan order (one per planned member)
-    other_audio: int = 0     # skipped entries with audio the server does not import
+    other_audio: int = 0  # skipped entries with audio the server does not import
 
 
 @functools.cache
@@ -480,7 +534,9 @@ class ArchiveUnpacker:
         return None
 
     @contextmanager
-    def unpack(self, archive, workspace_dir: Path, *, should_stop, expected=None, after_inspection=None):
+    def unpack(
+        self, archive, workspace_dir: Path, *, should_stop, expected=None, after_inspection=None
+    ):
         """``after_inspection(plan)``, when given, is called once after the
         inspection passed and before the reservation is asked for; what it
         raises ends the unpack with nothing reserved and nothing unpacked."""
@@ -491,8 +547,13 @@ class ArchiveUnpacker:
             raise ArchiveRefused(code, remembered=True)
         # The caller holds an unpack slot around this copy (``unpack_slot``).
         folder, files, other_audio = self._unpack(
-            archive, identity, limits, workspace_dir, should_stop,
-            expected if expected is not None else identity, after_inspection,
+            archive,
+            identity,
+            limits,
+            workspace_dir,
+            should_stop,
+            expected if expected is not None else identity,
+            after_inspection,
         )
         try:
             self._refused.pop(archive, None)
@@ -500,7 +561,9 @@ class ArchiveUnpacker:
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
-    def _unpack(self, archive, identity, limits, workspace_dir, should_stop, expected, after_inspection=None):
+    def _unpack(
+        self, archive, identity, limits, workspace_dir, should_stop, expected, after_inspection=None
+    ):
         """Inspect, reserve, copy: ``(folder, files, other_audio)``. The
         reservation covers the copy only and is released when it ends: once
         the bytes are on disk the free space shows them, so holding it through
@@ -546,10 +609,16 @@ class ArchiveUnpacker:
                     nbytes = sum(disk_cost(m.declared_bytes, block) for m in plan.members)
                     if self._ledger is not None:
                         try:
-                            reservation = self._ledger.reserve(owner_id=self._owner_id, purpose=IMPORT_UNPACK,
-                                                               nbytes=nbytes, subject_ref=None)
+                            reservation = self._ledger.reserve(
+                                owner_id=self._owner_id,
+                                purpose=IMPORT_UNPACK,
+                                nbytes=nbytes,
+                                subject_ref=None,
+                            )
                         except InsufficientStorage as exc:
-                            raise ArchiveNoSpace(exc.code, room=self._room(workspace_dir, nbytes)) from None
+                            raise ArchiveNoSpace(
+                                exc.code, room=self._room(workspace_dir, nbytes)
+                            ) from None
                     folder = workspace_dir / f"unpack-{uuid.uuid4().hex}"
                     folder.mkdir()
                     files = self._copy(source, plan, folder, limits, nbytes, should_stop)
@@ -560,10 +629,14 @@ class ArchiveUnpacker:
                 except OSError as exc:
                     if exc.errno in _UNWRITABLE_NAME:
                         raise self._refuse(archive, identity, limits, "invalid") from None
-                    if exc.errno == errno.EMLINK:  # a folder holds no more subfolders: no retry changes that
+                    if (
+                        exc.errno == errno.EMLINK
+                    ):  # a folder holds no more subfolders: no retry changes that
                         raise self._refuse(archive, identity, limits, "too_many_members") from None
                     if is_disk_full(exc):
-                        raise ArchiveNoSpace("disk_full", room=self._room(workspace_dir, nbytes)) from None
+                        raise ArchiveNoSpace(
+                            "disk_full", room=self._room(workspace_dir, nbytes)
+                        ) from None
                     raise ArchiveWriteFailed() from None
             except BaseException:
                 if folder is not None:
@@ -573,15 +646,20 @@ class ArchiveUnpacker:
                 if reservation is not None:
                     try:
                         self._ledger.release(reservation)
-                    except Exception as exc:  # never replaces the outcome; the next start reconciles it
-                        operator_logger.warning("An import unpack reservation was not released: %s",
-                                                type(exc).__name__)
+                    except (
+                        Exception
+                    ) as exc:  # never replaces the outcome; the next start reconciles it
+                        operator_logger.warning(
+                            "An import unpack reservation was not released: %s", type(exc).__name__
+                        )
         return folder, files, plan.other_audio
 
     def _room(self, workspace_dir: Path, nbytes: int) -> RoomNeeded:
         """The room a later attempt needs: the estimate on the workspace's disk,
         above the ledger's floor (0 without a ledger: unit tests only)."""
-        return RoomNeeded(workspace_dir, nbytes, self._ledger.floor_bytes if self._ledger is not None else 0)
+        return RoomNeeded(
+            workspace_dir, nbytes, self._ledger.floor_bytes if self._ledger is not None else 0
+        )
 
     def _refuse(self, archive, identity, limits, code) -> ArchiveRefused:
         self._refused[archive] = (identity, limits, code)
@@ -591,6 +669,7 @@ class ArchiveUnpacker:
         """Each audio entry through the shared byte counters: never more than
         it declared (more is a corrupt archive, the reservation counted the
         declared size), the ratio, and never more in total than was reserved."""
+
         def between():
             if should_stop():
                 raise ArchiveStopped()
@@ -601,7 +680,15 @@ class ArchiveUnpacker:
             with closing(self._member_reads(source, plan)) as reads:
                 for member, read in reads:
                     target, total = self._write_member(
-                        member, read, folder, position[member.index], limits, reserved, written, between)
+                        member,
+                        read,
+                        folder,
+                        position[member.index],
+                        limits,
+                        reserved,
+                        written,
+                        between,
+                    )
                     written += total
                     files.append(target)
         except (zipfile.BadZipFile, zlib.error, EOFError, ArchiveError, IndexError):
@@ -610,8 +697,9 @@ class ArchiveUnpacker:
             raise ValidationFailed(errors.upload_archive_corrupt())
         return tuple(files)
 
-    def _write_member(self, member, read, folder, position, limits, reserved, written,
-                      between) -> tuple[Path, int]:
+    def _write_member(
+        self, member, read, folder, position, limits, reserved, written, between
+    ) -> tuple[Path, int]:
         """The member in a folder of its own: its file and the bytes written."""
         own = folder / str(position)
         base = member.name.rsplit("/", 1)[-1]
@@ -624,8 +712,15 @@ class ArchiveUnpacker:
         own.mkdir()
         with open(target, "xb") as out:
             total, _ = copy_declared_member(
-                read, out.write, member, reserved=reserved, written=written,
-                ratio=limits.max_compression_ratio, chunk_size=self._chunk_size, between=between)
+                read,
+                out.write,
+                member,
+                reserved=reserved,
+                written=written,
+                ratio=limits.max_compression_ratio,
+                chunk_size=self._chunk_size,
+                between=between,
+            )
         durable_fs.fsync_file(target)  # the archive may be deleted once this member is in
         return target, total
 
@@ -648,8 +743,9 @@ class ArchiveUnpacker:
         wanted = {m.index: m for m in plan.members}
         last = max(wanted)
         os.lseek(source.fileno(), 0, os.SEEK_SET)
-        with libarchive.fd_reader(source.fileno(), format_name=reader.format_name,
-                                  filter_name=reader.filter_name) as listing:
+        with libarchive.fd_reader(
+            source.fileno(), format_name=reader.format_name, filter_name=reader.filter_name
+        ) as listing:
             for index, entry in enumerate(listing):
                 if index in wanted:
                     blocks = entry.get_blocks(self._chunk_size)
@@ -676,18 +772,22 @@ def sweep_workspace(root: Path) -> None:
                     continue
                 with os.scandir(owner.path) as entries:
                     for entry in entries:
-                        if not (_UNPACK_DIR.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)):
+                        if not (
+                            _UNPACK_DIR.fullmatch(entry.name)
+                            and entry.is_dir(follow_symlinks=False)
+                        ):
                             foreign += 1
                             continue
                         try:
                             shutil.rmtree(entry.path)
                         except Exception as exc:
-                            operator_logger.warning("An import unpack folder was not removed: %s",
-                                                    type(exc).__name__)
+                            operator_logger.warning(
+                                "An import unpack folder was not removed: %s", type(exc).__name__
+                            )
     except Exception as exc:
         operator_logger.warning("The import workspace was not swept: %s", type(exc).__name__)
     if foreign:
         operator_logger.warning(
             "The import workspace holds %d entries the server did not make; they were left in place.",
-            foreign)
-
+            foreign,
+        )

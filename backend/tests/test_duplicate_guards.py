@@ -19,9 +19,18 @@ from tests.owned_database import add_test_user
 def test_every_finder_statement_uses_an_index_and_never_scans(db):
     bob = add_test_user(db, "bob")
     for i in range(20):
-        add_track(db, f"/m/{i}.flac", owner_id=bob if i % 2 else None, identity={
-            "exact_state": "current", "exact_kind": KIND_PCM, "exact_digest": f"{i:064x}",
-            "sample_rate_hz": 44100, "channels": 2})
+        add_track(
+            db,
+            f"/m/{i}.flac",
+            owner_id=bob if i % 2 else None,
+            identity={
+                "exact_state": "current",
+                "exact_kind": KIND_PCM,
+                "exact_digest": f"{i:064x}",
+                "sample_rate_hz": 44100,
+                "channels": 2,
+            },
+        )
     conn = sqlite3.connect(db.context.database_path)  # no ANALYZE, as in production
     statements: list[str] = []
     conn.set_trace_callback(statements.append)
@@ -31,9 +40,7 @@ def test_every_finder_statement_uses_an_index_and_never_scans(db):
         conn.set_trace_callback(None)
         selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
         assert len(selects) == 2  # the exact lookup and one coverage aggregate
-        plans = [
-            [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + s)] for s in selects
-        ]
+        plans = [[row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + s)] for s in selects]
     finally:
         conn.close()
 

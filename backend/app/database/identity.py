@@ -61,15 +61,23 @@ class IdentityPart(DatabaseCore):
         journal recovery. False (nothing changed) for a track the owner lacks."""
         _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
-            if conn.execute(
-                "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner_id),
-            ).fetchone() is None:
+            if (
+                conn.execute(
+                    "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
+                    (uuid_id, owner_id),
+                ).fetchone()
+                is None
+            ):
                 return False
             return self._mark_audio_identity_stale_in(conn, uuid_id, reason)
 
     def write_conversion_identity(
-        self, uuid_id: str, identity, *, audio_unchanged: bool = False, owner_id: int,
+        self,
+        uuid_id: str,
+        identity,
+        *,
+        audio_unchanged: bool = False,
+        owner_id: int,
         stat: Optional[tuple[int, int, int]] = None,
     ) -> bool:
         """Owner-scoped short transaction for the in-place conversion, after
@@ -77,10 +85,13 @@ class IdentityPart(DatabaseCore):
         changed) for a track the owner lacks."""
         _require_owner(owner_id)
         with self._connection(commit=True, immediate=True) as conn:
-            if conn.execute(
-                "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
-                (uuid_id, owner_id),
-            ).fetchone() is None:
+            if (
+                conn.execute(
+                    "SELECT 1 FROM tracks WHERE uuid_id = ? AND owner_id = ?",
+                    (uuid_id, owner_id),
+                ).fetchone()
+                is None
+            ):
                 return False
             return self._write_conversion_identity_in(
                 conn, uuid_id, identity, audio_unchanged=audio_unchanged, stat=stat
@@ -101,11 +112,25 @@ class IdentityPart(DatabaseCore):
             return dict(zip([d[0] for d in cursor.description], tuple(row)))
 
     # Columns the identity worker may write; never generation, priority or match_state.
-    _IDENTITY_WORKER_COLUMNS = frozenset({
-        "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-        "bits_per_sample", "fp_state", "failure_reason", "attempts", "next_attempt_at",
-        "stat_size", "stat_mtime_ns", "stat_inode", "computed_at", "tool_versions",
-    })
+    _IDENTITY_WORKER_COLUMNS = frozenset(
+        {
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+            "bits_per_sample",
+            "fp_state",
+            "failure_reason",
+            "attempts",
+            "next_attempt_at",
+            "stat_size",
+            "stat_mtime_ns",
+            "stat_inode",
+            "computed_at",
+            "tool_versions",
+        }
+    )
 
     # The skips every queue query shares (and the one-track re-check after a wait).
     _IDENTITY_SKIP_CONDITIONS = (
@@ -139,7 +164,9 @@ class IdentityPart(DatabaseCore):
 
     # The fixed text (one bound parameter, ?1 = now) for the default layers without
     # fingerprints; any other call builds its text (``_queue_sql``).
-    _IDENTITY_QUEUE_SQL = _queue_sql(_IDENTITY_QUEUE_SQL_TEMPLATE, False, ("exact", "fingerprint", "match"))
+    _IDENTITY_QUEUE_SQL = _queue_sql(
+        _IDENTITY_QUEUE_SQL_TEMPLATE, False, ("exact", "fingerprint", "match")
+    )
 
     # Tried first among rows of the same priority (?2): rows whose exact layer is
     # pending and due (a hash is cheap and unlocks the other layers), in
@@ -147,8 +174,7 @@ class IdentityPart(DatabaseCore):
     _IDENTITY_QUEUE_EXACT_SQL = (
         "SELECT uuid_id, generation FROM track_audio_identity i "
         "WHERE exact_state = 'pending' AND priority = ?2 "
-        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1) "
-        + _IDENTITY_QUEUE_SKIPS
+        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1) " + _IDENTITY_QUEUE_SKIPS
     )
 
     def next_identity_work(
@@ -175,7 +201,8 @@ class IdentityPart(DatabaseCore):
         with self._connection() as conn:
             default = layers == ("exact", "fingerprint", "match")
             main = (
-                self._IDENTITY_QUEUE_SQL if default and not fingerprint
+                self._IDENTITY_QUEUE_SQL
+                if default and not fingerprint
                 else _queue_sql(self._IDENTITY_QUEUE_SQL_TEMPLATE, fingerprint, layers)
             )
 
@@ -239,8 +266,7 @@ class IdentityPart(DatabaseCore):
         "FROM track_audio_identity i INDEXED BY idx_tai_work "
         "WHERE (i.exact_state = 'pending' OR i.fp_state = 'pending' OR i.match_state = 'pending') "
         f"AND (({_IDENTITY_DUE_BY_KIND['exact']}) OR ({_IDENTITY_DUE_BY_KIND['fingerprint']}) "
-        f"OR ({_IDENTITY_DUE_BY_KIND['match']})) "
-        + _IDENTITY_SKIP_CONDITIONS
+        f"OR ({_IDENTITY_DUE_BY_KIND['match']})) " + _IDENTITY_SKIP_CONDITIONS
     )
 
     def identity_backlog(self) -> dict[str, int]:
@@ -479,8 +505,18 @@ class IdentityPart(DatabaseCore):
                     "ON CONFLICT(uuid_a, uuid_b) DO UPDATE SET kind = excluded.kind, "
                     "band_rank = excluded.band_rank, sort_score = excluded.sort_score, "
                     "matcher_version = excluded.matcher_version",
-                    (owner, uuid_a, uuid_b, match.kind, BAND_RANK[match.band], score,
-                     matcher_version, now, partner, owner),
+                    (
+                        owner,
+                        uuid_a,
+                        uuid_b,
+                        match.kind,
+                        BAND_RANK[match.band],
+                        score,
+                        matcher_version,
+                        now,
+                        partner,
+                        owner,
+                    ),
                 )
             if exact_state == "current":
                 subject = ExactAudioHash(*subject_row[:5])
@@ -492,9 +528,7 @@ class IdentityPart(DatabaseCore):
                             (row[0], row[1]),
                         )
             if fp_state == "current":
-                matched = {
-                    m.subject.uuid_id for m in matches if isinstance(m.subject, TrackRef)
-                }
+                matched = {m.subject.uuid_id for m in matches if isinstance(m.subject, TrackRef)}
                 for a, b, partner in conn.execute(
                     self._FINGERPRINT_PARTNERS_SQL, (uuid_id, owner, subject_row[5])
                 ).fetchall():
@@ -639,9 +673,18 @@ class IdentityPart(DatabaseCore):
             return {
                 k: row[f"{p}_{k}"]
                 for k in (
-                    "uuid_id", "revision", "title", "artist", "album", "codec",
-                    "bitrate_kbps", "sample_rate_hz", "channels", "duration_s",
-                    "added_at", "file_path",
+                    "uuid_id",
+                    "revision",
+                    "title",
+                    "artist",
+                    "album",
+                    "codec",
+                    "bitrate_kbps",
+                    "sample_rate_hz",
+                    "channels",
+                    "duration_s",
+                    "added_at",
+                    "file_path",
                 )
             }
 
@@ -787,7 +830,8 @@ class IdentityPart(DatabaseCore):
                         f"WHERE fp_state = 'unavailable' AND NOT ({self._EXACT_FAILED})"
                     ).rowcount
                 self._delete_failed_print_blobs(
-                    conn, f"{self._EXACT_FAILED} AND fp_state IN ('unavailable', 'pending')", ())
+                    conn, f"{self._EXACT_FAILED} AND fp_state IN ('unavailable', 'pending')", ()
+                )
                 return conn.execute(
                     f"UPDATE track_audio_identity SET fp_state = CASE WHEN {self._EXACT_FAILED} "
                     "THEN 'failed' ELSE 'pending' END, "
@@ -919,7 +963,8 @@ class IdentityPart(DatabaseCore):
 
         with self._connection() as conn:
             row = conn.execute(
-                "SELECT value FROM app_settings WHERE key = ?", (FINGERPRINT_CLASSIFIER_VERSION_SETTING,)
+                "SELECT value FROM app_settings WHERE key = ?",
+                (FINGERPRINT_CLASSIFIER_VERSION_SETTING,),
             ).fetchone()
         if row is not None and row[0] == classifier_version:
             return 0
@@ -944,13 +989,26 @@ class IdentityPart(DatabaseCore):
                     "AND (? IS NULL OR f.algorithm = ?) AND i.rowid > ? ORDER BY i.rowid LIMIT ?",
                     (algorithm, algorithm, last_rowid, self.RECLASSIFY_BATCH_SIZE),
                 ).fetchall()
-                for rowid, uuid_id, old_state, backend, row_algorithm, duration_s, item_count, data in prints:
+                for (
+                    rowid,
+                    uuid_id,
+                    old_state,
+                    backend,
+                    row_algorithm,
+                    duration_s,
+                    item_count,
+                    data,
+                ) in prints:
                     last_rowid = rowid
                     try:
                         raw = unpack_fingerprint(data)
                     except ValueError:
-                        logger.warning("stored print for %s is undecodable; computing it again", uuid_id)
-                        conn.execute("DELETE FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,))
+                        logger.warning(
+                            "stored print for %s is undecodable; computing it again", uuid_id
+                        )
+                        conn.execute(
+                            "DELETE FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,)
+                        )
                         conn.execute(
                             "UPDATE track_audio_identity SET "
                             "match_state = CASE WHEN fp_state = 'current' THEN 'pending' ELSE match_state END, "
@@ -962,10 +1020,18 @@ class IdentityPart(DatabaseCore):
                     new_state = classify(raw)
                     if new_state == old_state:
                         continue
-                    self._write_fingerprint_in(conn, uuid_id, {
-                        "fp_state": new_state, "fp_algorithm": row_algorithm, "fp_backend": backend,
-                        "fp_duration_s": duration_s, "fp_item_count": item_count, "fp_data": data,
-                    })
+                    self._write_fingerprint_in(
+                        conn,
+                        uuid_id,
+                        {
+                            "fp_state": new_state,
+                            "fp_algorithm": row_algorithm,
+                            "fp_backend": backend,
+                            "fp_duration_s": duration_s,
+                            "fp_item_count": item_count,
+                            "fp_data": data,
+                        },
+                    )
                     conn.execute(
                         "UPDATE track_audio_identity SET match_state = 'pending' WHERE uuid_id = ?",
                         (uuid_id,),
@@ -1028,9 +1094,7 @@ class IdentityPart(DatabaseCore):
                 ).rowcount
             return count
 
-    _FP_MASTER_MISSING_SQL = (
-        f"failure_reason = 'master_missing' AND {_FP_OWNS_ATTEMPTS} AND fp_state IN ('failed', 'pending')"
-    )
+    _FP_MASTER_MISSING_SQL = f"failure_reason = 'master_missing' AND {_FP_OWNS_ATTEMPTS} AND fp_state IN ('failed', 'pending')"
 
     def list_master_missing_identity(
         self, *, owner_id: Owner, fingerprint: bool = False

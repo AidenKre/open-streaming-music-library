@@ -94,9 +94,7 @@ def test_absent_content_length_is_still_capped():
 
 
 def test_false_small_content_length_is_still_capped():
-    status, _, _ = _asgi_post(
-        _app(), [b"x" * 10, b"x" * 10], headers=[("Content-Length", "4")]
-    )
+    status, _, _ = _asgi_post(_app(), [b"x" * 10, b"x" * 10], headers=[("Content-Length", "4")])
     assert status == 413
 
 
@@ -117,7 +115,9 @@ class _Strict(BaseModel):
 
 def test_validation_error_maps_to_422_without_input():
     with pytest.raises(ValidationError) as caught:
-        _Strict.model_validate_json(json.dumps({"name": SECRET.decode(), "count": "x", "extra": SECRET.decode()}))
+        _Strict.model_validate_json(
+            json.dumps({"name": SECRET.decode(), "count": "x", "extra": SECRET.decode()})
+        )
     exc = validation_error_422(caught.value)
     assert exc.status_code == 422
     assert isinstance(exc.detail, list) and exc.detail
@@ -128,6 +128,7 @@ def test_validation_error_maps_to_422_without_input():
 
 
 # ── a client that goes away while the body is read ────────────────────────────
+
 
 def _disconnecting_post(app, first_chunks):
     """Drive the ASGI app; after ``first_chunks`` the client disconnects."""
@@ -143,9 +144,18 @@ def _disconnecting_post(app, first_chunks):
         sent.append(message)
 
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
-        "scheme": "http", "path": "/write", "raw_path": b"/write", "query_string": b"",
-        "root_path": "", "headers": [], "client": ("127.0.0.1", 1), "server": ("testserver", 80),
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/write",
+        "raw_path": b"/write",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
     }
     asyncio.run(app(scope, receive, send))  # an unhandled exception would raise here
     return sent
@@ -225,16 +235,27 @@ def _disconnecting_request(app, method, path, headers, first_chunks):
         sent.append(message)
 
     scope = {
-        "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": method,
-        "scheme": "http", "path": path, "raw_path": path.encode(), "query_string": b"",
-        "root_path": "", "headers": [(b"content-type", b"application/json"), *headers],
-        "client": ("127.0.0.1", 1), "server": ("testserver", 80), "state": {},
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json"), *headers],
+        "client": ("127.0.0.1", 1),
+        "server": ("testserver", 80),
+        "state": {},
     }
     asyncio.run(app(scope, receive, send))  # an unhandled exception would raise here
     return sent
 
 
-@pytest.mark.parametrize("first_chunks", [[], [b'{"quality": ']], ids=["before-any-byte", "mid-body"])
+@pytest.mark.parametrize(
+    "first_chunks", [[], [b'{"quality": ']], ids=["before-any-byte", "mid-body"]
+)
 @pytest.mark.parametrize("method, path", JSON_BODY_ROUTES, ids=ROUTE_IDS)
 def test_a_client_that_goes_away_while_a_json_body_is_read_ends_quietly(
     app_client, method, path, first_chunks, caplog
@@ -249,4 +270,6 @@ def test_a_client_that_goes_away_while_a_json_body_is_read_ends_quietly(
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert not [r for r in caplog.records if r.exc_info]
     operator = [r for r in caplog.records if r.name == "uvicorn.error"]
-    assert [r.getMessage() for r in operator] == ["client went away before its request body was read"]
+    assert [r.getMessage() for r in operator] == [
+        "client went away before its request body was read"
+    ]

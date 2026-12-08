@@ -10,7 +10,9 @@ from app.models import Track, TrackMetaData
 MARKER = b"not really flac"
 
 
-def track_of(path, title="Airbag", *, artist="Radiohead", album="OK Computer", write=None, **metadata):
+def track_of(
+    path, title="Airbag", *, artist="Radiohead", album="OK Computer", write=None, **metadata
+):
     """A ``Track`` at ``path`` with FLAC-shaped tags; ``metadata`` replaces any default.
 
     The file and its parent folders are created only when ``write`` (the bytes
@@ -20,9 +22,16 @@ def track_of(path, title="Airbag", *, artist="Radiohead", album="OK Computer", w
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(write)
     fields = dict(
-        title=title, artist=artist, album=album, codec="flac", duration=1.0,
-        bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-        track_number=1, disc_number=1,
+        title=title,
+        artist=artist,
+        album=album,
+        codec="flac",
+        duration=1.0,
+        bitrate_kbps=900.0,
+        sample_rate_hz=44100,
+        channels=2,
+        track_number=1,
+        disc_number=1,
     )
     fields.update(metadata)
     return Track(file_path=path, metadata=TrackMetaData(**fields))

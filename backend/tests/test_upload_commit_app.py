@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from app.services import identity_worker as identity_worker_mod
 from app.services.upload_commit import UploadCommitWorker
 from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
+
 # Other test files import FakeCommit and fake_commit from here.
 from tests.worker_app_fixtures import FakeCommit, _lock_is_held, fake_commit  # noqa: F401
 from tests.upload_commit_fixtures import CommitPool, accept, journal, make_commit_worker, ready_item
@@ -23,6 +24,7 @@ ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}
 
 
 # ── the thread ──────────────────────────────────────────────────────────────
+
 
 def test_the_thread_prepares_what_is_queued_and_stops_on_request(db, music):
     commit = accept(db, ready_item(db, music / ".uploads"))
@@ -71,6 +73,7 @@ def test_a_second_start_is_an_error(db, music):
 
 # ── the app's lifespan ──────────────────────────────────────────────────────
 
+
 def test_the_worker_is_off_unless_enabled(configure_app):
     with TestClient(configure_app().app) as c:
         assert c.app.state.upload_commit_worker is None
@@ -104,11 +107,14 @@ def test_the_worker_gets_the_apps_shared_parts_and_its_own_registry(configure_ap
 
 
 def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
-        configure_app, fake_commit, monkeypatch):
+    configure_app, fake_commit, monkeypatch
+):
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
     real_recovery = main.run_startup_recovery
-    real = {name: getattr(identity_worker_mod.AudioIdentityWorker, name)
-            for name in ("start", "request_stop", "join")}
+    real = {
+        name: getattr(identity_worker_mod.AudioIdentityWorker, name)
+        for name in ("start", "request_stop", "join")
+    }
 
     def recovery(steps):
         fake_commit.events.append("recovery")
@@ -118,6 +124,7 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         def wrapper(self, *args, **kwargs):
             fake_commit.events.append(f"identity {name}")
             return real[name](self, *args, **kwargs)
+
         return wrapper
 
     monkeypatch.setattr(main, "run_startup_recovery", recovery)
@@ -133,7 +140,9 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
     assert events.index("commit join") < events.index("identity join")
 
 
-def test_the_instance_lock_is_kept_until_a_slow_commit_worker_ends(configure_app, fake_commit, tmp_path):
+def test_the_instance_lock_is_kept_until_a_slow_commit_worker_ends(
+    configure_app, fake_commit, tmp_path
+):
     with TestClient(configure_app(env=ON).app):
         worker = fake_commit.instances[0]
         worker.join_ends_thread = False
@@ -145,7 +154,8 @@ def test_the_instance_lock_is_kept_until_a_slow_commit_worker_ends(configure_app
 
 
 def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
-        configure_app, fake_commit, monkeypatch, tmp_path):
+    configure_app, fake_commit, monkeypatch, tmp_path
+):
     def failing_start(self):
         raise RuntimeError("identity worker could not start")
 

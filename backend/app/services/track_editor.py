@@ -93,15 +93,22 @@ class TrackEditor:
     window crash-safe."""
 
     def __init__(
-        self, music_library_dir: Path, staging_dir: Path, identity_signal=None,
-        pending_old_masters=None, *, storage_ledger: StorageLedger | None = None,
+        self,
+        music_library_dir: Path,
+        staging_dir: Path,
+        identity_signal=None,
+        pending_old_masters=None,
+        *,
+        storage_ledger: StorageLedger | None = None,
     ):
         self._library = Path(music_library_dir)
         # Anything with notify() (the app passes the identity worker's wake-up); None = no wake-up.
         self._identity_signal = identity_signal
         self._staging = Path(staging_dir)
         # Old masters kept after a failed durable point (shared with conversion).
-        self._pending = pending_old_masters if pending_old_masters is not None else PendingOldMasters()
+        self._pending = (
+            pending_old_masters if pending_old_masters is not None else PendingOldMasters()
+        )
         # None: no storage check.
         self._ledger = storage_ledger
 
@@ -134,7 +141,8 @@ class TrackEditor:
         fields = normalize_edit_fields(fields)
         if write_mode is WriteMode.db_only:
             return library.apply_track_metadata_edit(
-                uuid_id, fields, base_revision, file_size=SIZE_UNCHANGED).revision, False
+                uuid_id, fields, base_revision, file_size=SIZE_UNCHANGED
+            ).revision, False
 
         track = library.get_track_by_uuid(uuid_id)
         if track is None:
@@ -151,9 +159,7 @@ class TrackEditor:
             return self._without_master(library, uuid_id, fields, base_revision, slot)
 
         try:
-            master_missing = not master_is_there(
-                source, library.root, owner_id=library.owner_id
-            )
+            master_missing = not master_is_there(source, library.root, owner_id=library.owner_id)
         except TrackFileUnreadable as e:
             # A file that cannot be examined is not a missing one: nothing is
             # written, and the edit does not fall back to DB-only.
@@ -165,12 +171,14 @@ class TrackEditor:
             # than fail the edit.
             return self._without_master(library, uuid_id, fields, base_revision, slot)
 
-        return self._apply_with_master(
-            library, uuid_id, fields, base_revision, track, source, slot
-        )
+        return self._apply_with_master(library, uuid_id, fields, base_revision, track, source, slot)
 
     def _without_master(
-        self, library: Library, uuid_id: str, fields: dict, base_revision: Optional[int],
+        self,
+        library: Library,
+        uuid_id: str,
+        fields: dict,
+        base_revision: Optional[int],
         slot: Slot | None,
     ) -> tuple[int, bool]:
         """The DB-only edit of a master that cannot be written. No file is
@@ -178,7 +186,8 @@ class TrackEditor:
         if slot is not None:
             slot.release()
         rev = library.apply_track_metadata_edit(
-            uuid_id, fields, base_revision, file_size=SIZE_UNCHANGED).revision
+            uuid_id, fields, base_revision, file_size=SIZE_UNCHANGED
+        ).revision
         return rev, False
 
     def _finish_kept_rows(self, library: Library, uuid_id: str) -> None:
@@ -189,13 +198,17 @@ class TrackEditor:
             library, uuid_id, self._library, self._identity_signal, self._pending
         )
         if library.has_journal_entry_for_uuid(uuid_id):
-            raise MasterWriteError(
-                "an earlier file operation on this track could not be finished"
-            )
+            raise MasterWriteError("an earlier file operation on this track could not be finished")
 
     def _apply_with_master(
-        self, library: Library, uuid_id: str, fields: dict, base_revision: Optional[int],
-        track: Track, source: Path, slot: Slot | None = None,
+        self,
+        library: Library,
+        uuid_id: str,
+        fields: dict,
+        base_revision: Optional[int],
+        track: Track,
+        source: Path,
+        slot: Slot | None = None,
     ) -> tuple[int, bool]:
         self._finish_kept_rows(library, uuid_id)
         merged = track.metadata.model_copy(update=fields)
@@ -212,8 +225,11 @@ class TrackEditor:
         refused = read_refusal(source)
         if refused is not None:
             report_permission_refusal(
-                user_id=library.owner_id, root=root, path=source,
-                attempt=OPEN_FOR_READING, exc=refused,
+                user_id=library.owner_id,
+                root=root,
+                path=source,
+                attempt=OPEN_FOR_READING,
+                exc=refused,
             )
             raise MasterFileRefused() from refused
         # Released however the edit ends; a staged copy a kept journal row owns needs no reservation.
@@ -224,16 +240,12 @@ class TrackEditor:
             # later would find it missing and degrade, so this one does too.
             return self._without_master(library, uuid_id, fields, base_revision, slot)
         try:
-            temp = self._stage_edited_copy(
-                uuid_id, source, _reconcile_fields(merged, fields), slot
-            )
+            temp = self._stage_edited_copy(uuid_id, source, _reconcile_fields(merged, fields), slot)
             # On a case-insensitive disk a case-only rename builds another spelling
             # of the same file: edit in place, keeping the on-disk spelling (it
             # resolves on both kinds of disk, so the next edit takes this branch).
             if dest == source or _another_spelling_of(dest, source):
-                rev = self._inplace(
-                    library, uuid_id, fields, base_revision, source, temp
-                )
+                rev = self._inplace(library, uuid_id, fields, base_revision, source, temp)
             else:
                 rev = self._relocate(
                     library, uuid_id, fields, base_revision, source, dest, temp, root
@@ -254,7 +266,10 @@ class TrackEditor:
         temp = self._staging / f"{uuid_id}.{uuid.uuid4().hex}.edit{source.suffix}"
         try:
             write_metadata_tags(
-                source, temp, build_ffmpeg_tags(tag_fields), options=ToolOptions(held=slot),
+                source,
+                temp,
+                build_ffmpeg_tags(tag_fields),
+                options=ToolOptions(held=slot),
             )
         except TagWriteError as e:
             if is_disk_full(e):
@@ -289,8 +304,13 @@ class TrackEditor:
         )
 
     def _inplace(
-        self, library, uuid_id: str, fields: dict, base_revision: Optional[int],
-        source: Path, temp: Path,
+        self,
+        library,
+        uuid_id: str,
+        fields: dict,
+        base_revision: Optional[int],
+        source: Path,
+        temp: Path,
     ) -> int:
         journaled = False
         try:
@@ -300,7 +320,9 @@ class TrackEditor:
             # must not delete it.
             try:
                 rev, entry = library.apply_track_metadata_edit(
-                    uuid_id, fields, base_revision,
+                    uuid_id,
+                    fields,
+                    base_revision,
                     file_size=snapshot_size(stat_snapshot(temp)),
                     journal=(str(source), str(temp)),
                 )
@@ -315,13 +337,17 @@ class TrackEditor:
             except OSError as e:
                 if isinstance(e, PermissionError):
                     report_permission_refusal(
-                        user_id=library.owner_id, root=library.root, path=source,
-                        attempt=OPEN_FOR_WRITING, exc=e,
+                        user_id=library.owner_id,
+                        root=library.root,
+                        path=source,
+                        attempt=OPEN_FOR_WRITING,
+                        exc=e,
                     )
                 else:
                     logger.warning(
                         "could not swap in the new master of %s: %s",
-                        uuid_id, type(e).__name__,
+                        uuid_id,
+                        type(e).__name__,
                     )
                 raise MasterSwapPending(rev) from e
             flush_move(source, temp)
@@ -333,7 +359,8 @@ class TrackEditor:
                 # Complete; the kept journal row is settled later by the identity worker or start-up.
                 logger.warning(
                     "identity mark failed after tag write for %s: %s",
-                    uuid_id, type(e).__name__,
+                    uuid_id,
+                    type(e).__name__,
                 )
                 return rev
             try:
@@ -342,7 +369,8 @@ class TrackEditor:
                 # Complete; the row is kept (busy or full database alike).
                 logger.warning(
                     "journal row kept after tag write for %s: %s",
-                    uuid_id, type(e).__name__,
+                    uuid_id,
+                    type(e).__name__,
                 )
                 return rev
             self._notify_identity()
@@ -359,8 +387,15 @@ class TrackEditor:
             self._identity_signal.notify()
 
     def _relocate(
-        self, library, uuid_id: str, fields: dict, base_revision: Optional[int],
-        source: Path, dest: Path, temp: Path, root: Path,
+        self,
+        library,
+        uuid_id: str,
+        fields: dict,
+        base_revision: Optional[int],
+        source: Path,
+        dest: Path,
+        temp: Path,
+        root: Path,
     ) -> int:
         # The shared moving sequence journals the move before doing it and
         # undoes it when the commit raises. The staged temp is dropped here,
@@ -370,8 +405,12 @@ class TrackEditor:
         def commit():
             try:
                 return library.apply_track_metadata_edit(
-                    uuid_id, fields, base_revision, new_file_path=str(dest),
-                    master_rewritten=True, file_size=snapshot_size(stat_snapshot(dest)),
+                    uuid_id,
+                    fields,
+                    base_revision,
+                    new_file_path=str(dest),
+                    master_rewritten=True,
+                    file_size=snapshot_size(stat_snapshot(dest)),
                 ).revision
             except BaseException as e:
                 commit_errors.append(e)
@@ -379,8 +418,14 @@ class TrackEditor:
 
         try:
             rev = move_to_new_path(
-                library, uuid_id, intent="relocate", source=source, dest=dest, staged=temp,
-                root=root, pending_old_masters=self._pending,
+                library,
+                uuid_id,
+                intent="relocate",
+                source=source,
+                dest=dest,
+                staged=temp,
+                root=root,
+                pending_old_masters=self._pending,
                 commit=commit,
                 release_staged=lambda: temp.unlink(missing_ok=True),
             )

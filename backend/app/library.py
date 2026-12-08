@@ -92,8 +92,8 @@ OWNED_METHODS = frozenset(
         "list_upload_children",
         "list_upload_children_holding_sources",
         "get_upload_preview",
-    "upload_page_tracks",
-    "upload_page_staged_items",
+        "upload_page_tracks",
+        "upload_page_staged_items",
         "retry_upload_item",
         "accept_upload_commit",
         "resolve_upload_duplicate",
@@ -185,7 +185,8 @@ def unusable_folder_error():
     """The one answer for a library folder that leads outside the music folder,
     is not a plain name or loops."""
     return api_error(
-        503, "library_folder_unusable",
+        503,
+        "library_folder_unusable",
         "This account's music folder on the server is not usable. The server's admin needs"
         " to fix it.",
         retryable=False,
@@ -218,7 +219,9 @@ def current_library(request: Request) -> Library:
     if folder is None:
         raise auth_error("auth_required")
     try:
-        root = library_root(request.app.state.settings.music_library_dir, {"library_folder": folder})
+        root = library_root(
+            request.app.state.settings.music_library_dir, {"library_folder": folder}
+        )
     except PathEscapesRoot as exc:
         _report_unusable_folder(
             request.app.state, principal.user_id, folder, loop=isinstance(exc, PathIsLinkLoop)
@@ -256,5 +259,7 @@ def _report_unusable_folder(state, user_id: int, folder, *, loop: bool = False) 
     operator_logger.warning(
         "The music library folder of user %s (%s in the music folder) is not usable: %s."
         " That user's library answers 503 until it is fixed.",
-        user_id, shown, why,
+        user_id,
+        shown,
+        why,
     )

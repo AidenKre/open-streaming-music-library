@@ -53,7 +53,9 @@ def _lose_the_name_race(monkeypatch, folder: Path, lost: int):
     return calls
 
 
-def test_an_import_that_loses_twenty_three_races_ends_with_sixteen_attempts_by_default(rig, monkeypatch):
+def test_an_import_that_loses_twenty_three_races_ends_with_sixteen_attempts_by_default(
+    rig, monkeypatch
+):
     source = rig.source("a", "song.flac", b"mine|t")
     calls = _lose_the_name_race(monkeypatch, rig.folder, lost=23)
 
@@ -62,9 +64,12 @@ def test_an_import_that_loses_twenty_three_races_ends_with_sixteen_attempts_by_d
     assert len(calls) == 16
 
 
-def test_an_import_that_loses_twenty_three_races_finds_a_name_with_twenty_four_attempts(rig, monkeypatch):
+def test_an_import_that_loses_twenty_three_races_finds_a_name_with_twenty_four_attempts(
+    rig, monkeypatch
+):
     rig.organizer = organizer.Organizer(
-        dataclasses.replace(rig.organizer.ctx, name_attempts=organizer.name_attempts(12)))
+        dataclasses.replace(rig.organizer.ctx, name_attempts=organizer.name_attempts(12))
+    )
     source = rig.source("a", "song.flac", b"mine|t")
     calls = _lose_the_name_race(monkeypatch, rig.folder, lost=23)
 
@@ -128,12 +133,15 @@ def _organize_under(rig, monkeypatch, source, meta, held, *, events=None):
 def _bulk_slot(pool, slots=1):
     from app.services.work_pool import WorkLevel
 
-    return pool.acquire(WorkLevel.BULK, source="import_folder", should_stop=lambda: False, slots=slots)
+    return pool.acquire(
+        WorkLevel.BULK, source="import_folder", should_stop=lambda: False, slots=slots
+    )
 
 
 @pytest.mark.parametrize("hard_max", POOL_SIZES)
 def test_a_flac_loose_file_asks_for_three_slots_after_its_probe_and_before_its_hash(
-        rig, monkeypatch, hard_max):
+    rig, monkeypatch, hard_max
+):
     from app.services.work_pool import WorkPool
 
     reweighs = _Reweighs(monkeypatch)
@@ -141,8 +149,9 @@ def test_a_flac_loose_file_asks_for_three_slots_after_its_probe_and_before_its_h
     slot = _bulk_slot(pool)
     events = []
 
-    outcome = _organize_under(rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot,
-                              events=events)
+    outcome = _organize_under(
+        rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot, events=events
+    )
 
     assert outcome is ImportOutcome.IMPORTED
     assert reweighs.asked == [3]
@@ -161,8 +170,14 @@ def test_an_mp3_loose_file_keeps_its_one_slot(rig, monkeypatch, hard_max):
     slot = _bulk_slot(pool)
     events = []
 
-    outcome = _organize_under(rig, monkeypatch, rig.source("a", "song.mp3", b"mine|t"),
-                              TrackMetaData(title="Song", artist="Artist", album="Album", codec="mp3", duration=1.0), slot, events=events)
+    outcome = _organize_under(
+        rig,
+        monkeypatch,
+        rig.source("a", "song.mp3", b"mine|t"),
+        TrackMetaData(title="Song", artist="Artist", album="Album", codec="mp3", duration=1.0),
+        slot,
+        events=events,
+    )
 
     assert outcome is ImportOutcome.IMPORTED
     assert reweighs.asked == []
@@ -190,10 +205,16 @@ def test_with_no_slot_held_nothing_is_reweighed(rig, monkeypatch):
 
     reweighs = _Reweighs(monkeypatch)
 
-    assert _organize_under(rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, None) \
+    assert (
+        _organize_under(rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, None)
         is ImportOutcome.IMPORTED
-    assert _organize_under(rig, monkeypatch, rig.source("b", "other.flac", b"other|t"), None,
-                           ToolLane.STARTUP) is ImportOutcome.IMPORTED
+    )
+    assert (
+        _organize_under(
+            rig, monkeypatch, rig.source("b", "other.flac", b"other|t"), None, ToolLane.STARTUP
+        )
+        is ImportOutcome.IMPORTED
+    )
     assert reweighs.asked == []
 
 
@@ -205,8 +226,9 @@ def test_on_one_core_a_flac_loose_file_runs_alone(rig, monkeypatch):
     slot = _bulk_slot(pool)
     events = []
 
-    outcome = _organize_under(rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot,
-                              events=events)
+    outcome = _organize_under(
+        rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot, events=events
+    )
 
     assert outcome is ImportOutcome.IMPORTED
     assert reweighs.asked == [3]
@@ -216,7 +238,8 @@ def test_on_one_core_a_flac_loose_file_runs_alone(rig, monkeypatch):
 
 @pytest.mark.parametrize("hard_max", [4, 12])
 def test_a_stop_during_the_reweigh_ends_the_import_as_stopped_with_nothing_moved(
-        rig, monkeypatch, hard_max):
+    rig, monkeypatch, hard_max
+):
     from app.services.work_pool import WorkLevel, WorkPool
 
     reweighs = _Reweighs(monkeypatch)
@@ -224,8 +247,12 @@ def test_a_stop_during_the_reweigh_ends_the_import_as_stopped_with_nothing_moved
     pool = WorkPool(hard_maximum=hard_max, base_budget=2, clock=_PoolClock())
     slot = _bulk_slot(pool)
     # Another job holds the second slot; the stop ends the wait.
-    other = acquire_on_own_thread(pool, WorkLevel.BULK, source="upload_check", should_stop=lambda: False)
-    rig.organizer = organizer.Organizer(dataclasses.replace(rig.organizer.ctx, should_stop=lambda: True))
+    other = acquire_on_own_thread(
+        pool, WorkLevel.BULK, source="upload_check", should_stop=lambda: False
+    )
+    rig.organizer = organizer.Organizer(
+        dataclasses.replace(rig.organizer.ctx, should_stop=lambda: True)
+    )
     events = []
     source = rig.source("a", "song.flac", b"mine|t")
 

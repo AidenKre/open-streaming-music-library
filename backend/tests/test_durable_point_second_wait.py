@@ -64,8 +64,11 @@ class _Edit:
     """A tag edit that moves the track's file to a new folder."""
 
     def __init__(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(track_editor_module, "write_metadata_tags",
-                            bound_to(metadata.write_metadata_tags)(copying_tags))
+        monkeypatch.setattr(
+            track_editor_module,
+            "write_metadata_tags",
+            bound_to(metadata.write_metadata_tags)(copying_tags),
+        )
         library = tmp_path / "music"
         self.old = library / "owner" / "Art" / "song.m4a"
         self.old.parent.mkdir(parents=True)
@@ -80,10 +83,15 @@ class _Edit:
 
     def run(self):
         revision, written = self.editor.apply_edit(
-            _lib(self.db), self.track.uuid_id, {"artist": "New"},
-            self.db.get_track_by_uuid(self.track.uuid_id).revision, WriteMode.db_and_master,
+            _lib(self.db),
+            self.track.uuid_id,
+            {"artist": "New"},
+            self.db.get_track_by_uuid(self.track.uuid_id).revision,
+            WriteMode.db_and_master,
         )
-        assert written is True and revision == self.db.get_track_by_uuid(self.track.uuid_id).revision
+        assert (
+            written is True and revision == self.db.get_track_by_uuid(self.track.uuid_id).revision
+        )
 
 
 class _Conversion:
@@ -101,7 +109,9 @@ class _Conversion:
         self.original = self.old.read_bytes()
 
     def run(self):
-        job_id = self.orch.enqueue(conv._lib(self.orch), self.track.uuid_id, "aac", 192, self.track.revision)
+        job_id = self.orch.enqueue(
+            conv._lib(self.orch), self.track.uuid_id, "aac", 192, self.track.revision
+        )
         conv._run_submitted(self.coordinator)
         assert self.db.get_conversion_job(job_id)["status"] == "done"
 
@@ -155,7 +165,10 @@ def test_after_a_failed_first_point_a_second_that_fails_without_waiting_keeps_ev
     assert len(w.db.list_journal_entries()) == 1 and _registered(w)
     lines = _operator_lines(caplog)
     assert len(lines) == 2
-    assert "is about to move although it could not be confirmed just now that database.db holds" in lines[0]
+    assert (
+        "is about to move although it could not be confirmed just now that database.db holds"
+        in lines[0]
+    )
     assert "old file waits for a database flush" in lines[1]
     for line in lines:
         assert w.track.uuid_id in line

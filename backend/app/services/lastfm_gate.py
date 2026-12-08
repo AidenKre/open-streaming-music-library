@@ -79,7 +79,9 @@ class LastfmGate:
                     self._wait(self._condition, remaining)
                     continue
                 wait_for = self._next_allowed - now
-                if wait_for > self._hold:  # the clock went backwards: never wait longer than the hold
+                if (
+                    wait_for > self._hold
+                ):  # the clock went backwards: never wait longer than the hold
                     wait_for = self._hold
                     self._next_allowed = now + wait_for
                 if wait_for <= 0:
@@ -96,7 +98,9 @@ class LastfmGate:
                 answer = slot.answer
                 if answer is not None:
                     if answer.kind is AnswerKind.TRY_LATER:
-                        self._hold = TRY_LATER_WAITS_S[min(self._ladder_index, len(TRY_LATER_WAITS_S) - 1)]
+                        self._hold = TRY_LATER_WAITS_S[
+                            min(self._ladder_index, len(TRY_LATER_WAITS_S) - 1)
+                        ]
                         self._ladder_index += 1
                     else:
                         self._ladder_index = 0

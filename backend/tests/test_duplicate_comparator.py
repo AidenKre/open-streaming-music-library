@@ -395,8 +395,10 @@ def test_the_duration_aware_search_is_symmetric():
     assert ab.alignments == ba.alignments
 
 
-@pytest.mark.parametrize("da, db", [(None, 200.0 + seconds(30)), (200.0, None), (None, None),
-                                    (float("nan"), 203.7), (0.0, 203.7)])
+@pytest.mark.parametrize(
+    "da, db",
+    [(None, 200.0 + seconds(30)), (200.0, None), (None, None), (float("nan"), 203.7), (0.0, 203.7)],
+)
 def test_an_unknown_duration_leaves_todays_search(da, db):
     a, b = shifted(rand_items(57, N), 30, seed=58)
 
@@ -422,7 +424,9 @@ def test_equal_lengths_search_exactly_as_today():
 def test_a_length_difference_under_half_an_item_searches_as_today():
     a, b = shifted(rand_items(62, N), 3, seed=63)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(1) * 0.4)
+    result = compare_fingerprints(
+        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(1) * 0.4
+    )
 
     assert result == compare_fingerprints(a, b, BASE)
 
@@ -431,15 +435,28 @@ def test_a_length_difference_under_half_an_item_searches_as_today():
 IMPLIED = 65
 
 
-@pytest.mark.parametrize("k, found", [
-    (24, True), (25, False), (33, False), (40, False),   # the gap between the ranges
-    (41, True), (65, True), (89, True), (90, False),     # the second range's edges
-    (-24, True), (-25, False), (-41, False),             # nothing mirrored on the other side
-])
+@pytest.mark.parametrize(
+    "k, found",
+    [
+        (24, True),
+        (25, False),
+        (33, False),
+        (40, False),  # the gap between the ranges
+        (41, True),
+        (65, True),
+        (89, True),
+        (90, False),  # the second range's edges
+        (-24, True),
+        (-25, False),
+        (-41, False),  # nothing mirrored on the other side
+    ],
+)
 def test_the_search_looks_only_inside_the_two_ranges(k, found):
     a, b = shifted(rand_items(64, N), k, seed=65)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED))
+    result = compare_fingerprints(
+        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED)
+    )
 
     assert (result.score == 1.0 and result.offset == k) is found
     if not found:
@@ -449,7 +466,9 @@ def test_the_search_looks_only_inside_the_two_ranges(k, found):
 def test_disjoint_ranges_cost_twice_todays_work_at_most():
     a, b = rand_items(66, N), rand_items(67, N)
 
-    wide = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED))
+    wide = compare_fingerprints(
+        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(IMPLIED)
+    )
     today = compare_fingerprints(a, b, BASE)
 
     assert today.alignments == TODAY
@@ -487,7 +506,9 @@ def test_overlapping_ranges_are_searched_once(implied):
     # Ranges [-24, 24] and [implied - 24, implied + 24] share offsets; each is compared once.
     a, b = rand_items(68, N), rand_items(69, N)
 
-    result = compare_fingerprints(a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(implied))
+    result = compare_fingerprints(
+        a, b, BASE, duration_a_s=200.0, duration_b_s=200.0 + seconds(implied)
+    )
 
     assert result.alignments == TODAY + implied
     assert result.items_compared == sum(N - abs(o) for o in range(-24, 25 + implied))
@@ -509,8 +530,9 @@ def test_a_tie_still_goes_to_the_smallest_offset():
     a = unit * 30
     b = unit * 31
 
-    result = compare_fingerprints(a, b, replace(BASE, min_overlap=100),
-                                  duration_a_s=100.0, duration_b_s=100.0 + seconds(30))
+    result = compare_fingerprints(
+        a, b, replace(BASE, min_overlap=100), duration_a_s=100.0, duration_b_s=100.0 + seconds(30)
+    )
 
     assert result.ber == 0.0
     assert result.offset == 0
@@ -526,25 +548,69 @@ def test_a_tie_still_goes_to_the_smallest_offset():
 PAIRS = {
     "identical": lambda: (rand_items(10, N), rand_items(10, N), BASE, None, None),
     "shift inside the window": lambda: (*shifted(rand_items(11, N), 23, seed=12), BASE, None, None),
-    "shift beyond the window": lambda: (*shifted(rand_items(13, N), -25, seed=14), BASE, None, None),
-    "flipped bits": lambda: (rand_items(15, N), flip_bits(rand_items(15, N), 100, seed=16), BASE, None, None),
+    "shift beyond the window": lambda: (
+        *shifted(rand_items(13, N), -25, seed=14),
+        BASE,
+        None,
+        None,
+    ),
+    "flipped bits": lambda: (
+        rand_items(15, N),
+        flip_bits(rand_items(15, N), 100, seed=16),
+        BASE,
+        None,
+        None,
+    ),
     "unrelated": lambda: (rand_items(20, N), rand_items(21, N), BASE, None, None),
-    "minimum overlap": lambda: (rand_items(22, 130), rand_items(23, 10) + rand_items(22, 130)[:120],
-                                BASE, None, None),
+    "minimum overlap": lambda: (
+        rand_items(22, 130),
+        rand_items(23, 10) + rand_items(22, 130)[:120],
+        BASE,
+        None,
+        None,
+    ),
     "not comparable": lambda: (rand_items(24, 100), rand_items(24, 100), BASE, None, None),
     "empty": lambda: ([], rand_items(25, N), BASE, None, None),
-    "low diversity": lambda: (low_diversity(400, 30, seed=30),
-                              flip_bits(low_diversity(400, 30, seed=30), 400, seed=31, low_only=True),
-                              BASE, None, None),
-    "one side less diverse": lambda: (low_diversity(400, 30, seed=32),
-                                      low_diversity(400, 30, seed=32)[:200] + rand_items(33, 200),
-                                      BASE, None, None),
-    "band edge": lambda: (rand_items(40, 128), flip_bits(rand_items(40, 128), 512, seed=41), EDGES, None, None),
-    "lead-in found by the lengths": lambda: (*shifted(rand_items(50, N), 40, seed=51), BASE,
-                                             200.0, 200.0 + seconds(40)),
-    "unknown duration": lambda: (*shifted(rand_items(57, N), 30, seed=58), BASE, float("nan"), 203.7),
-    "tie on a repeating print": lambda: (rand_items(72, 30) * 30, rand_items(72, 30) * 31,
-                                         replace(BASE, min_overlap=100), 100.0, 100.0 + seconds(30)),
+    "low diversity": lambda: (
+        low_diversity(400, 30, seed=30),
+        flip_bits(low_diversity(400, 30, seed=30), 400, seed=31, low_only=True),
+        BASE,
+        None,
+        None,
+    ),
+    "one side less diverse": lambda: (
+        low_diversity(400, 30, seed=32),
+        low_diversity(400, 30, seed=32)[:200] + rand_items(33, 200),
+        BASE,
+        None,
+        None,
+    ),
+    "band edge": lambda: (
+        rand_items(40, 128),
+        flip_bits(rand_items(40, 128), 512, seed=41),
+        EDGES,
+        None,
+        None,
+    ),
+    "lead-in found by the lengths": lambda: (
+        *shifted(rand_items(50, N), 40, seed=51),
+        BASE,
+        200.0,
+        200.0 + seconds(40),
+    ),
+    "unknown duration": lambda: (
+        *shifted(rand_items(57, N), 30, seed=58),
+        BASE,
+        float("nan"),
+        203.7,
+    ),
+    "tie on a repeating print": lambda: (
+        rand_items(72, 30) * 30,
+        rand_items(72, 30) * 31,
+        replace(BASE, min_overlap=100),
+        100.0,
+        100.0 + seconds(30),
+    ),
 }
 
 
@@ -555,5 +621,11 @@ def test_a_prepared_subject_compares_exactly_as_the_plain_print(pair):
     ab = compare_fingerprints(a, b, params, duration_a_s=da, duration_b_s=db)
     ba = compare_fingerprints(b, a, params, duration_a_s=db, duration_b_s=da)
 
-    assert compare_fingerprints(prepare_fingerprint(a), b, params, duration_a_s=da, duration_b_s=db) == ab
-    assert compare_fingerprints(prepare_fingerprint(b), a, params, duration_a_s=db, duration_b_s=da) == ba
+    assert (
+        compare_fingerprints(prepare_fingerprint(a), b, params, duration_a_s=da, duration_b_s=db)
+        == ab
+    )
+    assert (
+        compare_fingerprints(prepare_fingerprint(b), a, params, duration_a_s=db, duration_b_s=da)
+        == ba
+    )

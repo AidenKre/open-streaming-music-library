@@ -35,10 +35,16 @@ def test_the_copied_work_file_gets_the_full_flush(db, music, flushed):
 
 
 def test_the_tag_written_work_file_gets_the_full_flush(db, music, flushed):
-    commit = accept(db, ready_item(db, music / ".uploads", content=b"audio-A"), write_tags=True,
-                    edits={"title": "New"})
+    commit = accept(
+        db,
+        ready_item(db, music / ".uploads", content=b"audio-A"),
+        write_tags=True,
+        edits={"title": "New"},
+    )
 
-    assert make_commit_worker(db, music, tag_writer=FakeTagWriter(extra=b"+tags")).process_one() \
+    assert (
+        make_commit_worker(db, music, tag_writer=FakeTagWriter(extra=b"+tags")).process_one()
         == "prepared"
+    )
 
     assert flushed == [(commit["work"], b"audio-A+tags")]

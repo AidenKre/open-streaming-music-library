@@ -43,9 +43,7 @@ class RebuildBackupExists(FileExistsError):
         )
 
 
-def _table_snapshot(
-    conn: sqlite3.Connection, table: str
-) -> Optional[Tuple[int, List[int]]]:
+def _table_snapshot(conn: sqlite3.Connection, table: str) -> Optional[Tuple[int, List[int]]]:
     """Row count and exact (ordered) id set of ``table``; None when the table
     does not exist (older partial databases may lack it)."""
     exists = conn.execute(

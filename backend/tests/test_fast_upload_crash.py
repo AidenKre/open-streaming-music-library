@@ -16,7 +16,13 @@ from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import remove_verified as upload_receipt_remove
 from app.services.upload_recovery import reconcile_upload_commits
 from tests.identity_worker_fixtures import add_track, sql
-from tests.upload_commit_fixtures import FakeArt, FakeCoverArt, FakeExact, make_commit_worker, make_ledger
+from tests.upload_commit_fixtures import (
+    FakeArt,
+    FakeCoverArt,
+    FakeExact,
+    make_commit_worker,
+    make_ledger,
+)
 from tests.upload_publish_fixtures import make_publisher
 from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, item_row, make_worker, new_uuid, stage_item
@@ -28,21 +34,41 @@ FAR = 10**10  # the janitor's expiry and retention: nothing here ages out
 def _fast_item(db, music, content=b"fast"):
     """A staged item of an Import without review upload."""
     staged = stage_item(db, music / ".uploads", content=content)
-    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]))
-    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return staged
 
 
 def _library_copy(db, content=b"fast"):
     """A live library track with the same audio as ``content`` and the same tags."""
-    track = add_track(db, f"/m/{new_uuid()}.flac", identity={
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": exact_for(content).digest,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-        "fp_state": "unavailable", "match_state": "current"})
-    sql(db, "UPDATE trackmetadata SET title = 'Airbag', artist = 'Radiohead', album = 'OK Computer'"
-            " WHERE uuid_id = ?", (track,))
+    track = add_track(
+        db,
+        f"/m/{new_uuid()}.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": exact_for(content).digest,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "fp_state": "unavailable",
+            "match_state": "current",
+        },
+    )
+    sql(
+        db,
+        "UPDATE trackmetadata SET title = 'Airbag', artist = 'Radiohead', album = 'OK Computer'"
+        " WHERE uuid_id = ?",
+        (track,),
+    )
     return track
 
 
@@ -78,16 +104,32 @@ def _restart(db, music):
     checker and the importer drain their queues under the new boot."""
     boot = f"boot-restart-{next(_boots)}"
     uploads = music / ".uploads"
-    reconcile_upload_commits(db, publisher=make_publisher(db, music), uploads_root=uploads,
-                             music_library_dir=music, cover_art=FakeCoverArt(),
-                             compute_exact=FakeExact(), extract_art=FakeArt(None))
+    reconcile_upload_commits(
+        db,
+        publisher=make_publisher(db, music),
+        uploads_root=uploads,
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+        compute_exact=FakeExact(),
+        extract_art=FakeArt(None),
+    )
     upload_validation.reconcile_upload_validation(db, boot_id=boot)
     make_ledger(db, music, boot_id=boot).reconcile()
-    UploadJanitor(db, uploads_root=uploads, music_library_dir=music, cover_art=FakeCoverArt(),
-                  clock=lambda: 4_000_000_000, expiry_s=FAR, retention_s=FAR, journal_grace_s=0,
-                  expire=False).run_once()
-    for worker in (make_worker(db, uploads, boot_id=boot),
-                   make_commit_worker(db, music, boot_id=boot, after_prepared=make_publisher(db, music))):
+    UploadJanitor(
+        db,
+        uploads_root=uploads,
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+        clock=lambda: 4_000_000_000,
+        expiry_s=FAR,
+        retention_s=FAR,
+        journal_grace_s=0,
+        expire=False,
+    ).run_once()
+    for worker in (
+        make_worker(db, uploads, boot_id=boot),
+        make_commit_worker(db, music, boot_id=boot, after_prepared=make_publisher(db, music)),
+    ):
         for _ in range(10):
             if worker.process_one() == "idle":
                 break
@@ -100,8 +142,15 @@ def _files(music) -> set[Path]:
 
 
 def _snapshot(db, music):
-    tables = ("upload_batches", "upload_items", "upload_commit_journal", "storage_reservations",
-              "operation_receipts", "tracks", "trackmetadata")
+    tables = (
+        "upload_batches",
+        "upload_items",
+        "upload_commit_journal",
+        "storage_reservations",
+        "operation_receipts",
+        "tracks",
+        "trackmetadata",
+    )
     return {t: sql(db, f"SELECT * FROM {t}") for t in tables}, _files(music)
 
 
@@ -116,19 +165,33 @@ def _restart_twice(db, music, settled):
 
 
 def _reservations(db, staged, purpose):
-    return sql(db, "SELECT * FROM storage_reservations WHERE owner_id = ? AND subject_ref = ? AND purpose = ?",
-               (staged["owner_id"], staged["item_uuid"], purpose))
+    return sql(
+        db,
+        "SELECT * FROM storage_reservations WHERE owner_id = ? AND subject_ref = ? AND purpose = ?",
+        (staged["owner_id"], staged["item_uuid"], purpose),
+    )
 
 
 def _journals(db, staged):
-    return sql(db, "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND item_uuid = ?",
-               (staged["owner_id"], staged["item_uuid"]))
+    return sql(
+        db,
+        "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
 
 
 def _skipped_and_released(db, music, staged, track):
     row = item_row(db, staged)
-    assert (row["state"], row["duplicate_kind"], row["result_track_uuid"]) == ("duplicate", "exact", track)
-    assert (row["source_path"], row["hold_reason"], row["conflict_track_uuids"]) == (None, None, None)
+    assert (row["state"], row["duplicate_kind"], row["result_track_uuid"]) == (
+        "duplicate",
+        "exact",
+        track,
+    )
+    assert (row["source_path"], row["hold_reason"], row["conflict_track_uuids"]) == (
+        None,
+        None,
+        None,
+    )
     assert not staged["source"].exists()
     assert _reservations(db, staged, "upload_source") == []
     assert sql(db, "SELECT purpose FROM storage_reservations") == []
@@ -149,10 +212,12 @@ def _crash_after_removing(files, path):
     raise SimulatedCrash("after the removal")
 
 
-@pytest.mark.parametrize("crash, source_left", [(_crash_instead_of_removing, True),
-                                                (_crash_after_removing, False)])
-def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(db, music, monkeypatch,
-                                                                        crash, source_left):
+@pytest.mark.parametrize(
+    "crash, source_left", [(_crash_instead_of_removing, True), (_crash_after_removing, False)]
+)
+def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(
+    db, music, monkeypatch, crash, source_left
+):
     track = _library_copy(db)
     staged = _fast_item(db, music)
     monkeypatch.setattr(upload_validation, "remove_verified", crash)
@@ -163,7 +228,10 @@ def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(db, musi
     monkeypatch.undo()
     row = item_row(db, staged)
     assert (row["state"], row["result_track_uuid"], row["source_path"]) == (
-        "duplicate", track, str(staged["source"]))
+        "duplicate",
+        track,
+        str(staged["source"]),
+    )
     assert staged["source"].exists() is source_left
     assert len(_reservations(db, staged, "upload_source")) == 1
 
@@ -175,8 +243,11 @@ def test_a_crash_after_the_skip_at_the_check_is_released_by_the_janitor(db, musi
 
 def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(db, music):
     staged = _fast_item(db, music)
-    checker = make_worker(db, music / ".uploads",
-                          sources={"upload_check": _Source(), "upload_import": _Source(crash=True)})
+    checker = make_worker(
+        db,
+        music / ".uploads",
+        sources={"upload_check": _Source(), "upload_import": _Source(crash=True)},
+    )
 
     with pytest.raises(SimulatedCrash):
         checker.process_one()
@@ -190,7 +261,11 @@ def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(db, mus
 
     def imported():
         row = item_row(db, staged)
-        assert (row["state"], row["result_track_uuid"], row["source_path"]) == ("imported", reserved, None)
+        assert (row["state"], row["result_track_uuid"], row["source_path"]) == (
+            "imported",
+            reserved,
+            None,
+        )
         assert not staged["source"].exists()
         assert sql(db, "SELECT purpose FROM storage_reservations") == []
         [track] = sql(db, "SELECT uuid_id, file_path FROM tracks")
@@ -214,10 +289,12 @@ def test_a_crash_after_the_decision_to_import_is_resumed_by_the_importer(db, mus
     assert again_files == files
     cleaned = ("upload_commit_journal", "operation_receipts")
     assert {t: rows for t, rows in again_tables.items() if t not in cleaned} == {
-        t: rows for t, rows in tables.items() if t not in cleaned}
+        t: rows for t, rows in tables.items() if t not in cleaned
+    }
     # the receipt went with the journal
     assert again_tables["operation_receipts"] == [
-        r for r in tables["operation_receipts"] if r["operation_uuid"] != op]
+        r for r in tables["operation_receipts"] if r["operation_uuid"] != op
+    ]
 
     _restart(db, music)  # nothing is left to do
 
@@ -242,11 +319,17 @@ def _import_until(db, music, seam):
 
 
 @pytest.mark.parametrize("moved", [False, True], ids=["before the move", "after the move"])
-def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_start(db, music, moved):
+def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_start(
+    db, music, moved
+):
     staged = _decided_to_import(db, music)
     [journal] = _journals(db, staged)
     if moved:
-        seam = _Seam("after_conflict_journal", effect_at="before_insert_commit", effect=lambda: _library_copy(db))
+        seam = _Seam(
+            "after_conflict_journal",
+            effect_at="before_insert_commit",
+            effect=lambda: _library_copy(db),
+        )
     else:
         seam = _Seam("after_conflict_journal")
         seam.seen["effect"] = _library_copy(db)
@@ -255,7 +338,10 @@ def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_sta
 
     row = item_row(db, staged)
     assert (row["state"], row["result_track_uuid"], row["source_path"]) == (
-        "duplicate", track, str(staged["source"]))
+        "duplicate",
+        track,
+        str(staged["source"]),
+    )
     [left] = _journals(db, staged)
     assert left["state"] == "duplicate_conflict"
     assert staged["source"].exists()
@@ -272,13 +358,18 @@ def test_a_crash_after_the_skip_at_import_before_its_clean_up_is_finished_at_sta
 
 def test_a_crash_after_the_placed_file_is_removed_before_the_source_goes_back(db, music):
     staged = _decided_to_import(db, music)
-    seam = _Seam("after_conflict_cleanup", effect_at="before_insert_commit", effect=lambda: _library_copy(db))
+    seam = _Seam(
+        "after_conflict_cleanup", effect_at="before_insert_commit", effect=lambda: _library_copy(db)
+    )
     _import_until(db, music, seam)
     track = seam.seen["effect"]
 
     row = item_row(db, staged)
     assert (row["state"], row["result_track_uuid"], row["source_path"]) == (
-        "duplicate", track, str(staged["source"]))
+        "duplicate",
+        track,
+        str(staged["source"]),
+    )
     [left] = _journals(db, staged)
     assert left["state"] == "duplicate_conflict"
     assert not Path(left["final_path"]).exists()
@@ -297,9 +388,17 @@ from app.services import upload_publish  # noqa: E402
 
 def _janitor(db, music):
     """The finisher: the janitor's pass, no grace."""
-    UploadJanitor(db, uploads_root=music / ".uploads", music_library_dir=music, cover_art=FakeCoverArt(),
-                  clock=lambda: 4_000_000_000, expiry_s=FAR, retention_s=FAR, journal_grace_s=0,
-                  expire=False).run_once()
+    UploadJanitor(
+        db,
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+        clock=lambda: 4_000_000_000,
+        expiry_s=FAR,
+        retention_s=FAR,
+        journal_grace_s=0,
+        expire=False,
+    ).run_once()
 
 
 def _failing_once(monkeypatch, which):
@@ -318,13 +417,18 @@ def _failing_once(monkeypatch, which):
 
 @pytest.mark.parametrize("moved", [False, True], ids=["the work copy", "the placed file"])
 def test_a_skip_whose_clean_up_step_fails_keeps_its_source_until_the_janitor_ran(
-        db, music, monkeypatch, caplog, moved):
+    db, music, monkeypatch, caplog, moved
+):
     staged = _decided_to_import(db, music)
     [journal] = _journals(db, staged)
     if moved:
         seam = _Seam(None, effect_at="before_insert_commit", effect=lambda: _library_copy(db))
-        failed = _failing_once(monkeypatch, lambda path: path.parent.name != staged["item_uuid"]
-                               and path != Path(journal["work_path"]))
+        failed = _failing_once(
+            monkeypatch,
+            lambda path: (
+                path.parent.name != staged["item_uuid"] and path != Path(journal["work_path"])
+            ),
+        )
     else:
         seam = _Seam(None)
         seam.seen["effect"] = _library_copy(db)
@@ -339,12 +443,19 @@ def test_a_skip_whose_clean_up_step_fails_keeps_its_source_until_the_janitor_ran
     assert failed[0].exists()  # the step that failed left its file
     row = item_row(db, staged)
     assert (row["state"], row["result_track_uuid"], row["source_path"]) == (
-        "duplicate", track, str(staged["source"]))
+        "duplicate",
+        track,
+        str(staged["source"]),
+    )
     [left] = _journals(db, staged)
     assert left["state"] == "duplicate_conflict"
     assert staged["source"].exists()
     assert len(_reservations(db, staged, "upload_source")) == 1
-    lines = [r for r in caplog.records if r.name == upload_publish.__name__ and r.levelno >= logging.WARNING]
+    lines = [
+        r
+        for r in caplog.records
+        if r.name == upload_publish.__name__ and r.levelno >= logging.WARNING
+    ]
     assert len(lines) == 1
     assert str(music) not in lines[0].getMessage()
 

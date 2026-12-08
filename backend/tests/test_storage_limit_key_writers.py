@@ -74,5 +74,9 @@ def test_a_limit_written_by_a_planted_route_is_seen_from_its_tree(tmp_path):
 
     offences = _offences(source_and_tree(route)[1], "routers/route.py")
 
-    assert offences == _offences(source, "routers/route.py") == ["routers/route.py:2 calls set_storage_limit"]
+    assert (
+        offences
+        == _offences(source, "routers/route.py")
+        == ["routers/route.py:2 calls set_storage_limit"]
+    )
     clear_source_cache(route)

@@ -29,6 +29,7 @@ from tests.deletion_world import SpyCache
 from tests.recovery_steps import capture_steps, named
 from tests.schema_fixtures import INIT_SQL
 
+
 def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(configure_app, monkeypatch):
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
@@ -42,17 +43,23 @@ def test_the_deletion_steps_sit_in_the_registry_in_their_stated_order(configure_
     # deletion steps' places next to their neighbours.
     at = names.index(("deletion journal", False))
     assert names[at - 1 : at + 2] == [
-        ("upload commit journal", False), ("deletion journal", False), ("upload receipts", False),
+        ("upload commit journal", False),
+        ("deletion journal", False),
+        ("upload receipts", False),
     ]
     at = names.index(("deletion jobs", False))
     assert names[at - 1 : at + 2] == [
-        ("upload validation", False), ("deletion jobs", False), ("storage reservations", False),
+        ("upload validation", False),
+        ("deletion jobs", False),
+        ("storage reservations", False),
     ]
     assert names[-1] == ("deletion janitor", False)
 
 
 def test_the_factory_gives_the_three_steps_in_order(tmp_path):
-    database = Database(DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL))
+    database = Database(
+        DatabaseContext(database_path=tmp_path / "db.sqlite", init_sql_path=INIT_SQL)
+    )
     assert database.initialize()
 
     steps = deletion_recovery.startup_steps(
@@ -112,21 +119,26 @@ def _plant_crashed_deletion(db_path, owner, root, music):
     master.write_bytes(b"a master the dead server was deleting")
     track = Track(
         file_path=master,
-        metadata=TrackMetaData(title="Mysterons", artist="Portishead", album="Dummy",
-                               codec="flac", duration=1.0),
+        metadata=TrackMetaData(
+            title="Mysterons", artist="Portishead", album="Dummy", codec="flac", duration=1.0
+        ),
     )
     library = Library(database, owner)
     assert library.add_track(track=track)
-    revision = sqlite3.connect(db_path).execute(
-        "SELECT revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,)
-    ).fetchone()[0]
+    revision = (
+        sqlite3.connect(db_path)
+        .execute("SELECT revision FROM tracks WHERE uuid_id = ?", (track.uuid_id,))
+        .fetchone()[0]
+    )
     op = "11111111-2222-4333-8444-555555555555"
     assert library.create_deletion_job(
-        DeletionJobRequest.model_validate({
-            "operation_uuid": op,
-            "targets": [{"uuid_id": track.uuid_id, "base_revision": revision}],
-            "confirmed_count": 1,
-        }),
+        DeletionJobRequest.model_validate(
+            {
+                "operation_uuid": op,
+                "targets": [{"uuid_id": track.uuid_id, "base_revision": revision}],
+                "confirmed_count": 1,
+            }
+        ),
         now=1,
     )
 
@@ -135,8 +147,14 @@ def _plant_crashed_deletion(db_path, owner, root, music):
             raise SimulatedCrash(name)
 
     executor = DeletionExecutor(
-        database, music_library_dir=music, track_locks=TrackLocks(), cover_art=None,
-        cache=SpyCache(), default_cache=SpyCache(), boot_id="dead-boot", seam=seam,
+        database,
+        music_library_dir=music,
+        track_locks=TrackLocks(),
+        cover_art=None,
+        cache=SpyCache(),
+        default_cache=SpyCache(),
+        boot_id="dead-boot",
+        seam=seam,
     )
     with pytest.raises(SimulatedCrash):
         executor.run_one()
@@ -160,12 +178,16 @@ def test_a_deletion_a_dead_server_left_in_quarantine_is_put_back_at_the_next_sta
     conn = sqlite3.connect(db_path)
     try:
         assert conn.execute("SELECT count(*) FROM deletion_journal").fetchone()[0] == 0
-        assert conn.execute(
-            "SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0] == revision
-        assert conn.execute(
-            "SELECT status FROM deletion_job_items WHERE uuid_id = ?", (uuid_id,)
-        ).fetchone()[0] == "pending"
+        assert (
+            conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[0]
+            == revision
+        )
+        assert (
+            conn.execute(
+                "SELECT status FROM deletion_job_items WHERE uuid_id = ?", (uuid_id,)
+            ).fetchone()[0]
+            == "pending"
+        )
     finally:
         conn.close()
     assert master.read_bytes() == b"a master the dead server was deleting"

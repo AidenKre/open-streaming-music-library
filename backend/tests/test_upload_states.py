@@ -7,7 +7,11 @@ import re
 import pytest
 
 from app.core.upload_states import (
-    CANCELLABLE, COMPLETED_STATES, ENDED_STATES, SOURCE_RELEASE_STATES, STAGED_MATCH_STATES,
+    CANCELLABLE,
+    COMPLETED_STATES,
+    ENDED_STATES,
+    SOURCE_RELEASE_STATES,
+    STAGED_MATCH_STATES,
     HoldReason,
 )
 from tests.schema_fixtures import INIT_SQL, allowed_upload_item_states
@@ -23,7 +27,13 @@ SETS = {
 
 def test_the_schema_list_is_read():
     # Guards the parser: a few states every upload passes through.
-    assert {"allocated", "receiving", "validating", "imported", "cancelled"} <= allowed_upload_item_states()
+    assert {
+        "allocated",
+        "receiving",
+        "validating",
+        "imported",
+        "cancelled",
+    } <= allowed_upload_item_states()
 
 
 @pytest.mark.parametrize("name", sorted(SETS))
@@ -51,7 +61,8 @@ def _allowed_hold_reasons() -> set[str]:
     assert table is not None, "upload_items is not in init.sql"
     check = re.search(
         r"^\s*hold_reason\s+TEXT CHECK \(hold_reason IS NULL OR hold_reason IN \(([^)]*)\)\)",
-        table.group(1), re.M,
+        table.group(1),
+        re.M,
     )
     assert check is not None, "upload_items.hold_reason has no CHECK list"
     return set(re.findall(r"'([a-z_]+)'", check.group(1)))

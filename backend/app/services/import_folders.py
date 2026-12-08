@@ -54,7 +54,9 @@ def ensure_user_import_folders(user_import_dir: Path, users: list[dict]) -> list
             operator_logger.warning(
                 "The import folder of user %s could not be made (%s); files for that user"
                 " are not imported until it exists.",
-                user.get("id"), errno.errorcode.get(exc.errno, type(exc).__name__))
+                user.get("id"),
+                errno.errorcode.get(exc.errno, type(exc).__name__),
+            )
             if is_disk_full(exc):
                 disk_full.append(user)
     return disk_full
@@ -62,12 +64,19 @@ def ensure_user_import_folders(user_import_dir: Path, users: list[dict]) -> list
 
 # The operator's one line when a user's import folder waits for room.
 _FOLDER_WAITS_LINE = (
-    "The import folder %s could not be made now (the disk is full);"
-    " it is tried again later.")
+    "The import folder %s could not be made now (the disk is full); it is tried again later."
+)
 
 
 def prepare_signup_import_folder(
-    user_import_dir: Path, folder_choice, watcher, *, owner_id, database, waiting_work, floor: int,
+    user_import_dir: Path,
+    folder_choice,
+    watcher,
+    *,
+    owner_id,
+    database,
+    waiting_work,
+    floor: int,
 ) -> None:
     """At signup: create the user's import folder (or adopt the pre-staged
     one), then scan it. The account already exists, so failures are logged
@@ -80,24 +89,44 @@ def prepare_signup_import_folder(
         if watcher is not None:
             _scan_later(watcher, folder, folder_choice.folder)
     except OSError as exc:
-        if _waits_for_room(exc, user_import_dir, folder_choice.folder, watcher, owner_id, database,
-                           waiting_work, floor):
+        if _waits_for_room(
+            exc,
+            user_import_dir,
+            folder_choice.folder,
+            watcher,
+            owner_id,
+            database,
+            waiting_work,
+            floor,
+        ):
             return
         logger.exception("could not prepare import folder for %s", folder_choice.folder)
     waiting_work.forget(("signup import folder", owner_id), folder_choice.folder)
 
 
-def _waits_for_room(exc: OSError, user_import_dir, folder, watcher, owner_id, database,
-                    waiting_work, floor) -> bool:
+def _waits_for_room(
+    exc: OSError, user_import_dir, folder, watcher, owner_id, database, waiting_work, floor
+) -> bool:
     """For a full disk, the setup waits on the list, whose hand-back submits
     ``_prepare_again`` to the user watcher's executor (a restart forgets it: the
     start-up folder creation and scan do the same work). Whether it waits."""
     if watcher is None or not is_disk_full(exc):
         return False
     waiting_work.wait(
-        ("signup import folder", owner_id), folder, _FOLDER_WAITS_LINE % folder,
-        functools.partial(watcher.executor.submit, _prepare_again, user_import_dir,
-                          folder, watcher, owner_id, database, waiting_work, floor),
+        ("signup import folder", owner_id),
+        folder,
+        _FOLDER_WAITS_LINE % folder,
+        functools.partial(
+            watcher.executor.submit,
+            _prepare_again,
+            user_import_dir,
+            folder,
+            watcher,
+            owner_id,
+            database,
+            waiting_work,
+            floor,
+        ),
         room=RoomNeeded(user_import_dir, 0, floor),
     )
     return True
@@ -107,6 +136,7 @@ def _scan_later(watcher, folder: Path, name: str) -> None:
     """Hand the walk of the folder to the watcher's executor, so the sign-up
     answers at once however many files were pre-staged. An executor already shut
     down skips it: the start-up scan and the minutely look take the folder up."""
+
     def scan() -> None:
         try:
             watcher.scan_existing(folder)
@@ -124,7 +154,9 @@ def _still_owns(database, owner_id, folder) -> bool:
     return user is not None and user.get("deleting_at") is None and user["library_folder"] == folder
 
 
-def _prepare_again(user_import_dir, folder, watcher, owner_id, database, waiting_work, floor) -> None:
+def _prepare_again(
+    user_import_dir, folder, watcher, owner_id, database, waiting_work, floor
+) -> None:
     """What the list hands back, on the user watcher's executor (never on the
     list's thread): the setup again, only for the same owner, still live and
     still owning ``folder``, checked before and after the folder is made; else
@@ -147,8 +179,9 @@ def _prepare_again(user_import_dir, folder, watcher, owner_id, database, waiting
                 return
             watcher.scan_existing(made)  # already on the watcher's executor
         except OSError as exc:
-            if _waits_for_room(exc, user_import_dir, folder, watcher, owner_id, database,
-                               waiting_work, floor):
+            if _waits_for_room(
+                exc, user_import_dir, folder, watcher, owner_id, database, waiting_work, floor
+            ):
                 return
             logger.exception("could not prepare import folder for %s", folder)
         waiting_work.forget(key, folder)
@@ -162,12 +195,15 @@ WARNED_FOLDERS_MAX = 1024
 
 _ROOT_FILES_LINE = (
     "Files placed directly in the folder of the users' import folders are not imported:"
-    " each user's files go in that user's own folder inside it.")
+    " each user's files go in that user's own folder inside it."
+)
 _UNKNOWN_FOLDER_LINE = (
     "The folder %s in the folder of the users' import folders belongs to no user, so its"
-    " files are not imported; `python -m app.cli users list` shows each user's folder.")
+    " files are not imported; `python -m app.cli users list` shows each user's folder."
+)
 _DELETING_USER_LINE = (
-    "Files in the import folder of user %s are not imported: that user is being deleted.")
+    "Files in the import folder of user %s are not imported: that user is being deleted."
+)
 
 
 class ImportDispatcher:

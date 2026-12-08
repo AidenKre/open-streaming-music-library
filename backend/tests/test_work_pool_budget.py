@@ -47,9 +47,7 @@ class _Probe:
 
 
 def _waiting_bulk(pool):
-    return sum(
-        n for (level, _), n in pool.snapshot().waiting.items() if level is WorkLevel.BULK
-    )
+    return sum(n for (level, _), n in pool.snapshot().waiting.items() if level is WorkLevel.BULK)
 
 
 def _bulk_waiter(pool, granted):
@@ -362,9 +360,7 @@ def test_a_stream_at_budget_zero_still_gets_its_audio(open_app_client, tmp_path)
         pool.set_budget(0)
         assert pool.budget == 0
 
-        with client.stream(
-            "GET", f"/tracks/{track.uuid_id}/stream?quality=128"
-        ) as response:
+        with client.stream("GET", f"/tracks/{track.uuid_id}/stream?quality=128") as response:
             assert response.status_code == 200, response.text
             body = b"".join(response.iter_bytes())
 
@@ -386,9 +382,7 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(open_app_client, 
         before = pool.budget
         assert before >= 1
 
-        with client.stream(
-            "GET", f"/tracks/{track.uuid_id}/stream?quality=128"
-        ) as response:
+        with client.stream("GET", f"/tracks/{track.uuid_id}/stream?quality=128") as response:
             assert response.status_code == 200, response.text
             b"".join(response.iter_bytes())
 
@@ -398,9 +392,7 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(open_app_client, 
 
 def _pool_and_coordinator(tmp_path, seen, hard_maximum):
     pool = _adaptive_pool(hard_maximum, hard_maximum, _SetProbe(0.0))
-    coordinator = _make_coordinator(
-        tmp_path, transcode_fn=_recording_transcode(pool, seen)
-    )
+    coordinator = _make_coordinator(tmp_path, transcode_fn=_recording_transcode(pool, seen))
     coordinator.pool = pool
     coordinator.owner_lookup = lambda uuid_id: ADMIN_OWNER
     return pool, coordinator
@@ -437,9 +429,7 @@ def test_a_prefetch_is_counted_as_playback_while_it_runs(tmp_path, hard_maximum)
 
 
 def _work_pool_lines(caplog):
-    return [
-        r.getMessage() for r in caplog.records if r.getMessage().startswith("Work pool:")
-    ]
+    return [r.getMessage() for r in caplog.records if r.getMessage().startswith("Work pool:")]
 
 
 def _failing_load_average():
@@ -466,9 +456,7 @@ def test_a_server_with_a_failing_probe_logs_that_it_adapts_to_playback_only(
     from fastapi.testclient import TestClient
 
     main = configure_app(env={"WORK_POOL_MAX_SLOTS": "1"})
-    monkeypatch.setattr(
-        main, "LoadProbe", lambda: LoadProbe(loadavg=_failing_load_average)
-    )
+    monkeypatch.setattr(main, "LoadProbe", lambda: LoadProbe(loadavg=_failing_load_average))
     with caplog.at_level(logging.INFO):
         with TestClient(main.app):
             pass
@@ -502,13 +490,9 @@ def test_a_failing_probe_at_start_logs_the_one_info_line_and_the_next_failing_re
             assert messages.count(text) == 1
 
 
-def test_a_server_with_the_setting_off_logs_that_the_pool_is_fixed(
-    open_app_client, caplog
-):
+def test_a_server_with_the_setting_off_logs_that_the_pool_is_fixed(open_app_client, caplog):
     with caplog.at_level(logging.INFO):
-        with open_app_client(
-            env={"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_ADAPTIVE": "false"}
-        ):
+        with open_app_client(env={"WORK_POOL_MAX_SLOTS": "1", "WORK_POOL_ADAPTIVE": "false"}):
             pass
     assert _work_pool_lines(caplog) == [
         "Work pool: 1 slots at most, 1 by default; fixed (WORK_POOL_ADAPTIVE=false)"

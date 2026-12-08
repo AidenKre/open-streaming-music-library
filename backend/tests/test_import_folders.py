@@ -111,8 +111,7 @@ def test_a_failing_later_scan_is_logged_and_does_not_raise(tmp_path, caplog):
     with caplog.at_level(logging.ERROR):
         watcher.executor.run_held()
 
-    assert any("could not prepare import folder for sam" in r.getMessage()
-               for r in caplog.records)
+    assert any("could not prepare import folder for sam" in r.getMessage() for r in caplog.records)
 
 
 def test_any_failure_in_the_later_scan_is_logged_and_does_not_raise(tmp_path, caplog):
@@ -126,8 +125,11 @@ def test_any_failure_in_the_later_scan_is_logged_and_does_not_raise(tmp_path, ca
     with caplog.at_level(logging.ERROR):
         watcher.executor.run_held()
 
-    lines = [r.getMessage() for r in caplog.records
-             if r.getMessage() == "could not prepare import folder for sam"]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.getMessage() == "could not prepare import folder for sam"
+    ]
     assert len(lines) == 1
 
 
@@ -154,8 +156,11 @@ def _dispatcher(tmp_path, users):
 
 
 def _operator_lines(caplog, text):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and r.levelno == logging.WARNING and text in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and r.levelno == logging.WARNING and text in r.getMessage()
+    ]
 
 
 def test_files_in_a_folder_no_user_owns_are_warned_about_once(tmp_path, caplog):
@@ -168,7 +173,8 @@ def test_files_in_a_folder_no_user_owns_are_warned_about_once(tmp_path, caplog):
 
     assert _operator_lines(caplog, "nobody") == [
         "The folder nobody in the folder of the users' import folders belongs to no user, so"
-        " its files are not imported; `python -m app.cli users list` shows each user's folder."]
+        " its files are not imported; `python -m app.cli users list` shows each user's folder."
+    ]
     assert len(_operator_lines(caplog, "other")) == 1
 
 
@@ -181,7 +187,8 @@ def test_files_directly_in_the_root_are_warned_about_once(tmp_path, caplog):
 
     assert _operator_lines(caplog, "directly") == [
         "Files placed directly in the folder of the users' import folders are not imported:"
-        " each user's files go in that user's own folder inside it."]
+        " each user's files go in that user's own folder inside it."
+    ]
 
 
 def test_files_of_a_user_being_deleted_are_warned_about_once(tmp_path, caplog):
@@ -193,7 +200,8 @@ def test_files_of_a_user_being_deleted_are_warned_about_once(tmp_path, caplog):
         dispatcher.dispatch(tmp_path / "sam" / "b.flac")
 
     assert _operator_lines(caplog, "user 7") == [
-        "Files in the import folder of user 7 are not imported: that user is being deleted."]
+        "Files in the import folder of user 7 are not imported: that user is being deleted."
+    ]
 
 
 def test_the_set_of_folders_named_stays_bounded(tmp_path, caplog):

@@ -11,7 +11,15 @@ import json
 import logging
 
 from tests import lastfm_secrets as planted
-from tests.lastfm_outbox_helpers import add_catalog_track, history_uuids, hook_failures, listen, outbox, outbox_rig, post
+from tests.lastfm_outbox_helpers import (
+    add_catalog_track,
+    history_uuids,
+    hook_failures,
+    listen,
+    outbox,
+    outbox_rig,
+    post,
+)
 from tests.lastfm_routes import (  # noqa: F401
     admin_id,
     clean_lastfm_env,
@@ -64,14 +72,18 @@ def test_one_failing_event_in_three_loses_only_its_own_row(lastfm_app_client, tm
         assert failing in line
         assert "IntegrityError" in line
         assert error.exc_info is None and error.exc_text is None
-        assert "UNIQUE" not in line and "constraint" not in line.lower(), "no exception message text"
+        assert "UNIQUE" not in line and "constraint" not in line.lower(), (
+            "no exception message text"
+        )
         assert "Secret-Looking Title" not in caplog.text and "Radiohead" not in caplog.text
         for other in (events[0]["event_uuid"], events[2]["event_uuid"]):
             assert other not in caplog.text
         planted.assert_no_secret(caplog.text, "the captured log")
 
 
-def test_every_failing_event_logs_once_and_the_batch_still_commits(lastfm_app_client, tmp_path, caplog):
+def test_every_failing_event_logs_once_and_the_batch_still_commits(
+    lastfm_app_client, tmp_path, caplog
+):
     caplog.set_level(logging.DEBUG)
     with outbox_rig(lastfm_app_client) as rig:
         owner = admin_id(rig)
@@ -88,5 +100,6 @@ def test_every_failing_event_logs_once_and_the_batch_still_commits(lastfm_app_cl
         assert [row["payload"] for row in outbox(rig)] == [ORPHAN_PAYLOAD] * 3
         assert hook_failures(rig) == []
         assert sorted(e["event_uuid"] for e in events) == sorted(
-            next(u for u in (ev["event_uuid"] for ev in events) if u in r.getMessage()) for r in _errors(caplog)
+            next(u for u in (ev["event_uuid"] for ev in events) if u in r.getMessage())
+            for r in _errors(caplog)
         )

@@ -57,8 +57,7 @@ from tests.track_removal import delete_track
 
 # The sentences a client reads on a same-file conversion's job (pinned copies).
 SWAP_REFUSED = (
-    "The converted file could not replace the original, so the original was kept. "
-    "Convert it again."
+    "The converted file could not replace the original, so the original was kept. Convert it again."
 )
 SWAP_PENDING = (
     "The conversion could not be finished. The server checks this track at its next start."
@@ -131,185 +130,445 @@ class Case:
 CASES = [
     # --- W1, a moving edit ---
     # On a failed move the row is deleted first, then the staged copy.
-    Case("W1", "the move is refused", (("fs.replace T -> N", "raise", {"error": refused()}),),
-         MasterWriteError, E_OLD, steps=("db.delete_journal_entry", "fs.unlink T")),
+    Case(
+        "W1",
+        "the move is refused",
+        (("fs.replace T -> N", "raise", {"error": refused()}),),
+        MasterWriteError,
+        E_OLD,
+        steps=("db.delete_journal_entry", "fs.unlink T"),
+    ),
     # The commit raises: the file goes back to staging, the row and the copy go.
-    Case("W1", "the commit is refused",
-         (("db.apply_track_metadata_edit", "raise", {"error": busy()}),),
-         sqlite3.OperationalError, E_OLD,
-         steps=("fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T")),
-    Case("W1", "the commit is refused and the move back too",
-         (("db.apply_track_metadata_edit", "raise", {"error": busy()}),
-          ("fs.replace N -> T", "raise", {"error": refused()})),
-         sqlite3.OperationalError, E_OLD, steps=("fs.unlink N", "db.delete_journal_entry")),
+    Case(
+        "W1",
+        "the commit is refused",
+        (("db.apply_track_metadata_edit", "raise", {"error": busy()}),),
+        sqlite3.OperationalError,
+        E_OLD,
+        steps=("fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"),
+    ),
+    Case(
+        "W1",
+        "the commit is refused and the move back too",
+        (
+            ("db.apply_track_metadata_edit", "raise", {"error": busy()}),
+            ("fs.replace N -> T", "raise", {"error": refused()}),
+        ),
+        sqlite3.OperationalError,
+        E_OLD,
+        steps=("fs.unlink N", "db.delete_journal_entry"),
+    ),
     # The staged copy stays while the row does: it shows the move was undone.
-    Case("W1", "the commit is refused and then the row's deletion",
-         (("db.apply_track_metadata_edit", "raise", {"error": busy()}),
-          ("db.delete_journal_entry", "raise", {"error": busy()})),
-         sqlite3.OperationalError, E_OLD, rows=1),
-    Case("W1", "the move is refused and then the row's deletion",
-         (("fs.replace T -> N", "raise", {"error": refused()}),
-          ("db.delete_journal_entry", "raise", {"error": busy()})),
-         sqlite3.OperationalError, E_OLD, rows=1),
-    Case("W1", "the journal row cannot be written",
-         (("db.insert_journal_entry", "raise", {"error": busy()}),),
-         sqlite3.OperationalError, E_OLD),
+    Case(
+        "W1",
+        "the commit is refused and then the row's deletion",
+        (
+            ("db.apply_track_metadata_edit", "raise", {"error": busy()}),
+            ("db.delete_journal_entry", "raise", {"error": busy()}),
+        ),
+        sqlite3.OperationalError,
+        E_OLD,
+        rows=1,
+    ),
+    Case(
+        "W1",
+        "the move is refused and then the row's deletion",
+        (
+            ("fs.replace T -> N", "raise", {"error": refused()}),
+            ("db.delete_journal_entry", "raise", {"error": busy()}),
+        ),
+        sqlite3.OperationalError,
+        E_OLD,
+        rows=1,
+    ),
+    Case(
+        "W1",
+        "the journal row cannot be written",
+        (("db.insert_journal_entry", "raise", {"error": busy()}),),
+        sqlite3.OperationalError,
+        E_OLD,
+    ),
     # The staged copy could not be flushed: nothing is journaled, the copy goes.
-    Case("W1", "the staged copy cannot be flushed",
-         (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
-         MasterWriteError, E_OLD),
+    Case(
+        "W1",
+        "the staged copy cannot be flushed",
+        (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
+        MasterWriteError,
+        E_OLD,
+    ),
     # The move goes ahead after a failed flush, with one line; the second point
     # is then asked once without waiting.
-    Case("W1", "the flush before the move answers no",
-         (("db.make_durable", "answer", {"answer": False}),),
-         None, E_NEW, lines=1, steps=("db.make_durable(no wait)", "fs.unlink O")),
-    Case("W1", "the flush before the move raises",
-         (("db.make_durable", "raise", {"error": RuntimeError("disk")}),),
-         None, E_NEW, lines=1, steps=("db.make_durable(no wait)", "fs.unlink O")),
+    Case(
+        "W1",
+        "the flush before the move answers no",
+        (("db.make_durable", "answer", {"answer": False}),),
+        None,
+        E_NEW,
+        lines=1,
+        steps=("db.make_durable(no wait)", "fs.unlink O"),
+    ),
+    Case(
+        "W1",
+        "the flush before the move raises",
+        (("db.make_durable", "raise", {"error": RuntimeError("disk")}),),
+        None,
+        E_NEW,
+        lines=1,
+        steps=("db.make_durable(no wait)", "fs.unlink O"),
+    ),
     # Without a durable point the old file and the row stay, the file is
     # remembered, and the edit still succeeds. The running server may remove
     # that remembered file after a later durable point.
-    Case("W1", "the flush before the old file goes answers no",
-         (("db.make_durable", "answer", {"answer": False, "nth": 2}),),
-         None, E_NEW, rows=1, lines=1),
-    Case("W1", "the flush before the old file goes raises",
-         (("db.make_durable", "raise", {"error": RuntimeError("disk"), "nth": 2}),),
-         None, E_NEW, rows=1, lines=1),
-    Case("W1", "both flushes answer no",
-         (("db.make_durable", "answer", {"answer": False}),
-          ("db.make_durable(no wait)", "answer", {"answer": False})),
-         None, E_NEW, rows=1, lines=2),
+    Case(
+        "W1",
+        "the flush before the old file goes answers no",
+        (("db.make_durable", "answer", {"answer": False, "nth": 2}),),
+        None,
+        E_NEW,
+        rows=1,
+        lines=1,
+    ),
+    Case(
+        "W1",
+        "the flush before the old file goes raises",
+        (("db.make_durable", "raise", {"error": RuntimeError("disk"), "nth": 2}),),
+        None,
+        E_NEW,
+        rows=1,
+        lines=1,
+    ),
+    Case(
+        "W1",
+        "both flushes answer no",
+        (
+            ("db.make_durable", "answer", {"answer": False}),
+            ("db.make_durable(no wait)", "answer", {"answer": False}),
+        ),
+        None,
+        E_NEW,
+        rows=1,
+        lines=2,
+    ),
     # After the commit the edit is done: a clean-up step that fails keeps its
     # row for a later settle, and the edit still succeeds. A kept old file is
     # not remembered (the flush was confirmed): the row waits for the next start.
-    Case("W1", "the row's deletion is refused after the old file went",
-         (("db.delete_journal_entry", "raise", {"error": busy()}),),
-         None, E_NEW, rows=1),
-    Case("W1", "the old file's removal is refused",
-         (("fs.unlink O", "raise", {"error": refused()}),),
-         None, E_NEW, rows=1, held=True),
+    Case(
+        "W1",
+        "the row's deletion is refused after the old file went",
+        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        None,
+        E_NEW,
+        rows=1,
+    ),
+    Case(
+        "W1",
+        "the old file's removal is refused",
+        (("fs.unlink O", "raise", {"error": refused()}),),
+        None,
+        E_NEW,
+        rows=1,
+        held=True,
+    ),
     # --- W2, a conversion to another extension ---
-    Case("W2", "the move is refused", (("fs.replace T -> N", "raise", {"error": refused()}),),
-         "failed", C_OLD, steps=("db.delete_journal_entry", "fs.unlink T")),
-    Case("W2", "the commit is refused",
-         (("db.complete_conversion_job", "raise", {"error": busy()}),),
-         "failed", C_OLD, steps=("fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T")),
-    Case("W2", "the commit is refused and the move back too",
-         (("db.complete_conversion_job", "raise", {"error": busy()}),
-          ("fs.replace N -> T", "raise", {"error": refused()})),
-         "failed", C_OLD, steps=("fs.unlink N", "db.delete_journal_entry")),
-    Case("W2", "the move is refused and then the row's deletion",
-         (("fs.replace T -> N", "raise", {"error": refused()}),
-          ("db.delete_journal_entry", "raise", {"error": busy()})),
-         "failed", C_OLD, rows=1),
-    Case("W2", "the commit is refused and then the row's deletion",
-         (("db.complete_conversion_job", "raise", {"error": busy()}),
-          ("db.delete_journal_entry", "raise", {"error": busy()})),
-         "failed", C_OLD, rows=1),
-    Case("W2", "the staged copy cannot be flushed",
-         (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
-         "failed", C_OLD),
-    Case("W2", "the journal row cannot be written",
-         (("db.insert_journal_entry", "raise", {"error": busy()}),),
-         "failed", C_OLD),
-    Case("W2", "the flush before the move answers no",
-         (("db.make_durable", "answer", {"answer": False}),),
-         "done", C_DONE, lines=1, steps=("db.make_durable(no wait)", "fs.unlink O")),
-    Case("W2", "the flush before the old file goes answers no",
-         (("db.make_durable", "answer", {"answer": False, "nth": 2}),),
-         "done", C_NEW, rows=1, lines=1),
-    Case("W2", "both flushes answer no",
-         (("db.make_durable", "answer", {"answer": False}),
-          ("db.make_durable(no wait)", "answer", {"answer": False})),
-         "done", C_NEW, rows=1, lines=2),
-    Case("W2", "the row's deletion is refused after the old file went",
-         (("db.delete_journal_entry", "raise", {"error": busy()}),),
-         "done", C_NEW, rows=1),
-    Case("W2", "the old file's removal is refused",
-         (("fs.unlink O", "raise", {"error": refused()}),),
-         "done", C_NEW, rows=1, held=True),
+    Case(
+        "W2",
+        "the move is refused",
+        (("fs.replace T -> N", "raise", {"error": refused()}),),
+        "failed",
+        C_OLD,
+        steps=("db.delete_journal_entry", "fs.unlink T"),
+    ),
+    Case(
+        "W2",
+        "the commit is refused",
+        (("db.complete_conversion_job", "raise", {"error": busy()}),),
+        "failed",
+        C_OLD,
+        steps=("fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"),
+    ),
+    Case(
+        "W2",
+        "the commit is refused and the move back too",
+        (
+            ("db.complete_conversion_job", "raise", {"error": busy()}),
+            ("fs.replace N -> T", "raise", {"error": refused()}),
+        ),
+        "failed",
+        C_OLD,
+        steps=("fs.unlink N", "db.delete_journal_entry"),
+    ),
+    Case(
+        "W2",
+        "the move is refused and then the row's deletion",
+        (
+            ("fs.replace T -> N", "raise", {"error": refused()}),
+            ("db.delete_journal_entry", "raise", {"error": busy()}),
+        ),
+        "failed",
+        C_OLD,
+        rows=1,
+    ),
+    Case(
+        "W2",
+        "the commit is refused and then the row's deletion",
+        (
+            ("db.complete_conversion_job", "raise", {"error": busy()}),
+            ("db.delete_journal_entry", "raise", {"error": busy()}),
+        ),
+        "failed",
+        C_OLD,
+        rows=1,
+    ),
+    Case(
+        "W2",
+        "the staged copy cannot be flushed",
+        (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
+        "failed",
+        C_OLD,
+    ),
+    Case(
+        "W2",
+        "the journal row cannot be written",
+        (("db.insert_journal_entry", "raise", {"error": busy()}),),
+        "failed",
+        C_OLD,
+    ),
+    Case(
+        "W2",
+        "the flush before the move answers no",
+        (("db.make_durable", "answer", {"answer": False}),),
+        "done",
+        C_DONE,
+        lines=1,
+        steps=("db.make_durable(no wait)", "fs.unlink O"),
+    ),
+    Case(
+        "W2",
+        "the flush before the old file goes answers no",
+        (("db.make_durable", "answer", {"answer": False, "nth": 2}),),
+        "done",
+        C_NEW,
+        rows=1,
+        lines=1,
+    ),
+    Case(
+        "W2",
+        "both flushes answer no",
+        (
+            ("db.make_durable", "answer", {"answer": False}),
+            ("db.make_durable(no wait)", "answer", {"answer": False}),
+        ),
+        "done",
+        C_NEW,
+        rows=1,
+        lines=2,
+    ),
+    Case(
+        "W2",
+        "the row's deletion is refused after the old file went",
+        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        "done",
+        C_NEW,
+        rows=1,
+    ),
+    Case(
+        "W2",
+        "the old file's removal is refused",
+        (("fs.unlink O", "raise", {"error": refused()}),),
+        "done",
+        C_NEW,
+        rows=1,
+        held=True,
+    ),
     # --- W3, an edit in place ---
-    Case("W3", "the staged copy cannot be flushed",
-         (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
-         MasterWriteError, E_OLD),
-    Case("W3", "the commit is refused",
-         (("db.apply_track_metadata_edit", "raise", {"error": busy()}),),
-         sqlite3.OperationalError, E_OLD),
+    Case(
+        "W3",
+        "the staged copy cannot be flushed",
+        (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
+        MasterWriteError,
+        E_OLD,
+    ),
+    Case(
+        "W3",
+        "the commit is refused",
+        (("db.apply_track_metadata_edit", "raise", {"error": busy()}),),
+        sqlite3.OperationalError,
+        E_OLD,
+    ),
     # From the row on no error path deletes the staged copy.
-    Case("W3", "the replace is refused", (("fs.replace T -> O", "raise", {"error": refused()}),),
-         MasterSwapPending, E_NEW, rows=1),
+    Case(
+        "W3",
+        "the replace is refused",
+        (("fs.replace T -> O", "raise", {"error": refused()}),),
+        MasterSwapPending,
+        E_NEW,
+        rows=1,
+    ),
     # A failed identity mark keeps the row and the edit still succeeds.
-    Case("W3", "the identity mark is refused",
-         (("db.mark_audio_identity_stale", "raise", {"error": busy()}),),
-         None, E_NEW, rows=1),
-    Case("W3", "the row's deletion is refused",
-         (("db.delete_journal_entry", "raise", {"error": busy()}),),
-         None, E_NEW, rows=1),
+    Case(
+        "W3",
+        "the identity mark is refused",
+        (("db.mark_audio_identity_stale", "raise", {"error": busy()}),),
+        None,
+        E_NEW,
+        rows=1,
+    ),
+    Case(
+        "W3",
+        "the row's deletion is refused",
+        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        None,
+        E_NEW,
+        rows=1,
+    ),
     # --- W4, a conversion in place ---
-    Case("W4", "the commit is refused",
-         (("db.complete_conversion_job", "raise", {"error": busy()}),),
-         "failed", C_OLD),
-    Case("W4", "the staged copy cannot be flushed",
-         (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
-         "failed", C_OLD),
-    Case("W4", "the flush before the replace answers no",
-         (("db.make_durable", "answer", {"answer": False}),),
-         "done", C_DONE, lines=1),
-    Case("W4", "the flush before the replace raises",
-         (("db.make_durable", "raise", {"error": RuntimeError("disk")}),),
-         "done", C_DONE, lines=1),
+    Case(
+        "W4",
+        "the commit is refused",
+        (("db.complete_conversion_job", "raise", {"error": busy()}),),
+        "failed",
+        C_OLD,
+    ),
+    Case(
+        "W4",
+        "the staged copy cannot be flushed",
+        (("fs.flush T", "raise", {"error": refused(), "times": FLUSH_CALLS}),),
+        "failed",
+        C_OLD,
+    ),
+    Case(
+        "W4",
+        "the flush before the replace answers no",
+        (("db.make_durable", "answer", {"answer": False}),),
+        "done",
+        C_DONE,
+        lines=1,
+    ),
+    Case(
+        "W4",
+        "the flush before the replace raises",
+        (("db.make_durable", "raise", {"error": RuntimeError("disk")}),),
+        "done",
+        C_DONE,
+        lines=1,
+    ),
     # One attempt. A refused replace is taken back in one transaction: the
     # catalog describes the original again at a new revision, the row goes, the
     # job says so; the worker is woken for the marked identity; then, after a
     # durable point, the staged copy goes.
-    Case("W4", "the replace is refused",
-         (("fs.replace T -> O", "raise", {"error": refused()}),),
-         "failed", C_UNDONE,
-         steps=("db.undo_inplace_conversion", "signal.notify", "db.make_durable", "fs.unlink T")),
+    Case(
+        "W4",
+        "the replace is refused",
+        (("fs.replace T -> O", "raise", {"error": refused()}),),
+        "failed",
+        C_UNDONE,
+        steps=("db.undo_inplace_conversion", "signal.notify", "db.make_durable", "fs.unlink T"),
+    ),
     # The undo itself is refused: what a crash at that instant leaves. The job
     # fails truthfully, the row and the staged copy stay, and only the next
     # start places the converted bytes.
-    Case("W4", "the replace is refused and the undo too",
-         (("fs.replace T -> O", "raise", {"error": refused()}),
-          ("db.undo_inplace_conversion", "raise", {"error": busy()})),
-         "failed", C_SWAPPED, rows=1, held=True, lines=1),
+    Case(
+        "W4",
+        "the replace is refused and the undo too",
+        (
+            ("fs.replace T -> O", "raise", {"error": refused()}),
+            ("db.undo_inplace_conversion", "raise", {"error": busy()}),
+        ),
+        "failed",
+        C_SWAPPED,
+        rows=1,
+        held=True,
+        lines=1,
+    ),
     # ... and the job cannot even be marked: exactly the crash state (job done).
-    Case("W4", "the replace is refused, the undo too, and the job cannot say so",
-         (("fs.replace T -> O", "raise", {"error": refused()}),
-          ("db.undo_inplace_conversion", "raise", {"error": busy()}),
-          ("db.mark_conversion_job_failed", "raise", {"error": busy()})),
-         "done", C_SWAPPED, rows=1, held=True, lines=1),
+    Case(
+        "W4",
+        "the replace is refused, the undo too, and the job cannot say so",
+        (
+            ("fs.replace T -> O", "raise", {"error": refused()}),
+            ("db.undo_inplace_conversion", "raise", {"error": busy()}),
+            ("db.mark_conversion_job_failed", "raise", {"error": busy()}),
+        ),
+        "done",
+        C_SWAPPED,
+        rows=1,
+        held=True,
+        lines=1,
+    ),
     # The rename happened and an error was reported all the same: the staged
     # copy is gone, so nothing is taken back; the next start reads the file.
-    Case("W4", "the replace reports an error after it happened",
-         (("fs.replace T -> O", "raise_after", {"error": refused()}),),
-         "failed", C_SWAPPED, rows=1, held=True, lines=1),
+    Case(
+        "W4",
+        "the replace reports an error after it happened",
+        (("fs.replace T -> O", "raise_after", {"error": refused()}),),
+        "failed",
+        C_SWAPPED,
+        rows=1,
+        held=True,
+        lines=1,
+    ),
     # The undo is not known to be on disk: the staged copy stays (a power cut
     # could bring its row back) until the next start, which removes it.
-    Case("W4", "the replace is refused and the flush after the undo answers no",
-         (("fs.replace T -> O", "raise", {"error": refused()}),
-          ("db.make_durable", "answer", {"answer": False, "nth": 2})),
-         "failed", C_UNDONE, staged=1),
-    Case("W4", "the replace is refused and the flush after the undo raises",
-         (("fs.replace T -> O", "raise", {"error": refused()}),
-          ("db.make_durable", "raise", {"error": RuntimeError("disk"), "nth": 2})),
-         "failed", C_UNDONE, staged=1),
-    Case("W4", "the replace is refused and the staged copy cannot be removed",
-         (("fs.replace T -> O", "raise", {"error": refused()}),
-          ("fs.unlink T", "raise", {"error": refused()})),
-         "failed", C_UNDONE, staged=1),
-    Case("W4", "the identity write is refused",
-         (("db.write_conversion_identity", "raise", {"error": busy()}),),
-         "done", C_SWAPPED, rows=1, survived=C_NEW),
-    Case("W4", "the row's deletion is refused",
-         (("db.delete_journal_entry", "raise", {"error": busy()}),),
-         "done", C_SWAPPED, rows=1, survived=C_NEW),
+    Case(
+        "W4",
+        "the replace is refused and the flush after the undo answers no",
+        (
+            ("fs.replace T -> O", "raise", {"error": refused()}),
+            ("db.make_durable", "answer", {"answer": False, "nth": 2}),
+        ),
+        "failed",
+        C_UNDONE,
+        staged=1,
+    ),
+    Case(
+        "W4",
+        "the replace is refused and the flush after the undo raises",
+        (
+            ("fs.replace T -> O", "raise", {"error": refused()}),
+            ("db.make_durable", "raise", {"error": RuntimeError("disk"), "nth": 2}),
+        ),
+        "failed",
+        C_UNDONE,
+        staged=1,
+    ),
+    Case(
+        "W4",
+        "the replace is refused and the staged copy cannot be removed",
+        (
+            ("fs.replace T -> O", "raise", {"error": refused()}),
+            ("fs.unlink T", "raise", {"error": refused()}),
+        ),
+        "failed",
+        C_UNDONE,
+        staged=1,
+    ),
+    Case(
+        "W4",
+        "the identity write is refused",
+        (("db.write_conversion_identity", "raise", {"error": busy()}),),
+        "done",
+        C_SWAPPED,
+        rows=1,
+        survived=C_NEW,
+    ),
+    Case(
+        "W4",
+        "the row's deletion is refused",
+        (("db.delete_journal_entry", "raise", {"error": busy()}),),
+        "done",
+        C_SWAPPED,
+        rows=1,
+        survived=C_NEW,
+    ),
 ]
 
 
 def _flush_faults(case: Case) -> list:
-    return [(step, keywords.get("nth", 1)) for step, _kind, keywords in case.faults
-            if step.startswith("db.make_durable")]
+    return [
+        (step, keywords.get("nth", 1))
+        for step, _kind, keywords in case.faults
+        if step.startswith("db.make_durable")
+    ]
 
 
 def run_case(world, case: Case) -> None:
@@ -324,7 +583,9 @@ def run_case(world, case: Case) -> None:
         with pytest.raises(case.answer):
             world.run_writer()
     assert all(fault.hits == fault.times for fault in placed), (
-        [(f.step, f.hits) for f in placed], world.recorder.steps)
+        [(f.step, f.hits) for f in placed],
+        world.recorder.steps,
+    )
     taken = iter(world.recorder.steps)
     assert all(step in taken for step in case.steps), (case.steps, world.recorder.steps)
     assert len(world.journal()) == case.rows
@@ -333,26 +594,35 @@ def run_case(world, case: Case) -> None:
         # The two lines of the shared helpers, word for word, with the
         # journal row's id and the track's id and nothing else.
         wanted = []
-        if any(step.startswith("db.make_durable") and nth == 1 for step, nth in _flush_faults(case)):
+        if any(
+            step.startswith("db.make_durable") and nth == 1 for step, nth in _flush_faults(case)
+        ):
             wanted.append(
                 f"journal entry 1 for track {world.uuid}: the file is about to move although it "
                 "could not be confirmed just now that database.db holds every saved change (the "
                 "entry itself is already on disk)"
             )
         if case.rows:
-            wanted.append(f"journal entry 1 for track {world.uuid}: the old file waits for a database flush")
-        assert [text for level, text in world.recorder.operator_lines if level == "WARNING"] == wanted
+            wanted.append(
+                f"journal entry 1 for track {world.uuid}: the old file waits for a database flush"
+            )
+        assert [
+            text for level, text in world.recorder.operator_lines if level == "WARNING"
+        ] == wanted
     assert world.reservations() == 0  # given back whatever happened
     assert world.recorder.steps.count("ledger.release") == (world.writer.kind == "convert")
     check_safe(world)
     check_evidence(world)
 
 
-@pytest.mark.parametrize("case_id", [
-    "W2-the row's deletion is refused after the old file went",
-    "W4-the identity write is refused",
-    "W4-the row's deletion is refused",
-])
+@pytest.mark.parametrize(
+    "case_id",
+    [
+        "W2-the row's deletion is refused after the old file went",
+        "W4-the identity write is refused",
+        "W4-the row's deletion is refused",
+    ],
+)
 def test_a_failure_after_the_commit_never_fails_the_job(tmp_path, replace_worlds, case_id):
     """A job that fails for a reason the server has no sentence for says "The
     conversion failed. The original was kept." That is true only before the
@@ -369,7 +639,8 @@ def test_a_failure_after_the_commit_never_fails_the_job(tmp_path, replace_worlds
     assert world.track()["codec"] == AUDIO[world.writer.new_audio][0]
     if "deletion is refused" in case_id:
         assert ("db.mark_conversion_job_failed" in world.recorder.steps) == (case.writer == "W4"), (
-            world.recorder.steps)
+            world.recorder.steps
+        )
 
 
 @pytest.mark.parametrize("name", ["W1", "W3"])
@@ -410,8 +681,11 @@ def test_a_master_that_vanishes_before_its_room_is_reserved_degrades_to_db_only(
 def test_a_failing_step_and_every_recovery_path(tmp_path, replace_worlds, case, path):
     world = replace_worlds(tmp_path, WRITERS[case.writer])
     run_case(world, case)
-    if (case.writer == "W2" and case.id == "the flush before the old file goes answers no"
-            and path == "start"):
+    if (
+        case.writer == "W2"
+        and case.id == "the flush before the old file goes answers no"
+        and path == "start"
+    ):
         # The conversion is done and the old file waits for a flush that has not come.
         assert world.track()["file_path"] == str(world.new)
         assert world.new.is_file()
@@ -427,7 +701,10 @@ def test_a_failing_step_and_every_recovery_path(tmp_path, replace_worlds, case, 
     if path != "start":
         finished, edited = meet_at_runtime(world, path, case.held)
         if case.id == "both flushes answer no" and (case.writer, path) in {
-                ("W1", "idle"), ("W2", "conversion"), ("W2", "idle")}:
+            ("W1", "idle"),
+            ("W2", "conversion"),
+            ("W2", "idle"),
+        }:
             # The running server's own settle must remove the old file, before a restart could.
             assert not world.old.exists()
             assert world.new.is_file()
@@ -468,7 +745,10 @@ def test_an_inplace_edit_whose_journal_row_cannot_be_written_is_rolled_back_with
     assert len(inserts) == 1  # the edit reached the row's insert inside its transaction
     after = world.track()
     assert (after["title"], after["artist"], after["revision"]) == (
-        before["title"], before["artist"], before["revision"])
+        before["title"],
+        before["artist"],
+        before["revision"],
+    )
     assert world.journal() == []
     assert world.old.read_bytes() == master_bytes
     assert world.staged() == []
@@ -502,7 +782,9 @@ def test_a_refused_same_file_swap_is_taken_back_at_once(tmp_path, replace_worlds
         "default_cache.evict",
         "ledger.release",
     ]
-    assert all(world.recorder.locked[commit:steps.index("fs.unlink T") + 1]), "the track's lock is held"
+    assert all(world.recorder.locked[commit : steps.index("fs.unlink T") + 1]), (
+        "the track's lock is held"
+    )
     assert world.job() == ("failed", SWAP_REFUSED)
     assert world.track() == {**before, "revision": world.track()["revision"]}
     assert world.bumps() == 2
@@ -535,21 +817,29 @@ CASES_BY_ID = {f"{c.writer}-{c.id}": c for c in CASES}
 def _failed(case_id: str):
     def prepare(world):
         run_case(world, CASES_BY_ID[case_id])
+
     return prepare
 
 
-@pytest.mark.parametrize("case_id, expect", [
-    ("W1-the flush before the old file goes answers no", E_NEW),
-    ("W2-the flush before the old file goes answers no", C_NEW),
-    ("W3-the replace is refused", E_NEW),
-    ("W4-the replace is refused and the undo too", C_SWAPPED),
-    ("W4-the replace reports an error after it happened", C_SWAPPED),
-    ("W4-the identity write is refused", C_SWAPPED),
-])
+@pytest.mark.parametrize(
+    "case_id, expect",
+    [
+        ("W1-the flush before the old file goes answers no", E_NEW),
+        ("W2-the flush before the old file goes answers no", C_NEW),
+        ("W3-the replace is refused", E_NEW),
+        ("W4-the replace is refused and the undo too", C_SWAPPED),
+        ("W4-the replace reports an error after it happened", C_SWAPPED),
+        ("W4-the identity write is refused", C_SWAPPED),
+    ],
+)
 def test_the_next_start_killed_at_any_step_over_a_kept_row(tmp_path, monkeypatch, case_id, expect):
     killed = each_killed_start(
-        tmp_path, monkeypatch, case_id[:2], _failed(case_id),
-        lambda world: check_final(world, replace(expect, extra_bumps=True)))
+        tmp_path,
+        monkeypatch,
+        case_id[:2],
+        _failed(case_id),
+        lambda world: check_final(world, replace(expect, extra_bumps=True)),
+    )
 
     assert killed >= 3
 
@@ -557,11 +847,17 @@ def test_the_next_start_killed_at_any_step_over_a_kept_row(tmp_path, monkeypatch
 # --- a kill inside a failure branch -------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("name, commit, expect", [
-    ("W1", "db.apply_track_metadata_edit", E_OLD), ("W2", "db.complete_conversion_job", C_OLD),
-])
+@pytest.mark.parametrize(
+    "name, commit, expect",
+    [
+        ("W1", "db.apply_track_metadata_edit", E_OLD),
+        ("W2", "db.complete_conversion_job", C_OLD),
+    ],
+)
 @pytest.mark.parametrize("step", ["fs.replace N -> T", "db.delete_journal_entry", "fs.unlink T"])
-def test_a_kill_inside_the_undo_of_a_refused_commit(tmp_path, replace_worlds, name, commit, expect, step):
+def test_a_kill_inside_the_undo_of_a_refused_commit(
+    tmp_path, replace_worlds, name, commit, expect, step
+):
     """Step by step: the copy goes back to staging, the row goes, the staged
     copy goes. Killed before any of the three, the next start ends with the old
     file and nothing else."""
@@ -591,10 +887,20 @@ AFTER_A_REFUSED_SWAP = [
     pytest.param("db.make_durable", 2, False, C_UNDONE, id="before the flush"),
     pytest.param("fs.unlink T", 1, False, C_UNDONE, id="before the staged copy goes"),
     pytest.param("ledger.release", 1, False, C_UNDONE, id="before the reservation is given back"),
-    pytest.param("db.mark_conversion_job_failed", 1, True, C_SWAPPED,
-                 id="undo refused, before the job says so"),
-    pytest.param("ledger.release", 1, True, C_SWAPPED,
-                 id="undo refused, before the reservation is given back"),
+    pytest.param(
+        "db.mark_conversion_job_failed",
+        1,
+        True,
+        C_SWAPPED,
+        id="undo refused, before the job says so",
+    ),
+    pytest.param(
+        "ledger.release",
+        1,
+        True,
+        C_SWAPPED,
+        id="undo refused, before the reservation is given back",
+    ),
 ]
 
 
@@ -660,9 +966,12 @@ def test_the_next_start_killed_at_any_step_over_a_staged_copy_nobody_owns(tmp_pa
     """The undo committed and the staged copy stayed (it could not be
     removed): however the next start is stopped, the one after ends undone."""
     killed = each_killed_start(
-        tmp_path, monkeypatch, "W4",
+        tmp_path,
+        monkeypatch,
+        "W4",
         _failed("W4-the replace is refused and the staged copy cannot be removed"),
-        lambda world: check_final(world, C_UNDONE))
+        lambda world: check_final(world, C_UNDONE),
+    )
 
     assert killed >= 2
 
@@ -688,8 +997,11 @@ def test_a_master_outside_the_owners_root_is_refused_before_the_disk_is_touched(
         status, text = world.job()
         assert status == "failed" and text and str(tmp_path) not in text
 
-    steps = [s for s in world.recorder.steps if s.startswith(("fs.", "db.insert", "db.apply",
-                                                               "db.complete", "ledger."))]
+    steps = [
+        s
+        for s in world.recorder.steps
+        if s.startswith(("fs.", "db.insert", "db.apply", "db.complete", "ledger."))
+    ]
     assert steps == [], steps
     assert world.journal() == [] and world.staged() == []
     assert world.track()["revision"] == world.revision0
@@ -700,7 +1012,9 @@ def test_a_master_outside_the_owners_root_is_refused_before_the_disk_is_touched(
 
 
 def _old_file_kept(world):
-    run_case(world, CASES_BY_ID[f"{world.writer.name}-the flush before the old file goes answers no"])
+    run_case(
+        world, CASES_BY_ID[f"{world.writer.name}-the flush before the old file goes answers no"]
+    )
     assert world.old.read_bytes() == world.writer.old_bytes
     assert world.new.read_bytes() == world.writer.new_bytes
 
@@ -767,8 +1081,12 @@ def test_a_failed_read_while_remembering_the_old_file_still_answers_success(
         assert answer == (world.track()["revision"], True)
         assert world.track()["file_path"] == str(world.new)
         assert [row["intent"] for row in world.journal()] == ["relocate"]
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "app.services.track_editor" and "could not remember the old file" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.services.track_editor"
+        and "could not remember the old file" in r.getMessage()
+    ]
     assert lines == [f"could not remember the old file of {world.uuid}: OperationalError"]
     assert str(tmp_path) not in caplog.text
     assert len(world.journal()) == 1
@@ -878,7 +1196,9 @@ def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(tmp_path, re
     assert world.files() == files
     track = world.track()
     assert track["file_path"] == str(world.old)
-    assert (track["codec"], track["bitrate_kbps"], track["sample_rate_hz"]) == AUDIO[world.writer.old_audio]
+    assert (track["codec"], track["bitrate_kbps"], track["sample_rate_hz"]) == AUDIO[
+        world.writer.old_audio
+    ]
     assert world.journal() == []
     check_others_untouched(world)
 
@@ -887,7 +1207,9 @@ def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(tmp_path, re
 
 
 @pytest.mark.parametrize("path", ["start", *RUNTIME_PATHS])
-def test_a_same_file_conversion_whose_staged_copy_was_lost_ends_lost(tmp_path, replace_worlds, path):
+def test_a_same_file_conversion_whose_staged_copy_was_lost_ends_lost(
+    tmp_path, replace_worlds, path
+):
     """Refused and not taken back, then the staged file disappears. Nothing may say "done":
     the original is still there. The running server leaves the row alone; the
     next start reads the file, sees the old audio, describes it again in the
@@ -915,8 +1237,12 @@ def test_a_same_file_conversion_lost_then_a_start_killed_at_any_step_still_ends_
             world.staged_copy().unlink()
 
     killed = each_killed_start(
-        tmp_path, monkeypatch, "W4", lost,
-        lambda world: check_final(world, replace(C_LOST, extra_bumps=True)))
+        tmp_path,
+        monkeypatch,
+        "W4",
+        lost,
+        lambda world: check_final(world, replace(C_LOST, extra_bumps=True)),
+    )
 
     assert killed >= 3
 
@@ -942,9 +1268,13 @@ def test_an_edit_whose_staged_copy_was_lost_keeps_the_file_it_has(tmp_path, repl
     check_settled(world, expect)
 
 
-@pytest.mark.parametrize("name, step", [
-    ("W1", "fs.replace T -> N"), ("W2", "fs.replace T -> N"),
-])
+@pytest.mark.parametrize(
+    "name, step",
+    [
+        ("W1", "fs.replace T -> N"),
+        ("W2", "fs.replace T -> N"),
+    ],
+)
 def test_a_moving_writer_killed_before_its_move_whose_staged_copy_was_lost(
     tmp_path, replace_worlds, name, step
 ):
@@ -999,7 +1329,9 @@ def test_a_same_file_conversion_never_replaces_another_tracks_file_at_its_path(
 
 
 @pytest.mark.parametrize("name", ["W1", "W2"])
-def test_a_file_another_track_owns_at_the_new_path_survives_the_undo(tmp_path, replace_worlds, name):
+def test_a_file_another_track_owns_at_the_new_path_survives_the_undo(
+    tmp_path, replace_worlds, name
+):
     """Killed before the move; then another track's file is at the new path.
     The staged copy still exists, so the move never happened and the file there
     is not the operation's: it stays, and the row is undone around it."""
@@ -1012,8 +1344,10 @@ def test_a_file_another_track_owns_at_the_new_path_survives_the_undo(tmp_path, r
         world.recorder.begin("start")
         world.start_up()
 
-        expect = replace(E_OLD if name == "W1" else C_OLD,
-                         extra_files=((world.writer.new_rel, master("Z", "Planted", "Else")),))
+        expect = replace(
+            E_OLD if name == "W1" else C_OLD,
+            extra_files=((world.writer.new_rel, master("Z", "Planted", "Else")),),
+        )
         check_settled(world, expect)
         assert world.track_naming(world.new) == [other]
     finally:
@@ -1114,8 +1448,10 @@ def test_an_edits_kept_row_never_replaces_another_tracks_file_at_its_path(
         check_others_untouched(world)
     # Told once per start, without a path.
     kept = [text for level, text in world.recorder.operator_lines if "kept" in text]
-    assert kept == [
-        f"journal entry 1 for track {world.uuid} kept: another track's file is at the path"] * 2
+    assert (
+        kept
+        == [f"journal entry 1 for track {world.uuid} kept: another track's file is at the path"] * 2
+    )
 
 
 def test_an_edits_kept_row_is_finished_once_the_other_track_left_the_path(tmp_path, replace_worlds):
@@ -1154,10 +1490,13 @@ def _swap_for_link(world, path: Path, target: Path) -> None:
         path.symlink_to(target)
 
 
-@pytest.mark.parametrize("name, step, expect", [
-    ("W1", "fs.replace T -> N", E_OLD),
-    ("W2", "fs.replace T -> N", C_OLD),
-])
+@pytest.mark.parametrize(
+    "name, step, expect",
+    [
+        ("W1", "fs.replace T -> N", E_OLD),
+        ("W2", "fs.replace T -> N", C_OLD),
+    ],
+)
 def test_a_staged_copy_that_is_a_link_is_never_moved_into_the_library(
     tmp_path, replace_worlds, name, step, expect
 ):
@@ -1304,14 +1643,17 @@ def test_a_power_cut_after_a_move_whose_flush_failed_leaves_one_unnamed_copy_and
         assert warnings_of(world) == 1
         # The job's own "running" mark is lost too: it is queued again.
         expect = E_OLD if name == "W1" else replace(C_OLD, job=("queued", None))
-        check_settled(world, replace(
-            expect, extra_files=((world.writer.new_rel, world.writer.new_bytes),)))
+        check_settled(
+            world, replace(expect, extra_files=((world.writer.new_rel, world.writer.new_bytes),))
+        )
     finally:
         world.recorder.thaw()
 
 
 @pytest.mark.parametrize("name, expect", [("W1", E_NEW), ("W2", C_NEW)])
-def test_a_power_cut_after_the_old_file_went_finds_the_commit(tmp_path, replace_worlds, name, expect):
+def test_a_power_cut_after_the_old_file_went_finds_the_commit(
+    tmp_path, replace_worlds, name, expect
+):
     """The old file is removed only after a durable point, so the database
     a power cut leaves already names the new file."""
     world = replace_worlds(tmp_path, WRITERS[name])
@@ -1388,7 +1730,9 @@ def test_a_power_cut_after_an_undo_whose_flush_failed_still_finds_the_staged_cop
     the power cut brings back names it."""
     world = replace_worlds(tmp_path, WRITERS["W4"])
     world.expect_power_cut()
-    run_case(world, CASES_BY_ID["W4-the replace is refused and the flush after the undo answers no"])
+    run_case(
+        world, CASES_BY_ID["W4-the replace is refused and the flush after the undo answers no"]
+    )
     assert world.job() == ("failed", SWAP_REFUSED) and len(world.staged()) == 1
 
     world.power_cut()
@@ -1409,7 +1753,9 @@ def test_a_power_cut_after_the_next_start_removed_the_staged_copy_of_an_unflushe
     describes it again and says that the converted file was lost."""
     world = replace_worlds(tmp_path, WRITERS["W4"])
     world.expect_power_cut()
-    run_case(world, CASES_BY_ID["W4-the replace is refused and the flush after the undo answers no"])
+    run_case(
+        world, CASES_BY_ID["W4-the replace is refused and the flush after the undo answers no"]
+    )
     world.recorder.begin("start")
     world.start_up()
     assert world.staged() == [] and world.job() == ("failed", SWAP_REFUSED)
@@ -1470,10 +1816,16 @@ def test_a_power_cut_after_an_edit_in_place_leaves_the_same_audio_with_newer_tag
 # --- the track is gone, a rename that differs only in case --------------------------------------------
 
 
-@pytest.mark.parametrize("name, step", [
-    ("W1", "db.apply_track_metadata_edit"), ("W2", "db.complete_conversion_job"),
-    ("W1", "fs.unlink O"), ("W3", "fs.replace T -> O"), ("W4", "fs.replace T -> O"),
-])
+@pytest.mark.parametrize(
+    "name, step",
+    [
+        ("W1", "db.apply_track_metadata_edit"),
+        ("W2", "db.complete_conversion_job"),
+        ("W1", "fs.unlink O"),
+        ("W3", "fs.replace T -> O"),
+        ("W4", "fs.replace T -> O"),
+    ],
+)
 def test_when_the_track_is_gone_no_file_of_the_row_is_lost(tmp_path, replace_worlds, name, step):
     """A row whose track no longer exists (a deletion refuses a track with a
     row, so only an outside change makes this): every file the row names stays
@@ -1483,7 +1835,9 @@ def test_when_the_track_is_gone_no_file_of_the_row_is_lost(tmp_path, replace_wor
     try:
         world.recorder.place(step)
         world.recorder.run_killed(world.run_writer)
-        before = {rel: data for rel, data in world.files().items() if not rel.startswith(".staging")}
+        before = {
+            rel: data for rel, data in world.files().items() if not rel.startswith(".staging")
+        }
         assert delete_track(world.db._real, world.uuid, owner_id=world.owner)
 
         world.recorder.begin("start")
@@ -1501,8 +1855,18 @@ def test_when_the_track_is_gone_no_file_of_the_row_is_lost(tmp_path, replace_wor
         world.recorder.thaw()
 
 
-CASE_ONLY = Writer("W1", "edit", False, "owner/Old/song.m4a", "owner/Old/song.m4a", "A", "A",
-                   ("Song", "Old"), ("Song", "OLD"), fields={"artist": "OLD"})
+CASE_ONLY = Writer(
+    "W1",
+    "edit",
+    False,
+    "owner/Old/song.m4a",
+    "owner/Old/song.m4a",
+    "A",
+    "A",
+    ("Song", "Old"),
+    ("Song", "OLD"),
+    fields={"artist": "OLD"},
+)
 
 
 def _case_insensitive(folder: Path) -> bool:

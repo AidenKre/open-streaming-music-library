@@ -3,6 +3,7 @@ an upload can be hard-linked from ``.uploads`` into each user's library root,
 removes both names (the library name only once proven to be its own link, as
 the publisher proves it) and only logs one operator warning per failing root.
 It never refuses the start and never changes ``/app/info``."""
+
 import errno
 import os
 import uuid
@@ -69,7 +70,8 @@ def test_a_root_that_refuses_links_is_named_once_and_left_clean(db, music, monke
 
 
 def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_clean(
-        db, music, monkeypatch, caplog):
+    db, music, monkeypatch, caplog
+):
     """The root is not made; the probe links at the top of the music library
     instead and leaves nothing there or in ``.uploads``."""
     made = []
@@ -81,7 +83,9 @@ def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_
 
     monkeypatch.setattr(organizer.os, "link", link)
     with caplog.at_level("WARNING", logger="uvicorn.error"):
-        assert probe_library_links(db, uploads_root=music / ".uploads", music_library_dir=music) == []
+        assert (
+            probe_library_links(db, uploads_root=music / ".uploads", music_library_dir=music) == []
+        )
 
     assert made and all(p.parent == music for p in made)
     assert not list(music.glob(".link-probe-*"))
@@ -89,7 +93,9 @@ def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_
     assert all(not r.exists() for r in _roots(db, music).values())
 
 
-def test_the_server_starts_and_warns_when_the_library_takes_no_links(open_app_client, monkeypatch, caplog):
+def test_the_server_starts_and_warns_when_the_library_takes_no_links(
+    open_app_client, monkeypatch, caplog
+):
     def refuse(src, dst, *args, **kwargs):
         raise OSError(errno.EPERM, os.strerror(errno.EPERM))
 
@@ -104,8 +110,11 @@ def test_the_server_starts_and_warns_when_the_library_takes_no_links(open_app_cl
 
 # ── leftovers, the walk above the library, errno wording ─────────────────────
 
+
 def _probe(db, music, uploads=None):
-    return probe_library_links(db, uploads_root=uploads or music / ".uploads", music_library_dir=music)
+    return probe_library_links(
+        db, uploads_root=uploads or music / ".uploads", music_library_dir=music
+    )
 
 
 def _leftover(music, root, name=None):
@@ -125,7 +134,10 @@ def test_a_probe_killed_after_its_link_is_swept_by_the_next_start(db, music):
         root.mkdir(parents=True, exist_ok=True)
     left = [_leftover(music, root) for root in roots.values()]
     left.append(_leftover(music, music))  # a root that did not exist yet was probed at the top
-    before = {r: _files(r) - {n for pair in left for n in pair} for r in [music / ".uploads", *roots.values()]}
+    before = {
+        r: _files(r) - {n for pair in left for n in pair}
+        for r in [music / ".uploads", *roots.values()]
+    }
 
     assert _probe(db, music) == []
 
@@ -204,7 +216,9 @@ def test_the_probe_never_writes_above_the_music_library(db, tmp_path, monkeypatc
     assert not list(tmp_path.rglob(".link-probe-*"))  # (the test database lives in tmp_path)
 
 
-def test_a_link_refused_for_another_reason_is_not_called_unsupported(db, music, monkeypatch, caplog):
+def test_a_link_refused_for_another_reason_is_not_called_unsupported(
+    db, music, monkeypatch, caplog
+):
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)

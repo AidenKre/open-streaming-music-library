@@ -36,7 +36,8 @@ def _build(code):
 
 def test_the_module_offers_exactly_the_codes_of_the_table():
     constructors = {
-        name for name, value in vars(lastfm_errors).items()
+        name
+        for name, value in vars(lastfm_errors).items()
         if name.startswith("lastfm_") and inspect.isfunction(value)
     }
 

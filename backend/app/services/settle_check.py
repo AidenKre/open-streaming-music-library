@@ -101,7 +101,12 @@ class SettleCheck(WorkerThread):
         with self._lock:
             self._entries.pop(uuid_id, None)
             self._entries[uuid_id] = _Entry(
-                owner_id, Path(path), signature, self.clock() + self._window, next(self._schedule_ids))
+                owner_id,
+                Path(path),
+                signature,
+                self.clock() + self._window,
+                next(self._schedule_ids),
+            )
 
     def pending(self) -> list[str]:
         with self._lock:
@@ -123,7 +128,11 @@ class SettleCheck(WorkerThread):
                 result = self._refresh(uuid_id, scheduled.owner_id, scheduled.path)
             except Exception as exc:
                 logger.exception("settle check: refresh of %s failed", uuid_id)
-                result = Refresh.FULL if self._waiting_work is not None and is_disk_full(exc) else Refresh.FAILED
+                result = (
+                    Refresh.FULL
+                    if self._waiting_work is not None and is_disk_full(exc)
+                    else Refresh.FAILED
+                )
             with self._lock:
                 stored = self._entries.get(uuid_id)
                 if stored is None or stored.schedule_id != scheduled.schedule_id:
@@ -138,7 +147,9 @@ class SettleCheck(WorkerThread):
                         self._entries[uuid_id] = kept
             if result is Refresh.FULL:
                 self._waiting_work.wait(
-                    (self.thread_name, uuid_id), signature, FULL_LINE,
+                    (self.thread_name, uuid_id),
+                    signature,
+                    FULL_LINE,
                     functools.partial(self._hand_back, uuid_id, signature),
                 )
             else:
@@ -157,9 +168,13 @@ class SettleCheck(WorkerThread):
             failures = entry.failures + 1
             if failures >= _MAX_REFRESH_FAILURES:
                 return None
-            return entry._replace(due=self.clock() + self._window * 2 ** (failures - 1), failures=failures)
+            return entry._replace(
+                due=self.clock() + self._window * 2 ** (failures - 1), failures=failures
+            )
         if result is Refresh.KEEP_CHECKING:
-            return entry._replace(signature=current, due=self.clock() + self._window, deferrals=0, failures=0)
+            return entry._replace(
+                signature=current, due=self.clock() + self._window, deferrals=0, failures=0
+            )
         return None
 
     def _hand_back(self, uuid_id: str, signature) -> None:
@@ -221,7 +236,12 @@ class SettleCheck(WorkerThread):
 
 
 def make_settle_refresh(
-    *, database, track_locks, cache, default_cache, encoder_coordinator,
+    *,
+    database,
+    track_locks,
+    cache,
+    default_cache,
+    encoder_coordinator,
     identity_signal=None,
     pool: WorkPool | None = None,
     should_stop: Callable[[], bool] = lambda: False,
@@ -264,9 +284,7 @@ def make_settle_refresh(
                 # Unreadable for now, but the file changed: the identity from
                 # the old bytes is stale.
                 if (
-                    database.mark_audio_identity_stale(
-                        uuid_id, "settle", owner_id=owner_id
-                    )
+                    database.mark_audio_identity_stale(uuid_id, "settle", owner_id=owner_id)
                     and identity_signal is not None
                 ):
                     identity_signal.notify()

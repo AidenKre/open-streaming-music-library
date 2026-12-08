@@ -61,4 +61,3 @@ def test_a_non_positive_timeout_is_rejected(monkeypatch, timeout):
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
-

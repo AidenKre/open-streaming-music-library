@@ -24,7 +24,9 @@ def _users(client):
 
 
 def _register(client, username="Sam", password=PASSWORD, **kwargs):
-    return client.post("/auth/register", json={"username": username, "password": password}, **kwargs)
+    return client.post(
+        "/auth/register", json={"username": username, "password": password}, **kwargs
+    )
 
 
 @pytest.fixture
@@ -34,6 +36,7 @@ def client(open_app_client):
 
 
 # ── success ─────────────────────────────────────────────────────────────────
+
 
 def test_register_creates_the_user_and_logs_in(client):
     response = _register(client)
@@ -72,12 +75,14 @@ def test_the_returned_tokens_are_a_live_session_stored_only_as_hashes(client):
         "SELECT token_hash, media_hash, user_id, revoked_at FROM auth_sessions WHERE user_id != ?",
         (client.app.state.admin_user_id,),
     )
-    assert sessions == [{
-        "token_hash": sha256_hex(body["token"]),
-        "media_hash": sha256_hex(body["media_token"]),
-        "user_id": body["user"]["id"],
-        "revoked_at": None,
-    }]
+    assert sessions == [
+        {
+            "token_hash": sha256_hex(body["token"]),
+            "media_hash": sha256_hex(body["media_token"]),
+            "user_id": body["user"]["id"],
+            "revoked_at": None,
+        }
+    ]
     live = anyio.run(lookup_session, client.app.state.database, body["token"])
     assert live.user_id == body["user"]["id"]
     path = client.app.state.database.context.database_path
@@ -111,11 +116,13 @@ def test_the_route_reads_no_pydantic_body_parameter(module_app_client):
 
 # ── bodies ──────────────────────────────────────────────────────────────────
 
+
 def test_a_body_over_16_kib_is_refused_before_parsing(module_app_client):
     client = module_app_client
     body = b'{"username": "Sam", "password": "' + b"p" * (16 * 1024) + b'"}'
-    response = client.post("/auth/register", content=body,
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        "/auth/register", content=body, headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 413
     assert response.json()["detail"]["error"] == "request_too_large"
@@ -127,25 +134,32 @@ def test_a_body_of_exactly_16_kib_is_read(module_app_client):
     client = module_app_client
     prefix, suffix = b'{"username": "Sam", "password": "', b'"}'
     filler = b"p" * (16 * 1024 - len(prefix) - len(suffix))
-    response = client.post("/auth/register", content=prefix + filler + suffix,
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        "/auth/register",
+        content=prefix + filler + suffix,
+        headers={"Content-Type": "application/json"},
+    )
     # Read and parsed; the password is then too long for the 1024 rule.
     assert response.status_code == 422
     assert response.json()["detail"]["error"] == "weak_password"
 
 
-@pytest.mark.parametrize("body", [
-    b"not json",
-    b'{"username": "Sam"}',
-    b'{"password": "a long enough password"}',
-    b'{"username": 5, "password": "a long enough password"}',
-    b'{"username": "Sam", "password": ["a long enough password"]}',
-    b"[]",
-])
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"not json",
+        b'{"username": "Sam"}',
+        b'{"password": "a long enough password"}',
+        b'{"username": 5, "password": "a long enough password"}',
+        b'{"username": "Sam", "password": ["a long enough password"]}',
+        b"[]",
+    ],
+)
 def test_a_malformed_body_is_422_without_echoing_input(module_app_client, body):
     client = module_app_client
-    response = client.post("/auth/register", content=body,
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        "/auth/register", content=body, headers={"Content-Type": "application/json"}
+    )
 
     assert response.status_code == 422
     detail = response.json()["detail"]
@@ -156,6 +170,7 @@ def test_a_malformed_body_is_422_without_echoing_input(module_app_client, body):
 
 
 # ── refusals ────────────────────────────────────────────────────────────────
+
 
 def _assert_refused(client, response, status, code):
     assert response.status_code == status, response.text

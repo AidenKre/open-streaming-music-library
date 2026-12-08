@@ -44,7 +44,11 @@ def _key(row):
 
 
 def _token(row):
-    return None if row["pending_token_enc"] is None else decrypt(planted.CREDENTIAL_KEY, row["pending_token_enc"])
+    return (
+        None
+        if row["pending_token_enc"] is None
+        else decrypt(planted.CREDENTIAL_KEY, row["pending_token_enc"])
+    )
 
 
 # ── per server state ─────────────────────────────────────────────────────────
@@ -93,7 +97,11 @@ def test_a_first_binding_stores_the_key_encrypted_and_mints_a_connection_id(last
         uuid.UUID(body["connection_id"])
         row = connection_row(rig, owner)
         assert row["connection_id"] == body["connection_id"]
-        assert (row["account_name"], row["opted_in"], row["needs_reconnect"]) == ("alpha", False, False)
+        assert (row["account_name"], row["opted_in"], row["needs_reconnect"]) == (
+            "alpha",
+            False,
+            False,
+        )
         assert_no_secret(row["session_key_enc"], "the stored key column")
         assert_secret_equal(_key(row), planted.SESSION_KEY, "the stored session key")
         assert (row["pending_token_enc"], row["pending_token_expires_at"]) == (None, None)
@@ -111,7 +119,9 @@ def test_complete_sends_the_stored_token_to_auth_get_session(lastfm_apps):
 
 
 def test_each_binding_gets_a_new_connection_id(lastfm_apps):
-    with shared_rig(lastfm_apps, fake=FakeLastfm(*[ok_session("alpha", planted.SESSION_KEY)] * 2)) as rig:
+    with shared_rig(
+        lastfm_apps, fake=FakeLastfm(*[ok_session("alpha", planted.SESSION_KEY)] * 2)
+    ) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner)
         first = rig.client.post(COMPLETE, json={}).json()["connection_id"]
@@ -125,18 +135,30 @@ def test_each_binding_gets_a_new_connection_id(lastfm_apps):
 
 
 @pytest.mark.parametrize("opted_in, state", [(True, "enabled"), (False, "connected_disabled")])
-def test_the_same_account_repairs_the_connection_and_keeps_id_and_opt_in(lastfm_apps, opted_in, state):
+def test_the_same_account_repairs_the_connection_and_keeps_id_and_opt_in(
+    lastfm_apps, opted_in, state
+):
     with shared_rig(lastfm_apps, fake=FakeLastfm(ok_session("alpha", NEW_KEY))) as rig:
         owner = admin_id(rig)
-        connection_id = seed_connection(rig, owner, account="alpha", opted_in=opted_in, needs_reconnect=True)
+        connection_id = seed_connection(
+            rig, owner, account="alpha", opted_in=opted_in, needs_reconnect=True
+        )
         seed_token(rig, owner)
 
         response = rig.client.post(COMPLETE, json={})
 
         assert response.status_code == 200
-        assert response.json() == {"connection_id": connection_id, "account_name": "alpha", "state": state}
+        assert response.json() == {
+            "connection_id": connection_id,
+            "account_name": "alpha",
+            "state": state,
+        }
         row = connection_row(rig, owner)
-        assert (row["connection_id"], row["opted_in"], row["needs_reconnect"]) == (connection_id, opted_in, False)
+        assert (row["connection_id"], row["opted_in"], row["needs_reconnect"]) == (
+            connection_id,
+            opted_in,
+            False,
+        )
         assert_secret_equal(_key(row), NEW_KEY, "the replaced session key")
         assert row["pending_token_enc"] is None
 
@@ -153,7 +175,11 @@ def test_a_different_account_is_409_mismatch_and_binds_nothing(lastfm_apps):
         detail = response.json()["detail"]
         assert (detail["stored_account"], detail["approved_account"]) == ("alpha", "beta")
         row = connection_row(rig, owner)
-        assert (row["connection_id"], row["account_name"], row["opted_in"]) == (connection_id, "alpha", True)
+        assert (row["connection_id"], row["account_name"], row["opted_in"]) == (
+            connection_id,
+            "alpha",
+            True,
+        )
         assert_secret_equal(_key(row), planted.SESSION_KEY, "the kept session key")
         assert row["pending_token_enc"] is None
         assert_no_secret(response.text, "the mismatch body", secrets=SECRETS)
@@ -168,7 +194,11 @@ def test_error_14_is_not_authorized_yet_and_keeps_the_token(lastfm_apps):
         seed_token(rig, owner)
         before = connection_row(rig, owner)
 
-        assert _error(rig.client.post(COMPLETE, json={})) == (409, "lastfm_not_authorized_yet", True)
+        assert _error(rig.client.post(COMPLETE, json={})) == (
+            409,
+            "lastfm_not_authorized_yet",
+            True,
+        )
         assert connection_row(rig, owner) == before
 
 
@@ -193,8 +223,16 @@ def test_error_15_during_a_reconnect_keeps_the_binding(lastfm_apps):
         rig.client.post(COMPLETE, json={})
 
         row = connection_row(rig, owner)
-        assert (row["connection_id"], row["opted_in"], row["needs_reconnect"], row["pending_token_enc"]) == (
-            connection_id, True, True, None,
+        assert (
+            row["connection_id"],
+            row["opted_in"],
+            row["needs_reconnect"],
+            row["pending_token_enc"],
+        ) == (
+            connection_id,
+            True,
+            True,
+            None,
         )
 
 
@@ -276,14 +314,19 @@ def test_an_expired_token_is_410_sends_nothing_and_is_cleared(lastfm_apps, offse
         assert row is None or row["pending_token_enc"] is None
 
 
-def test_a_token_that_will_not_decrypt_is_410_sends_nothing_and_binds_nothing(open_app_client, caplog):
+def test_a_token_that_will_not_decrypt_is_410_sends_nothing_and_binds_nothing(
+    open_app_client, caplog
+):
     caplog.set_level(logging.DEBUG)
     with open_rig(open_app_client) as rig:
         owner = admin_id(rig)
         other_key = encrypt(
-            __import__("base64").urlsafe_b64encode(b"another-planted-key-of-32-bytes!").decode(), planted.TOKEN
+            __import__("base64").urlsafe_b64encode(b"another-planted-key-of-32-bytes!").decode(),
+            planted.TOKEN,
         )
-        rig.db.store_lastfm_pending_token(other_key, rig.wall.ms + 60_000, rig.wall.ms, owner_id=owner)
+        rig.db.store_lastfm_pending_token(
+            other_key, rig.wall.ms + 60_000, rig.wall.ms, owner_id=owner
+        )
 
         response = rig.client.post(COMPLETE, json={})
 
@@ -302,7 +345,9 @@ def test_a_token_replaced_by_a_newer_connect_meanwhile_is_410_and_binds_nothing(
         newer = encrypt(planted.CREDENTIAL_KEY, "plantedNewerToken-0123456789abc")
 
         def replace(_timeout):
-            rig.db.store_lastfm_pending_token(newer, rig.wall.ms + 600_000, rig.wall.ms, owner_id=owner)
+            rig.db.store_lastfm_pending_token(
+                newer, rig.wall.ms + 600_000, rig.wall.ms, owner_id=owner
+            )
 
         rig.gate_clock.on_wait.append(replace)
 
@@ -377,7 +422,9 @@ def test_a_body_that_is_not_a_json_object_is_422(lastfm_apps, raw):
     with shared_rig(lastfm_apps) as rig:
         seed_token(rig, admin_id(rig))
 
-        response = rig.client.post(COMPLETE, content=raw, headers={"Content-Type": "application/json"})
+        response = rig.client.post(
+            COMPLETE, content=raw, headers={"Content-Type": "application/json"}
+        )
 
         assert response.status_code == 422
         assert rig.fake.requests == []
@@ -387,14 +434,23 @@ def test_an_oversized_body_is_413(lastfm_apps):
     with shared_rig(lastfm_apps) as rig:
         raw = b'{"x": "' + b"a" * 65_536 + b'"}'
 
-        response = rig.client.post(COMPLETE, content=raw, headers={"Content-Type": "application/json"})
+        response = rig.client.post(
+            COMPLETE, content=raw, headers={"Content-Type": "application/json"}
+        )
 
         assert response.status_code == 413
 
 
 @pytest.mark.parametrize(
     "reply",
-    [ok_session("alpha", NEW_KEY), failed(14), failed(15), failed(11), failed(10), ok_session("a" * 65, NEW_KEY)],
+    [
+        ok_session("alpha", NEW_KEY),
+        failed(14),
+        failed(15),
+        failed(11),
+        failed(10),
+        ok_session("a" * 65, NEW_KEY),
+    ],
     ids=["ok", "14", "15", "11", "10", "bad name"],
 )
 def test_no_complete_answer_or_log_carries_a_secret(open_app_client, caplog, reply):
@@ -437,10 +493,16 @@ def test_two_users_completing_each_bind_only_their_own_account(lastfm_apps):
         seed_token(rig, b, token="plantedTokenOfB-0123456789abcdef")
 
         assert rig.client.post(COMPLETE, json={}).json()["account_name"] == "alpha"
-        assert rig.client.post(COMPLETE, json={}, headers=b_headers).json()["account_name"] == "beta"
+        assert (
+            rig.client.post(COMPLETE, json={}, headers=b_headers).json()["account_name"] == "beta"
+        )
 
-        assert_secret_equal(dict(fake.form(0))["token"], "plantedTokenOfA-0123456789abcdef", "A's token sent")
-        assert_secret_equal(dict(fake.form(1))["token"], "plantedTokenOfB-0123456789abcdef", "B's token sent")
+        assert_secret_equal(
+            dict(fake.form(0))["token"], "plantedTokenOfA-0123456789abcdef", "A's token sent"
+        )
+        assert_secret_equal(
+            dict(fake.form(1))["token"], "plantedTokenOfB-0123456789abcdef", "B's token sent"
+        )
         assert_secret_equal(_key(connection_row(rig, a)), planted.SESSION_KEY, "A's session key")
         assert_secret_equal(_key(connection_row(rig, b)), NEW_KEY, "B's session key")
 
@@ -550,7 +612,9 @@ def test_r1_a_newer_connect_during_the_gate_wait_sends_nothing_and_keeps_the_new
         newer = encrypt(planted.CREDENTIAL_KEY, "plantedNewerToken-0123456789abc")
 
         def replace(_timeout):
-            rig.db.store_lastfm_pending_token(newer, rig.wall.ms + 600_000, rig.wall.ms, owner_id=owner)
+            rig.db.store_lastfm_pending_token(
+                newer, rig.wall.ms + 600_000, rig.wall.ms, owner_id=owner
+            )
 
         rig.gate_clock.on_wait.append(replace)
 
@@ -577,7 +641,9 @@ def test_a_failed_test_that_moved_the_service_leaves_the_next_one_a_fresh_app(la
         assert rig.state.service is LastfmService.RUNNING
 
 
-def test_a_passing_test_that_moved_the_service_fails_and_leaves_the_next_one_a_fresh_app(lastfm_apps):
+def test_a_passing_test_that_moved_the_service_fails_and_leaves_the_next_one_a_fresh_app(
+    lastfm_apps,
+):
     with pytest.raises(pytest.fail.Exception, match="needs its own app"):
         with shared_rig(lastfm_apps) as rig:
             rig.state.stop("a fixed test cause")
@@ -589,7 +655,9 @@ def test_a_passing_test_that_moved_the_service_fails_and_leaves_the_next_one_a_f
 def test_a_shared_test_that_posts_a_play_queues_it_after_another_app_removed_the_hook(
     lastfm_apps, open_app_client, tmp_path
 ):
-    lastfm_apps("running")  # started before the other app, so its own start does not install the hook
+    lastfm_apps(
+        "running"
+    )  # started before the other app, so its own start does not install the hook
     ffmpeg_runner.open_startup_lane()  # the started app closed the process-wide lane; a second start needs it open
     with open_rig(open_app_client):
         pass  # this app's shutdown removes the process-wide history hook

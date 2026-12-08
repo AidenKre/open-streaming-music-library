@@ -187,7 +187,9 @@ def test_the_simulator_seam_warns_at_startup(settings_from_env, caplog):
 def test_a_refused_simulator_url_starts_stopped(settings_from_env, caplog):
     caplog.set_level(logging.DEBUG)
 
-    state = start_lastfm(settings_from_env(valid_env(OSML_INSECURE_LASTFM_API_URL="http://10.0.0.1")))
+    state = start_lastfm(
+        settings_from_env(valid_env(OSML_INSECURE_LASTFM_API_URL="http://10.0.0.1"))
+    )
 
     assert state.service is LastfmService.STOPPED
     assert "OSML_INSECURE_LASTFM_API_URL" in _errors(caplog)[0].getMessage()
@@ -198,7 +200,9 @@ def test_a_refused_simulator_url_starts_stopped(settings_from_env, caplog):
 
 
 @pytest.mark.parametrize("value", ["planted-app-name\x01", "planted-app-name" + "z" * 120])
-def test_a_bad_app_name_is_ignored_with_one_warning_naming_the_setting(settings_from_env, caplog, value):
+def test_a_bad_app_name_is_ignored_with_one_warning_naming_the_setting(
+    settings_from_env, caplog, value
+):
     # Ignored with a warning, never stopped.
     caplog.set_level(logging.DEBUG)
 

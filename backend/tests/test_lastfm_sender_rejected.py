@@ -37,9 +37,9 @@ def test_a_rejected_batch_is_resent_one_row_per_request(rig, ana):
 
     rig.sender.run_pass()
 
-    assert [(row(rig, u)["status"], row(rig, u)["alone"], row(rig, u)["attempts"]) for u in uuids] == [
-        ("pending", 1, 0)
-    ] * 3
+    assert [
+        (row(rig, u)["status"], row(rig, u)["alone"], row(rig, u)["attempts"]) for u in uuids
+    ] == [("pending", 1, 0)] * 3
 
     rig.fake.queue(ok_one(T1), ok_one(T2), ok_one(T3))
     for _ in range(3):
@@ -90,7 +90,11 @@ def test_an_alone_row_answered_try_later_stays_alone_with_one_more_attempt(rig, 
 
     rig.sender.run_pass()
 
-    assert (row(rig, alone)["status"], row(rig, alone)["alone"], row(rig, alone)["attempts"]) == ("pending", 1, 3)
+    assert (row(rig, alone)["status"], row(rig, alone)["alone"], row(rig, alone)["attempts"]) == (
+        "pending",
+        1,
+        3,
+    )
 
 
 def test_a_late_rejection_after_a_disconnect_changes_nothing(rig, ana):
@@ -188,8 +192,11 @@ def test_a_reconnect_answer_neither_adds_to_nor_resets_the_count(rig, ana):
 
 def _accounts(rig):
     return LastfmAccounts(
-        rig.state, client=rig.client, gate=rig.gate,
-        cooldown=UserCooldown(clock=rig.gate_clock), now_ms=rig.wall,
+        rig.state,
+        client=rig.client,
+        gate=rig.gate,
+        cooldown=UserCooldown(clock=rig.gate_clock),
+        now_ms=rig.wall,
         notices=rig.sender.notices,
     )
 

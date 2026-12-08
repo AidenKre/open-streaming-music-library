@@ -27,7 +27,9 @@ from tests.track_editor_fixtures import _lib
 def _revision(db, uuid_id):
     conn = sqlite3.connect(db.context.database_path)
     try:
-        return conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[0]
+        return conn.execute("SELECT revision FROM tracks WHERE uuid_id = ?", (uuid_id,)).fetchone()[
+            0
+        ]
     finally:
         conn.close()
 
@@ -41,10 +43,18 @@ def test_the_settle_refresh_skips_a_pending_track_and_writes_nothing(tmp_path):
     wakeup = SpyWakeup(db, track.uuid_id)
     cache, default_cache, coordinator = Mock(), Mock(), Mock()
     refresh = make_settle_refresh(
-        database=db, track_locks=TrackLocks(), cache=cache, default_cache=default_cache,
-        encoder_coordinator=coordinator, identity_signal=wakeup,
+        database=db,
+        track_locks=TrackLocks(),
+        cache=cache,
+        default_cache=default_cache,
+        encoder_coordinator=coordinator,
+        identity_signal=wakeup,
     )
-    revision, duration, original = _revision(db, track.uuid_id), _duration(db, track.uuid_id), path.read_bytes()
+    revision, duration, original = (
+        _revision(db, track.uuid_id),
+        _duration(db, track.uuid_id),
+        path.read_bytes(),
+    )
 
     with patch("app.services.settle_check.get_track_metadata", return_value=WHOLE) as probe:
         # Deferred (entry kept for after a rollback), no longer dropped.
@@ -65,7 +75,10 @@ def test_the_settle_refresh_works_again_once_the_deletion_rolls_back(tmp_path):
     mark_pending_deletion(db.context.database_path, track.uuid_id)
     clear_pending_deletion(db.context.database_path, track.uuid_id)
     refresh = make_settle_refresh(
-        database=db, track_locks=TrackLocks(), cache=Mock(), default_cache=Mock(),
+        database=db,
+        track_locks=TrackLocks(),
+        cache=Mock(),
+        default_cache=Mock(),
         encoder_coordinator=Mock(),
     )
     revision = _revision(db, track.uuid_id)

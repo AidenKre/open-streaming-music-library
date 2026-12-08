@@ -237,7 +237,9 @@ def test_refusals_for_the_server_state_do_not_count(lastfm_app_client, server_st
 # ── racing the one in flight ────────────────────────────────────────────────
 
 
-def test_a_finish_racing_one_in_flight_is_too_soon_and_takes_no_turn(lastfm_app_client, monkeypatch):
+def test_a_finish_racing_one_in_flight_is_too_soon_and_takes_no_turn(
+    lastfm_app_client, monkeypatch
+):
     """The period is claimed before the gate wait (like Connect):
     a second Finish while the first waits at the gate is told to wait."""
     with open_rig(lastfm_app_client, fake=FakeLastfm(ok_session("alpha", NEW_KEY))) as rig:

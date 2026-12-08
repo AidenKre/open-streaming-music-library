@@ -34,7 +34,12 @@ def _users(client):
 def module_app_seed():
     def seed(client):
         for name in ("Sam", "kate"):
-            assert client.post("/auth/register", json={"username": name, "password": PASSWORD}).status_code == 201
+            assert (
+                client.post(
+                    "/auth/register", json={"username": name, "password": PASSWORD}
+                ).status_code
+                == 201
+            )
 
     return seed
 
@@ -43,7 +48,10 @@ def module_app_seed():
 def client(open_app_client):
     with open_app_client() as c:
         for name in ("Sam", "kate"):
-            assert c.post("/auth/register", json={"username": name, "password": PASSWORD}).status_code == 201
+            assert (
+                c.post("/auth/register", json={"username": name, "password": PASSWORD}).status_code
+                == 201
+            )
         yield c
 
 
@@ -68,13 +76,16 @@ def test_a_hostile_username_never_logs_in(module_app_client, username, password)
     assert _users(client) == ["admin", "Sam", "kate"]
 
 
-@pytest.mark.parametrize("password", [
-    "' OR '1'='1' --",
-    '"; DROP TABLE users; --',
-    "pass\x00word-with-nul",
-    "pass\nword\r\nwith newlines",
-    "  ﻿ zero-width",
-])
+@pytest.mark.parametrize(
+    "password",
+    [
+        "' OR '1'='1' --",
+        '"; DROP TABLE users; --',
+        "pass\x00word-with-nul",
+        "pass\nword\r\nwith newlines",
+        "  ﻿ zero-width",
+    ],
+)
 def test_a_hostile_password_is_stored_and_checked_literally(client, password):
     register = client.post("/auth/register", json={"username": "alex", "password": password})
     assert register.status_code == 201, register.text

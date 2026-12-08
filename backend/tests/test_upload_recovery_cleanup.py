@@ -28,8 +28,11 @@ from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F
 
 
 def journal_rows(db, commit) -> list:
-    return sql(db, "SELECT state FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
-               (commit["owner_id"], commit["op"]))
+    return sql(
+        db,
+        "SELECT state FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
 
 
 def purposes(db, commit) -> list[str]:
@@ -37,13 +40,20 @@ def purposes(db, commit) -> list[str]:
 
 
 def receipt_rows(db, commit) -> list:
-    return sql(db, "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",
-               (commit["owner_id"], commit["op"]))
+    return sql(
+        db,
+        "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
 
 
 def add_work_row(db, commit, nbytes=7):
-    sql(db, "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
-            " created_at) VALUES (?, 'upload_work', ?, ?, NULL, 0)", (commit["owner_id"], commit["op"], nbytes))
+    sql(
+        db,
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
+        " created_at) VALUES (?, 'upload_work', ?, ?, NULL, 0)",
+        (commit["owner_id"], commit["op"], nbytes),
+    )
 
 
 @pytest.fixture
@@ -51,7 +61,9 @@ def bystanders(db, music):
     """Things recovery must never touch: another user's staged item and an
     unrelated file in the library."""
     other = add_test_user(db, "bystander")
-    staged = stage_item(db, music / ".uploads", owner_id=other, state="review_ready", content=b"theirs")
+    staged = stage_item(
+        db, music / ".uploads", owner_id=other, state="review_ready", content=b"theirs"
+    )
     loose = music / "loose.txt"
     loose.write_bytes(b"not ours")
     return staged, loose
@@ -64,6 +76,7 @@ def assert_bystanders_untouched(bystanders):
 
 
 # ── imported: clean-up only ────────────────────────────────────────────────
+
 
 def assert_imported_and_clean(world, commit, final):
     db = world.db
@@ -112,7 +125,9 @@ def test_a_leftover_work_link_of_an_import_goes_but_the_master_stays(world):
     assert_imported_and_clean(world, commit, final)
 
 
-def test_an_import_whose_source_cannot_be_removed_keeps_its_row_until_a_later_pass(world, monkeypatch):
+def test_an_import_whose_source_cannot_be_removed_keeps_its_row_until_a_later_pass(
+    world, monkeypatch
+):
     commit = world.crash_at("after_insert_commit")
     final = journal(world.db, commit)["final_path"]
     real = ReceiptFiles.remove
@@ -134,7 +149,9 @@ def test_an_import_whose_source_cannot_be_removed_keeps_its_row_until_a_later_pa
     assert_imported_and_clean(world, commit, final)
 
 
-def test_a_refused_library_folder_does_not_hold_back_the_upload_side_clean_up(world, tmp_path, caplog):
+def test_a_refused_library_folder_does_not_hold_back_the_upload_side_clean_up(
+    world, tmp_path, caplog
+):
     """The staged source and the work reservation are the operation's own and sit
     in the uploads folder: they are released whatever became of the library
     folder. Only the library-side work waits, so the row is kept."""
@@ -151,12 +168,20 @@ def test_a_refused_library_folder_does_not_hold_back_the_upload_side_clean_up(wo
 
     with caplog.at_level("WARNING", logger="app.services.upload_recovery"):
         cleaned = upload_recovery.clean_finished_journal(
-            world.db, journal(world.db, commit), uploads_root=world.music / ".uploads",
-            music_library_dir=world.music, cover_art=FakeCoverArt())
+            world.db,
+            journal(world.db, commit),
+            uploads_root=world.music / ".uploads",
+            music_library_dir=world.music,
+            cover_art=FakeCoverArt(),
+        )
 
     assert cleaned is False
-    [kept] = [r.getMessage() for r in caplog.records if r.name == "app.services.upload_recovery"
-              and "finished upload journal kept: LibraryChanged" in r.getMessage()]
+    [kept] = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "app.services.upload_recovery"
+        and "finished upload journal kept: LibraryChanged" in r.getMessage()
+    ]
     assert "/" not in kept
     assert not commit["source"].exists()
     assert "upload_source" not in purposes(world.db, commit)
@@ -168,8 +193,11 @@ def test_an_import_never_removes_a_source_its_item_no_longer_records(world):
     """The item's recorded path (state imported) is the proof; a journal path
     the item does not record is not ours to remove."""
     commit = world.crash_at("after_insert_commit")
-    sql(world.db, "UPDATE upload_items SET source_path = NULL WHERE owner_id = ? AND item_uuid = ?",
-        (commit["owner_id"], commit["item_uuid"]))
+    sql(
+        world.db,
+        "UPDATE upload_items SET source_path = NULL WHERE owner_id = ? AND item_uuid = ?",
+        (commit["owner_id"], commit["item_uuid"]),
+    )
 
     world.recover()
 
@@ -180,10 +208,16 @@ def test_an_import_journal_pointing_outside_the_owners_stage_removes_nothing(wor
     staged, _ = bystanders
     commit = world.crash_at("after_insert_commit")
     for column in ("source_path", "work_path"):
-        sql(world.db, f"UPDATE upload_commit_journal SET {column} = ? WHERE owner_id = ? AND operation_uuid = ?",
-            (str(staged["source"]), commit["owner_id"], commit["op"]))
-    sql(world.db, "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
-        (str(staged["source"]), commit["owner_id"], commit["item_uuid"]))
+        sql(
+            world.db,
+            f"UPDATE upload_commit_journal SET {column} = ? WHERE owner_id = ? AND operation_uuid = ?",
+            (str(staged["source"]), commit["owner_id"], commit["op"]),
+        )
+    sql(
+        world.db,
+        "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
+        (str(staged["source"]), commit["owner_id"], commit["item_uuid"]),
+    )
 
     world.recover()
 
@@ -195,10 +229,16 @@ def test_an_imported_source_recorded_outside_the_owners_stage_is_never_removed(w
     but the item and the journal both record another owner's staged file."""
     staged, _ = bystanders
     commit = world.crash_at("after_insert_commit")
-    sql(world.db, "UPDATE upload_commit_journal SET source_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(staged["source"]), commit["owner_id"], commit["op"]))
-    sql(world.db, "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
-        (str(staged["source"]), commit["owner_id"], commit["item_uuid"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET source_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(staged["source"]), commit["owner_id"], commit["op"]),
+    )
+    sql(
+        world.db,
+        "UPDATE upload_items SET source_path = ? WHERE owner_id = ? AND item_uuid = ?",
+        (str(staged["source"]), commit["owner_id"], commit["item_uuid"]),
+    )
 
     world.recover()
 
@@ -207,6 +247,7 @@ def test_an_imported_source_recorded_outside_the_owners_stage_is_never_removed(w
 
 
 # ── duplicate_conflict ─────────────────────────────────────────────────────
+
 
 def _conflict_commit(world):
     """A commit whose preflight finds an unacknowledged exact match."""
@@ -244,10 +285,18 @@ def _placed_conflict(world, commit):
     """A duplicate_conflict journal from the insert transaction: final file placed, kept in the journal."""
     world.crash_at("after_work_unlink", commit)
     row = journal(world.db, commit)
-    sql(world.db, "UPDATE upload_commit_journal SET state = 'duplicate_conflict'"
-                  " WHERE owner_id = ? AND operation_uuid = ?", (commit["owner_id"], commit["op"]))
-    sql(world.db, "UPDATE upload_items SET state = 'duplicate_conflict', conflict_track_uuids = '[]'"
-                  " WHERE owner_id = ? AND item_uuid = ?", (commit["owner_id"], commit["item_uuid"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET state = 'duplicate_conflict'"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
+    sql(
+        world.db,
+        "UPDATE upload_items SET state = 'duplicate_conflict', conflict_track_uuids = '[]'"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (commit["owner_id"], commit["item_uuid"]),
+    )
     return row["final_path"]
 
 
@@ -289,6 +338,7 @@ def test_shared_art_survives_the_conflict_clean_up(world):
 
 # ── failed ─────────────────────────────────────────────────────────────────
 
+
 def _collision(world, commit):
     """A crash right after the failure journal of a final-path collision."""
     world.crash_at("before_link", commit)
@@ -325,7 +375,9 @@ def test_a_crash_after_a_failure_journal_is_cleaned_and_the_unrelated_file_kept(
 def test_a_failed_work_copy_that_cannot_be_removed_stays_counted(world, monkeypatch):
     commit = world.commit()
     _collision(world, commit)
-    monkeypatch.setattr(ReceiptFiles, "remove", lambda self, path: (_ for _ in ()).throw(OSError("busy")))
+    monkeypatch.setattr(
+        ReceiptFiles, "remove", lambda self, path: (_ for _ in ()).throw(OSError("busy"))
+    )
 
     world.recover()
 
@@ -337,12 +389,23 @@ def test_a_failed_work_copy_that_cannot_be_removed_stays_counted(world, monkeypa
 def test_a_failure_before_prepared_with_a_kept_work_copy_is_cleaned(world):
     """fail_upload_commit kept the work copy's durable row."""
     commit = world.crash_at("after_work_fsync")
-    sql(world.db, "UPDATE upload_commit_journal SET state = 'failed', lease_boot_id = NULL"
-                  " WHERE owner_id = ? AND operation_uuid = ?", (commit["owner_id"], commit["op"]))
-    sql(world.db, "UPDATE upload_items SET state = 'review_ready', lease_boot_id = NULL"
-                  " WHERE owner_id = ? AND item_uuid = ?", (commit["owner_id"], commit["item_uuid"]))
-    sql(world.db, "DELETE FROM storage_reservations WHERE owner_id = ? AND purpose <> 'upload_source'",
-        (commit["owner_id"],))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET state = 'failed', lease_boot_id = NULL"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
+    sql(
+        world.db,
+        "UPDATE upload_items SET state = 'review_ready', lease_boot_id = NULL"
+        " WHERE owner_id = ? AND item_uuid = ?",
+        (commit["owner_id"], commit["item_uuid"]),
+    )
+    sql(
+        world.db,
+        "DELETE FROM storage_reservations WHERE owner_id = ? AND purpose <> 'upload_source'",
+        (commit["owner_id"],),
+    )
     add_work_row(world.db, commit)
 
     world.recover()

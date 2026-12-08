@@ -165,5 +165,8 @@ def test_a_busy_art_lookup_leaves_a_foreign_ids_answer_unchanged(art, monkeypatc
 
     r = client.get(f"/cover_art/{ids[name]}")
 
-    assert (r.status_code, r.json()) == (before.status_code, before.json()) == (
-        404, {"detail": "Cover art not found"})
+    assert (
+        (r.status_code, r.json())
+        == (before.status_code, before.json())
+        == (404, {"detail": "Cover art not found"})
+    )

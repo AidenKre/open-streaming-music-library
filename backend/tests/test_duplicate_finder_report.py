@@ -47,13 +47,19 @@ def print_of(items=BASE, *, state="current", duration=200.0, algorithm=ALGO):
 def ident(fingerprint=..., digest=SUBJECT_DIGEST) -> AudioIdentity:
     if fingerprint is ...:
         fingerprint = print_of()
-    return AudioIdentity(exact=ExactAudioHash(KIND_PCM, digest, 44100, 2, 16),
-                         tool_versions="ffmpeg 9; fpcalc 1.6.2", computed_at=T, fingerprint=fingerprint)
+    return AudioIdentity(
+        exact=ExactAudioHash(KIND_PCM, digest, 44100, 2, 16),
+        tool_versions="ffmpeg 9; fpcalc 1.6.2",
+        computed_at=T,
+        fingerprint=fingerprint,
+    )
 
 
 def staged(item_uuid, fingerprint=..., digest=None) -> StagedIdentity:
-    return StagedIdentity(ref=StagedRef(item_uuid),
-                          identity=ident(fingerprint, digest or (item_uuid.encode().hex() * 64)[:64]))
+    return StagedIdentity(
+        ref=StagedRef(item_uuid),
+        identity=ident(fingerprint, digest or (item_uuid.encode().hex() * 64)[:64]),
+    )
 
 
 def find(db, conn, identity=None, **kwargs):
@@ -82,20 +88,28 @@ def test_a_staged_item_matching_on_both_layers_is_reported_once_as_exact(db, con
 
 def test_matches_are_ranked_by_band_then_score_then_library_first_then_id(db, conn):
     exact_tracks = sorted(fp_track(db, f"e{i}", digest=SUBJECT_DIGEST) for i in range(2))
-    strong_1 = fp_track(db, "s1", noisy(BASE, 1))                            # 0.96875
+    strong_1 = fp_track(db, "s1", noisy(BASE, 1))  # 0.96875
     strong_2 = sorted(fp_track(db, f"s2{i}", noisy(BASE, 2)) for i in range(2))  # 0.9375 each
-    possible = fp_track(db, "p", noisy(BASE, 4))                             # 0.875
+    possible = fp_track(db, "p", noisy(BASE, 4))  # 0.875
 
-    report = find(db, conn, extra_subjects=(
-        staged("item-z", print_of(noisy(BASE, 2))),    # ties the 0.9375 tracks: after them
-        staged("item-a", print_of(noisy(BASE, 4))),
-        staged("item-e", digest=SUBJECT_DIGEST),
-    ))
+    report = find(
+        db,
+        conn,
+        extra_subjects=(
+            staged("item-z", print_of(noisy(BASE, 2))),  # ties the 0.9375 tracks: after them
+            staged("item-a", print_of(noisy(BASE, 4))),
+            staged("item-e", digest=SUBJECT_DIGEST),
+        ),
+    )
 
     assert [m.subject for m in report.matches] == [
-        *(TrackRef(u) for u in exact_tracks), StagedRef("item-e"),
-        TrackRef(strong_1), *(TrackRef(u) for u in strong_2), StagedRef("item-z"),
-        TrackRef(possible), StagedRef("item-a"),
+        *(TrackRef(u) for u in exact_tracks),
+        StagedRef("item-e"),
+        TrackRef(strong_1),
+        *(TrackRef(u) for u in strong_2),
+        StagedRef("item-z"),
+        TrackRef(possible),
+        StagedRef("item-a"),
     ]
     assert [m.band for m in report.matches] == ["exact"] * 3 + ["strong"] * 4 + ["possible"] * 2
 
@@ -120,15 +134,18 @@ def test_a_staged_item_with_a_close_print_is_a_fingerprint_match(db, conn):
     )
 
 
-@pytest.mark.parametrize("fingerprint", [
-    print_of(duration=204.2),                 # outside the window (2% of 204.2 = 4.084)
-    print_of(state="low_information"),
-    print_of(state="too_short"),
-    print_of(algorithm="chromaprint-1"),
-    print_of(random_print(7)),                # unrelated
-    FingerprintUnavailable("timeout"),
-    None,
-])
+@pytest.mark.parametrize(
+    "fingerprint",
+    [
+        print_of(duration=204.2),  # outside the window (2% of 204.2 = 4.084)
+        print_of(state="low_information"),
+        print_of(state="too_short"),
+        print_of(algorithm="chromaprint-1"),
+        print_of(random_print(7)),  # unrelated
+        FingerprintUnavailable("timeout"),
+        None,
+    ],
+)
 def test_a_staged_item_is_held_to_the_same_rules_as_a_library_track(db, conn, fingerprint):
     report = find(db, conn, extra_subjects=(staged("item-1", fingerprint),))
 
@@ -143,8 +160,9 @@ def test_a_staged_item_inside_the_symmetric_window_matches(db, conn):
 
 
 def test_staged_items_match_nothing_when_the_subject_has_no_current_print(db, conn):
-    report = find(db, conn, ident(print_of(state="low_information")),
-                  extra_subjects=(staged("item-1"),))
+    report = find(
+        db, conn, ident(print_of(state="low_information")), extra_subjects=(staged("item-1"),)
+    )
 
     assert report.matches == ()
 
@@ -152,14 +170,19 @@ def test_staged_items_match_nothing_when_the_subject_has_no_current_print(db, co
 # --- fingerprint coverage ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("fingerprint, state", [
-    (None, "unavailable"),
-    (print_of(), "current"),
-    (print_of(state="low_information"), "low_information"),
-    (print_of(state="too_short"), "too_short"),
-    (FingerprintUnavailable("timeout"), "failed"),
-])
-def test_the_fingerprint_subject_state_is_the_subjects_own_print_state(db, conn, fingerprint, state):
+@pytest.mark.parametrize(
+    "fingerprint, state",
+    [
+        (None, "unavailable"),
+        (print_of(), "current"),
+        (print_of(state="low_information"), "low_information"),
+        (print_of(state="too_short"), "too_short"),
+        (FingerprintUnavailable("timeout"), "failed"),
+    ],
+)
+def test_the_fingerprint_subject_state_is_the_subjects_own_print_state(
+    db, conn, fingerprint, state
+):
     assert find(db, conn, ident(fingerprint)).fingerprint.subject_state == state
 
 
@@ -176,9 +199,18 @@ def test_no_fingerprint_duplicates_can_be_claimed_over_a_converged_library(db, c
 
 def test_a_failed_library_print_blocks_the_fingerprint_claim(db, conn):
     fp_track(db, "unrelated", random_print(3))
-    add_track(db, "/m/broken.flac", identity={"exact_state": "current", "exact_kind": KIND_PCM,
-                                               "exact_digest": "12" * 32, "sample_rate_hz": 44100,
-                                               "channels": 2, "fp_state": "failed"})
+    add_track(
+        db,
+        "/m/broken.flac",
+        identity={
+            "exact_state": "current",
+            "exact_kind": KIND_PCM,
+            "exact_digest": "12" * 32,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "fp_state": "failed",
+        },
+    )
 
     report = find(db, conn)
 

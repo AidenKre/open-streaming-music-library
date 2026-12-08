@@ -95,21 +95,31 @@ def _refused_path(error: PermissionError, root: Path, fallback: Path) -> Path:
     return fallback
 
 
-def report_move_refusal(
-    library: Library, root: Path, dest: Path, refusal: PermissionError
-) -> None:
+def report_move_refusal(library: Library, root: Path, dest: Path, refusal: PermissionError) -> None:
     """The operator's line for a ``MoveRefused.refusal``: the path it names
     under ``root``, else ``dest``."""
     report_permission_refusal(
-        user_id=library.owner_id, root=root, path=_refused_path(refusal, root, dest),
-        attempt=OPEN_FOR_WRITING, exc=refusal,
+        user_id=library.owner_id,
+        root=root,
+        path=_refused_path(refusal, root, dest),
+        attempt=OPEN_FOR_WRITING,
+        exc=refusal,
     )
 
 
 def move_to_new_path(
-    library: Library, uuid_id: str, *, intent: str, source: Path, dest: Path, staged: Path,
-    root: Path, commit: Callable[[], T], release_staged: Callable[[], None],
-    pending_old_masters: PendingOldMasters, after_commit: Callable[[], None] = lambda: None,
+    library: Library,
+    uuid_id: str,
+    *,
+    intent: str,
+    source: Path,
+    dest: Path,
+    staged: Path,
+    root: Path,
+    commit: Callable[[], T],
+    release_staged: Callable[[], None],
+    pending_old_masters: PendingOldMasters,
+    after_commit: Callable[[], None] = lambda: None,
 ) -> T:
     """Replace the master at ``source`` by the flushed ``staged`` copy placed at
     ``dest``; ``commit`` points the track at ``dest`` in the database and its
@@ -132,7 +142,11 @@ def move_to_new_path(
         ):
             raise MoveRefused(MoveRefused.PATH_RECORDED)
         entry = library.insert_journal_entry(
-            intent, uuid_id, old_path=str(source), new_path=str(dest), temp_path=str(staged),
+            intent,
+            uuid_id,
+            old_path=str(source),
+            new_path=str(dest),
+            temp_path=str(staged),
         )
     except BaseException:
         release_staged()  # nothing journaled yet
@@ -183,14 +197,22 @@ def flush_journal_row(database: Database, entry_id: int, uuid_id: str) -> bool:
         "journal entry %s for track %s: the file is about to move although it could not be "
         "confirmed just now that database.db holds every saved change (the entry itself is "
         "already on disk)",
-        entry_id, uuid_id,
+        entry_id,
+        uuid_id,
     )
     return False
 
 
 def settle_old_master(
-    library: Library, entry_id: int, uuid_id: str, source: Path, dest: Path, root: Path,
-    pending_old_masters: "PendingOldMasters", *, wait: bool = True,
+    library: Library,
+    entry_id: int,
+    uuid_id: str,
+    source: Path,
+    dest: Path,
+    root: Path,
+    pending_old_masters: "PendingOldMasters",
+    *,
+    wait: bool = True,
 ) -> None:
     """After the commit that points the track at ``dest``: delete the old master
     and the journal row once the commit is durable. Otherwise both stay, the old
@@ -215,5 +237,6 @@ def settle_old_master(
         logger.warning("could not remember the old file of %s: %s", uuid_id, type(e).__name__)
     operator_logger.warning(
         "journal entry %s for track %s: the old file waits for a database flush",
-        entry_id, uuid_id,
+        entry_id,
+        uuid_id,
     )

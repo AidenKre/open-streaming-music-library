@@ -31,8 +31,7 @@ def _counts(db, owner_id):
             "SELECT COUNT(*) FROM upload_items WHERE owner_id = ?", (owner_id,)
         ).fetchone()[0]
         reservations = conn.execute(
-            "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM storage_reservations "
-            "WHERE owner_id = ?",
+            "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM storage_reservations WHERE owner_id = ?",
             (owner_id,),
         ).fetchone()
         prints = conn.execute(
@@ -170,22 +169,35 @@ def test_the_owners_usage_reads_known_sizes_and_counts_the_unknown_ones(db):
             conn.executemany(
                 "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, "
                 "file_size, owner_id) VALUES (?, ?, ?, ?, NULL, ?)",
-                [(f"unknown-{i}", f"/u/{i}.flac", f"/u/{i}.flac", "/u", db.owner_id) for i in range(2)],
+                [
+                    (f"unknown-{i}", f"/u/{i}.flac", f"/u/{i}.flac", "/u", db.owner_id)
+                    for i in range(2)
+                ],
             )
     finally:
         conn.close()
 
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=500)
 
-    assert usage == OwnerUsage(library_known=30, sizes_unknown=2, counted=20, limit_bytes=500,
-                               limit_kind=StorageLimitKind.DEFAULT)
+    assert usage == OwnerUsage(
+        library_known=30,
+        sizes_unknown=2,
+        counted=20,
+        limit_bytes=500,
+        limit_kind=StorageLimitKind.DEFAULT,
+    )
 
 
 def test_a_user_without_tracks_or_reservations_reads_zero_known_and_no_unknown(db):
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=None)
 
-    assert usage == OwnerUsage(library_known=0, sizes_unknown=0, counted=0, limit_bytes=None,
-                               limit_kind=StorageLimitKind.DEFAULT)
+    assert usage == OwnerUsage(
+        library_known=0,
+        sizes_unknown=0,
+        counted=0,
+        limit_bytes=None,
+        limit_kind=StorageLimitKind.DEFAULT,
+    )
 
 
 def test_the_owner_usage_needs_an_owner(db):

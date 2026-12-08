@@ -22,9 +22,12 @@ from app.models import Track, TrackMetaData
 from tests.conftest import bearer, log_in
 
 PASSWORD = "correct horse battery"
-UNUSABLE = ("This account's music folder on the server is not usable. The server's admin needs"
-            " to fix it.")
-REFUSED = "The server doesn't have permission to read this music. The server's admin needs to fix it."
+UNUSABLE = (
+    "This account's music folder on the server is not usable. The server's admin needs to fix it."
+)
+REFUSED = (
+    "The server doesn't have permission to read this music. The server's admin needs to fix it."
+)
 
 
 @pytest.fixture
@@ -43,13 +46,32 @@ def sam(app_client, tmp_path):
     source = tmp_path / "music" / folder / "Radiohead" / "Lucky.flac"
     source.parent.mkdir(parents=True, exist_ok=True)
     source.write_bytes(b"not really flac")
-    track = Track(file_path=source, metadata=TrackMetaData(
-        title="Lucky", artist="Radiohead", album="OK Computer", codec="flac", duration=1.0,
-        bitrate_kbps=900.0, sample_rate_hz=44100, channels=2, track_number=1, disc_number=1))
+    track = Track(
+        file_path=source,
+        metadata=TrackMetaData(
+            title="Lucky",
+            artist="Radiohead",
+            album="OK Computer",
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
+            track_number=1,
+            disc_number=1,
+        ),
+    )
     assert Library(db, user_id).add_track(track)
     revision = db.get_track_by_uuid(track.uuid_id, owner_id=user_id).revision
-    return {"revision": revision, "id": user_id, "folder": folder, "token": body["token"], "media": body["media_token"],
-            "track": track.uuid_id, "root": tmp_path / "music" / folder}
+    return {
+        "revision": revision,
+        "id": user_id,
+        "folder": folder,
+        "token": body["token"],
+        "media": body["media_token"],
+        "track": track.uuid_id,
+        "root": tmp_path / "music" / folder,
+    }
 
 
 def _relink(sam, target):
@@ -63,25 +85,37 @@ def _requests(app_client, sam):
     item = str(uuid.uuid4())
     admin = app_client.headers.pop("Authorization", None)  # a stream signs in by its URL
     try:
-        stream = app_client.get(f"/tracks/{sam['track']}/stream",
-                                params={"quality": "original", "access_token": sam["media"]})
+        stream = app_client.get(
+            f"/tracks/{sam['track']}/stream",
+            params={"quality": "original", "access_token": sam["media"]},
+        )
     finally:
         if admin is not None:
             app_client.headers["Authorization"] = admin
     return {
         "browse": app_client.get("/changes", headers=headers),
         "stream": stream,
-        "upload": app_client.post("/tracks/uploads", headers=headers, json={
-            "batch_uuid": str(uuid.uuid4()),
-            "items": [{"item_uuid": item, "filename": "a.flac", "byte_length": 3,
-                       "sha256": "ab" * 32}]}),
-        "edit": app_client.patch(f"/tracks/{sam['track']}", headers=headers,
-                                 json={"base_revision": sam["revision"], "title": "Lucky (live)"}),
+        "upload": app_client.post(
+            "/tracks/uploads",
+            headers=headers,
+            json={
+                "batch_uuid": str(uuid.uuid4()),
+                "items": [
+                    {"item_uuid": item, "filename": "a.flac", "byte_length": 3, "sha256": "ab" * 32}
+                ],
+            },
+        ),
+        "edit": app_client.patch(
+            f"/tracks/{sam['track']}",
+            headers=headers,
+            json={"base_revision": sam["revision"], "title": "Lucky (live)"},
+        ),
     }
 
 
 def test_a_library_folder_linked_outside_the_music_folder_answers_one_typed_error(
-        app_client, sam, tmp_path, caplog):
+    app_client, sam, tmp_path, caplog
+):
     _relink(sam, tmp_path / "outside")
 
     with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
@@ -91,9 +125,15 @@ def test_a_library_folder_linked_outside_the_music_folder_answers_one_typed_erro
     for name, response in [*answers.items(), ("browse again", again)]:
         assert response.status_code == 503, (name, response.text)
         assert response.json()["detail"] == {
-            "error": "library_folder_unusable", "message": UNUSABLE, "retryable": False}, name
-    lines = [r for r in caplog.records if r.name == "uvicorn.error"
-             and "library folder" in r.getMessage()]
+            "error": "library_folder_unusable",
+            "message": UNUSABLE,
+            "retryable": False,
+        }, name
+    lines = [
+        r
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "library folder" in r.getMessage()
+    ]
     assert len(lines) == 1  # once, not per request
     message = lines[0].getMessage()
     assert str(sam["id"]) in message and sam["folder"] in message
@@ -124,7 +164,8 @@ def test_a_library_folder_linked_inside_the_music_folder_works_as_before(app_cli
 
 
 def test_a_library_folder_that_is_a_link_loop_answers_the_same_typed_error(
-        app_client, sam, tmp_path, caplog):
+    app_client, sam, tmp_path, caplog
+):
     sam["root"].rename(tmp_path / "moved")
     other = tmp_path / "music" / "zz-loop"
     sam["root"].symlink_to(other, target_is_directory=True)
@@ -136,9 +177,15 @@ def test_a_library_folder_that_is_a_link_loop_answers_the_same_typed_error(
     for name, response in answers.items():
         assert response.status_code == 503, (name, response.text)
         assert response.json()["detail"] == {
-            "error": "library_folder_unusable", "message": UNUSABLE, "retryable": False}, name
-    lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"
-             and "library folder" in r.getMessage()]
+            "error": "library_folder_unusable",
+            "message": UNUSABLE,
+            "retryable": False,
+        }, name
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "library folder" in r.getMessage()
+    ]
     assert len(lines) == 1
     assert "loop of symbolic links" in lines[0]
     assert "not a plain folder name" not in lines[0]
@@ -160,14 +207,21 @@ def _mode_000(path):
 
 
 def _post_job(app_client, sam):
-    return app_client.post("/jobs", headers=bearer(sam["token"]), json={
-        "type": "conversion", "uuid_id": sam["track"],
-        "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
-        "base_revision": sam["revision"]})
+    return app_client.post(
+        "/jobs",
+        headers=bearer(sam["token"]),
+        json={
+            "type": "conversion",
+            "uuid_id": sam["track"],
+            "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
+            "base_revision": sam["revision"],
+        },
+    )
 
 
 def test_a_library_folder_at_mode_000_answers_the_permission_sentence_on_every_route(
-        app_client, sam, tmp_path, caplog, fresh_names):
+    app_client, sam, tmp_path, caplog, fresh_names
+):
     with _mode_000(sam["root"]):
         with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
             answers = _requests(app_client, sam)
@@ -176,19 +230,24 @@ def test_a_library_folder_at_mode_000_answers_the_permission_sentence_on_every_r
     for name, response in answers.items():
         assert response.status_code == 503, (name, response.text)
         assert response.json()["detail"] == {
-            "error": "library_folder_unusable", "message": REFUSED, "retryable": False}, name
+            "error": "library_folder_unusable",
+            "message": REFUSED,
+            "retryable": False,
+        }, name
     every = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
     lines = [line for line in every if "Permission refused for user" in line]
     assert lines == [  # once, not per request
         f'Permission refused for user {sam["id"]} on "{sam["folder"]}" in the music folder: the'
-        ' server tried to enter the folder, and the system answered "Permission denied".']
+        ' server tried to enter the folder, and the system answered "Permission denied".'
+    ]
     assert not [line for line in every if "music library folder of user" in line]
     assert not [line for line in every if str(tmp_path) in line]
     assert not any(r.exc_info for r in caplog.records)  # no traceback anywhere
 
 
 def test_an_unusable_library_folder_is_reported_once_for_each_reason(
-        app_client, sam, tmp_path, monkeypatch, caplog, fresh_names):
+    app_client, sam, tmp_path, monkeypatch, caplog, fresh_names
+):
     probe = os.path.join(os.fspath(sam["root"]), ".")
     real_lstat = os.lstat
     headers = bearer(sam["token"])
@@ -204,8 +263,11 @@ def test_an_unusable_library_folder_is_reported_once_for_each_reason(
             for _ in range(2):
                 assert app_client.get("/changes", headers=headers).status_code == 503
 
-        lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"
-                 and "Permission refused for user" in r.getMessage()]
+        lines = [
+            r.getMessage()
+            for r in caplog.records
+            if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+        ]
         assert len(lines) == 1
         assert not [r for r in caplog.records if "cannot be entered or read" in r.getMessage()]
         caplog.clear()
@@ -217,8 +279,11 @@ def test_an_unusable_library_folder_is_reported_once_for_each_reason(
         for _ in range(2):
             assert app_client.get("/changes", headers=headers).status_code == 503
 
-    lines = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"
-             and "library folder" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "library folder" in r.getMessage()
+    ]
     assert len(lines) == 1
     assert "loop of symbolic links" in lines[0]
 
@@ -237,13 +302,18 @@ def test_a_sub_folder_at_mode_000_inside_a_usable_folder_still_browses(app_clien
     assert response.status_code == 200, response.text
 
 
-@pytest.mark.parametrize("fault", [
-    NotADirectoryError(errno.ENOTDIR, "Not a directory"),
-    OSError(errno.EIO, "Input/output error"),
-    OSError(errno.ESTALE, "Stale file handle"),
-], ids=["not a folder", "io fault", "stale handle"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        NotADirectoryError(errno.ENOTDIR, "Not a directory"),
+        OSError(errno.EIO, "Input/output error"),
+        OSError(errno.ESTALE, "Stale file handle"),
+    ],
+    ids=["not a folder", "io fault", "stale handle"],
+)
 def test_only_a_refused_look_makes_the_library_folder_unusable(
-        app_client, sam, monkeypatch, caplog, fault):
+    app_client, sam, monkeypatch, caplog, fault
+):
     probe = os.path.join(os.fspath(sam["root"]), ".")
     real_lstat = os.lstat
 
@@ -258,5 +328,8 @@ def test_only_a_refused_look_makes_the_library_folder_unusable(
         response = app_client.get("/changes", headers=bearer(sam["token"]))
 
     assert response.status_code == 200, response.text
-    assert not [r for r in caplog.records if r.name == "uvicorn.error"
-                and "library folder" in r.getMessage()]
+    assert not [
+        r
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "library folder" in r.getMessage()
+    ]

@@ -31,8 +31,9 @@ def set_track_path(target, uuid_id: str, path) -> None:
     """Point a track's row at ``path`` with plain SQL, on its own connection."""
     conn = sqlite3.connect(database_path(target))
     try:
-        conn.execute(f"UPDATE tracks SET {SET_PATH} WHERE uuid_id = ?",
-                     (*path_values(path), uuid_id))
+        conn.execute(
+            f"UPDATE tracks SET {SET_PATH} WHERE uuid_id = ?", (*path_values(path), uuid_id)
+        )
         conn.commit()
     finally:
         conn.close()
@@ -43,8 +44,10 @@ def set_track_paths(target, paths_by_uuid) -> None:
     SQL, in one statement run per row and one commit, on its own connection."""
     conn = sqlite3.connect(database_path(target))
     try:
-        conn.executemany(f"UPDATE tracks SET {SET_PATH} WHERE uuid_id = ?",
-                         [(*path_values(path), uuid_id) for uuid_id, path in paths_by_uuid.items()])
+        conn.executemany(
+            f"UPDATE tracks SET {SET_PATH} WHERE uuid_id = ?",
+            [(*path_values(path), uuid_id) for uuid_id, path in paths_by_uuid.items()],
+        )
         conn.commit()
     finally:
         conn.close()

@@ -33,9 +33,7 @@ def _errors(caplog):
     return [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
-def test_a_busy_sync_read_answers_503_and_logs_no_error(
-    app_client, monkeypatch, caplog
-):
+def test_a_busy_sync_read_answers_503_and_logs_no_error(app_client, monkeypatch, caplog):
     client = _client_with_failing_connection(
         app_client, monkeypatch, sqlite3.OperationalError("database is locked")
     )
@@ -60,6 +58,4 @@ def test_another_database_fault_is_logged_once_naming_revision_and_class(
     assert response.status_code == 500, response.text
     errors = _errors(caplog)
     assert len(errors) == 1, [r.getMessage() for r in errors]
-    assert errors[0].getMessage() == (
-        "change stream read failed after revision 7: DatabaseError"
-    )
+    assert errors[0].getMessage() == ("change stream read failed after revision 7: DatabaseError")

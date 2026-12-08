@@ -34,15 +34,20 @@ def tombstone_uuids(target, *, owner_id: Optional[int] = None) -> list[str]:
     database, owner_id = _database_and_owner(target, owner_id)
     conn = sqlite3.connect(database.context.database_path)
     try:
-        return [row[0] for row in conn.execute(
-            "SELECT uuid_id FROM track_tombstones WHERE owner_id = ? ORDER BY revision, uuid_id",
-            (owner_id,),
-        )]
+        return [
+            row[0]
+            for row in conn.execute(
+                "SELECT uuid_id FROM track_tombstones WHERE owner_id = ? ORDER BY revision, uuid_id",
+                (owner_id,),
+            )
+        ]
     finally:
         conn.close()
 
 
-def delete_track(target, uuid_id: str, *, owner_id: Optional[int] = None, timeout: float = 5) -> bool:
+def delete_track(
+    target, uuid_id: str, *, owner_id: Optional[int] = None, timeout: float = 5
+) -> bool:
     """``target`` is a ``Library`` (its owner's track) or a ``Database``
     (``owner_id``, or the test adapter's own owner when none is given).
 

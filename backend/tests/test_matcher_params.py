@@ -94,9 +94,7 @@ def test_invalid_values_are_refused(overrides):
 
 
 def test_possible_equal_to_strong_is_allowed():
-    params = MatcherParams.from_settings(
-        Settings(_env_file=None, fp_strong=0.9, fp_possible=0.9)
-    )
+    params = MatcherParams.from_settings(Settings(_env_file=None, fp_strong=0.9, fp_possible=0.9))
 
     assert params.strong == params.possible == 0.9
 
@@ -180,9 +178,7 @@ def test_a_configured_override_changes_the_version():
         "FP_ITEMS_PER_SECOND",
     ],
 )
-def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(
-    constant, monkeypatch
-):
+def test_matcher_version_changes_with_the_algorithm_and_diversity_rule(constant, monkeypatch):
     import app.services.duplicate_detection as dd
 
     before = matcher_version(_defaults())
@@ -220,11 +216,14 @@ def test_the_search_change_alone_gives_a_new_matcher_version():
 BEFORE_WINDOW_CHANGE = "cce4c5cc8e71a4f4"
 
 
-@pytest.mark.parametrize("overrides", [
-    {},                                      # both new defaults
-    {"fp_possible": 0.80},                   # the window change alone
-    {"fp_duration_tolerance_s": 3.0},        # the threshold change alone
-])
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {},  # both new defaults
+        {"fp_possible": 0.80},  # the window change alone
+        {"fp_duration_tolerance_s": 3.0},  # the threshold change alone
+    ],
+)
 def test_round_2_defaults_give_a_new_matcher_version(overrides):
     params = MatcherParams.from_settings(Settings(_env_file=None, **overrides))
 
@@ -233,6 +232,8 @@ def test_round_2_defaults_give_a_new_matcher_version(overrides):
 
 def test_the_round_1_values_still_give_the_round_1_version():
     # Guards the constant above: only the two defaults moved.
-    round_1 = MatcherParams.from_settings(Settings(_env_file=None, fp_possible=0.80, fp_duration_tolerance_s=3.0))
+    round_1 = MatcherParams.from_settings(
+        Settings(_env_file=None, fp_possible=0.80, fp_duration_tolerance_s=3.0)
+    )
 
     assert matcher_version(round_1) == BEFORE_WINDOW_CHANGE

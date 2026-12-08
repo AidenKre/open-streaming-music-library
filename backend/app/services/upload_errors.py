@@ -20,22 +20,20 @@ def upload_item_not_cancellable(state: str) -> UploadError:
 
 
 def upload_batch_not_found() -> UploadError:
-    return UploadError(
-        404, "upload_batch_not_found", "Upload batch not found.", retryable=False
-    )
+    return UploadError(404, "upload_batch_not_found", "Upload batch not found.", retryable=False)
 
 
 def upload_batch_expired() -> UploadError:
     return UploadError(
-        410, "upload_batch_expired", "This upload batch has expired. Start a new upload.",
+        410,
+        "upload_batch_expired",
+        "This upload batch has expired. Start a new upload.",
         retryable=False,
     )
 
 
 def upload_item_not_found() -> UploadError:
-    return UploadError(
-        404, "upload_item_not_found", "Upload item not found.", retryable=False
-    )
+    return UploadError(404, "upload_item_not_found", "Upload item not found.", retryable=False)
 
 
 def upload_limit_exceeded(limit: str, limit_value: int, message: str, **extra) -> UploadError:
@@ -52,11 +50,7 @@ def upload_limit_exceeded(limit: str, limit_value: int, message: str, **extra) -
 
 # This sign-in already runs its allowed number of transfers.
 def upload_slots_busy(*, retry_after_s: int) -> UploadError:
-    if (
-        not isinstance(retry_after_s, int)
-        or isinstance(retry_after_s, bool)
-        or retry_after_s <= 0
-    ):
+    if not isinstance(retry_after_s, int) or isinstance(retry_after_s, bool) or retry_after_s <= 0:
         raise ValueError("retry_after_s must be a positive int")
     return UploadError(
         503,

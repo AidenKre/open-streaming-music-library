@@ -65,10 +65,12 @@ def runner(monkeypatch):
     ) -> CaptureRunner:
         """ffprobe answers ``probe`` (or raises ``probe_error``), ffmpeg answers
         ``hash_result`` (or raises ``hash_error``)."""
-        fake = CaptureRunner({
-            "ffprobe": probe_error if probe_error is not None else (probe or DEFAULT_PROBE),
-            "ffmpeg": hash_error if hash_error is not None else (hash_result or DEFAULT_HASH),
-        })
+        fake = CaptureRunner(
+            {
+                "ffprobe": probe_error if probe_error is not None else (probe or DEFAULT_PROBE),
+                "ffmpeg": hash_error if hash_error is not None else (hash_result or DEFAULT_HASH),
+            }
+        )
         monkeypatch.setattr(audio_identity, "run_capture", fake)
         return fake
 
@@ -77,11 +79,26 @@ def runner(monkeypatch):
 
 def _expected_hash_cmd(path: Path, codec: str) -> list[str]:
     # The command, written out in full.
-    return ["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:a:0",
-            "-c:a", codec, "-f", "hash", "-hash", "sha256", "-"]
+    return [
+        "ffmpeg",
+        "-v",
+        "error",
+        "-i",
+        str(path),
+        "-map",
+        "0:a:0",
+        "-c:a",
+        codec,
+        "-f",
+        "hash",
+        "-hash",
+        "sha256",
+        "-",
+    ]
 
 
 # --- kind selection and command lines ---------------------------------------
+
 
 @pytest.mark.parametrize(
     "codec_hint, ffmpeg_codec, kind",
@@ -127,7 +144,11 @@ def test_unknown_codecs_are_unsupported_without_running_anything(runner, audio_f
 def test_process_options_are_forwarded_to_every_call(runner, audio_file):
     fake = runner()
     registry = FfmpegProcessRegistry()
-    compute_exact(audio_file, "flac", options=ToolOptions(registry=registry, job_id="identity", low_priority=True))
+    compute_exact(
+        audio_file,
+        "flac",
+        options=ToolOptions(registry=registry, job_id="identity", low_priority=True),
+    )
     assert len(fake.calls) >= 1
     for _cmd, kwargs in fake.calls:
         assert kwargs["registry"] is registry
@@ -147,9 +168,17 @@ def test_defaults_are_normal_priority_without_registry(runner, audio_file):
 
 # --- stream parameters ------------------------------------------------------
 
+
 def test_pcm_parameters_come_from_the_first_audio_stream(runner, audio_file):
-    fake = runner(probe=CaptureResult(
-        0, _probe_json(sample_rate="96000", channels=6, bits_per_raw_sample="24", bits_per_sample=0), ""))
+    fake = runner(
+        probe=CaptureResult(
+            0,
+            _probe_json(
+                sample_rate="96000", channels=6, bits_per_raw_sample="24", bits_per_sample=0
+            ),
+            "",
+        )
+    )
     result = compute_exact(audio_file, "flac")
     assert (result.sample_rate_hz, result.channels, result.bits_per_sample) == (96000, 6, 24)
     probe_cmd = next(cmd for cmd, _ in fake.calls if cmd[0] == "ffprobe")
@@ -159,21 +188,32 @@ def test_pcm_parameters_come_from_the_first_audio_stream(runner, audio_file):
 
 def test_wav_bits_fall_back_to_bits_per_sample(runner, audio_file):
     # ffprobe reports bits_per_raw_sample N/A for 16-bit WAV.
-    runner(probe=CaptureResult(
-        0, _probe_json(sample_rate="44100", channels=2, bits_per_raw_sample="N/A", bits_per_sample=16), ""))
+    runner(
+        probe=CaptureResult(
+            0,
+            _probe_json(
+                sample_rate="44100", channels=2, bits_per_raw_sample="N/A", bits_per_sample=16
+            ),
+            "",
+        )
+    )
     result = compute_exact(audio_file, "pcm_s16le")
     assert result.bits_per_sample == 16
 
 
 def test_unknown_bits_are_none_not_zero(runner, audio_file):
-    runner(probe=CaptureResult(0, _probe_json(sample_rate="44100", channels=2, bits_per_sample=0), ""))
+    runner(
+        probe=CaptureResult(0, _probe_json(sample_rate="44100", channels=2, bits_per_sample=0), "")
+    )
     result = compute_exact(audio_file, "flac")
     assert isinstance(result, ExactAudioHash)
     assert result.bits_per_sample is None
 
 
 def test_lossy_keeps_rate_and_channels_informational(runner, audio_file):
-    runner(probe=CaptureResult(0, _probe_json(sample_rate="48000", channels=1, bits_per_sample=0), ""))
+    runner(
+        probe=CaptureResult(0, _probe_json(sample_rate="48000", channels=1, bits_per_sample=0), "")
+    )
     result = compute_exact(audio_file, "aac")
     assert result.kind == "packets_sha256"
     assert (result.sample_rate_hz, result.channels) == (48000, 1)
@@ -183,9 +223,9 @@ def test_lossy_keeps_rate_and_channels_informational(runner, audio_file):
 @pytest.mark.parametrize(
     "stream",
     [
-        {"channels": 2},                                  # no rate
-        {"sample_rate": "44100"},                         # no channels
-        {"sample_rate": "0", "channels": 2},              # zero = unknown, not a value
+        {"channels": 2},  # no rate
+        {"sample_rate": "44100"},  # no channels
+        {"sample_rate": "0", "channels": 2},  # zero = unknown, not a value
         {"sample_rate": "N/A", "channels": 2},
         {"sample_rate": "44100", "channels": 0},
     ],
@@ -206,6 +246,7 @@ def test_lossy_with_unknown_rate_still_hashes_with_none(runner, audio_file):
 
 # --- failures are values with fixed, path-free reasons -----------------------
 
+
 def test_missing_master_is_master_missing_without_running_anything(runner, tmp_path):
     fake = runner()
     result = compute_exact(tmp_path / "gone.flac", "flac")
@@ -221,7 +262,10 @@ def test_missing_master_is_master_missing_without_running_anything(runner, tmp_p
         ({"hash_error": FfmpegError("ffmpeg failed to start: Permission denied")}, "tool_missing"),
         ({"probe_error": CaptureTimeout("timed out")}, "timeout"),
         ({"hash_error": CaptureTimeout("timed out")}, "timeout"),
-        ({"probe": CaptureResult(1, b"", "/x/y.flac: Invalid data found when processing input")}, "decode_error"),
+        (
+            {"probe": CaptureResult(1, b"", "/x/y.flac: Invalid data found when processing input")},
+            "decode_error",
+        ),
         ({"hash_result": CaptureResult(183, b"", "/x/y.flac: Invalid data")}, "decode_error"),
         ({"hash_result": CaptureResult(-6, b"", "")}, "decode_error"),
         ({"probe": CaptureResult(0, b"not json", "")}, "probe_error"),
@@ -253,7 +297,9 @@ def test_digest_is_normalized_to_lowercase_hex(runner, audio_file):
 
 def test_no_path_or_tag_text_reaches_a_reason_or_a_log_line(runner, audio_file, caplog):
     secret_dir = audio_file.parent
-    runner(hash_result=CaptureResult(1, b"", f"{audio_file}: Invalid data found; title=Private Title"))
+    runner(
+        hash_result=CaptureResult(1, b"", f"{audio_file}: Invalid data found; title=Private Title")
+    )
     with caplog.at_level(logging.DEBUG, logger="app"):
         result = compute_exact(audio_file, "flac")
     assert result.state == "failed"
@@ -273,8 +319,11 @@ def test_unexpected_exception_text_is_not_logged(runner, audio_file, caplog):
 
 # --- matching rule -----------------------------------------------------------
 
+
 def _h(kind="pcm_sha256", digest=DIGEST, rate=44100, channels=2, bits=24):
-    return ExactAudioHash(kind=kind, digest=digest, sample_rate_hz=rate, channels=channels, bits_per_sample=bits)
+    return ExactAudioHash(
+        kind=kind, digest=digest, sample_rate_hz=rate, channels=channels, bits_per_sample=bits
+    )
 
 
 class TestExactMatch:
@@ -307,7 +356,9 @@ class TestExactMatch:
         a = _h(kind="packets_sha256", rate=24000, channels=2, bits=None)
         b = _h(kind="packets_sha256", rate=48000, channels=1, bits=None)
         assert exact_match(a, b)
-        assert exact_match(_h(kind="packets_sha256", rate=None), _h(kind="packets_sha256", rate=None))
+        assert exact_match(
+            _h(kind="packets_sha256", rate=None), _h(kind="packets_sha256", rate=None)
+        )
 
     def test_unavailable_never_matches(self):
         failed = ExactUnavailable(state="failed", reason="decode_error")
@@ -323,18 +374,40 @@ class TestExactMatch:
 # The ``track_audio_identity`` columns, written out here (not taken from
 # the module under test).
 SC25_IDENTITY_TABLE_COLUMNS = {
-    "uuid_id", "generation", "exact_state", "exact_kind", "exact_digest",
-    "sample_rate_hz", "channels", "bits_per_sample", "fp_state", "fp_algorithm",
-    "match_state", "matcher_version", "failure_reason", "attempts", "next_attempt_at",
-    "priority", "stat_size", "stat_mtime_ns", "stat_inode", "computed_at", "tool_versions",
+    "uuid_id",
+    "generation",
+    "exact_state",
+    "exact_kind",
+    "exact_digest",
+    "sample_rate_hz",
+    "channels",
+    "bits_per_sample",
+    "fp_state",
+    "fp_algorithm",
+    "match_state",
+    "matcher_version",
+    "failure_reason",
+    "attempts",
+    "next_attempt_at",
+    "priority",
+    "stat_size",
+    "stat_mtime_ns",
+    "stat_inode",
+    "computed_at",
+    "tool_versions",
 }
 
 
 class TestComputeIdentity:
-    def test_wraps_the_exact_layer_with_tool_versions_and_time(self, runner, audio_file, monkeypatch):
+    def test_wraps_the_exact_layer_with_tool_versions_and_time(
+        self, runner, audio_file, monkeypatch
+    ):
         fake = runner()
-        monkeypatch.setattr(audio_identity, "tool_versions",
-                            bound_to(audio_identity.tool_versions)(lambda **kwargs: "ffmpeg 9.0.2"))
+        monkeypatch.setattr(
+            audio_identity,
+            "tool_versions",
+            bound_to(audio_identity.tool_versions)(lambda **kwargs: "ffmpeg 9.0.2"),
+        )
         monkeypatch.setattr(audio_identity.time, "time", lambda: 1_700_000_000.7)
         identity = compute_identity(audio_file, "flac")
         assert isinstance(identity, AudioIdentity)
@@ -345,10 +418,15 @@ class TestComputeIdentity:
 
     def test_forwards_process_options(self, runner, audio_file, monkeypatch):
         fake = runner()
-        monkeypatch.setattr(audio_identity, "tool_versions",
-                            bound_to(audio_identity.tool_versions)(lambda **kwargs: None))
+        monkeypatch.setattr(
+            audio_identity,
+            "tool_versions",
+            bound_to(audio_identity.tool_versions)(lambda **kwargs: None),
+        )
         registry = FfmpegProcessRegistry()
-        compute_identity(audio_file, "mp3", options=ToolOptions(registry=registry, job_id="w", low_priority=True))
+        compute_identity(
+            audio_file, "mp3", options=ToolOptions(registry=registry, job_id="w", low_priority=True)
+        )
         assert fake.calls and all(
             kw["registry"] is registry and kw["job_id"] == "w" and kw["low_priority"] is True
             for _cmd, kw in fake.calls
@@ -356,8 +434,11 @@ class TestComputeIdentity:
 
     def test_a_failure_is_still_an_identity_value(self, runner, audio_file, monkeypatch):
         runner(hash_error=FfmpegError("ffmpeg not found"))
-        monkeypatch.setattr(audio_identity, "tool_versions",
-                            bound_to(audio_identity.tool_versions)(lambda **kwargs: None))
+        monkeypatch.setattr(
+            audio_identity,
+            "tool_versions",
+            bound_to(audio_identity.tool_versions)(lambda **kwargs: None),
+        )
         identity = compute_identity(audio_file, "flac")
         assert identity.exact == ExactUnavailable(state="failed", reason="tool_missing")
         assert identity.tool_versions is None
@@ -379,7 +460,11 @@ class TestToolVersions:
         def fake(cmd, **kwargs):
             tool_call(run_capture, cmd, **kwargs)
             calls.append(cmd)
-            return CaptureResult(0, b"ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with clang\n", "")
+            return CaptureResult(
+                0,
+                b"ffmpeg version 9.0.2 Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with clang\n",
+                "",
+            )
 
         monkeypatch.setattr(audio_identity, "run_capture", fake)
         assert audio_identity.tool_versions() == "ffmpeg 9.0.2"
@@ -388,7 +473,11 @@ class TestToolVersions:
         assert len(calls) == 1  # cached after a success
 
     def test_a_missing_or_failing_tool_is_none_and_not_cached(self, monkeypatch):
-        answers = [FfmpegError("ffmpeg not found"), CaptureResult(1, b"", "x"), CaptureResult(0, b"garbage", "")]
+        answers = [
+            FfmpegError("ffmpeg not found"),
+            CaptureResult(1, b"", "x"),
+            CaptureResult(0, b"garbage", ""),
+        ]
 
         def fake(cmd, **kwargs):
             tool_call(run_capture, cmd, **kwargs)
@@ -403,14 +492,18 @@ class TestToolVersions:
         assert audio_identity.tool_versions() is None
         assert answers == []  # each call retried: failures are not cached
 
-    def test_the_cached_versions_are_none_before_any_success_and_start_no_process(self, monkeypatch):
+    def test_the_cached_versions_are_none_before_any_success_and_start_no_process(
+        self, monkeypatch
+    ):
         calls = []
         monkeypatch.setattr(audio_identity, "run_capture", lambda cmd, **kwargs: calls.append(cmd))
         assert audio_identity.cached_tool_versions() is None
         assert audio_identity.cached_tool_versions(fingerprinter=_Printer()) is None
         assert calls == []
 
-    def test_the_cached_versions_follow_a_successful_call_with_the_fingerprinter_part(self, monkeypatch):
+    def test_the_cached_versions_follow_a_successful_call_with_the_fingerprinter_part(
+        self, monkeypatch
+    ):
         calls = []
 
         def fake(cmd, **kwargs):
@@ -421,7 +514,10 @@ class TestToolVersions:
         monkeypatch.setattr(audio_identity, "run_capture", fake)
         assert audio_identity.tool_versions() == "ffmpeg 9.0.2"
         assert audio_identity.cached_tool_versions() == "ffmpeg 9.0.2"
-        assert audio_identity.cached_tool_versions(fingerprinter=_Printer()) == "ffmpeg 9.0.2; fpcalc 1.6.2"
+        assert (
+            audio_identity.cached_tool_versions(fingerprinter=_Printer())
+            == "ffmpeg 9.0.2; fpcalc 1.6.2"
+        )
         assert len(calls) == 1
 
     def test_a_refused_start_reaches_the_caller(self, monkeypatch):
@@ -452,27 +548,50 @@ class TestToolVersions:
 class TestSerializer:
     def test_column_set_is_part_of_the_sc25_table(self):
         assert set(IDENTITY_COLUMNS) <= SC25_IDENTITY_TABLE_COLUMNS
-        assert {"exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-                "bits_per_sample", "failure_reason", "computed_at", "tool_versions"} <= set(IDENTITY_COLUMNS)
+        assert {
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+            "bits_per_sample",
+            "failure_reason",
+            "computed_at",
+            "tool_versions",
+        } <= set(IDENTITY_COLUMNS)
         assert len(IDENTITY_COLUMNS) == len(set(IDENTITY_COLUMNS))
 
     def test_a_hash_serializes_as_current(self):
         identity = AudioIdentity(exact=_h(bits=16), tool_versions="ffmpeg 9.0.2", computed_at=123)
         assert identity_to_columns(identity) == {
-            "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST,
-            "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 16,
-            "failure_reason": None, "computed_at": 123, "tool_versions": "ffmpeg 9.0.2",
+            "exact_state": "current",
+            "exact_kind": "pcm_sha256",
+            "exact_digest": DIGEST,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "bits_per_sample": 16,
+            "failure_reason": None,
+            "computed_at": 123,
+            "tool_versions": "ffmpeg 9.0.2",
         }
 
     @pytest.mark.parametrize(
-        "exact", [ExactUnavailable(state="failed", reason="timeout"), ExactUnavailable(state="unsupported", reason=None)]
+        "exact",
+        [
+            ExactUnavailable(state="failed", reason="timeout"),
+            ExactUnavailable(state="unsupported", reason=None),
+        ],
     )
     def test_unavailable_serializes_without_digest(self, exact):
         columns = identity_to_columns(AudioIdentity(exact=exact, tool_versions=None, computed_at=5))
         assert columns["exact_state"] == exact.state
         assert columns["failure_reason"] == exact.reason
         assert columns["exact_kind"] is None and columns["exact_digest"] is None
-        assert columns["sample_rate_hz"] is None and columns["channels"] is None and columns["bits_per_sample"] is None
+        assert (
+            columns["sample_rate_hz"] is None
+            and columns["channels"] is None
+            and columns["bits_per_sample"] is None
+        )
         assert set(columns) == set(IDENTITY_COLUMNS)
 
     @pytest.mark.parametrize(
@@ -497,7 +616,7 @@ class TestSerializer:
     @pytest.mark.parametrize(
         "change",
         [
-            {"exact_state": "pending"},                  # a storage state, not a computed identity
+            {"exact_state": "pending"},  # a storage state, not a computed identity
             {"exact_state": "bogus"},
             {"exact_kind": "md5"},
             {"exact_digest": None},
@@ -521,29 +640,37 @@ def test_review_r3_a_kill_is_reported_as_killed_not_as_a_decode_error(runner, au
 
 def test_review_r3_other_signals_stay_decode_errors(runner, audio_file):
     runner(hash_result=CaptureResult(-11, b"", ""))  # a decoder crash on a bad file
-    assert compute_exact(audio_file, "flac") == ExactUnavailable(state="failed", reason="decode_error")
+    assert compute_exact(audio_file, "flac") == ExactUnavailable(
+        state="failed", reason="decode_error"
+    )
 
 
 @pytest.mark.parametrize("returncode", [126, 127])
 @pytest.mark.parametrize("stage", ["probe", "hash"])
-def test_6_5a2d_a_tool_that_cannot_run_is_tool_missing_not_a_decode_error(runner, audio_file, stage, returncode):
+def test_6_5a2d_a_tool_that_cannot_run_is_tool_missing_not_a_decode_error(
+    runner, audio_file, stage, returncode
+):
     # With the low-priority prefix, `nice` exits 126 (cannot execute) or 127
     # (not found) when the tool is on PATH but cannot run. That says nothing
     # about the file: the worker must not burn the file's attempts on it.
     failed = CaptureResult(returncode, b"", "nice: ffmpeg: Permission denied")
     runner(**({"probe": failed} if stage == "probe" else {"hash_result": failed}))
-    assert compute_exact(audio_file, "flac", options=ToolOptions(low_priority=True)) == ExactUnavailable(
-        state="failed", reason="tool_missing"
-    )
+    assert compute_exact(
+        audio_file, "flac", options=ToolOptions(low_priority=True)
+    ) == ExactUnavailable(state="failed", reason="tool_missing")
 
 
 # --- no audio packets is no identity ------------------------------------------------
 
-EMPTY_INPUT_DIGEST = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # SHA-256 of b""
+EMPTY_INPUT_DIGEST = (
+    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"  # SHA-256 of b""
+)
 
 
 @pytest.mark.parametrize("codec_hint", ["flac", "aac"])
 def test_audio_with_no_packets_is_failed_not_the_digest_of_nothing(runner, audio_file, codec_hint):
     # Every such file would otherwise "exactly match" every other one.
     runner(hash_result=CaptureResult(0, f"SHA256={EMPTY_INPUT_DIGEST}\n".encode(), ""))
-    assert compute_exact(audio_file, codec_hint) == ExactUnavailable(state="failed", reason="decode_error")
+    assert compute_exact(audio_file, codec_hint) == ExactUnavailable(
+        state="failed", reason="decode_error"
+    )

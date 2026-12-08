@@ -63,7 +63,9 @@ def test_a_prepared_journal_whose_work_file_is_corrupt_fails_safely(world, damag
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
     data = commit["content"]
-    commit["work"].write_bytes({"changed": data + b"!", "truncated": data[:3], "empty": b""}[damage])
+    commit["work"].write_bytes(
+        {"changed": data + b"!", "truncated": data[:3], "empty": b""}[damage]
+    )
 
     world.recover()
 
@@ -109,15 +111,25 @@ def test_a_moved_journal_whose_final_file_is_missing_or_corrupt_fails_safely(wor
 # The tool or the run (anything that says nothing about the file, and any
 # reason not recognised) is unknown: nothing is touched until a later start.
 CONTENT_REASONS = ["decode_error", "probe_error", "output_error", "master_missing"]
-UNKNOWN_REASONS = ["tool_missing", "timeout", "killed", "internal_error", "a_reason_added_later", None]
+UNKNOWN_REASONS = [
+    "tool_missing",
+    "timeout",
+    "killed",
+    "internal_error",
+    "a_reason_added_later",
+    None,
+]
 POINTS = ("before_link", "after_link", "after_work_unlink")
 
 
-@pytest.mark.parametrize("point, reason", [
-    *[(point, "decode_error") for point in POINTS],
-    *[("before_link", reason) for reason in CONTENT_REASONS if reason != "decode_error"],
-    ("after_work_unlink", "probe_error"),
-])
+@pytest.mark.parametrize(
+    "point, reason",
+    [
+        *[(point, "decode_error") for point in POINTS],
+        *[("before_link", reason) for reason in CONTENT_REASONS if reason != "decode_error"],
+        ("after_work_unlink", "probe_error"),
+    ],
+)
 def test_a_file_that_no_longer_decodes_is_a_mismatch_and_keeps_the_source(world, point, reason):
     commit = world.crash_at(point)
     before = _version(world, commit)
@@ -149,25 +161,43 @@ def _snapshot(world, commit) -> dict:
     row = journal(world.db, commit)
     item = item_row(world.db, commit)
     return {
-        "journal": {k: row[k] for k in ("digest_check", "final_path", "error_code", "exact_digest",
-                                        "cover_art_id", "cover_art_created")},
+        "journal": {
+            k: row[k]
+            for k in (
+                "digest_check",
+                "final_path",
+                "error_code",
+                "exact_digest",
+                "cover_art_id",
+                "cover_art_created",
+            )
+        },
         "item": {k: item[k] for k in ("state", "review_version", "error_code", "source_path")},
         "files": files,
         "reservations": [dict(r) for r in reservations(world.db, commit["owner_id"])],
         "tracks": sql(world.db, "SELECT count(*) AS n FROM tracks")[0]["n"],
         # The commit's cover art (A), rows and files.
         "art": [dict(r) for r in sql(world.db, "SELECT * FROM cover_arts ORDER BY id")],
-        "art_files": sorted((str(p.relative_to(art)), p.read_bytes())
-                            for art in [world.music.parent / "art"] if art.exists()
-                            for p in art.rglob("*") if p.is_file()),
+        "art_files": sorted(
+            (str(p.relative_to(art)), p.read_bytes())
+            for art in [world.music.parent / "art"]
+            if art.exists()
+            for p in art.rglob("*")
+            if p.is_file()
+        ),
     }
 
 
-@pytest.mark.parametrize("point, reason", [
-    *[(point, "timeout") for point in POINTS],
-    *[("before_link", reason) for reason in UNKNOWN_REASONS if reason != "timeout"],
-])
-def test_a_digest_the_tool_could_not_give_leaves_everything_for_the_next_start(world, point, reason, caplog):
+@pytest.mark.parametrize(
+    "point, reason",
+    [
+        *[(point, "timeout") for point in POINTS],
+        *[("before_link", reason) for reason in UNKNOWN_REASONS if reason != "timeout"],
+    ],
+)
+def test_a_digest_the_tool_could_not_give_leaves_everything_for_the_next_start(
+    world, point, reason, caplog
+):
     """Unknown is never "different" and never a reason to publish unchecked: the
     journal, the item and every file stay as they are (only a link already
     proven to be the operation's own is recorded as moved, a fact), one operator
@@ -203,8 +233,12 @@ def test_an_unverified_digest_is_not_rechecked_and_the_commit_resumes(world):
     """digest_check 'unverified': the journaled digest is the staged one, not
     the work file's, so only the file's presence is checked."""
     commit = world.crash_at("before_link")
-    sql(world.db, "UPDATE upload_commit_journal SET digest_check = 'unverified'"
-                  " WHERE owner_id = ? AND operation_uuid = ?", (commit["owner_id"], commit["op"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET digest_check = 'unverified'"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
     commit["work"].write_bytes(commit["content"] + b"-tags")
     exact = FakeExact()
 
@@ -219,8 +253,7 @@ def test_a_matching_work_file_is_checked_and_resumed(world, point):
     commit = world.crash_at(point)
     exact = FakeExact()
     target = (
-        commit["work"] if point == "before_link"
-        else Path(journal(world.db, commit)["final_path"])
+        commit["work"] if point == "before_link" else Path(journal(world.db, commit)["final_path"])
     )
 
     world.recover(compute_exact=exact)
@@ -256,6 +289,7 @@ def test_a_final_path_another_track_now_names_is_never_removed(world):
     with open(final, "ab") as f:
         f.write(b"!")
     from tests.identity_worker_fixtures import add_track
+
     add_track(world.db, final)
 
     world.recover()
@@ -302,7 +336,9 @@ def _failing_lstat(target: Path, err: int):
 
 @pytest.mark.parametrize("err", [errno.EIO, errno.EACCES])
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
-def test_a_file_that_cannot_be_examined_is_left_for_the_next_start(world, monkeypatch, caplog, point, err):
+def test_a_file_that_cannot_be_examined_is_left_for_the_next_start(
+    world, monkeypatch, caplog, point, err
+):
     commit = world.crash_at(point)
     row = journal(world.db, commit)
     target = Path(row["work_path"] if point == "before_link" else row["final_path"])
@@ -355,13 +391,18 @@ def _denied_open(target: Path):
 
 
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
-def test_a_placed_file_the_server_cannot_read_is_unknown_not_damaged(world, monkeypatch, point, caplog):
+def test_a_placed_file_the_server_cannot_read_is_unknown_not_damaged(
+    world, monkeypatch, point, caplog
+):
     """The decoder reports an unreadable file (EACCES) as a
     decode error; recovery reads the file itself first, so a file it cannot
     open says nothing about its content and is left for the next start."""
     commit = world.crash_at(point)
     row = journal(world.db, commit)
-    assert row["digest_check"] in ("verified", "computed", "changed") and row["exact_state"] == "current"
+    assert (
+        row["digest_check"] in ("verified", "computed", "changed")
+        and row["exact_state"] == "current"
+    )
     target = Path(row["work_path"] if point == "before_link" else row["final_path"])
     placed = target.read_bytes()
     exact = FakeExact()
@@ -447,9 +488,12 @@ def test_a_journal_codec_the_digest_cannot_use_fails_safely(world, codec):
 
     commit = world.crash_at("before_link")
     before = _version(world, commit)
-    sql(world.db, "UPDATE upload_commit_journal SET final_metadata = ?"
-                  " WHERE owner_id = ? AND operation_uuid = ?",
-        (json.dumps({"codec": codec}), commit["owner_id"], commit["op"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET final_metadata = ?"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (json.dumps({"codec": codec}), commit["owner_id"], commit["op"]),
+    )
 
     world.recover(compute_exact=audio_identity.compute_exact)  # no tool runs for these codecs
 
@@ -459,12 +503,16 @@ def test_a_journal_codec_the_digest_cannot_use_fails_safely(world, codec):
 @pytest.mark.parametrize("column, value", BAD_STORED_DATA)
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
 def test_a_journal_whose_own_data_cannot_be_read_fails_safely_and_keeps_the_source(
-        world, point, column, value):
+    world, point, column, value
+):
     commit = world.crash_at(point)
     before = _version(world, commit)
     final = journal(world.db, commit)["final_path"]
-    sql(world.db, f"UPDATE upload_commit_journal SET {column} = ?"
-                  " WHERE owner_id = ? AND operation_uuid = ?", (value, commit["owner_id"], commit["op"]))
+    sql(
+        world.db,
+        f"UPDATE upload_commit_journal SET {column} = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (value, commit["owner_id"], commit["op"]),
+    )
 
     world.recover()
 
@@ -479,8 +527,12 @@ def test_a_journal_whose_own_data_cannot_be_read_fails_safely_and_keeps_the_sour
 def test_unreadable_metadata_without_a_reference_digest_also_fails_safely(world):
     commit = world.crash_at("before_link")
     before = _version(world, commit)
-    sql(world.db, "UPDATE upload_commit_journal SET digest_check = 'unverified', final_metadata = '{}'"
-                  " WHERE owner_id = ? AND operation_uuid = ?", (commit["owner_id"], commit["op"]))
+    sql(
+        world.db,
+        "UPDATE upload_commit_journal SET digest_check = 'unverified', final_metadata = '{}'"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
 
     world.recover()
 
@@ -512,9 +564,20 @@ def test_the_identity_code_classifies_stored_data_failures():
 
     from app.services import identity_reasons
 
-    for e in (ValueError("x"), json.JSONDecodeError("x", "y", 0), KeyError("x"), TypeError("x"),
-              UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x")):
+    for e in (
+        ValueError("x"),
+        json.JSONDecodeError("x", "y", 0),
+        KeyError("x"),
+        TypeError("x"),
+        UnicodeDecodeError("utf-8", b"\xff", 0, 1, "x"),
+    ):
         assert identity_reasons.is_stored_data_failure(e) is True
-    for e in (OSError(errno.EIO, "x"), PermissionError(errno.EACCES, "x"), FileNotFoundError(),
-              sqlite3.OperationalError("database is locked"), RuntimeError("x"), MemoryError()):
+    for e in (
+        OSError(errno.EIO, "x"),
+        PermissionError(errno.EACCES, "x"),
+        FileNotFoundError(),
+        sqlite3.OperationalError("database is locked"),
+        RuntimeError("x"),
+        MemoryError(),
+    ):
         assert identity_reasons.is_stored_data_failure(e) is False

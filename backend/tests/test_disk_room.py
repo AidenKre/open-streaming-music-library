@@ -23,11 +23,14 @@ def _reader(free):
     return read
 
 
-@pytest.mark.parametrize("free, answer", [
-    (1000 + 500 - 1, Room.NOT_ENOUGH),  # one byte under the floor after the bytes
-    (1000 + 500, Room.ENOUGH),  # exactly at the floor
-    (1000 + 500 + 1, Room.ENOUGH),  # one byte over
-])
+@pytest.mark.parametrize(
+    "free, answer",
+    [
+        (1000 + 500 - 1, Room.NOT_ENOUGH),  # one byte under the floor after the bytes
+        (1000 + 500, Room.ENOUGH),  # exactly at the floor
+        (1000 + 500 + 1, Room.ENOUGH),  # one byte over
+    ],
+)
 def test_the_boundary_to_the_byte(tmp_path, free, answer):
     result = room_for(tmp_path, 500, 1000, reader=_reader(free))
 
@@ -101,7 +104,10 @@ def test_a_missing_directory_carries_its_own_error(tmp_path):
     result = room_for(gone, 1, 0, reader=_reader(10**12))
 
     assert (type(result.error), result.error.errno, result.error.filename) == (
-        type(real.value), real.value.errno, real.value.filename)
+        type(real.value),
+        real.value.errno,
+        real.value.filename,
+    )
 
 
 @pytest.mark.requires_chmod_denial

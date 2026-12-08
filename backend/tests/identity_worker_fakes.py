@@ -86,8 +86,20 @@ def worker_args(**kwargs) -> dict[str, Any]:
     return args
 
 
-def make_worker(db, *, clock=None, compute=None, wakeup=None, registry=None, shared=None,
-                instance=None, pool=None, params=None, matcher_version=None, **kwargs):
+def make_worker(
+    db,
+    *,
+    clock=None,
+    compute=None,
+    wakeup=None,
+    registry=None,
+    shared=None,
+    instance=None,
+    pool=None,
+    params=None,
+    matcher_version=None,
+    **kwargs,
+):
     return AudioIdentityWorker(
         db,
         wakeup=wakeup or IdentityWakeup(),
@@ -95,8 +107,13 @@ def make_worker(db, *, clock=None, compute=None, wakeup=None, registry=None, sha
         clock=clock or FakeClock(),
         compute_exact=compute or FakeCompute(),
         tool_versions=lambda options: TOOLS,
-        **worker_args(shared=shared, instance=instance, pool=pool, params=params,
-                      matcher_version=matcher_version),
+        **worker_args(
+            shared=shared,
+            instance=instance,
+            pool=pool,
+            params=params,
+            matcher_version=matcher_version,
+        ),
         **kwargs,
     )
 

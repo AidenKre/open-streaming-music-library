@@ -125,9 +125,9 @@ def test_the_core_leaves_import_nothing_from_the_database_or_the_services():
     for path in sorted((APP / "core").glob("*.py")):
         imported = _imports(path, top_level_only=False)
 
-        assert not any(
-            name.startswith(("app.database", "app.services")) for name in imported
-        ), path.name
+        assert not any(name.startswith(("app.database", "app.services")) for name in imported), (
+            path.name
+        )
 
 
 # What ``DatabaseCore.__init__`` sets on the object, beside the class members.
@@ -139,12 +139,18 @@ def _members_used(path: Path, class_name: str) -> tuple[set[str], set[str]]:
     ``self``, ``cls``, the class's own name or ``DatabaseCore``, and every
     other part's class name the body mentions."""
     tree = source_and_tree(path)[1]
-    [body] = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name]
+    [body] = [
+        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == class_name
+    ]
     owners = {"self", "cls", class_name, "DatabaseCore"}
     other_parts = {cls.__name__ for cls in PART_CLASSES} - {class_name}
     used, mentioned = set(), set()
     for node in ast.walk(body):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in owners:
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in owners
+        ):
             used.add(node.attr)
         elif isinstance(node, ast.Name) and node.id in other_parts:
             mentioned.add(node.id)
@@ -168,7 +174,6 @@ def test_the_core_uses_only_its_own_members():
     assert mentioned == set()
 
 
-
 def test_no_code_outside_the_database_layer_calls_its_private_connection():
     """Callers use the database's public methods only: ``_connection(`` is the
     layer's own way to open the file."""
@@ -177,8 +182,11 @@ def test_no_code_outside_the_database_layer_calls_its_private_connection():
         if "database" in path.relative_to(APP).parts[:1]:
             continue
         for node in ast.walk(source_and_tree(path)[1]):
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "_connection"):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "_connection"
+            ):
                 callers.append(f"{path.relative_to(APP)}:{node.lineno}")
 
     assert callers == []

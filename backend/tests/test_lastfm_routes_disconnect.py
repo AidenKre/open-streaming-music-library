@@ -29,13 +29,17 @@ def _seed_everything(rig, owner):
 
 
 def _counts(rig, owner):
-    [connections] = rows(rig, "SELECT count(*) FROM lastfm_connections WHERE owner_id = ?", (owner,))
+    [connections] = rows(
+        rig, "SELECT count(*) FROM lastfm_connections WHERE owner_id = ?", (owner,)
+    )
     [outbox] = rows(rig, "SELECT count(*) FROM scrobble_outbox WHERE owner_id = ?", (owner,))
     return connections[0], outbox[0]
 
 
 @pytest.mark.parametrize("server_state", ["off", "running", "stopped"])
-def test_disconnect_deletes_the_row_and_every_outbox_row_in_every_server_state(lastfm_app_client, server_state):
+def test_disconnect_deletes_the_row_and_every_outbox_row_in_every_server_state(
+    lastfm_app_client, server_state
+):
     with open_rig(lastfm_app_client, server_state) as rig:
         owner = admin_id(rig)
         _seed_everything(rig, owner)
@@ -90,7 +94,11 @@ def test_the_status_after_disconnect_is_not_connected_with_zero_counts(lastfm_ap
         rig.client.delete(BASE)
         body = rig.client.get(BASE).json()
 
-        assert (body["state"], body["account_name"], body["connection_id"]) == ("not_connected", None, None)
+        assert (body["state"], body["account_name"], body["connection_id"]) == (
+            "not_connected",
+            None,
+            None,
+        )
         assert body["counts"] == {"pending": 0, "sent": 0, "ignored": 0, "failed": 0, "dropped": 0}
         assert body["recent_problems"] == []
         assert body["last_success_at"] is None
@@ -121,14 +129,19 @@ def test_user_bs_disconnect_leaves_user_as_connection_and_outbox(lastfm_app_clie
         b, b_headers = second_user(rig)
         _seed_everything(rig, b)
         a_before = rows(rig, "SELECT * FROM lastfm_connections WHERE owner_id = ?", (a,))
-        a_outbox = rows(rig, "SELECT * FROM scrobble_outbox WHERE owner_id = ? ORDER BY event_uuid", (a,))
+        a_outbox = rows(
+            rig, "SELECT * FROM scrobble_outbox WHERE owner_id = ? ORDER BY event_uuid", (a,)
+        )
 
         response = rig.client.delete(BASE, headers=b_headers)
 
         assert response.status_code == 204
         assert _counts(rig, b) == (0, 0)
         assert rows(rig, "SELECT * FROM lastfm_connections WHERE owner_id = ?", (a,)) == a_before
-        assert rows(rig, "SELECT * FROM scrobble_outbox WHERE owner_id = ? ORDER BY event_uuid", (a,)) == a_outbox
+        assert (
+            rows(rig, "SELECT * FROM scrobble_outbox WHERE owner_id = ? ORDER BY event_uuid", (a,))
+            == a_outbox
+        )
         assert rig.dropped == [b]
 
 

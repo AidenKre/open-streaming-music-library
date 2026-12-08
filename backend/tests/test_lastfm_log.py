@@ -186,7 +186,10 @@ def test_a_bytes_reply_that_is_not_utf8_is_still_redacted(caplog):
     reply = b"\xff\xfe" + _reply_with_every_secret().encode("utf-8") + b"\xc3"
 
     log_request_failure(
-        "track.updateNowPlaying", status=200, error_code=13, reply=reply,
+        "track.updateNowPlaying",
+        status=200,
+        error_code=13,
+        reply=reply,
         secrets=request_secrets(make_config(), _body()),
     )
 
@@ -203,7 +206,9 @@ def test_an_auth_reply_body_is_never_logged(caplog, method):
 
     message = caplog.records[0].getMessage()
     assert method in message
-    assert_no_secret(caplog.text, "captured logs", secrets=["NOT-A-LISTED-SECRET-123", "planted-account"])
+    assert_no_secret(
+        caplog.text, "captured logs", secrets=["NOT-A-LISTED-SECRET-123", "planted-account"]
+    )
 
 
 def test_no_reply_logs_without_an_excerpt(caplog):
@@ -287,7 +292,9 @@ def test_r1_control_characters_in_a_reply_are_escaped_not_logged(caplog):
 def test_r1_an_escaped_excerpt_still_respects_the_4_kib_limit(caplog):
     caplog.set_level(logging.DEBUG)
 
-    log_request_failure("track.scrobble", status=500, error_code=None, reply="\x01" * 20_000, secrets=[])
+    log_request_failure(
+        "track.scrobble", status=500, error_code=None, reply="\x01" * 20_000, secrets=[]
+    )
 
     message = caplog.records[0].getMessage()
     assert _line_breaking(message) == []
@@ -299,7 +306,10 @@ def test_r1_secrets_next_to_control_characters_are_still_redacted(caplog):
     reply = f"<lfm>{planted.SESSION_KEY}\n{planted.API_KEY}</lfm>"
 
     log_request_failure(
-        "track.scrobble", status=500, error_code=None, reply=reply,
+        "track.scrobble",
+        status=500,
+        error_code=None,
+        reply=reply,
         secrets=request_secrets(make_config(), _body()),
     )
 

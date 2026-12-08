@@ -67,7 +67,12 @@ class MatchingHelperStandIn:
         with self._lock:
             try:
                 return duplicate_detection.fingerprint_matches(
-                    self._file, owner_id, subject_print, params, exclude, staged,
+                    self._file,
+                    owner_id,
+                    subject_print,
+                    params,
+                    exclude,
+                    staged,
                     include_waiting=include_waiting,
                 )
             except Exception as e:

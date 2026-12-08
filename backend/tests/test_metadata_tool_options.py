@@ -76,7 +76,8 @@ class TestToolOptions:
                         ids.append(options.job_id)
 
             threads = [
-                threading.Thread(target=contextvars.copy_context().run, args=(probe,)) for _ in range(4)
+                threading.Thread(target=contextvars.copy_context().run, args=(probe,))
+                for _ in range(4)
             ]
             for t in threads:
                 t.start()
@@ -87,7 +88,9 @@ class TestToolOptions:
 
 
 class TestTagWriteReprobe:
-    def test_the_re_probe_of_a_written_file__runs_under_the_same_held_value(self, tmp_path, monkeypatch):
+    def test_the_re_probe_of_a_written_file__runs_under_the_same_held_value(
+        self, tmp_path, monkeypatch
+    ):
         slot = _Slot()
         seen: list[ToolOptions] = []
 
@@ -104,7 +107,8 @@ class TestTagWriteReprobe:
         source.write_bytes(b"source")
 
         metadata.write_metadata_tags(
-            source, tmp_path / "b.flac", {"title": "New"}, options=ToolOptions(held=slot))
+            source, tmp_path / "b.flac", {"title": "New"}, options=ToolOptions(held=slot)
+        )
 
         assert len(seen) == 1
         assert seen[0].held is slot

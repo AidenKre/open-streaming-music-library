@@ -32,10 +32,23 @@ from tests.tool_call_capture import tool_call
 SECRET = "secret-dir-name"
 
 
-def _probe_json(*, format_name="flac", codec="flac", duration="12.5", tags=None,
-                streams=None, bit_rate="900000", sample_rate="44100", channels=2):
-    audio = {"codec_type": "audio", "codec_name": codec, "sample_rate": sample_rate,
-             "channels": channels}
+def _probe_json(
+    *,
+    format_name="flac",
+    codec="flac",
+    duration="12.5",
+    tags=None,
+    streams=None,
+    bit_rate="900000",
+    sample_rate="44100",
+    channels=2,
+):
+    audio = {
+        "codec_type": "audio",
+        "codec_name": codec,
+        "sample_rate": sample_rate,
+        "channels": channels,
+    }
     if duration is not None:
         audio["duration"] = duration
     if bit_rate is not None:
@@ -70,11 +83,20 @@ def _source(tmp_path) -> Path:
 
 
 def test_a_flac_upload_is_described_by_versioned_json(tmp_path):
-    run = _ok(_probe_json(tags={
-        "TITLE": "Airbag", "Artist": "Radiohead", "album": "OK Computer",
-        "album_artist": "Radiohead", "date": "1997-05-21", "genre": "Rock",
-        "track": "1/12", "disc": "1/1",
-    }))
+    run = _ok(
+        _probe_json(
+            tags={
+                "TITLE": "Airbag",
+                "Artist": "Radiohead",
+                "album": "OK Computer",
+                "album_artist": "Radiohead",
+                "date": "1997-05-21",
+                "genre": "Rock",
+                "track": "1/12",
+                "disc": "1/1",
+            }
+        )
+    )
 
     detected = probe_upload(_source(tmp_path), run=run)
 
@@ -89,9 +111,15 @@ def test_a_flac_upload_is_described_by_versioned_json(tmp_path):
         "channels": 2,
         "has_album_art": False,
         "tags": {
-            "title": "Airbag", "artist": "Radiohead", "album": "OK Computer",
-            "album_artist": "Radiohead", "date": "1997-05-21", "year": 1997,
-            "genre": "Rock", "track_number": 1, "disc_number": 1,
+            "title": "Airbag",
+            "artist": "Radiohead",
+            "album": "OK Computer",
+            "album_artist": "Radiohead",
+            "date": "1997-05-21",
+            "year": 1997,
+            "genre": "Rock",
+            "track_number": 1,
+            "disc_number": 1,
         },
     }
 
@@ -109,9 +137,15 @@ def test_a_flac_upload_is_described_by_versioned_json(tmp_path):
     ],
 )
 def test_the_mime_comes_from_the_probed_container_and_codec(tmp_path, format_name, codec, mime):
-    detected = probe_upload(_source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec)))
+    detected = probe_upload(
+        _source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec))
+    )
 
-    assert (detected["container"], detected["codec"], detected["mime"]) == (format_name, codec, mime)
+    assert (detected["container"], detected["codec"], detected["mime"]) == (
+        format_name,
+        codec,
+        mime,
+    )
 
 
 @pytest.mark.parametrize(
@@ -129,7 +163,10 @@ def test_an_unsupported_container_or_codec_is_refused_for_good(tmp_path, format_
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec)))
 
-    assert (caught.value.error.code, caught.value.error.retryable) == ("upload_unsupported_audio", False)
+    assert (caught.value.error.code, caught.value.error.retryable) == (
+        "upload_unsupported_audio",
+        False,
+    )
 
 
 @pytest.mark.parametrize(
@@ -139,9 +176,21 @@ def test_an_unsupported_container_or_codec_is_refused_for_good(tmp_path, format_
         CaptureResult(0, b"not json", ""),
         CaptureResult(0, b"[]", ""),
         CaptureResult(0, json.dumps({"format": {"format_name": "image2"}}).encode(), ""),
-        CaptureResult(0, json.dumps(_probe_json(streams=[
-            {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}},
-        ])).encode(), ""),
+        CaptureResult(
+            0,
+            json.dumps(
+                _probe_json(
+                    streams=[
+                        {
+                            "codec_type": "video",
+                            "codec_name": "mjpeg",
+                            "disposition": {"attached_pic": 1},
+                        },
+                    ]
+                )
+            ).encode(),
+            "",
+        ),
     ],
     ids=["exit-1", "not-json", "not-an-object", "no-streams", "no-audio-stream"],
 )
@@ -149,21 +198,34 @@ def test_something_that_is_not_audio_is_invalid_for_good(tmp_path, result):
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=FakeRun(result=result))
 
-    assert (caught.value.error.code, caught.value.error.retryable) == ("upload_invalid_audio", False)
+    assert (caught.value.error.code, caught.value.error.retryable) == (
+        "upload_invalid_audio",
+        False,
+    )
 
 
 @pytest.mark.parametrize(
     "format_name, codec",
-    [("ogg", "opus"), ("aiff", "pcm_s16be"), ("wv", "wavpack"), ("ape", "ape"), ("asf", "wmav2"),
-     ("dsf", "dsd_lsbf_planar")],
+    [
+        ("ogg", "opus"),
+        ("aiff", "pcm_s16be"),
+        ("wv", "wavpack"),
+        ("ape", "ape"),
+        ("asf", "wmav2"),
+        ("dsf", "dsd_lsbf_planar"),
+    ],
     ids=["ogg-opus", "aiff", "wavpack", "ape", "wma", "dsf"],
 )
 def test_a_known_audio_container_the_probe_opens_but_the_server_does_not_take_is_unsupported(
-        tmp_path, format_name, codec):
+    tmp_path, format_name, codec
+):
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=_ok(_probe_json(format_name=format_name, codec=codec)))
 
-    assert (caught.value.error.code, caught.value.error.retryable) == ("upload_unsupported_audio", False)
+    assert (caught.value.error.code, caught.value.error.retryable) == (
+        "upload_unsupported_audio",
+        False,
+    )
 
 
 def test_unknown_bytes_and_an_unreadable_file_stay_invalid_when_the_probe_fails(tmp_path):
@@ -218,11 +280,16 @@ def test_a_probe_killed_by_a_stop_or_cancel_is_an_interruption_not_a_verdict(tmp
 
 
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGSEGV], ids=["stopped", "crashed"])
-def test_a_probe_stopped_or_crashed_by_another_signal_is_retryable_and_not_the_files_fault(tmp_path, sig):
+def test_a_probe_stopped_or_crashed_by_another_signal_is_retryable_and_not_the_files_fault(
+    tmp_path, sig
+):
     with pytest.raises(ValidationFailed) as caught:
         probe_upload(_source(tmp_path), run=FakeRun(result=CaptureResult(-sig, b"", "")))
 
-    assert (caught.value.error.code, caught.value.error.retryable) == ("upload_validation_failed", True)
+    assert (caught.value.error.code, caught.value.error.retryable) == (
+        "upload_validation_failed",
+        True,
+    )
 
 
 def test_the_probe_output_is_bounded_like_the_library_probe_of_the_same_file(tmp_path):
@@ -239,7 +306,9 @@ def test_the_probe_runs_once_through_the_runner_with_a_timeout_and_bounded_outpu
     registry = object()
     run = _ok(_probe_json())
 
-    probe_upload(source, run=run, options=ToolOptions(registry=registry, job_id=("upload", 7)), timeout_s=3)
+    probe_upload(
+        source, run=run, options=ToolOptions(registry=registry, job_id=("upload", 7)), timeout_s=3
+    )
 
     [(cmd, kwargs)] = run.calls
     assert cmd[0] == "ffprobe" and cmd[-1] == str(source)
@@ -301,15 +370,34 @@ def _source_once(tmp_path, run) -> Path:
 def test_a_real_flac_is_probed_by_the_real_tool(tmp_path):
     path = tmp_path / "source"
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi",
-         "-i", "sine=frequency=440:sample_rate=44100:duration=1",
-         "-metadata", "title=Probe Me", "-c:a", "flac", "-f", "flac", str(path)],
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=44100:duration=1",
+            "-metadata",
+            "title=Probe Me",
+            "-c:a",
+            "flac",
+            "-f",
+            "flac",
+            str(path),
+        ],
         check=True,
     )
 
     detected = probe_upload(path)
 
-    assert (detected["container"], detected["codec"], detected["mime"]) == ("flac", "flac", "audio/flac")
+    assert (detected["container"], detected["codec"], detected["mime"]) == (
+        "flac",
+        "flac",
+        "audio/flac",
+    )
     assert detected["tags"]["title"] == "Probe Me"
     assert detected["sample_rate_hz"] == 44100
     assert detected["duration_s"] == pytest.approx(1.0, abs=0.05)

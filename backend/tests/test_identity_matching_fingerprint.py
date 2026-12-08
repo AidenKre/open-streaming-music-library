@@ -33,19 +33,35 @@ def printed(db, music, name, items=BASE, *, state="current", duration=200.0, own
     only for matching, with a stored print in ``state`` (no blob for too_short)."""
     path = music / f"{name}.flac"
     path.write_bytes(name.encode())
-    uuid_id = add_track(db, path, owner_id=owner_id,
-                        identity={"exact_state": "current", "exact_kind": KIND_PCM,
-                                  "exact_digest": bytes_digest(path), "sample_rate_hz": 44100,
-                                  "channels": 2, "fp_state": state, "fp_algorithm": ALGO})
+    uuid_id = add_track(
+        db,
+        path,
+        owner_id=owner_id,
+        identity={
+            "exact_state": "current",
+            "exact_kind": KIND_PCM,
+            "exact_digest": bytes_digest(path),
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "fp_state": state,
+            "fp_algorithm": ALGO,
+        },
+    )
     if items is not None:
-        sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-                "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
-            (uuid_id, ALGO, duration, len(items), pack_fingerprint(items)))
+        sql(
+            db,
+            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
+            "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
+            (uuid_id, ALGO, duration, len(items), pack_fingerprint(items)),
+        )
     return uuid_id
 
 
 def pairs(db):
-    return {frozenset((r["uuid_a"], r["uuid_b"])): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")}
+    return {
+        frozenset((r["uuid_a"], r["uuid_b"])): r
+        for r in sql(db, "SELECT * FROM track_duplicate_candidates")
+    }
 
 
 def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(db, music):
@@ -56,7 +72,12 @@ def test_two_tracks_with_the_same_print_get_one_strong_fingerprint_pair(db, musi
 
     [row] = pairs(db).values()
     assert {row["uuid_a"], row["uuid_b"]} == {x, y}
-    assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == ("fingerprint", 1, 1.0, "open")
+    assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == (
+        "fingerprint",
+        1,
+        1.0,
+        "open",
+    )
     assert row["matcher_version"] == V1
     assert identity(db, x)["match_state"] == identity(db, y)["match_state"] == "current"
 
@@ -149,7 +170,12 @@ def test_the_subjects_stored_print_is_read_for_its_owner_only(db, music):
     stored = db.get_identity_fingerprint(x, owner_id=db.owner_id)
 
     assert (stored.state, stored.backend, stored.algorithm, stored.duration_s, stored.items) == (
-        "current", "fpcalc", ALGO, 201.5, BASE)
+        "current",
+        "fpcalc",
+        ALGO,
+        201.5,
+        BASE,
+    )
     assert db.get_identity_fingerprint(x, owner_id=other) is None
     assert db.get_identity_fingerprint("no-such-uuid", owner_id=db.owner_id) is None
 
@@ -162,8 +188,14 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db, music
     sql(db, "UPDATE track_audio_identity SET fp_state = 'pending' WHERE uuid_id = ?", (x,))
 
     stored = db.store_duplicate_candidates(
-        x, generation=row["generation"], exact_state=row["exact_state"], fp_state="current",
-        matches=(), matcher_version=V1, now=1, owner_id=db.owner_id,
+        x,
+        generation=row["generation"],
+        exact_state=row["exact_state"],
+        fp_state="current",
+        matches=(),
+        matcher_version=V1,
+        now=1,
+        owner_id=db.owner_id,
     )
 
     assert stored is False

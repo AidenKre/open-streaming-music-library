@@ -135,9 +135,7 @@ class SchemaPart(DatabaseCore):
                     shutil.copyfile(wal, tmp / wal.name)
                     copy_stage = None
                     mode = "ro"
-                conn = sqlite3.connect(
-                    f"file:{quote(str(read_path))}?mode={mode}", uri=True
-                )
+                conn = sqlite3.connect(f"file:{quote(str(read_path))}?mode={mode}", uri=True)
                 stack.callback(conn.close)  # runs before the temp dir goes
                 version = conn.execute("PRAGMA user_version").fetchone()[0]
                 tables = conn.execute("SELECT count(*) FROM sqlite_master").fetchone()[0]
@@ -183,8 +181,7 @@ class SchemaPart(DatabaseCore):
         version = self._existing_schema_version(ending=ADMIN_TOOL_ENDING)
         if version is None:
             raise DatabaseMissing(
-                f"No database at {self.context.database_path}; "
-                "start the server once to create it."
+                f"No database at {self.context.database_path}; start the server once to create it."
             )
         self._refuse_unless_current(version)
 
@@ -226,9 +223,7 @@ class SchemaPart(DatabaseCore):
                 steps[current](conn)
                 advanced = conn.execute("PRAGMA user_version").fetchone()[0]
                 if advanced <= current:
-                    raise RuntimeError(
-                        f"Schema step {current} did not advance user_version"
-                    )
+                    raise RuntimeError(f"Schema step {current} did not advance user_version")
                 current = advanced
             if current != self.LATEST_SCHEMA_VERSION:
                 raise RuntimeError(
@@ -257,9 +252,7 @@ class SchemaPart(DatabaseCore):
     def read_setting(self, key: str) -> str | None:
         """The stored value, or None when there is no row. Raises on any error."""
         with self._connection() as conn:
-            row = conn.execute(
-                "SELECT value FROM app_settings WHERE key = ?", (key,)
-            ).fetchone()
+            row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (key,)).fetchone()
             return row[0] if row else None
 
     def get_setting(self, key: str) -> str | None:

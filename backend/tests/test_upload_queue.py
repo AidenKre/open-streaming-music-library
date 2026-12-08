@@ -49,20 +49,55 @@ def user(db, name: str) -> int:
 _n = iter(range(1, 10_000_000))
 
 
-def item(db, owner: int, *, progress_at: int = 1000, state: str = "validating", auto_import: int = 0,
-         batch: str = "b", uuid: str | None = None, source: str | None = "/staged/source",
-         parent: str | None = None, key: str = "", kind: str = "audio", lease: str | None = None,
-         cancel: int = 0, hold: str | None = None) -> str:
+def item(
+    db,
+    owner: int,
+    *,
+    progress_at: int = 1000,
+    state: str = "validating",
+    auto_import: int = 0,
+    batch: str = "b",
+    uuid: str | None = None,
+    source: str | None = "/staged/source",
+    parent: str | None = None,
+    key: str = "",
+    kind: str = "audio",
+    lease: str | None = None,
+    cancel: int = 0,
+    hold: str | None = None,
+) -> str:
     n = next(_n)
     uuid = uuid or f"item-{n:07d}"
-    run(db, "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-            " VALUES (?, ?, 0, 0)", (owner, batch))
-    run(db, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, kind, filename,"
-            " selection_index, member_order_key, expected_bytes, expected_sha256, source_path, state,"
-            " lease_boot_id, cancel_requested, created_at, updated_at, progress_at, auto_import, hold_reason)"
-            " VALUES (?, ?, ?, ?, ?, 'f', ?, ?, 1, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)",
-        (owner, uuid, batch, parent, kind, n, key, f"{n:064x}", source, state, lease, cancel,
-         progress_at, auto_import, hold))
+    run(
+        db,
+        "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
+        " VALUES (?, ?, 0, 0)",
+        (owner, batch),
+    )
+    run(
+        db,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, kind, filename,"
+        " selection_index, member_order_key, expected_bytes, expected_sha256, source_path, state,"
+        " lease_boot_id, cancel_requested, created_at, updated_at, progress_at, auto_import, hold_reason)"
+        " VALUES (?, ?, ?, ?, ?, 'f', ?, ?, 1, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)",
+        (
+            owner,
+            uuid,
+            batch,
+            parent,
+            kind,
+            n,
+            key,
+            f"{n:064x}",
+            source,
+            state,
+            lease,
+            cancel,
+            progress_at,
+            auto_import,
+            hold,
+        ),
+    )
     return uuid
 
 
@@ -93,10 +128,18 @@ def test_users_take_turns(db):
     alexs = [item(db, alex, progress_at=p) for p in (10, 11, 12)]
     turns = Turns()
 
-    got = [claimed(db, level="interactive", turns=turns.order, served=turns.served) for _ in range(6)]
+    got = [
+        claimed(db, level="interactive", turns=turns.order, served=turns.served) for _ in range(6)
+    ]
 
-    assert got == [(sam, sams[0]), (alex, alexs[0]), (sam, sams[1]), (alex, alexs[1]),
-                   (sam, sams[2]), (alex, alexs[2])]
+    assert got == [
+        (sam, sams[0]),
+        (alex, alexs[0]),
+        (sam, sams[1]),
+        (alex, alexs[1]),
+        (sam, sams[2]),
+        (alex, alexs[2]),
+    ]
     assert turns.calls == [sam, alex, sam, alex, sam, alex]
 
 
@@ -107,13 +150,24 @@ def test_served_is_told_the_owner_once_before_the_claim_commits(db):
     seen = []
 
     def served(owner):
-        seen.append((owner, run(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?",
-                                (mine,))[0]["lease_boot_id"]))
+        seen.append(
+            (
+                owner,
+                run(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?", (mine,))[0][
+                    "lease_boot_id"
+                ],
+            )
+        )
         turns.served(owner)
 
     assert claimed(db, level="interactive", turns=turns.order, served=served) == (sam, mine)
     assert seen == [(sam, None)]
-    assert run(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?", (mine,))[0]["lease_boot_id"] == BOOT
+    assert (
+        run(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?", (mine,))[0][
+            "lease_boot_id"
+        ]
+        == BOOT
+    )
 
     assert claimed(db, level="interactive", turns=turns.order, served=served) is None
     assert seen == [(sam, None)]
@@ -240,7 +294,9 @@ def test_the_claim_needs_nothing_from_the_services(tmp_path, monkeypatch):
             del sys.modules[name]
         q = importlib.import_module("app.database.upload_queue")
         assert callable(q._claim_upload_validation_in)
-        loaded = sorted(m for m in sys.modules if m == "app.services" or m.startswith("app.services."))
+        loaded = sorted(
+            m for m in sys.modules if m == "app.services" or m.startswith("app.services.")
+        )
         assert not loaded, loaded
 
 
@@ -275,7 +331,9 @@ def _measured_claim(db, *, level):
 
 
 def _world(tmp_path, name, *, big: int, opened: ExitStack):
-    database = Database(DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL))
+    database = Database(
+        DatabaseContext(database_path=tmp_path / f"{name}.sqlite", init_sql_path=INIT_SQL)
+    )
     assert database.initialize()
     database.hold_open()
     opened.callback(database.close)
@@ -283,8 +341,11 @@ def _world(tmp_path, name, *, big: int, opened: ExitStack):
     fill_user(database, owner_id=owners[0], items=big)
     for owner in owners[1:]:
         fill_user(database, owner_id=owner, items=2)
-    run(database, "UPDATE upload_items SET state = 'validating', source_path = '/staged/source',"
-                  " auto_import = 1")
+    run(
+        database,
+        "UPDATE upload_items SET state = 'validating', source_path = '/staged/source',"
+        " auto_import = 1",
+    )
     return database, owners
 
 
@@ -298,7 +359,9 @@ def test_each_probe_is_an_index_search_and_a_large_queue_costs_no_more(tmp_path)
 def _compare_worlds(small, large, owners):
     results = {}
     for name, database in (("small", small), ("large", large)):
-        nothing, empty_steps, empty_plans, empty_counts = _measured_claim(database, level="interactive")
+        nothing, empty_steps, empty_plans, empty_counts = _measured_claim(
+            database, level="interactive"
+        )
         got, found_steps, found_plans, _ = _measured_claim(database, level="bulk")
         assert nothing is None
         assert got is not None and got["owner_id"] == owners[0]
@@ -340,13 +403,17 @@ def test_the_ready_count_reads_the_widened_index(db):
     finally:
         conn.close()
     for plan in plans:
-        assert any("idx_upload_items_owner_state (owner_id=? AND state=? AND auto_import=?)" in d
-                   for d in plan), plan
+        assert any(
+            "idx_upload_items_owner_state (owner_id=? AND state=? AND auto_import=?)" in d
+            for d in plan
+        ), plan
         assert not any(d.startswith("SCAN upload_items") for d in plan), plan
 
 
 def _lease(db, uuid):
-    return run(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?", (uuid,))[0]["lease_boot_id"]
+    return run(db, "SELECT lease_boot_id FROM upload_items WHERE item_uuid = ?", (uuid,))[0][
+        "lease_boot_id"
+    ]
 
 
 def test_an_empty_claim_opens_no_write_transaction(db):
@@ -464,7 +531,11 @@ def test_a_row_taken_by_another_boot_between_the_read_and_the_lock_is_not_stampe
     def turns(ids):
         leases.append(_lease(db, only))  # what each read of the claim starts from
         # The claim's read snapshot is open: this write is not in what it reads.
-        run(db, "UPDATE upload_items SET lease_boot_id = 'another-boot' WHERE item_uuid = ?", (only,))
+        run(
+            db,
+            "UPDATE upload_items SET lease_boot_id = 'another-boot' WHERE item_uuid = ?",
+            (only,),
+        )
         return list(ids)
 
     # The claim reads again; another boot's lease is work, so that read's claim takes it.
@@ -482,7 +553,11 @@ def _agrees(db):
         got = db.claim_upload_validation(boot_id=BOOT, level=at)
         takes[at] = got is not None
         if got is not None:
-            run(db, "UPDATE upload_items SET lease_boot_id = NULL WHERE item_uuid = ?", (got["item_uuid"],))
+            run(
+                db,
+                "UPDATE upload_items SET lease_boot_id = NULL WHERE item_uuid = ?",
+                (got["item_uuid"],),
+            )
     expected = "interactive" if takes["interactive"] else "bulk" if takes["bulk"] else None
     assert level == expected, (level, takes)
     return level
@@ -501,7 +576,11 @@ def test_the_level_agrees_with_the_claim(db):
     ready(db, sam, 20)
     assert _agrees(db) == "bulk"  # twenty ready: the reviewed item is bulk now
 
-    run(db, "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid IN (?, ?)", (fast, reviewed))
+    run(
+        db,
+        "UPDATE upload_items SET cancel_requested = 1 WHERE item_uuid IN (?, ?)",
+        (fast, reviewed),
+    )
     assert _agrees(db) is None
 
     item(db, alex, lease=BOOT)
@@ -568,7 +647,9 @@ def test_an_emptied_queue_leaves_a_waiting_worker_idle(db):
         waiting.join(10)
 
 
-def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_between_chunks(db, monkeypatch):
+def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_between_chunks(
+    db, monkeypatch
+):
     from contextlib import contextmanager
 
     from app.core.upload_states import CANCELLABLE
@@ -579,8 +660,16 @@ def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_betwe
     children = [f"00000000-0000-4000-8000-00000000000{n}" for n in (1, 2, 3)]
     item(db, sam, uuid=parent, kind="zip", state="expanded", progress_at=1, auto_import=1)
     for n, child in enumerate(children, start=1):
-        item(db, sam, uuid=child, parent=parent, key=f"{n:04d}", progress_at=1 + n, auto_import=1,
-             lease="b" if n == 3 else None)
+        item(
+            db,
+            sam,
+            uuid=child,
+            parent=parent,
+            key=f"{n:04d}",
+            progress_at=1 + n,
+            auto_import=1,
+            lease="b" if n == 3 else None,
+        )
 
     real = db._connection
     writes: list[bool] = []
@@ -593,8 +682,9 @@ def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_betwe
             if len(writes) == 2:
                 # Between the cancel's first and second transaction, a checker of another boot asks.
                 seen["claim"] = db.claim_upload_validation(boot_id="other", level=None)
-                seen["in_flight"] = run(db, "SELECT state FROM upload_items WHERE item_uuid = ?",
-                                        (children[2],))[0]["state"]
+                seen["in_flight"] = run(
+                    db, "SELECT state FROM upload_items WHERE item_uuid = ?", (children[2],)
+                )[0]["state"]
         with real(commit=commit, **kw) as conn:
             yield conn
 
@@ -605,5 +695,8 @@ def test_cancelling_an_expanded_archive_leaves_none_of_its_files_claimable_betwe
     assert len(writes) >= 2
     assert seen["claim"] is None
     assert seen["in_flight"] == "cancelled"  # the check in flight is cancelled with the first chunk
-    assert run(db, "SELECT state FROM upload_items WHERE item_uuid = ?", (children[2],))[0]["state"] == "cancelled"
+    assert (
+        run(db, "SELECT state FROM upload_items WHERE item_uuid = ?", (children[2],))[0]["state"]
+        == "cancelled"
+    )
     assert set(children) <= set(cancelled)

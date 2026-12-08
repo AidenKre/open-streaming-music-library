@@ -48,7 +48,10 @@ logger = logging.getLogger("app.services.track_editor")
 
 
 def finish_track_journal_rows(
-    library: Library, uuid_id: str, music_library_dir: Path, identity_signal,
+    library: Library,
+    uuid_id: str,
+    music_library_dir: Path,
+    identity_signal,
     pending_old_masters,
 ) -> None:
     """Finish this track's kept journal rows at runtime (``reconcile_one``).
@@ -58,13 +61,17 @@ def finish_track_journal_rows(
             continue
         try:
             reconcile_one(
-                library.unbound_database, entry, music_library_dir, identity_signal,
+                library.unbound_database,
+                entry,
+                music_library_dir,
+                identity_signal,
                 pending_old_masters=pending_old_masters,
             )
         except Exception as e:
             logger.warning(
                 "could not finish kept journal entry %s: %s",
-                entry["id"], type(e).__name__,
+                entry["id"],
+                type(e).__name__,
             )
 
 
@@ -81,8 +88,12 @@ def reached_durable_point(database: Database, *, wait: bool = True) -> bool:
 
 
 def reconcile_one(
-    database: Database, entry: dict, music_library_dir: Path, identity_signal=None,
-    *, pending_old_masters: Optional["PendingOldMasters"] = None,
+    database: Database,
+    entry: dict,
+    music_library_dir: Path,
+    identity_signal=None,
+    *,
+    pending_old_masters: Optional["PendingOldMasters"] = None,
 ) -> None:
     # Recovery while the server is up (startup settles rows in ``journal_settle``):
     # it never deletes a library file and never places converted bytes (rows that
@@ -91,7 +102,11 @@ def reconcile_one(
     intent = entry["intent"]
     if intent == "relocate":
         _reconcile_relocate(
-            database, entry, root, identity_signal, pending_old_masters=pending_old_masters,
+            database,
+            entry,
+            root,
+            identity_signal,
+            pending_old_masters=pending_old_masters,
         )
     elif intent == "inplace":
         _reconcile_inplace(database, entry, identity_signal)
@@ -101,7 +116,11 @@ def reconcile_one(
         # same-codec re-encode (path unchanged) is exactly _reconcile_inplace.
         if entry["new_path"] and entry["new_path"] != entry["old_path"]:
             _reconcile_relocate(
-                database, entry, root, identity_signal, pending_old_masters=pending_old_masters,
+                database,
+                entry,
+                root,
+                identity_signal,
+                pending_old_masters=pending_old_masters,
             )
         else:
             _reconcile_inplace(database, entry, identity_signal)
@@ -110,9 +129,7 @@ def reconcile_one(
         database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
 
 
-def row_root(
-    database: Database, entry: dict, music_library_dir: Path, check=assert_within
-) -> Path:
+def row_root(database: Database, entry: dict, music_library_dir: Path, check=assert_within) -> Path:
     """The row owner's library root, after ``check`` shows that every path of the
     row lies inside it (the staged copy inside the staging dir); before any disk
     touch. Startup checks the entries themselves (``assert_name_within``): it
@@ -130,9 +147,10 @@ def mark_identity_stale(database: Database, entry: dict, identity_signal) -> Non
     """Mark by the journal intent (convert -> every layer, else tag_write), in the
     row owner's own short txn, then wake the worker if a row was marked."""
     reason = "conversion" if entry["intent"] == "convert" else "tag_write"
-    if database.mark_audio_identity_stale(
-        entry["uuid_id"], reason, owner_id=entry["owner_id"]
-    ) and identity_signal is not None:
+    if (
+        database.mark_audio_identity_stale(entry["uuid_id"], reason, owner_id=entry["owner_id"])
+        and identity_signal is not None
+    ):
         identity_signal.notify()
 
 
@@ -196,13 +214,15 @@ def _defer_unlink(path: str, current: Optional[str], entry: dict) -> None:
     """Runtime recovery never deletes a library file: raise if a file that is not
     the track's master sits at ``path`` (the row waits for startup)."""
     if os.path.lexists(path) and not is_current_master(path, current):
-        raise JournalRecoveryDeferred(
-            f"journal entry {entry['id']} waits for startup recovery"
-        )
+        raise JournalRecoveryDeferred(f"journal entry {entry['id']} waits for startup recovery")
 
 
 def _finish_old_master_at_runtime(
-    database: Database, entry: dict, old_path: str, current: str, root: Path,
+    database: Database,
+    entry: dict,
+    old_path: str,
+    current: str,
+    root: Path,
     pending_old_masters: Optional[PendingOldMasters],
 ) -> None:
     """Delete an old master this process remembered, once the commit is durable
@@ -227,15 +247,17 @@ def _finish_old_master_at_runtime(
 
 
 def _reconcile_relocate(
-    database: Database, entry: dict, root: Path, identity_signal=None,
-    *, pending_old_masters: Optional["PendingOldMasters"] = None,
+    database: Database,
+    entry: dict,
+    root: Path,
+    identity_signal=None,
+    *,
+    pending_old_masters: Optional["PendingOldMasters"] = None,
 ) -> None:
     # Whether the DB commit landed is the source of truth: if file_path == the
     # journal's new_path the move is durable → finish (delete the old master);
     # otherwise the move never committed → revert (delete the new copy, keep old).
-    current = database.get_track_file_path(
-        entry["uuid_id"], owner_id=entry["owner_id"]
-    )
+    current = database.get_track_file_path(entry["uuid_id"], owner_id=entry["owner_id"])
     old_path, new_path, temp_path = entry["old_path"], entry["new_path"], entry["temp_path"]
     if current is not None and current == new_path:
         if not (is_regular_file(new_path) and not _temp_present(entry)):
@@ -245,7 +267,8 @@ def _reconcile_relocate(
         if (
             old_path
             and not database.track_path_in_use(
-                old_path, owner_id=ANY_OWNER, exclude_uuid=entry["uuid_id"])
+                old_path, owner_id=ANY_OWNER, exclude_uuid=entry["uuid_id"]
+            )
             and not is_current_master(old_path, current)
         ):
             _finish_old_master_at_runtime(
@@ -254,9 +277,8 @@ def _reconcile_relocate(
         mark_identity_stale(database, entry, identity_signal)
     else:
         if (
-            (_temp_present(entry) or (new_path and os.path.lexists(new_path)))
-            and not is_regular_file(current)
-        ):
+            _temp_present(entry) or (new_path and os.path.lexists(new_path))
+        ) and not is_regular_file(current):
             raise JournalOwnershipUnproven("the track's file is missing")
         if new_path:
             # Revert: delete the new copy only when it is shown to be this row's own.
@@ -324,20 +346,14 @@ def _reconcile_inplace(database: Database, entry: dict, identity_signal=None) ->
         # Its job's own swap failed: only the next start may settle the row (it
         # proves the swap, bumps the revision and settles the job), also when the
         # staged file has gone missing meanwhile.
-        raise JournalRecoveryDeferred(
-            f"journal entry {entry['id']} waits for startup recovery"
-        )
+        raise JournalRecoveryDeferred(f"journal entry {entry['id']} waits for startup recovery")
     # The DB is already committed for in-place; only the atomic replace may be
     # pending. If the staged temp still exists, redo it; otherwise it's done.
     if temp_path and old_path and Path(temp_path).exists():
         if convert:
             # Converted bytes change the audio; only startup evicts encoded caches.
-            raise JournalRecoveryDeferred(
-                f"journal entry {entry['id']} waits for startup recovery"
-            )
-        current = database.get_track_file_path(
-            entry["uuid_id"], owner_id=entry["owner_id"]
-        )
+            raise JournalRecoveryDeferred(f"journal entry {entry['id']} waits for startup recovery")
+        current = database.get_track_file_path(entry["uuid_id"], owner_id=entry["owner_id"])
         if current != old_path:
             # The track moved on (or is gone): the staged bytes are stale and
             # old_path may now hold another track. Drop the temp, write nothing,
@@ -346,14 +362,13 @@ def _reconcile_inplace(database: Database, entry: dict, identity_signal=None) ->
                 raise JournalOwnershipUnproven("the track's file is missing")
             logger.warning(
                 "journal entry %s: track no longer at its recorded path; "
-                "discarding its staged temp", entry["id"],
+                "discarding its staged temp",
+                entry["id"],
             )
             Path(temp_path).unlink(missing_ok=True)
             database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
             return
-        if database.track_path_in_use(
-            old_path, owner_id=ANY_OWNER, exclude_uuid=entry["uuid_id"]
-        ):
+        if database.track_path_in_use(old_path, owner_id=ANY_OWNER, exclude_uuid=entry["uuid_id"]):
             # Another track's file is at the path (this track's master vanished
             # and something else landed there): never write over it.
             raise JournalOwnershipUnproven("another track's file is at the path")
@@ -363,9 +378,7 @@ def _reconcile_inplace(database: Database, entry: dict, identity_signal=None) ->
     if convert and _conversion_file_unproven(database, entry):
         # The catalog may hold the converted columns over the original: only the
         # next start, which reads the file, may settle the row (every runtime path).
-        raise _ConversionFileUnproven(
-            f"journal entry {entry['id']} waits for startup recovery"
-        )
+        raise _ConversionFileUnproven(f"journal entry {entry['id']} waits for startup recovery")
     mark_identity_stale(database, entry, identity_signal)
     database.delete_journal_entry(entry["id"], owner_id=entry["owner_id"])
 
@@ -417,7 +430,12 @@ def swap_waits_for_start(library: Library, uuid_id: str) -> bool:
 
 
 def finish_kept_journal_rows(
-    database, music_library_dir, track_locks, identity_signal=None, *, reported=None,
+    database,
+    music_library_dir,
+    track_locks,
+    identity_signal=None,
+    *,
+    reported=None,
     pending_old_masters=None,
 ) -> int:
     """Finish journal rows kept after a failed identity mark, in a running server.
@@ -446,17 +464,22 @@ def finish_kept_journal_rows(
             continue
         try:
             current = next(
-                (e for e in database.list_journal_entries(owner_id=ANY_OWNER) if e["id"] == entry["id"]),
+                (
+                    e
+                    for e in database.list_journal_entries(owner_id=ANY_OWNER)
+                    if e["id"] == entry["id"]
+                ),
                 None,
             )
             if current is None or (_temp_present(current) and current["intent"] != "inplace"):
                 continue
-            if database.is_pending_deletion(
-                current["uuid_id"], owner_id=current["owner_id"]
-            ):
+            if database.is_pending_deletion(current["uuid_id"], owner_id=current["owner_id"]):
                 continue
             reconcile_one(
-                database, current, music_library_dir, identity_signal,
+                database,
+                current,
+                music_library_dir,
+                identity_signal,
                 pending_old_masters=pending_old_masters,
             )
             finished += 1
@@ -472,7 +495,9 @@ def finish_kept_journal_rows(
                     reported.add(_row_key(entry))
         except Exception as e:  # noqa: BLE001 - the row stays for the next pass or startup
             if reported is None or _row_key(entry) not in reported:
-                logger.warning("journal finish failed for entry %s: %s", entry["id"], type(e).__name__)
+                logger.warning(
+                    "journal finish failed for entry %s: %s", entry["id"], type(e).__name__
+                )
                 if reported is not None:
                     reported.add(_row_key(entry))
         finally:

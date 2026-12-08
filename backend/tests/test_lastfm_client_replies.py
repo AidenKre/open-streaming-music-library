@@ -10,7 +10,14 @@ import pytest
 
 from app.services.lastfm_client import AnswerKind, LastfmClient
 from tests import lastfm_secrets as planted
-from tests.lastfm_fake import FakeLastfm, make_config, ok_now_playing, ok_session, ok_token, xml_reply
+from tests.lastfm_fake import (
+    FakeLastfm,
+    make_config,
+    ok_now_playing,
+    ok_session,
+    ok_token,
+    xml_reply,
+)
 
 
 def _client(fake: FakeLastfm) -> LastfmClient:
@@ -121,10 +128,20 @@ def test_legal_whitespace_characters_survive_the_retry():
         '<lfm status="ok"></lfm>',  # ok but no token
         '<lfm status="ok"><token></token></lfm>',  # ok but an empty token
         '<lfm status="ok"><token>  </token></lfm>',
-        '<lfm><token>abc</token></lfm>',  # no status
+        "<lfm><token>abc</token></lfm>",  # no status
         '<lfm status="maybe"><token>abc</token></lfm>',
     ],
-    ids=["empty", "text", "truncated", "html", "no token", "empty token", "blank token", "no status", "odd status"],
+    ids=[
+        "empty",
+        "text",
+        "truncated",
+        "html",
+        "no token",
+        "empty token",
+        "blank token",
+        "no status",
+        "odd status",
+    ],
 )
 def test_a_200_that_cannot_be_read_as_a_token_is_try_later(body):
     fake = FakeLastfm(xml_reply(body))
@@ -172,7 +189,8 @@ def test_the_answer_reprs_never_show_a_token_or_session_key():
 
 
 @pytest.mark.parametrize(
-    "encoding", ["bogus", "utf-7", "shift_jis", "utf-32", "rot13", "hex", "idna", "punycode", "undefined"]
+    "encoding",
+    ["bogus", "utf-7", "shift_jis", "utf-32", "rot13", "hex", "idna", "punycode", "undefined"],
 )
 @pytest.mark.parametrize(
     ("body", "kind"),
@@ -193,7 +211,9 @@ def test_a_reply_declaring_an_unusable_encoding_is_read_as_utf8_on_the_retry(enc
 
 def test_numeric_references_to_illegal_characters_are_stripped_on_the_retry():
     fake = FakeLastfm(
-        xml_reply('<lfm status="ok"><session><name>so&#1;me&#x1F;one&#0;</name><key>k&#x0b;2</key></session></lfm>')
+        xml_reply(
+            '<lfm status="ok"><session><name>so&#1;me&#x1F;one&#0;</name><key>k&#x0b;2</key></session></lfm>'
+        )
     )
 
     result = _client(fake).get_session(planted.TOKEN)
@@ -204,7 +224,9 @@ def test_numeric_references_to_illegal_characters_are_stripped_on_the_retry():
 
 def test_numeric_references_to_legal_characters_are_kept():
     fake = FakeLastfm(
-        xml_reply('<lfm status="ok"><session><name>Bj&#246;rk&#x1;&#38;Co</name><key>k</key></session></lfm>')
+        xml_reply(
+            '<lfm status="ok"><session><name>Bj&#246;rk&#x1;&#38;Co</name><key>k</key></session></lfm>'
+        )
     )
 
     result = _client(fake).get_session(planted.TOKEN)

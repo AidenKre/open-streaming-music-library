@@ -63,7 +63,7 @@ def test_copy_totals_and_sha():
     pos = [0]
 
     def read(n):
-        out = data[pos[0]:pos[0] + n]
+        out = data[pos[0] : pos[0] + n]
         pos[0] += len(out)
         return out
 
@@ -78,21 +78,29 @@ def test_empty_member():
     assert _run(Source(0)) == (0, hashlib.sha256(b"").hexdigest())
 
 
-@pytest.mark.parametrize("kw,code,cap", [
-    (dict(member_cap=20), "upload_archive_corrupt", 20),
-    (dict(budget_left=20), "upload_archive_corrupt", 20),
-    (dict(compressed_bytes=2, ratio=10), "upload_archive_ratio_exceeded", 20),
-    (dict(compressed_bytes=0, ratio=20), "upload_archive_ratio_exceeded", 20),
-])
+@pytest.mark.parametrize(
+    "kw,code,cap",
+    [
+        (dict(member_cap=20), "upload_archive_corrupt", 20),
+        (dict(budget_left=20), "upload_archive_corrupt", 20),
+        (dict(compressed_bytes=2, ratio=10), "upload_archive_ratio_exceeded", 20),
+        (dict(compressed_bytes=0, ratio=20), "upload_archive_ratio_exceeded", 20),
+    ],
+)
 def test_actual_counters_stop_writes(kw, code, cap):
     src = Source(None)  # endless: no declared size can bound it
     sink = _fails(code, src, **kw)
     assert sink.size <= cap + 4
 
 
-@pytest.mark.parametrize("kw", [
-    dict(member_cap=20), dict(budget_left=20), dict(compressed_bytes=2, ratio=10),
-])
+@pytest.mark.parametrize(
+    "kw",
+    [
+        dict(member_cap=20),
+        dict(budget_left=20),
+        dict(compressed_bytes=2, ratio=10),
+    ],
+)
 def test_boundary_equal_passes(kw):
     total, _ = _run(Source(20), **kw)
     assert total == 20
@@ -100,7 +108,9 @@ def test_boundary_equal_passes(kw):
         _run(Source(21), **kw)
 
 
-@pytest.mark.parametrize("exc", [zipfile.BadZipFile("secret.flac"), zlib.error("secret"), EOFError("secret")])
+@pytest.mark.parametrize(
+    "exc", [zipfile.BadZipFile("secret.flac"), zlib.error("secret"), EOFError("secret")]
+)
 def test_read_errors_are_corrupt(exc):
     calls = [0]
 

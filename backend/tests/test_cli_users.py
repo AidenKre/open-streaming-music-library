@@ -67,10 +67,19 @@ def test_list_shows_every_user_with_flags_folder_dates_and_track_count(db, setti
     assert set(rows) == {ADMIN, "Sam", "Alex"}
     assert rows[ADMIN]["role"] == "master-admin"
     assert rows["Sam"] == {
-        "id": str(sam), "username": "Sam", "role": "user", "folder": "Sam",
-        "created": "2023-11-14T22:13:20Z", "disabled": "-", "deleting": "-", "tracks": "2",
-        "library_bytes": str(planted), "library_sizes_unknown": "0", "waiting_bytes": "0",
-        "limit_bytes": str(DEFAULT_LIMIT), "limit_source": "default",
+        "id": str(sam),
+        "username": "Sam",
+        "role": "user",
+        "folder": "Sam",
+        "created": "2023-11-14T22:13:20Z",
+        "disabled": "-",
+        "deleting": "-",
+        "tracks": "2",
+        "library_bytes": str(planted),
+        "library_sizes_unknown": "0",
+        "waiting_bytes": "0",
+        "limit_bytes": str(DEFAULT_LIMIT),
+        "limit_source": "default",
     }
     assert rows["Alex"]["disabled"] == "2023-11-14T22:14:20Z"
     assert rows["Alex"]["tracks"] == "0"
@@ -108,26 +117,41 @@ def test_list_shows_the_use_and_the_limit_of_each_user(db, settings, tmp_path):
         return {
             key: rows[name][key]
             for key in (
-                "library_bytes", "library_sizes_unknown", "waiting_bytes", "limit_bytes",
+                "library_bytes",
+                "library_sizes_unknown",
+                "waiting_bytes",
+                "limit_bytes",
                 "limit_source",
             )
         }
 
     assert use("Own") == {
-        "library_bytes": "600", "library_sizes_unknown": "0", "waiting_bytes": "300",
-        "limit_bytes": "5000", "limit_source": "user",
+        "library_bytes": "600",
+        "library_sizes_unknown": "0",
+        "waiting_bytes": "300",
+        "limit_bytes": "5000",
+        "limit_source": "user",
     }
     assert use("Unlimited") == {
-        "library_bytes": "0", "library_sizes_unknown": "0", "waiting_bytes": "0",
-        "limit_bytes": "none", "limit_source": "user",
+        "library_bytes": "0",
+        "library_sizes_unknown": "0",
+        "waiting_bytes": "0",
+        "limit_bytes": "none",
+        "limit_source": "user",
     }
     assert use("Back") == {
-        "library_bytes": "0", "library_sizes_unknown": "0", "waiting_bytes": "0",
-        "limit_bytes": str(DEFAULT_LIMIT), "limit_source": "default",
+        "library_bytes": "0",
+        "library_sizes_unknown": "0",
+        "waiting_bytes": "0",
+        "limit_bytes": str(DEFAULT_LIMIT),
+        "limit_source": "default",
     }
     assert use("Unknown") == {
-        "library_bytes": "40", "library_sizes_unknown": "2", "waiting_bytes": "0",
-        "limit_bytes": str(DEFAULT_LIMIT), "limit_source": "default",
+        "library_bytes": "40",
+        "library_sizes_unknown": "2",
+        "waiting_bytes": "0",
+        "limit_bytes": str(DEFAULT_LIMIT),
+        "limit_source": "default",
     }
 
 
@@ -229,9 +253,11 @@ def test_every_command_refuses_another_schema_version_untouched(settings, tmp_pa
     assert result.code == 1
     # The command prints the refusal itself and nothing else (its words are
     # pinned in test_schema_refusal.py).
-    assert result.err.strip() == str(SchemaVersionRefused(
-        version, Database.LATEST_SCHEMA_VERSION, Database.MINIMUM_SCHEMA_VERSION
-    ))
+    assert result.err.strip() == str(
+        SchemaVersionRefused(
+            version, Database.LATEST_SCHEMA_VERSION, Database.MINIMUM_SCHEMA_VERSION
+        )
+    )
     assert _snapshot_now(path) == before
     assert sorted(os.listdir(path.parent)) == listing
 

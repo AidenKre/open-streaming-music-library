@@ -24,8 +24,17 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, item_row, source_rows
 from tests.upload_zip_fixtures import (
-    CallbackFiles, Entry, FailingFiles, LedgerSpy, children_of, files_under, make_expander,
-    make_ledger, stage_zip, tiny_limits, zip_worker,
+    CallbackFiles,
+    Entry,
+    FailingFiles,
+    LedgerSpy,
+    children_of,
+    files_under,
+    make_expander,
+    make_ledger,
+    stage_zip,
+    tiny_limits,
+    zip_worker,
 )
 
 NOW = 1_700_000_000
@@ -66,17 +75,22 @@ def test_a_zip_that_does_not_fit_fails_before_its_manifest(db, root, tmp_path):
     assert (reserved["counts"], reserved["credit"]) == (UNPACKED, source_bytes)
     row = item_row(db, staged)
     assert (row["state"], row["error_code"], row["error_retryable"]) == (
-        "failed", "storage_limit_exceeded", 0)
+        "failed",
+        "storage_limit_exceeded",
+        0,
+    )
     # The ZIP's own source is not counted against it: M is the limit less the library alone.
     left = LIMIT - LIBRARY
     assert row["error_message"] == (
         "This archive would take your library past its storage limit "
         f"({format_bytes(UNPACKED)} unpacked, {format_bytes(left)} left of {format_bytes(LIMIT)})."
-        " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit.")
+        " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit."
+    )
     assert row["error_message"] == (
         "This archive would take your library past its storage limit "
         "(100.0 KB unpacked, 50.0 KB left of 150.0 KB)."
-        " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit.")
+        " Nothing was unpacked. Delete tracks or ask the server's admin to raise the limit."
+    )
     assert row["skipped_members"] is None and children_of(db, staged) == []
     assert no_expand_rows(db)
     assert files_under(root) == set() and not staged["source"].exists()
@@ -103,7 +117,10 @@ def test_a_zip_refused_for_free_disk_space_keeps_todays_answer(db, root, tmp_pat
 
     row = item_row(db, staged)
     assert (row["state"], row["error_code"], row["error_retryable"]) == (
-        "failed", "insufficient_storage", 1)
+        "failed",
+        "insufficient_storage",
+        1,
+    )
     assert row["error_message"] == "The server cannot store this upload right now. Try again later."
     assert children_of(db, staged) == [] and no_expand_rows(db)
     assert files_under(root) == {staged["source"]}
@@ -117,10 +134,16 @@ def test_a_cancelled_zips_children_hold_no_counted_bytes(db, root, tmp_path):
     assert len(children_of(db, staged)) == 2
     assert db.owner_usage(owner_id=db.owner_id, default_limit_bytes=None).counted == UNPACKED
 
-    cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW,
-           tokens=CancelTokens(), uploads_root=root)
-    UploadJanitor(db, uploads_root=root, music_library_dir=root.parent, cover_art=None,
-                  clock=lambda: NOW).run_once()  # the janitor gives the children's sources back
+    cancel(
+        Library(db, staged["owner_id"]),
+        staged["item_uuid"],
+        now=NOW,
+        tokens=CancelTokens(),
+        uploads_root=root,
+    )
+    UploadJanitor(
+        db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: NOW
+    ).run_once()  # the janitor gives the children's sources back
 
     assert all(k["state"] == "cancelled" for k in children_of(db, staged))
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=None)
@@ -153,13 +176,22 @@ class Disk:
 
 
 def ledger_on(db, tmp_path, disk, *, boot_id=BOOT):
-    return StorageLedger(db, path=tmp_path, floor_bytes=0, boot_id=boot_id,
-                         default_limit_bytes=None, disk_usage=disk.usage)
+    return StorageLedger(
+        db,
+        path=tmp_path,
+        floor_bytes=0,
+        boot_id=boot_id,
+        default_limit_bytes=None,
+        disk_usage=disk.usage,
+    )
 
 
 def unpack_rows(db):
-    return sql(db, "SELECT purpose, bytes, lease_boot_id FROM storage_reservations"
-                   " WHERE purpose IN ('upload_expand', 'import_unpack') ORDER BY purpose")
+    return sql(
+        db,
+        "SELECT purpose, bytes, lease_boot_id FROM storage_reservations"
+        " WHERE purpose IN ('upload_expand', 'import_unpack') ORDER BY purpose",
+    )
 
 
 def counted(db):
@@ -171,8 +203,14 @@ def held_run(db, root, tmp_path, at_first_member, *, ledger, tokens=None, files=
     """One worker step on the queued ZIP; ``at_first_member(worker)`` runs at the
     first write of its first member, while the unpack holds its reservations."""
     seam = files or CallbackFiles(nth=1)
-    expander = make_expander(db, root, tmp_path, archive_limits=tiny_limits(max_archive_entries=ENTRIES),
-                             ledger=ledger, files=seam)
+    expander = make_expander(
+        db,
+        root,
+        tmp_path,
+        archive_limits=tiny_limits(max_archive_entries=ENTRIES),
+        ledger=ledger,
+        files=seam,
+    )
     worker = zip_worker(db, root, tmp_path, expander=expander, tokens=tokens)
     if at_first_member is not None:
         seam.callback = lambda: at_first_member(worker)
@@ -198,13 +236,19 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(d
         db.set_storage_limit(StorageLimitKind.BYTES, counted(db) + upload, owner_id=db.owner_id)
         disk.free = cost + upload
         try:
-            ledger.release(ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=upload))
+            ledger.release(
+                ledger.reserve(owner_id=db.owner_id, purpose=UPLOAD_RECEIVE, nbytes=upload)
+            )
             seen["upload"] = "admitted"
         except InsufficientStorage as exc:
             seen["upload"] = exc.code
         # The late ZIP fits the limit by its declared bytes, the disk only without its overhead.
-        seen["late"] = zip_worker(db, root, tmp_path, expander=make_expander(
-            db, root, tmp_path, archive_limits=tiny_limits(), ledger=ledger)).process_one()
+        seen["late"] = zip_worker(
+            db,
+            root,
+            tmp_path,
+            expander=make_expander(db, root, tmp_path, archive_limits=tiny_limits(), ledger=ledger),
+        ).process_one()
         seen["row"] = item_row(db, late)
 
     assert held_run(db, root, tmp_path, at_first_member, ledger=ledger) == "expanded"
@@ -215,7 +259,10 @@ def test_an_unpacking_zip_counts_its_declared_bytes_and_reserves_its_disk_cost(d
     assert seen["late"] == "failed"
     row = seen["row"]
     assert (row["state"], row["error_code"], row["error_retryable"]) == (
-        "failed", "insufficient_storage", 1)
+        "failed",
+        "insufficient_storage",
+        1,
+    )
     assert row["error_message"] == "The server cannot store this upload right now. Try again later."
     assert item_row(db, staged)["state"] == "expanded"
     assert unpack_rows(db) == []
@@ -241,8 +288,10 @@ def test_a_failed_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_path
     stage_zip(db, root, tmp_path, small_entries())
     broken = FailingFiles("write_block", OSError(errno.EIO, "I/O error"), nth=1)
 
-    assert held_run(db, root, tmp_path, None, ledger=ledger_on(db, tmp_path, Disk()),
-                    files=broken) == "failed"
+    assert (
+        held_run(db, root, tmp_path, None, ledger=ledger_on(db, tmp_path, Disk()), files=broken)
+        == "failed"
+    )
 
     assert unpack_rows(db) == []
 
@@ -255,11 +304,25 @@ def test_a_cancelled_unpack_leaves_no_reservation_of_either_kind(db, root, tmp_p
 
     def at_first_member(worker):
         held.extend(r["purpose"] for r in unpack_rows(db))
-        cancel(Library(db, staged["owner_id"]), staged["item_uuid"], now=NOW, tokens=tokens,
-               uploads_root=root)
+        cancel(
+            Library(db, staged["owner_id"]),
+            staged["item_uuid"],
+            now=NOW,
+            tokens=tokens,
+            uploads_root=root,
+        )
 
-    assert held_run(db, root, tmp_path, at_first_member, ledger=ledger_on(db, tmp_path, Disk()),
-                    tokens=tokens) == "cancelled"
+    assert (
+        held_run(
+            db,
+            root,
+            tmp_path,
+            at_first_member,
+            ledger=ledger_on(db, tmp_path, Disk()),
+            tokens=tokens,
+        )
+        == "cancelled"
+    )
 
     assert held == ["import_unpack", "upload_expand"]
     assert unpack_rows(db) == []
@@ -278,6 +341,8 @@ def test_a_dead_boots_unpack_reservations_are_released_at_the_next_start(db, roo
     held_run(db, root, tmp_path, at_first_member, ledger=ledger_on(db, tmp_path, Disk()))
 
     assert [(r["purpose"], r["lease_boot_id"]) for r in seen["held"]] == [
-        ("import_unpack", BOOT), ("upload_expand", BOOT)]
+        ("import_unpack", BOOT),
+        ("upload_expand", BOOT),
+    ]
     assert seen["after"] == []
     assert item_row(db, staged)["state"] == "expanded"

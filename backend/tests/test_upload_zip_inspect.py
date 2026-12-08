@@ -24,8 +24,17 @@ from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import ArchivePlan, Member, inspect_archive
 from tests.upload_validation_fixtures import FakeProbe, item_row
 from tests.upload_zip_fixtures import (
-    Entry, LedgerSpy, build_zip, children_of, files_under, make_expander, make_ledger, patch_eocd_count,
-    stage_item, tiny_limits, zip_worker,
+    Entry,
+    LedgerSpy,
+    build_zip,
+    children_of,
+    files_under,
+    make_expander,
+    make_ledger,
+    patch_eocd_count,
+    stage_item,
+    tiny_limits,
+    zip_worker,
 )
 
 AUDIO = b"A" * 50
@@ -51,6 +60,7 @@ def _zip(tmp_path, entries):
 
 # --- 1. invalid archives -------------------------------------------------
 
+
 @pytest.mark.parametrize("data", [b"", b"not a zip at all", b"PK\x03\x04" + b"\x00" * 10])
 def test_garbage_is_invalid(tmp_path, data):
     p = tmp_path / "g.zip"
@@ -66,6 +76,7 @@ def test_truncated_is_invalid(tmp_path):
 
 # --- 2. member counts ----------------------------------------------------
 
+
 def test_real_member_count_over_cap(tmp_path):
     p = _zip(tmp_path, [Entry(f"n{i}.txt", b"x") for i in range(3)])
     _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_entries=2))
@@ -78,8 +89,14 @@ def test_the_central_directory_is_read_with_1024_bytes_per_allowed_entry(tmp_pat
     assert tiny_limits().central_directory_bytes_per_member == 1024
 
     _fail(p, "upload_archive_too_many_members", tmp_path, limits=tiny_limits(max_archive_entries=3))
-    assert len(inspect_archive(p, tiny_limits(max_archive_entries=3,
-                                              central_directory_bytes_per_member=4096)).members) == 3
+    assert (
+        len(
+            inspect_archive(
+                p, tiny_limits(max_archive_entries=3, central_directory_bytes_per_member=4096)
+            ).members
+        )
+        == 3
+    )
 
 
 def test_eocd_declared_count_over_cap(tmp_path):
@@ -105,19 +122,42 @@ def test_central_directory_size_over_cap(tmp_path):
 
 # --- 3. unsafe paths -----------------------------------------------------
 
-@pytest.mark.parametrize("name", [
-    "/etc/x.flac", "\\evil.flac", "C:/x.flac", "c:x.flac", "C:\\x.flac",
-    "../x.flac", "a/../../x.flac", "a\\..\\x.flac", "a/..",
-])
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "/etc/x.flac",
+        "\\evil.flac",
+        "C:/x.flac",
+        "c:x.flac",
+        "C:\\x.flac",
+        "../x.flac",
+        "a/../../x.flac",
+        "a\\..\\x.flac",
+        "a/..",
+    ],
+)
 def test_unsafe_paths(tmp_path, name):
-    _fail(_zip(tmp_path, [Entry(name, AUDIO)]), "upload_archive_unsafe_path", tmp_path, "x.flac", "evil")
+    _fail(
+        _zip(tmp_path, [Entry(name, AUDIO)]),
+        "upload_archive_unsafe_path",
+        tmp_path,
+        "x.flac",
+        "evil",
+    )
 
 
 def test_unsafe_path_on_non_audio_member(tmp_path):
-    _fail(_zip(tmp_path, [Entry("../notes.txt", b"x")]), "upload_archive_unsafe_path", tmp_path, "notes")
+    _fail(
+        _zip(tmp_path, [Entry("../notes.txt", b"x")]),
+        "upload_archive_unsafe_path",
+        tmp_path,
+        "notes",
+    )
 
 
 # --- 4. normalization and duplicates -------------------------------------
+
 
 def test_normalization_drops_empty_and_dot_and_nfc(tmp_path):
     nfd = unicodedata.normalize("NFD", "é.flac")
@@ -126,23 +166,37 @@ def test_normalization_drops_empty_and_dot_and_nfc(tmp_path):
     assert [m.name for m in plan.members] == ["a/b.flac", unicodedata.normalize("NFC", "é.flac")]
 
 
-@pytest.mark.parametrize("entries", [
-    [Entry("a.flac", AUDIO), Entry("a.flac", AUDIO)],
-    [Entry("A.flac", AUDIO), Entry("a.flac", AUDIO)],
-    [Entry("a/./b.flac", AUDIO), Entry("a/b.flac", AUDIO)],
-    [Entry(unicodedata.normalize("NFD", "é.flac"), AUDIO), Entry(unicodedata.normalize("NFC", "é.flac"), AUDIO)],
-    [Entry("x", b"data"), Entry("x", is_dir=True)],
-], ids=["exact", "case", "dot", "nfd-nfc", "file-vs-dir"])
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [Entry("a.flac", AUDIO), Entry("a.flac", AUDIO)],
+        [Entry("A.flac", AUDIO), Entry("a.flac", AUDIO)],
+        [Entry("a/./b.flac", AUDIO), Entry("a/b.flac", AUDIO)],
+        [
+            Entry(unicodedata.normalize("NFD", "é.flac"), AUDIO),
+            Entry(unicodedata.normalize("NFC", "é.flac"), AUDIO),
+        ],
+        [Entry("x", b"data"), Entry("x", is_dir=True)],
+    ],
+    ids=["exact", "case", "dot", "nfd-nfc", "file-vs-dir"],
+)
 def test_duplicates(tmp_path, entries):
     _fail(_zip(tmp_path, entries), "upload_archive_duplicate_names", tmp_path, "flac")
 
 
 # --- 5. unix modes -------------------------------------------------------
 
-@pytest.mark.parametrize("mode", [
-    stat.S_IFLNK | 0o777, stat.S_IFIFO | 0o644, stat.S_IFCHR | 0o644,
-    stat.S_IFBLK | 0o644, stat.S_IFSOCK | 0o644,
-])
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        stat.S_IFLNK | 0o777,
+        stat.S_IFIFO | 0o644,
+        stat.S_IFCHR | 0o644,
+        stat.S_IFBLK | 0o644,
+        stat.S_IFSOCK | 0o644,
+    ],
+)
 def test_special_modes_rejected(tmp_path, mode):
     p = _zip(tmp_path, [Entry("link.flac", b"target", external_attr=mode << 16)])
     assert zipfile.ZipFile(p).infolist()[0].external_attr >> 16 == mode
@@ -150,14 +204,18 @@ def test_special_modes_rejected(tmp_path, mode):
 
 
 def test_regular_and_directory_modes_pass(tmp_path):
-    p = _zip(tmp_path, [
-        Entry("d", is_dir=True, external_attr=(stat.S_IFDIR | 0o755) << 16),
-        Entry("d/a.flac", AUDIO, external_attr=(stat.S_IFREG | 0o644) << 16),
-    ])
+    p = _zip(
+        tmp_path,
+        [
+            Entry("d", is_dir=True, external_attr=(stat.S_IFDIR | 0o755) << 16),
+            Entry("d/a.flac", AUDIO, external_attr=(stat.S_IFREG | 0o644) << 16),
+        ],
+    )
     assert len(inspect_archive(p, tiny_limits()).members) == 1
 
 
 # --- 6/7. encryption and compression -------------------------------------
+
 
 def test_encrypted_rejected(tmp_path):
     p = _zip(tmp_path, [Entry("s.flac", AUDIO, flag_bits=0x1)])
@@ -180,6 +238,7 @@ def test_supported_compression_passes(tmp_path, ctype):
 
 # --- 8. nested archives --------------------------------------------------
 
+
 @pytest.mark.parametrize("name", ["in.zip", "in.rar", "in.tar", "in.tar.gz", "dir/IN.ZIP"])
 def test_nested_archives(tmp_path, name):
     _fail(_zip(tmp_path, [Entry(name, b"x")]), "upload_archive_nested", tmp_path, "in.")
@@ -187,20 +246,24 @@ def test_nested_archives(tmp_path, name):
 
 # --- 9. classification ---------------------------------------------------
 
+
 def test_classification_and_plan(tmp_path):
-    p = _zip(tmp_path, [
-        Entry("zeta/02.flac", b"B" * 30),
-        Entry("dir", is_dir=True),
-        Entry("cover.jpg", b"j"),
-        Entry("__MACOSX/zeta/02.flac", b"m"),
-        Entry("zeta/._song.flac", b"m"),
-        Entry("alpha/SONG.FLAC", b"C" * 40),
-        Entry("notes.txt", b"n"),
-        Entry("song.ogg", b"o"),
-        Entry("a.mp3", b"1" * 5),
-        Entry("b.wav", b"2" * 6),
-        Entry("c.m4a", b"3" * 7),
-    ])
+    p = _zip(
+        tmp_path,
+        [
+            Entry("zeta/02.flac", b"B" * 30),
+            Entry("dir", is_dir=True),
+            Entry("cover.jpg", b"j"),
+            Entry("__MACOSX/zeta/02.flac", b"m"),
+            Entry("zeta/._song.flac", b"m"),
+            Entry("alpha/SONG.FLAC", b"C" * 40),
+            Entry("notes.txt", b"n"),
+            Entry("song.ogg", b"o"),
+            Entry("a.mp3", b"1" * 5),
+            Entry("b.wav", b"2" * 6),
+            Entry("c.m4a", b"3" * 7),
+        ],
+    )
     infos = zipfile.ZipFile(p).infolist()
     idx = {i.filename: n for n, i in enumerate(infos)}
     plan = inspect_archive(p, tiny_limits(max_archive_entries=20))
@@ -236,6 +299,7 @@ def test_empty_archive(tmp_path):
 
 # --- 10. declared limits -------------------------------------------------
 
+
 def test_a_member_is_not_capped_by_its_size(tmp_path):
     """A member's size is bounded only by the ratio, never by a size of its own."""
     p = _zip(tmp_path, [Entry("a.flac", b"x" * 5000)])
@@ -267,8 +331,29 @@ def _overlapped_upload_zip(path, *, entries, data, declared=None):
     central = b""
     for i in range(entries):
         name = f"{i:04}.mp3".encode()
-        central += struct.pack("<IHHHHHHIIIHHHHHII", 0x02014B50, 20, 20, 0, 0, 0, 0, crc, len(data),
-                               declared, len(name), 0, 0, 0, 0, 0, 0) + name
+        central += (
+            struct.pack(
+                "<IHHHHHHIIIHHHHHII",
+                0x02014B50,
+                20,
+                20,
+                0,
+                0,
+                0,
+                0,
+                crc,
+                len(data),
+                declared,
+                len(name),
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+            )
+            + name
+        )
     end = struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, entries, entries, len(central), len(local), 0)
     path.write_bytes(local + central + end)
     return path
@@ -284,7 +369,12 @@ def test_an_uploaded_zip_that_declares_more_than_its_size_allows_is_refused_as_a
     assert at > 1
 
     assert len(inspect_archive(p, tiny_limits(max_compression_ratio=at)).members) == 4
-    _fail(p, "upload_archive_ratio_exceeded", tmp_path, limits=tiny_limits(max_compression_ratio=at - 1))
+    _fail(
+        p,
+        "upload_archive_ratio_exceeded",
+        tmp_path,
+        limits=tiny_limits(max_compression_ratio=at - 1),
+    )
 
 
 def test_more_audio_files_than_the_old_cap_are_listed(tmp_path):
@@ -321,6 +411,7 @@ def test_huge_non_audio_member_is_not_rejected(tmp_path):
 
 
 # --- a read error that can pass is not a refusal --------------------------
+
 
 class _ReadFailsOnce:
     """An open archive whose first read fails with ``err``."""
@@ -362,7 +453,9 @@ def test_another_read_error_is_still_an_invalid_archive(tmp_path):
         fp.close()
 
 
-def test_a_passing_read_error_inside_zipfiles_own_read_is_a_retryable_failure(tmp_path, monkeypatch):
+def test_a_passing_read_error_inside_zipfiles_own_read_is_a_retryable_failure(
+    tmp_path, monkeypatch
+):
     """zipfile re-reads the end record and reports an OSError there as BadZipFile
     (the OSError is its context): still a passing read error, not an invalid archive."""
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
@@ -407,12 +500,19 @@ def _unpack_fixture(db, tmp_path, name):
     staged = stage_item(db, root, content=(FIXTURES / name).read_bytes(), filename="album.zip")
     spy = LedgerSpy(make_ledger(db, tmp_path))
     files = _CountingFiles()
-    worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, ledger=spy, files=files),
-                        probe=FakeProbe())
+    worker = zip_worker(
+        db,
+        root,
+        tmp_path,
+        expander=make_expander(db, root, tmp_path, ledger=spy, files=files),
+        probe=FakeProbe(),
+    )
     return staged, root, spy, files, worker.process_one()
 
 
-def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_directory_size(db, tmp_path):
+def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_directory_size(
+    db, tmp_path
+):
     # The local header says 8 bytes, the central directory 80 and the content is 80.
     # zipfile reads sizes from the central directory only, which is the size the
     # reservation and the storage limit count, so accepting the archive is safe:
@@ -421,7 +521,9 @@ def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_di
     with zipfile.ZipFile(FIXTURES / name) as zf:
         [info] = zf.infolist()
         assert (info.file_size, info.compress_size) == (80, 80)
-        assert struct.unpack_from("<II", (FIXTURES / name).read_bytes(), info.header_offset + 18) == (8, 8)
+        assert struct.unpack_from(
+            "<II", (FIXTURES / name).read_bytes(), info.header_offset + 18
+        ) == (8, 8)
     plan = inspect_archive(FIXTURES / name, tiny_limits())
     assert plan.members == (Member(0, FIXTURE_MEMBER, 80, 80),)
 
@@ -434,7 +536,9 @@ def test_a_member_whose_local_header_size_is_wrong_is_unpacked_by_the_central_di
     assert files.written == 80
     [reserve] = [r for r in spy.reserves if r["purpose"] == "upload_expand"]
     [overhead] = [r for r in spy.reserves if r["purpose"] == "import_unpack"]
-    assert reserve["nbytes"] + overhead["nbytes"] == disk_blocks.disk_cost(80, disk_blocks.block_size(root))
+    assert reserve["nbytes"] + overhead["nbytes"] == disk_blocks.disk_cost(
+        80, disk_blocks.block_size(root)
+    )
     assert reserve["counts"] == 80
 
 
@@ -450,7 +554,11 @@ def test_a_member_whose_central_directory_size_is_wrong_is_refused_as_corrupt(db
     staged, root, spy, files, result = _unpack_fixture(db, tmp_path, name)
 
     row = item_row(db, staged)
-    assert (row["state"], row["error_code"], row["error_retryable"]) == ("failed", "upload_archive_corrupt", 0)
+    assert (row["state"], row["error_code"], row["error_retryable"]) == (
+        "failed",
+        "upload_archive_corrupt",
+        0,
+    )
     assert files.written <= 20
     assert children_of(db, staged) == []
     assert files_under(root) == set()

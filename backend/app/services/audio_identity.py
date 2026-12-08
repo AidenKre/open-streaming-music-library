@@ -97,9 +97,17 @@ def _positive_int(value: Any) -> Optional[int]:
 
 def _probe(path: Path, options: ToolOptions) -> tuple[Optional[int], Optional[int], Optional[int]]:
     cmd = [
-        "ffprobe", "-v", "error", "-select_streams", "a:0",
-        "-show_entries", "stream=sample_rate,channels,bits_per_raw_sample,bits_per_sample",
-        "-of", "json", *ffmpeg_input_args(options.input_format), str(path),
+        "ffprobe",
+        "-v",
+        "error",
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=sample_rate,channels,bits_per_raw_sample,bits_per_sample",
+        "-of",
+        "json",
+        *ffmpeg_input_args(options.input_format),
+        str(path),
     ]
     result = run_capture(
         cmd, timeout_s=PROBE_TIMEOUT_S, max_stdout_bytes=PROBE_MAX_STDOUT_BYTES, options=options
@@ -113,7 +121,9 @@ def _probe(path: Path, options: ToolOptions) -> tuple[Optional[int], Optional[in
             raise TypeError
     except (ValueError, AttributeError, TypeError, IndexError, KeyError):
         raise CaptureFailed(REASON_PROBE_ERROR) from None
-    bits = _positive_int(stream.get("bits_per_raw_sample")) or _positive_int(stream.get("bits_per_sample"))
+    bits = _positive_int(stream.get("bits_per_raw_sample")) or _positive_int(
+        stream.get("bits_per_sample")
+    )
     return _positive_int(stream.get("sample_rate")), _positive_int(stream.get("channels")), bits
 
 
@@ -160,8 +170,25 @@ def compute_exact(
         elif rate is None or channels is None:
             raise CaptureFailed(REASON_PROBE_ERROR)
         result = run_capture(
-            ["ffmpeg", "-v", "error", *thread_args(options), *ffmpeg_input_args(options.input_format), "-i", str(path),
-             "-map", "0:a:0", "-c:a", ffmpeg_codec, *thread_args(options), "-f", "hash", "-hash", "sha256", "-"],
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                *thread_args(options),
+                *ffmpeg_input_args(options.input_format),
+                "-i",
+                str(path),
+                "-map",
+                "0:a:0",
+                "-c:a",
+                ffmpeg_codec,
+                *thread_args(options),
+                "-f",
+                "hash",
+                "-hash",
+                "sha256",
+                "-",
+            ],
             timeout_s=scaled_timeout(path),
             max_stdout_bytes=HASH_MAX_STDOUT_BYTES,
             options=options,
@@ -180,7 +207,11 @@ def compute_exact(
         reason, error_type, returncode = reason_for_capture_exception(e)
     logger.warning(
         "exact audio hash failed: reason=%s kind=%s codec=%s returncode=%s error=%s",
-        reason, kind, codec_hint, returncode, error_type,
+        reason,
+        kind,
+        codec_hint,
+        returncode,
+        error_type,
     )
     return ExactUnavailable("failed", reason)
 
@@ -221,9 +252,26 @@ def check_strict_decode(
             progress = ["-progress", "pipe:1", "-nostats"]
             max_stdout = DECODE_PROGRESS_MAX_STDOUT_BYTES
         result = run_capture(
-            ["ffmpeg", "-v", "error", "-nostdin", "-err_detect", "crccheck+explode",
-             "-max_error_rate", "0", *progress, *thread_args(options), "-i", source, "-map", "0:a:0",
-             *thread_args(options), "-f", "null", "-"],
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-nostdin",
+                "-err_detect",
+                "crccheck+explode",
+                "-max_error_rate",
+                "0",
+                *progress,
+                *thread_args(options),
+                "-i",
+                source,
+                "-map",
+                "0:a:0",
+                *thread_args(options),
+                "-f",
+                "null",
+                "-",
+            ],
             timeout_s=scaled_timeout(path),
             max_stdout_bytes=max_stdout,
             options=options,
@@ -249,7 +297,9 @@ def check_strict_decode(
         reason, error_type, returncode = reason_for_capture_exception(e)
     logger.warning(
         "strict decode failed: reason=%s returncode=%s error=%s",
-        reason, returncode, error_type,
+        reason,
+        returncode,
+        error_type,
     )
     return reason
 
@@ -263,11 +313,13 @@ def _flac_streaminfo_length(path: Path) -> Optional[tuple[int, int]]:
     except OSError:
         return None
     if (
-        len(head) != 42 or head[:4] != b"fLaC" or head[4] & 0x7F != 0
+        len(head) != 42
+        or head[:4] != b"fLaC"
+        or head[4] & 0x7F != 0
         or int.from_bytes(head[5:8], "big") != 34
     ):
         return None
-    packed = int.from_bytes(head[8 + 10:8 + 18], "big")
+    packed = int.from_bytes(head[8 + 10 : 8 + 18], "big")
     rate = packed >> 44
     total = packed & ((1 << 36) - 1)
     return (total, rate) if total > 0 and rate > 0 else None
@@ -323,7 +375,8 @@ def _apev2_size(f: Any, end: int) -> Optional[int]:
     item_count = int.from_bytes(footer[16:20], "little")
     flags = int.from_bytes(footer[20:24], "little")
     if (
-        version not in _APE_VERSIONS or flags & _APE_FLAG_IS_HEADER
+        version not in _APE_VERSIONS
+        or flags & _APE_FLAG_IS_HEADER
         or not _APE_FOOTER_SIZE <= size <= APE_TAG_MAX_BYTES
     ):
         return None
@@ -350,7 +403,7 @@ def _ape_items_parse(items: bytes, item_count: int) -> bool:
     for _ in range(item_count):
         if pos + 8 > len(items):
             return False
-        value_len = int.from_bytes(items[pos:pos + 4], "little")
+        value_len = int.from_bytes(items[pos : pos + 4], "little")
         key_start = pos + 8
         nul = items.find(b"\0", key_start, key_start + 256)
         if nul < 0:
@@ -453,9 +506,25 @@ def measure_decoded_duration(
     unusable output (unknown is never 0); raises CaptureFailed or the runner's
     errors for a failed run."""
     result = run_capture(
-        ["ffmpeg", "-v", "error", "-nostdin", "-progress", "pipe:1", "-nostats",
-         *thread_args(options), *ffmpeg_input_args(options.input_format), "-i", str(path), "-map", "0:a:0",
-         *thread_args(options), "-f", "null", "-"],
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-nostdin",
+            "-progress",
+            "pipe:1",
+            "-nostats",
+            *thread_args(options),
+            *ffmpeg_input_args(options.input_format),
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            *thread_args(options),
+            "-f",
+            "null",
+            "-",
+        ],
         timeout_s=scaled_timeout(path),
         max_stdout_bytes=DECODE_PROGRESS_MAX_STDOUT_BYTES,
         options=options,
@@ -508,14 +577,20 @@ def compute_fingerprint(
         raw = fingerprinter.fingerprint(path, max_seconds=FINGERPRINT_SECONDS, options=options)
         if isinstance(raw, FingerprintFailure):
             if raw.reason == REASON_EMPTY_FINGERPRINT:
-                return FingerprintIdentity(FP_TOO_SHORT, fingerprinter.name, fingerprinter.algorithm, None, ())
+                return FingerprintIdentity(
+                    FP_TOO_SHORT, fingerprinter.name, fingerprinter.algorithm, None, ()
+                )
             return FingerprintUnavailable(raw.reason)
         state = classify(raw, params)
         if state == FP_TOO_SHORT:
             return FingerprintIdentity(state, fingerprinter.name, fingerprinter.algorithm, None, ())
         duration = raw.duration_s
-        if duration is None and known_duration_s is not None and math.isfinite(known_duration_s) \
-                and known_duration_s > 0:
+        if (
+            duration is None
+            and known_duration_s is not None
+            and math.isfinite(known_duration_s)
+            and known_duration_s > 0
+        ):
             duration = float(known_duration_s)
         if duration is None:
             # Order: tool duration, then the track's known duration, then the
@@ -534,7 +609,9 @@ def compute_fingerprint(
                 duration = float(measured)
         if duration is None:
             return FingerprintUnavailable(REASON_DURATION_UNKNOWN)
-        return FingerprintIdentity(state, fingerprinter.name, fingerprinter.algorithm, duration, tuple(raw.items))
+        return FingerprintIdentity(
+            state, fingerprinter.name, fingerprinter.algorithm, duration, tuple(raw.items)
+        )
     except Exception as e:
         logger.warning("compute_fingerprint failed: %s", type(e).__name__)
         return FingerprintUnavailable(REASON_INTERNAL_ERROR)
@@ -626,8 +703,10 @@ def exact_match(a: Any, b: Any) -> bool:
         return False
     if a.kind in PCM_KINDS:
         return (
-            a.sample_rate_hz is not None and a.sample_rate_hz == b.sample_rate_hz
-            and a.channels is not None and a.channels == b.channels
+            a.sample_rate_hz is not None
+            and a.sample_rate_hz == b.sample_rate_hz
+            and a.channels is not None
+            and a.channels == b.channels
         )
     return True
 
@@ -656,7 +735,11 @@ def compute_identity(
 
             params = MatcherParams.from_settings(settings)
         fingerprint = compute_fingerprint(
-            path, fingerprinter, params=params, known_duration_s=known_duration_s, options=options,
+            path,
+            fingerprinter,
+            params=params,
+            known_duration_s=known_duration_s,
+            options=options,
         )
     return AudioIdentity(
         exact=exact,
@@ -666,7 +749,9 @@ def compute_identity(
     )
 
 
-def fingerprint_to_columns(fp: FingerprintIdentity | FingerprintUnavailable | None) -> dict[str, Any]:
+def fingerprint_to_columns(
+    fp: FingerprintIdentity | FingerprintUnavailable | None,
+) -> dict[str, Any]:
     """The ``FINGERPRINT_COLUMNS`` of a computed ``FingerprintIdentity``; {} for
     None or a ``FingerprintUnavailable`` (the writer decides that state)."""
     if not isinstance(fp, FingerprintIdentity):
@@ -675,7 +760,9 @@ def fingerprint_to_columns(fp: FingerprintIdentity | FingerprintUnavailable | No
 
     too_short = fp.state == "too_short"
     return {
-        "fp_state": fp.state, "fp_algorithm": fp.algorithm, "fp_backend": fp.backend,
+        "fp_state": fp.state,
+        "fp_algorithm": fp.algorithm,
+        "fp_backend": fp.backend,
         "fp_duration_s": None if too_short else fp.duration_s,
         "fp_item_count": None if too_short else len(fp.items),
         "fp_data": None if too_short else pack_fingerprint(fp.items),
@@ -688,14 +775,22 @@ def identity_to_columns(identity: AudioIdentity) -> dict[str, Any]:
     exact = identity.exact
     if isinstance(exact, ExactAudioHash):
         columns: dict[str, Any] = {
-            "exact_state": "current", "exact_kind": exact.kind, "exact_digest": exact.digest,
-            "sample_rate_hz": exact.sample_rate_hz, "channels": exact.channels,
-            "bits_per_sample": exact.bits_per_sample, "failure_reason": None,
+            "exact_state": "current",
+            "exact_kind": exact.kind,
+            "exact_digest": exact.digest,
+            "sample_rate_hz": exact.sample_rate_hz,
+            "channels": exact.channels,
+            "bits_per_sample": exact.bits_per_sample,
+            "failure_reason": None,
         }
     else:
         columns = {
-            "exact_state": exact.state, "exact_kind": None, "exact_digest": None,
-            "sample_rate_hz": None, "channels": None, "bits_per_sample": None,
+            "exact_state": exact.state,
+            "exact_kind": None,
+            "exact_digest": None,
+            "sample_rate_hz": None,
+            "channels": None,
+            "bits_per_sample": None,
             "failure_reason": exact.reason,
         }
     columns["computed_at"] = identity.computed_at
@@ -714,8 +809,11 @@ def identity_from_columns(row: Mapping[str, Any]) -> AudioIdentity:
         if row["exact_kind"] not in EXACT_KINDS or not row["exact_digest"]:
             raise ValueError("malformed current audio identity row")
         exact = ExactAudioHash(
-            row["exact_kind"], row["exact_digest"],
-            row["sample_rate_hz"], row["channels"], row["bits_per_sample"],
+            row["exact_kind"],
+            row["exact_digest"],
+            row["sample_rate_hz"],
+            row["channels"],
+            row["bits_per_sample"],
         )
     elif state in ("failed", "unsupported"):
         exact = ExactUnavailable(state, row["failure_reason"])
@@ -724,19 +822,33 @@ def identity_from_columns(row: Mapping[str, Any]) -> AudioIdentity:
     fingerprint = None
     fp_state = row.get("fp_state")
     if fp_state == "too_short":
-        fingerprint = FingerprintIdentity(fp_state, row.get("fp_backend"), row.get("fp_algorithm"), None, ())
+        fingerprint = FingerprintIdentity(
+            fp_state, row.get("fp_backend"), row.get("fp_algorithm"), None, ()
+        )
     elif fp_state in ("current", "low_information"):
         from app.services.fingerprinter import unpack_fingerprint  # cycle, see compute_fingerprint
 
         duration = row.get("fp_duration_s")
-        if (row.get("fp_data") is None or not row.get("fp_backend") or not row.get("fp_algorithm")
-                or duration is None or not duration > 0):
+        if (
+            row.get("fp_data") is None
+            or not row.get("fp_backend")
+            or not row.get("fp_algorithm")
+            or duration is None
+            or not duration > 0
+        ):
             raise ValueError("malformed fingerprint")
         fingerprint = FingerprintIdentity(
-            fp_state, row["fp_backend"], row["fp_algorithm"], duration, unpack_fingerprint(row["fp_data"]),
+            fp_state,
+            row["fp_backend"],
+            row["fp_algorithm"],
+            duration,
+            unpack_fingerprint(row["fp_data"]),
         )
     return AudioIdentity(
-        exact=exact, tool_versions=row["tool_versions"], computed_at=row["computed_at"], fingerprint=fingerprint,
+        exact=exact,
+        tool_versions=row["tool_versions"],
+        computed_at=row["computed_at"],
+        fingerprint=fingerprint,
     )
 
 

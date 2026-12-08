@@ -240,7 +240,9 @@ def enc(value: str) -> str:
     return encrypt(planted.CREDENTIAL_KEY, value)
 
 
-def seed_token(rig: Rig, owner: int, *, token: str = planted.TOKEN, expires_at: int | None = None) -> str:
+def seed_token(
+    rig: Rig, owner: int, *, token: str = planted.TOKEN, expires_at: int | None = None
+) -> str:
     """Store a pending token for ``owner``; returns its ciphertext."""
     token_enc = enc(token)
     expires = rig.wall.ms + TOKEN_LIFETIME_MS if expires_at is None else expires_at

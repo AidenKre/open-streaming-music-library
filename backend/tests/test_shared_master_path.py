@@ -29,10 +29,15 @@ def _deletion_view(world) -> deletion.World:
     database = world.db._real
     (world.music / ".deleting").mkdir(exist_ok=True)
     return deletion.World(
-        tmp=world.tmp, db=database, music=world.music, owner=world.owner, sam=world.other,
+        tmp=world.tmp,
+        db=database,
+        music=world.music,
+        owner=world.owner,
+        sam=world.other,
         locks=world.locks,
         cover_art=CoverArtManager(
-            CoverArtContext(cover_art_dir=world.tmp / "art", database=database)),
+            CoverArtContext(cover_art_dir=world.tmp / "art", database=database)
+        ),
     )
 
 
@@ -96,7 +101,8 @@ def _spelled(path: Path, spelling: str) -> str:
 
 @pytest.mark.parametrize("sharer", ["the owner's track", "another user's track"])
 @pytest.mark.parametrize(
-    "spelling", ["the same spelling", "another letter case", "another Unicode form"])
+    "spelling", ["the same spelling", "another letter case", "another Unicode form"]
+)
 def test_a_deletion_never_moves_a_file_another_tracks_row_names(library, spelling, sharer):
     """Two rows name one file: A's own file is gone and B's file lies at the
     path A's row names (B's row spells it the same, in another letter case or
@@ -108,8 +114,12 @@ def test_a_deletion_never_moves_a_file_another_tracks_row_names(library, spellin
     # Two rows naming one file: the state the unique index refuses.
     allow_two_tracks_on_one_path(world.db)
     b = deletion.add_master(
-        world, REL, title="B", data=b"track B's audio",
-        owner=world.owner if sharer == "the owner's track" else world.sam)
+        world,
+        REL,
+        title="B",
+        data=b"track B's audio",
+        owner=world.owner if sharer == "the owner's track" else world.sam,
+    )
     if sharer == "another user's track":  # its row names the owner's path
         os.replace(world.root(world.sam) / REL, _made(path))
     set_track_path(world.db, b, _spelled(path, spelling))
@@ -118,7 +128,8 @@ def test_a_deletion_never_moves_a_file_another_tracks_row_names(library, spellin
     seen = {}
 
     deletion.make_executor(
-        world, seam=lambda name: seen.setdefault(name, deletion.journal(world, a))).run_one()
+        world, seam=lambda name: seen.setdefault(name, deletion.journal(world, a))
+    ).run_one()
 
     # The steps of a catalog-only deletion: nothing was moved or unlinked.
     assert list(seen) == ["after_claim", "after_journal", "after_commit", "after_evict"]
@@ -126,7 +137,10 @@ def test_a_deletion_never_moves_a_file_another_tracks_row_names(library, spellin
     assert (row["master_missing"], row["quarantine_path"], row["src_ino"]) == (1, None, None)
     after = os.lstat(path)
     assert (after.st_ino, after.st_size, after.st_mtime_ns) == (
-        before.st_ino, before.st_size, before.st_mtime_ns)
+        before.st_ino,
+        before.st_size,
+        before.st_mtime_ns,
+    )
     assert path.read_bytes() == b"track B's audio"
     assert deletion.files_under(world.music / ".deleting") == {}
     assert deletion.item(world, op, a)["status"] == "deleted"
@@ -151,7 +165,10 @@ def test_a_track_alone_at_its_path_is_still_deleted_with_its_file(library):
     deletion.drain(deletion.make_executor(world))
 
     assert deletion.item(world, op, a) | {"tombstone_revision": None, "lease": None} == {
-        "status": "deleted", "error": None, "details": [], "tombstone_revision": None,
+        "status": "deleted",
+        "error": None,
+        "details": [],
+        "tombstone_revision": None,
         "lease": None,
     }
     assert sorted(deletion.files_under(world.music)) == ["owner/Beyoncé/Lemonade/02 Sorry.flac"]

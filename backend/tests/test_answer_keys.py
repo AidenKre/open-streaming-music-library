@@ -49,7 +49,12 @@ ANSWER_KEY_BODIES: dict[str, list[str]] = {
     "name_in_use": ["error", "message", "retryable"],
     "server_busy": ["error", "message", "retry_after_s", "retryable"],
     "storage_limit_exceeded": [
-        "error", "limit_bytes", "message", "needed_bytes", "retryable", "sizes_unknown",
+        "error",
+        "limit_bytes",
+        "message",
+        "needed_bytes",
+        "retryable",
+        "sizes_unknown",
         "used_bytes",
     ],
 }
@@ -116,12 +121,18 @@ def test_the_busy_answer_has_the_listed_keys():
 
 def test_the_storage_limit_body_has_the_keys_of_the_error_the_refusal_builds():
     refusal = InsufficientStorage(
-        "storage_limit_exceeded", "over", needed=10, available=0, limit=100, used=95,
+        "storage_limit_exceeded",
+        "over",
+        needed=10,
+        available=0,
+        limit=100,
+        used=95,
         sizes_unknown=0,
     )
 
-    assert sorted(upload_storage_refused(refusal).to_http().detail) == (
-        ANSWER_KEY_BODIES["storage_limit_exceeded"]
+    assert (
+        sorted(upload_storage_refused(refusal).to_http().detail)
+        == (ANSWER_KEY_BODIES["storage_limit_exceeded"])
     )
 
 

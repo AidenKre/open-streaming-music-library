@@ -15,7 +15,12 @@ from app.services import upload_recovery
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import (
-    FakeCoverArt, accept, journal, library_root, make_commit_worker, ready_item,
+    FakeCoverArt,
+    accept,
+    journal,
+    library_root,
+    make_commit_worker,
+    ready_item,
 )
 from tests.upload_publish_fixtures import make_publisher, prepared_commit, track_row
 from tests.upload_test_fixtures import music  # noqa: F401
@@ -23,9 +28,12 @@ from tests.upload_validation_fixtures import item_row
 
 
 def _journal(db, commit, *, state, final):
-    sql(db, "UPDATE upload_commit_journal SET state = ?, final_path = ?"
-            " WHERE owner_id = ? AND operation_uuid = ?",
-        (state, str(final), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET state = ?, final_path = ?"
+        " WHERE owner_id = ? AND operation_uuid = ?",
+        (state, str(final), commit["owner_id"], commit["op"]),
+    )
 
 
 def _commit_with_linked_final(db, music, *, state, link="name"):
@@ -83,8 +91,12 @@ def test_the_start_up_clean_up_never_removes_a_linked_final(db, music, state, li
 
     try:
         cleaned = upload_recovery.clean_finished_journal(
-            db, row, uploads_root=music / ".uploads", music_library_dir=music,
-            cover_art=FakeCoverArt())
+            db,
+            row,
+            uploads_root=music / ".uploads",
+            music_library_dir=music,
+            cover_art=FakeCoverArt(),
+        )
     except ValueError:  # refused; the start-up step logs it and goes on
         cleaned = False
 
@@ -108,16 +120,22 @@ def test_a_prepared_journal_never_places_its_file_through_a_linked_folder(db, mu
     assert item_row(db, commit)["state"] == "review_ready"
 
 
-REFUSED = ("This file could not be imported: the server's library folder was changed outside the"
-           " server. After the server's admin fixes it, cancel this upload and add the file again.")
+REFUSED = (
+    "This file could not be imported: the server's library folder was changed outside the"
+    " server. After the server's admin fixes it, cancel this upload and add the file again."
+)
 
 
-@pytest.mark.parametrize(("state", "link", "found"), [
-    ("moved", "folder", "Artist"),
-    ("prepared", "folder", "Artist"),
-])
+@pytest.mark.parametrize(
+    ("state", "link", "found"),
+    [
+        ("moved", "folder", "Artist"),
+        ("prepared", "folder", "Artist"),
+    ],
+)
 def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
-        db, music, caplog, state, link, found):
+    db, music, caplog, state, link, found
+):
     """Trying again builds the same folders and is refused again, so the item
     is not offered a retry; the operator line names the link found, relative
     to the music folder (the user's library folder first), never as an
@@ -137,7 +155,11 @@ def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "upload_library_changed", REFUSED, 0)
+        "review_ready",
+        "upload_library_changed",
+        REFUSED,
+        0,
+    )
     operator = [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"]
     [line] = [m for m in operator if "changed outside the server" in m]
     folder = library_root(db, music, commit["owner_id"]).name
@@ -149,8 +171,11 @@ def _refused_publish(db, music, caplog, commit):
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         assert make_publisher(db, music)(journal(db, commit)) == "failed"
     item = item_row(db, commit)
-    lines = [r.getMessage() for r in caplog.records
-             if r.name == "uvicorn.error" and "changed outside the server" in r.getMessage()]
+    lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "changed outside the server" in r.getMessage()
+    ]
     return (item["error_code"], item["error_retryable"]), lines
 
 
@@ -204,6 +229,7 @@ def test_a_library_folder_that_is_a_plain_file_is_a_final_refusal_naming_it(db, 
 # A user's library folder (and the music folder above it) may be a link, as far
 # as ``app.library.library_root`` accepts it: it must lead inside the music
 # folder. Only entries below the library folder may never be links.
+
 
 def _linked_library_folder(db, music, owner_id, target):
     root = library_root(db, music, owner_id)
@@ -260,8 +286,12 @@ def test_the_clean_up_of_a_failed_commit_in_a_linked_library_folder_stays_inside
     _journal(db, commit, state="failed", final=final)
 
     assert upload_recovery.clean_finished_journal(
-        db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music,
-        cover_art=FakeCoverArt())
+        db,
+        journal(db, commit),
+        uploads_root=music / ".uploads",
+        music_library_dir=music,
+        cover_art=FakeCoverArt(),
+    )
 
     assert not final.exists()
     assert (target / "Artist" / "neighbour.flac").read_bytes() == b"another track's master"
@@ -287,8 +317,12 @@ def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music,
     else:
         try:
             upload_recovery.clean_finished_journal(
-                db, journal(db, commit), uploads_root=music / ".uploads", music_library_dir=music,
-                cover_art=FakeCoverArt())
+                db,
+                journal(db, commit),
+                uploads_root=music / ".uploads",
+                music_library_dir=music,
+                cover_art=FakeCoverArt(),
+            )
         except ValueError:
             pass
     assert master.read_bytes() == b"someone else's master"
@@ -297,7 +331,8 @@ def test_a_folder_link_below_a_linked_library_folder_is_still_refused(db, music,
 
 @pytest.mark.requires_chmod_denial
 def test_a_folder_the_system_refuses_gives_the_permission_answer_not_a_changed_library(
-        db, music, caplog):
+    db, music, caplog
+):
     """Unknown is not "changed": a folder the system refuses the server is a
     permission problem the admin may fix. The upload reads the one permission
     sentence (final, importable in review once fixed), the operator reads the
@@ -315,11 +350,15 @@ def test_a_folder_the_system_refuses_gives_the_permission_answer_not_a_changed_l
 
     assert error == ("permission_refused", 0)
     assert lines == []
-    permission_lines = [r.getMessage() for r in caplog.records
-                        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()]
+    permission_lines = [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
+    ]
     assert permission_lines == [
         f'Permission refused for user {commit["owner_id"]} on "{root.name}/Artist/{commit["track"]}.flac"'
-        ' in the music folder: the server tried to read the file\'s details, and the system'
-        ' answered "Permission denied".']
+        " in the music folder: the server tried to read the file's details, and the system"
+        ' answered "Permission denied".'
+    ]
     assert str(music) not in permission_lines[0]
     assert track_row(db, commit["track"]) is None

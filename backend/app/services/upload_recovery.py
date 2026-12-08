@@ -1,4 +1,5 @@
 """Upload commit recovery at restart."""
+
 import errno
 import json
 import logging
@@ -14,7 +15,12 @@ from app.services.ffmpeg_runner import ToolLane, ToolOptions
 from app.services.identity_reasons import is_content_failure, is_stored_data_failure
 from app.services.media_input import item_demuxer
 from app.services.path_sanitize import PathEscapesRoot, assert_within
-from app.services.upload_receipt import ReceiptFiles, owner_dir, release_staged_source, remove_verified
+from app.services.upload_receipt import (
+    ReceiptFiles,
+    owner_dir,
+    release_staged_source,
+    remove_verified,
+)
 
 log = logging.getLogger(__name__)
 
@@ -44,8 +50,16 @@ def _failure_words(e: Exception) -> str:
     return "the check did not finish"
 
 
-def reconcile_upload_commits(database, *, publisher, uploads_root, music_library_dir, cover_art,
-                             compute_exact=None, extract_art=None) -> int:
+def reconcile_upload_commits(
+    database,
+    *,
+    publisher,
+    uploads_root,
+    music_library_dir,
+    cover_art,
+    compute_exact=None,
+    extract_art=None,
+) -> int:
     """Startup: resume every ``prepared`` or ``moved`` commit journal a dead
     process left, across owners, through the publisher. ``committing`` journals
     are left to the commit worker, which re-claims dead leases. One row's
@@ -53,8 +67,13 @@ def reconcile_upload_commits(database, *, publisher, uploads_root, music_library
     for row in database.list_upload_commit_journals_to_resume(("committing",)):
         if row["cover_art_id"] is None:
             try:
-                _adopt_art(database, row, uploads_root, cover_art,
-                           extract_art or metadata.extract_cover_art_bytes)
+                _adopt_art(
+                    database,
+                    row,
+                    uploads_root,
+                    cover_art,
+                    extract_art or metadata.extract_cover_art_bytes,
+                )
             except Exception as e:
                 log.warning("upload commit art recovery failed: %s", type(e).__name__)
     # Read first: a journal this pass fails is cleaned by the next one.
@@ -70,30 +89,41 @@ def reconcile_upload_commits(database, *, publisher, uploads_root, music_library
                 audio, valid, why = None, None, _failure_words(e)
             else:
                 try:
-                    row = advance_if_placed(database, row, uploads_root=uploads_root,
-                                            music_library_dir=music_library_dir, audio=audio)
+                    row = advance_if_placed(
+                        database,
+                        row,
+                        uploads_root=uploads_root,
+                        music_library_dir=music_library_dir,
+                        audio=audio,
+                    )
                     if audio is not None and audio.matched and row["state"] == "moved":
                         valid, why = True, None  # that decode was the check: one decode at restart
                     else:
                         audio = None
                         valid, why = _valid(database, row, compute)
                 except OSError as e:  # the placement proof could not examine the final name
-                    valid, why = None, (_errno_words(getattr(e, "reason", None))
-                                        or _failure_words(e))
+                    valid, why = (
+                        None,
+                        (_errno_words(getattr(e, "reason", None)) or _failure_words(e)),
+                    )
             if valid is None:
                 # Unknown (the tool or the run failed) is never "different": the
                 # journal and every file stay as they are for the next start.
                 operator_logger.warning(
                     "An upload commit of user %s could not be checked (%s); it is"
                     " left as it is and checked again at the next start.",
-                    row["owner_id"], why)
+                    row["owner_id"],
+                    why,
+                )
             elif valid:
                 outcome = publisher(row)
                 if audio is not None:
                     operator_logger.warning(
                         "An upload of user %s interrupted by a crash was recognised at"
                         " start-up by its library file's name and audio: %s.",
-                        row["owner_id"], _OUTCOME_WORDS.get(outcome, outcome))
+                        row["owner_id"],
+                        _OUTCOME_WORDS.get(outcome, outcome),
+                    )
             else:
                 publisher.fail_recovered(row)
         except Exception as e:
@@ -101,15 +131,20 @@ def reconcile_upload_commits(database, *, publisher, uploads_root, music_library
     for row in finished:
         try:
             clean_finished_journal(
-                database, row, uploads_root=uploads_root, music_library_dir=music_library_dir,
-                cover_art=cover_art)
+                database,
+                row,
+                uploads_root=uploads_root,
+                music_library_dir=music_library_dir,
+                cover_art=cover_art,
+            )
         except Exception as e:
             log.warning("upload commit clean-up failed: %s", type(e).__name__)
     return handed
 
 
-def clean_finished_journal(database, row: dict, *, uploads_root, music_library_dir, cover_art,
-                           clock=time.time) -> bool:
+def clean_finished_journal(
+    database, row: dict, *, uploads_root, music_library_dir, cover_art, clock=time.time
+) -> bool:
     """Finish what a finished (imported, duplicate_conflict, failed) commit journal
     left behind, then delete the journal row (the receipt stays). Every removal
     is proven the operation's own first. True when the row was deleted; False
@@ -151,10 +186,12 @@ def clean_finished_journal(database, row: dict, *, uploads_root, music_library_d
             cover_art.release_if_unreferenced(row["cover_art_id"])  # refusing is final
     # A fallback's leftovers (temp, then placement record) go before the row.
     if not clean or not upload_placement.clear_leftovers(
-            row, uploads_root=uploads_root, library_root=root):
+        row, uploads_root=uploads_root, library_root=root
+    ):
         return False
     return database.delete_finished_upload_commit_journal(
-        owner_id=owner, operation_uuid=op, state=state)
+        owner_id=owner, operation_uuid=op, state=state
+    )
 
 
 def _release_source(database, row: dict, stage: Path, files, clock) -> bool:
@@ -162,12 +199,24 @@ def _release_source(database, row: dict, stage: Path, files, clock) -> bool:
     owner = row["owner_id"]
     recorded = database.get_upload_item_source_path(row["item_uuid"], owner_id=owner)
     item = database.get_upload_item(row["item_uuid"], owner_id=owner)
-    if recorded is None or recorded != row["source_path"] or item is None \
-            or item["state"] != "imported":
+    if (
+        recorded is None
+        or recorded != row["source_path"]
+        or item is None
+        or item["state"] != "imported"
+    ):
         return True  # not ours any more
     released = release_staged_source(
-        database, item_uuid=row["item_uuid"], path=Path(recorded), files=files, within=stage,
-        now=int(clock()), from_states=("imported",), owner_id=owner, remove=remove_verified)
+        database,
+        item_uuid=row["item_uuid"],
+        path=Path(recorded),
+        files=files,
+        within=stage,
+        now=int(clock()),
+        from_states=("imported",),
+        owner_id=owner,
+        remove=remove_verified,
+    )
     return released is not None  # None: the file is still there
 
 
@@ -235,14 +284,22 @@ def _stored_facts(row: dict, checked: bool):
 _DIGEST_CHECKED = ("verified", "computed", "changed")
 
 
-def _digest_verdict(compute_exact, path, codec, expected, demuxer) -> tuple[bool | None, str | None]:
+def _digest_verdict(
+    compute_exact, path, codec, expected, demuxer
+) -> tuple[bool | None, str | None]:
     """Decode ``path`` (low priority, the item's demuxer forced when known) and
     compare with the stored exact hash: ``(verdict, reason)`` as in ``_valid``.
     ``unsupported`` (answered from the codec hint alone) and a content failure
     are False; any other failure is unknown (None) with its reason."""
-    computed = compute_exact(path, codec, options=ToolOptions(
-        low_priority=True, input_format=demuxer, held=ToolLane.STARTUP,
-    ))
+    computed = compute_exact(
+        path,
+        codec,
+        options=ToolOptions(
+            low_priority=True,
+            input_format=demuxer,
+            held=ToolLane.STARTUP,
+        ),
+    )
     if isinstance(computed, audio_identity.ExactUnavailable):
         if computed.state == "unsupported" or is_content_failure(computed.reason):
             return False, None
@@ -263,8 +320,11 @@ class _AudioProof:
 
     @classmethod
     def for_row(cls, database, row: dict, compute_exact):
-        if row["state"] != "prepared" or row["digest_check"] not in _DIGEST_CHECKED \
-                or row["exact_state"] != "current":
+        if (
+            row["state"] != "prepared"
+            or row["digest_check"] not in _DIGEST_CHECKED
+            or row["exact_state"] != "current"
+        ):
             return None
         try:
             codec, expected = _stored_facts(row, True)
@@ -310,14 +370,19 @@ def _adopt_art(database, row: dict, uploads_root, cover_art, extract_art) -> Non
         return
     try:
         database.adopt_upload_commit_art(
-            owner_id=row["owner_id"], operation_uuid=row["operation_uuid"],
-            cover_art_id=result.cover_art_id, now=int(time.time()))
+            owner_id=row["owner_id"],
+            operation_uuid=row["operation_uuid"],
+            cover_art_id=result.cover_art_id,
+            now=int(time.time()),
+        )
     except Exception:
         if result.was_created:  # nothing names the image this step made: give it back
             try:
                 cover_art.release_for_commit(
-                    result.cover_art_id, owner_id=row["owner_id"],
-                    operation_uuid=row["operation_uuid"])
+                    result.cover_art_id,
+                    owner_id=row["owner_id"],
+                    operation_uuid=row["operation_uuid"],
+                )
             except Exception as e:
                 log.warning("upload commit art release failed: %s", type(e).__name__)
         raise
@@ -334,11 +399,15 @@ def advance_if_placed(database, row: dict, *, uploads_root, music_library_dir, a
     if row["state"] != "prepared" or not row.get("work_path") or not row.get("final_path"):
         return row
     placed = upload_placement.final_is_placed(
-        row, uploads_root=uploads_root,
+        row,
+        uploads_root=uploads_root,
         library_root=upload_placement.owner_library_root(
-            music_library_dir, database.get_user(row["owner_id"])),
-        audio=audio)
+            music_library_dir, database.get_user(row["owner_id"])
+        ),
+        audio=audio,
+    )
     if placed and database.mark_upload_commit_moved(
-            owner_id=row["owner_id"], operation_uuid=row["operation_uuid"], now=int(time.time())):
+        owner_id=row["owner_id"], operation_uuid=row["operation_uuid"], now=int(time.time())
+    ):
         return {**row, "state": "moved"}
     return row

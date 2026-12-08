@@ -57,7 +57,9 @@ def _hash(path):
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
-                before.st_dev, before.st_ino):
+            before.st_dev,
+            before.st_ino,
+        ):
             return None
         digest, size = hashlib.sha256(), 0
         while block := os.read(fd, HASH_BLOCK_BYTES):
@@ -69,11 +71,18 @@ def _hash(path):
 
 
 def _valid(data) -> bool:
-    return (isinstance(data, dict) and set(data) == {"v", "sha256", "size", "final", "temp"}
-            and type(data["v"]) is int and data["v"] == 1  # never True or 1.0
-            and isinstance(data["sha256"], str) and _SHA256.fullmatch(data["sha256"]) is not None
-            and type(data["size"]) is int and data["size"] >= 0
-            and isinstance(data["final"], str) and type(data["temp"]) is bool)
+    return (
+        isinstance(data, dict)
+        and set(data) == {"v", "sha256", "size", "final", "temp"}
+        and type(data["v"]) is int
+        and data["v"] == 1  # never True or 1.0
+        and isinstance(data["sha256"], str)
+        and _SHA256.fullmatch(data["sha256"]) is not None
+        and type(data["size"]) is int
+        and data["size"] >= 0
+        and isinstance(data["final"], str)
+        and type(data["temp"]) is bool
+    )
 
 
 def _read_record(record: Path):
@@ -169,7 +178,9 @@ def owner_library_root(music_library_dir, user) -> Path:
         return _library_root(music_library_dir, user)
     except PathEscapesRoot:
         folder = user["library_folder"]
-        raise LibraryChanged(folder if is_plain_folder_name(folder) else "(library folder)") from None
+        raise LibraryChanged(
+            folder if is_plain_folder_name(folder) else "(library folder)"
+        ) from None
 
 
 def log_library_changed(owner_id, exc: "LibraryChanged") -> None:
@@ -179,7 +190,9 @@ def log_library_changed(owner_id, exc: "LibraryChanged") -> None:
     operator_logger.warning(
         "An upload of user %s was not imported: %s in their music library was changed"
         " outside the server (a symbolic link, or not a plain file or folder).",
-        owner_id, exc.found)
+        owner_id,
+        exc.found,
+    )
 
 
 def _proven_changed(resolved_root: Path, parts, root_name: str) -> str | None:
@@ -198,7 +211,7 @@ def _proven_changed(resolved_root: Path, parts, root_name: str) -> str | None:
         except OSError:
             return None
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
-            return "/".join((root_name, *parts[:index + 1]))
+            return "/".join((root_name, *parts[: index + 1]))
     return None
 
 
@@ -312,9 +325,12 @@ def write_record(row, *, uploads_root, library_root, temp: bool, measured=None) 
     record = _record_path(row, uploads_root)
     assert_final_within(Path(row["final_path"]), library_root)
     size, sha256 = measured if measured is not None else measure(row)
-    data = json.dumps({"v": 1, "sha256": sha256, "size": size, "final": row["final_path"],
-                       "temp": bool(temp)})
-    fd = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    data = json.dumps(
+        {"v": 1, "sha256": sha256, "size": size, "final": row["final_path"], "temp": bool(temp)}
+    )
+    fd = os.open(
+        record, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600
+    )
     with open(fd, "wb") as out:
         out.write(data.encode("utf-8"))
     fsync_file(record)
@@ -361,7 +377,8 @@ def final_is_placed(row, *, uploads_root, library_root, audio=None) -> bool:
     (``audio_proves_final``: the work file proven absent). Raises
     ``LinkUnknown`` when a name or the audio cannot be examined."""
     if final_is_own_link(row) or record_proves_final(
-            row, uploads_root=uploads_root, library_root=library_root):
+        row, uploads_root=uploads_root, library_root=library_root
+    ):
         return True
     return audio is not None and audio_proves_final(row, library_root=library_root, audio=audio)
 
@@ -417,7 +434,9 @@ def _opens(final: Path, before) -> bool:
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (
-                before.st_dev, before.st_ino):
+            before.st_dev,
+            before.st_ino,
+        ):
             raise AudioUnknown("file_changed")
         os.read(fd, 1)
     except AudioUnknown:

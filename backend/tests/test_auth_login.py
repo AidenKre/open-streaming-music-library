@@ -24,7 +24,10 @@ def _login(client, username="Sam", password=PASSWORD):
 @pytest.fixture
 def client(open_app_client):
     with open_app_client() as c:
-        assert c.post("/auth/register", json={"username": "Sam", "password": PASSWORD}).status_code == 201
+        assert (
+            c.post("/auth/register", json={"username": "Sam", "password": PASSWORD}).status_code
+            == 201
+        )
         yield c
 
 
@@ -48,6 +51,7 @@ def _sam(client):
 
 # ── success ─────────────────────────────────────────────────────────────────
 
+
 def test_login_returns_a_new_session_and_the_user(client):
     sam = _sam(client)
     response = _login(client)
@@ -55,10 +59,20 @@ def test_login_returns_a_new_session_and_the_user(client):
     assert response.status_code == 200, response.text
     body = response.json()
     assert set(body) == {"token", "media_token", "server_instance_id", "user"}
-    assert body["user"] == {"id": sam["id"], "username": "Sam", "is_admin": False, "is_master_admin": False}
+    assert body["user"] == {
+        "id": sam["id"],
+        "username": "Sam",
+        "is_admin": False,
+        "is_master_admin": False,
+    }
     assert body["server_instance_id"] == client.get("/app/info").json()["server"]["instance_id"]
-    sessions = sql_dicts(client, "SELECT token_hash, media_hash FROM auth_sessions WHERE user_id = ?", (sam["id"],))
-    assert {"token_hash": sha256_hex(body["token"]), "media_hash": sha256_hex(body["media_token"])} in sessions
+    sessions = sql_dicts(
+        client, "SELECT token_hash, media_hash FROM auth_sessions WHERE user_id = ?", (sam["id"],)
+    )
+    assert {
+        "token_hash": sha256_hex(body["token"]),
+        "media_hash": sha256_hex(body["media_token"]),
+    } in sessions
     assert len(sessions) == 2  # register's session is kept
 
 
@@ -100,6 +114,7 @@ def test_a_current_hash_is_left_alone(client):
 
 
 # ── refusals: one code, one verify ──────────────────────────────────────────
+
 
 def _refusal(response):
     assert response.status_code == 401, response.text
@@ -182,6 +197,7 @@ def test_a_wrong_password_never_appears_in_the_response_or_log(client, caplog):
 
 # ── bodies ──────────────────────────────────────────────────────────────────
 
+
 def test_the_route_reads_no_pydantic_body_parameter(client):
     [route] = [r for r in client.app.routes if getattr(r, "path", None) == "/auth/login"]
     assert route.dependant.body_params == []
@@ -190,20 +206,26 @@ def test_the_route_reads_no_pydantic_body_parameter(client):
 def test_a_body_over_16_kib_is_refused(client, verifies):
     body = b'{"username": "Sam", "password": "' + b"p" * (16 * 1024) + b'"}'
     verifies.clear()
-    response = client.post("/auth/login", content=body, headers={"Content-Type": "application/json"})
+    response = client.post(
+        "/auth/login", content=body, headers={"Content-Type": "application/json"}
+    )
     assert response.status_code == 413
     assert response.json()["detail"]["error"] == "request_too_large"
     assert verifies == []
 
 
 def test_a_malformed_body_is_422_without_echoing_input(client):
-    response = client.post("/auth/login", content=b'{"username": "Sam", "password": 12345678}',
-                           headers={"Content-Type": "application/json"})
+    response = client.post(
+        "/auth/login",
+        content=b'{"username": "Sam", "password": 12345678}',
+        headers={"Content-Type": "application/json"},
+    )
     assert response.status_code == 422
     assert all("input" not in item for item in response.json()["detail"])
 
 
 # ── an admin change racing a login ──────────────────────────────────────────
+
 
 def _change_during_verify(client, monkeypatch, statement, params=()):
     """Run ``statement`` from another connection while login verifies, like an
@@ -222,7 +244,10 @@ def test_a_password_reset_during_login_refuses_the_login(client, monkeypatch):
     reset = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash("the new password")
     sessions_before = sql_dicts(client, "SELECT * FROM auth_sessions")
     _change_during_verify(
-        client, monkeypatch, "UPDATE users SET password_hash = ? WHERE username_key = 'sam'", (reset,)
+        client,
+        monkeypatch,
+        "UPDATE users SET password_hash = ? WHERE username_key = 'sam'",
+        (reset,),
     )
 
     _refusal(_login(client))
@@ -237,7 +262,10 @@ def test_a_password_reset_during_a_rehashing_login_is_not_undone(client, monkeyp
     reset = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash("the new password")
     sessions_before = sql_dicts(client, "SELECT * FROM auth_sessions")
     _change_during_verify(
-        client, monkeypatch, "UPDATE users SET password_hash = ? WHERE username_key = 'sam'", (reset,)
+        client,
+        monkeypatch,
+        "UPDATE users SET password_hash = ? WHERE username_key = 'sam'",
+        (reset,),
     )
 
     _refusal(_login(client))
@@ -314,7 +342,9 @@ def test_a_login_whose_own_rehash_was_busy_still_signs_in_after_another_rehash(c
 @pytest.mark.parametrize("column", ["disabled_at", "deleting_at"])
 def test_a_disable_during_login_refuses_the_login(client, monkeypatch, column):
     sessions_before = sql_dicts(client, "SELECT * FROM auth_sessions")
-    _change_during_verify(client, monkeypatch, f"UPDATE users SET {column} = 5 WHERE username_key = 'sam'")
+    _change_during_verify(
+        client, monkeypatch, f"UPDATE users SET {column} = 5 WHERE username_key = 'sam'"
+    )
 
     _refusal(_login(client))
 

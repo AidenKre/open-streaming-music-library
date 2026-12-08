@@ -56,7 +56,8 @@ def _seed_upload_rows(conn: sqlite3.Connection) -> None:
     a receipt, a reservation and a finished commit journal."""
     for owner, track in ((1, "u-sam-2"), (2, "u-alex-2")):
         conn.execute(
-            "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at) VALUES (?, ?, 'upload', 800, 810)", (owner, SHARED_BATCH)
+            "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at) VALUES (?, ?, 'upload', 800, 810)",
+            (owner, SHARED_BATCH),
         )
         conn.execute(
             "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, "
@@ -159,12 +160,19 @@ def test_a_job_needs_its_own_owners_receipt(fresh):
         conn.close()
 
 
-@pytest.mark.parametrize("column,value", [("owner_id", None), ("created_at", None), ("status", None)])
+@pytest.mark.parametrize(
+    "column,value", [("owner_id", None), ("created_at", None), ("status", None)]
+)
 def test_a_job_requires_its_owner_time_and_status(fresh, column, value):
     conn = connect(fresh)
     try:
         _receipt(conn, 1)
-        row = {"owner_id": 1, "operation_uuid": DELETION_OP, "created_at": 900, "status": "accepted"}
+        row = {
+            "owner_id": 1,
+            "operation_uuid": DELETION_OP,
+            "created_at": 900,
+            "status": "accepted",
+        }
         row[column] = value
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute(
@@ -176,7 +184,9 @@ def test_a_job_requires_its_owner_time_and_status(fresh, column, value):
         conn.close()
 
 
-@pytest.mark.parametrize("status,ok", [("accepted", True), ("completed", True), ("running", False), ("", False)])
+@pytest.mark.parametrize(
+    "status,ok", [("accepted", True), ("completed", True), ("running", False), ("", False)]
+)
 def test_a_job_status_is_accepted_or_completed(fresh, status, ok):
     conn = connect(fresh)
     try:
@@ -196,7 +206,8 @@ def test_the_receipts_page_seeks_through_the_keyset_index(fresh):
     try:
         columns = [r[2] for r in conn.execute("PRAGMA index_info('idx_deletion_jobs_list')")]
         plan = " ".join(
-            r[3] for r in conn.execute(
+            r[3]
+            for r in conn.execute(
                 "EXPLAIN QUERY PLAN SELECT operation_uuid FROM deletion_jobs "
                 "WHERE owner_id = ? AND (created_at, operation_uuid) > (?, ?) "
                 "ORDER BY created_at, operation_uuid LIMIT 25",
@@ -215,13 +226,31 @@ def test_the_receipts_page_seeks_through_the_keyset_index(fresh):
 TRACK = "u-sam-1"  # a live track of user 1 in the rich fixture
 
 
-def _item(conn, owner, uuid_id=TRACK, *, position=0, status="pending", operation=DELETION_OP,
-          error_code=None, tombstone_revision=None, base_revision=5):
+def _item(
+    conn,
+    owner,
+    uuid_id=TRACK,
+    *,
+    position=0,
+    status="pending",
+    operation=DELETION_OP,
+    error_code=None,
+    tombstone_revision=None,
+    base_revision=5,
+):
     conn.execute(
         "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position, "
         "base_revision, status, error_code, tombstone_revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (owner, operation, uuid_id, position, base_revision, status, error_code,
-         tombstone_revision),
+        (
+            owner,
+            operation,
+            uuid_id,
+            position,
+            base_revision,
+            status,
+            error_code,
+            tombstone_revision,
+        ),
     )
 
 
@@ -238,7 +267,8 @@ def job(fresh):
 def test_a_new_item_is_pending_not_cancelled_and_unleased(job):
     job.execute(
         "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position, base_revision) "
-        "VALUES (1, ?, ?, 0, 5)", (DELETION_OP, TRACK),
+        "VALUES (1, ?, ?, 0, 5)",
+        (DELETION_OP, TRACK),
     )
     row = job.execute(
         "SELECT status, cancel_requested, lease_boot_id, error_code, tombstone_revision, detail_json "
@@ -248,7 +278,8 @@ def test_a_new_item_is_pending_not_cancelled_and_unleased(job):
 
 
 @pytest.mark.parametrize(
-    "status", ["pending", "running", "conflict", "busy"],
+    "status",
+    ["pending", "running", "conflict", "busy"],
 )
 def test_the_non_terminal_and_refusal_outcomes_need_no_extra_field(job, status):
     _item(job, 1, status=status)
@@ -306,8 +337,19 @@ def test_a_job_with_items_cannot_be_deleted_under_them(job):
 # --- deletion_journal -------------------------------------------------------------------------
 
 
-def _journal(conn, owner, uuid_id=TRACK, *, operation=DELETION_OP, stage="intent",
-             master_missing=0, quarantine="/m/.deleting/1/op/u-sam-1.flac", dev=1, ino=2, size=3):
+def _journal(
+    conn,
+    owner,
+    uuid_id=TRACK,
+    *,
+    operation=DELETION_OP,
+    stage="intent",
+    master_missing=0,
+    quarantine="/m/.deleting/1/op/u-sam-1.flac",
+    dev=1,
+    ino=2,
+    size=3,
+):
     conn.execute(
         "INSERT INTO deletion_journal (owner_id, operation_uuid, uuid_id, original_path, "
         "quarantine_path, base_revision, src_dev, src_ino, src_size, "
@@ -325,8 +367,7 @@ def test_a_journal_row_round_trips_with_unknown_identity_fields_null(job):
         "cover_art_id, master_missing, stage "
         "FROM deletion_journal"
     ).fetchone()
-    assert row == ("/m/sam/a.flac", "/m/.deleting/1/op/u-sam-1.flac", 5, 1, 2, 3, None,
-                   0, "intent")
+    assert row == ("/m/sam/a.flac", "/m/.deleting/1/op/u-sam-1.flac", 5, 1, 2, 3, None, 0, "intent")
 
 
 def test_the_journal_keeps_no_content_hash(job):
@@ -446,8 +487,9 @@ def test_a_journal_row_for_the_owners_own_track_is_accepted_and_outlives_it(job)
     _item(job, 1, status="running")
     _journal(job, 1)
     # The catalog delete (step 4) runs while the journal row stays.
-    job.execute("DELETE FROM track_duplicate_candidates WHERE uuid_a = ? OR uuid_b = ?",
-                (TRACK, TRACK))
+    job.execute(
+        "DELETE FROM track_duplicate_candidates WHERE uuid_a = ? OR uuid_b = ?", (TRACK, TRACK)
+    )
     job.execute("DELETE FROM trackmetadata WHERE uuid_id = ?", (TRACK,))
     job.execute("DELETE FROM tracks WHERE uuid_id = ?", (TRACK,))
     assert _journal_count(job) == 1

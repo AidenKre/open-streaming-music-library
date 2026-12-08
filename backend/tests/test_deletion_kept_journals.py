@@ -83,8 +83,12 @@ def test_a_master_gone_from_both_places_ends_as_a_catalog_only_deletion(world, p
 def test_a_terminal_item_keeps_its_outcome_and_the_track_comes_back(world):
     uuid_id, rev, op = crashed_at(world, "after_rename")
     os.unlink(journal(world, uuid_id)["quarantine_path"])
-    sql(world, "UPDATE deletion_job_items SET status = 'failed',"
-        " error_code = 'recovery_required' WHERE uuid_id = ?", (uuid_id,))
+    sql(
+        world,
+        "UPDATE deletion_job_items SET status = 'failed',"
+        " error_code = 'recovery_required' WHERE uuid_id = ?",
+        (uuid_id,),
+    )
 
     _restart(world)
 
@@ -136,9 +140,7 @@ def test_a_master_that_vanishes_before_the_rename_is_deleted_in_the_same_boot(wo
 # ── the periodic pass resolves a journal kept for a reason that went away ──
 
 
-def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
-    world, monkeypatch
-):
+def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(world, monkeypatch):
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     rev = revision(world, uuid_id)
@@ -161,9 +163,11 @@ def test_the_periodic_pass_resolves_a_kept_journal_once_the_evidence_is_clear(
     executor = make_executor(world, seam=seam)
     clock = ManualClock()
     worker = DeletionWorker(
-        executor, idle_poll_s=5,
+        executor,
+        idle_poll_s=5,
         janitor=DeletionJanitor(world.db, executor=executor, music_library_dir=world.music),
-        janitor_interval_s=60, clock=clock,
+        janitor_interval_s=60,
+        clock=clock,
     )
     assert worker.process_one() == "done"
     assert _status(world, op, uuid_id)[:2] == ("failed", "recovery_required")
@@ -194,7 +198,8 @@ def test_a_journal_the_periodic_pass_clears_requeues_an_item_left_by_an_old_boot
 
     assert journal(world, uuid_id) is None and live(world, uuid_id)
     assert (item(world, op, uuid_id)["status"], item(world, op, uuid_id)["lease"]) == (
-        "pending", None,
+        "pending",
+        None,
     )
 
 

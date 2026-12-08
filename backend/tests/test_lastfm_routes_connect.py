@@ -87,7 +87,12 @@ def test_connect_returns_lastfms_authorization_url_with_only_key_and_token(lastf
         assert set(body) == {"authorization_url", "expires_at"}
         url = body["authorization_url"]
         parts = urlsplit(url)
-        assert (parts.scheme, parts.netloc, parts.path, parts.fragment) == ("https", "www.last.fm", "/api/auth/", "")
+        assert (parts.scheme, parts.netloc, parts.path, parts.fragment) == (
+            "https",
+            "www.last.fm",
+            "/api/auth/",
+            "",
+        )
         assert url.startswith("https://www.last.fm/api/auth/?")
         query = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
         assert [name for name, _ in query] == ["api_key", "token"]
@@ -115,7 +120,10 @@ def test_connect_stores_the_token_encrypted_with_a_ten_minute_expiry(lastfm_apps
         assert_no_secret(row["pending_token_enc"], "the stored token column")
         assert_secret_equal(_stored_token(rig, owner), planted.TOKEN, "the stored token")
         status = rig.client.get(BASE).json()
-        assert (status["state"], status["approval_expires_at"]) == ("awaiting_authorization", body["expires_at"])
+        assert (status["state"], status["approval_expires_at"]) == (
+            "awaiting_authorization",
+            body["expires_at"],
+        )
 
 
 def test_the_database_file_holds_no_plaintext_token(lastfm_apps):
@@ -134,24 +142,34 @@ def test_the_database_file_holds_no_plaintext_token(lastfm_apps):
 
 
 def test_a_new_connect_replaces_the_earlier_token(lastfm_apps):
-    with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token("plantedSecondToken-abcdef0123456"))) as rig:
+    with shared_rig(
+        lastfm_apps, fake=FakeLastfm(ok_token("plantedSecondToken-abcdef0123456"))
+    ) as rig:
         owner = admin_id(rig)
         seed_token(rig, owner, token=planted.TOKEN)
 
         assert rig.client.post(CONNECT, json={}).status_code == 200
 
-        assert_secret_equal(_stored_token(rig, owner), "plantedSecondToken-abcdef0123456", "the stored token")
+        assert_secret_equal(
+            _stored_token(rig, owner), "plantedSecondToken-abcdef0123456", "the stored token"
+        )
 
 
 def test_connect_while_connected_keeps_the_binding_and_the_opt_in(lastfm_apps):
     with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         owner = admin_id(rig)
-        connection_id = seed_connection(rig, owner, account="alpha", opted_in=True, needs_reconnect=True)
+        connection_id = seed_connection(
+            rig, owner, account="alpha", opted_in=True, needs_reconnect=True
+        )
 
         assert rig.client.post(CONNECT, json={}).status_code == 200
 
         status = rig.client.get(BASE).json()
-        assert (status["state"], status["connection_id"], status["needs_reconnect"]) == ("enabled", connection_id, True)
+        assert (status["state"], status["connection_id"], status["needs_reconnect"]) == (
+            "enabled",
+            connection_id,
+            True,
+        )
 
 
 def test_a_token_with_url_characters_cannot_add_parameters_or_a_fragment(lastfm_apps):
@@ -162,7 +180,12 @@ def test_a_token_with_url_characters_cannot_add_parameters_or_a_fragment(lastfm_
         url = rig.client.post(CONNECT, json={}).json()["authorization_url"]
 
         parts = urlsplit(url)
-        assert (parts.scheme, parts.netloc, parts.path, parts.fragment) == ("https", "www.last.fm", "/api/auth/", "")
+        assert (parts.scheme, parts.netloc, parts.path, parts.fragment) == (
+            "https",
+            "www.last.fm",
+            "/api/auth/",
+            "",
+        )
         query = parse_qsl(parts.query, keep_blank_values=True, strict_parsing=True)
         assert [name for name, _ in query] == ["api_key", "token"]
         assert_secret_equal(query[1][1], hostile, "the URL's token")
@@ -226,7 +249,9 @@ def test_connect_waits_up_to_ten_seconds_for_the_gate(open_app_client):
         assert rig.gate_clock.waits == [10]
 
 
-def test_a_gate_that_stays_busy_past_ten_seconds_is_503_unavailable_and_sends_nothing(open_app_client):
+def test_a_gate_that_stays_busy_past_ten_seconds_is_503_unavailable_and_sends_nothing(
+    open_app_client,
+):
     with open_app_client(env=valid_env(LASTFM_MIN_REQUEST_GAP_S="11")) as client:
         rig = install(client, FakeLastfm(ok_token(planted.TOKEN)))
 
@@ -243,7 +268,9 @@ def test_a_gate_that_stays_busy_past_ten_seconds_is_503_unavailable_and_sends_no
 @pytest.mark.parametrize("raw", [b"not json", b"[]", b'"x"'])
 def test_a_body_that_is_not_a_json_object_is_422(lastfm_apps, raw):
     with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
-        response = rig.client.post(CONNECT, content=raw, headers={"Content-Type": "application/json"})
+        response = rig.client.post(
+            CONNECT, content=raw, headers={"Content-Type": "application/json"}
+        )
 
         assert response.status_code == 422
         assert rig.fake.requests == []
@@ -253,7 +280,9 @@ def test_an_oversized_body_is_413(lastfm_apps):
     with shared_rig(lastfm_apps, fake=FakeLastfm(ok_token(planted.TOKEN))) as rig:
         raw = b'{"x": "' + b"a" * 65_536 + b'"}'
 
-        response = rig.client.post(CONNECT, content=raw, headers={"Content-Type": "application/json"})
+        response = rig.client.post(
+            CONNECT, content=raw, headers={"Content-Type": "application/json"}
+        )
 
         assert _error(response) == (413, "request_too_large")
         assert rig.fake.requests == []
@@ -328,7 +357,12 @@ def test_r1_a_disconnect_before_a_connect_does_not_stop_it(lastfm_apps):
 
 @pytest.mark.parametrize(
     "token",
-    ["t" * 257, "has space-0123456789abcdef012345", "nl\n0123456789abcdef0123456789ab", "é0123456789abcdef0123456789abcd"],
+    [
+        "t" * 257,
+        "has space-0123456789abcdef012345",
+        "nl\n0123456789abcdef0123456789ab",
+        "é0123456789abcdef0123456789abcd",
+    ],
     ids=["257 chars", "space", "newline", "non-ascii"],
 )
 def test_r1_an_implausible_token_is_unavailable_and_not_stored(lastfm_apps, token):

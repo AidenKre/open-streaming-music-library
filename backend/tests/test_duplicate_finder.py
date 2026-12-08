@@ -11,7 +11,6 @@ Rows are written with plain SQL (``identity_worker_fixtures``); expected
 matches come from how the rows were built.
 """
 
-
 import pytest
 
 from app.database import ANY_OWNER
@@ -49,8 +48,12 @@ def ident(exact) -> AudioIdentity:
 
 def row(exact_state="current", kind=KIND_PCM, digest=DIGEST_A, rate=44100, channels=2):
     return {
-        "exact_state": exact_state, "exact_kind": kind, "exact_digest": digest,
-        "sample_rate_hz": rate, "channels": channels, "bits_per_sample": 16,
+        "exact_state": exact_state,
+        "exact_kind": kind,
+        "exact_digest": digest,
+        "sample_rate_hz": rate,
+        "channels": channels,
+        "bits_per_sample": 16,
     }
 
 
@@ -94,9 +97,17 @@ def test_failed_and_unsupported_rows_never_match_even_with_a_digest(db, conn, st
 @pytest.mark.parametrize("kind", [KIND_PCM, KIND_PCM_FLOAT])
 @pytest.mark.parametrize(
     "rate, channels, expected",
-    [(44100, 2, True), (48000, 2, False), (44100, 1, False), (None, 2, False), (44100, None, False)],
+    [
+        (44100, 2, True),
+        (48000, 2, False),
+        (44100, 1, False),
+        (None, 2, False),
+        (44100, None, False),
+    ],
 )
-def test_pcm_kinds_also_need_equal_known_rate_and_channels(db, conn, kind, rate, channels, expected):
+def test_pcm_kinds_also_need_equal_known_rate_and_channels(
+    db, conn, kind, rate, channels, expected
+):
     other = track(db, "b", kind=kind, rate=rate, channels=channels)
 
     report = find_duplicates(conn, ident(pcm(kind=kind)), owner_id=db.owner_id)
@@ -209,7 +220,9 @@ def test_staged_items_go_through_the_same_rule(db, conn):
     same_too = StagedIdentity(ref=StagedRef("item-1"), identity=ident(pcm()))
 
     report = find_duplicates(
-        conn, ident(pcm()), owner_id=db.owner_id,
+        conn,
+        ident(pcm()),
+        owner_id=db.owner_id,
         extra_subjects=(same, other_rate, other_digest, unsupported, same_too),
     )
 

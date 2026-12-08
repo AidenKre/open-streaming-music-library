@@ -26,8 +26,9 @@ def _pool():
 
 
 def _acquire(pool):
-    slot = pool.acquire(WorkLevel.BULK, source="import_folder",
-                        should_stop=lambda: False, timeout_s=WAIT_S)
+    slot = pool.acquire(
+        WorkLevel.BULK, source="import_folder", should_stop=lambda: False, timeout_s=WAIT_S
+    )
     assert slot is not None
     return slot
 
@@ -106,8 +107,9 @@ def test_a_thread_holding_a_slot_that_enters_acquire_is_a_violation(_lock_order_
 
 def test_a_submitted_job_that_enters_acquire_is_a_violation(_lock_order_guard):
     pool = _pool()
-    pool.submit(WorkLevel.INTERACTIVE, lambda slot: _acquire(pool).release(),
-                source="conversion").result(timeout=WAIT_S)
+    pool.submit(
+        WorkLevel.INTERACTIVE, lambda slot: _acquire(pool).release(), source="conversion"
+    ).result(timeout=WAIT_S)
 
     violations = _lock_order_guard.take_violations()
     assert len(violations) == 1 and "slot" in violations[0]

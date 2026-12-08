@@ -43,8 +43,13 @@ from tests.upload_validation_fixtures import detected, item_row
 def run(db, music, before=None, *, art=None, cover_art=None, extract_art=None, seam=None):
     """The real commit worker; ``before(prepared)`` runs between preparation and the publisher."""
     cover_art = cover_art or FakeCoverArt()
-    publisher = make_publisher(db, music, cover_art=cover_art, seam=seam,
-                               **({"extract_art": extract_art} if extract_art else {}))
+    publisher = make_publisher(
+        db,
+        music,
+        cover_art=cover_art,
+        seam=seam,
+        **({"extract_art": extract_art} if extract_art else {}),
+    )
 
     def after_prepared(prepared):
         if before is not None:
@@ -56,14 +61,18 @@ def run(db, music, before=None, *, art=None, cover_art=None, extract_art=None, s
         meta = detected()
         meta["has_album_art"] = True
         extra = {"probe": FakeProbe(meta), "art": FakeArt(art)}
-    return make_commit_worker(db, music, cover_art=cover_art, after_prepared=after_prepared,
-                              **extra).process_one()
+    return make_commit_worker(
+        db, music, cover_art=cover_art, after_prepared=after_prepared, **extra
+    ).process_one()
 
 
 def other_users_track_at(db, path):
     other = add_test_user(db, "bob")
-    sql(db, f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-        (str(uuid.uuid4()), *path_values(path), other))
+    sql(
+        db,
+        f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+        (str(uuid.uuid4()), *path_values(path), other),
+    )
 
 
 def assert_failed(db, commit, version_before, *, final_none=True):
@@ -185,7 +194,8 @@ def test_a_row_that_takes_the_path_after_the_file_was_placed_fails_the_commit(db
             seen["final"] = final = journal(db, commit)["final_path"]
             head, tail = os.path.split(final)
             other_users_track_at(
-                db, final if spelling == "the same spelling" else os.path.join(head, tail.upper()))
+                db, final if spelling == "the same spelling" else os.path.join(head, tail.upper())
+            )
 
     assert run(db, music, art=b"img", cover_art=covers, seam=seam) == "failed"
 
@@ -202,8 +212,16 @@ def test_created_art_is_released_and_reused_art_is_not_on_a_collision(db, music,
     if not created:
         covers.add_album_art_with_status(b"img", owner_id=db.owner_id)  # another track's cover
 
-    assert run(db, music, lambda p: other_users_track_at(db, p["final_path"]),
-               art=b"img", cover_art=covers) == "failed"
+    assert (
+        run(
+            db,
+            music,
+            lambda p: other_users_track_at(db, p["final_path"]),
+            art=b"img",
+            cover_art=covers,
+        )
+        == "failed"
+    )
 
     assert_failed(db, commit, version)
     assert covers.released == released
@@ -227,8 +245,9 @@ def test_art_that_vanished_is_registered_again_from_the_file(db, music, tmp_path
     commit, outcome, old = _art_gone_run(db, music, tmp_path, lambda path, **kw: image)
 
     assert outcome == "imported"
-    art_id = sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))[0][
-        "cover_art_id"]
+    art_id = sql(
+        db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)
+    )[0]["cover_art_id"]
     assert art_id is not None
     assert sql(db, "SELECT id FROM cover_arts WHERE id = ?", (art_id,)) != []
     row = journal(db, commit)
@@ -240,8 +259,9 @@ def test_art_that_vanished_and_is_gone_from_the_file_publishes_without_art(db, m
     commit, outcome, _ = _art_gone_run(db, music, tmp_path, lambda path, **kw: None)
 
     assert outcome == "imported"
-    assert sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)) == [
-        {"cover_art_id": None}]
+    assert sql(
+        db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)
+    ) == [{"cover_art_id": None}]
     assert track_row(db, commit["track"]) is not None
 
 
@@ -254,8 +274,9 @@ def test_art_that_vanished_and_is_over_the_size_cap_publishes_without_art(db, mu
     commit, outcome, _ = _art_gone_run(db, music, tmp_path, too_large)
 
     assert outcome == "imported"
-    assert sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)) == [
-        {"cover_art_id": None}]
+    assert sql(
+        db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)
+    ) == [{"cover_art_id": None}]
     assert sql(db, "SELECT id FROM cover_arts") == []
 
 
@@ -296,22 +317,33 @@ from tests.identity_worker_fixtures import add_track  # noqa: E402
 
 def _import_without_review(db, staged):
     """Mark the item's upload as Import without review (batch and item)."""
-    sql(db, "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
-        (staged["owner_id"], staged["batch_uuid"]))
-    sql(db, "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
-        (staged["owner_id"], staged["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",
+        (staged["owner_id"], staged["batch_uuid"]),
+    )
+    sql(
+        db,
+        "UPDATE upload_items SET auto_import = 1 WHERE owner_id = ? AND item_uuid = ?",
+        (staged["owner_id"], staged["item_uuid"]),
+    )
     return staged
 
 
 def _automatic(db, music, who):
     commit = accept(db, _import_without_review(db, ready_item(db, music / ".uploads")))
-    sql(db, "UPDATE upload_commit_journal SET decided_by = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (who, commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET decided_by = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (who, commit["owner_id"], commit["op"]),
+    )
     return commit, item_row(db, commit)["review_version"]
 
 
 @pytest.mark.parametrize("who", ["server", "user"])
-def test_a_failed_publish_of_an_import_without_review_upload_is_held_as_import_failed(db, music, who):
+def test_a_failed_publish_of_an_import_without_review_upload_is_held_as_import_failed(
+    db, music, who
+):
     # "user" is a person's Try again of an item held after a failed import.
     commit, version = _automatic(db, music, who)
 
@@ -334,11 +366,15 @@ def test_a_server_made_commit_that_ends_in_a_conflict_has_no_hold_reason(db, mus
     commit, _ = _automatic(db, music, "server")
     other = add_track(db, f"/m/{uuid.uuid4()}.flac")
     sql(db, "UPDATE trackmetadata SET title = 'Another song' WHERE uuid_id = ?", (other,))
-    sql(db, "UPDATE upload_commit_journal SET state = 'prepared' WHERE owner_id = ? AND operation_uuid = ?",
-        (commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET state = 'prepared' WHERE owner_id = ? AND operation_uuid = ?",
+        (commit["owner_id"], commit["op"]),
+    )
 
     assert db.record_upload_commit_conflict(
-        owner_id=commit["owner_id"], operation_uuid=commit["op"], track_uuids=[other], now=2000)
+        owner_id=commit["owner_id"], operation_uuid=commit["op"], track_uuids=[other], now=2000
+    )
 
     item = item_row(db, commit)
     assert (item["state"], item["hold_reason"]) == ("duplicate_conflict", None)
@@ -346,6 +382,7 @@ def test_a_server_made_commit_that_ends_in_a_conflict_has_no_hold_reason(db, mus
 
 
 # ── a full disk, a final file gone, the copy fallback's descriptor and lock, the folder syncs ──
+
 
 def test_a_full_database_while_publishing_is_recorded_as_a_full_disk(db, music, monkeypatch):
     """SQLite's "database or disk is full" is a full disk, as everywhere else,
@@ -387,7 +424,8 @@ def test_a_moved_journal_whose_final_file_is_gone_fails_and_keeps_the_source(db,
 
 
 def test_a_moved_journal_whose_final_file_is_there_but_unreadable_publishes_with_an_unknown_size(
-        db, music, monkeypatch):
+    db, music, monkeypatch
+):
     """Unknown is not gone: a final file that is there is published, its size
     unknown (the size pass fills it in later), and the source is given back."""
     commit, _ = _moved_journal(db, music)
@@ -437,7 +475,9 @@ def test_the_copy_fallback_closes_its_temp_descriptor_when_the_record_fails(tmp_
     monkeypatch.setattr(file_ops.os, "open", recording_open)
 
     with pytest.raises(OSError) as e:
-        file_ops.place_no_replace(source, final, in_use=lambda p: False, before_fallback=refuse_record)
+        file_ops.place_no_replace(
+            source, final, in_use=lambda p: False, before_fallback=refuse_record
+        )
 
     monkeypatch.undo()
     assert e.value.errno == errno.ENOSPC
@@ -449,7 +489,9 @@ def test_the_copy_fallback_closes_its_temp_descriptor_when_the_record_fails(tmp_
 
 
 @pytest.mark.parametrize("point", ["before_temp", "mid_copy"])
-def test_the_cross_filesystem_copy_leaves_the_folder_free_for_other_moves(tmp_path, monkeypatch, point):
+def test_the_cross_filesystem_copy_leaves_the_folder_free_for_other_moves(
+    tmp_path, monkeypatch, point
+):
     """The work file's measure and its copy run outside the folder's lock: a
     move into the same album folder does not wait for them."""
     source, final = _cross_filesystem(tmp_path, monkeypatch)
@@ -459,7 +501,8 @@ def test_the_cross_filesystem_copy_leaves_the_folder_free_for_other_moves(tmp_pa
     other.write_bytes(b"other")
     moved, free = [], []
     mover = threading.Thread(
-        target=lambda: moved.append(file_ops.move_file(other, final.parent / "other.flac")))
+        target=lambda: moved.append(file_ops.move_file(other, final.parent / "other.flac"))
+    )
 
     def meanwhile(name="before_temp"):
         if name == point:
@@ -467,8 +510,12 @@ def test_the_cross_filesystem_copy_leaves_the_folder_free_for_other_moves(tmp_pa
             mover.join(timeout=10)
             free.append(not mover.is_alive())
 
-    assert file_ops.place_no_replace(source, final, in_use=lambda p: False, seam=meanwhile,
-                                     before_temp=meanwhile) == "copied"
+    assert (
+        file_ops.place_no_replace(
+            source, final, in_use=lambda p: False, seam=meanwhile, before_temp=meanwhile
+        )
+        == "copied"
+    )
 
     mover.join()
     assert free == [True]
@@ -510,11 +557,13 @@ def test_a_publish_syncs_only_the_folders_it_made(db, music, monkeypatch, album_
 
     assert run(db, music, before, seam=seam) == "imported"
 
-    window = events[events.index(("seam", "before_link")):events.index(("moved",))]
+    window = events[events.index(("seam", "before_link")) : events.index(("moved",))]
     assert {e[1] for e in window if e[0] == "sync"} == expected
 
 
-REFUSED = "The server doesn't have permission to read this music. The server's admin needs to fix it."
+REFUSED = (
+    "The server doesn't have permission to read this music. The server's admin needs to fix it."
+)
 
 
 @pytest.fixture
@@ -526,8 +575,11 @@ def fresh_names(monkeypatch):
 
 
 def _permission_lines(caplog):
-    return [r.getMessage() for r in caplog.records
-            if r.name == "uvicorn.error" and "Permission refused" in r.getMessage()]
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.name == "uvicorn.error" and "Permission refused" in r.getMessage()
+    ]
 
 
 def _placing_refused(monkeypatch, name):
@@ -544,7 +596,8 @@ def _placing_refused(monkeypatch, name):
 
 
 def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(
-        db, music, monkeypatch, caplog, fresh_names):
+    db, music, monkeypatch, caplog, fresh_names
+):
     commit, version = setup(db, music)
     seen = {}
     refuse = _placing_refused(monkeypatch, "final_path")
@@ -559,7 +612,11 @@ def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(
     assert journal(db, commit)["error_code"] == "permission_refused"
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "permission_refused", REFUSED, 0)
+        "review_ready",
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     assert commit["source"].exists()
     assert not commit["work"].exists()
     assert upload_rows(db, commit, "upload_work") == []
@@ -570,7 +627,8 @@ def test_a_placing_the_system_refuses_by_permission_gives_the_sentence(
 
 
 def test_a_refused_album_folder_make_is_named_as_that_step(
-        db, music, monkeypatch, caplog, fresh_names):
+    db, music, monkeypatch, caplog, fresh_names
+):
     from app.services import upload_publish
 
     commit, version = setup(db, music)
@@ -590,7 +648,11 @@ def test_a_refused_album_folder_make_is_named_as_that_step(
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "permission_refused", REFUSED, 0)
+        "review_ready",
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     [line] = _permission_lines(caplog)
     artist = Path(seen["final"]).parent.parent
     assert "the server tried to make a folder in it" in line
@@ -600,7 +662,8 @@ def test_a_refused_album_folder_make_is_named_as_that_step(
 
 
 def test_a_refusal_on_the_work_copy_is_not_blamed_on_the_library(
-        db, music, monkeypatch, caplog, fresh_names):
+    db, music, monkeypatch, caplog, fresh_names
+):
     commit, version = setup(db, music)
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
@@ -631,7 +694,8 @@ def album_folder_closed_after_prepare():
 
 
 def test_an_album_folder_closed_after_preparing_gives_the_sentence(
-        db, music, caplog, fresh_names, album_folder_closed_after_prepare):
+    db, music, caplog, fresh_names, album_folder_closed_after_prepare
+):
     commit, version = setup(db, music)
     before, seen = album_folder_closed_after_prepare
 
@@ -640,7 +704,11 @@ def test_an_album_folder_closed_after_preparing_gives_the_sentence(
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "permission_refused", REFUSED, 0)
+        "review_ready",
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     assert commit["source"].exists()
     [line] = _permission_lines(caplog)
     assert f'"{os.path.relpath(seen["final"], music)}"' in line
@@ -659,7 +727,9 @@ def _link_refused_then_rename_fails(monkeypatch, rename_error):
 
         def no_link(src, dst, *args, **kwargs):
             if os.fspath(dst) == final:
-                raise PermissionError(errno.EPERM, "Operation not permitted", os.fspath(src), None, final)
+                raise PermissionError(
+                    errno.EPERM, "Operation not permitted", os.fspath(src), None, final
+                )
             return real_link(src, dst, *args, **kwargs)
 
         def failing_rename(src, dst, *args, **kwargs):
@@ -674,10 +744,12 @@ def _link_refused_then_rename_fails(monkeypatch, rename_error):
 
 
 def test_a_move_that_fails_after_a_refused_link_is_not_a_permission_refusal(
-        db, music, monkeypatch, caplog, fresh_names):
+    db, music, monkeypatch, caplog, fresh_names
+):
     commit, version = setup(db, music)
     before = _link_refused_then_rename_fails(
-        monkeypatch, lambda src, dst: OSError(errno.EIO, "Input/output error", src, None, dst))
+        monkeypatch, lambda src, dst: OSError(errno.EIO, "Input/output error", src, None, dst)
+    )
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
         assert run(db, music, before) == "failed"
@@ -687,17 +759,23 @@ def test_a_move_that_fails_after_a_refused_link_is_not_a_permission_refusal(
 
 
 def test_a_move_refused_by_permission_after_a_refused_link_gives_the_sentence(
-        db, music, monkeypatch, caplog, fresh_names):
+    db, music, monkeypatch, caplog, fresh_names
+):
     commit, version = setup(db, music)
     before = _link_refused_then_rename_fails(
-        monkeypatch, lambda src, dst: PermissionError(errno.EACCES, "Permission denied", src, None, dst))
+        monkeypatch,
+        lambda src, dst: PermissionError(errno.EACCES, "Permission denied", src, None, dst),
+    )
 
     with caplog.at_level("INFO", logger="uvicorn.error"):
         assert run(db, music, before) == "failed"
 
     item = item_row(db, commit)
     assert (item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "permission_refused", REFUSED, 0)
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     assert commit["source"].exists()
     [line] = _permission_lines(caplog)
     assert "the server tried to open the file for writing" in line
@@ -725,7 +803,8 @@ def _album_folder_looks(monkeypatch, folder, answers):
 
 
 def test_a_moved_journal_resumed_with_its_album_folder_refused_gives_the_sentence(
-        db, music, monkeypatch, caplog, fresh_names):
+    db, music, monkeypatch, caplog, fresh_names
+):
     commit, _ = _moved_journal(db, music)
     final = Path(journal(db, commit)["final_path"])
     _album_folder_looks(monkeypatch, final.parent, [errno.EACCES])
@@ -735,19 +814,27 @@ def test_a_moved_journal_resumed_with_its_album_folder_refused_gives_the_sentenc
 
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
-        "review_ready", "permission_refused", REFUSED, 0)
+        "review_ready",
+        "permission_refused",
+        REFUSED,
+        0,
+    )
     assert commit["source"].exists()
     [line] = _permission_lines(caplog)
     assert f'"{os.path.relpath(final.parent, music)}"' in line
     assert str(music) not in line
 
 
-@pytest.mark.parametrize("answers, error_code", [
-    ([errno.EIO, errno.EACCES], "upload_commit_failed"),
-    ([errno.EACCES, None], "permission_refused"),
-])
+@pytest.mark.parametrize(
+    "answers, error_code",
+    [
+        ([errno.EIO, errno.EACCES], "upload_commit_failed"),
+        ([errno.EACCES, None], "permission_refused"),
+    ],
+)
 def test_the_first_look_at_the_album_folder_decides_whether_it_was_a_refusal(
-        db, music, monkeypatch, fresh_names, answers, error_code):
+    db, music, monkeypatch, fresh_names, answers, error_code
+):
     commit, version = setup(db, music)
 
     def before(prepared):

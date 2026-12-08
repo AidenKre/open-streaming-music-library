@@ -25,7 +25,8 @@ STAGED_MATCH_STATES: tuple[str, ...] = ("review_ready", "committing", "duplicate
 # cancels its children that are in one of these states
 # (Database.cancel_upload_item).
 CANCELLABLE = frozenset(
-    {"allocated", "receiving", "validating", "review_ready", "duplicate_conflict", "failed"})
+    {"allocated", "receiving", "validating", "review_ready", "duplicate_conflict", "failed"}
+)
 
 # States after a complete receipt: the same bytes sent again are only verified.
 COMPLETED_STATES = frozenset(

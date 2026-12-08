@@ -126,4 +126,3 @@ def test_reopen_after_a_clean_shutdown_without_wal_sidecars(tmp_path):
 
     assert user_version(path) == Database.LATEST_SCHEMA_VERSION
     assert reopened.get_server_instance_id() == instance_id
-

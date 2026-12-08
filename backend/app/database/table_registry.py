@@ -112,9 +112,7 @@ def classify(table):
     if table.startswith("sqlite_"):
         return _INTERNAL
     for name, registered in REGISTRY.items():
-        if registered.fts_rowid and any(
-            table == name + suffix for suffix in _FTS_SHADOW_SUFFIXES
-        ):
+        if registered.fts_rowid and any(table == name + suffix for suffix in _FTS_SHADOW_SUFFIXES):
             return _INTERNAL
     return None
 
@@ -125,10 +123,7 @@ def _per_user():
 
 def _fks(conn, table):
     """(child column, target table) for each foreign key of ``table``."""
-    return [
-        (row[3], row[2])
-        for row in conn.execute(f"PRAGMA foreign_key_list('{table}')")
-    ]
+    return [(row[3], row[2]) for row in conn.execute(f"PRAGMA foreign_key_list('{table}')")]
 
 
 def _columns(conn, table):
@@ -156,9 +151,7 @@ def verify(conn):
         if entry.kind == OWNED_BY_USER_ID and ("user_id", "users") not in fks:
             problems.append(f"table {table} has no user_id foreign key to users")
         if entry.fk is not None and (entry.fk, entry.parent) not in fks:
-            problems.append(
-                f"{table} has no foreign key {entry.fk} to its parent {entry.parent}"
-            )
+            problems.append(f"{table} has no foreign key {entry.fk} to its parent {entry.parent}")
         if entry.named is not None:
             child_col, parent_col = entry.named
             if child_col not in _columns(conn, table):
@@ -192,7 +185,8 @@ def delete_order():
     tables = _per_user()
     parents = {
         # A table's own name is ignored (self-referencing FK), else Kahn never readies it.
-        t: (({REGISTRY[t].parent} if REGISTRY[t].parent else set()) | set(REGISTRY[t].references)) - {t}
+        t: (({REGISTRY[t].parent} if REGISTRY[t].parent else set()) | set(REGISTRY[t].references))
+        - {t}
         for t in tables
     }
     children = {t: {c for c in tables if t in parents[c]} for t in tables}

@@ -15,24 +15,32 @@ from tests.test_query_plans import _real_connect, _traced
 def _allocation_reads(db, owner_id):
     """The SELECT statements one new allocation runs (values bound in), and the plan of
     each, taken from the statements the product code really sent."""
-    request = AllocationRequest.model_validate({
-        "batch_uuid": str(uuid.uuid4()),
-        "items": [{
-            "item_uuid": str(uuid.uuid4()), "filename": "a.flac",
-            "byte_length": 10, "sha256": "ab" * 32,
-        }],
-    })
+    request = AllocationRequest.model_validate(
+        {
+            "batch_uuid": str(uuid.uuid4()),
+            "items": [
+                {
+                    "item_uuid": str(uuid.uuid4()),
+                    "filename": "a.flac",
+                    "byte_length": 10,
+                    "sha256": "ab" * 32,
+                }
+            ],
+        }
+    )
     statements, tracing = _traced(db)
     with tracing:
         assert Library(db, owner_id).allocate_upload_batch(
-            request, now=1, admit=lambda totals: None, default_limit_bytes=10**12,
+            request,
+            now=1,
+            admit=lambda totals: None,
+            default_limit_bytes=10**12,
         )
     reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     conn = _real_connect(db.context.database_path)
     try:
         return [
-            (read, [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)])
-            for read in reads
+            (read, [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)]) for read in reads
         ]
     finally:
         conn.close()
@@ -40,7 +48,8 @@ def _allocation_reads(db, owner_id):
 
 def _plan_of(reads, *fragments):
     (plan,) = [
-        "\n".join(plan) for read, plan in reads
+        "\n".join(plan)
+        for read, plan in reads
         if all(fragment in re.sub(r"\s+", " ", read) for fragment in fragments)
     ]
     return plan
@@ -54,11 +63,16 @@ def test_the_limit_check_at_allocation_reads_through_indexes_and_scans_no_table(
     reads = _allocation_reads(db, sam)
 
     announced = _plan_of(reads, "SUM(expected_bytes)", "FROM upload_items")
-    assert "SEARCH upload_items USING INDEX idx_upload_items_owner_state (owner_id=? AND state=?)" in announced
+    assert (
+        "SEARCH upload_items USING INDEX idx_upload_items_owner_state (owner_id=? AND state=?)"
+        in announced
+    )
     library = _plan_of(reads, "SUM(file_size)", "FROM tracks")
     assert "SEARCH tracks USING COVERING INDEX idx_tracks_owner_size" in library
     counted = _plan_of(reads, "SUM(bytes)", "FROM storage_reservations")
-    assert "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_owner" in counted
+    assert (
+        "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_owner" in counted
+    )
     limit = _plan_of(reads, "SELECT storage_limit_kind, storage_limit_bytes", "FROM users")
     assert "SEARCH users USING INTEGER PRIMARY KEY" in limit
 
@@ -75,8 +89,10 @@ def _janitor_read(db, call):
     reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     conn = _real_connect(db.context.database_path)
     try:
-        return [(read, "\n".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)))
-                for read in reads]
+        return [
+            (read, "\n".join(row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + read)))
+            for read in reads
+        ]
     finally:
         conn.close()
 
@@ -102,7 +118,9 @@ def test_the_ended_list_since_a_time_reads_the_ended_rows_by_their_update_time(d
 
 
 def test_the_retention_list_reads_the_batches_by_their_update_time(db):
-    ((read, plan),) = _janitor_read(db, lambda: db.list_upload_batches_for_retention(updated_before=5))
+    ((read, plan),) = _janitor_read(
+        db, lambda: db.list_upload_batches_for_retention(updated_before=5)
+    )
 
     assert "idx_upload_batches_updated (updated_at<?)" in plan, plan
     assert "SCAN upload_batches" not in plan, plan

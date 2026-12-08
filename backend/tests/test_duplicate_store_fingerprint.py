@@ -33,20 +33,32 @@ def pair(a, b):
 
 
 def candidates(db):
-    return {(r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")}
+    return {
+        (r["uuid_a"], r["uuid_b"]): r for r in sql(db, "SELECT * FROM track_duplicate_candidates")
+    }
 
 
 def seed(db, a, b, *, kind="fingerprint", status="open", band_rank=1, score=0.95):
     ua, ub = pair(a, b)
-    sql(db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-            "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, ?, ?, ?, 'old', 1, ?)",
-        (db.owner_id, ua, ub, kind, band_rank, score, status))
+    sql(
+        db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
+        "sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, ?, ?, ?, 'old', 1, ?)",
+        (db.owner_id, ua, ub, kind, band_rank, score, status),
+    )
 
 
 def store(db, uuid_id, matches=(), **override):
     row = identity(db, uuid_id)
-    kwargs = dict(generation=row["generation"], exact_state=row["exact_state"], fp_state=row["fp_state"],
-                  matches=tuple(matches), matcher_version=V1, now=NOW, owner_id=db.owner_id)
+    kwargs = dict(
+        generation=row["generation"],
+        exact_state=row["exact_state"],
+        fp_state=row["fp_state"],
+        matches=tuple(matches),
+        matcher_version=V1,
+        now=NOW,
+        owner_id=db.owner_id,
+    )
     kwargs.update(override)
     return db.store_duplicate_candidates(uuid_id, **kwargs)
 
@@ -81,16 +93,24 @@ def test_a_fingerprint_pair_that_still_matches_is_updated_not_removed(db):
     store(db, x, [fp(y, "possible", 0.86)])
 
     row = candidates(db)[pair(x, y)]
-    assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == ("fingerprint", 2, 0.86, "open")
+    assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == (
+        "fingerprint",
+        2,
+        0.86,
+        "open",
+    )
 
 
-@pytest.mark.parametrize("partner", [
-    {"state": "pending"},
-    {"state": "failed"},
-    {"state": "low_information"},
-    {"state": "unavailable", "items": None},
-    {"algorithm": "chromaprint-1"},
-])
+@pytest.mark.parametrize(
+    "partner",
+    [
+        {"state": "pending"},
+        {"state": "failed"},
+        {"state": "low_information"},
+        {"state": "unavailable", "items": None},
+        {"algorithm": "chromaprint-1"},
+    ],
+)
 def test_a_fingerprint_pair_survives_a_partner_whose_print_was_not_compared(db, partner):
     x, y = subject_and_partner(db, **partner)
     seed(db, x, y)
@@ -176,8 +196,12 @@ def test_a_store_whose_print_state_changed_since_the_read_is_discarded(db):
 def test_the_fingerprint_partner_read_looks_up_this_tracks_pairs_only(db):
     conn = sqlite3.connect(db.context.database_path)
     try:
-        plan = [row[3] for row in conn.execute(
-            "EXPLAIN QUERY PLAN " + Database._FINGERPRINT_PARTNERS_SQL, ("u", db.owner_id, ALGO))]
+        plan = [
+            row[3]
+            for row in conn.execute(
+                "EXPLAIN QUERY PLAN " + Database._FINGERPRINT_PARTNERS_SQL, ("u", db.owner_id, ALGO)
+            )
+        ]
     finally:
         conn.close()
 
@@ -208,7 +232,12 @@ def test_converting_one_member_to_mp3_turns_the_exact_pair_into_a_fingerprint_pa
     x, y = _exact_pair_then_convert(db, music, FakeFingerprinter())
 
     row = candidates(db)[pair(x, y)]
-    assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == ("fingerprint", 1, 1.0, "open")
+    assert (row["kind"], row["band_rank"], row["sort_score"], row["status"]) == (
+        "fingerprint",
+        1,
+        1.0,
+        "open",
+    )
 
 
 def test_converting_one_member_to_mp3_without_a_fingerprinter_removes_the_pair(db, music):

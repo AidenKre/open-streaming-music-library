@@ -1,5 +1,6 @@
 """Upload expiry janitor: expires unconfirmed items, removes the owned stages
 of ended ones and cleans finished commit journals."""
+
 import json
 import logging
 import os
@@ -15,7 +16,12 @@ from app.services import upload_recovery
 from app.services.path_sanitize import assert_within
 from app.services.worker_thread import WorkerThread
 from app.services.upload_receipt import (
-    ReceiptFiles, _item_dir, _safe_uuid, owner_dir, release_staged_source, remove_then_release,
+    ReceiptFiles,
+    _item_dir,
+    _safe_uuid,
+    owner_dir,
+    release_staged_source,
+    remove_then_release,
     remove_verified,
 )
 
@@ -54,11 +60,15 @@ def _stuck_line(files: int, batches: int, interval_s: int = 3_600) -> str:
     file_part = _count(files, "staged upload file", "staged upload files")
     batch_part = _count(batches, "finished upload batch", "finished upload batches")
     if files and batches:
-        return (f"{file_part} could not be removed; {held} toward storage. "
-                f"{batch_part} could not be cleared. Both are tried again {every}.")
+        return (
+            f"{file_part} could not be removed; {held} toward storage. "
+            f"{batch_part} could not be cleared. Both are tried again {every}."
+        )
     if files:
-        return (f"{file_part} could not be removed; {held} toward storage and "
-                f"{'is' if files == 1 else 'are'} tried again {every}.")
+        return (
+            f"{file_part} could not be removed; {held} toward storage and "
+            f"{'is' if files == 1 else 'are'} tried again {every}."
+        )
     return f"{batch_part} could not be cleared; {tried} again {every}."
 
 
@@ -75,10 +85,22 @@ class _PassState:
 
 
 class UploadJanitor:
-    def __init__(self, database, *, uploads_root, music_library_dir, cover_art, clock=time.time,
-                 expiry_s=7 * DAY, retention_s=30 * DAY, journal_grace_s=3600, interval_s=3_600,
-                 continue_from: "UploadJanitor | None" = None, expire: bool = True,
-                 expiry_grace_s: int = 0):
+    def __init__(
+        self,
+        database,
+        *,
+        uploads_root,
+        music_library_dir,
+        cover_art,
+        clock=time.time,
+        expiry_s=7 * DAY,
+        retention_s=30 * DAY,
+        journal_grace_s=3600,
+        interval_s=3_600,
+        continue_from: "UploadJanitor | None" = None,
+        expire: bool = True,
+        expiry_grace_s: int = 0,
+    ):
         """``continue_from``: the start-up janitor, whose pass state this one takes over."""
         self._database = database
         self._uploads_root = uploads_root
@@ -98,8 +120,14 @@ class UploadJanitor:
 
     def run_once(self) -> None:
         now = int(self._clock())
-        for part in (self._clean_journals, self._cancel_orphaned_children, self._expire,
-                     self._remove_ended_stages, self._remove_empty_folders, self._retain):
+        for part in (
+            self._clean_journals,
+            self._cancel_orphaned_children,
+            self._expire,
+            self._remove_ended_stages,
+            self._remove_empty_folders,
+            self._retain,
+        ):
             try:
                 part(now)
             except Exception as e:
@@ -117,8 +145,10 @@ class UploadJanitor:
                 operator_logger.warning(_stuck_line(files, batches, self._interval_s))
         elif self._pass.told_at is not None:
             self._pass.told_at = None
-            operator_logger.info("The staged upload files and upload batches that could not be cleaned up "
-                                 "earlier are cleaned up now.")
+            operator_logger.info(
+                "The staged upload files and upload batches that could not be cleaned up "
+                "earlier are cleaned up now."
+            )
 
     def _each(self, rows, fn) -> None:
         """One row's failure is logged (type name only); the rest still run."""
@@ -130,11 +160,19 @@ class UploadJanitor:
 
     def _clean_journals(self, now: int) -> None:
         rows = self._database.list_finished_upload_commit_journals(
-            updated_before=now - self._journal_grace_s)
-        self._each(rows, lambda row: upload_recovery.clean_finished_journal(
-            self._database, row, uploads_root=self._uploads_root,
-            music_library_dir=self._music_library_dir, cover_art=self._cover_art,
-            clock=self._clock))
+            updated_before=now - self._journal_grace_s
+        )
+        self._each(
+            rows,
+            lambda row: upload_recovery.clean_finished_journal(
+                self._database,
+                row,
+                uploads_root=self._uploads_root,
+                music_library_dir=self._music_library_dir,
+                cover_art=self._cover_art,
+                clock=self._clock,
+            ),
+        )
 
     def _expire(self, now: int) -> None:
         """The start-up pass expires nothing. After the server was not running for at least
@@ -143,9 +181,16 @@ class UploadJanitor:
         if not self._expires or (self._expiry_grace_s and not self._grace_has_run(now)):
             return
         rows = self._database.list_expirable_upload_items(progress_before=now - self._expiry_s)
-        self._each(rows, lambda row: self._database.expire_upload_item(
-            row["item_uuid"], owner_id=row["owner_id"], from_state=row["state"],
-            progress_before=now - self._expiry_s, now=now))
+        self._each(
+            rows,
+            lambda row: self._database.expire_upload_item(
+                row["item_uuid"],
+                owner_id=row["owner_id"],
+                from_state=row["state"],
+                progress_before=now - self._expiry_s,
+                now=now,
+            ),
+        )
 
     def _grace_has_run(self, now: int) -> bool:
         """Records this pass in the grace row, then answers whether the grace in force
@@ -155,7 +200,8 @@ class UploadJanitor:
             if grace_from is None:
                 grace_from = self._grace_from_row(now)
             self._database.set_setting(
-                EXPIRY_GRACE_KEY, json.dumps({"seen_at": now, "grace_from": grace_from}))
+                EXPIRY_GRACE_KEY, json.dumps({"seen_at": now, "grace_from": grace_from})
+            )
         except DatabaseError:
             return False
         self._grace_from = grace_from
@@ -184,11 +230,17 @@ class UploadJanitor:
             key = (row["owner_id"], row["batch_uuid"], row["parent_item_uuid"])
             groups.setdefault(key, []).append(row["item_uuid"])
         size = database_core.ROWS_PER_TRANSACTION
-        chunks = [(key, uuids[start:start + size])
-                  for key, uuids in sorted(groups.items())
-                  for start in range(0, len(uuids), size)]
-        self._each(chunks, lambda c: self._database.cancel_orphaned_upload_children(
-            owner_id=c[0][0], batch_uuid=c[0][1], parent_item_uuid=c[0][2], chunk=c[1], now=now))
+        chunks = [
+            (key, uuids[start : start + size])
+            for key, uuids in sorted(groups.items())
+            for start in range(0, len(uuids), size)
+        ]
+        self._each(
+            chunks,
+            lambda c: self._database.cancel_orphaned_upload_children(
+                owner_id=c[0][0], batch_uuid=c[0][1], parent_item_uuid=c[0][2], chunk=c[1], now=now
+            ),
+        )
 
     def _remove_ended_stages(self, now: int) -> None:
         rows = self._database.list_staged_ended_upload_items()
@@ -204,18 +256,36 @@ class UploadJanitor:
         # Outside the stage: not ours, never removed, left recorded.
         if row["part_path"]:
             try:
-                if remove_then_release(files, Path(row["part_path"]), lambda: self._release_part(row),
-                                       within=stage, remove=remove_verified) is None:
+                if (
+                    remove_then_release(
+                        files,
+                        Path(row["part_path"]),
+                        lambda: self._release_part(row),
+                        within=stage,
+                        remove=remove_verified,
+                    )
+                    is None
+                ):
                     self._stuck_files += 1
             except Exception as e:
                 failure = e
                 self._stuck_files += 1
         if row["source_path"]:
             try:
-                still_there = release_staged_source(
-                    self._database, item_uuid=row["item_uuid"], path=Path(row["source_path"]),
-                    files=files, within=stage, now=now, from_states=(row["state"],),
-                    owner_id=owner, remove=remove_verified) is None
+                still_there = (
+                    release_staged_source(
+                        self._database,
+                        item_uuid=row["item_uuid"],
+                        path=Path(row["source_path"]),
+                        files=files,
+                        within=stage,
+                        now=now,
+                        from_states=(row["state"],),
+                        owner_id=owner,
+                        remove=remove_verified,
+                    )
+                    is None
+                )
                 self._stuck_files += still_there
             except Exception as e:
                 failure = failure or e
@@ -230,7 +300,11 @@ class UploadJanitor:
         """Reads only the ended items updated since the previous pass began, less the margin
         (the first pass after a start reads them all), and retries each pass the folders whose
         removal failed, until they go."""
-        since = None if self._pass.folders_since is None else self._pass.folders_since - FOLDER_READ_MARGIN_S
+        since = (
+            None
+            if self._pass.folders_since is None
+            else self._pass.folders_since - FOLDER_READ_MARGIN_S
+        )
         rows = self._database.list_ended_upload_items(updated_since=since)
         self._pass.folders_since = now
         batches: dict[tuple[int, str], set[str]] = {}
@@ -281,14 +355,14 @@ class UploadJanitor:
         cutoff = now - self._retention_s
         rows = self._database.list_upload_batches_for_retention(updated_before=cutoff)
         self._stuck_batches = 0
-        self._each(rows,
-                   lambda row: self._prune(row, cutoff))
+        self._each(rows, lambda row: self._prune(row, cutoff))
 
     def _prune(self, row: dict, cutoff: int) -> None:
         owner = row["owner_id"]
         batch = row["batch_uuid"]
         if not self._database.prune_upload_batch(
-                owner_id=owner, batch_uuid=batch, updated_before=cutoff, dry_run=True):
+            owner_id=owner, batch_uuid=batch, updated_before=cutoff, dry_run=True
+        ):
             return
         # No row names a file in it any more: whatever a failed removal left goes
         # with the folder. A removal that fails keeps the batch for the next pass.

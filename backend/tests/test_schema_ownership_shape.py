@@ -16,12 +16,23 @@ from tests.schema_fixtures import open_database
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 
 OWNED_TABLES = (
-    "artists", "tracks", "track_tombstones", "history_events",
-    "conversion_jobs", "edit_journal", "track_duplicate_candidates",
+    "artists",
+    "tracks",
+    "track_tombstones",
+    "history_events",
+    "conversion_jobs",
+    "edit_journal",
+    "track_duplicate_candidates",
 )
 USER_ID_TABLES = ("user_settings", "auth_sessions", "user_delete_art_capture")
 AUTOINCREMENT_TABLES = (
-    "users", "artists", "albums", "tracks", "cover_arts", "conversion_jobs", "edit_journal",
+    "users",
+    "artists",
+    "albums",
+    "tracks",
+    "cover_arts",
+    "conversion_jobs",
+    "edit_journal",
 )
 
 # (table, indexed columns in order) that are required.
@@ -56,10 +67,13 @@ def _table_sql(conn, table):
 
 def _indexes(conn):
     found = set()
-    tables = [r[0] for r in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
-        "AND name NOT LIKE 'fts_%'"
-    )]
+    tables = [
+        r[0]
+        for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' "
+            "AND name NOT LIKE 'fts_%'"
+        )
+    ]
     for table in tables:
         for _, name, *_ in conn.execute(f"PRAGMA index_list({table})"):
             cols = tuple(r[2] for r in conn.execute(f"PRAGMA index_info({name})"))
@@ -119,8 +133,9 @@ def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(co
     # The one on the folded path is unique (no two tracks name one file) and is
     # the read behind ``track_path_in_use``; the one on the folded folder is the
     # read behind ``track_identities_in_folder``.
-    found = {(t, cols) for t, cols in _indexes(conn)
-             if t in ("artists", "tracks", "track_tombstones")}
+    found = {
+        (t, cols) for t, cols in _indexes(conn) if t in ("artists", "tracks", "track_tombstones")
+    }
     assert found == {
         ("artists", ("owner_id", "name_lower")),
         ("tracks", ("uuid_id",)),
@@ -140,8 +155,7 @@ def test_one_master_admin_is_a_partial_unique_index(conn):
         "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'one_master_admin'"
     ).fetchone()[0]
     assert " ".join(sql.split()) == (
-        "CREATE UNIQUE INDEX one_master_admin ON users(is_master_admin) "
-        "WHERE is_master_admin = 1"
+        "CREATE UNIQUE INDEX one_master_admin ON users(is_master_admin) WHERE is_master_admin = 1"
     )
 
 
@@ -189,7 +203,6 @@ def test_user_delete_art_capture_keys_art_per_user_without_an_art_fk(conn):
     assert referenced == {"users"}
 
 
-
 # --- audio identity tables ----------------------------------------------------------
 
 
@@ -201,7 +214,8 @@ def _identity_world(conn):
     )
     conn.execute(
         f"INSERT INTO tracks (id, uuid_id, {PATH_COLUMNS}, owner_id) "
-        f"VALUES (901, 'fp-u', {PATH_MARKS}, 901)", path_values("/m/a")
+        f"VALUES (901, 'fp-u', {PATH_MARKS}, 901)",
+        path_values("/m/a"),
     )
     conn.execute(
         "INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state) "
@@ -384,7 +398,7 @@ def test_the_keyset_walks_every_pair_once_in_order(store):
     seen, cursor = [], (-1, -1, 2.0, 2.0, "", "")
     while True:
         page = store.execute(
-            KEYSET_PAGE.replace("LIMIT 50", "LIMIT 1") .replace(
+            KEYSET_PAGE.replace("LIMIT 50", "LIMIT 1").replace(
                 "SELECT uuid_a, uuid_b", "SELECT uuid_a, uuid_b, band_rank, sort_score"
             ),
             (911, "open", *cursor),
@@ -403,5 +417,7 @@ def test_live_tracks_is_every_track_with_its_owner(store):
     columns = [row[1] for row in store.execute("PRAGMA table_info(live_tracks)")]
     assert columns == ["id", "uuid_id", "owner_id", "file_path"]
     assert sorted(store.execute("SELECT uuid_id, owner_id FROM live_tracks")) == [
-        ("a1", 912), ("s1", 911), ("s2", 911),
+        ("a1", 912),
+        ("s1", 911),
+        ("s2", 911),
     ]

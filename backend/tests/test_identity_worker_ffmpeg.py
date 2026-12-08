@@ -22,14 +22,20 @@ from tests.test_identity_worker_app import ON, _add_track_without_identity, _ide
 
 ENCODERS = ("aac", "libopus")
 DIGEST = "a1b2c3d4" * 8
-PROBE = CaptureResult(0, json.dumps({"streams": [
-    {"sample_rate": "44100", "channels": 2, "bits_per_raw_sample": "16"}]}).encode(), "")
+PROBE = CaptureResult(
+    0,
+    json.dumps(
+        {"streams": [{"sample_rate": "44100", "channels": 2, "bits_per_raw_sample": "16"}]}
+    ).encode(),
+    "",
+)
 VERSION = CaptureResult(0, b"ffmpeg version 9.0.2 Copyright (c) the FFmpeg developers\n", "")
 
 
 def _answers(hash_answer, unexpected):
     """``audio_identity.run_capture`` stand-in: the version, the probe of one
     audio stream, and ``hash_answer`` for the hash; any other command is recorded."""
+
     def run_capture(cmd, **kwargs):
         if cmd == ["ffmpeg", "-version"]:
             return VERSION
@@ -43,7 +49,9 @@ def _answers(hash_answer, unexpected):
     return run_capture
 
 
-def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(configure_app, tmp_path, monkeypatch):
+def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(
+    configure_app, tmp_path, monkeypatch
+):
     with TestClient(configure_app(encoders=ENCODERS).app) as c:
         db_path = c.app.state.database.context.database_path
         owner = c.app.state.admin_user_id
@@ -80,8 +88,13 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(config
     assert (row["exact_state"], row["attempts"], row["failure_reason"]) == ("pending", 0, None)
 
     # Third start, the hash answers: the track that was interrupted completes.
-    monkeypatch.setattr(audio_identity, "run_capture", _answers(
-        lambda cmd, **kwargs: CaptureResult(0, f"SHA256={DIGEST}\n".encode(), ""), unexpected))
+    monkeypatch.setattr(
+        audio_identity,
+        "run_capture",
+        _answers(
+            lambda cmd, **kwargs: CaptureResult(0, f"SHA256={DIGEST}\n".encode(), ""), unexpected
+        ),
+    )
     written = threading.Event()
     real_update = Database.update_identity_if_unchanged
 
@@ -98,5 +111,8 @@ def test_shutdown_kills_the_running_hash_and_a_restart_finishes_the_track(config
     assert unexpected == []
     row = _identity(db_path, uuid_id)
     assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
-        "current", "pcm_sha256", DIGEST)
+        "current",
+        "pcm_sha256",
+        DIGEST,
+    )
     acquire_instance_lock(tmp_path / "data").release()

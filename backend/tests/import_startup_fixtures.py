@@ -45,7 +45,7 @@ def zip_of_marker(path, title, *, notes=False):
 
 def _marker_title(path) -> str | None:
     data = Path(path).read_bytes()
-    return data[len(_MARKER):].decode() if data.startswith(_MARKER) else None
+    return data[len(_MARKER) :].decode() if data.startswith(_MARKER) else None
 
 
 @pytest.fixture
@@ -61,8 +61,15 @@ def import_marker_media(monkeypatch, virtual_stability):
         title = _marker_title(file_path)
         if title is None:
             return None
-        return TrackMetaData(title=title, artist="Radiohead", codec="mp3", duration=0.3,
-                             sample_rate_hz=44100, channels=1, has_album_art=False)
+        return TrackMetaData(
+            title=title,
+            artist="Radiohead",
+            codec="mp3",
+            duration=0.3,
+            sample_rate_hz=44100,
+            channels=1,
+            has_album_art=False,
+        )
 
     def no_cover(file_path, input_format=None):
         inspect.signature(metadata.extract_cover_art_bytes).bind(file_path, input_format)
@@ -71,8 +78,11 @@ def import_marker_media(monkeypatch, virtual_stability):
     def packet_identity(path, codec_hint, **kwargs):
         tool_call(real_identity, path, codec_hint, **kwargs)
         digest = hashlib.sha256(_marker_title(path).encode()).hexdigest()
-        return AudioIdentity(exact=ExactAudioHash(KIND_PACKETS, digest, 44100, 1, None),
-                             tool_versions="ffmpeg test", computed_at=0)
+        return AudioIdentity(
+            exact=ExactAudioHash(KIND_PACKETS, digest, 44100, 1, None),
+            tool_versions="ffmpeg test",
+            computed_at=0,
+        )
 
     def no_media_runner(options):
         unexpected.append(options)
@@ -86,8 +96,11 @@ def import_marker_media(monkeypatch, virtual_stability):
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg test")
     # Its own patch object, undone before ``virtual_stability`` restores the real wait.
     with pytest.MonkeyPatch.context() as patched:
-        patched.setattr(file_watcher, "wait_until_stable",
-                        lambda path, **kwargs: virtual_stability(path, **{**kwargs, "wall_clock": None}))
+        patched.setattr(
+            file_watcher,
+            "wait_until_stable",
+            lambda path, **kwargs: virtual_stability(path, **{**kwargs, "wall_clock": None}),
+        )
         yield
     assert unexpected == [], "a media runner was called"
 
@@ -95,9 +108,23 @@ def import_marker_media(monkeypatch, virtual_stability):
 def _tone(path, title):
     path.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3",
-         "-metadata", f"title={title}", "-metadata", "artist=Radiohead",
-         "-c:a", "libmp3lame", str(path)],
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=0.3",
+            "-metadata",
+            f"title={title}",
+            "-metadata",
+            "artist=Radiohead",
+            "-c:a",
+            "libmp3lame",
+            str(path),
+        ],
         check=True,
     )
 

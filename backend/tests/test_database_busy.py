@@ -25,8 +25,13 @@ BUSY_BODY = {
 }
 
 LISTEN_EVENT = {
-    "event_uuid": "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01", "kind": "listen", "entity_type": "track",
-    "entity_ref": "t", "occurred_at": 1, "seconds_played": 1.0, "track_length": 2.0,
+    "event_uuid": "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01",
+    "kind": "listen",
+    "entity_type": "track",
+    "entity_ref": "t",
+    "occurred_at": 1,
+    "seconds_played": 1.0,
+    "track_length": 2.0,
 }
 
 
@@ -121,7 +126,9 @@ def test_a_read_that_meets_a_busy_database_answers_database_busy(
     assert_busy(module_app_client.get(path))
 
 
-def test_a_job_request_that_meets_a_busy_database_answers_database_busy(module_app_client, monkeypatch):
+def test_a_job_request_that_meets_a_busy_database_answers_database_busy(
+    module_app_client, monkeypatch
+):
     from app.services.conversion import ConversionOrchestrator
 
     def fail(*args, **kwargs):
@@ -143,10 +150,14 @@ def test_a_sign_in_check_that_meets_a_busy_database_answers_database_busy(
     response = module_app_client.get("/artists")
 
     assert_busy(response)
-    assert response.headers["X-Server-Instance-Id"] == module_app_client.app.state.server_instance_id
+    assert (
+        response.headers["X-Server-Instance-Id"] == module_app_client.app.state.server_instance_id
+    )
 
 
-def test_a_sign_in_check_fault_that_is_not_busy_is_not_answered_as_busy(module_app_client, monkeypatch):
+def test_a_sign_in_check_fault_that_is_not_busy_is_not_answered_as_busy(
+    module_app_client, monkeypatch
+):
     _fail_with(monkeypatch, "get_live_session", "database disk image is malformed")
 
     with pytest.raises(sqlite3.OperationalError, match="malformed"):
@@ -171,7 +182,9 @@ def test_a_busy_error_from_the_route_behind_the_sign_in_check_still_reaches_the_
     response = module_app_client.get("/artists")
 
     assert_busy(response)
-    assert response.headers["X-Server-Instance-Id"] == module_app_client.app.state.server_instance_id
+    assert (
+        response.headers["X-Server-Instance-Id"] == module_app_client.app.state.server_instance_id
+    )
     assert len(reached) == 1
 
 
@@ -182,7 +195,9 @@ def lenient_client(module_app_client):
     from fastapi.testclient import TestClient
 
     return TestClient(
-        module_app_client.app, raise_server_exceptions=False, headers=dict(module_app_client.headers)
+        module_app_client.app,
+        raise_server_exceptions=False,
+        headers=dict(module_app_client.headers),
     )
 
 
@@ -224,7 +239,9 @@ def test_a_history_route_answers_500_for_a_fault_that_is_not_busy(
     assert "Retry-After" not in response.headers
 
 
-def test_the_tag_edit_pending_swap_answer_is_not_a_busy_answer(module_app_client, track, monkeypatch):
+def test_the_tag_edit_pending_swap_answer_is_not_a_busy_answer(
+    module_app_client, track, monkeypatch
+):
     from app.services.track_editor import MasterSwapPending, TrackEditor
 
     def fail(*args, **kwargs):

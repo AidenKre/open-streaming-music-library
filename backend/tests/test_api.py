@@ -119,9 +119,7 @@ class TestGetTracks:
         gotten_tracks = gettracksresponse.data
 
         assert len(gotten_tracks) == len(tracks)
-        assert sorted(t.uuid_id for t in gotten_tracks) == sorted(
-            t.uuid_id for t in tracks
-        )
+        assert sorted(t.uuid_id for t in gotten_tracks) == sorted(t.uuid_id for t in tracks)
 
     def test_tracks__bad_cursor__fails(self, client):
         add_tracks_to_client(client=client, amount_to_add=5)
@@ -179,17 +177,13 @@ class TestGetTracks:
             returned_tracks.append(gettracksresponse.data[0])
 
         assert len(returned_tracks) == len(tracks)
-        assert sorted(t.uuid_id for t in returned_tracks) == sorted(
-            t.uuid_id for t in tracks
-        )
+        assert sorted(t.uuid_id for t in returned_tracks) == sorted(t.uuid_id for t in tracks)
 
     def test_tracks__artist_album_cursor_logic__works(self, client):
         # Random tracks that sort BEFORE the target artist
         add_tracks_to_client(client=client, amount_to_add=10)
         # Tracks from an artist that sorts AFTER the target artist
-        add_tracks_to_client(
-            client=client, amount_to_add=5, artist="zzz_artist", album="zzz_album"
-        )
+        add_tracks_to_client(client=client, amount_to_add=5, artist="zzz_artist", album="zzz_album")
 
         artist = "some random artist"
         albums = [f"album_{i}" for i in range(2)]
@@ -239,9 +233,7 @@ class TestGetTracks:
                 returned_tracks.append(gettracksresponse.data[0])
 
             assert len(returned_tracks) == len(tracks)
-            assert sorted(t.uuid_id for t in returned_tracks) == sorted(
-                t.uuid_id for t in tracks
-            )
+            assert sorted(t.uuid_id for t in returned_tracks) == sorted(t.uuid_id for t in tracks)
 
     def test_tracks__limit_offset__works(self, client):
         tracks = add_tracks_to_client(client=client, amount_to_add=5)
@@ -258,9 +250,7 @@ class TestGetTracks:
             assert len(gettracksresponse.data) == 1
             gotten_tracks.append(gettracksresponse.data[0])
 
-        assert sorted(t.uuid_id for t in gotten_tracks) == sorted(
-            t.uuid_id for t in tracks
-        )
+        assert sorted(t.uuid_id for t in gotten_tracks) == sorted(t.uuid_id for t in tracks)
 
     def test_tracks__artist_album_filter_with_album_artist__works(self, client):
         album_artist = "MainArtist"
@@ -301,9 +291,7 @@ class TestGetTracks:
         # MainArtist + TheAlbum returns both album_artist and plain artist tracks
         artist_id = get_artist_id(client, album_artist)
         album_id = get_album_id(client, album, album_artist)
-        r = client.get(
-            "/tracks", params={"artist_id": artist_id, "album_id": album_id}
-        )
+        r = client.get("/tracks", params={"artist_id": artist_id, "album_id": album_id})
         assert r.status_code == 200, r.text
 
         response = GetTracksResponse.model_validate(r.json())
@@ -447,9 +435,7 @@ class TestGetChanges:
         upserted = sorted(e["uuid_id"] for e in entries if e["type"] == "upsert")
         assert upserted == sorted(t.uuid_id for t in tracks)
 
-    def test_changes__upsert_unhydratable_on_full_page__still_paginates(
-        self, client
-    ):
+    def test_changes__upsert_unhydratable_on_full_page__still_paginates(self, client):
         # An upsert whose metadata can't hydrate (simulating a track
         # concurrently hard-deleted between the stream query and the hydration
         # JOIN) is dropped from `changes`, shrinking the page below the limit.
@@ -482,9 +468,7 @@ class TestGetChanges:
         body = GetChangesResponse.model_validate(r.json())
         assert [c.uuid_id for c in body.changes] == [newer.uuid_id]
 
-    def test_changes__unhydratable_final_page_still_advances_cursor(
-        self, client
-    ):
+    def test_changes__unhydratable_final_page_still_advances_cursor(self, client):
         # Same raw-row drop as above, but on a final short page. Even when no
         # newer rows remain, the client still needs a cursor so it can advance
         # past the consumed raw revision instead of requesting it forever.
@@ -524,9 +508,7 @@ class TestGetChanges:
 
     def test_changes__caught_up__returns_empty(self, client):
         add_tracks_to_client(client=client, amount_to_add=2)
-        latest = GetChangesResponse.model_validate(
-            client.get("/changes").json()
-        ).latestRevision
+        latest = GetChangesResponse.model_validate(client.get("/changes").json()).latestRevision
 
         r = client.get("/changes", params={"after_revision": latest})
         body = GetChangesResponse.model_validate(r.json())
@@ -543,9 +525,7 @@ class TestGetChanges:
             r = client.get("/changes", params={"limit": limit})
             assert r.status_code == 422, r.text
 
-    def test_changes__exactly_full_final_page_returns_empty_followup(
-        self, client
-    ):
+    def test_changes__exactly_full_final_page_returns_empty_followup(self, client):
         add_tracks_to_client(client=client, amount_to_add=2)
 
         r = client.get("/changes", params={"after_revision": 0, "limit": 2})
@@ -555,9 +535,7 @@ class TestGetChanges:
         assert len(body.changes) == 2
         assert body.nextCursor == body.changes[-1].revision
 
-        r = client.get(
-            "/changes", params={"after_revision": body.nextCursor, "limit": 2}
-        )
+        r = client.get("/changes", params={"after_revision": body.nextCursor, "limit": 2})
         assert r.status_code == 200, r.text
         followup = GetChangesResponse.model_validate(r.json())
 
@@ -609,9 +587,7 @@ class TestGetTracksStream:
         assert body == data
 
         headers = {"Range": "bytes=10-19"}
-        with client.stream(
-            "GET", f"/tracks/{track_uuid}/stream", headers=headers
-        ) as resp:
+        with client.stream("GET", f"/tracks/{track_uuid}/stream", headers=headers) as resp:
             assert resp.status_code == 206
             assert resp.headers["content-range"].startswith("bytes 10-19/")
             assert int(resp.headers["content-length"]) == 10
@@ -821,9 +797,7 @@ class TestGetAlbums:
                 album = f"album_{i}_{j}"
                 title = f"song_{i}_{j}"
                 file_path = tmp_path / title
-                metadata = TrackMetaData(
-                    title=title, artist=artist, album=album, duration=1.0
-                )
+                metadata = TrackMetaData(title=title, artist=artist, album=album, duration=1.0)
                 track = Track(file_path=file_path, metadata=metadata)
                 assert client.app.state.admin_library.add_track(track=track)
                 tracks.append(track)
@@ -899,9 +873,7 @@ class TestGetAlbums:
         artist_id = get_artist_id(client, artist)
         gotten_album_names: List[str] = []
         for i in range(len(albums)):
-            r = client.get(
-                "/albums", params={"artist_id": artist_id, "limit": 1, "offset": i}
-            )
+            r = client.get("/albums", params={"artist_id": artist_id, "limit": 1, "offset": i})
             assert r.status_code == 200, r.text
 
             response = GetAlbumsResponse.model_validate(r.json())
@@ -959,9 +931,7 @@ class TestGetAlbums:
             all_albums.add(album)
             title = f"song_{i}"
             file_path = tmp_path / title
-            metadata = TrackMetaData(
-                title=title, artist=artist, album=album, duration=1.0
-            )
+            metadata = TrackMetaData(title=title, artist=artist, album=album, duration=1.0)
             track = Track(file_path=file_path, metadata=metadata)
             assert client.app.state.admin_library.add_track(track=track)
 
@@ -986,9 +956,7 @@ class TestGetAlbums:
 
         response = GetAlbumsResponse.model_validate(r.json())
         returned_album_names = [a.name for a in response.data]
-        assert sorted(a for a in returned_album_names if a is not None) == sorted(
-            all_albums
-        )
+        assert sorted(a for a in returned_album_names if a is not None) == sorted(all_albums)
 
     def test_albums__no_artist__pagination_works(self, client, tmp_path):
         all_albums = set()
@@ -997,9 +965,7 @@ class TestGetAlbums:
             all_albums.add(album)
             title = f"song_{i}"
             file_path = tmp_path / title
-            metadata = TrackMetaData(
-                title=title, artist=f"artist_{i}", album=album, duration=1.0
-            )
+            metadata = TrackMetaData(title=title, artist=f"artist_{i}", album=album, duration=1.0)
             track = Track(file_path=file_path, metadata=metadata)
             assert client.app.state.admin_library.add_track(track=track)
 
@@ -1015,9 +981,7 @@ class TestGetAlbums:
             r = client.get("/albums", params={"limit": 2, "cursor": nextCursor})
             assert r.status_code == 200, r.text
             response = GetAlbumsResponse.model_validate(r.json())
-            gotten_album_names.extend(
-                a.name for a in response.data if a.name is not None
-            )
+            gotten_album_names.extend(a.name for a in response.data if a.name is not None)
             nextCursor = response.nextCursor
 
         assert sorted(all_albums) == sorted(gotten_album_names)
@@ -1028,9 +992,7 @@ class TestGetAlbums:
         for i, album in enumerate(albums_to_insert):
             title = f"song_{i}"
             file_path = tmp_path / title
-            metadata = TrackMetaData(
-                title=title, artist="same_artist", album=album, duration=1.0
-            )
+            metadata = TrackMetaData(title=title, artist="same_artist", album=album, duration=1.0)
             track = Track(file_path=file_path, metadata=metadata)
             assert client.app.state.admin_library.add_track(track=track)
 
@@ -1064,9 +1026,7 @@ class TestGetAlbums:
 
     def test_albums__returns_correct_artist_field(self, client, tmp_path):
         # Plain artist track
-        metadata1 = TrackMetaData(
-            title="song_1", artist="Artist A", album="Album X", duration=1.0
-        )
+        metadata1 = TrackMetaData(title="song_1", artist="Artist A", album="Album X", duration=1.0)
         track1 = Track(file_path=tmp_path / "s1", metadata=metadata1)
         assert client.app.state.admin_library.add_track(track=track1)
 
@@ -1118,7 +1078,9 @@ class TestGetAlbums:
 class TestSearch:
     def test_search__by_title__returns_track(self, client, tmp_path):
         metadata = TrackMetaData(
-            title="Bohemian Rhapsody", artist="Queen", album="A Night at the Opera",
+            title="Bohemian Rhapsody",
+            artist="Queen",
+            album="A Night at the Opera",
             duration=1.0,
         )
         track = Track(file_path=tmp_path / "br.mp3", metadata=metadata)
@@ -1133,7 +1095,10 @@ class TestSearch:
 
     def test_search__by_artist__returns_artist(self, client, tmp_path):
         metadata = TrackMetaData(
-            title="Song", artist="Radiohead", album="OK Computer", duration=1.0,
+            title="Song",
+            artist="Radiohead",
+            album="OK Computer",
+            duration=1.0,
         )
         track = Track(file_path=tmp_path / "s.mp3", metadata=metadata)
         assert client.app.state.admin_library.add_track(track=track)
@@ -1147,7 +1112,10 @@ class TestSearch:
 
     def test_search__by_album__returns_album(self, client, tmp_path):
         metadata = TrackMetaData(
-            title="Song", artist="Artist", album="Dark Side of the Moon", duration=1.0,
+            title="Song",
+            artist="Artist",
+            album="Dark Side of the Moon",
+            duration=1.0,
         )
         track = Track(file_path=tmp_path / "s.mp3", metadata=metadata)
         assert client.app.state.admin_library.add_track(track=track)
@@ -1163,13 +1131,17 @@ class TestSearch:
         # "Song" names the track, its artist and its album, so only the filter
         # keeps the artist and the album out.
         metadata = TrackMetaData(
-            title="Song", artist="Song Artist", album="Song Album", duration=1.0,
+            title="Song",
+            artist="Song Artist",
+            album="Song Album",
+            duration=1.0,
         )
         track = Track(file_path=tmp_path / "s.mp3", metadata=metadata)
         assert client.app.state.admin_library.add_track(track=track)
 
         unfiltered = GetSearchResponse.model_validate(
-            client.get("/search", params={"q": "Song"}).json())
+            client.get("/search", params={"q": "Song"}).json()
+        )
         assert [a.name for a in unfiltered.artists] == ["Song Artist"]
         assert [a.name for a in unfiltered.albums] == ["Song Album"]
 
@@ -1183,7 +1155,10 @@ class TestSearch:
 
     def test_search__no_match__returns_empty(self, client, tmp_path):
         metadata = TrackMetaData(
-            title="Song", artist="Artist", album="Album", duration=1.0,
+            title="Song",
+            artist="Artist",
+            album="Album",
+            duration=1.0,
         )
         track = Track(file_path=tmp_path / "s.mp3", metadata=metadata)
         assert client.app.state.admin_library.add_track(track=track)

@@ -28,8 +28,11 @@ from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 
 def _track(title, artist="Radiohead", album="OK Computer", n=1):
     return track_of(
-        f"/music/{artist}/{album}/{title}.flac", title,
-        artist=artist, album=album, track_number=n,
+        f"/music/{artist}/{album}/{title}.flac",
+        title,
+        artist=artist,
+        album=album,
+        track_number=n,
     )
 
 
@@ -51,7 +54,8 @@ class Users:
 
     def parents(self, uuid_id):
         rows = sql_rows(
-            self.db, "SELECT artist_id, album_id FROM trackmetadata WHERE uuid_id = ?",
+            self.db,
+            "SELECT artist_id, album_id FROM trackmetadata WHERE uuid_id = ?",
             (uuid_id,),
         )
         return rows[0] if rows else None
@@ -66,6 +70,7 @@ def users(db):
 
 
 # ── tracks: browse, counts, filters, single lookups ──────────────────────────
+
 
 def test_browse_returns_only_the_owners_tracks(users):
     assert {t.uuid_id for t in users.sam.get_tracks()} == users.uuids("sam")
@@ -114,20 +119,23 @@ def test_a_track_lookup_by_uuid_sees_only_the_owners_track(users):
 
 # ── metadata edits and file-path lookups ─────────────────────────────────────
 
+
 def _title(users, uuid_id):
-    return sql_rows(
-        users.db, "SELECT title FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
-    )[0][0]
+    return sql_rows(users.db, "SELECT title FROM trackmetadata WHERE uuid_id = ?", (uuid_id,))[0][0]
 
 
 def test_an_edit_of_another_owners_track_is_not_found_and_changes_nothing(users):
     theirs = users.sam.get_track_by_uuid(users.tracks["sam"][0])
 
     with pytest.raises(TrackNotFound):
-        users.alex.apply_track_metadata_edit(theirs.uuid_id, {"title": "Stolen"}, theirs.revision, file_size=SIZE_UNCHANGED)
+        users.alex.apply_track_metadata_edit(
+            theirs.uuid_id, {"title": "Stolen"}, theirs.revision, file_size=SIZE_UNCHANGED
+        )
 
     assert _title(users, theirs.uuid_id) == "Airbag"
-    users.sam.apply_track_metadata_edit(theirs.uuid_id, {"title": "Mine"}, theirs.revision, file_size=SIZE_UNCHANGED)
+    users.sam.apply_track_metadata_edit(
+        theirs.uuid_id, {"title": "Mine"}, theirs.revision, file_size=SIZE_UNCHANGED
+    )
     assert _title(users, theirs.uuid_id) == "Mine"
 
 
@@ -139,6 +147,7 @@ def test_a_file_path_lookup_sees_only_the_owners_track(users):
 
 
 # ── delete, tombstones, all uuids ────────────────────────────────────────────
+
 
 def test_deleting_another_owners_track_is_a_no_op(users):
     theirs = users.tracks["sam"][0]
@@ -166,6 +175,7 @@ def test_all_track_uuids_are_per_owner(users):
 
 # ── /changes: stream and latestRevision per owner ───────────────────────────
 
+
 def test_the_change_stream_carries_only_the_owners_upserts_and_deletes(users):
     gone = users.tracks["alex"][0]
     assert delete_track(users.alex, gone)
@@ -173,11 +183,10 @@ def test_the_change_stream_carries_only_the_owners_upserts_and_deletes(users):
     sam_changes, _, _ = users.sam.get_changes(after_revision=0, limit=100)
     alex_changes, _, _ = users.alex.get_changes(after_revision=0, limit=100)
 
-    assert {(c.type, c.uuid_id) for c in sam_changes} == {
-        ("upsert", u) for u in users.uuids("sam")
-    }
+    assert {(c.type, c.uuid_id) for c in sam_changes} == {("upsert", u) for u in users.uuids("sam")}
     assert {(c.type, c.uuid_id) for c in alex_changes} == {
-        ("upsert", users.tracks["alex"][1]), ("delete", gone),
+        ("upsert", users.tracks["alex"][1]),
+        ("delete", gone),
     }
 
 
@@ -205,6 +214,7 @@ def test_latest_revision_is_the_owners_own(users):
 
 
 # ── artists, albums, counts ──────────────────────────────────────────────────
+
 
 def test_both_owners_own_their_own_radiohead(users):
     sam_artist, sam_album = users.parents(users.tracks["sam"][0])
@@ -238,6 +248,7 @@ def test_albums_of_another_owners_artist_are_empty(users):
 
 # ── search: the owner joins the FTS query, LIMIT applies after it ────────────
 
+
 def _lullabies(users):
     """sam: one long (low-ranked) match per type; alex: 12 short (high-ranked)
     matches per type, more than the limit."""
@@ -247,9 +258,10 @@ def _lullabies(users):
         album="Lullaby Sessions and other long names",
     )
     users.add("sam", mine)
-    users.add("alex", *[
-        _track(f"Lullaby {i}", artist=f"Lullaby {i}", album=f"Lullaby {i}") for i in range(12)
-    ])
+    users.add(
+        "alex",
+        *[_track(f"Lullaby {i}", artist=f"Lullaby {i}", album=f"Lullaby {i}") for i in range(12)],
+    )
     return mine
 
 
@@ -277,10 +289,16 @@ def test_search_never_returns_another_owners_rows(users):
 
 # ── history: changes per owner, foreign event ids conflict, hooks get owners ─
 
+
 def _event(**overrides):
     fields = dict(
-        event_uuid=str(uuid.uuid4()), kind="listen", entity_type="track",
-        entity_ref="t", occurred_at=1, seconds_played=1.0, track_length=2.0,
+        event_uuid=str(uuid.uuid4()),
+        kind="listen",
+        entity_type="track",
+        entity_ref="t",
+        occurred_at=1,
+        seconds_played=1.0,
+        track_length=2.0,
     )
     fields.update(overrides)
     return HistoryEvent(**fields)
@@ -351,6 +369,7 @@ def test_history_hooks_receive_each_new_events_owner(users):
 
 # ── conversion jobs ──────────────────────────────────────────────────────────
 
+
 def _jobs(users):
     sam_job = users.sam.insert_conversion_job(users.tracks["sam"][0], "aac", "m4a", 192)
     alex_job = users.alex.insert_conversion_job(users.tracks["alex"][0], "aac", "m4a", 192)
@@ -358,9 +377,7 @@ def _jobs(users):
 
 
 def _status(users, job_id):
-    return sql_rows(
-        users.db, "SELECT status FROM conversion_jobs WHERE id = ?", (job_id,)
-    )[0][0]
+    return sql_rows(users.db, "SELECT status FROM conversion_jobs WHERE id = ?", (job_id,))[0][0]
 
 
 def test_job_lists_and_lookups_are_per_owner(users):
@@ -415,15 +432,17 @@ def test_resume_resubmits_every_owners_queued_job(users, tmp_path):
     sam_job, alex_job = _jobs(users)
     submitted = []
     orchestrator = ConversionOrchestrator(
-        database=users.db, music_library_dir=tmp_path, staging_dir=tmp_path / ".staging",
+        database=users.db,
+        music_library_dir=tmp_path,
+        staging_dir=tmp_path / ".staging",
         track_locks=TrackLocks(),
         storage_ledger=StorageLedger(
             users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
         ),
-        encoder_coordinator=SimpleNamespace(
-            submit_conversion=lambda fn: submitted.append(fn)
-        ),
-        cache=None, default_cache=None, available_encoders=frozenset(),
+        encoder_coordinator=SimpleNamespace(submit_conversion=lambda fn: submitted.append(fn)),
+        cache=None,
+        default_cache=None,
+        available_encoders=frozenset(),
     )
 
     orchestrator.resume_queued()
@@ -433,6 +452,7 @@ def test_resume_resubmits_every_owners_queued_job(users, tmp_path):
 
 
 # ── edit journal ─────────────────────────────────────────────────────────────
+
 
 def _journal(users):
     sam_entry = users.sam.insert_journal_entry("inplace", users.tracks["sam"][0])
@@ -472,6 +492,7 @@ def test_startup_reconcile_finishes_every_owners_journal_rows(users, tmp_path):
 
 # ── cover-art backfill (ANY_OWNER worker) ────────────────────────────────────
 
+
 def _art_missing_track(tmp_path, title):
     track = _track(title)
     track.file_path = tmp_path / f"{title}.flac"
@@ -509,8 +530,11 @@ def test_startup_backfill_covers_every_owners_tracks(users, tmp_path, monkeypatc
     monkeypatch.setattr(
         "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: b"img"
     )
-    monkeypatch.setattr(manager, "add_album_art_with_status",
-                        lambda image_bytes, *, owner_id: CoverArtAddResult(art, False))
+    monkeypatch.setattr(
+        manager,
+        "add_album_art_with_status",
+        lambda image_bytes, *, owner_id: CoverArtAddResult(art, False),
+    )
 
     manager.backfill_cover_art()
 
@@ -518,6 +542,7 @@ def test_startup_backfill_covers_every_owners_tracks(users, tmp_path, monkeypatc
 
 
 # ── user settings ────────────────────────────────────────────────────────────
+
 
 def test_user_settings_are_per_owner(users):
     users.sam.set_user_setting("default_streaming_quality", "320")
@@ -532,6 +557,7 @@ def test_user_settings_are_per_owner(users):
 # ── consistency asserts: a track only ever links its own owner's parents ─────
 # These simulate a future missed owner predicate in the upserts.
 
+
 def _force_parent(monkeypatch, which, parent_id):
     if which == "artist":
         monkeypatch.setattr(Database, "_upsert_artist", lambda self, conn, *a, **k: parent_id)
@@ -540,9 +566,7 @@ def _force_parent(monkeypatch, which, parent_id):
 
 
 def _count_tracks(users, uuid_id):
-    return sql_rows(
-        users.db, "SELECT count(*) FROM tracks WHERE uuid_id = ?", (uuid_id,)
-    )[0][0]
+    return sql_rows(users.db, "SELECT count(*) FROM tracks WHERE uuid_id = ?", (uuid_id,))[0][0]
 
 
 @pytest.mark.parametrize("which", ["artist", "album"])
@@ -565,7 +589,9 @@ def test_an_edit_refuses_another_owners_artist_or_album(users, monkeypatch, whic
 
     with pytest.raises(OwnerMismatch):
         users.sam.apply_track_metadata_edit(
-            mine.uuid_id, {"artist": "Thom Yorke", "album": "Eraser"}, mine.revision,
+            mine.uuid_id,
+            {"artist": "Thom Yorke", "album": "Eraser"},
+            mine.revision,
             file_size=SIZE_UNCHANGED,
         )
 
@@ -583,18 +609,23 @@ def test_filtering_uuids_keeps_only_the_owners_in_order(users):
 
 # ── workers act as the row's owner ───────────────────────────────────────────
 
+
 def test_the_conversion_worker_runs_another_users_job_as_its_owner(users, tmp_path):
     # alex's master is missing: run as alex the job fails; run as anyone else
     # it could not even be claimed and would stay queued forever.
     _, alex_job = _jobs(users)
     orchestrator = ConversionOrchestrator(
-        database=users.db, music_library_dir=tmp_path, staging_dir=tmp_path / ".staging",
+        database=users.db,
+        music_library_dir=tmp_path,
+        staging_dir=tmp_path / ".staging",
         track_locks=TrackLocks(),
         storage_ledger=StorageLedger(
             users.db, path=tmp_path, floor_bytes=0, boot_id="test-boot", default_limit_bytes=None
         ),
         encoder_coordinator=SimpleNamespace(submit_conversion=lambda fn: None),
-        cache=None, default_cache=None, available_encoders=frozenset({"aac"}),
+        cache=None,
+        default_cache=None,
+        available_encoders=frozenset({"aac"}),
     )
 
     # Two calls claim both users' jobs, users in turn; alex's runs as alex.
@@ -636,8 +667,11 @@ def test_startup_backfill_skips_a_user_being_deleted(users, tmp_path, monkeypatc
         "app.services.cover_art_manager.extract_cover_art_bytes", lambda path: b"img"
     )
     added = []
-    monkeypatch.setattr(manager, "add_album_art_with_status",
-                        lambda image_bytes, *, owner_id: added.append(1) or CoverArtAddResult(art, False))
+    monkeypatch.setattr(
+        manager,
+        "add_album_art_with_status",
+        lambda image_bytes, *, owner_id: added.append(1) or CoverArtAddResult(art, False),
+    )
     users.db.mark_user_deleting(users.sam.owner_id, 1)
 
     manager.backfill_cover_art()

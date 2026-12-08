@@ -69,7 +69,7 @@ def quarantine_trusted(music_library_dir, row) -> bool:
     except Exception:
         return False
     quarantine = Path(raw)
-    suffix = quarantine.name[len(uuid_id):] if quarantine.name.startswith(uuid_id) else None
+    suffix = quarantine.name[len(uuid_id) :] if quarantine.name.startswith(uuid_id) else None
     if suffix is None or (suffix and not _EXTENSION.match(suffix)):
         return False
     base = quarantine_base(music_library_dir)
@@ -218,9 +218,7 @@ def reconcile_deletion_journals(
         )
 
 
-def put_back_unrecorded(
-    database, path, *, music_library_dir, track_locks, journaled_uuids
-) -> bool:
+def put_back_unrecorded(database, path, *, music_library_dir, track_locks, journaled_uuids) -> bool:
     """Put a holding file that no journal row names back at its track's place
     True only when it was put back; any doubt returns False
     and touches nothing."""
@@ -265,7 +263,10 @@ def put_back_unrecorded(
         again = database.read_deletion_target(uuid_id, owner_id=owner)
         if again["state"] != "live" or again["file_path"] != facts["file_path"]:
             return False
-        if check_master_path(music_library_dir, user, facts["file_path"]).state is not MasterState.MISSING:
+        if (
+            check_master_path(music_library_dir, user, facts["file_path"]).state
+            is not MasterState.MISSING
+        ):
             return False
         st = os.lstat(path)
         if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
@@ -413,9 +414,7 @@ class DeletionJanitor:
                     restored += 1
                     continue
             except Exception as exc:
-                logger.warning(
-                    "deletion holding file put-back failed: %s", type(exc).__name__
-                )
+                logger.warning("deletion holding file put-back failed: %s", type(exc).__name__)
             count += 1
         if restored:
             operator_logger.info(
@@ -437,8 +436,9 @@ class DeletionJanitor:
         self.report_orphans()
 
 
-def startup_steps(database, *, music_library_dir, track_locks, cover_art, cache,
-                  default_cache, boot_id):
+def startup_steps(
+    database, *, music_library_dir, track_locks, cover_art, cache, default_cache, boot_id
+):
     """The three non-fatal startup steps, in registry order: deletion journal,
     deletion jobs, deletion janitor. Functions are looked up at call time."""
 

@@ -82,9 +82,15 @@ def _user_roots(user, paths, match_case=True):
 
 def _configured_dirs(paths):
     return [
-        paths.app_data_dir, paths.import_dir, paths.music_library_dir,
-        paths.user_import_dir, paths.workspace_root, paths.staging_dir,
-        paths.uploads_dir, paths.deleting_dir, paths.cover_art_dir,
+        paths.app_data_dir,
+        paths.import_dir,
+        paths.music_library_dir,
+        paths.user_import_dir,
+        paths.workspace_root,
+        paths.staging_dir,
+        paths.uploads_dir,
+        paths.deleting_dir,
+        paths.cover_art_dir,
         *paths.cache_dirs,
     ]
 
@@ -111,7 +117,9 @@ def check_delete_guards(user, paths, others=()):
     roots = [(base / name).resolve() for base, name in _user_roots(user, paths)]
     protected = [d.resolve() for d in _configured_dirs(paths)]
     for other in others:
-        protected += [(base / name).resolve() for base, name in _user_roots(other, paths, match_case=False)]
+        protected += [
+            (base / name).resolve() for base, name in _user_roots(other, paths, match_case=False)
+        ]
     for root in roots:
         for other in protected:
             if other == root or other.is_relative_to(root):

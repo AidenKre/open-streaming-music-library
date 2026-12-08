@@ -23,8 +23,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 POSITIVE = ("same_master", "different_rip", "remaster", "compilation")
-NEGATIVE = ("live_vs_studio", "edit", "cover", "classical_performance", "mix_segments",
-            "shared_intro", "speech", "drone", "unrelated")
+NEGATIVE = (
+    "live_vs_studio",
+    "edit",
+    "cover",
+    "classical_performance",
+    "mix_segments",
+    "shared_intro",
+    "speech",
+    "drone",
+    "unrelated",
+)
 GRID = [round(i / 100, 2) for i in range(50, 101)]
 
 
@@ -60,7 +69,9 @@ def _read_labels(corpus: Path, labels_csv: Path) -> list[tuple[str, str, str]]:
 def _fmt_stats(scores: list[float]) -> str:
     s = sorted(scores)
     q = statistics.quantiles(s, n=4, method="inclusive") if len(s) > 1 else [s[0]] * 3
-    return "  ".join(f"{k} {v:.3f}" for k, v in zip(("min", "p25", "median", "p75", "max"), [s[0], *q, s[-1]]))
+    return "  ".join(
+        f"{k} {v:.3f}" for k, v in zip(("min", "p25", "median", "p75", "max"), [s[0], *q, s[-1]])
+    )
 
 
 def _build_fingerprinter(fpcalc: str | None):
@@ -70,7 +81,9 @@ def _build_fingerprinter(fpcalc: str | None):
     path = fpcalc or shutil.which("fpcalc")
     if not path:
         raise _Refused("fpcalc not found; pass --fpcalc PATH")
-    return FpcalcFingerprinter(path, probe_fpcalc_version(path) or "unknown", timeout_s=settings.fpcalc_timeout_s)
+    return FpcalcFingerprinter(
+        path, probe_fpcalc_version(path) or "unknown", timeout_s=settings.fpcalc_timeout_s
+    )
 
 
 def main(argv=None, *, fingerprinter=None) -> int:
@@ -82,8 +95,16 @@ def main(argv=None, *, fingerprinter=None) -> int:
     args = ap.parse_args(argv)
 
     from app.config import settings
-    from app.services.audio_identity import FingerprintIdentity, FingerprintUnavailable, compute_fingerprint
-    from app.services.duplicate_detection import MatcherParams, compare_fingerprints, within_duration_window
+    from app.services.audio_identity import (
+        FingerprintIdentity,
+        FingerprintUnavailable,
+        compute_fingerprint,
+    )
+    from app.services.duplicate_detection import (
+        MatcherParams,
+        compare_fingerprints,
+        within_duration_window,
+    )
 
     corpus = Path(args.corpus_dir)
     try:
@@ -111,8 +132,15 @@ def main(argv=None, *, fingerprinter=None) -> int:
         if isinstance(pa, FingerprintIdentity) and isinstance(pb, FingerprintIdentity):
             if not within_duration_window(pa.duration_s, pb.duration_s, params):
                 unscored.setdefault(label, Counter())["outside_duration_window"] += 1
-            elif (cmp := compare_fingerprints(pa.items, pb.items, params, duration_a_s=pa.duration_s,
-                                              duration_b_s=pb.duration_s)) is None:
+            elif (
+                cmp := compare_fingerprints(
+                    pa.items,
+                    pb.items,
+                    params,
+                    duration_a_s=pa.duration_s,
+                    duration_b_s=pb.duration_s,
+                )
+            ) is None:
                 unscored.setdefault(label, Counter())["not_comparable"] += 1
             else:
                 score = cmp.score
@@ -126,26 +154,40 @@ def main(argv=None, *, fingerprinter=None) -> int:
     out = print
     if args.synthetic:
         out("SYNTHETIC corpus: synthetic; not a threshold validation")
-    out(f"fingerprinter: {fingerprinter.name} {fingerprinter.tool_version} ({fingerprinter.algorithm})")
+    out(
+        f"fingerprinter: {fingerprinter.name} {fingerprinter.tool_version} ({fingerprinter.algorithm})"
+    )
     out(f"current FP_STRONG {params.strong}  FP_POSSIBLE {params.possible}")
     out("\ncorpus composition (pairs per label):")
     counts = Counter(label for _, _, label in pairs)
     for label in POSITIVE + NEGATIVE:
         if label in counts:
             out(f"  {label}: {counts[label]} ({'positive' if label in POSITIVE else 'negative'})")
-    out("\nprint states (distinct files): " + ", ".join(f"{k} {v}" for k, v in sorted(
-        Counter(p if isinstance(p, str) else "current" for p in prints.values()).items())))
+    out(
+        "\nprint states (distinct files): "
+        + ", ".join(
+            f"{k} {v}"
+            for k, v in sorted(
+                Counter(p if isinstance(p, str) else "current" for p in prints.values()).items()
+            )
+        )
+    )
     out("\nper-label scores:")
     for label in POSITIVE + NEGATIVE:
         if label not in counts:
             continue
         extra = ", ".join(f"{k} {v}" for k, v in sorted(unscored.get(label, {}).items()))
         stats = _fmt_stats(scores[label]) if label in scores else "no scored pairs"
-        out(f"  {label}: n {len(scores.get(label, []))}  {stats}" + (f"  not scored: {extra}" if extra else ""))
+        out(
+            f"  {label}: n {len(scores.get(label, []))}  {stats}"
+            + (f"  not scored: {extra}" if extra else "")
+        )
 
     positives = [s for l, s in results if l in POSITIVE]
     negatives = [(l, s) for l, s in results if l in NEGATIVE and s is not None]
-    out("\nthreshold  (matched = score >= threshold; the finder's duration window is applied; unscored positives are FN)")
+    out(
+        "\nthreshold  (matched = score >= threshold; the finder's duration window is applied; unscored positives are FN)"
+    )
     for t in GRID:
         tp = sum(1 for s in positives if s is not None and s >= t)
         fp = sum(1 for _, s in negatives if s >= t)
@@ -157,9 +199,14 @@ def main(argv=None, *, fingerprinter=None) -> int:
     strong = None
     if negatives:
         strong = next((t for t in GRID if not any(s >= t for _, s in negatives)), None)
-        out(f"\nsuggested FP_STRONG: {strong:.2f}" if strong is not None else "\nsuggested FP_STRONG: none on the grid")
+        out(
+            f"\nsuggested FP_STRONG: {strong:.2f}"
+            if strong is not None
+            else "\nsuggested FP_STRONG: none on the grid"
+        )
     else:
         out("\nsuggested FP_STRONG: none (no negative pair was scored)")
+
     # Highest step keeping at least 99% of the positives (unscored ones are misses).
     def keeps_99_percent(t):
         tp = sum(1 for s in positives if s is not None and s >= t)
@@ -177,8 +224,10 @@ def main(argv=None, *, fingerprinter=None) -> int:
     if recall is not None:
         possible = min(recall, cap)
         if recall > cap:
-            out(f"suggested FP_POSSIBLE: {possible:.2f} (capped at FP_STRONG; "
-                f"99% of positives kept up to {recall:.2f})")
+            out(
+                f"suggested FP_POSSIBLE: {possible:.2f} (capped at FP_STRONG; "
+                f"99% of positives kept up to {recall:.2f})"
+            )
         else:
             out(f"suggested FP_POSSIBLE: {possible:.2f}")
         above = Counter(l for l, s in negatives if s >= possible)

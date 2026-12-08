@@ -27,8 +27,16 @@ OCCURRED_AT = 1_799_999_000_000  # 1_000 s before the rig's wall clock
 TIMESTAMP = 1_799_999_000
 
 OUTBOX_COLUMNS = (
-    "event_uuid", "owner_id", "payload", "listened_at_s", "status", "result_code",
-    "attempts", "alone", "created_at", "done_at",
+    "event_uuid",
+    "owner_id",
+    "payload",
+    "listened_at_s",
+    "status",
+    "result_code",
+    "attempts",
+    "alone",
+    "created_at",
+    "done_at",
 )
 
 
@@ -45,7 +53,9 @@ def direct_outbox_rig(tmp_path):
     rig's fixed wall clock; listens go in through the database (no HTTP). The
     rig never starts its sender. The hook, the rig's client and the database
     are released on exit, also after a failure."""
-    assert HOOK_NAME not in history_hooks._hooks, "a subscriber from an earlier app is still registered"
+    assert HOOK_NAME not in history_hooks._hooks, (
+        "a subscriber from an earlier app is still registered"
+    )
     db = make_db(tmp_path, held=True)
     try:
         rig = make_rig(tmp_path, db=db)
@@ -84,18 +94,35 @@ def add_catalog_track(rig, folder: Path, owner: int, **tags) -> str:
     track = Track(
         file_path=path,
         metadata=TrackMetaData(
-            codec="flac", duration=284.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
-            title="Airbag", artist="Radiohead", album="OK Computer",
+            codec="flac",
+            duration=284.0,
+            bitrate_kbps=900.0,
+            sample_rate_hz=44100,
+            channels=2,
+            title="Airbag",
+            artist="Radiohead",
+            album="OK Computer",
         ),
     )
     assert rig.db.add_track(track, owner_id=owner)
-    values = {"title": "Airbag", "artist": "Radiohead", "album": "OK Computer", "album_artist": None}
+    values = {
+        "title": "Airbag",
+        "artist": "Radiohead",
+        "album": "OK Computer",
+        "album_artist": None,
+    }
     values.update(tags)
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         conn.execute(
             "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, album_artist = ? WHERE uuid_id = ?",
-            (values["title"], values["artist"], values["album"], values["album_artist"], track.uuid_id),
+            (
+                values["title"],
+                values["artist"],
+                values["album"],
+                values["album_artist"],
+                track.uuid_id,
+            ),
         )
         conn.commit()
     finally:
@@ -130,7 +157,10 @@ def outbox(rig, owner: int | None = None) -> list[dict]:
     if owner is not None:
         sql += " WHERE owner_id = ?"
         params = (owner,)
-    found = [dict(zip(OUTBOX_COLUMNS, row)) for row in rows(rig, sql + " ORDER BY created_at, event_uuid", params)]
+    found = [
+        dict(zip(OUTBOX_COLUMNS, row))
+        for row in rows(rig, sql + " ORDER BY created_at, event_uuid", params)
+    ]
     for row in found:
         row["payload"] = json.loads(row["payload"])
     return found

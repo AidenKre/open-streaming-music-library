@@ -45,6 +45,7 @@ def _threads(name):
 
 # ── start ───────────────────────────────────────────────────────────────────
 
+
 def test_start_runs_one_named_daemon_thread_and_a_second_start_starts_no_other():
     worker = Steps()
     worker.start()
@@ -87,6 +88,7 @@ def test_a_worker_never_started_is_done_once_joined_or_stopped():
 
 
 # ── stop, join, is_alive ────────────────────────────────────────────────────
+
 
 def test_stop_ends_a_waiting_worker_and_joins_it():
     worker = Steps(lambda: 3600)  # waits an hour after its step
@@ -196,6 +198,7 @@ def test_the_process_step_takes_its_job_id_by_keyword_too():
 
 # ── wake-up and waits ───────────────────────────────────────────────────────
 
+
 def test_wake_ends_the_wait_and_runs_the_next_step_at_once():
     second = threading.Event()
 
@@ -261,6 +264,7 @@ def test_a_stop_during_a_step_ends_the_loop_without_another_wait():
 
 # ── a crash in the loop ─────────────────────────────────────────────────────
 
+
 def test_a_crash_in_the_loop_is_reported_and_the_worker_is_not_alive(caplog):
     def body():
         raise ValueError("secret /path/in/message")
@@ -282,6 +286,7 @@ def test_a_crash_in_the_loop_is_reported_and_the_worker_is_not_alive(caplog):
 
 # ── the polling variant ─────────────────────────────────────────────────────
 
+
 class Polling(PollingWorkerThread):
     thread_name = "test-polling-worker"
 
@@ -293,9 +298,16 @@ class Polling(PollingWorkerThread):
         return self.outcomes.pop(0)
 
 
-@pytest.mark.parametrize("outcome, wait", [
-    ("idle", 7), ("error", 7), ("prepared", None), ("review_ready", None), ("failed", None),
-])
+@pytest.mark.parametrize(
+    "outcome, wait",
+    [
+        ("idle", 7),
+        ("error", 7),
+        ("prepared", None),
+        ("review_ready", None),
+        ("failed", None),
+    ],
+)
 def test_a_polling_worker_waits_its_poll_only_after_idle_or_error(outcome, wait):
     worker = Polling([outcome], idle_poll_s=7)
 

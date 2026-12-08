@@ -35,7 +35,6 @@ from app.services import (
 from app.services import ffmpeg_runner
 
 
-
 def option_fields(options) -> dict[str, Any]:
     """A ``ToolOptions`` value's fields by name (every field, also those added
     later), for a fake's call record."""
@@ -64,6 +63,7 @@ def bound_to(real):
     """Decorator for a hand-written stand-in of ``real`` (a tool function that
     takes ``options``): each call is first bound to ``real``'s signature, so an
     argument the real function does not take fails instead of being swallowed."""
+
     def wrap(fake):
         @functools.wraps(fake)
         def checked(*args, **kwargs):
@@ -76,8 +76,9 @@ def bound_to(real):
 
 
 class ToolCalls:
-    def __init__(self, monkeypatch, tmp_path: Path, labels: dict[str, Any] | None = None, *,
-                 answer):
+    def __init__(
+        self, monkeypatch, tmp_path: Path, labels: dict[str, Any] | None = None, *, answer
+    ):
         self.records: list[tuple] = []
         self._answer = answer
         self._tmp = sorted({str(tmp_path), str(Path(tmp_path).resolve())}, key=len, reverse=True)
@@ -85,8 +86,10 @@ class ToolCalls:
         for module in (audio_identity, fingerprinter, metadata, ingestion):
             monkeypatch.setattr(module, "run_capture", self._capture_spy(module.__name__))
         monkeypatch.setitem(
-            upload_validation.probe_upload.__kwdefaults__, "run",
-            self._capture_spy("app.services.upload_validation"))
+            upload_validation.probe_upload.__kwdefaults__,
+            "run",
+            self._capture_spy("app.services.upload_validation"),
+        )
         for module in (metadata, transcoder):
             monkeypatch.setattr(module, "run_ffmpeg", self._ffmpeg_spy(module.__name__))
         # The cached ``ffmpeg -version`` answer would hide the version run.
@@ -126,11 +129,14 @@ class ToolCalls:
 
         def spy(cmd, **kwargs):
             call = tool_call(real, cmd, **kwargs)
-            self.records.append((
-                f"{short}.run_capture", self._command(cmd),
-                ("timeout_s", call["timeout_s"], "max_stdout_bytes", call["max_stdout_bytes"]),
-                *self._options(call),
-            ))
+            self.records.append(
+                (
+                    f"{short}.run_capture",
+                    self._command(cmd),
+                    ("timeout_s", call["timeout_s"], "max_stdout_bytes", call["max_stdout_bytes"]),
+                    *self._options(call),
+                )
+            )
             return self._answer(f"{short}.run_capture", list(cmd), call)
 
         return spy
@@ -141,11 +147,14 @@ class ToolCalls:
 
         def spy(cmd, output_path, *args, **kwargs):
             call = tool_call(real, cmd, output_path, *args, **kwargs)
-            self.records.append((
-                f"{short}.run_ffmpeg", self._command(cmd),
-                ("timeout", call["timeout"], "output", self._text(output_path)),
-                *self._options(call),
-            ))
+            self.records.append(
+                (
+                    f"{short}.run_ffmpeg",
+                    self._command(cmd),
+                    ("timeout", call["timeout"], "output", self._text(output_path)),
+                    *self._options(call),
+                )
+            )
             return self._answer(f"{short}.run_ffmpeg", list(cmd), call)
 
         return spy

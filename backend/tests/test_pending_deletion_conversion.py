@@ -189,7 +189,9 @@ def test_a_track_marked_while_its_job_transcodes_keeps_its_master_untouched(clie
     assert _files(tmp_path) == before
     row = _library(client).get_track_by_uuid(track.uuid_id)
     assert (row.revision, row.file_path, row.metadata.codec) == (
-        track.revision, master, "flac",
+        track.revision,
+        master,
+        "flac",
     )
     assert _library(client).list_journal_entries() == []
     assert not evicted.called
@@ -211,10 +213,18 @@ def test_another_users_pending_track_answers_404_like_an_unknown_one(client, tmp
     path = tmp_path / "music" / "other" / "theirs.flac"
     path.parent.mkdir(parents=True)
     path.write_bytes(b"their-audio-bytes")
-    theirs = Track(file_path=path, metadata=TrackMetaData(
-        codec="flac", duration=1.0, bitrate_kbps=1000.0, sample_rate_hz=44100, channels=2,
-        title="T", artist="Art",
-    ))
+    theirs = Track(
+        file_path=path,
+        metadata=TrackMetaData(
+            codec="flac",
+            duration=1.0,
+            bitrate_kbps=1000.0,
+            sample_rate_hz=44100,
+            channels=2,
+            title="T",
+            artist="Art",
+        ),
+    )
     assert database.add_track(theirs, owner_id=other)
     mark_pending_deletion(database.context.database_path, theirs.uuid_id)
 

@@ -19,10 +19,13 @@ from app.database.database import Database
 from app.services.metadata import TagWriteError
 from tests.rows import MARKER, library_track
 
+
 @pytest.fixture
 def track(app_client):
     library = app_client.app.state.admin_library
-    return library_track(library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER)
+    return library_track(
+        library, library.root / "Radiohead" / "Airbag.flac", title="Airbag", write=MARKER
+    )
 
 
 def _patch_title(client, track, title="New"):
@@ -54,8 +57,11 @@ def test_a_failed_file_write_answers_500_and_changes_nothing(app_client, track, 
 def test_an_edit_of_a_track_a_kept_journal_row_blocks_answers_500(app_client, track, monkeypatch):
     library = app_client.app.state.admin_library
     library.insert_journal_entry(
-        "relocate", track.uuid_id, str(track.file_path),
-        str(track.file_path.with_name("Moved.flac")), str(track.file_path.with_name("Moved.tmp")),
+        "relocate",
+        track.uuid_id,
+        str(track.file_path),
+        str(track.file_path.with_name("Moved.flac")),
+        str(track.file_path.with_name("Moved.tmp")),
     )
     # Recovery cannot finish the row (as when its files cannot be proven).
     monkeypatch.setattr(track_editor_mod, "finish_track_journal_rows", lambda *a, **k: None)
@@ -66,7 +72,7 @@ def test_an_edit_of_a_track_a_kept_journal_row_blocks_answers_500(app_client, tr
     assert response.status_code == 500
     assert response.json() == {
         "detail": "Master file write failed: an earlier file operation on this track "
-                  "could not be finished"
+        "could not be finished"
     }
     assert _title_and_bytes(app_client, track) == before
     assert library.has_journal_entry_for_uuid(track.uuid_id)
@@ -92,8 +98,13 @@ def test_a_history_post_lets_a_database_fault_that_is_not_busy_reach_the_client(
 
     monkeypatch.setattr(Database, "insert_history_events", fail)
     event = {
-        "event_uuid": "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01", "kind": "listen", "entity_type": "track",
-        "entity_ref": "t", "occurred_at": 1, "seconds_played": 1.0, "track_length": 2.0,
+        "event_uuid": "7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01",
+        "kind": "listen",
+        "entity_type": "track",
+        "entity_ref": "t",
+        "occurred_at": 1,
+        "seconds_played": 1.0,
+        "track_length": 2.0,
     }
 
     with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):

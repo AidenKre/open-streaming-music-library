@@ -51,12 +51,16 @@ def test_an_import_after_the_crash_keeps_one_art_row(world):
     world.restart()
 
     assert item_row(world.db, commit)["state"] == "imported"
-    [meta] = sql(world.db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))
+    [meta] = sql(
+        world.db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],)
+    )
     assert art_ids(world.db) == [meta["cover_art_id"]]
 
 
 def test_art_a_track_already_uses_is_never_adopted_and_survives(world):
-    shared = world.cover_art.add_album_art_with_status(world.image, owner_id=world.db.owner_id).cover_art_id
+    shared = world.cover_art.add_album_art_with_status(
+        world.image, owner_id=world.db.owner_id
+    ).cover_art_id
     winner = library_track(world.db, world.music, b"audio-A")
     sql(world.db, "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?", (shared, winner))
     commit = world.crash_at("after_art_registered")
@@ -79,7 +83,10 @@ def test_art_another_operation_holds_is_never_adopted(world):
     world.recover()
 
     assert journal(world.db, second)["cover_art_id"] is None
-    assert (journal(world.db, first)["cover_art_id"], journal(world.db, first)["cover_art_created"]) == (art, 1)
+    assert (
+        journal(world.db, first)["cover_art_id"],
+        journal(world.db, first)["cover_art_created"],
+    ) == (art, 1)
 
 
 def test_art_over_the_size_cap_is_not_adopted_and_is_no_failure(world, caplog):
@@ -93,14 +100,23 @@ def test_art_over_the_size_cap_is_not_adopted_and_is_no_failure(world, caplog):
     too_large.raises = CoverArtTooLarge()
 
     reconcile_upload_commits(
-        world.db, publisher=world.publisher(), uploads_root=world.music / ".uploads",
-        music_library_dir=world.music, cover_art=world.cover_art,
-        compute_exact=FakeExact(), extract_art=too_large)
+        world.db,
+        publisher=world.publisher(),
+        uploads_root=world.music / ".uploads",
+        music_library_dir=world.music,
+        cover_art=world.cover_art,
+        compute_exact=FakeExact(),
+        extract_art=too_large,
+    )
 
     assert too_large.calls
     assert "art recovery failed" not in caplog.text  # no picture, not a failed step
     row = journal(world.db, commit)
-    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == ("committing", None, None)
+    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == (
+        "committing",
+        None,
+        None,
+    )
     assert art_ids(world.db) == before
 
 
@@ -111,7 +127,11 @@ def test_a_committing_journal_without_a_work_file_or_art_is_left_alone(world):
     world.recover()
 
     row = journal(world.db, commit)
-    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == ("committing", None, None)
+    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == (
+        "committing",
+        None,
+        None,
+    )
     assert art_ids(world.db) == []
 
 
@@ -128,9 +148,14 @@ def test_the_adoption_reads_the_work_copy_with_the_probed_demuxer_forced(world):
         return world.image
 
     reconcile_upload_commits(
-        world.db, publisher=world.publisher(), uploads_root=world.music / ".uploads",
-        music_library_dir=world.music, cover_art=world.cover_art, compute_exact=FakeExact(),
-        extract_art=extract)
+        world.db,
+        publisher=world.publisher(),
+        uploads_root=world.music / ".uploads",
+        music_library_dir=world.music,
+        cover_art=world.cover_art,
+        compute_exact=FakeExact(),
+        extract_art=extract,
+    )
 
     assert calls and all(c.get("input_format") == "flac" for c in calls)
 
@@ -153,10 +178,19 @@ def test_art_made_at_start_up_is_given_back_when_its_journaling_fails(world, mon
     monkeypatch.setattr(world.db, "adopt_upload_commit_art", full)
 
     reconcile_upload_commits(
-        world.db, publisher=world.publisher(), uploads_root=world.music / ".uploads",
-        music_library_dir=world.music, cover_art=world.cover_art, compute_exact=FakeExact(),
-        extract_art=lambda path, **kwargs: world.image)
+        world.db,
+        publisher=world.publisher(),
+        uploads_root=world.music / ".uploads",
+        music_library_dir=world.music,
+        cover_art=world.cover_art,
+        compute_exact=FakeExact(),
+        extract_art=lambda path, **kwargs: world.image,
+    )
 
     assert art_ids(world.db) == []
     row = journal(world.db, commit)
-    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == ("committing", None, None)
+    assert (row["state"], row["cover_art_id"], row["cover_art_created"]) == (
+        "committing",
+        None,
+        None,
+    )

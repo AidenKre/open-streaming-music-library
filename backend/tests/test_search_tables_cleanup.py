@@ -52,7 +52,11 @@ EDITS = [
 
 def _add(db, tmp_path, uuid_id, title, artist, album, album_artist, year):
     metadata = TrackMetaData(
-        codec="flac", duration=2.0, bitrate_kbps=900.0, sample_rate_hz=44100, channels=2,
+        codec="flac",
+        duration=2.0,
+        bitrate_kbps=900.0,
+        sample_rate_hz=44100,
+        channels=2,
     )
     metadata.title = title
     metadata.artist = artist

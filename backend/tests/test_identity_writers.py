@@ -32,15 +32,19 @@ from app.database.tracks import SIZE_UNCHANGED
 def _bare_track(db, owner_id=None) -> str:
     """A tracks row with no identity row (plain SQL, no writer involved)."""
     uuid_id = str(uuid.uuid4())
-    sql_dicts(db, f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-         (uuid_id, *path_values(f"/m/{uuid_id}.flac"), owner_id or db.owner_id))
+    sql_dicts(
+        db,
+        f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+        (uuid_id, *path_values(f"/m/{uuid_id}.flac"), owner_id or db.owner_id),
+    )
     return uuid_id
 
 
 def _current(tool="ffmpeg 9.0.2", computed_at=1_700_000_000):
     return AudioIdentity(
         exact=ExactAudioHash(KIND_PCM, DIGEST, 44100, 2, 24),
-        tool_versions=tool, computed_at=computed_at,
+        tool_versions=tool,
+        computed_at=computed_at,
     )
 
 
@@ -88,16 +92,37 @@ def test_a_computed_exact_layer_is_written_current(db):
     _insert(db, uuid_id, _current())
 
     row = _identity(db, uuid_id)
-    assert {k: row[k] for k in (
-        "exact_state", "exact_kind", "exact_digest", "sample_rate_hz", "channels",
-        "bits_per_sample", "failure_reason", "computed_at", "tool_versions", "fp_state",
-        "fp_algorithm", "generation", *LIFECYCLE,
-    )} == {
-        "exact_state": "current", "exact_kind": "pcm_sha256", "exact_digest": DIGEST,
-        "sample_rate_hz": 44100, "channels": 2, "bits_per_sample": 24,
-        "failure_reason": None, "computed_at": 1_700_000_000,
-        "tool_versions": "ffmpeg 9.0.2", "fp_state": "unavailable", "fp_algorithm": None,
-        "generation": 1, **LIFECYCLE,
+    assert {
+        k: row[k]
+        for k in (
+            "exact_state",
+            "exact_kind",
+            "exact_digest",
+            "sample_rate_hz",
+            "channels",
+            "bits_per_sample",
+            "failure_reason",
+            "computed_at",
+            "tool_versions",
+            "fp_state",
+            "fp_algorithm",
+            "generation",
+            *LIFECYCLE,
+        )
+    } == {
+        "exact_state": "current",
+        "exact_kind": "pcm_sha256",
+        "exact_digest": DIGEST,
+        "sample_rate_hz": 44100,
+        "channels": 2,
+        "bits_per_sample": 24,
+        "failure_reason": None,
+        "computed_at": 1_700_000_000,
+        "tool_versions": "ffmpeg 9.0.2",
+        "fp_state": "unavailable",
+        "fp_algorithm": None,
+        "generation": 1,
+        **LIFECYCLE,
     }
 
 
@@ -114,21 +139,37 @@ def test_a_failed_hash_is_stored_pending_never_failed(db):
     """A compute failure at ingest (ffmpeg missing, timeout, kill)
     leaves the exact layer pending for the worker; unknown, not failed."""
     uuid_id = _bare_track(db)
-    _insert(db, uuid_id, AudioIdentity(
-        exact=ExactUnavailable("failed", "tool_missing"), tool_versions=None, computed_at=5,
-    ))
+    _insert(
+        db,
+        uuid_id,
+        AudioIdentity(
+            exact=ExactUnavailable("failed", "tool_missing"),
+            tool_versions=None,
+            computed_at=5,
+        ),
+    )
 
     row = _identity(db, uuid_id)
-    assert (row["exact_state"], row["exact_kind"], row["exact_digest"], row["failure_reason"]) \
-        == ("pending", None, None, None)
+    assert (row["exact_state"], row["exact_kind"], row["exact_digest"], row["failure_reason"]) == (
+        "pending",
+        None,
+        None,
+        None,
+    )
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
 def test_an_unsupported_codec_is_stored_unsupported(db):
     uuid_id = _bare_track(db)
-    _insert(db, uuid_id, AudioIdentity(
-        exact=ExactUnavailable("unsupported", None), tool_versions="ffmpeg 9.0.2", computed_at=5,
-    ))
+    _insert(
+        db,
+        uuid_id,
+        AudioIdentity(
+            exact=ExactUnavailable("unsupported", None),
+            tool_versions="ffmpeg 9.0.2",
+            computed_at=5,
+        ),
+    )
 
     row = _identity(db, uuid_id)
     assert (row["exact_state"], row["exact_digest"]) == ("unsupported", None)
@@ -139,8 +180,12 @@ def test_no_identity_writes_a_pending_row(db):
     _insert(db, uuid_id, None)
 
     row = _identity(db, uuid_id)
-    assert (row["exact_state"], row["exact_digest"], row["computed_at"], row["tool_versions"]) \
-        == ("pending", None, None, None)
+    assert (row["exact_state"], row["exact_digest"], row["computed_at"], row["tool_versions"]) == (
+        "pending",
+        None,
+        None,
+        None,
+    )
     assert row["generation"] == 1
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
@@ -148,8 +193,12 @@ def test_no_identity_writes_a_pending_row(db):
 def test_a_second_insert_bumps_the_generation_and_replaces_the_values(db):
     uuid_id = _bare_track(db)
     _insert(db, uuid_id, None)
-    sql_dicts(db, "UPDATE track_audio_identity SET priority = 1, attempts = 2, "
-             "next_attempt_at = 99, match_state = 'current' WHERE uuid_id = ?", (uuid_id,))
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET priority = 1, attempts = 2, "
+        "next_attempt_at = 99, match_state = 'current' WHERE uuid_id = ?",
+        (uuid_id,),
+    )
     _insert(db, uuid_id, _current())
 
     row = _identity(db, uuid_id)
@@ -192,7 +241,11 @@ def test_add_track_writes_the_computed_exact_layer_current(db):
     assert db.add_track(track)
 
     row = _identity(db, track.uuid_id)
-    assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == ("current", "pcm_sha256", DIGEST)
+    assert (row["exact_state"], row["exact_kind"], row["exact_digest"]) == (
+        "current",
+        "pcm_sha256",
+        DIGEST,
+    )
     assert {k: row[k] for k in LIFECYCLE} == LIFECYCLE
 
 
@@ -228,8 +281,11 @@ def test_the_identity_is_written_last_in_the_insert_transaction(db, monkeypatch)
     real = Database._insert_audio_identity_in
 
     def spy(conn, uuid_id, identity, **kwargs):
-        seen.append(conn.execute("SELECT count(*) FROM trackmetadata WHERE uuid_id = ?",
-                                 (uuid_id,)).fetchone()[0])
+        seen.append(
+            conn.execute(
+                "SELECT count(*) FROM trackmetadata WHERE uuid_id = ?", (uuid_id,)
+            ).fetchone()[0]
+        )
         real(conn, uuid_id, identity, **kwargs)
 
     monkeypatch.setattr(Database, "_insert_audio_identity_in", staticmethod(spy))
@@ -251,10 +307,14 @@ def _settled_row(db, fp_state="current", owner_id=None):
     """A track whose identity the worker has fully computed and matched."""
     uuid_id = _bare_track(db, owner_id)
     _insert(db, uuid_id, _current())
-    sql_dicts(db, "UPDATE track_audio_identity SET fp_state = ?, fp_algorithm = 'chromaprint-2', "
-             "match_state = 'current', matcher_version = 'm1', priority = 1, attempts = 2, "
-             "next_attempt_at = 99, failure_reason = 'decode_error', generation = 7 "
-             "WHERE uuid_id = ?", (fp_state, uuid_id))
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET fp_state = ?, fp_algorithm = 'chromaprint-2', "
+        "match_state = 'current', matcher_version = 'm1', priority = 1, attempts = 2, "
+        "next_attempt_at = 99, failure_reason = 'decode_error', generation = 7 "
+        "WHERE uuid_id = ?",
+        (fp_state, uuid_id),
+    )
     return uuid_id
 
 
@@ -263,10 +323,23 @@ def _mark(db, uuid_id, reason, *, commit=True):
         return Database._mark_audio_identity_stale_in(conn, uuid_id, reason)
 
 
-STALE = {"generation": 8, "exact_state": "pending", "match_state": "pending", "priority": 0,
-         "attempts": 0, "next_attempt_at": None, "failure_reason": None}
-KEPT = {"exact_kind": "pcm_sha256", "exact_digest": DIGEST, "sample_rate_hz": 44100,
-        "channels": 2, "fp_algorithm": "chromaprint-2", "matcher_version": "m1"}
+STALE = {
+    "generation": 8,
+    "exact_state": "pending",
+    "match_state": "pending",
+    "priority": 0,
+    "attempts": 0,
+    "next_attempt_at": None,
+    "failure_reason": None,
+}
+KEPT = {
+    "exact_kind": "pcm_sha256",
+    "exact_digest": DIGEST,
+    "sample_rate_hz": 44100,
+    "channels": 2,
+    "fp_algorithm": "chromaprint-2",
+    "matcher_version": "m1",
+}
 
 
 def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerprint(db):
@@ -275,11 +348,17 @@ def test_a_tag_write_marks_the_exact_layer_pending_and_keeps_digest_and_fingerpr
     assert _mark(db, uuid_id, "tag_write") is True
 
     row = _identity(db, uuid_id)
-    assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {**STALE, **KEPT, "fp_state": "current"}
+    assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
+        **STALE,
+        **KEPT,
+        "fp_state": "current",
+    }
 
 
 @pytest.mark.parametrize("reason", ["conversion", "settle"])
-@pytest.mark.parametrize("fp_before", ["current", "too_short", "low_information", "failed", "pending"])
+@pytest.mark.parametrize(
+    "fp_before", ["current", "too_short", "low_information", "failed", "pending"]
+)
 def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before):
     uuid_id = _settled_row(db, fp_state=fp_before)
 
@@ -289,7 +368,12 @@ def test_a_conversion_or_settle_marks_every_layer_pending(db, reason, fp_before)
     # The audio changed, so the old digest is dropped (unknown until
     # recomputed), never left to match as an exact copy.
     assert {k: row[k] for k in (*STALE, *KEPT, "fp_state")} == {
-        **STALE, **KEPT, "exact_kind": None, "exact_digest": None, "fp_state": "pending"}
+        **STALE,
+        **KEPT,
+        "exact_kind": None,
+        "exact_digest": None,
+        "fp_state": "pending",
+    }
 
 
 @pytest.mark.parametrize("reason", ["tag_write", "conversion", "settle"])
@@ -352,6 +436,7 @@ def test_another_owner_can_never_mark_a_foreign_track(db):
 
 # --- no public wrapper (no second connection) inside a writer transaction ---
 
+
 @pytest.fixture
 def connection_depth(monkeypatch):
     """The deepest nesting of ``Database._connection`` seen on this thread."""
@@ -375,12 +460,27 @@ def connection_depth(monkeypatch):
 def test_no_identity_writer_opens_a_connection_inside_its_transaction(db, connection_depth):
     track = _new_track(identity=_current())
     assert db.add_track(track, fingerprinter_present=True)
-    db.apply_track_metadata_edit(track.uuid_id, {"title": "New"}, track.revision, master_rewritten=True, file_size=SIZE_UNCHANGED)
+    db.apply_track_metadata_edit(
+        track.uuid_id,
+        {"title": "New"},
+        track.revision,
+        master_rewritten=True,
+        file_size=SIZE_UNCHANGED,
+    )
     db.mark_audio_identity_stale(track.uuid_id, "tag_write")
-    assert db.refresh_track_audio_properties(
-        track.uuid_id, codec="flac", bitrate_kbps=None, sample_rate_hz=None, channels=None,
-        duration=None, owner_id=db.owner_id, file_size=None,
-    ) is not None
+    assert (
+        db.refresh_track_audio_properties(
+            track.uuid_id,
+            codec="flac",
+            bitrate_kbps=None,
+            sample_rate_hz=None,
+            channels=None,
+            duration=None,
+            owner_id=db.owner_id,
+            file_size=None,
+        )
+        is not None
+    )
 
     assert _identity(db, track.uuid_id)["generation"] == 4
     assert connection_depth["max"] == 1
@@ -392,8 +492,15 @@ def test_6_5a2d_the_worker_cas_write_opens_no_second_connection(db, connection_d
     track = _new_track(identity=_current())
     assert db.add_track(track, fingerprinter_present=False)
     generation = _identity(db, track.uuid_id)["generation"]
-    assert db.update_identity_if_unchanged(
-        track.uuid_id, generation=generation, file_path=str(track.file_path),
-        values={"attempts": 1}, verify=lambda: True, owner_id=db.owner_id,
-    ) is True
+    assert (
+        db.update_identity_if_unchanged(
+            track.uuid_id,
+            generation=generation,
+            file_path=str(track.file_path),
+            values={"attempts": 1},
+            verify=lambda: True,
+            owner_id=db.owner_id,
+        )
+        is True
+    )
     assert connection_depth["max"] == 1

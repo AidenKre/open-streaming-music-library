@@ -30,16 +30,66 @@ def _forms(tmp_path):
     no_secret = valid_env()
     del no_secret["LASTFM_API_SECRET"]
     return {
-        "non-bool switch": (valid_env(LASTFM_ENABLED=BAD_SWITCH), LastfmService.OFF, "LASTFM_ENABLED", [BAD_SWITCH]),
-        "non-numeric delay": (valid_env(LASTFM_SETTLE_DELAY_S="planted12x"), LastfmService.STOPPED, "LASTFM_SETTLE_DELAY_S", ["planted12x"]),
-        "out-of-range delay": (valid_env(LASTFM_SETTLE_DELAY_S="3601"), LastfmService.STOPPED, "LASTFM_SETTLE_DELAY_S", ["3601"]),
-        "non-numeric gap": (valid_env(LASTFM_MIN_REQUEST_GAP_S="planted5s"), LastfmService.STOPPED, "LASTFM_MIN_REQUEST_GAP_S", ["planted5s"]),
-        "out-of-range gap": (valid_env(LASTFM_MIN_REQUEST_GAP_S="0"), LastfmService.STOPPED, "LASTFM_MIN_REQUEST_GAP_S", []),
-        "wrong-length key": (valid_env(LASTFM_API_KEY=BAD_KEY), LastfmService.STOPPED, "LASTFM_API_KEY", [BAD_KEY]),
-        "bad Fernet key": (valid_env(LASTFM_CREDENTIAL_KEY=BAD_FERNET), LastfmService.STOPPED, "LASTFM_CREDENTIAL_KEY", [BAD_FERNET]),
-        "unreadable file": ({**no_secret, "LASTFM_API_SECRET_FILE": str(tmp_path / "absent")}, LastfmService.STOPPED, "LASTFM_API_SECRET_FILE", []),
-        "both forms": (valid_env(LASTFM_API_SECRET_FILE=str(secret_file)), LastfmService.STOPPED, "LASTFM_API_SECRET_FILE", []),
-        "non-loopback seam": (valid_env(OSML_INSECURE_LASTFM_API_URL="http://10.0.0.1"), LastfmService.STOPPED, "OSML_INSECURE_LASTFM_API_URL", ["10.0.0.1"]),
+        "non-bool switch": (
+            valid_env(LASTFM_ENABLED=BAD_SWITCH),
+            LastfmService.OFF,
+            "LASTFM_ENABLED",
+            [BAD_SWITCH],
+        ),
+        "non-numeric delay": (
+            valid_env(LASTFM_SETTLE_DELAY_S="planted12x"),
+            LastfmService.STOPPED,
+            "LASTFM_SETTLE_DELAY_S",
+            ["planted12x"],
+        ),
+        "out-of-range delay": (
+            valid_env(LASTFM_SETTLE_DELAY_S="3601"),
+            LastfmService.STOPPED,
+            "LASTFM_SETTLE_DELAY_S",
+            ["3601"],
+        ),
+        "non-numeric gap": (
+            valid_env(LASTFM_MIN_REQUEST_GAP_S="planted5s"),
+            LastfmService.STOPPED,
+            "LASTFM_MIN_REQUEST_GAP_S",
+            ["planted5s"],
+        ),
+        "out-of-range gap": (
+            valid_env(LASTFM_MIN_REQUEST_GAP_S="0"),
+            LastfmService.STOPPED,
+            "LASTFM_MIN_REQUEST_GAP_S",
+            [],
+        ),
+        "wrong-length key": (
+            valid_env(LASTFM_API_KEY=BAD_KEY),
+            LastfmService.STOPPED,
+            "LASTFM_API_KEY",
+            [BAD_KEY],
+        ),
+        "bad Fernet key": (
+            valid_env(LASTFM_CREDENTIAL_KEY=BAD_FERNET),
+            LastfmService.STOPPED,
+            "LASTFM_CREDENTIAL_KEY",
+            [BAD_FERNET],
+        ),
+        "unreadable file": (
+            {**no_secret, "LASTFM_API_SECRET_FILE": str(tmp_path / "absent")},
+            LastfmService.STOPPED,
+            "LASTFM_API_SECRET_FILE",
+            [],
+        ),
+        "both forms": (
+            valid_env(LASTFM_API_SECRET_FILE=str(secret_file)),
+            LastfmService.STOPPED,
+            "LASTFM_API_SECRET_FILE",
+            [],
+        ),
+        "non-loopback seam": (
+            valid_env(OSML_INSECURE_LASTFM_API_URL="http://10.0.0.1"),
+            LastfmService.STOPPED,
+            "OSML_INSECURE_LASTFM_API_URL",
+            ["10.0.0.1"],
+        ),
     }
 
 
@@ -73,7 +123,9 @@ def _scan(caplog, capsys, extra):
 
 
 @pytest.mark.parametrize("form", FORM_IDS)
-def test_the_server_starts_under_every_invalid_form(open_app_client, tmp_path, caplog, capsys, form):
+def test_the_server_starts_under_every_invalid_form(
+    open_app_client, tmp_path, caplog, capsys, form
+):
     env, service, setting, extra = _forms(tmp_path)[form]
     caplog.set_level(logging.DEBUG)
 
@@ -93,7 +145,9 @@ def test_the_server_runs_lastfm_with_a_valid_configuration(open_app_client, capl
     caplog.set_level(logging.DEBUG)
     with open_app_client(env=valid_env()) as client:
         assert client.app.state.lastfm.service is LastfmService.RUNNING
-    assert [r for r in caplog.records if r.levelno >= logging.ERROR and "LASTFM" in r.getMessage()] == []
+    assert [
+        r for r in caplog.records if r.levelno >= logging.ERROR and "LASTFM" in r.getMessage()
+    ] == []
     _scan(caplog, capsys, [])
 
 

@@ -26,8 +26,12 @@ from tests.upload_test_fixtures import UploadApi, pin_upload_clock
 from tests.upload_validation_fixtures import new_uuid, stage_item
 
 NOW = 1_700_000_000
-LAYER = {"subject_state": "current", "library_pending": 0, "library_failed": 0,
-         "library_not_comparable": 0}
+LAYER = {
+    "subject_state": "current",
+    "library_pending": 0,
+    "library_failed": 0,
+    "library_not_comparable": 0,
+}
 PAGE = 16
 TIMED_PAGE = 100  # the route's largest page (``limit`` is at most 100)
 POOL = 12
@@ -47,26 +51,42 @@ class Env(UploadApi):
         self.tmp_path = tmp_path
 
     def track(self, title, *, owner_id=None):
-        uuid_id = add_track(self.db, self.tmp_path / "music" / f"{new_uuid()}.flac",
-                            owner_id=owner_id or self.admin)
-        sql(self.db, "UPDATE trackmetadata SET title = ?, artist = 'A', album = 'B' WHERE uuid_id = ?",
-            (title, uuid_id))
+        uuid_id = add_track(
+            self.db, self.tmp_path / "music" / f"{new_uuid()}.flac", owner_id=owner_id or self.admin
+        )
+        sql(
+            self.db,
+            "UPDATE trackmetadata SET title = ?, artist = 'A', album = 'B' WHERE uuid_id = ?",
+            (title, uuid_id),
+        )
         return uuid_id
 
     def item(self, *, state, owner_id=None, batch_uuid=None, result_track=None):
-        staged = stage_item(self.db, self.root, owner_id=owner_id or self.admin, batch_uuid=batch_uuid)
-        sql(self.db, "UPDATE upload_items SET state = ?, result_track_uuid = ?, result_revision = ?"
-                     " WHERE owner_id = ? AND item_uuid = ?",
-            (state, result_track, None if result_track is None else 1, staged["owner_id"],
-             staged["item_uuid"]))
+        staged = stage_item(
+            self.db, self.root, owner_id=owner_id or self.admin, batch_uuid=batch_uuid
+        )
+        sql(
+            self.db,
+            "UPDATE upload_items SET state = ?, result_track_uuid = ?, result_revision = ?"
+            " WHERE owner_id = ? AND item_uuid = ?",
+            (
+                state,
+                result_track,
+                None if result_track is None else 1,
+                staged["owner_id"],
+                staged["item_uuid"],
+            ),
+        )
         return staged
 
     def pools(self):
         """Library tracks, waiting items, items imported into tracks of their own."""
         tracks = [self.track(f"Track {n}") for n in range(POOL)]
         waiting = [self.item(state="review_ready")["item_uuid"] for _ in range(POOL)]
-        imported = [self.item(state="imported", result_track=self.track(f"Imported {n}"))["item_uuid"]
-                    for n in range(POOL)]
+        imported = [
+            self.item(state="imported", result_track=self.track(f"Imported {n}"))["item_uuid"]
+            for n in range(POOL)
+        ]
         return tracks, waiting, imported
 
     def page_of_items(self, per_item, pools, size=PAGE):
@@ -78,18 +98,50 @@ class Env(UploadApi):
         for n in range(size):
             matches = []
             for k in range(per_item):
-                matches.append({"ref": "library_track", "id": tracks[(n + k) % POOL],
-                                "kind": "exact", "band": "exact", "score": None})
-                matches.append({"ref": "staged_item", "id": waiting[(n + k) % POOL],
-                                "kind": "exact", "band": "exact", "score": None})
-                matches.append({"ref": "staged_item", "id": imported[(n + k) % POOL],
-                                "kind": "exact", "band": "exact", "score": None})
-            report = json.dumps({"v": 1, "status": "complete", "exact": LAYER, "fingerprint": LAYER,
-                                 "matches": matches})
+                matches.append(
+                    {
+                        "ref": "library_track",
+                        "id": tracks[(n + k) % POOL],
+                        "kind": "exact",
+                        "band": "exact",
+                        "score": None,
+                    }
+                )
+                matches.append(
+                    {
+                        "ref": "staged_item",
+                        "id": waiting[(n + k) % POOL],
+                        "kind": "exact",
+                        "band": "exact",
+                        "score": None,
+                    }
+                )
+                matches.append(
+                    {
+                        "ref": "staged_item",
+                        "id": imported[(n + k) % POOL],
+                        "kind": "exact",
+                        "band": "exact",
+                        "score": None,
+                    }
+                )
+            report = json.dumps(
+                {
+                    "v": 1,
+                    "status": "complete",
+                    "exact": LAYER,
+                    "fingerprint": LAYER,
+                    "matches": matches,
+                }
+            )
             conflict = n < 5
-            entries.append({"state": "duplicate_conflict" if conflict else "review_ready",
-                            "duplicate_report": report,
-                            "conflict_track_uuids": json.dumps(tracks[:per_item]) if conflict else None})
+            entries.append(
+                {
+                    "state": "duplicate_conflict" if conflict else "review_ready",
+                    "duplicate_report": report,
+                    "conflict_track_uuids": json.dumps(tracks[:per_item]) if conflict else None,
+                }
+            )
         upload_page_items(self.db, owner_id=self.admin, batch_uuid=batch, items=entries)
         return batch
 
@@ -181,7 +233,9 @@ def test_every_query_of_a_page_is_timed(env, monkeypatch, record_property):
         for number, statement in enumerate(selects):
             started = time.perf_counter()
             conn.execute(statement).fetchall()
-            record_property(f"page_query_{number}_ms", round((time.perf_counter() - started) * 1000, 3))
+            record_property(
+                f"page_query_{number}_ms", round((time.perf_counter() - started) * 1000, 3)
+            )
     finally:
         conn.close()
     assert selects
@@ -192,11 +246,35 @@ def test_another_users_track_or_item_reads_as_unavailable(env, monkeypatch):
     bobs_track = env.track("Bob's", owner_id=bob)
     bobs_item = env.item(state="review_ready", owner_id=bob)["item_uuid"]
     mine = env.item(state="review_ready")
-    report = json.dumps({"v": 1, "status": "complete", "exact": LAYER, "fingerprint": LAYER, "matches": [
-        {"ref": "library_track", "id": bobs_track, "kind": "exact", "band": "exact", "score": None},
-        {"ref": "staged_item", "id": bobs_item, "kind": "exact", "band": "exact", "score": None}]})
-    sql(env.db, "UPDATE upload_items SET duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
-        (report, env.admin, mine["item_uuid"]))
+    report = json.dumps(
+        {
+            "v": 1,
+            "status": "complete",
+            "exact": LAYER,
+            "fingerprint": LAYER,
+            "matches": [
+                {
+                    "ref": "library_track",
+                    "id": bobs_track,
+                    "kind": "exact",
+                    "band": "exact",
+                    "score": None,
+                },
+                {
+                    "ref": "staged_item",
+                    "id": bobs_item,
+                    "kind": "exact",
+                    "band": "exact",
+                    "score": None,
+                },
+            ],
+        }
+    )
+    sql(
+        env.db,
+        "UPDATE upload_items SET duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
+        (report, env.admin, mine["item_uuid"]),
+    )
 
     items, _selects = env.run_page(monkeypatch, mine["batch_uuid"])
 

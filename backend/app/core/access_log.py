@@ -26,8 +26,7 @@ class AccessTokenRedactor(logging.Filter):
             record.msg = redact_access_token(record.msg)
         if isinstance(record.args, tuple):
             record.args = tuple(
-                redact_access_token(arg) if isinstance(arg, str) else arg
-                for arg in record.args
+                redact_access_token(arg) if isinstance(arg, str) else arg for arg in record.args
             )
         elif isinstance(record.args, dict):
             record.args = {

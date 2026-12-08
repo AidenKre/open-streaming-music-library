@@ -4,8 +4,16 @@ from app.core.upload_states import TALLY_GROUPS, tally
 from tests.schema_fixtures import allowed_upload_item_states
 
 KEYS = {
-    "imported", "skipped", "need_review", "failed", "waiting_to_check",
-    "queued", "uploading", "importing", "cancelled", "expired",
+    "imported",
+    "skipped",
+    "need_review",
+    "failed",
+    "waiting_to_check",
+    "queued",
+    "uploading",
+    "importing",
+    "cancelled",
+    "expired",
 }
 
 
@@ -82,19 +90,33 @@ def _plant(db, root, batch, state, *, owner_id=None, hold_reason=None, error=Non
     planted = "validating" if state == "imported" else state
     staged = stage_item(db, root, owner_id=owner_id, batch_uuid=batch, state=planted)
     if hold_reason is not None:
-        sql(db, "UPDATE upload_items SET hold_reason = ? WHERE owner_id = ? AND item_uuid = ?",
-            (hold_reason, staged["owner_id"], staged["item_uuid"]))
+        sql(
+            db,
+            "UPDATE upload_items SET hold_reason = ? WHERE owner_id = ? AND item_uuid = ?",
+            (hold_reason, staged["owner_id"], staged["item_uuid"]),
+        )
     if hold_reason == "import_failed":
         # A failed import's error, stored as the commit worker stores it.
         error = error or upload_commit_failed()
-        sql(db, "UPDATE upload_items SET error_code = ?, error_message = ?, error_retryable = ?"
-                " WHERE owner_id = ? AND item_uuid = ?",
-            (error.code, error.message, 1 if error.retryable else 0,
-             staged["owner_id"], staged["item_uuid"]))
+        sql(
+            db,
+            "UPDATE upload_items SET error_code = ?, error_message = ?, error_retryable = ?"
+            " WHERE owner_id = ? AND item_uuid = ?",
+            (
+                error.code,
+                error.message,
+                1 if error.retryable else 0,
+                staged["owner_id"],
+                staged["item_uuid"],
+            ),
+        )
     if state == "imported":
-        sql(db, "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
-                " WHERE owner_id = ? AND item_uuid = ?",
-            (new_uuid(), staged["owner_id"], staged["item_uuid"]))
+        sql(
+            db,
+            "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
+            " WHERE owner_id = ? AND item_uuid = ?",
+            (new_uuid(), staged["owner_id"], staged["item_uuid"]),
+        )
     return staged
 
 
@@ -127,8 +149,14 @@ def test_an_import_the_server_calls_not_retryable_is_left_out_of_the_failed_impo
     owner = db.owner_id
     batch = new_uuid()
     _plant(db, tmp_path, batch, "review_ready", hold_reason="import_failed")
-    refused = _plant(db, tmp_path, batch, "review_ready", hold_reason="import_failed",
-                     error=upload_library_changed())
+    refused = _plant(
+        db,
+        tmp_path,
+        batch,
+        "review_ready",
+        hold_reason="import_failed",
+        error=upload_library_changed(),
+    )
 
     one = _batch_out(db.get_upload_batch(batch, owner_id=owner))
     [listed] = [_batch_out(b) for b in db.list_upload_batches(owner_id=owner, after=None, limit=10)]
@@ -137,8 +165,11 @@ def test_an_import_the_server_calls_not_retryable_is_left_out_of_the_failed_impo
         # Trying the library-changed import again cannot help: only the other is offered.
         assert answer.failed_imports == 1
         assert answer.tally.need_review == 2
-    [item] = [i for i in db.list_upload_items(batch, owner_id=owner)
-              if i["item_uuid"] == refused["item_uuid"]]
+    [item] = [
+        i
+        for i in db.list_upload_items(batch, owner_id=owner)
+        if i["item_uuid"] == refused["item_uuid"]
+    ]
     assert item["hold_reason"] == "import_failed"
     assert item["error_code"] == "upload_library_changed"
 

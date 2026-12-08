@@ -13,12 +13,15 @@ from tests.tool_call_capture import tool_call
 
 def _settled(db, uuid_id, *, fp_state="current"):
     """The worker's finished state for a track: every layer current, generation 3."""
-    sql_dicts(db, "UPDATE track_audio_identity SET generation = 3, exact_state = 'current', "
-             "exact_kind = 'pcm_sha256', exact_digest = ?, sample_rate_hz = 44100, channels = 2, "
-             "bits_per_sample = 16, fp_state = ?, fp_algorithm = 'chromaprint-2', "
-             "match_state = 'current', matcher_version = 'm1', priority = 1, attempts = 2, "
-             "next_attempt_at = 99, failure_reason = 'timeout' WHERE uuid_id = ?",
-         (DIGEST, fp_state, uuid_id))
+    sql_dicts(
+        db,
+        "UPDATE track_audio_identity SET generation = 3, exact_state = 'current', "
+        "exact_kind = 'pcm_sha256', exact_digest = ?, sample_rate_hz = 44100, channels = 2, "
+        "bits_per_sample = 16, fp_state = ?, fp_algorithm = 'chromaprint-2', "
+        "match_state = 'current', matcher_version = 'm1', priority = 1, attempts = 2, "
+        "next_attempt_at = 99, failure_reason = 'timeout' WHERE uuid_id = ?",
+        (DIGEST, fp_state, uuid_id),
+    )
     return _identity(db, uuid_id)
 
 
@@ -31,7 +34,9 @@ class _ComputeSpy:
         self.calls, self.rewrite_temp, self.compute = [], rewrite_temp, compute
 
     def __call__(self, path, codec_hint, **kwargs):
-        self.calls.append((Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs)))
+        self.calls.append(
+            (Path(path).name, codec_hint, tool_call(compute_identity, path, codec_hint, **kwargs))
+        )
         identity = self.compute(path, codec_hint, **kwargs)
         if self.rewrite_temp is not None and ".tagged." in Path(path).name:
             identity = self.rewrite_temp(identity)
@@ -48,8 +53,9 @@ class _JobWakeup:
         self.db, self.uuid_id, self.seen = db, uuid_id, []
 
     def notify(self):
-        self.seen.append((_identity(self.db, self.uuid_id)["generation"],
-                          len(self.db.list_journal_entries())))
+        self.seen.append(
+            (_identity(self.db, self.uuid_id)["generation"], len(self.db.list_journal_entries()))
+        )
 
 
 def _lossless_world(tmp_path, fixture, target, *, stored=None, compute=compute_identity):
@@ -62,11 +68,17 @@ def _lossless_world(tmp_path, fixture, target, *, stored=None, compute=compute_i
     track = conv._add_track(db, source, codec=fixture.codec_hint)
     _settled(db, track.uuid_id)
     if stored is None:  # stale digest from an older generation: must not be trusted
-        sql_dicts(db, "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
-             (track.uuid_id,))
+        sql_dicts(
+            db,
+            "UPDATE track_audio_identity SET exact_state = 'pending' WHERE uuid_id = ?",
+            (track.uuid_id,),
+        )
     else:
-        sql_dicts(db, "UPDATE track_audio_identity SET exact_digest = ? WHERE uuid_id = ?",
-             (stored, track.uuid_id))
+        sql_dicts(
+            db,
+            "UPDATE track_audio_identity SET exact_digest = ? WHERE uuid_id = ?",
+            (stored, track.uuid_id),
+        )
     before = _identity(db, track.uuid_id)
     spy = _ComputeSpy(compute=compute)
     orch.compute_identity = spy

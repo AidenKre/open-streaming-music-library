@@ -23,32 +23,51 @@ class SourcePoolRig:
     built through ``worker``; without it, the wake does nothing. Workers are
     numbered from ``first_instance``."""
 
-    def __init__(self, db, *, source: str, queue_level: Callable, make_worker: Callable,
-                 hard_maximum: int = 2, budget: Optional[int] = None, boot_id: str = BOOT,
-                 query=None, clock: Optional[Callable[[], float]] = None, wake: bool = True,
-                 first_instance: int = 0):
+    def __init__(
+        self,
+        db,
+        *,
+        source: str,
+        queue_level: Callable,
+        make_worker: Callable,
+        hard_maximum: int = 2,
+        budget: Optional[int] = None,
+        boot_id: str = BOOT,
+        query=None,
+        clock: Optional[Callable[[], float]] = None,
+        wake: bool = True,
+        first_instance: int = 0,
+    ):
         pool_kwargs = {} if clock is None else {"clock": clock}
         self.pool = WorkPool(
             hard_maximum=hard_maximum,
             base_budget=budget if budget is not None else base_budget(None, hard_maximum),
-            **pool_kwargs)
+            **pool_kwargs,
+        )
         self.workers: list = []
         self._make_worker = make_worker
         self._first_instance = first_instance
-        self.database_level = lambda: (
-            WorkLevel(v) if (v := queue_level(boot_id=boot_id)) else None)
+        self.database_level = lambda: WorkLevel(v) if (v := queue_level(boot_id=boot_id)) else None
         self.level = SourceLevel(
-            source, query or self.database_level, pool=self.pool,
-            wake=(lambda: [w.wake() for w in self.workers]) if wake else (lambda: None))
+            source,
+            query or self.database_level,
+            pool=self.pool,
+            wake=(lambda: [w.wake() for w in self.workers]) if wake else (lambda: None),
+        )
         self.pool.register_source_level(self.level)
         self.sources = {source: self.level}
         self.turns = UserTurns()
 
     def worker(self, db, root, *, instance: Optional[int] = None, **kwargs):
         worker = self._make_worker(
-            db, root, pool=self.pool, sources=self.sources, turns=self.turns,
+            db,
+            root,
+            pool=self.pool,
+            sources=self.sources,
+            turns=self.turns,
             instance=self._first_instance + len(self.workers) if instance is None else instance,
-            **kwargs)
+            **kwargs,
+        )
         self.workers.append(worker)
         return worker
 

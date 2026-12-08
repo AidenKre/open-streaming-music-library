@@ -15,12 +15,20 @@ class Env(UploadApi):
         """A ready item with an accepted commit, its journal and item put in the given states."""
         staged = ready_item(self.db, self.root, owner_id=self.admin)
         commit = accept(self.db, staged)
-        sql(self.db, "UPDATE upload_commit_journal SET state = ? WHERE operation_uuid = ?",
-            (journal_state, commit["op"]))
+        sql(
+            self.db,
+            "UPDATE upload_commit_journal SET state = ? WHERE operation_uuid = ?",
+            (journal_state, commit["op"]),
+        )
         if item_state:
             names = ["state", *item_columns]
-            sql(self.db, "UPDATE upload_items SET " + ", ".join(f"{n} = ?" for n in names)
-                         + " WHERE item_uuid = ?", (item_state, *item_columns.values(), commit["item_uuid"]))
+            sql(
+                self.db,
+                "UPDATE upload_items SET "
+                + ", ".join(f"{n} = ?" for n in names)
+                + " WHERE item_uuid = ?",
+                (item_state, *item_columns.values(), commit["item_uuid"]),
+            )
         return commit
 
     def delete(self, commit):
@@ -28,16 +36,24 @@ class Env(UploadApi):
 
     def snapshot(self, commit):
         return {
-            "item": sql(self.db, "SELECT * FROM upload_items WHERE item_uuid = ?", (commit["item_uuid"],)),
-            "journal": sql(self.db, "SELECT * FROM upload_commit_journal WHERE operation_uuid = ?",
-                           (commit["op"],)),
+            "item": sql(
+                self.db, "SELECT * FROM upload_items WHERE item_uuid = ?", (commit["item_uuid"],)
+            ),
+            "journal": sql(
+                self.db,
+                "SELECT * FROM upload_commit_journal WHERE operation_uuid = ?",
+                (commit["op"],),
+            ),
             "reservations": reservations(self.db, self.admin),
             "tracks": sql(self.db, "SELECT * FROM tracks ORDER BY id"),
         }
 
     def upload_source_rows(self, commit):
-        return [r for r in reservations(self.db, self.admin)
-                if r["purpose"] == "upload_source" and r["subject_ref"] == commit["item_uuid"]]
+        return [
+            r
+            for r in reservations(self.db, self.admin)
+            if r["purpose"] == "upload_source" and r["subject_ref"] == commit["item_uuid"]
+        ]
 
 
 @pytest.fixture

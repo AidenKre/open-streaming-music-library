@@ -71,9 +71,7 @@ def process_starts(source: "str | ast.Module") -> list[tuple[str, int]]:
                 found.append(("process executor", node.lineno))
             elif module == "concurrent" and ("futures" in imported or "*" in imported):
                 found.append(("process executor", node.lineno))
-            elif module == "os" and any(
-                name == "*" or _is_os_starter(name) for name in imported
-            ):
+            elif module == "os" and any(name == "*" or _is_os_starter(name) for name in imported):
                 found.append(("os process start", node.lineno))
             elif module == "asyncio" and any(
                 name == "*" or _is_asyncio_starter(name) for name in imported
@@ -113,7 +111,6 @@ def test_no_other_module_of_the_app_starts_a_process():
     assert _offenders() == []
 
 
-
 def test_a_plain_import_of_multiprocessing_is_seen():
     assert _kinds("import multiprocessing\n") == {"multiprocessing"}
     assert _kinds("import multiprocessing as mp\n") == {"multiprocessing"}
@@ -128,10 +125,12 @@ def test_one_statement_importing_several_modules_is_seen():
 
 def test_the_process_executor_is_seen_in_every_form():
     assert _kinds("from concurrent.futures import ProcessPoolExecutor\n") == {"process executor"}
-    assert _kinds("from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor as P\n") == {
+    assert _kinds(
+        "from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor as P\n"
+    ) == {"process executor"}
+    assert _kinds("from concurrent.futures.process import ProcessPoolExecutor\n") == {
         "process executor"
     }
-    assert _kinds("from concurrent.futures.process import ProcessPoolExecutor\n") == {"process executor"}
     assert _kinds("import concurrent.futures.process\n") == {"process executor"}
     assert _kinds("from concurrent import futures\n") == {"process executor"}
     assert _kinds("import concurrent.futures\nx = concurrent.futures.ProcessPoolExecutor()\n") == {
@@ -141,7 +140,9 @@ def test_the_process_executor_is_seen_in_every_form():
 
 def test_a_thread_executor_and_futures_are_not_a_process_start():
     assert _kinds("from concurrent.futures import Future, ThreadPoolExecutor, wait\n") == set()
-    assert _kinds("import concurrent.futures\nx = concurrent.futures.ThreadPoolExecutor()\n") == set()
+    assert (
+        _kinds("import concurrent.futures\nx = concurrent.futures.ThreadPoolExecutor()\n") == set()
+    )
 
 
 def test_subprocess_is_seen_in_every_form():
@@ -170,10 +171,16 @@ def test_ordinary_os_use_is_not_a_process_start():
 
 def test_asyncio_subprocesses_are_seen_whatever_the_alias():
     assert _kinds("import asyncio\nasyncio.create_subprocess_exec('x')\n") == {"asyncio subprocess"}
-    assert _kinds("import asyncio\nasyncio.create_subprocess_shell('x')\n") == {"asyncio subprocess"}
-    assert _kinds("import asyncio as aio\naio.create_subprocess_exec('x')\n") == {"asyncio subprocess"}
+    assert _kinds("import asyncio\nasyncio.create_subprocess_shell('x')\n") == {
+        "asyncio subprocess"
+    }
+    assert _kinds("import asyncio as aio\naio.create_subprocess_exec('x')\n") == {
+        "asyncio subprocess"
+    }
     assert _kinds("from asyncio import create_subprocess_exec\n") == {"asyncio subprocess"}
-    assert _kinds("import json, asyncio\nasyncio.create_subprocess_exec('x')\n") == {"asyncio subprocess"}
+    assert _kinds("import json, asyncio\nasyncio.create_subprocess_exec('x')\n") == {
+        "asyncio subprocess"
+    }
 
 
 def test_ordinary_asyncio_use_is_not_a_process_start():
@@ -209,7 +216,11 @@ def tool_options_without_held(source: "str | ast.Module") -> list[int]:
             merged.update(id(arg) for arg in node.args)
     lines = []
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or _call_name(node) != "ToolOptions" or id(node) in merged:
+        if (
+            not isinstance(node, ast.Call)
+            or _call_name(node) != "ToolOptions"
+            or id(node) in merged
+        ):
             continue
         if not any(keyword.arg == "held" for keyword in node.keywords):
             lines.append(node.lineno)
@@ -222,11 +233,19 @@ def _takes_tool_options(arguments: ast.arguments) -> tuple[int | None, bool] | N
     parameter is ``self`` or ``cls``. None for any other function."""
     positional = arguments.posonlyargs + arguments.args
     for index, arg in enumerate(positional):
-        if arg.arg == "options" and arg.annotation is not None and "ToolOptions" in ast.unparse(arg.annotation):
+        if (
+            arg.arg == "options"
+            and arg.annotation is not None
+            and "ToolOptions" in ast.unparse(arg.annotation)
+        ):
             bound = bool(positional) and positional[0].arg in ("self", "cls")
             return index, bound
     for arg in arguments.kwonlyargs:
-        if arg.arg == "options" and arg.annotation is not None and "ToolOptions" in ast.unparse(arg.annotation):
+        if (
+            arg.arg == "options"
+            and arg.annotation is not None
+            and "ToolOptions" in ast.unparse(arg.annotation)
+        ):
             return None, False
     return None
 
@@ -293,8 +312,11 @@ def calls_without_options(
         elif isinstance(node.func, ast.Name) and name in bound:
             target, _, member = bound[name].rpartition(".")
             candidates = modules.get(target, {}).get(member, [])
-        elif (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
-              and bound.get(node.func.value.id, node.func.value.id) in modules):
+        elif (
+            isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name)
+            and bound.get(node.func.value.id, node.func.value.id) in modules
+        ):
             candidates = modules[bound.get(node.func.value.id, node.func.value.id)].get(name, [])
         else:
             candidates = [d for defs in modules.values() for d in defs.get(name, [])]
@@ -318,7 +340,10 @@ def calls_without_options(
 
 
 def _app_sources() -> dict[str, ast.Module]:
-    return {path.relative_to(APP).as_posix(): source_and_tree(path)[1] for path in sorted(APP.rglob("*.py"))}
+    return {
+        path.relative_to(APP).as_posix(): source_and_tree(path)[1]
+        for path in sorted(APP.rglob("*.py"))
+    }
 
 
 def test_every_tool_options_of_the_app_names_held():
@@ -354,9 +379,15 @@ def test_a_tool_options_without_held_is_seen():
 def test_a_tool_options_naming_held_or_merged_is_not_seen():
     assert tool_options_without_held("ToolOptions(held=slot)\n") == []
     assert tool_options_without_held("ToolOptions(registry=r, held=ToolLane.STARTUP)\n") == []
-    assert tool_options_without_held("with tool_options(ToolOptions(registry=r)):\n    pass\n") == []
-    assert tool_options_without_held(
-        "with metadata.tool_options(ToolOptions(registry=r)):\n    pass\n") == []
+    assert (
+        tool_options_without_held("with tool_options(ToolOptions(registry=r)):\n    pass\n") == []
+    )
+    assert (
+        tool_options_without_held(
+            "with metadata.tool_options(ToolOptions(registry=r)):\n    pass\n"
+        )
+        == []
+    )
     # Only the direct argument merges: one nested deeper is seen.
     assert tool_options_without_held("with tool_options(wrap(ToolOptions())):\n    pass\n") == [1]
 
@@ -381,8 +412,12 @@ def test_a_call_without_options_is_seen():
     assert calls_without_options("probe(path)\n", modules) == [("probe", 1)]
     assert calls_without_options("x = 1\nworker.run(cmd, 5)\n", modules) == [("run", 2)]
     assert calls_without_options("worker.step(path)\n", modules) == [("step", 1)]
-    assert calls_without_options("from app import tools\ntools.probe(path)\n", PLANTED_TOOLS) == [("probe", 2)]
-    assert calls_without_options("from app.tools import probe as p\np(path)\n", PLANTED_TOOLS) == [("p", 2)]
+    assert calls_without_options("from app import tools\ntools.probe(path)\n", PLANTED_TOOLS) == [
+        ("probe", 2)
+    ]
+    assert calls_without_options("from app.tools import probe as p\np(path)\n", PLANTED_TOOLS) == [
+        ("p", 2)
+    ]
     # The module's own definition is the one a bare name reaches.
     assert calls_without_options(PLANTED_TAKERS + "probe(path)\n", PLANTED_TOOLS) == [("probe", 10)]
 
@@ -401,8 +436,18 @@ def test_a_call_that_reaches_a_function_without_options_is_not_seen():
     # Its own module's function, or the one it imported, takes no options.
     own = "def probe(conn, *, owner_id):\n    pass\nprobe(conn, owner_id=1)\n"
     assert calls_without_options(own, PLANTED_TOOLS) == []
-    assert calls_without_options("from app.other import probe\nprobe(conn, owner_id=1)\n", PLANTED_TOOLS) == []
-    assert calls_without_options("from app import other\nother.probe(conn, owner_id=1)\n", PLANTED_TOOLS) == []
+    assert (
+        calls_without_options(
+            "from app.other import probe\nprobe(conn, owner_id=1)\n", PLANTED_TOOLS
+        )
+        == []
+    )
+    assert (
+        calls_without_options(
+            "from app import other\nother.probe(conn, owner_id=1)\n", PLANTED_TOOLS
+        )
+        == []
+    )
     # Through any other attribute, a name with a definition that takes none may be either.
     assert calls_without_options("ctx.probe(path)\n", PLANTED_TOOLS) == []
 
@@ -417,7 +462,9 @@ def test_the_live_guards_parse_each_app_file_once_for_all_their_passes(monkeypat
         run_pass()  # the first run fills the cache
     parsed = []
     real_parse = ast.parse
-    monkeypatch.setattr(ast, "parse", lambda *args, **kwargs: parsed.append(args) or real_parse(*args, **kwargs))
+    monkeypatch.setattr(
+        ast, "parse", lambda *args, **kwargs: parsed.append(args) or real_parse(*args, **kwargs)
+    )
 
     for run_pass in passes:
         run_pass()
@@ -460,6 +507,10 @@ def test_an_optionless_call_planted_in_an_ordinary_module_is_seen_from_its_tree(
     path = _planted_module(tmp_path, source)
 
     tree = source_and_tree(path)[1]
-    assert calls_without_options(tree, PLANTED_TOOLS) == calls_without_options(source, PLANTED_TOOLS) == [("probe", 2)]
+    assert (
+        calls_without_options(tree, PLANTED_TOOLS)
+        == calls_without_options(source, PLANTED_TOOLS)
+        == [("probe", 2)]
+    )
     assert tool_options_without_held(tree) == tool_options_without_held(source) == [3]
     clear_source_cache(path)

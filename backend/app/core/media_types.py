@@ -1,26 +1,63 @@
 from typing import FrozenSet
 
-AUDIO_EXTENSIONS: FrozenSet[str] = frozenset({
-    ".mp3",
-    ".wav",
-    ".flac",
-    ".m4a",
-})
+AUDIO_EXTENSIONS: FrozenSet[str] = frozenset(
+    {
+        ".mp3",
+        ".wav",
+        ".flac",
+        ".m4a",
+    }
+)
 
 # Audio the server does not import yet; an import-folder archive holding any is never deleted.
-OTHER_AUDIO_EXTENSIONS: FrozenSet[str] = frozenset({
-    ".ogg", ".oga", ".opus", ".aiff", ".aif", ".aifc", ".aac", ".wma", ".alac", ".ape", ".wv",
-    ".mka", ".dsf", ".dff", ".mpc", ".m4b", ".mp2", ".caf", ".amr", ".au", ".tta",
-    ".mp4", ".m4r", ".webm", ".ac3", ".dts", ".spx", ".mid", ".midi", ".shn", ".aax",
-    ".mod", ".xm", ".it", ".s3m",
-})
+OTHER_AUDIO_EXTENSIONS: FrozenSet[str] = frozenset(
+    {
+        ".ogg",
+        ".oga",
+        ".opus",
+        ".aiff",
+        ".aif",
+        ".aifc",
+        ".aac",
+        ".wma",
+        ".alac",
+        ".ape",
+        ".wv",
+        ".mka",
+        ".dsf",
+        ".dff",
+        ".mpc",
+        ".m4b",
+        ".mp2",
+        ".caf",
+        ".amr",
+        ".au",
+        ".tta",
+        ".mp4",
+        ".m4r",
+        ".webm",
+        ".ac3",
+        ".dts",
+        ".spx",
+        ".mid",
+        ".midi",
+        ".shn",
+        ".aax",
+        ".mod",
+        ".xm",
+        ".it",
+        ".s3m",
+    }
+)
 
-ARCHIVE_EXTENSIONS: FrozenSet[str] = frozenset({
-    ".zip",
-    ".rar",
-    ".tar",
-    ".tar.gz",
-})
+ARCHIVE_EXTENSIONS: FrozenSet[str] = frozenset(
+    {
+        ".zip",
+        ".rar",
+        ".tar",
+        ".tar.gz",
+    }
+)
 
 # Codec (ffprobe codec_name) -> file extension used when a master is written
 # in that codec (conversion targets + passthrough).
@@ -60,19 +97,23 @@ MIME_EXTENSION: dict[str, str] = {
     "audio/x-wav": "wav",
 }
 
-LOSSLESS_CODECS: FrozenSet[str] = frozenset({
-    "flac",
-    "alac",
-    "wav",
-    "pcm_s16le",
-    "pcm_s24le",
-    "pcm_f32le",
-})
+LOSSLESS_CODECS: FrozenSet[str] = frozenset(
+    {
+        "flac",
+        "alac",
+        "wav",
+        "pcm_s16le",
+        "pcm_s24le",
+        "pcm_f32le",
+    }
+)
 
-LOSSY_CODECS: FrozenSet[str] = frozenset({
-    "aac",
-    "mp3",
-})
+LOSSY_CODECS: FrozenSet[str] = frozenset(
+    {
+        "aac",
+        "mp3",
+    }
+)
 
 
 def is_lossless(codec: str) -> bool:

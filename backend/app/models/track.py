@@ -5,6 +5,7 @@ from .track_meta_data import TrackMetaData
 from datetime import UTC, datetime
 import uuid
 
+
 class Track(BaseModel):
     uuid_id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     file_path: Path = Field(repr=False)

@@ -43,15 +43,21 @@ def test_the_block_has_no_quota_fields(open_app_client):
     assert uploads["version"] == 1
 
 
-def test_the_block_advertises_four_transfers_per_device_and_no_per_file_limit_by_default(open_app_client):
+def test_the_block_advertises_four_transfers_per_device_and_no_per_file_limit_by_default(
+    open_app_client,
+):
     limits = _uploads(open_app_client)["limits"]
 
     assert limits["receives_per_device"] == 4
     assert "max_file_bytes" in limits and limits["max_file_bytes"] is None
 
 
-def test_the_block_advertises_the_per_file_limit_and_the_transfers_per_device_that_are_set(open_app_client):
-    limits = _uploads(open_app_client, upload_max_file_bytes=9001, upload_max_receives_per_device=2)["limits"]
+def test_the_block_advertises_the_per_file_limit_and_the_transfers_per_device_that_are_set(
+    open_app_client,
+):
+    limits = _uploads(
+        open_app_client, upload_max_file_bytes=9001, upload_max_receives_per_device=2
+    )["limits"]
 
     assert (limits["max_file_bytes"], limits["receives_per_device"]) == (9001, 2)
 
@@ -60,11 +66,19 @@ def test_the_limits_are_the_six_fields_in_order_and_none_of_the_four_removed(ope
     limits = _uploads(open_app_client)["limits"]
 
     assert list(limits) == [
-        "max_files_per_batch", "max_file_bytes", "max_batch_bytes",
-        "max_archive_entries", "max_compression_ratio", "receives_per_device",
+        "max_files_per_batch",
+        "max_file_bytes",
+        "max_batch_bytes",
+        "max_archive_entries",
+        "max_compression_ratio",
+        "receives_per_device",
     ]
-    assert not {"max_expanded_bytes_per_batch", "max_expanded_member_bytes",
-                "max_audio_items_per_batch", "max_archive_members"} & set(limits)
+    assert not {
+        "max_expanded_bytes_per_batch",
+        "max_expanded_member_bytes",
+        "max_audio_items_per_batch",
+        "max_archive_members",
+    } & set(limits)
 
 
 def test_the_block_has_neither_the_server_wide_nor_the_per_user_receive_count(open_app_client):

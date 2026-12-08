@@ -28,7 +28,9 @@ def test_the_preflight_finds_the_exact_match_without_counting_coverage(db, music
     match = library_track(db, music, b"audio-A")
     library_track(db, music, b"audio-B")  # another song: no match
 
-    assert db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=commit["op"]) == [match]
+    assert db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=commit["op"]) == [
+        match
+    ]
     assert coverage_reads == []
 
 
@@ -37,8 +39,11 @@ def test_an_acknowledged_match_is_published_without_counting_coverage(db, music,
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
     Path(commit["work"]).write_bytes(b"audio-A")
     final = library_root(db, music, commit["owner_id"]) / "Artist" / f"{commit['track']}.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), commit["owner_id"], commit["op"]),
+    )
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 
@@ -69,11 +74,14 @@ def lookups(monkeypatch):
         def raiser(*args, **kwargs):
             seen["other"].append(name)
             raise AssertionError(f"an import guard called {name}")
+
         return raiser
 
     monkeypatch.setattr(duplicate_detection, "exact_library_matches", spy)
     monkeypatch.setattr(duplicate_detection, "find_matches", forbidden("find_matches"))
-    monkeypatch.setattr(duplicate_detection, "_fingerprint_matches", forbidden("_fingerprint_matches"))
+    monkeypatch.setattr(
+        duplicate_detection, "_fingerprint_matches", forbidden("_fingerprint_matches")
+    )
     return seen
 
 
@@ -87,11 +95,15 @@ def plan_of(db, statement):
         conn.close()
 
 
-def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_statement(db, music, lookups):
+def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_statement(
+    db, music, lookups
+):
     commit = prepared_commit(db, music, content=b"audio-A")
     match = library_track(db, music, b"audio-A")
 
-    assert db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=commit["op"]) == [match]
+    assert db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=commit["op"]) == [
+        match
+    ]
 
     assert len(lookups["exact"]) == 1 and lookups["other"] == []
     [[statement]] = lookups["statements"]
@@ -99,13 +111,18 @@ def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_stat
     assert "fp_" not in statement
 
 
-def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_coverage_statement(db, music, lookups):
+def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_coverage_statement(
+    db, music, lookups
+):
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
     Path(commit["work"]).write_bytes(b"audio-A")
     final = library_root(db, music, commit["owner_id"]) / "Artist" / f"{commit['track']}.flac"
-    sql(db, "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
-        (str(final), commit["owner_id"], commit["op"]))
+    sql(
+        db,
+        "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        (str(final), commit["owner_id"], commit["op"]),
+    )
 
     assert make_publisher(db, music)(journal(db, commit)) == "imported"
 

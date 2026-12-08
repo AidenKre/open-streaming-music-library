@@ -30,7 +30,12 @@ def _effective(**overrides) -> dict:
 
 @pytest.fixture(autouse=True)
 def _no_upload_env(monkeypatch):
-    for name in [*SPEC_DEFAULTS, "upload_max_file_bytes", "upload_max_receives", "upload_max_receives_per_user"]:
+    for name in [
+        *SPEC_DEFAULTS,
+        "upload_max_file_bytes",
+        "upload_max_receives",
+        "upload_max_receives_per_user",
+    ]:
         monkeypatch.delenv(name.upper(), raising=False)
 
 
@@ -107,9 +112,12 @@ def test_a_batch_is_its_own_setting_and_does_not_cap_its_files():
 
 
 REMOVED_SETTINGS = (
-    "upload_max_expanded_member_bytes", "upload_max_expanded_bytes_per_batch",
-    "upload_max_audio_items_per_batch", "upload_max_archive_members",
-    "import_archive_max_entries", "upload_max_compression_ratio",
+    "upload_max_expanded_member_bytes",
+    "upload_max_expanded_bytes_per_batch",
+    "upload_max_audio_items_per_batch",
+    "upload_max_archive_members",
+    "import_archive_max_entries",
+    "upload_max_compression_ratio",
 )
 
 
@@ -160,6 +168,7 @@ def test_each_call_returns_its_own_limits():
 
 # ── The allocation body cap, the limit messages and the length range ─────────
 
+
 def _allocation_body(count: int, *, name_length: int = 255, size: int = 10) -> dict:
     import hashlib
     import uuid
@@ -173,7 +182,10 @@ def _allocation_body(count: int, *, name_length: int = 255, size: int = 10) -> d
         }
         for n in range(count)
     ]
-    return {"batch_uuid": str(uuid.UUID(int=(0xABCDEF << 96) + (2 << 64), version=4)), "items": items}
+    return {
+        "batch_uuid": str(uuid.UUID(int=(0xABCDEF << 96) + (2 << 64), version=4)),
+        "items": items,
+    }
 
 
 def test_an_allocation_of_the_configured_file_limit_is_not_refused_by_the_body_cap(open_app_client):
@@ -188,17 +200,23 @@ def test_an_allocation_of_the_configured_file_limit_is_not_refused_by_the_body_c
 
 def test_the_default_allocation_body_cap_stays_256_kib(app_client):
     response = app_client.post(
-        "/tracks/uploads", content=b" " * (256 * 1024 + 1),
-        headers={"Content-Type": "application/json"})
+        "/tracks/uploads",
+        content=b" " * (256 * 1024 + 1),
+        headers={"Content-Type": "application/json"},
+    )
 
     assert response.status_code == 413
 
 
-def test_a_body_far_above_what_the_configured_file_limit_could_need_is_still_refused(open_app_client):
+def test_a_body_far_above_what_the_configured_file_limit_could_need_is_still_refused(
+    open_app_client,
+):
     with open_app_client(env={"UPLOAD_MAX_FILES_PER_BATCH": "2000"}) as client:
         response = client.post(
-            "/tracks/uploads", content=b" " * (8 * 1024 * 1024),
-            headers={"Content-Type": "application/json"})
+            "/tracks/uploads",
+            content=b" " * (8 * 1024 * 1024),
+            headers={"Content-Type": "application/json"},
+        )
 
     assert response.status_code == 413
 
@@ -209,12 +227,20 @@ def test_the_file_and_batch_limit_messages_use_units():
     from app.services.upload_limits import effective_upload_limits
     from app.services.uploads import _check_limits
 
-    limits = effective_upload_limits(_settings(
-        upload_max_file_bytes=3 * MiB, upload_max_batch_bytes=5 * MiB))
+    limits = effective_upload_limits(
+        _settings(upload_max_file_bytes=3 * MiB, upload_max_batch_bytes=5 * MiB)
+    )
 
     def refusal(sizes):
-        request = type("Request", (), {"items": [
-            type("Item", (), {"byte_length": size, "item_uuid": "u"})() for size in sizes]})()
+        request = type(
+            "Request",
+            (),
+            {
+                "items": [
+                    type("Item", (), {"byte_length": size, "item_uuid": "u"})() for size in sizes
+                ]
+            },
+        )()
         with pytest.raises(UploadError) as caught:
             _check_limits(limits, request)
         return caught.value
@@ -243,7 +269,9 @@ def test_a_byte_length_beyond_a_signed_64_bit_integer_is_422_for_an_allocation(a
 def test_the_largest_signed_64_bit_byte_length_passes_the_model():
     from app.models.uploads import AllocationItem, KnownFileIn
 
-    assert AllocationItem(**_allocation_body(1, size=2**63 - 1)["items"][0]).byte_length == 2**63 - 1
+    assert (
+        AllocationItem(**_allocation_body(1, size=2**63 - 1)["items"][0]).byte_length == 2**63 - 1
+    )
     assert KnownFileIn(sha256="a" * 64, byte_length=2**63 - 1).byte_length == 2**63 - 1
 
 
@@ -251,8 +279,11 @@ def _batch_refusal(limits, sizes):
     from app.services.upload_errors import UploadError
     from app.services.uploads import _check_limits
 
-    request = type("Request", (), {"items": [
-        type("Item", (), {"byte_length": size, "item_uuid": "u"})() for size in sizes]})()
+    request = type(
+        "Request",
+        (),
+        {"items": [type("Item", (), {"byte_length": size, "item_uuid": "u"})() for size in sizes]},
+    )()
     with pytest.raises(UploadError) as caught:
         _check_limits(limits, request)
     return caught.value
@@ -261,8 +292,9 @@ def _batch_refusal(limits, sizes):
 @pytest.mark.parametrize("excess, shown", [(1, "1 byte"), (MiB, "1.0 MB")])
 def test_a_batch_message_shows_an_excess_that_the_rounded_figures_hide(excess, shown):
     limit = 3 * GiB
-    limits = effective_upload_limits(_settings(
-        upload_max_batch_bytes=limit, upload_max_file_bytes=limit))
+    limits = effective_upload_limits(
+        _settings(upload_max_batch_bytes=limit, upload_max_file_bytes=limit)
+    )
 
     refusal = _batch_refusal(limits, [limit // 2, limit - limit // 2 + excess])
 
@@ -299,8 +331,14 @@ def test_a_declared_length_far_above_the_cap_is_refused_before_the_body_is_read(
         raise AssertionError("the body was read")
 
     app = SimpleNamespace(state=SimpleNamespace(settings=_settings()))
-    scope = {"type": "http", "method": "POST", "path": "/tracks/uploads", "query_string": b"",
-             "app": app, "headers": [(b"content-length", str(10**12).encode())]}
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/tracks/uploads",
+        "query_string": b"",
+        "app": app,
+        "headers": [(b"content-length", str(10**12).encode())],
+    }
 
     with pytest.raises(HTTPException) as caught:
         asyncio.run(_allocation_body(Request(scope, receive)))

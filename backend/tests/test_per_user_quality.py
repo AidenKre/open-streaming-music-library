@@ -30,9 +30,7 @@ def client(app_client):
 
 
 def _register(client, username):
-    response = client.post(
-        "/auth/register", json={"username": username, "password": PASSWORD}
-    )
+    response = client.post("/auth/register", json={"username": username, "password": PASSWORD})
     assert response.status_code == 201, response.text
     body = response.json()
     return body["user"]["id"], bearer(body["token"])
@@ -106,7 +104,9 @@ class TestPerCallerQuality:
         coordinator = _install_fake_coordinator(client)
         coordinator.all_uuids_fn = lambda: ["uuid-a"]
         submitted = []
-        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append((uuid_id, quality))
+        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append(
+            (uuid_id, quality)
+        )
         _register(client, "sam")
 
         response = client.put("/settings/quality", json={"quality": "256"})
@@ -121,7 +121,9 @@ class TestPerCallerQuality:
         coordinator = _install_fake_coordinator(client)
         coordinator.all_uuids_fn = lambda: ["uuid-a"]
         submitted = []
-        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append((uuid_id, quality))
+        coordinator._submit_warm = lambda uuid_id, quality, generation: submitted.append(
+            (uuid_id, quality)
+        )
         _, sam = _register(client, "sam")
         client.put("/settings/quality", json={"quality": "128"}, headers=sam)
 
@@ -135,6 +137,7 @@ class TestPerCallerQuality:
 
 
 # ── cache contents: default_cache holds only the admin's tracks ──────────────
+
 
 def _add_owned_track(client, tmp_path, library, name):
     path = tmp_path / name
@@ -166,9 +169,7 @@ def two_users(client, tmp_path):
     """The admin and sam each own one track; the admin's quality is 192."""
     _install_fake_coordinator(client)
     sam_id, sam = _register(client, "sam")
-    admin_track = _add_owned_track(
-        client, tmp_path, client.app.state.admin_library, "admin.mp3"
-    )
+    admin_track = _add_owned_track(client, tmp_path, client.app.state.admin_library, "admin.mp3")
     sam_track = _add_owned_track(
         client, tmp_path, Library(client.app.state.database, sam_id), "sam.mp3"
     )
@@ -179,23 +180,16 @@ def two_users(client, tmp_path):
 
 
 class TestCacheContents:
-    def test_streams_at_the_admins_quality_prewarm_only_the_admins_track(
-        self, client, two_users
-    ):
+    def test_streams_at_the_admins_quality_prewarm_only_the_admins_track(self, client, two_users):
         sam, admin_track, sam_track = two_users
 
         assert client.get(f"/tracks/{admin_track}/stream?quality=192").status_code == 200
-        assert (
-            client.get(f"/tracks/{sam_track}/stream?quality=192", headers=sam).status_code
-            == 200
-        )
+        assert client.get(f"/tracks/{sam_track}/stream?quality=192", headers=sam).status_code == 200
 
         assert _uuids_in(client.app.state.default_cache, "192") == {admin_track}
         assert _uuids_in(client.app.state.encoded_cache, "192") == {sam_track}
 
-    def test_a_friends_warm_at_the_admins_quality_goes_to_the_stream_cache(
-        self, client, two_users
-    ):
+    def test_a_friends_warm_at_the_admins_quality_goes_to_the_stream_cache(self, client, two_users):
         sam, admin_track, sam_track = two_users
 
         response = client.post(
@@ -209,9 +203,7 @@ class TestCacheContents:
         assert _uuids_in(client.app.state.encoded_cache, "192") == {sam_track}
         assert sam_track not in _uuids_in(client.app.state.default_cache, "192")
 
-    def test_an_admin_quality_change_rewarms_only_the_admins_tracks(
-        self, client, two_users
-    ):
+    def test_an_admin_quality_change_rewarms_only_the_admins_tracks(self, client, two_users):
         sam, admin_track, sam_track = two_users
         assert _uuids_in(client.app.state.default_cache, "192") == {admin_track}
 

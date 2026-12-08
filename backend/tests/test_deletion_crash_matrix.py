@@ -54,6 +54,7 @@ MISSING_MASTER = ["acceptance", "after_claim", "after_journal", "after_commit", 
 @pytest.fixture(autouse=True, params=["links", "no-links"])
 def links(request, monkeypatch):
     if request.param == "no-links":
+
         def refuse(src, dst, *args, **kwargs):
             raise OSError(errno.ENOTSUP, os.strerror(errno.ENOTSUP))
 
@@ -89,9 +90,7 @@ def state(world, op, uuid_id):
 
 
 def crash(world, point, *, create_file=True):
-    uuid_id = add_master(
-        world, "Portishead/Dummy/01 Mysterons.flac", create_file=create_file
-    )
+    uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac", create_file=create_file)
     master = path_of(world, uuid_id)
     original = (
         {"bytes": master.read_bytes(), "ino": os.lstat(master).st_ino} if create_file else None
@@ -109,7 +108,9 @@ def assert_finishes(world, op, uuid_id, master):
     assert after["status"] == "deleted"
     assert tombstone(world, uuid_id) is not None and not master.exists()
     assert journal(world, uuid_id) is None
-    assert sql(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == [("completed",)]
+    assert sql(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == [
+        ("completed",)
+    ]
     assert files_under(world.music / ".deleting") == {}
 
 
@@ -182,22 +183,28 @@ def test_a_job_of_three_crashed_mid_way_converges_and_completes(world):
     first = [item(world, op, u)["status"] for u in (done, mid, todo)]
     restart(world)
 
-    assert [item(world, op, u)["status"] for u in (done, mid, todo)] == first == [
-        "deleted", "pending", "pending",
-    ]
+    assert (
+        [item(world, op, u)["status"] for u in (done, mid, todo)]
+        == first
+        == [
+            "deleted",
+            "pending",
+            "pending",
+        ]
+    )
     assert live(world, mid) and path_of(world, mid).exists()
     drain(make_executor(world, boot_id=NEW_BOOT))
     assert [item(world, op, u)["status"] for u in (done, mid, todo)] == ["deleted"] * 3
-    assert sql(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == [("completed",)]
+    assert sql(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == [
+        ("completed",)
+    ]
 
 
 # ── between the journal clear and the outcome write ────────────────────────
 
 
 @pytest.mark.parametrize("cause", ["commit_failed", "rename_failed"])
-def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
-    world, monkeypatch, cause
-):
+def test_a_crash_after_the_journal_clear_before_the_outcome_converges(world, monkeypatch, cause):
     """A rolled-back target clears its journal and then writes its outcome. A
     crash between the two leaves the item running with no journal and the
     track live: restart requeues it and the worker of the new boot deletes it."""
@@ -213,6 +220,7 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(
     op = accept_job(world, (uuid_id, rev))
     with monkeypatch.context() as patch:
         if cause == "commit_failed":
+
             def failing(conn, uuid, *, owner_id):
                 raise sqlite3.OperationalError("database is locked")
 
@@ -352,7 +360,9 @@ def test_a_restart_cut_at_its_durable_point_never_loses_the_master(world, monkey
     with pytest.raises(SimulatedCrash):
         make_executor(
             world,
-            seam=snapshot_then_crash(snapshot, take_at="after_moved", crash_at_point="after_commit"),
+            seam=snapshot_then_crash(
+                snapshot, take_at="after_moved", crash_at_point="after_commit"
+            ),
         ).run_one()
     assert journal(world, uuid_id)["stage"] == "committed"
 

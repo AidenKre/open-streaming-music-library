@@ -16,6 +16,7 @@ from app.core.internal_dirs import INTERNAL_DIRS, InternalDirRefused, internal_d
 
 # ── the registry ───────────────────────────────────────────────────────────
 
+
 def test_the_registry_lists_staging_then_uploads_then_deleting():
     # ``.deleting`` is the deletion quarantine.
     assert INTERNAL_DIRS == (".staging", ".uploads", ".deleting", ".import-unpack")
@@ -25,7 +26,10 @@ def test_the_dirs_live_directly_under_the_music_library(tmp_path):
     music = tmp_path / "music"
 
     assert dirs_of(music) == (
-        music / ".staging", music / ".uploads", music / ".deleting", music / ".import-unpack"
+        music / ".staging",
+        music / ".uploads",
+        music / ".deleting",
+        music / ".import-unpack",
     )
 
 
@@ -35,6 +39,7 @@ def test_a_refusal_is_a_runtime_error():
 
 
 # ── startup creates them ───────────────────────────────────────────────────
+
 
 def test_startup_creates_every_internal_dir(app_client, tmp_path):
     assert (tmp_path / "music" / ".staging").is_dir()
@@ -55,9 +60,7 @@ def test_a_restart_keeps_existing_internal_dirs_and_their_contents(open_app_clie
     assert staged.read_bytes() == b"staged"
 
 
-def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(
-    configure_app, tmp_path
-):
+def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(configure_app, tmp_path):
     # A layout that still works: .staging redirected elsewhere on the
     # same filesystem, outside every import tree.
     elsewhere = tmp_path / "scratch" / "staging"
@@ -71,6 +74,7 @@ def test_a_symlinked_internal_dir_on_the_library_filesystem_still_starts(
 
 
 # ── startup refuses, before any write ──────────────────────────────────────
+
 
 def _refuses_before_any_write(main, tmp_path, caplog, match):
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
@@ -103,9 +107,7 @@ def test_an_internal_dir_inside_an_import_tree_refuses_to_start(
     _refuses_before_any_write(main, tmp_path, caplog, r"\.uploads.*import")
 
 
-def test_an_internal_dir_that_is_an_import_tree_refuses_to_start(
-    configure_app, tmp_path, caplog
-):
+def test_an_internal_dir_that_is_an_import_tree_refuses_to_start(configure_app, tmp_path, caplog):
     (tmp_path / "import").mkdir()
     _uploads(tmp_path).symlink_to(tmp_path / "import", target_is_directory=True)
     main = configure_app()
@@ -160,6 +162,7 @@ def test_an_internal_dir_that_is_not_a_directory_refuses_to_start(
 
 # ── the validator on its own ───────────────────────────────────────────────
 
+
 def test_ensure_creates_and_returns_every_dir(tmp_path):
     music = tmp_path / "music"
     music.mkdir()
@@ -172,7 +175,9 @@ def test_ensure_creates_and_returns_every_dir(tmp_path):
     assert internal_dirs.ensure_internal_dirs(music, import_trees=()) == created
 
 
-@pytest.mark.parametrize("tree, setting", [("import", "IMPORT_DIR"), ("import-users", "USER_IMPORT_DIR")])
+@pytest.mark.parametrize(
+    "tree, setting", [("import", "IMPORT_DIR"), ("import-users", "USER_IMPORT_DIR")]
+)
 def test_an_import_overlap_refusal_names_the_setting_to_fix(
     configure_app, tmp_path, caplog, tree, setting
 ):
@@ -186,6 +191,7 @@ def test_an_import_overlap_refusal_names_the_setting_to_fix(
 
 
 # ── prune_empty_dirs never touches an internal dir ─────────────────────────
+
 
 def test_prune_never_removes_an_empty_internal_dir_or_its_stages(tmp_path):
     from app.services.organizer import prune_empty_dirs
@@ -249,6 +255,7 @@ def test_prune_still_removes_ordinary_empty_library_dirs(tmp_path):
 
 # ── the organizer never places a track in an internal dir ──────────────────
 
+
 @pytest.mark.parametrize("name", [".staging", ".uploads", ".deleting"])
 def test_an_artist_named_like_an_internal_dir_is_foldered_beside_it(tmp_path, name):
     # The shared sanitizer folders a component named exactly like an internal
@@ -263,10 +270,14 @@ def test_an_artist_named_like_an_internal_dir_is_foldered_beside_it(tmp_path, na
     music = tmp_path / "music"
     (music / name).mkdir(parents=True)
     add_to_database = Mock(return_value=True)
-    org = organizer.Organizer(organizer.OrganizerContext(
-        music_library_dir=music, should_organize_files=True, should_copy_files=False,
-        add_to_database=add_to_database,
-    ))
+    org = organizer.Organizer(
+        organizer.OrganizerContext(
+            music_library_dir=music,
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=add_to_database,
+        )
+    )
     source = tmp_path / "input" / "file.mp3"
     source.parent.mkdir()
     source.write_bytes(b"audio")
@@ -288,10 +299,14 @@ def _organize(root, source, meta):
     from app.services import organizer
 
     add_to_database = Mock(return_value=True)
-    org = organizer.Organizer(organizer.OrganizerContext(
-        music_library_dir=root, should_organize_files=True, should_copy_files=False,
-        add_to_database=add_to_database,
-    ))
+    org = organizer.Organizer(
+        organizer.OrganizerContext(
+            music_library_dir=root,
+            should_organize_files=True,
+            should_copy_files=False,
+            add_to_database=add_to_database,
+        )
+    )
     with patch("app.services.organizer.get_track_metadata", return_value=meta):
         return org.organize(source), add_to_database
 
@@ -354,6 +369,7 @@ def test_internal_names_above_the_library_root_do_not_count(tmp_path):
 
 # ── orphaned ffmpeg in every internal dir is killed at startup ─────────────
 
+
 def test_startup_kills_orphaned_ffmpeg_in_every_internal_dir(configure_app, tmp_path, monkeypatch):
     from app.services import ffmpeg_runner
 
@@ -408,10 +424,14 @@ def test_startup_lists_processes_once_and_before_it_sweeps_staged_files(
 
 # ── the .staging sweep cannot reach .uploads ───────────────────────────────
 
+
 def _upload_stage_files(music):
     names = [
-        "u.1.convert.m4a", "u.1.tagged.m4a", "u.abc.edit.flac",
-        "batch/item/u.1.convert.m4a", "batch/item/source.flac",
+        "u.1.convert.m4a",
+        "u.1.tagged.m4a",
+        "u.abc.edit.flac",
+        "batch/item/u.1.convert.m4a",
+        "batch/item/source.flac",
     ]
     files = []
     for name in names:

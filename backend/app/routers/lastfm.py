@@ -77,9 +77,7 @@ def enable_lastfm(
 def lastfm_now_playing(
     request: Request,
     library: Library = Depends(current_library),
-    body: LastfmNowPlayingRequest = Depends(
-        json_body(LastfmNowPlayingRequest, LASTFM_BODY_LIMIT)
-    ),
+    body: LastfmNowPlayingRequest = Depends(json_body(LastfmNowPlayingRequest, LASTFM_BODY_LIMIT)),
 ):
     with answer_errors(LastfmError, keep_cause=False):
         request.app.state.lastfm_accounts.now_playing(library, str(uuid.UUID(body.track_uuid)))

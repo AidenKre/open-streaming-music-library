@@ -39,9 +39,7 @@ COVER_ART_MAX_PIXELS = 36_000_000
 
 # DB column -> ffmpeg metadata key, for the columns whose tag name differs —
 # derived from the single field-spec table.
-_FFMPEG_TAG_KEY = {
-    spec.key: spec.ffmpeg_key for spec in EDIT_FIELD_SPECS if spec.ffmpeg_key
-}
+_FFMPEG_TAG_KEY = {spec.key: spec.ffmpeg_key for spec in EDIT_FIELD_SPECS if spec.ffmpeg_key}
 
 
 class TagWriteError(Exception):
@@ -108,14 +106,19 @@ def write_metadata_tags(
     cmd = [
         "ffmpeg",
         "-hide_banner",
-        "-loglevel", "error",
+        "-loglevel",
+        "error",
         "-y",
         *thread_args(options),
         *ffmpeg_input_args(options.input_format),
-        "-i", str(source),
-        "-map", "0",
-        "-c", "copy",
-        "-map_metadata", "0",
+        "-i",
+        str(source),
+        "-map",
+        "0",
+        "-c",
+        "copy",
+        "-map_metadata",
+        "0",
     ]
     for key, value in tags.items():
         cmd += ["-metadata", f"{key}={value if value is not None else ''}"]
@@ -124,7 +127,9 @@ def write_metadata_tags(
 
     try:
         run_ffmpeg(
-            cmd, dest, timeout=scaled_timeout(source),
+            cmd,
+            dest,
+            timeout=scaled_timeout(source),
             options=options,
         )
     except FfmpegError as e:
@@ -140,6 +145,7 @@ def write_metadata_tags(
     if reprobed is None:
         dest.unlink(missing_ok=True)
         raise TagReadbackError("re-probe of written file failed")
+
 
 # TODO: Handle non printable characters in metadata (remember the UniBe@t thingy where there were windows /r/n invisible characters...)
 # TODO: possible search database to see if artist/album already exists? and match capitalization? might be confusing...
@@ -252,10 +258,14 @@ def get_audio_bitrate_kbps(
         result = run_capture(
             [
                 "ffprobe",
-                "-v", "quiet",
-                "-select_streams", "a:0",
-                "-show_entries", "stream=bit_rate",
-                "-of", "default=noprint_wrappers=1:nokey=1",
+                "-v",
+                "quiet",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=bit_rate",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
                 str(path),
             ],
             timeout_s=probe_timeout(timeout),
@@ -366,7 +376,8 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
     # knowing). Neither reported -> None ("unknown"), never a made-up 0.
     stream_bitrate = _bitrate_kbps(audio_stream.get("bit_rate"))
     metadata.bitrate_kbps = (
-        stream_bitrate if stream_bitrate is not None
+        stream_bitrate
+        if stream_bitrate is not None
         else _bitrate_kbps(json_data.get("format", {}).get("bit_rate"))
     )
     metadata.sample_rate_hz = _parse_int(audio_stream.get("sample_rate"))
@@ -387,9 +398,7 @@ def build_track_metadata(json_data: dict) -> TrackMetaData | None:
 
     metadata.genre = format_tags.get("genre")
     metadata.track_number = (
-        _parse_track_number(format_tags.get("track"))
-        if "track" in format_tags
-        else None
+        _parse_track_number(format_tags.get("track")) if "track" in format_tags else None
     )
     metadata.disc_number = (
         _parse_track_number(format_tags.get("disc")) if "disc" in format_tags else None
@@ -403,9 +412,7 @@ class CoverArtTooLarge(Exception):
     proved unusable, unlike a tool failure or a time-out (which answer None)."""
 
 
-def extract_cover_art_bytes(
-    file_path: Path, input_format: str | None = None
-) -> bytes | None:
+def extract_cover_art_bytes(file_path: Path, input_format: str | None = None) -> bytes | None:
     """Extract embedded cover art from an audio file using ffmpeg.
 
     The picture's bytes; ``b""`` when ffmpeg ran cleanly and the file holds no
@@ -418,12 +425,16 @@ def extract_cover_art_bytes(
                     "ffmpeg",
                     *thread_args(registration),
                     *ffmpeg_input_args(input_format),
-                    "-i", str(file_path),
+                    "-i",
+                    str(file_path),
                     "-an",
-                    "-vcodec", "copy",
-                    "-frames:v", "1",
+                    "-vcodec",
+                    "copy",
+                    "-frames:v",
+                    "1",
                     *thread_args(registration),
-                    "-f", "image2pipe",
+                    "-f",
+                    "image2pipe",
                     "-",
                 ],
                 timeout_s=30,

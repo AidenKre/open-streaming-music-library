@@ -30,10 +30,15 @@ def _add_track(db_path, owner_id, fp_state):
             f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
             (uuid_id, *path_values(f"/m/{uuid_id}.flac"), owner_id),
         ).lastrowid
-        conn.execute("INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) VALUES (?, ?, 'flac', 0)",
-                     (track_id, uuid_id))
-        conn.execute("INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state, match_state) "
-                     "VALUES (?, 'current', ?, 'current')", (uuid_id, fp_state))
+        conn.execute(
+            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) VALUES (?, ?, 'flac', 0)",
+            (track_id, uuid_id),
+        )
+        conn.execute(
+            "INSERT INTO track_audio_identity (uuid_id, exact_state, fp_state, match_state) "
+            "VALUES (?, 'current', ?, 'current')",
+            (uuid_id, fp_state),
+        )
         conn.commit()
     finally:
         conn.close()
@@ -43,7 +48,9 @@ def _add_track(db_path, owner_id, fp_state):
 def _fp_state(db_path, uuid_id):
     conn = sqlite3.connect(db_path)
     try:
-        return conn.execute("SELECT fp_state FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)).fetchone()[0]
+        return conn.execute(
+            "SELECT fp_state FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)
+        ).fetchone()[0]
     finally:
         conn.close()
 
@@ -84,7 +91,9 @@ def spies(monkeypatch):
     return seen
 
 
-def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unavailable(configure_app, spies):
+def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unavailable(
+    configure_app, spies
+):
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is None
         db_path = c.app.state.database.context.database_path
@@ -100,7 +109,8 @@ def test_with_fingerprinting_off_there_is_no_fingerprinter_and_writers_say_unava
 
 
 def test_the_detected_fingerprinter_is_stored_once_before_reconcile_and_pipelines(
-        configure_app, fake_detect, spies):
+    configure_app, fake_detect, spies
+):
     found, calls = fake_detect
     with TestClient(configure_app(env=WATCH).app) as c:
         assert c.app.state.fingerprinter is found

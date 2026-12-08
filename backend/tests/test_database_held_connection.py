@@ -94,7 +94,9 @@ def test_a_held_connection_keeps_the_log_across_calls(db, tmp_path):
     db.set_setting("probe", "written")
 
     assert log_bytes(db.context.database_path) > 0
-    assert setting_in_the_main_file_alone(db.context.database_path, tmp_path) is None  # no checkpoint ran
+    assert (
+        setting_in_the_main_file_alone(db.context.database_path, tmp_path) is None
+    )  # no checkpoint ran
     assert db.read_setting("probe") == "written"
 
 
@@ -114,11 +116,16 @@ def test_another_process_reading_the_file_read_only_sees_the_commit(db, tmp_path
     db.set_setting("probe", "written")
     seen = subprocess.run(
         [sys.executable, "-c", READ_ONLY_IN_ANOTHER_PROCESS, str(db.context.database_path)],
-        capture_output=True, text=True, timeout=30, cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        cwd=tmp_path,
     )
 
     assert seen.stdout.strip() == "written", seen.stderr
-    assert setting_in_the_main_file_alone(db.context.database_path, tmp_path) is None  # still no checkpoint
+    assert (
+        setting_in_the_main_file_alone(db.context.database_path, tmp_path) is None
+    )  # still no checkpoint
 
 
 # ── what the held connection is ─────────────────────────────────────────────

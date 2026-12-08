@@ -51,7 +51,9 @@ def failure_line_due(last: float | None, now: float, every_s: float = FAILURE_LO
     due, so the interval never runs below zero and the line is not silenced."""
     return last is None or not 0 <= now - last < every_s
 
+
 _WIDE_CODECS = frozenset({"flac", "alac"})
+
 
 class WorkLevel(StrEnum):
     INTERACTIVE = "interactive"
@@ -89,9 +91,11 @@ class WorkKind:
 
 WORK_KINDS: dict[WorkSource, WorkKind] = {
     WorkSource.UPLOAD_CHECK: WorkKind(
-        PerRequest("a check follows its queue's level: interactive or bulk")),
+        PerRequest("a check follows its queue's level: interactive or bulk")
+    ),
     WorkSource.UPLOAD_IMPORT: WorkKind(
-        PerRequest("an import follows its queue's and its importers' level")),
+        PerRequest("an import follows its queue's and its importers' level")
+    ),
     WorkSource.IDENTITY: WorkKind(WorkLevel.MAINTENANCE),
     WorkSource.IMPORT_FOLDER: WorkKind(WorkLevel.BULK),
     WorkSource.WARMUP: WorkKind(WorkLevel.MAINTENANCE),
@@ -413,7 +417,11 @@ class WorkPool:
                     self._evaluate_locked()
                     return None
                 # A deadline nearer than the next poll is waited for, not overslept.
-                self._cond.wait(self._stop_poll_s if deadline is None else min(deadline - now, self._stop_poll_s))
+                self._cond.wait(
+                    self._stop_poll_s
+                    if deadline is None
+                    else min(deadline - now, self._stop_poll_s)
+                )
         except BaseException:
             # A raise (a failing stop check) leaves no slot held and no request queued.
             if request.slot is not None:
@@ -464,7 +472,9 @@ class WorkPool:
                     daemon=True,
                 ).start()
             except Exception as e:
-                log.error("work pool: a %s job could not be started (%s)", slot.source, type(e).__name__)
+                log.error(
+                    "work pool: a %s job could not be started (%s)", slot.source, type(e).__name__
+                )
                 slot.release()
                 future.set_exception(e)
 
@@ -616,9 +626,9 @@ class WorkPool:
             workers = list(self._workers)
             if self._adaptive:
                 decay = math.exp(-TICK_S / 60)
-                self._own_load = self._own_load * decay + (
-                    self._running + self._playback
-                ) * (1 - decay)
+                self._own_load = self._own_load * decay + (self._running + self._playback) * (
+                    1 - decay
+                )
             own = self._own_load
         other_load = self._read_other_load(own)
         probe = self._load_probe
@@ -631,7 +641,11 @@ class WorkPool:
                 worker.on_tick()
             except Exception as e:
                 name = getattr(worker, "thread_name", None) or type(worker).__name__
-                log.error("work pool: on_tick of %s failed (%s); the clock goes on", name, type(e).__name__)
+                log.error(
+                    "work pool: on_tick of %s failed (%s); the clock goes on",
+                    name,
+                    type(e).__name__,
+                )
         if other_load is not None:
             with self._cond:
                 self._other_load = other_load
@@ -870,7 +884,9 @@ def _level_of_kind(kind: WorkSource | str, level):
     defined = WORK_KINDS[kind].level
     if isinstance(defined, PerRequest):
         if level is None:
-            raise ValueError(f"work of kind {kind.value} needs a level per request: {defined.reason}")
+            raise ValueError(
+                f"work of kind {kind.value} needs a level per request: {defined.reason}"
+            )
         return kind, level
     if level is not None and (callable(level) or WorkLevel(level) is not defined):
         raise ValueError(f"work of kind {kind.value} runs at {defined.value}, not at {level!r}")
@@ -888,11 +904,17 @@ def acquire_for(
 ) -> Slot | None:
     """``pool.acquire`` for a kind of work, at the level its definition gives."""
     kind, level = _level_of_kind(kind, level)
-    return pool.acquire(level, source=kind.value, should_stop=should_stop, slots=slots, timeout_s=timeout_s)
+    return pool.acquire(
+        level, source=kind.value, should_stop=should_stop, slots=slots, timeout_s=timeout_s
+    )
 
 
 def submit_for(
-    pool: WorkPool, kind: WorkSource | str, fn: Callable[..., T], *args, level: WorkLevel | None = None
+    pool: WorkPool,
+    kind: WorkSource | str,
+    fn: Callable[..., T],
+    *args,
+    level: WorkLevel | None = None,
 ) -> Future[T]:
     """``pool.submit`` for a kind of work, at the level its definition gives."""
     kind, level = _level_of_kind(kind, level)

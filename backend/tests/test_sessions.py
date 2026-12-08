@@ -50,6 +50,7 @@ def _lookup_media(db, media_token):
 
 # ── creation ────────────────────────────────────────────────────────────────
 
+
 def test_a_session_has_two_distinct_256_bit_url_safe_tokens():
     tokens = new_session_tokens()
 
@@ -57,9 +58,7 @@ def test_a_session_has_two_distinct_256_bit_url_safe_tokens():
     for token in (tokens.token, tokens.media_token):
         # token_urlsafe(32): 32 random bytes, 43 base64url characters.
         assert len(token) == 43
-        assert set(token) <= set(
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-        )
+        assert set(token) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
 
 
 def test_every_session_gets_fresh_tokens():
@@ -70,11 +69,13 @@ def test_every_session_gets_fresh_tokens():
 def test_the_stored_hashes_are_the_sha256_of_the_tokens():
     tokens = new_session_tokens()
     assert (tokens.token_hash, tokens.media_hash) == (
-        sha256_hex(tokens.token), sha256_hex(tokens.media_token)
+        sha256_hex(tokens.token),
+        sha256_hex(tokens.media_token),
     )
 
 
 # ── lookup ──────────────────────────────────────────────────────────────────
+
 
 def test_a_live_api_token_resolves_to_its_user(db):
     user_id = add_test_user(db, "sam")
@@ -163,6 +164,7 @@ def test_the_lookup_runs_off_the_event_loop_thread(db, monkeypatch):
 
 # ── revocation ──────────────────────────────────────────────────────────────
 
+
 def test_revoking_rejects_the_session_and_keeps_the_row(db):
     user_id = add_test_user(db, "sam")
     tokens = create_session(db, user_id)
@@ -198,6 +200,7 @@ def test_revoking_one_session_leaves_the_users_other_sessions(db):
 
 
 # ── media-token lookup (``?access_token=`` on media GETs) ────────────────────
+
 
 def test_a_live_media_token_resolves_to_its_session_and_user(db):
     user_id = add_test_user(db, "sam")

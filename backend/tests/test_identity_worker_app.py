@@ -49,7 +49,9 @@ def _identity(db_path, uuid_id):
     conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
-        row = conn.execute("SELECT * FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM track_audio_identity WHERE uuid_id = ?", (uuid_id,)
+        ).fetchone()
         return dict(row) if row else None
     finally:
         conn.close()
@@ -107,7 +109,9 @@ def test_startup_gives_a_track_without_an_identity_row_one(configure_app, tmp_pa
     assert (row["exact_state"], row["priority"], row["fp_state"]) == ("pending", 0, "unavailable")
 
 
-def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(configure_app, monkeypatch):
+def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
+    configure_app, monkeypatch
+):
     # Journal recovery comes first, so the identity reconcile
     # sees the marks an interrupted edit or conversion leaves.
     calls = []
@@ -145,8 +149,12 @@ def test_the_reconcile_follows_the_conversion_reconcile_and_precedes_the_worker(
         instances = len(c.app.state.identity_worker)
 
     assert resumed
-    assert calls == ["journal reconcile", "conversion reconcile", "identity reconcile",
-                     *["worker start"] * instances]
+    assert calls == [
+        "journal reconcile",
+        "conversion reconcile",
+        "identity reconcile",
+        *["worker start"] * instances,
+    ]
 
 
 class FakeWorker:
@@ -232,7 +240,8 @@ def test_the_instance_lock_is_kept_until_a_slow_worker_ends(configure_app, fake_
 
 
 def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_the_worker_lives(
-        configure_app, fake_worker, monkeypatch, tmp_path):
+    configure_app, fake_worker, monkeypatch, tmp_path
+):
     # A step that raises before the join does not release the lock under a live
     # worker. The raise skips no later step, so the join still runs; the worker
     # outlives it, and only shutdown's final "is the worker still alive" check
@@ -260,7 +269,9 @@ def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_
             service.shutdown()
 
 
-def test_a_failed_worker_start_leaves_no_thread_and_frees_the_lock(configure_app, monkeypatch, tmp_path):
+def test_a_failed_worker_start_leaves_no_thread_and_frees_the_lock(
+    configure_app, monkeypatch, tmp_path
+):
     started = []
     real_start = identity_worker_mod.AudioIdentityWorker.start
 
@@ -278,4 +289,6 @@ def test_a_failed_worker_start_leaves_no_thread_and_frees_the_lock(configure_app
     [worker] = started
     assert not worker.is_alive()  # startup's failure path stopped and joined it
     assert not _lock_is_held(tmp_path / "data")
-    assert not any(t.name.startswith("audio-identity") and t.is_alive() for t in threading.enumerate())
+    assert not any(
+        t.name.startswith("audio-identity") and t.is_alive() for t in threading.enumerate()
+    )

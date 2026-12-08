@@ -35,9 +35,13 @@ def _add_users(conn, count, **columns):
             "created_at, is_admin, is_master_admin, disabled_at, deleting_at) "
             "VALUES (?, ?, 'h', ?, 0, ?, ?, ?, ?)",
             (
-                f"user{i}", f"user{i}", f"user{i}",
-                columns.get("is_admin", 0), columns.get("is_master_admin", 0),
-                columns.get("disabled_at"), columns.get("deleting_at"),
+                f"user{i}",
+                f"user{i}",
+                f"user{i}",
+                columns.get("is_admin", 0),
+                columns.get("is_master_admin", 0),
+                columns.get("disabled_at"),
+                columns.get("deleting_at"),
             ),
         )
 

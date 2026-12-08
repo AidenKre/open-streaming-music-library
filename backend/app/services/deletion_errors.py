@@ -41,6 +41,4 @@ def operation_conflict() -> DeletionError:
 
 
 def deletion_job_not_found() -> DeletionError:
-    return DeletionError(
-        404, "deletion_job_not_found", "Deletion job not found.", retryable=False
-    )
+    return DeletionError(404, "deletion_job_not_found", "Deletion job not found.", retryable=False)

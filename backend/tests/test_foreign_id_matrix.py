@@ -80,15 +80,27 @@ NO_BODY_IDS = {
     ("POST", "/auth/login"): "a username and a password",
     ("POST", "/auth/logout"): "no body: ends the caller's own session",
     ("PUT", "/settings/quality"): "a quality name",
-    ("PATCH", "/tracks/{uuid_id:uuid}"): "tag values, a base revision and a write mode; the track is in the path",
+    (
+        "PATCH",
+        "/tracks/{uuid_id:uuid}",
+    ): "tag values, a base revision and a write mode; the track is in the path",
     ("DELETE", "/jobs/{job_id}"): "no body; the job is in the path",
     ("POST", "/settings/integrations/lastfm/connect"): "an empty body",
     ("POST", "/settings/integrations/lastfm/complete"): "an empty body",
     ("DELETE", "/settings/integrations/lastfm"): "no body: the caller's own connection",
-    ("POST", "/tracks/uploads/items/{item_uuid:uuid}/retry"): "a review version; the item is in the path",
+    (
+        "POST",
+        "/tracks/uploads/items/{item_uuid:uuid}/retry",
+    ): "a review version; the item is in the path",
     ("DELETE", "/tracks/uploads/items/{item_uuid:uuid}"): "no body; the item is in the path",
-    ("PUT", "/tracks/uploads/items/{item_uuid:uuid}/content"): "the file's bytes; the item is in the path",
-    ("POST", "/tracks/uploads/known-files"): "digests and lengths by value, not IDs of rows; changes nothing, and another user's digests read as unknown (tests/test_known_files_api.py)",
+    (
+        "PUT",
+        "/tracks/uploads/items/{item_uuid:uuid}/content",
+    ): "the file's bytes; the item is in the path",
+    (
+        "POST",
+        "/tracks/uploads/known-files",
+    ): "digests and lengths by value, not IDs of rows; changes nothing, and another user's digests read as unknown (tests/test_known_files_api.py)",
 }
 CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -129,10 +141,16 @@ def required_probes(routes) -> set[tuple[str, str, str]]:
 
 # ── the world: sam's data, probed by alex ───────────────────────────────────
 
+
 def _history_event():
     return {
-        "event_uuid": str(uuid.uuid4()), "kind": "listen", "entity_type": "track",
-        "entity_ref": "t", "occurred_at": 1, "seconds_played": 1.0, "track_length": 2.0,
+        "event_uuid": str(uuid.uuid4()),
+        "kind": "listen",
+        "entity_type": "track",
+        "entity_ref": "t",
+        "occurred_at": 1,
+        "seconds_played": 1.0,
+        "track_length": 2.0,
     }
 
 
@@ -172,8 +190,11 @@ class World:
             sha256="theirs", phash="0" * 16, phash_prefix="00", file_path=str(art)
         )
         self.theirs = track_of(
-            tmp_path / "music" / "sam" / "Lucky.flac", "Lucky", write=MARKER,
-            has_album_art=self.cover_art_id is not None, cover_art_id=self.cover_art_id,
+            tmp_path / "music" / "sam" / "Lucky.flac",
+            "Lucky",
+            write=MARKER,
+            has_album_art=self.cover_art_id is not None,
+            cover_art_id=self.cover_art_id,
         )
         mine_art = tmp_path / "data" / "cover_art" / "mine.png"
         mine_art.write_bytes(png("green"))
@@ -181,8 +202,11 @@ class World:
             sha256="mine", phash="1" * 16, phash_prefix="11", file_path=str(mine_art)
         )
         self.mine = track_of(
-            tmp_path / "music" / "alex" / "Airbag.flac", "Airbag", write=MARKER,
-            has_album_art=self.my_cover_art_id is not None, cover_art_id=self.my_cover_art_id,
+            tmp_path / "music" / "alex" / "Airbag.flac",
+            "Airbag",
+            write=MARKER,
+            has_album_art=self.my_cover_art_id is not None,
+            cover_art_id=self.my_cover_art_id,
         )
         assert self.sam.add_track(self.theirs)
         assert self.alex.add_track(self.mine)
@@ -199,8 +223,12 @@ class World:
         self.my_job_id = self.alex.insert_conversion_job(self.mine.uuid_id, "aac", "m4a", 192)
         conn = sqlite3.connect(db.context.database_path)
         try:
-            conn.execute("UPDATE conversion_jobs SET batch_id = 'sams-batch' WHERE id = ?", (self.job_id,))
-            conn.execute("UPDATE conversion_jobs SET batch_id = 'alex-batch' WHERE id = ?", (self.my_job_id,))
+            conn.execute(
+                "UPDATE conversion_jobs SET batch_id = 'sams-batch' WHERE id = ?", (self.job_id,)
+            )
+            conn.execute(
+                "UPDATE conversion_jobs SET batch_id = 'alex-batch' WHERE id = ?", (self.my_job_id,)
+            )
             conn.commit()
         finally:
             conn.close()
@@ -233,10 +261,14 @@ class World:
 def _upload_body(prefix, label=None):
     body = {
         "batch_uuid": f"{prefix}000000-0000-4000-8000-000000000001",
-        "items": [{
-            "item_uuid": f"{prefix}000000-0000-4000-8000-000000000002",
-            "filename": "Lucky.flac", "byte_length": 10, "sha256": "ab" * 32,
-        }],
+        "items": [
+            {
+                "item_uuid": f"{prefix}000000-0000-4000-8000-000000000002",
+                "filename": "Lucky.flac",
+                "byte_length": 10,
+                "sha256": "ab" * 32,
+            }
+        ],
     }
     if label is not None:
         body["label"] = label
@@ -269,8 +301,11 @@ def shared_world_box():
 @pytest.fixture(scope="module")
 def module_app_seed(shared_world_box):
     """The world, built once on the module's shared app for the read-only probes."""
+
     def seed(client):
-        shared_world_box["world"] = World(client, Path(client.app.state.settings.music_library_dir).parent)
+        shared_world_box["world"] = World(
+            client, Path(client.app.state.settings.music_library_dir).parent
+        )
 
     return seed
 
@@ -282,6 +317,7 @@ def shared_world(module_app_client, shared_world_box):
 
 # ── probes: each asserts the 404 shape and that sam's data is intact ──
 
+
 def _get_track(w):
     assert w.request("GET", f"/tracks/{w.mine.uuid_id}").status_code == 200  # control
     assert w.request("GET", f"/tracks/{w.theirs.uuid_id}").status_code == 404
@@ -289,15 +325,27 @@ def _get_track(w):
 
 def _patch_track(w):
     for write_mode in ("db_only", "db_and_master"):
-        r = w.request("PATCH", f"/tracks/{w.theirs.uuid_id}", json={
-            "base_revision": w.theirs.revision, "title": "Stolen", "write_mode": write_mode,
-        })
+        r = w.request(
+            "PATCH",
+            f"/tracks/{w.theirs.uuid_id}",
+            json={
+                "base_revision": w.theirs.revision,
+                "title": "Stolen",
+                "write_mode": write_mode,
+            },
+        )
         assert r.status_code == 404, r.text
     assert w.sams_title() == "Lucky"
     mine = w.alex.get_track_by_uuid(w.mine.uuid_id)
-    r = w.request("PATCH", f"/tracks/{w.mine.uuid_id}", json={  # control
-        "base_revision": mine.revision, "title": "Mine", "write_mode": "db_only",
-    })
+    r = w.request(
+        "PATCH",
+        f"/tracks/{w.mine.uuid_id}",
+        json={  # control
+            "base_revision": mine.revision,
+            "title": "Mine",
+            "write_mode": "db_only",
+        },
+    )
     assert r.status_code == 200, r.text
 
 
@@ -336,29 +384,44 @@ def _tracks_by_album(w):
     # album_id alone is a 400 for everyone ("album_id requires artist_id").
     r = w.request("GET", "/tracks", params={"artist_id": w.artist_id, "album_id": w.album_id})
     assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request("GET", "/tracks", params={
-        "artist_id": w.my_artist_id, "album_id": w.my_album_id,
-    })
+    mine = w.request(
+        "GET",
+        "/tracks",
+        params={
+            "artist_id": w.my_artist_id,
+            "album_id": w.my_album_id,
+        },
+    )
     assert _my_uuids(mine) == [w.mine.uuid_id]  # control
 
 
 def _tracks_cursor(w):
     def cursor(uuid_id, artist_id, album_id):
-        return json.dumps({
-            "order_parameters": [{"column": "uuid_id", "isAscending": True}],
-            "row_filter_parameters": [],
-            "search_parameters": [{"column": "uuid_id", "operator": "=", "value": uuid_id}],
-            "artist_id": artist_id,
-            "album_id": album_id,
-        })
+        return json.dumps(
+            {
+                "order_parameters": [{"column": "uuid_id", "isAscending": True}],
+                "row_filter_parameters": [],
+                "search_parameters": [{"column": "uuid_id", "operator": "=", "value": uuid_id}],
+                "artist_id": artist_id,
+                "album_id": album_id,
+            }
+        )
 
-    r = w.request("GET", "/tracks", params={
-        "cursor": cursor(w.theirs.uuid_id, w.artist_id, w.album_id),
-    })
+    r = w.request(
+        "GET",
+        "/tracks",
+        params={
+            "cursor": cursor(w.theirs.uuid_id, w.artist_id, w.album_id),
+        },
+    )
     assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request("GET", "/tracks", params={
-        "cursor": cursor(w.mine.uuid_id, w.my_artist_id, w.my_album_id),
-    })
+    mine = w.request(
+        "GET",
+        "/tracks",
+        params={
+            "cursor": cursor(w.mine.uuid_id, w.my_artist_id, w.my_album_id),
+        },
+    )
     assert _my_uuids(mine) == [w.mine.uuid_id]  # control
 
 
@@ -378,10 +441,12 @@ def _albums_by_artist(w):
 
 
 def _artists_cursor(w):
-    cursor = json.dumps({
-        "order_parameters": [{"column": "name", "isAscending": True}],
-        "row_filter_parameters": [],
-    })
+    cursor = json.dumps(
+        {
+            "order_parameters": [{"column": "name", "isAscending": True}],
+            "row_filter_parameters": [],
+        }
+    )
     r = w.request("GET", "/artists", params={"cursor": cursor})
     assert r.status_code == 200, r.text
     ids = [a["id"] for a in r.json()["data"]]
@@ -389,16 +454,24 @@ def _artists_cursor(w):
 
 
 def _albums_cursor(w):
-    cursor = json.dumps({
-        "order_parameters": [{"column": "name", "isAscending": True}],
-        "row_filter_parameters": [],
-        "artist_id": w.artist_id,
-    })
+    cursor = json.dumps(
+        {
+            "order_parameters": [{"column": "name", "isAscending": True}],
+            "row_filter_parameters": [],
+            "artist_id": w.artist_id,
+        }
+    )
     r = w.request("GET", "/albums", params={"cursor": cursor})
     assert (r.status_code, r.json()["data"]) == (200, [])
-    mine = w.request("GET", "/albums", params={"cursor": cursor.replace(
-        f'"artist_id": {w.artist_id}', f'"artist_id": {w.my_artist_id}'
-    )})
+    mine = w.request(
+        "GET",
+        "/albums",
+        params={
+            "cursor": cursor.replace(
+                f'"artist_id": {w.artist_id}', f'"artist_id": {w.my_artist_id}'
+            )
+        },
+    )
     assert [a["id"] for a in mine.json()["data"]] == [w.my_album_id]  # control
 
 
@@ -417,20 +490,28 @@ def _jobs_by_batch(w):
 
 
 def _post_job(w):
-    r = w.request("POST", "/jobs", json={
-        "type": "conversion",
-        "uuid_id": w.theirs.uuid_id,
-        "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
-        "base_revision": w.theirs.revision,
-    })
+    r = w.request(
+        "POST",
+        "/jobs",
+        json={
+            "type": "conversion",
+            "uuid_id": w.theirs.uuid_id,
+            "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
+            "base_revision": w.theirs.revision,
+        },
+    )
     assert r.status_code == 404, r.text
     assert w.rows("SELECT id FROM conversion_jobs ORDER BY id") == [(w.job_id,), (w.my_job_id,)]
-    r = w.request("POST", "/jobs", json={  # control: alex's own track is found (already queued)
-        "type": "conversion",
-        "uuid_id": w.mine.uuid_id,
-        "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
-        "base_revision": w.alex.get_track_by_uuid(w.mine.uuid_id).revision,
-    })
+    r = w.request(
+        "POST",
+        "/jobs",
+        json={  # control: alex's own track is found (already queued)
+            "type": "conversion",
+            "uuid_id": w.mine.uuid_id,
+            "params": {"target_codec": "aac", "target_bitrate_kbps": 192},
+            "base_revision": w.alex.get_track_by_uuid(w.mine.uuid_id).revision,
+        },
+    )
     assert r.status_code == 409, r.text
 
 
@@ -439,10 +520,16 @@ def _warm(w):
     for outcome in (PrefetchOutcome.QUEUED, PrefetchOutcome.ALREADY_CACHED):
         coordinator = _RecordingCoordinator(outcome)
         w.client.app.state.encoder_coordinator = coordinator
-        r = w.request("POST", "/tracks/warm", json={
-            "current_index": 0, "quality": "128", "count": 3,
-            "track_uuids": [w.theirs.uuid_id, w.mine.uuid_id, "no-such-track"],
-        })
+        r = w.request(
+            "POST",
+            "/tracks/warm",
+            json={
+                "current_index": 0,
+                "quality": "128",
+                "count": 3,
+                "track_uuids": [w.theirs.uuid_id, w.mine.uuid_id, "no-such-track"],
+            },
+        )
         assert r.status_code == 200, r.text
         assert coordinator.enqueued == [w.mine.uuid_id]
         assert r.json()["prefetch_queued"] + r.json()["prefetch_skipped"] == 1
@@ -529,7 +616,8 @@ def _list_upload_items(w):
 def _list_upload_items_after(w):
     # A cursor naming sam's item pages through alex's own batch only.
     r = w.request(
-        "GET", f"/tracks/uploads/{w.my_batch}/items",
+        "GET",
+        f"/tracks/uploads/{w.my_batch}/items",
         params={"after": _upload_cursor(0, "", w.sam_item)},
     )
     assert r.status_code == 200, r.text
@@ -539,7 +627,8 @@ def _list_upload_items_after(w):
 def _cancel_upload_item(w):
     _same_as_unknown(w, "DELETE", "/tracks/uploads/items/{}", w.sam_item, "upload_item_not_found")
     assert w.rows(
-        "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?", (w.sam_id, w.sam_item)
+        "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+        (w.sam_id, w.sam_item),
     ) == [("allocated",)]
     r = w.request("DELETE", f"/tracks/uploads/items/{w.my_item}")  # control
     assert (r.status_code, r.json()["state"]) == (200, "cancelled")
@@ -586,7 +675,8 @@ def _retry_upload_item(w):
         with conn:
             conn.execute(
                 "UPDATE upload_items SET state = 'failed', error_code = 'probe_timeout',"
-                " error_retryable = 1 WHERE item_uuid IN (?, ?)", (w.sam_item, w.my_item),
+                " error_retryable = 1 WHERE item_uuid IN (?, ?)",
+                (w.sam_item, w.my_item),
             )
     finally:
         conn.close()
@@ -625,7 +715,9 @@ def _preview_upload_item(w):
 
 def _commit_body(**acks):
     return {
-        "operation_uuid": str(uuid.uuid4()), "base_review_version": 0, "edits": {},
+        "operation_uuid": str(uuid.uuid4()),
+        "base_review_version": 0,
+        "edits": {},
         "write_tags": False,
         "acknowledged_duplicates": {"library_tracks": [], "staged_items": [], **acks},
     }
@@ -652,8 +744,9 @@ def _commit_upload_item(w):
     assert (foreign.status_code, unknown.status_code) == (404, 404), foreign.text
     assert foreign.json() == unknown.json()
     assert foreign.json()["detail"]["error"] == "upload_item_not_found"
-    assert w.rows("SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-                  (w.sam_id, theirs)) == [("review_ready",)]
+    assert w.rows(
+        "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?", (w.sam_id, theirs)
+    ) == [("review_ready",)]
     assert w.rows("SELECT COUNT(*) FROM upload_commit_journal") == [(0,)]
     r = w.request("POST", path.format(mine), json=_commit_body())  # control
     assert (r.status_code, r.json()["state"]) == (202, "committing"), r.text
@@ -665,36 +758,62 @@ def _commit_upload_item_body(w):
     [their_item] = _ready_items(w, w.sam_id, b"sams body audio")
     one, two = _ready_items(w, w.alex_id, b"alex one", b"alex two")
     path = "/tracks/uploads/items/{}/commit"
-    foreign = w.request("POST", path.format(one), json=_commit_body(
-        library_tracks=[w.theirs.uuid_id], staged_items=[their_item]))
-    unknown = w.request("POST", path.format(two), json=_commit_body(
-        library_tracks=[UNKNOWN_UPLOAD], staged_items=[UNKNOWN_UPLOAD]))
+    foreign = w.request(
+        "POST",
+        path.format(one),
+        json=_commit_body(library_tracks=[w.theirs.uuid_id], staged_items=[their_item]),
+    )
+    unknown = w.request(
+        "POST",
+        path.format(two),
+        json=_commit_body(library_tracks=[UNKNOWN_UPLOAD], staged_items=[UNKNOWN_UPLOAD]),
+    )
     assert (foreign.status_code, unknown.status_code) == (202, 202), foreign.text
     keys = ("state", "review_version", "error", "tag_write_supported")
     assert {k: foreign.json()[k] for k in keys} == {k: unknown.json()[k] for k in keys}
-    assert w.rows("SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-                  (w.sam_id, their_item)) == [("review_ready",)]
+    assert w.rows(
+        "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
+        (w.sam_id, their_item),
+    ) == [("review_ready",)]
     assert w.sam.get_track_by_uuid(w.theirs.uuid_id) is not None
 
 
 def _resolve_body(track, op=None, version=0):
-    return {"operation_uuid": op or str(uuid.uuid4()), "expected_review_version": version,
-            "existing_track_uuid": track}
+    return {
+        "operation_uuid": op or str(uuid.uuid4()),
+        "expected_review_version": version,
+        "existing_track_uuid": track,
+    }
 
 
 def _item_reporting(w, owner_id, track, content):
     from tests.identity_worker_fixtures import sql
 
     [item] = _ready_items(w, owner_id, content)
-    report = {"v": 1, "status": "complete",
-              "exact": {"subject_state": "current", "library_pending": 0, "library_failed": 0,
-                        "library_not_comparable": 0},
-              "fingerprint": {"subject_state": "current", "library_pending": 0, "library_failed": 0,
-                              "library_not_comparable": 0},
-              "matches": [{"ref": "library_track", "id": track, "kind": "exact", "band": "exact",
-                           "score": None}]}
-    sql(w.db, "UPDATE upload_items SET duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
-        (json.dumps(report), owner_id, item))
+    report = {
+        "v": 1,
+        "status": "complete",
+        "exact": {
+            "subject_state": "current",
+            "library_pending": 0,
+            "library_failed": 0,
+            "library_not_comparable": 0,
+        },
+        "fingerprint": {
+            "subject_state": "current",
+            "library_pending": 0,
+            "library_failed": 0,
+            "library_not_comparable": 0,
+        },
+        "matches": [
+            {"ref": "library_track", "id": track, "kind": "exact", "band": "exact", "score": None}
+        ],
+    }
+    sql(
+        w.db,
+        "UPDATE upload_items SET duplicate_report = ? WHERE owner_id = ? AND item_uuid = ?",
+        (json.dumps(report), owner_id, item),
+    )
     return item
 
 
@@ -708,8 +827,9 @@ def _resolve_duplicate_item(w):
     assert (foreign.status_code, unknown.status_code) == (404, 404), foreign.text
     assert foreign.json() == unknown.json()
     assert foreign.json()["detail"]["error"] == "upload_item_not_found"
-    assert w.rows("SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?",
-                  (w.sam_id, theirs)) == [("review_ready",)]
+    assert w.rows(
+        "SELECT state FROM upload_items WHERE owner_id = ? AND item_uuid = ?", (w.sam_id, theirs)
+    ) == [("review_ready",)]
     r = w.request("POST", path.format(mine), json=_resolve_body(w.mine.uuid_id))  # control
     assert (r.status_code, r.json()["state"]) == (200, "duplicate"), r.text
 
@@ -729,15 +849,21 @@ def _resolve_duplicate_body(w):
     sams_op = str(uuid.uuid4())
     from tests.identity_worker_fixtures import sql
 
-    sql(w.db, "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
-              " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
-        (w.sam_id, sams_op, "0" * 64, UNKNOWN_UPLOAD))
+    sql(
+        w.db,
+        "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
+        " result_ref) VALUES (?, ?, 'upload_commit', ?, 0, ?)",
+        (w.sam_id, sams_op, "0" * 64, UNKNOWN_UPLOAD),
+    )
     [mine] = [_item_reporting(w, w.alex_id, w.mine.uuid_id, b"alex body three")]
-    r = w.request("POST", path.format(mine), json=_resolve_body(w.mine.uuid_id, op=sams_op))  # control
+    r = w.request(
+        "POST", path.format(mine), json=_resolve_body(w.mine.uuid_id, op=sams_op)
+    )  # control
     assert (r.status_code, r.json()["state"]) == (200, "duplicate"), r.text
 
 
 # ── Deletion preview, jobs and receipts ──────────────────
+
 
 def _deletion_switch_on(w):
     w.client.app.state.settings.library_delete_enabled = True
@@ -746,36 +872,59 @@ def _deletion_switch_on(w):
 def _preview_deletion_body(w):
     # sam's live track and sam's tombstone answer exactly like an unknown uuid.
     _deletion_switch_on(w)
-    gone = track_of(Path(str(w.theirs.file_path)).parent / "Gone.flac", "Gone", write=MARKER, has_album_art=False, cover_art_id=None)
+    gone = track_of(
+        Path(str(w.theirs.file_path)).parent / "Gone.flac",
+        "Gone",
+        write=MARKER,
+        has_album_art=False,
+        cover_art_id=None,
+    )
     assert w.sam.add_track(gone)
     assert delete_track(w.sam, gone.uuid_id)
     revision = w.theirs.revision
-    r = w.request("POST", "/tracks/deletions/preview", json={"targets": [
-        {"uuid_id": w.theirs.uuid_id, "base_revision": revision},
-        {"uuid_id": gone.uuid_id, "base_revision": revision},
-        {"uuid_id": UNKNOWN_UPLOAD, "base_revision": revision},
-    ]})
+    r = w.request(
+        "POST",
+        "/tracks/deletions/preview",
+        json={
+            "targets": [
+                {"uuid_id": w.theirs.uuid_id, "base_revision": revision},
+                {"uuid_id": gone.uuid_id, "base_revision": revision},
+                {"uuid_id": UNKNOWN_UPLOAD, "base_revision": revision},
+            ]
+        },
+    )
     assert r.status_code == 200, r.text
     rows = [{k: v for k, v in row.items() if k != "uuid_id"} for row in r.json()["targets"]]
     assert rows[0] == rows[1] == rows[2]
     assert rows[0]["unknown"] is True and rows[0]["title"] is None
     assert "Lucky" not in r.text and "Gone" not in r.text
     mine = w.alex.get_track_by_uuid(w.mine.uuid_id)
-    r = w.request("POST", "/tracks/deletions/preview", json={"targets": [  # control
-        {"uuid_id": mine.uuid_id, "base_revision": mine.revision}]})
+    r = w.request(
+        "POST",
+        "/tracks/deletions/preview",
+        json={
+            "targets": [  # control
+                {"uuid_id": mine.uuid_id, "base_revision": mine.revision}
+            ]
+        },
+    )
     assert r.json()["targets"][0]["title"] == "Airbag"
 
 
 def _deletion_job_body(op, *targets):
-    return {"operation_uuid": op, "confirmed_count": len(targets),
-            "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets]}
+    return {
+        "operation_uuid": op,
+        "confirmed_count": len(targets),
+        "targets": [{"uuid_id": u, "base_revision": r} for u, r in targets],
+    }
 
 
 def _sams_deletion_job(w, op):
     from app.models.deletions import DeletionJobRequest
 
     request = DeletionJobRequest.model_validate(
-        _deletion_job_body(op, (w.theirs.uuid_id, w.theirs.revision)))
+        _deletion_job_body(op, (w.theirs.uuid_id, w.theirs.revision))
+    )
     assert w.sam.create_deletion_job(request, now=1)
 
 
@@ -787,20 +936,29 @@ def _create_deletion_job_body(w):
     _sams_deletion_job(w, sams_op)
     sams_rows = w.rows("SELECT * FROM deletion_job_items WHERE owner_id = ?", (w.sam_id,))
     revision = w.theirs.revision
-    foreign = w.request("POST", "/tracks/deletions", json=_deletion_job_body(
-        sams_op, (w.theirs.uuid_id, revision)))
+    foreign = w.request(
+        "POST", "/tracks/deletions", json=_deletion_job_body(sams_op, (w.theirs.uuid_id, revision))
+    )
     unknown_op = "a1000000-0000-4000-8000-0000000000d2"
-    unknown = w.request("POST", "/tracks/deletions", json=_deletion_job_body(
-        unknown_op, (UNKNOWN_UPLOAD, revision)))
+    unknown = w.request(
+        "POST", "/tracks/deletions", json=_deletion_job_body(unknown_op, (UNKNOWN_UPLOAD, revision))
+    )
     assert (foreign.status_code, unknown.status_code) == (202, 202), foreign.text
+
     def masked(r, op, target):  # created_at is the request's own clock
         body = {k: v for k, v in r.json().items() if k != "created_at"}
         return json.dumps(body, sort_keys=True).replace(op, "<op>").replace(target, "<t>")
+
     assert masked(foreign, sams_op, w.theirs.uuid_id) == masked(unknown, unknown_op, UNKNOWN_UPLOAD)
     assert w.rows("SELECT * FROM deletion_job_items WHERE owner_id = ?", (w.sam_id,)) == sams_rows
     assert w.sam.get_track_by_uuid(w.theirs.uuid_id) is not None
-    r = w.request("POST", "/tracks/deletions", json=_deletion_job_body(  # control
-        unknown_op, (w.mine.uuid_id, 1)))
+    r = w.request(
+        "POST",
+        "/tracks/deletions",
+        json=_deletion_job_body(  # control
+            unknown_op, (w.mine.uuid_id, 1)
+        ),
+    )
     assert (r.status_code, r.json()["detail"]["error"]) == (409, "operation_conflict")
 
 
@@ -812,8 +970,9 @@ def _get_deletion_job(w):
     from app.models.deletions import DeletionJobRequest
 
     my_op = "a1000000-0000-4000-8000-0000000000d4"
-    assert w.alex.create_deletion_job(DeletionJobRequest.model_validate(
-        _deletion_job_body(my_op, (w.mine.uuid_id, 1))), now=1)
+    assert w.alex.create_deletion_job(
+        DeletionJobRequest.model_validate(_deletion_job_body(my_op, (w.mine.uuid_id, 1))), now=1
+    )
     assert w.request("GET", f"/tracks/deletions/{my_op}").status_code == 200  # control
 
 
@@ -824,8 +983,9 @@ def _list_deletions_after(w):
     from app.models.deletions import DeletionJobRequest
 
     my_op = "a1000000-0000-4000-8000-0000000000d6"
-    assert w.alex.create_deletion_job(DeletionJobRequest.model_validate(
-        _deletion_job_body(my_op, (w.mine.uuid_id, 1))), now=0)
+    assert w.alex.create_deletion_job(
+        DeletionJobRequest.model_validate(_deletion_job_body(my_op, (w.mine.uuid_id, 1))), now=0
+    )
     for after in (_upload_cursor(2, sams_op), _upload_cursor(1, sams_op)):
         r = w.request("GET", "/tracks/deletions", params={"after": after})
         assert r.status_code == 200, r.text
@@ -836,13 +996,17 @@ def _list_deletions_after(w):
 
 # ── Duplicate pairs ────────────────────────────────────────────────────
 
+
 def _plant_pair(w, owner_id, a, b):
     from tests.identity_worker_fixtures import sql
 
     ua, ub = sorted((a, b))
-    sql(w.db, "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
-              "sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm', 1)",
-        (owner_id, ua, ub))
+    sql(
+        w.db,
+        "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, "
+        "sort_score, matcher_version, detected_at) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm', 1)",
+        (owner_id, ua, ub),
+    )
     return ua, ub
 
 
@@ -880,13 +1044,16 @@ def _set_pair_status(w, action, status_before):
     sams, mine = _duplicate_pairs(w)
     sql(w.db, "UPDATE track_duplicate_candidates SET status = ?", (status_before,))
     path = f"/tracks/duplicates/{action}"
-    unknown = w.request("POST", path, json={"uuid_a": UNKNOWN_UPLOAD, "uuid_b": UNKNOWN_UPLOAD[:-2] + "fe"})
+    unknown = w.request(
+        "POST", path, json={"uuid_a": UNKNOWN_UPLOAD, "uuid_b": UNKNOWN_UPLOAD[:-2] + "fe"}
+    )
     assert unknown.status_code == 404, unknown.text
     for a, b in (sams, sams[::-1], (w.mine.uuid_id, w.theirs.uuid_id)):
         foreign = w.request("POST", path, json={"uuid_a": a, "uuid_b": b})
         assert (foreign.status_code, foreign.content) == (404, unknown.content)
-    assert w.rows("SELECT status FROM track_duplicate_candidates WHERE owner_id = ?",
-                  (w.sam_id,)) == [(status_before,)]
+    assert w.rows(
+        "SELECT status FROM track_duplicate_candidates WHERE owner_id = ?", (w.sam_id,)
+    ) == [(status_before,)]
     r = w.request("POST", path, json={"uuid_a": mine[1], "uuid_b": mine[0]})  # control
     assert r.status_code == 200, r.text
 
@@ -901,6 +1068,7 @@ def _restore_duplicates(w):
 
 # ── Last.fm opt-in ────────────────────────────────────────────────────
 
+
 def _bind_lastfm(library, account):
     from app.services.lastfm_crypto import encrypt
     from tests import lastfm_secrets as planted
@@ -909,8 +1077,11 @@ def _bind_lastfm(library, account):
     library.store_lastfm_pending_token(token_enc, 2, 1)
     connection_id = str(uuid.uuid4())
     library.bind_lastfm_session(
-        token_enc, account_name=account, session_key_enc=encrypt(planted.CREDENTIAL_KEY, "key"),
-        new_connection_id=connection_id, now=1,
+        token_enc,
+        account_name=account,
+        session_key_enc=encrypt(planted.CREDENTIAL_KEY, "key"),
+        new_connection_id=connection_id,
+        now=1,
     )
     return connection_id
 
@@ -954,7 +1125,11 @@ def _now_playing_lastfm(w):
     state = LastfmState(LastfmService.RUNNING, make_config())
     w.client.app.state.lastfm = state
     w.client.app.state.lastfm_accounts = LastfmAccounts(
-        state, client=None, gate=None, cooldown=UserCooldown(), now_ms=lambda: 0,
+        state,
+        client=None,
+        gate=None,
+        cooldown=UserCooldown(),
+        now_ms=lambda: 0,
         notices=RecordingNotices([], noticed),
     )
     path = "/settings/integrations/lastfm/now-playing"
@@ -996,8 +1171,16 @@ PROBES = {
     ("GET", "/tracks/uploads/items/{item_uuid:uuid}/preview", "item_uuid"): _preview_upload_item,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "item_uuid"): _commit_upload_item,
     ("POST", "/tracks/uploads/items/{item_uuid:uuid}/commit", "body"): _commit_upload_item_body,
-    ("POST", "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate", "item_uuid"): _resolve_duplicate_item,
-    ("POST", "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate", "body"): _resolve_duplicate_body,
+    (
+        "POST",
+        "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate",
+        "item_uuid",
+    ): _resolve_duplicate_item,
+    (
+        "POST",
+        "/tracks/uploads/items/{item_uuid:uuid}/resolve-duplicate",
+        "body",
+    ): _resolve_duplicate_body,
     # deletions
     ("POST", "/tracks/deletions/preview", "body"): _preview_deletion_body,
     ("POST", "/tracks/deletions", "body"): _create_deletion_job_body,
@@ -1015,28 +1198,31 @@ PROBES = {
 
 
 # Probes that only read the world the module's shared app was seeded with.
-READ_ONLY = frozenset({
-    ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"),
-    ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"),
-    ("GET", "/cover_art/{cover_art_id}", "cover_art_id"),
-    ("GET", "/tracks", "artist_id"),
-    ("GET", "/tracks", "album_id"),
-    ("GET", "/tracks", "cursor"),
-    ("GET", "/jobs", "uuid_id"),
-    ("GET", "/albums", "artist_id"),
-    ("GET", "/albums", "cursor"),
-    ("GET", "/artists", "cursor"),
-    ("GET", "/jobs", "cursor"),
-    ("GET", "/jobs", "batch_id"),
-    ("GET", "/tracks/uploads/{batch_uuid:uuid}", "batch_uuid"),
-    ("GET", "/tracks/uploads/items/{item_uuid:uuid}", "item_uuid"),
-    ("GET", "/tracks/uploads", "after"),
-    ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "batch_uuid"),
-    ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "after"),
-})
+READ_ONLY = frozenset(
+    {
+        ("GET", "/tracks/{uuid_id:uuid}", "uuid_id"),
+        ("GET", "/tracks/{uuid_id:uuid}/stream", "uuid_id"),
+        ("GET", "/cover_art/{cover_art_id}", "cover_art_id"),
+        ("GET", "/tracks", "artist_id"),
+        ("GET", "/tracks", "album_id"),
+        ("GET", "/tracks", "cursor"),
+        ("GET", "/jobs", "uuid_id"),
+        ("GET", "/albums", "artist_id"),
+        ("GET", "/albums", "cursor"),
+        ("GET", "/artists", "cursor"),
+        ("GET", "/jobs", "cursor"),
+        ("GET", "/jobs", "batch_id"),
+        ("GET", "/tracks/uploads/{batch_uuid:uuid}", "batch_uuid"),
+        ("GET", "/tracks/uploads/items/{item_uuid:uuid}", "item_uuid"),
+        ("GET", "/tracks/uploads", "after"),
+        ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "batch_uuid"),
+        ("GET", "/tracks/uploads/{batch_uuid:uuid}/items", "after"),
+    }
+)
 
 
 # ── coverage ────────────────────────────────────────────────────────────────
+
 
 def test_every_route_derived_id_has_a_probe(configure_app):
     app = configure_app().app
@@ -1082,6 +1268,7 @@ def test_a_new_changing_route_without_a_classification_fails(configure_app):
 
 
 # ── the matrix ──────────────────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("probe", sorted(PROBES), ids=lambda p: " ".join(p))
 def test_another_users_id_looks_absent(request, probe):

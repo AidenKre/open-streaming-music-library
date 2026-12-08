@@ -118,8 +118,9 @@ def _search_offsets(max_offset: int, implied: int | None) -> list[int]:
     """[-M, M] plus [implied - M, implied + M], each once, as 0, 1, -1, 2, -2, ..."""
     offsets = list(range(-max_offset, max_offset + 1))
     if implied:
-        offsets.extend(o for o in range(implied - max_offset, implied + max_offset + 1)
-                       if abs(o) > max_offset)
+        offsets.extend(
+            o for o in range(implied - max_offset, implied + max_offset + 1) if abs(o) > max_offset
+        )
     offsets.sort(key=lambda o: (abs(o), -o))
     return offsets
 
@@ -143,7 +144,12 @@ def prepare_fingerprint(items) -> PreparedFingerprint:
 
 
 def compare_fingerprints(
-    a, b, params: MatcherParams, *, duration_a_s=None, duration_b_s=None,
+    a,
+    b,
+    params: MatcherParams,
+    *,
+    duration_a_s=None,
+    duration_b_s=None,
     below: float | None = None,
 ) -> FingerprintComparison | None:
     """Best alignment of two uint32 fingerprints by minimum bit error rate.
@@ -211,8 +217,12 @@ def compare_fingerprints(
     if diversity < 1.0:
         score = score ** (8 - 7 * diversity)
     return FingerprintComparison(
-        score=score, ber=ber, offset=offset, overlap=overlap,
-        alignments=alignments, items_compared=items_compared,
+        score=score,
+        ber=ber,
+        offset=offset,
+        overlap=overlap,
+        alignments=alignments,
+        items_compared=items_compared,
     )
 
 
@@ -316,10 +326,16 @@ class LayerCoverage:
     A track with no identity row counts as pending (unknown), never checked.
     """
 
-    subject_state: str  # the subject's own state on this layer, e.g. "current", "too_short", "unavailable"
-    library_pending: int | None  # not yet computed for this layer (unknown); None: not computed at all
+    subject_state: (
+        str  # the subject's own state on this layer, e.g. "current", "too_short", "unavailable"
+    )
+    library_pending: (
+        int | None
+    )  # not yet computed for this layer (unknown); None: not computed at all
     library_failed: int | None  # computation failed (unknown); None: not computed at all
-    library_not_comparable: int | None  # unsupported / too_short / low_information by design; disclosed, not blocking
+    library_not_comparable: (
+        int | None
+    )  # unsupported / too_short / low_information by design; disclosed, not blocking
 
 
 @dataclass(frozen=True)
@@ -338,7 +354,9 @@ class DuplicateReport:
         """
         layers = tuple(layers)
         if not layers or any(name not in ("exact", "fingerprint") for name in layers):
-            raise ValueError(f"layers must be a non-empty subset of exact/fingerprint, got {layers!r}")
+            raise ValueError(
+                f"layers must be a non-empty subset of exact/fingerprint, got {layers!r}"
+            )
         if self.matches:
             return False
         for name in layers:
@@ -366,7 +384,11 @@ def coverage(
     """
     excluded = sorted(exclude)
     # ?1 = the subject's print algorithm (NULL: none), ?2 = owner, ?3.. = excluded uuids.
-    not_in = f" AND lt.uuid_id NOT IN ({','.join(f'?{i + 3}' for i in range(len(excluded)))})" if excluded else ""
+    not_in = (
+        f" AND lt.uuid_id NOT IN ({','.join(f'?{i + 3}' for i in range(len(excluded)))})"
+        if excluded
+        else ""
+    )
     fp = identity.fingerprint
     algorithm = fp.algorithm if isinstance(fp, FingerprintIdentity) else None
     row = conn.execute(
@@ -386,7 +408,9 @@ def coverage(
     state = "current" if isinstance(exact, ExactAudioHash) else exact.state
     return (
         LayerCoverage(state, int(row[0]), int(row[1]), int(row[2])),
-        LayerCoverage(_fingerprint_state(identity.fingerprint), int(row[3]), int(row[4]), int(row[5])),
+        LayerCoverage(
+            _fingerprint_state(identity.fingerprint), int(row[3]), int(row[4]), int(row[5])
+        ),
     )
 
 
@@ -406,8 +430,12 @@ def within_duration_window(d1: float, d2: float, params: MatcherParams) -> bool:
 
 
 def _compare_prints(
-    subject: FingerprintIdentity, prepared: PreparedFingerprint, algorithm: str, duration_s: float,
-    items, params: MatcherParams,
+    subject: FingerprintIdentity,
+    prepared: PreparedFingerprint,
+    algorithm: str,
+    duration_s: float,
+    items,
+    params: MatcherParams,
 ) -> tuple[FingerprintBand, float] | None:
     """THE fingerprint match rule: same algorithm, inside the window, comparable, banded.
     ``prepared`` is ``subject.items`` prepared once for the lookup; ``items`` is the
@@ -417,7 +445,11 @@ def _compare_prints(
     if not within_duration_window(subject.duration_s, duration_s, params):
         return None
     cmp = compare_fingerprints(
-        prepared, items, params, duration_a_s=subject.duration_s, duration_b_s=duration_s,
+        prepared,
+        items,
+        params,
+        duration_a_s=subject.duration_s,
+        duration_b_s=duration_s,
         below=params.possible,
     )
     if cmp is None:
@@ -462,7 +494,9 @@ def _fingerprint_matches(
         other = staged.identity.fingerprint
         if not isinstance(other, FingerprintIdentity) or other.state != "current":
             continue
-        hit = _compare_prints(subject, prepared, other.algorithm, other.duration_s, other.items, params)
+        hit = _compare_prints(
+            subject, prepared, other.algorithm, other.duration_s, other.items, params
+        )
         if hit is not None:
             found.append(DuplicateMatch(staged.ref, "fingerprint", hit[0], hit[1]))
     return found
@@ -619,7 +653,9 @@ def exact_staged_matches(
     return tuple(sorted(found))
 
 
-def exact_upload_matches(conn, identity: AudioIdentity, owner_id: int, item_uuid: str) -> list[DuplicateMatch]:
+def exact_upload_matches(
+    conn, identity: AudioIdentity, owner_id: int, item_uuid: str
+) -> list[DuplicateMatch]:
     """An upload item's exact matches: the owner's library tracks, then the
     other waiting items."""
     exact = identity.exact
@@ -628,7 +664,8 @@ def exact_upload_matches(conn, identity: AudioIdentity, owner_id: int, item_uuid
         library = exact_library_matches(conn, exact, owner_id, frozenset())
         staged = exact_staged_matches(conn, exact, owner_id, item_uuid)
     return [DuplicateMatch(TrackRef(u), "exact", "exact", None) for u in library] + [
-        DuplicateMatch(StagedRef(u), "exact", "exact", None) for u in staged]
+        DuplicateMatch(StagedRef(u), "exact", "exact", None) for u in staged
+    ]
 
 
 def merge_duplicate_report(
@@ -669,9 +706,7 @@ def find_matches(
     staged: list[StagedRef] = []
     if isinstance(subject, ExactAudioHash):
         library = exact_library_matches(conn, subject, owner, exclude)
-        staged = [
-            s.ref for s in extra_subjects if exact_match(subject, s.identity.exact)
-        ]
+        staged = [s.ref for s in extra_subjects if exact_match(subject, s.identity.exact)]
     if params is None:
         from app.config import settings
 
@@ -682,7 +717,9 @@ def find_matches(
     seen = {m.subject for m in exact_matches}
     fp_matches = [
         m
-        for m in _fingerprint_matches(conn, identity.fingerprint, owner, exclude, extra_subjects, params)
+        for m in _fingerprint_matches(
+            conn, identity.fingerprint, owner, exclude, extra_subjects, params
+        )
         if m.subject not in seen
     ]
     return tuple(sorted(exact_matches + fp_matches, key=_rank_key))
@@ -735,8 +772,12 @@ def find_duplicates(
     transaction; this function never opens, commits or closes anything.
     """
     matches = find_matches(
-        conn, identity, owner_id=owner_id, exclude=exclude,
-        extra_subjects=extra_subjects, params=params,
+        conn,
+        identity,
+        owner_id=owner_id,
+        exclude=exclude,
+        extra_subjects=extra_subjects,
+        params=params,
     )
     exact_cov, fp_cov = coverage(conn, identity, owner_id, exclude)
     return DuplicateReport(exact_cov, fp_cov, matches)

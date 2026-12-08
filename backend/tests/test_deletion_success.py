@@ -28,8 +28,13 @@ from tests.deletion_world import (
 )
 
 SEAMS = [
-    "after_claim", "after_journal", "after_rename", "after_moved",
-    "after_commit", "after_evict", "after_unlink",
+    "after_claim",
+    "after_journal",
+    "after_rename",
+    "after_moved",
+    "after_commit",
+    "after_evict",
+    "after_unlink",
 ]
 
 
@@ -39,21 +44,38 @@ def _fts(world, token):
 
 def _keep_rows(world, uuid_id):
     """History, conversion audit and upload receipt rows naming the track."""
-    sql(world, "INSERT INTO history_events (event_uuid, revision, kind, entity_type, entity_ref,"
-               " occurred_at, received_at, owner_id) VALUES ('ev-1', 1, 'play', 'track', ?, 1, 1, ?)",
-        (uuid_id, world.owner))
-    sql(world, "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status,"
-               " owner_id) VALUES (?, 'aac', 'm4a', 'done', ?)", (uuid_id, world.owner))
-    sql(world, "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at)"
-               " VALUES (?, 'batch-1', 'upload', 0, 0)", (world.owner,))
-    sql(world, "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
-               " expected_bytes, expected_sha256, state, result_track_uuid, result_revision, created_at,"
-               " updated_at, progress_at)"
-               " VALUES (?, 'item-1', 'batch-1', 'a.flac', 0, 1, ?, 'imported', ?, 1, 0, 0, 0)",
-        (world.owner, "0" * 64, uuid_id))
-    sql(world, "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
-               " created_at, result_ref) VALUES (?, 'up-op', 'upload_commit', ?, 0, 'item-1')",
-        (world.owner, "f" * 64))
+    sql(
+        world,
+        "INSERT INTO history_events (event_uuid, revision, kind, entity_type, entity_ref,"
+        " occurred_at, received_at, owner_id) VALUES ('ev-1', 1, 'play', 'track', ?, 1, 1, ?)",
+        (uuid_id, world.owner),
+    )
+    sql(
+        world,
+        "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status,"
+        " owner_id) VALUES (?, 'aac', 'm4a', 'done', ?)",
+        (uuid_id, world.owner),
+    )
+    sql(
+        world,
+        "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at)"
+        " VALUES (?, 'batch-1', 'upload', 0, 0)",
+        (world.owner,),
+    )
+    sql(
+        world,
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
+        " expected_bytes, expected_sha256, state, result_track_uuid, result_revision, created_at,"
+        " updated_at, progress_at)"
+        " VALUES (?, 'item-1', 'batch-1', 'a.flac', 0, 1, ?, 'imported', ?, 1, 0, 0, 0)",
+        (world.owner, "0" * 64, uuid_id),
+    )
+    sql(
+        world,
+        "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
+        " created_at, result_ref) VALUES (?, 'up-op', 'upload_commit', ?, 0, 'item-1')",
+        (world.owner, "f" * 64),
+    )
 
 
 def _kept(world):
@@ -64,8 +86,13 @@ def _kept(world):
 
 
 def test_a_one_track_job_deletes_the_master_and_the_catalog_rows(world):
-    uuid_id = add_master(world, "Portishead/Dummy/01 Mysterons.flac",
-                         title="Mysterons", artist="Portishead", album="Dummy")
+    uuid_id = add_master(
+        world,
+        "Portishead/Dummy/01 Mysterons.flac",
+        title="Mysterons",
+        artist="Portishead",
+        album="Dummy",
+    )
     keep = add_master(world, "Radiohead/OK Computer/01 Lucky.flac")
     master = path_of(world, uuid_id)
     rev = revision(world, uuid_id)
@@ -93,8 +120,11 @@ def test_a_one_track_job_deletes_the_master_and_the_catalog_rows(world):
     assert one(world, "SELECT count(*) FROM artists WHERE name = 'Radiohead'")[0] == 1
     # The outcome, and the journal gone after the cleanup.
     assert item(world, op, uuid_id) == {
-        "status": "deleted", "error": None, "tombstone_revision": tomb_rev,
-        "details": [], "lease": BOOT,
+        "status": "deleted",
+        "error": None,
+        "tombstone_revision": tomb_rev,
+        "details": [],
+        "lease": BOOT,
     }
     assert journal(world, uuid_id) is None
     assert one(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == (
@@ -146,14 +176,32 @@ def test_each_boundary_leaves_the_state_recovery_expects(world):
     assert claim["item"]["status"] == "running" and claim["item"]["lease"] == BOOT
 
     j = seen["after_journal"]["journal"]
-    assert {k: j[k] for k in (
-        "owner_id", "operation_uuid", "original_path", "quarantine_path", "base_revision",
-        "src_dev", "src_ino", "src_size", "cover_art_id", "master_missing", "stage",
-    )} == {
-        "owner_id": world.owner, "operation_uuid": op, "original_path": str(master),
-        "quarantine_path": str(quarantine), "base_revision": rev,
-        "src_dev": st.st_dev, "src_ino": st.st_ino, "src_size": st.st_size,
-        "cover_art_id": None, "master_missing": 0,
+    assert {
+        k: j[k]
+        for k in (
+            "owner_id",
+            "operation_uuid",
+            "original_path",
+            "quarantine_path",
+            "base_revision",
+            "src_dev",
+            "src_ino",
+            "src_size",
+            "cover_art_id",
+            "master_missing",
+            "stage",
+        )
+    } == {
+        "owner_id": world.owner,
+        "operation_uuid": op,
+        "original_path": str(master),
+        "quarantine_path": str(quarantine),
+        "base_revision": rev,
+        "src_dev": st.st_dev,
+        "src_ino": st.st_ino,
+        "src_size": st.st_size,
+        "cover_art_id": None,
+        "master_missing": 0,
         "stage": "intent",
     }
     assert seen["after_journal"]["at_original"] and not seen["after_journal"]["at_quarantine"]
@@ -198,8 +246,10 @@ def test_the_quarantine_is_per_owner_and_per_operation(world):
     theirs = add_master(world, "A/a.flac", owner=world.sam)
     op = accept_job(world, (theirs, revision(world, theirs)), owner=world.sam)
     seen = []
-    make_executor(world, seam=lambda name: seen.append(journal(world, theirs))
-                  if name == "after_journal" else None).run_one()
+    make_executor(
+        world,
+        seam=lambda name: seen.append(journal(world, theirs)) if name == "after_journal" else None,
+    ).run_one()
 
     assert Path(seen[0]["quarantine_path"]) == (
         world.music / ".deleting" / str(world.sam) / op / f"{theirs}.flac"
@@ -213,8 +263,9 @@ def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world)
     b = add_master(world, "X/b.flac", title="Bravo")
     c = add_master(world, "X/c.flac", title="Charlie")
     b_bytes = path_of(world, b).read_bytes()
-    op = accept_job(world, (a, revision(world, a)), (b, revision(world, b) - 1),
-                    (c, revision(world, c)))
+    op = accept_job(
+        world, (a, revision(world, a)), (b, revision(world, b) - 1), (c, revision(world, c))
+    )
 
     executor = make_executor(world)
     while executor.run_one():
@@ -227,7 +278,9 @@ def test_a_job_of_three_with_one_conflict_gives_a_truthful_partial_result(world)
     assert sorted(os.listdir(world.root(world.owner) / "X")) == ["b.flac"]
     job = world.db.get_deletion_job(op, owner_id=world.owner)
     assert [(i["uuid_id"], i["status"]) for i in job["items"]] == [
-        (a, "deleted"), (b, "conflict"), (c, "deleted"),
+        (a, "deleted"),
+        (b, "conflict"),
+        (c, "deleted"),
     ]
     assert one(world, "SELECT status FROM deletion_jobs WHERE operation_uuid = ?", (op,)) == (
         "completed",

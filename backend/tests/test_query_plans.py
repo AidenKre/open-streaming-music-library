@@ -34,8 +34,10 @@ def _seed_revisions(db, owner_id, *, tracks=(), tombstones=()):
             conn.executemany(
                 f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
                 f" VALUES (?, {PATH_MARKS}, ?, ?)",
-                [(f"t-{owner_id}-{r}", *path_values(f"/m/{owner_id}/{r}.flac"), r, owner_id)
-                 for r in tracks],
+                [
+                    (f"t-{owner_id}-{r}", *path_values(f"/m/{owner_id}/{r}.flac"), r, owner_id)
+                    for r in tracks
+                ],
             )
             conn.executemany(
                 "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
@@ -62,8 +64,9 @@ def _vm_steps_of_get_changes(db, owner_id, after_revision):
         return conn
 
     with patch("app.database.core.sqlite3.connect", side_effect=counting_connect):
-        changes, latest, _ = db.get_changes(after_revision=after_revision, limit=100,
-                                            owner_id=owner_id)
+        changes, latest, _ = db.get_changes(
+            after_revision=after_revision, limit=100, owner_id=owner_id
+        )
     return steps[0], changes, latest
 
 
@@ -121,6 +124,7 @@ def test_the_latest_revision_is_the_owners_highest_across_tracks_and_tombstones(
 
 # ── an archive's children are found through the whole parent index ──
 
+
 def _traced(db):
     """Patch ``sqlite3.connect`` so every statement the database runs is recorded
     (with its values bound in, ready for EXPLAIN QUERY PLAN)."""
@@ -138,18 +142,25 @@ def _seed_archives(db, owner_id, archives):
         with conn:
             conn.executemany(
                 "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-                " VALUES (?, ?, 0, 0)", [(owner_id, batch) for batch, _, _ in archives])
+                " VALUES (?, ?, 0, 0)",
+                [(owner_id, batch) for batch, _, _ in archives],
+            )
             conn.executemany(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
                 " expected_bytes, expected_sha256, state, lease_boot_id, created_at, updated_at,"
                 " progress_at) VALUES (?, ?, ?, 'a.zip', 0, 10, ?, 'validating', 'boot', 0, 0, 0)",
-                [(owner_id, parent, batch, "0" * 64) for batch, parent, _ in archives])
+                [(owner_id, parent, batch, "0" * 64) for batch, parent, _ in archives],
+            )
             conn.executemany(
                 "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, filename,"
                 " selection_index, member_order_key, state, created_at, updated_at, progress_at)"
                 " VALUES (?, ?, ?, ?, ?, 0, ?, 'validating', 0, 0, 0)",
-                [(owner_id, child, batch, parent, f"{child}.flac", f"{child}.flac")
-                 for batch, parent, children in archives for child in children])
+                [
+                    (owner_id, child, batch, parent, f"{child}.flac", f"{child}.flac")
+                    for batch, parent, children in archives
+                    for child in children
+                ],
+            )
     finally:
         conn.close()
 
@@ -173,17 +184,38 @@ def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db)
 
     statements, tracing = _traced(db)
     with tracing:
-        made = db.ensure_upload_manifest(owner_id=owner, item_uuid=manifest, boot_id="boot",
-                                         review_version=0, members=[("a.flac", 1), ("b.flac", 2)],
-                                         skipped=0, now=1)
-        again = db.ensure_upload_manifest(owner_id=owner, item_uuid=manifest, boot_id="boot",
-                                          review_version=0, members=[], skipped=0, now=1)
+        made = db.ensure_upload_manifest(
+            owner_id=owner,
+            item_uuid=manifest,
+            boot_id="boot",
+            review_version=0,
+            members=[("a.flac", 1), ("b.flac", 2)],
+            skipped=0,
+            now=1,
+        )
+        again = db.ensure_upload_manifest(
+            owner_id=owner,
+            item_uuid=manifest,
+            boot_id="boot",
+            review_version=0,
+            members=[],
+            skipped=0,
+            now=1,
+        )
         children = db.list_upload_children(owner_id=owner, item_uuid=listed)
         changed, _, cancelled_children = db.cancel_upload_item(
-            cancelled, owner_id=owner, from_states=("validating",), now=1)
-        removed = db.fail_upload_validation(owner_id=owner, item_uuid=failed, boot_id="boot",
-                                            review_version=0, error_code="upload_archive_invalid",
-                                            error_message="x", error_retryable=False, now=1)
+            cancelled, owner_id=owner, from_states=("validating",), now=1
+        )
+        removed = db.fail_upload_validation(
+            owner_id=owner,
+            item_uuid=failed,
+            boot_id="boot",
+            review_version=0,
+            error_code="upload_archive_invalid",
+            error_message="x",
+            error_retryable=False,
+            now=1,
+        )
 
     # The answers themselves (unchanged by the index use).
     assert [c["member_order_key"] for c in made] == ["a.flac", "b.flac"] and again == made
@@ -200,8 +232,13 @@ def test_every_lookup_of_an_archives_children_seeks_within_the_parents_batch(db)
             plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
             # Every lookup, the cancel walk included, seeks the parent index: a
             # batch of a bulk upload is never walked to find one archive's children.
-            expected = "idx_upload_items_parent (owner_id=? AND batch_uuid=? AND parent_item_uuid=?)"
-            assert any(expected in step for step in plan if "upload_items" in step), (statement, plan)
+            expected = (
+                "idx_upload_items_parent (owner_id=? AND batch_uuid=? AND parent_item_uuid=?)"
+            )
+            assert any(expected in step for step in plan if "upload_items" in step), (
+                statement,
+                plan,
+            )
     finally:
         conn.close()
 
@@ -226,7 +263,9 @@ def test_a_batchs_count_of_items_by_state_is_answered_from_the_index_alone(db):
         finally:
             conn.close()
         assert any("USING COVERING INDEX idx_upload_items_parent" in step for step in plan), plan
-        assert not any("SCAN upload_items" in step and "COVERING" not in step for step in plan), plan
+        assert not any("SCAN upload_items" in step and "COVERING" not in step for step in plan), (
+            plan
+        )
 
 
 def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_index_alone(db):
@@ -235,7 +274,9 @@ def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_in
     owner = db.owner_id
     batches = [str(uuid.uuid4()) for _ in range(3)]
     for batch in batches:
-        _seed_archive(db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(4)])
+        _seed_archive(
+            db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(4)]
+        )
 
     statements, tracing = _traced(db)
     with tracing:
@@ -252,19 +293,23 @@ def test_the_count_of_items_by_state_for_several_batches_is_answered_from_the_in
     assert not any("SCAN upload_items" in step and "COVERING" not in step for step in plan), plan
 
 
-
 def test_the_count_of_items_held_with_import_failed_reads_only_the_items_to_review(db):
     import uuid
 
     owner = db.owner_id
     batches = [str(uuid.uuid4()) for _ in range(2)]
     for batch in batches:
-        _seed_archive(db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(4)])
+        _seed_archive(
+            db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(4)]
+        )
     conn = _real_connect(db.context.database_path)
     try:
         with conn:
-            conn.execute("UPDATE upload_items SET state = 'review_ready', hold_reason = 'import_failed',"
-                         " error_retryable = 1 WHERE owner_id = ? AND parent_item_uuid IS NOT NULL", (owner,))
+            conn.execute(
+                "UPDATE upload_items SET state = 'review_ready', hold_reason = 'import_failed',"
+                " error_retryable = 1 WHERE owner_id = ? AND parent_item_uuid IS NOT NULL",
+                (owner,),
+            )
     finally:
         conn.close()
 
@@ -282,13 +327,17 @@ def test_the_count_of_items_held_with_import_failed_reads_only_the_items_to_revi
     assert any("USING INDEX idx_upload_items_parent" in step for step in plan), plan
     assert not any("SCAN upload_items" in step for step in plan), plan
 
+
 # ── The batch prune seeks the ledger by purpose; the janitor's expiry read seeks its progress ──
+
 
 def test_the_prune_seeks_each_items_reservations_with_owner_purpose_and_subject_bound(db):
     import uuid
 
     owner, batch = db.owner_id, str(uuid.uuid4())
-    _seed_archive(db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(3)])
+    _seed_archive(
+        db, owner, batch, str(uuid.uuid4()), children=[str(uuid.uuid4()) for _ in range(3)]
+    )
 
     statements, tracing = _traced(db)
     with tracing:
@@ -333,8 +382,10 @@ def _staged_ended_read_plan(db, ended):
     _seed_archives(db, owner, [(str(uuid.uuid4()), str(uuid.uuid4()), ()) for _ in range(ended)])
     conn = _real_connect(db.context.database_path)
     try:
-        conn.execute("UPDATE upload_items SET state = 'imported', result_track_uuid = 't',"
-                     " result_revision = 1, lease_boot_id = NULL, source_path = NULL")
+        conn.execute(
+            "UPDATE upload_items SET state = 'imported', result_track_uuid = 't',"
+            " result_revision = 1, lease_boot_id = NULL, source_path = NULL"
+        )
         conn.commit()
         conn.execute("ANALYZE")
         conn.commit()
@@ -353,16 +404,21 @@ def _staged_ended_read_plan(db, ended):
         conn.close()
 
 
-def test_the_janitors_stage_read_seeks_the_state_index_the_same_way_in_a_small_and_a_large_table(db):
+def test_the_janitors_stage_read_seeks_the_state_index_the_same_way_in_a_small_and_a_large_table(
+    db,
+):
     small = _staged_ended_read_plan(db, 2)
     large = _staged_ended_read_plan(db, 2000)
 
     assert any("idx_upload_items_ended_staged" in step for step in small), small
-    assert not any("SCAN upload_items" in step and "USING INDEX" not in step for step in small), small
+    assert not any("SCAN upload_items" in step and "USING INDEX" not in step for step in small), (
+        small
+    )
     assert small == large
 
 
 # ── The deletion worker's idle poll reads only the pending items ──
+
 
 def _seed_deletion_jobs(db, owner_id, jobs):
     """``jobs``: (operation, created_at, items) triples, all planted over one connection in
@@ -374,18 +430,32 @@ def _seed_deletion_jobs(db, owner_id, jobs):
             conn.executemany(
                 "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash,"
                 " created_at, result_ref) VALUES (?, ?, 'track_deletion', ?, ?, ?)",
-                [(owner_id, operation, "a" * 64, created_at, operation)
-                 for operation, created_at, _ in jobs])
+                [
+                    (owner_id, operation, "a" * 64, created_at, operation)
+                    for operation, created_at, _ in jobs
+                ],
+            )
             conn.executemany(
                 "INSERT INTO deletion_jobs (owner_id, operation_uuid, created_at, status)"
                 " VALUES (?, ?, ?, 'accepted')",
-                [(owner_id, operation, created_at) for operation, created_at, _ in jobs])
+                [(owner_id, operation, created_at) for operation, created_at, _ in jobs],
+            )
             conn.executemany(
                 "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position,"
                 " base_revision, status, tombstone_revision) VALUES (?, ?, ?, ?, 1, ?, ?)",
-                [(owner_id, operation, uuid_id, position, status,
-                  None if status == "pending" else 1)
-                 for operation, _, items in jobs for uuid_id, position, status in items])
+                [
+                    (
+                        owner_id,
+                        operation,
+                        uuid_id,
+                        position,
+                        status,
+                        None if status == "pending" else 1,
+                    )
+                    for operation, _, items in jobs
+                    for uuid_id, position, status in items
+                ],
+            )
     finally:
         conn.close()
 
@@ -396,10 +466,14 @@ def _seed_deletion_job(db, owner_id, operation, created_at, items):
 
 def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
     owner = db.owner_id
-    _seed_deletion_job(db, owner, "op-old", 1,
-                       [(f"done-{n}", n, "deleted") for n in range(300)])
-    _seed_deletion_job(db, owner, "op-new", 2,
-                       [("second", 1, "pending"), ("first", 0, "pending"), ("gone", 2, "deleted")])
+    _seed_deletion_job(db, owner, "op-old", 1, [(f"done-{n}", n, "deleted") for n in range(300)])
+    _seed_deletion_job(
+        db,
+        owner,
+        "op-new",
+        2,
+        [("second", 1, "pending"), ("first", 0, "pending"), ("gone", 2, "deleted")],
+    )
 
     statements, tracing = _traced(db)
     with tracing:
@@ -412,11 +486,13 @@ def test_claiming_the_next_deletion_item_reads_only_pending_items(db):
         plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + poll)]
     finally:
         conn.close()
-    assert ("SEARCH i USING INDEX idx_deletion_job_items_pending"
-            " (owner_id=? AND operation_uuid=?)") in plan, plan
+    assert (
+        "SEARCH i USING INDEX idx_deletion_job_items_pending (owner_id=? AND operation_uuid=?)"
+    ) in plan, plan
 
 
 # ── "is this path taken" is one probe of the unique index ──
+
 
 def _seed_album(db, owner_id, folder, count):
     """``count`` tracks of one owner directly in ``folder``, straight into the table."""
@@ -425,8 +501,10 @@ def _seed_album(db, owner_id, folder, count):
         with conn:
             conn.executemany(
                 f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
-                [(f"{folder}/{n}", *path_values(f"{folder}/{n:05d} Song.flac"), owner_id)
-                 for n in range(count)],
+                [
+                    (f"{folder}/{n}", *path_values(f"{folder}/{n:05d} Song.flac"), owner_id)
+                    for n in range(count)
+                ],
             )
     finally:
         conn.close()
@@ -461,9 +539,16 @@ def _path_questions(db, sam, alex):
         (lambda: db.track_path_in_use(taken.upper(), owner_id=ANY_OWNER), True),
         (lambda: db.track_path_in_use(taken, owner_id=sam), True),
         (lambda: db.track_path_in_use(taken, owner_id=alex), False),
-        (lambda: db.track_path_in_use(taken, owner_id=ANY_OWNER,
-                                      exclude_uuid="/m/sam/Art/Album/3"), False),
-        (lambda: db.track_path_in_use(taken, owner_id=sam, exclude_uuid="/m/sam/Art/Album/4"), True),
+        (
+            lambda: db.track_path_in_use(
+                taken, owner_id=ANY_OWNER, exclude_uuid="/m/sam/Art/Album/3"
+            ),
+            False,
+        ),
+        (
+            lambda: db.track_path_in_use(taken, owner_id=sam, exclude_uuid="/m/sam/Art/Album/4"),
+            True,
+        ),
     ]
 
 
@@ -498,8 +583,10 @@ def test_asking_whether_a_path_is_taken_probes_the_unique_index(db):
     conn = _real_connect(db.context.database_path)
     try:
         for statement in lookups:
-            plan = [row[3].replace("COVERING INDEX", "INDEX")
-                    for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
+            plan = [
+                row[3].replace("COVERING INDEX", "INDEX")
+                for row in conn.execute("EXPLAIN QUERY PLAN " + statement)
+            ]
             # With an owner, with a track left out: always the one probe, never
             # a walk of the owner's tracks or of the table.
             assert plan == [
@@ -510,6 +597,7 @@ def test_asking_whether_a_path_is_taken_probes_the_unique_index(db):
 
 
 # ── the tracks directly in a folder are one probe of the folder index ──
+
 
 def _folder_questions(db, sam, alex):
     album, top = "/m/sam/Art/Album", "/m/sam"
@@ -565,12 +653,14 @@ def test_reading_a_folders_tracks_probes_the_folder_index(db):
             ), (statement, plan)
             assert len(plan) == 3 and plan[1].startswith("SEARCH i USING INDEX"), (statement, plan)
             assert plan[2].startswith(
-                "SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1"), (statement, plan)
+                "SEARCH d USING COVERING INDEX sqlite_autoindex_deletion_journal_1"
+            ), (statement, plan)
     finally:
         conn.close()
 
 
 # ── the storage totals are indexed sums, whatever the size of the tables ──
+
 
 def _storage_totals_plans(db, owner_id):
     """The EXPLAIN QUERY PLAN of every statement ``_storage_totals_in`` runs for the
@@ -579,7 +669,8 @@ def _storage_totals_plans(db, owner_id):
     with tracing:
         db.storage_totals(
             owner_id=owner_id,
-            with_owner=True, default_limit_bytes=10**12,
+            with_owner=True,
+            default_limit_bytes=10**12,
         )
     reads = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
     conn = _real_connect(db.context.database_path)
@@ -604,9 +695,14 @@ def test_the_storage_totals_read_only_through_indexes_and_the_same_way_in_a_larg
     assert large == small
     assert len(large) == 4, large
     reserved, limit, library, counted = ("\n".join(plan) for plan in large)
-    assert "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_purpose" in reserved
+    assert (
+        "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_purpose"
+        in reserved
+    )
     assert "SCAN" not in reserved
-    assert "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_owner" in counted
+    assert (
+        "SEARCH storage_reservations USING COVERING INDEX idx_storage_reservations_owner" in counted
+    )
     assert "SCAN" not in counted
     assert "SEARCH tracks USING COVERING INDEX idx_tracks_owner_size" in library
     assert "SCAN" not in library
@@ -616,19 +712,29 @@ def test_the_storage_totals_read_only_through_indexes_and_the_same_way_in_a_larg
 
 # ── the unfinished deletion job list reads the partial index ──
 
+
 def _unfinished_list_work(db, owner, finished, unfinished):
     """The plan and the VM steps of the first page of the filtered job list,
     after ``finished`` completed jobs and ``unfinished`` accepted ones."""
-    _seed_deletion_jobs(db, owner, [
-        (f"op-{n:06d}", n, [(f"t-{n}", 0, "deleted" if n < finished else "pending")])
-        for n in range(finished + unfinished)])
+    _seed_deletion_jobs(
+        db,
+        owner,
+        [
+            (f"op-{n:06d}", n, [(f"t-{n}", 0, "deleted" if n < finished else "pending")])
+            for n in range(finished + unfinished)
+        ],
+    )
     conn = _real_connect(db.context.database_path)
     try:
         with conn:
-            conn.execute("UPDATE deletion_jobs SET status = 'completed'"
-                         " WHERE owner_id = ? AND created_at < ?", (owner, finished))
+            conn.execute(
+                "UPDATE deletion_jobs SET status = 'completed'"
+                " WHERE owner_id = ? AND created_at < ?",
+                (owner, finished),
+            )
     finally:
         conn.close()
+
     def first_page():
         return db.list_deletion_jobs(owner_id=owner, after=None, limit=26, unfinished=True)
 
@@ -649,8 +755,12 @@ def test_the_unfinished_job_list_costs_the_same_for_a_few_and_for_thousands_of_j
     small = add_test_user(db, "small")
     large = add_test_user(db, "large")
 
-    small_steps, small_page, small_plan = _unfinished_list_work(db, small, finished=0, unfinished=30)
-    large_steps, large_page, large_plan = _unfinished_list_work(db, large, finished=3000, unfinished=30)
+    small_steps, small_page, small_plan = _unfinished_list_work(
+        db, small, finished=0, unfinished=30
+    )
+    large_steps, large_page, large_plan = _unfinished_list_work(
+        db, large, finished=3000, unfinished=30
+    )
 
     assert len(small_page) == len(large_page) == 26
     for plan in (small_plan, large_plan):
@@ -663,6 +773,7 @@ def test_the_unfinished_job_list_costs_the_same_for_a_few_and_for_thousands_of_j
 
 # ── the server's own reads of track metadata ──
 
+
 def _seed_tracks_with_metadata(db, owner_id, n):
     """Plant ``n`` tracks of one owner, each with a ``trackmetadata`` row, by plain
     SQL in one transaction."""
@@ -673,7 +784,12 @@ def _seed_tracks_with_metadata(db, owner_id, n):
                 cursor = conn.execute(
                     f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, revision, owner_id)"
                     f" VALUES (?, {PATH_MARKS}, ?, ?)",
-                    (f"m-{owner_id}-{i}", *path_values(f"/m/{owner_id}/meta/{i}.flac"), i, owner_id),
+                    (
+                        f"m-{owner_id}-{i}",
+                        *path_values(f"/m/{owner_id}/meta/{i}.flac"),
+                        i,
+                        owner_id,
+                    ),
                 )
                 conn.execute(
                     "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art, cover_art_id,"
@@ -715,9 +831,10 @@ def _seed_art_states(db, owner_id, *, waiting, without_art=0, resolved=0):
             if resolved:
                 art_id = conn.execute(
                     "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path)"
-                    " VALUES (?, ?, ?, ?)", (f"sha-{owner_id}", "0", "0", f"/art/{owner_id}.jpg"),
+                    " VALUES (?, ?, ?, ?)",
+                    (f"sha-{owner_id}", "0", "0", f"/art/{owner_id}.jpg"),
                 ).lastrowid
-            kinds = (["waiting"] * waiting + ["none"] * without_art + ["resolved"] * resolved)
+            kinds = ["waiting"] * waiting + ["none"] * without_art + ["resolved"] * resolved
             for i, kind in enumerate(kinds, 1):
                 uuid_id = f"a-{owner_id}-{kind}-{i}"
                 track_id = conn.execute(
@@ -728,8 +845,12 @@ def _seed_art_states(db, owner_id, *, waiting, without_art=0, resolved=0):
                 conn.execute(
                     "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art, cover_art_id,"
                     " cover_art_unusable) VALUES (?, ?, ?, ?, 0)",
-                    (track_id, uuid_id, 0 if kind == "none" else 1,
-                     art_id if kind == "resolved" else None),
+                    (
+                        track_id,
+                        uuid_id,
+                        0 if kind == "none" else 1,
+                        art_id if kind == "resolved" else None,
+                    ),
                 )
     finally:
         conn.close()
@@ -772,6 +893,7 @@ def test_the_art_backfills_read_costs_the_same_in_a_small_and_a_large_library(db
 
 # ── the publish's write transaction costs the same in any library ──
 
+
 def _publish_in_a_world(tmp_path, name, *, tracks, items):
     """A database whose one owner has ``tracks`` tracks (with fingerprints) and ``items``
     waiting items, and a ``moved`` commit; ``publish_upload_commit`` is run on it with every
@@ -792,11 +914,16 @@ def _publish_in_a_world(tmp_path, name, *, tracks, items):
     fill_user(db, owner_id=owner, tracks=tracks, items=items, prints=True)
     commit = prepared_commit(db, music, state="moved")
     from tests.upload_commit_fixtures import journal
+
     row = journal(db, commit)
-    track = Track(uuid_id=row["reserved_track_uuid"], file_path=row["final_path"],
-                  metadata=TrackMetaData(title="Airbag", artist="Radiohead"),
-                  created_at=1_700_000_000, last_updated=1_700_000_000,
-                  audio_identity=identity_from_columns(row))
+    track = Track(
+        uuid_id=row["reserved_track_uuid"],
+        file_path=row["final_path"],
+        metadata=TrackMetaData(title="Airbag", artist="Radiohead"),
+        created_at=1_700_000_000,
+        last_updated=1_700_000_000,
+        audio_identity=identity_from_columns(row),
+    )
 
     statements: list[str] = []
     steps = [0]
@@ -815,15 +942,24 @@ def _publish_in_a_world(tmp_path, name, *, tracks, items):
 
     with patch("app.database.core.sqlite3.connect", side_effect=measuring_connect):
         status, _ = db.publish_upload_commit(
-            owner_id=owner, operation_uuid=commit["op"], track=track, stat=(1000, 1, 1),
-            fingerprinter_present=True, work_removed=True, now=1_700_000_100)
+            owner_id=owner,
+            operation_uuid=commit["op"],
+            track=track,
+            stat=(1000, 1, 1),
+            fingerprinter_present=True,
+            work_removed=True,
+            now=1_700_000_100,
+        )
     conn = open_connection(db.context.database_path)
     try:
         plans = {}
         for s in statements:
             # The full-text index's own reads of its one-row shadow tables are quoted 'main'.name.
-            if (s.startswith(("SELECT", "UPDATE", "DELETE", "INSERT")) and " FROM " in s.upper()
-                    and "'main'." not in s):
+            if (
+                s.startswith(("SELECT", "UPDATE", "DELETE", "INSERT"))
+                and " FROM " in s.upper()
+                and "'main'." not in s
+            ):
                 plans[s] = [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + s)]
     finally:
         conn.close()
@@ -836,7 +972,8 @@ def _shape(statement):
 
 
 def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_large_library(
-        tmp_path, record_property):
+    tmp_path, record_property
+):
     small = _publish_in_a_world(tmp_path, "small", tracks=5, items=3)
     large = _publish_in_a_world(tmp_path, "large", tracks=5_000, items=200)
 
@@ -848,7 +985,8 @@ def test_the_publish_runs_the_same_statements_through_indexes_in_a_small_and_a_l
             assert not any(line.startswith("SCAN") for line in plan), (statement, plan)
     assert [_shape(s) for s in large[1]] == [_shape(s) for s in small[1]]
     assert [[_shape(line) for line in plan] for plan in large[3].values()] == [
-        [_shape(line) for line in plan] for plan in small[3].values()]
+        [_shape(line) for line in plan] for plan in small[3].values()
+    ]
     # 5,000 tracks against 5: a walk over a table would cost thousands of steps more.
     assert abs(large[2] - small[2]) <= 50, (small[2], large[2])
     record_property("publish_steps_small", small[2])
@@ -876,7 +1014,9 @@ def test_the_children_still_holding_a_file_are_read_through_the_parent_index(db)
         plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + lookups[0])]
     finally:
         conn.close()
-    assert any("SEARCH upload_items" in step and "idx_upload_items_parent" in step for step in plan), plan
+    assert any(
+        "SEARCH upload_items" in step and "idx_upload_items_parent" in step for step in plan
+    ), plan
     assert not any("SCAN upload_items" in step for step in plan), plan
 
 
@@ -893,7 +1033,8 @@ def test_the_art_index_serves_every_statement_the_art_code_runs_on_the_commit_jo
             " base_review_version, reserved_track_uuid, edits, write_tags,"
             " acknowledged_duplicates, source_path, cover_art_id, created_at, updated_at)"
             " VALUES (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', 'in/one.flac', ?, 1, 1)",
-            (owner, str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), art_id))
+            (owner, str(uuid.uuid4()), str(uuid.uuid4()), str(uuid.uuid4()), art_id),
+        )
         conn.commit()
     finally:
         conn.close()
@@ -902,7 +1043,8 @@ def test_the_art_index_serves_every_statement_the_art_code_runs_on_the_commit_jo
     with tracing:
         deleted_any = db.delete_cover_art(art_id, owner_id=ANY_OWNER, keep_if_journaled="any")
         deleted_other = db.delete_cover_art(
-            art_id, owner_id=ANY_OWNER, keep_if_journaled=(owner, str(uuid.uuid4())))
+            art_id, owner_id=ANY_OWNER, keep_if_journaled=(owner, str(uuid.uuid4()))
+        )
 
     assert (deleted_any, deleted_other) == (False, False)
     journal_statements = [s for s in statements if "upload_commit_journal" in s]
@@ -913,8 +1055,12 @@ def test_the_art_index_serves_every_statement_the_art_code_runs_on_the_commit_jo
             plan = [row[3] for row in conn.execute("EXPLAIN QUERY PLAN " + statement)]
             assert any("idx_upload_journal_art" in line for line in plan), (statement, plan)
             # The plan names the journal by its own name or by the alias the statement gives it.
-            journal_scans = [line for line in plan if line.startswith("SCAN ")
-                             and line.split()[1] in ("upload_commit_journal", "j", "o")]
+            journal_scans = [
+                line
+                for line in plan
+                if line.startswith("SCAN ")
+                and line.split()[1] in ("upload_commit_journal", "j", "o")
+            ]
             assert not journal_scans, (statement, plan)
     finally:
         conn.close()

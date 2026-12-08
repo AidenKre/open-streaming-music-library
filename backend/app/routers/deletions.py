@@ -62,9 +62,7 @@ def require_library_delete_enabled(request: Request) -> None:
 )
 def preview_deletion(
     library: Library = Depends(current_library),
-    body: DeletionPreviewRequest = Depends(
-        json_body(DeletionPreviewRequest, DELETION_BODY_LIMIT)
-    ),
+    body: DeletionPreviewRequest = Depends(json_body(DeletionPreviewRequest, DELETION_BODY_LIMIT)),
 ):
     return deletion_rules.preview(library, body)
 

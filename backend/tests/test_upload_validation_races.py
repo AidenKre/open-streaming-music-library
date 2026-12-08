@@ -59,6 +59,7 @@ def _source_given_back(env, staged):
 
 # ── cancel ────────────────────────────────────────────────────────────────
 
+
 def test_a_review_ready_item_can_be_cancelled_and_its_bytes_are_given_back(env):
     staged = env.stage()
     env.worker().process_one()
@@ -111,9 +112,13 @@ def test_a_cancelled_check_leaves_no_entry_in_the_token_map(env):
     assert env.tokens.cancel(key) is False  # no entry is left
 
     other = env.stage()
-    assert env.worker().process_one() == "review_ready"  # the queued first item, under a fresh token
+    assert (
+        env.worker().process_one() == "review_ready"
+    )  # the queued first item, under a fresh token
     assert item_row(env.db, staged)["state"] == "review_ready"
-    assert env.worker().process_one() == "review_ready"  # the next item is not handed the cancelled token
+    assert (
+        env.worker().process_one() == "review_ready"
+    )  # the next item is not handed the cancelled token
     assert item_row(env.db, other)["state"] == "review_ready"
     assert env.tokens.cancel(validation_token_key(env.admin, other["item_uuid"])) is False
 
@@ -161,7 +166,11 @@ def test_cancel_never_removes_a_recorded_path_outside_the_uploads_tree(env, tmp_
     env.worker().process_one()
     outside = tmp_path / "elsewhere.flac"
     outside.write_bytes(b"not ours")
-    sql(env.db, "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?", (str(outside), staged["item_uuid"]))
+    sql(
+        env.db,
+        "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
+        (str(outside), staged["item_uuid"]),
+    )
 
     assert env.delete(staged).status_code == 200
 
@@ -170,11 +179,15 @@ def test_cancel_never_removes_a_recorded_path_outside_the_uploads_tree(env, tmp_
 
 # ── stale results ─────────────────────────────────────────────────────────
 
+
 def test_a_result_for_an_older_review_version_is_dropped_and_the_item_revalidated(env):
     staged = env.stage()
     probe = FakeProbe()
-    probe.mid = lambda: sql(env.db, "UPDATE upload_items SET review_version = 1 WHERE item_uuid = ?",
-                            (staged["item_uuid"],))
+    probe.mid = lambda: sql(
+        env.db,
+        "UPDATE upload_items SET review_version = 1 WHERE item_uuid = ?",
+        (staged["item_uuid"],),
+    )
     worker = env.worker(probe=probe)
 
     worker.process_one()
@@ -183,14 +196,20 @@ def test_a_result_for_an_older_review_version_is_dropped_and_the_item_revalidate
     assert (row["state"], row["review_version"], row["lease_boot_id"]) == ("validating", 1, None)
     _nothing_written(env, staged)
     worker.process_one()
-    assert (item_row(env.db, staged)["state"], item_row(env.db, staged)["review_version"]) == ("review_ready", 1)
+    assert (item_row(env.db, staged)["state"], item_row(env.db, staged)["review_version"]) == (
+        "review_ready",
+        1,
+    )
 
 
 def test_a_result_whose_lease_was_taken_away_is_dropped(env):
     staged = env.stage()
     probe = FakeProbe()
-    probe.mid = lambda: sql(env.db, "UPDATE upload_items SET lease_boot_id = ? WHERE item_uuid = ?",
-                            (DEAD_BOOT, staged["item_uuid"]))
+    probe.mid = lambda: sql(
+        env.db,
+        "UPDATE upload_items SET lease_boot_id = ? WHERE item_uuid = ?",
+        (DEAD_BOOT, staged["item_uuid"]),
+    )
 
     env.worker(probe=probe).process_one()
 
@@ -223,8 +242,12 @@ def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env, error)
     its staged bytes and quota row are not held until the 7-day expiry."""
     staged = env.stage()
     code, retryable = error
-    sql(env.db, "UPDATE upload_items SET state = 'failed', error_code = ?, error_message = 'x',"
-                " error_retryable = ? WHERE item_uuid = ?", (code, retryable, staged["item_uuid"]))
+    sql(
+        env.db,
+        "UPDATE upload_items SET state = 'failed', error_code = ?, error_message = 'x',"
+        " error_retryable = ? WHERE item_uuid = ?",
+        (code, retryable, staged["item_uuid"]),
+    )
     assert source_rows(env.db, staged) != []
 
     response = env.delete(staged)
@@ -239,14 +262,23 @@ def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env, error)
 @pytest.mark.parametrize("state", ["committing", "imported", "duplicate", "expired"])
 def test_other_states_still_refuse_a_cancel(env, state):
     staged = env.stage()
-    extra = {"imported": ", result_track_uuid = 'x', result_revision = 1",
-             "duplicate": ", result_track_uuid = 'x', duplicate_kind = 'exact'",
-             "expanded": ", kind = 'zip'"}.get(state, "")
-    sql(env.db, f"UPDATE upload_items SET state = ?{extra} WHERE item_uuid = ?", (state, staged["item_uuid"]))
+    extra = {
+        "imported": ", result_track_uuid = 'x', result_revision = 1",
+        "duplicate": ", result_track_uuid = 'x', duplicate_kind = 'exact'",
+        "expanded": ", kind = 'zip'",
+    }.get(state, "")
+    sql(
+        env.db,
+        f"UPDATE upload_items SET state = ?{extra} WHERE item_uuid = ?",
+        (state, staged["item_uuid"]),
+    )
 
     response = env.delete(staged)
 
-    assert (response.status_code, response.json()["detail"]["error"]) == (409, "upload_item_not_cancellable")
+    assert (response.status_code, response.json()["detail"]["error"]) == (
+        409,
+        "upload_item_not_cancellable",
+    )
     assert staged["source"].exists()
 
 

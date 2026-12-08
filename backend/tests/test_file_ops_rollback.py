@@ -11,7 +11,9 @@ from app.services import file_ops
 
 
 def _files(root: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()}
+    return {
+        str(p.relative_to(root)): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file()
+    }
 
 
 def _moved(tmp_path):
@@ -58,7 +60,9 @@ def test_a_file_already_at_the_original_path_is_kept_and_so_is_the_moved_one(tmp
     }
 
 
-def test_a_move_back_that_the_disk_refuses_leaves_the_file_at_the_destination(tmp_path, monkeypatch):
+def test_a_move_back_that_the_disk_refuses_leaves_the_file_at_the_destination(
+    tmp_path, monkeypatch
+):
     original, destination = _moved(tmp_path)
     tried = []
 
@@ -98,7 +102,9 @@ def test_a_move_through_an_opened_folder_goes_back_into_that_folder(tmp_path, mo
     opened = os.open(song.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         source = file_ops.OpenedSource(song, opened, song.name, ())
-        assert file_ops.move_file(song, destination, source=source) == file_ops.MoveResult(moved=False)
+        assert file_ops.move_file(song, destination, source=source) == file_ops.MoveResult(
+            moved=False
+        )
     finally:
         os.close(opened)
 

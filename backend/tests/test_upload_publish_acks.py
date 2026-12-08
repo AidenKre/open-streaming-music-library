@@ -12,8 +12,12 @@ from tests.upload_publish_fixtures import import_item, library_track, prepared_c
 from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, new_uuid, print_of
 
-TABLES = ("upload_commit_journal", "upload_items", "upload_item_acknowledgements",
-          "track_duplicate_candidates")
+TABLES = (
+    "upload_commit_journal",
+    "upload_items",
+    "upload_item_acknowledgements",
+    "track_duplicate_candidates",
+)
 
 
 def preflight(db, commit):
@@ -38,20 +42,27 @@ def test_directly_acknowledged_library_track(db, music):
 def test_staged_item_acknowledges_only_when_imported_with_that_result(db, music):
     t = library_track(db, music)
     published = import_item(db, music, t)
-    assert preflight(db, prepared_commit(db, music, acks={"staged_items": [published["item_uuid"]]})) == []
+    assert (
+        preflight(db, prepared_commit(db, music, acks={"staged_items": [published["item_uuid"]]}))
+        == []
+    )
 
 
 def test_listed_staged_item_not_imported_acknowledges_nothing(db, music):
     t = library_track(db, music)
     pending = import_item(db, music, t, state="review_ready")
-    assert preflight(db, prepared_commit(db, music, acks={"staged_items": [pending["item_uuid"]]})) == [t]
+    assert preflight(
+        db, prepared_commit(db, music, acks={"staged_items": [pending["item_uuid"]]})
+    ) == [t]
 
 
 def test_imported_staged_item_with_another_result_acknowledges_nothing(db, music):
     t = library_track(db, music)
     other = library_track(db, music, b"different")
     published = import_item(db, music, other)
-    assert preflight(db, prepared_commit(db, music, acks={"staged_items": [published["item_uuid"]]})) == [t]
+    assert preflight(
+        db, prepared_commit(db, music, acks={"staged_items": [published["item_uuid"]]})
+    ) == [t]
 
 
 def test_symmetric_acknowledgement_lists_this_item(db, music):
@@ -78,8 +89,9 @@ def test_symmetric_rows_of_an_item_that_did_not_publish_do_not_count(db, music):
 def test_mixed_rules_leave_only_the_unacknowledged_track(db, music):
     direct, staged_t, sym_t, open_t = (library_track(db, music) for _ in range(4))
     published = import_item(db, music, staged_t)
-    commit = prepared_commit(db, music, acks={"library_tracks": [direct],
-                                              "staged_items": [published["item_uuid"]]})
+    commit = prepared_commit(
+        db, music, acks={"library_tracks": [direct], "staged_items": [published["item_uuid"]]}
+    )
     import_item(db, music, sym_t, acks_for=(commit["item_uuid"],))
     assert preflight(db, commit) == [open_t]
 
@@ -96,15 +108,28 @@ def test_pending_without_digest_and_missing_identity_do_not_match(db, music):
 
 
 def test_fingerprint_only_match_is_never_returned(db, music):
-    print_identity = AudioIdentity(exact=exact_for(b"audio-A"), fingerprint=print_of(),
-                                   tool_versions="ffmpeg 8.1", computed_at=1700)
+    print_identity = AudioIdentity(
+        exact=exact_for(b"audio-A"),
+        fingerprint=print_of(),
+        tool_versions="ffmpeg 8.1",
+        computed_at=1700,
+    )
     commit = prepared_commit(db, music, identity=print_identity)
     cols = identity_to_columns(print_identity)
     t = library_track(db, music, b"different-audio", identity={"fp_state": "current"})
-    sql(db, "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-        (t, cols["fp_backend"], cols["fp_algorithm"], cols["fp_duration_s"], cols["fp_item_count"],
-         cols["fp_data"]))
+    sql(
+        db,
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
+        " VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            t,
+            cols["fp_backend"],
+            cols["fp_algorithm"],
+            cols["fp_duration_s"],
+            cols["fp_item_count"],
+            cols["fp_data"],
+        ),
+    )
     assert preflight(db, commit) == []
 
 
@@ -125,8 +150,14 @@ def test_foreign_acknowledgements_acknowledge_nothing(db, music):
     mine = library_track(db, music)
     theirs = library_track(db, music, owner_id=other)
     their_item = import_item(db, music, theirs, owner_id=other)
-    commit = prepared_commit(db, music, acks={"library_tracks": [theirs, new_uuid()],
-                                              "staged_items": [their_item["item_uuid"], new_uuid()]})
+    commit = prepared_commit(
+        db,
+        music,
+        acks={
+            "library_tracks": [theirs, new_uuid()],
+            "staged_items": [their_item["item_uuid"], new_uuid()],
+        },
+    )
     assert preflight(db, commit) == [mine]
 
 
@@ -143,20 +174,30 @@ def test_foreign_item_acknowledgement_rows_do_not_acknowledge_my_match(db, music
 def test_foreign_item_claiming_my_track_uuid_does_not_acknowledge_it(db, music):
     other = add_test_user(db, "bob")
     mine = library_track(db, music)
-    foreign_item = import_item(db, music, mine, owner_id=other)  # Bob's item "published" Alice's uuid
+    foreign_item = import_item(
+        db, music, mine, owner_id=other
+    )  # Bob's item "published" Alice's uuid
     commit = prepared_commit(db, music, acks={"staged_items": [foreign_item["item_uuid"]]})
     assert preflight(db, commit) == [mine]
     commit2 = prepared_commit(db, music)
-    sql(db, "UPDATE upload_items SET result_track_uuid = ? WHERE owner_id = ? AND item_uuid = ?",
-        (mine, other, foreign_item["item_uuid"]))
-    sql(db, "INSERT INTO upload_item_acknowledgements VALUES (?, ?, 'staged_item', ?)",
-        (other, foreign_item["item_uuid"], commit2["item_uuid"]))
+    sql(
+        db,
+        "UPDATE upload_items SET result_track_uuid = ? WHERE owner_id = ? AND item_uuid = ?",
+        (mine, other, foreign_item["item_uuid"]),
+    )
+    sql(
+        db,
+        "INSERT INTO upload_item_acknowledgements VALUES (?, ?, 'staged_item', ?)",
+        (other, foreign_item["item_uuid"], commit2["item_uuid"]),
+    )
     assert preflight(db, commit2) == [mine]
 
 
 def test_unknown_unrelated_acknowledgements_change_nothing(db, music):
     t = library_track(db, music)
-    commit = prepared_commit(db, music, acks={"library_tracks": [new_uuid()], "staged_items": [new_uuid()]})
+    commit = prepared_commit(
+        db, music, acks={"library_tracks": [new_uuid()], "staged_items": [new_uuid()]}
+    )
     assert preflight(db, commit) == [t]
 
 
@@ -164,7 +205,9 @@ def test_none_for_unknown_foreign_and_unprepared_operations(db, music):
     library_track(db, music)
     other = add_test_user(db, "bob")
     commit = prepared_commit(db, music)
-    assert db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=new_uuid()) is None
+    assert (
+        db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=new_uuid()) is None
+    )
     assert db.upload_commit_preflight(owner_id=other, operation_uuid=commit["op"]) is None
     for state in ("committing", "moved", "imported", "duplicate_conflict", "failed"):
         assert preflight(db, prepared_commit(db, music, state=state)) is None

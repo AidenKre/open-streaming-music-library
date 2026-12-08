@@ -10,7 +10,13 @@ DELETION_ITEM_TERMINAL_STATES = ("deleted", "already_deleted", "conflict", "busy
 # Closed vocabularies of the deletion job read model: nothing outside
 # these lists is ever echoed to a client.
 ITEM_ERROR_CODES = (
-    "not_found", "conflict", "busy", "path_rejected", "rename", "recovery_required",
-    "internal_error", "permission_refused",
+    "not_found",
+    "conflict",
+    "busy",
+    "path_rejected",
+    "rename",
+    "recovery_required",
+    "internal_error",
+    "permission_refused",
 )
 ITEM_DETAIL_CODES = ("master_missing", "storage_cleanup_pending")

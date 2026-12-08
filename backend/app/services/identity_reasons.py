@@ -73,7 +73,8 @@ def reason_for_capture_exception(e: Exception) -> tuple[str, Optional[str], Opti
 
 
 _CONTENT_FAILURES = frozenset(
-    {REASON_DECODE_ERROR, REASON_PROBE_ERROR, REASON_OUTPUT_ERROR, REASON_MASTER_MISSING})
+    {REASON_DECODE_ERROR, REASON_PROBE_ERROR, REASON_OUTPUT_ERROR, REASON_MASTER_MISSING}
+)
 
 
 # Parsing values already read into memory from the stored row: no I/O, so the same

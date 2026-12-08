@@ -43,9 +43,20 @@ BUSY_BODY = {
 
 def _add_track(client, path, *, codec="aac", write=None):
     return library_track(
-        client.app.state.admin_library, path, title="Old", artist="Art", album=None,
-        track_number=None, disc_number=None, codec=codec, duration=0.3, bitrate_kbps=128.0,
-        sample_rate_hz=44100, channels=2, write=write)
+        client.app.state.admin_library,
+        path,
+        title="Old",
+        artist="Art",
+        album=None,
+        track_number=None,
+        disc_number=None,
+        codec=codec,
+        duration=0.3,
+        bitrate_kbps=128.0,
+        sample_rate_hz=44100,
+        channels=2,
+        write=write,
+    )
 
 
 def _add_audio_track(client, tmp_path):
@@ -137,7 +148,8 @@ def test_behind_a_running_interactive_job_the_edit_answers_server_busy_after_the
         pool = client.app.state.work_pool
         pool.set_budget(0)
         running = pool.acquire(
-            WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False)
+            WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False
+        )
         clock, spy, asked = _watch_the_pool_wait(monkeypatch, pool)
         side = {}
         edit = side_edit = None
@@ -149,9 +161,12 @@ def test_behind_a_running_interactive_job_the_edit_answers_server_busy_after_the
             assert asked[0] == 0.2
             # An edit of the same track, which takes the track lock, completes
             # while this edit waits for its slot.
-            side_edit = requests.submit(lambda: client.patch(
-                f"/tracks/{track.uuid_id}",
-                json={"base_revision": track.revision, "title": "Side"}))
+            side_edit = requests.submit(
+                lambda: client.patch(
+                    f"/tracks/{track.uuid_id}",
+                    json={"base_revision": track.revision, "title": "Side"},
+                )
+            )
             side["r"] = side_edit.result(timeout=5)
             side["done_while_waiting"] = not edit.done()
 
@@ -183,8 +198,10 @@ def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_se
     tmp_path, monkeypatch, open_app_client
 ):
     monkeypatch.setattr(tracks_router, "TAG_EDIT_SLOT_WAIT_S", 0.2)
-    with open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client, \
-            ThreadPoolExecutor(max_workers=1) as requests:
+    with (
+        open_app_client(env={"WORK_POOL_MAX_SLOTS": "1"}) as client,
+        ThreadPoolExecutor(max_workers=1) as requests,
+    ):
         track = _add_audio_track(client, tmp_path)
         master_bytes = track.file_path.read_bytes()
         pool = client.app.state.work_pool
@@ -237,14 +254,16 @@ def test_with_the_watcher_off_the_import_stop_flag_exists_and_ends_a_waiting_edi
         pool = client.app.state.work_pool
         pool.set_budget(0)
         running = pool.acquire(
-            WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False)
+            WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False
+        )
         clock, spy, asked = _watch_the_pool_wait(monkeypatch, pool)
         answers = []
         waiting = None
         with ThreadPoolExecutor(max_workers=1) as requests:
             try:
                 waiting = requests.submit(
-                    lambda: answers.append(_master_edit(client, str(uuid.uuid4()))))
+                    lambda: answers.append(_master_edit(client, str(uuid.uuid4())))
+                )
                 assert spy.entered.wait(5)
                 assert _waiting_edits(pool) == 1
                 assert not waiting.done()
@@ -272,7 +291,8 @@ def test_a_db_only_edit_takes_no_slot(monkeypatch, open_app_client, tmp_path):
         sources = _record_acquires(monkeypatch, client.app.state.work_pool)
 
         r = client.patch(
-            f"/tracks/{track.uuid_id}", json={"base_revision": track.revision, "title": "New"})
+            f"/tracks/{track.uuid_id}", json={"base_revision": track.revision, "title": "New"}
+        )
 
     assert r.status_code == 200
     assert sources == []
@@ -319,9 +339,15 @@ _SOME = "00000000-0000-4000-8000-000000000001"
     ("raised", "status"),
     [
         (RevisionConflict(_SOME, 1, 7), 409),
-        (InsufficientStorage(
-            "insufficient_storage", "Not enough free disk space on the server: 2.0 KB needed.",
-            needed=2048, available=0), 507),
+        (
+            InsufficientStorage(
+                "insufficient_storage",
+                "Not enough free disk space on the server: 2.0 KB needed.",
+                needed=2048,
+                available=0,
+            ),
+            507,
+        ),
         (TagEditDiskFull(), 507),
         (NameInUse(), 409),
         (TrackPendingDeletion(_SOME), 409),
@@ -329,8 +355,13 @@ _SOME = "00000000-0000-4000-8000-000000000001"
         (RuntimeError("unexpected"), None),
     ],
     ids=[
-        "revision-conflict", "storage-refused", "disk-full", "name-in-use",
-        "pending-deletion", "not-found", "unexpected",
+        "revision-conflict",
+        "storage-refused",
+        "disk-full",
+        "name-in-use",
+        "pending-deletion",
+        "not-found",
+        "unexpected",
     ],
 )
 def test_every_error_path_releases_the_slot(raised, status, monkeypatch, open_app_client):
@@ -363,7 +394,8 @@ def test_the_busy_body_has_the_keys_of_its_answer_keys_entry(monkeypatch, open_a
         pool = client.app.state.work_pool
         pool.set_budget(0)
         running = pool.acquire(
-            WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False)
+            WorkLevel.INTERACTIVE, source="upload_check", should_stop=lambda: False
+        )
         clock, spy, asked = _watch_the_pool_wait(monkeypatch, pool)
         edit = None
         try:

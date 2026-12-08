@@ -55,6 +55,7 @@ class SignalProbe(FakeProbe):
 
 # ── the thread ────────────────────────────────────────────────────────────
 
+
 def test_the_thread_validates_what_is_queued_and_stops_on_request(db, root, check_pool):
     staged = stage_item(db, root)
     finished = threading.Event()
@@ -106,7 +107,11 @@ def test_a_stop_during_a_process_step_kills_it_and_writes_nothing(db, root):
     assert registry.killed == [call["job_id"]]
     assert outcome == "interrupted"
     row = item_row(db, staged)
-    assert (row["state"], row["duplicate_report"], row["detected_metadata"]) == ("validating", None, None)
+    assert (row["state"], row["duplicate_report"], row["detected_metadata"]) == (
+        "validating",
+        None,
+        None,
+    )
 
 
 def test_a_worker_never_started_joins_at_once(db, root):
@@ -128,6 +133,7 @@ def test_a_second_start_is_an_error(db, root, check_pool):
 
 # ── the startup reclaim step ──────────────────────────────────────────────
 
+
 def test_the_reclaim_step_requeues_only_items_left_by_a_dead_process(db, root):
     dead = stage_item(db, root, lease=DEAD_BOOT)
     mine = stage_item(db, root, lease=BOOT)
@@ -145,6 +151,7 @@ def test_the_reclaim_step_requeues_only_items_left_by_a_dead_process(db, root):
 
 # ── the app's lifespan ────────────────────────────────────────────────────
 
+
 def test_the_worker_is_off_unless_enabled(configure_app):
     with TestClient(configure_app().app) as c:
         assert c.app.state.upload_validation_worker is None
@@ -161,7 +168,9 @@ def test_the_enabled_worker_runs_while_the_app_runs_and_stops_with_it(configure_
     assert not _lock_is_held(tmp_path / "data")
 
 
-def test_the_reclaim_step_runs_after_the_receipts_and_before_the_reservations(configure_app, monkeypatch):
+def test_the_reclaim_step_runs_after_the_receipts_and_before_the_reservations(
+    configure_app, monkeypatch
+):
     main = configure_app()
     captured = capture_steps(main, monkeypatch)
     with TestClient(main.app):
@@ -224,11 +233,14 @@ def fake_validation(monkeypatch):
 
 
 def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
-        configure_app, fake_validation, monkeypatch):
+    configure_app, fake_validation, monkeypatch
+):
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
     real_recovery = main.run_startup_recovery
-    real = {name: getattr(identity_worker_mod.AudioIdentityWorker, name)
-            for name in ("start", "request_stop", "join")}
+    real = {
+        name: getattr(identity_worker_mod.AudioIdentityWorker, name)
+        for name in ("start", "request_stop", "join")
+    }
 
     def recovery(steps):
         fake_validation.events.append("recovery")
@@ -238,6 +250,7 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         def wrapper(self, *args, **kwargs):
             fake_validation.events.append(f"identity {name}")
             return real[name](self, *args, **kwargs)
+
         return wrapper
 
     monkeypatch.setattr(main, "run_startup_recovery", recovery)
@@ -250,7 +263,9 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         assert worker.kwargs["boot_id"] == c.app.state.boot_id
         assert worker.kwargs["tokens"] is c.app.state.upload_cancel_tokens
         assert worker.kwargs["fingerprinter"] is c.app.state.fingerprinter
-        assert worker.kwargs["registry"] is not c.app.state.identity_registry  # its own kill registry
+        assert (
+            worker.kwargs["registry"] is not c.app.state.identity_registry
+        )  # its own kill registry
 
     events = fake_validation.events
     assert events.index("recovery") < events.index("validation start")
@@ -258,7 +273,9 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
     assert events.index("validation join") < events.index("identity join")
 
 
-def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(configure_app, fake_validation, tmp_path):
+def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(
+    configure_app, fake_validation, tmp_path
+):
     with TestClient(configure_app(env=ON).app):
         worker = fake_validation.instances[0]
         worker.join_ends_thread = False
@@ -270,7 +287,8 @@ def test_the_instance_lock_is_kept_until_a_slow_validation_worker_ends(configure
 
 
 def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
-        configure_app, fake_validation, monkeypatch, tmp_path):
+    configure_app, fake_validation, monkeypatch, tmp_path
+):
     def failing_start(self):
         raise RuntimeError("identity worker could not start")
 
@@ -291,9 +309,17 @@ def test_a_completed_transfer_wakes_the_worker(configure_app, fake_validation):
     from tests.upload_stream import put
 
     data = b"0123456789"
-    body = {"batch_uuid": "b1000000-0000-4000-8000-000000000001", "items": [{
-        "item_uuid": "b1000000-0000-4000-8000-000000000002", "filename": "a.flac",
-        "byte_length": len(data), "sha256": hashlib.sha256(data).hexdigest()}]}
+    body = {
+        "batch_uuid": "b1000000-0000-4000-8000-000000000001",
+        "items": [
+            {
+                "item_uuid": "b1000000-0000-4000-8000-000000000002",
+                "filename": "a.flac",
+                "byte_length": len(data),
+                "sha256": hashlib.sha256(data).hexdigest(),
+            }
+        ],
+    }
     from tests.conftest import bearer, log_in
 
     with TestClient(configure_app(env=ON).app) as c:
@@ -311,7 +337,8 @@ def test_a_completed_transfer_wakes_the_worker(configure_app, fake_validation):
 # ── the identity worker switched off ──────────────────────────────────────
 
 IDENTITY_OFF_WARNING = (
-    "The identity worker is off: copies of tracks that have no audio hash yet cannot be found.")
+    "The identity worker is off: copies of tracks that have no audio hash yet cannot be found."
+)
 
 
 def _identity_off_lines(caplog):
@@ -319,19 +346,23 @@ def _identity_off_lines(caplog):
 
 
 def test_with_the_identity_worker_off_start_up_warns_once_and_the_checker_knows(
-        configure_app, fake_validation, caplog):
+    configure_app, fake_validation, caplog
+):
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "false"})
 
     with caplog.at_level(logging.DEBUG):
         with TestClient(main.app):
             kwargs = [worker.kwargs for worker in fake_validation.instances]
 
-    assert [(r.name, r.levelno) for r in _identity_off_lines(caplog)] == [("uvicorn.error", logging.WARNING)]
+    assert [(r.name, r.levelno) for r in _identity_off_lines(caplog)] == [
+        ("uvicorn.error", logging.WARNING)
+    ]
     assert kwargs and all(k["identity_worker_enabled"] is False for k in kwargs)
 
 
 def test_with_the_identity_worker_on_start_up_does_not_warn_and_the_checker_knows(
-        configure_app, fake_validation, caplog):
+    configure_app, fake_validation, caplog
+):
     main = configure_app(env={**ON, "ENABLE_IDENTITY_WORKER": "true"})
 
     with caplog.at_level(logging.DEBUG):

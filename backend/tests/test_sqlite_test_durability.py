@@ -119,8 +119,8 @@ def test_the_purges_compacting_connection_does_not_sync_in_an_ordinary_test(tmp_
 
 @pytest.mark.real_sqlite_durability
 def test_under_the_opt_out_the_purges_compacting_connection_keeps_the_products_settings(
-        tmp_path, monkeypatch):
+    tmp_path, monkeypatch
+):
     seen = _settings_of_the_purges_compacting_connection(tmp_path, monkeypatch)
 
     assert seen == {"synchronous": SYNCHRONOUS_FULL, "fullfsync": 1}
-

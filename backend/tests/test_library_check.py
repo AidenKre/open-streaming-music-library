@@ -28,8 +28,12 @@ def test_a_user_missing_from_the_reach_gets_no_unused_list_and_is_not_checked_in
 
     out = io.StringIO()
     in_full = check_library(
-        db, settings, db.get_user(sam), ReportOutput(out), TrackReach(set(), frozenset()),
-        now=4_000_000_000  # every file is old
+        db,
+        settings,
+        db.get_user(sam),
+        ReportOutput(out),
+        TrackReach(set(), frozenset()),
+        now=4_000_000_000,  # every file is old
     )
 
     assert "\tunused\t" not in out.getvalue(), out.getvalue()

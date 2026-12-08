@@ -25,8 +25,15 @@ from tests.lastfm_secrets import assert_no_secret, valid_env
 
 ZERO = {"pending": 0, "sent": 0, "ignored": 0, "failed": 0, "dropped": 0}
 KEYS = {
-    "service", "state", "needs_reconnect", "account_name", "connection_id",
-    "approval_expires_at", "counts", "recent_problems", "last_success_at",
+    "service",
+    "state",
+    "needs_reconnect",
+    "account_name",
+    "connection_id",
+    "approval_expires_at",
+    "counts",
+    "recent_problems",
+    "last_success_at",
     "app_name",
 }
 
@@ -56,7 +63,9 @@ def _status(rig, headers=None):
 
 
 @pytest.mark.parametrize("server_state", ["off", "running", "stopped"])
-def test_a_user_who_never_connected_gets_the_null_body_in_every_server_state(lastfm_apps, server_state):
+def test_a_user_who_never_connected_gets_the_null_body_in_every_server_state(
+    lastfm_apps, server_state
+):
     with shared_rig(lastfm_apps, server_state) as rig:
         assert _status(rig) == _never_connected(server_state)
 
@@ -81,7 +90,9 @@ def test_the_status_reads_the_stored_connection_while_off(lastfm_apps):
     "server_state, available",
     [("off", False), ("running", True), ("stopped", False)],  # stopped = invalid config at startup
 )
-def test_last_fm_is_available_when_enabled_and_validly_configured(lastfm_apps, server_state, available):
+def test_last_fm_is_available_when_enabled_and_validly_configured(
+    lastfm_apps, server_state, available
+):
     with shared_rig(lastfm_apps, server_state) as rig:
         assert lastfm_available(rig.state) is available
 
@@ -140,7 +151,9 @@ def test_an_opted_in_account_is_enabled(lastfm_apps):
         body = _status(rig)
 
         assert (body["state"], body["connection_id"], body["needs_reconnect"]) == (
-            "enabled", connection_id, False,
+            "enabled",
+            connection_id,
+            False,
         )
 
 
@@ -154,7 +167,9 @@ def test_needs_reconnect_is_shown_and_leaves_the_state_alone(lastfm_apps, opted_
         assert (body["state"], body["needs_reconnect"]) == (state, True)
 
 
-def test_a_reconnect_in_progress_keeps_the_connected_state_and_shows_the_approval_expiry(lastfm_apps):
+def test_a_reconnect_in_progress_keeps_the_connected_state_and_shows_the_approval_expiry(
+    lastfm_apps,
+):
     with shared_rig(lastfm_apps) as rig:
         owner = admin_id(rig)
         seed_connection(rig, owner, opted_in=True, needs_reconnect=True)
@@ -164,7 +179,9 @@ def test_a_reconnect_in_progress_keeps_the_connected_state_and_shows_the_approva
         body = _status(rig)
 
         assert (body["state"], body["needs_reconnect"], body["approval_expires_at"]) == (
-            "enabled", True, expires,
+            "enabled",
+            True,
+            expires,
         )
 
 
@@ -188,7 +205,13 @@ def test_counts_cover_pending_rows_and_terminal_rows_of_the_last_30_days(lastfm_
         seed_outbox(rig, owner, status="dropped", code="too_old", done_at=recent)
         seed_outbox(rig, owner, status="dropped", code="no_answer", done_at=recent)
 
-        assert _status(rig)["counts"] == {"pending": 2, "sent": 3, "ignored": 1, "failed": 1, "dropped": 2}
+        assert _status(rig)["counts"] == {
+            "pending": 2,
+            "sent": 3,
+            "ignored": 1,
+            "failed": 1,
+            "dropped": 2,
+        }
 
 
 def test_recent_problems_are_the_20_newest_problems_with_ms_listen_times(lastfm_apps):
@@ -201,16 +224,24 @@ def test_recent_problems_are_the_20_newest_problems_with_ms_listen_times(lastfm_
         for i in range(22):  # i = 0 is the newest
             status, code = statuses[i % 3]
             seed_outbox(
-                rig, owner, status=status, code=code, done_at=now - 1_000 * (i + 1),
-                listened_at_s=1_799_000_000 + i, artist=f"Artist {i}", track=f"Track {i}",
+                rig,
+                owner,
+                status=status,
+                code=code,
+                done_at=now - 1_000 * (i + 1),
+                listened_at_s=1_799_000_000 + i,
+                artist=f"Artist {i}",
+                track=f"Track {i}",
             )
-            expected.append({
-                "artist": f"Artist {i}",
-                "track": f"Track {i}",
-                "listened_at": (1_799_000_000 + i) * 1000,
-                "status": status,
-                "code": code,
-            })
+            expected.append(
+                {
+                    "artist": f"Artist {i}",
+                    "track": f"Track {i}",
+                    "listened_at": (1_799_000_000 + i) * 1000,
+                    "status": status,
+                    "code": code,
+                }
+            )
         seed_outbox(rig, owner, status="sent", done_at=now - 10)
         seed_outbox(rig, owner, status="pending")
 
@@ -276,7 +307,11 @@ def test_user_b_sees_their_own_connection_not_as(lastfm_apps):
 
         body = _status(rig, b_headers)
 
-        assert (body["account_name"], body["connection_id"], body["state"]) == ("beta", b_connection, "enabled")
+        assert (body["account_name"], body["connection_id"], body["state"]) == (
+            "beta",
+            b_connection,
+            "enabled",
+        )
 
 
 def test_the_status_carries_no_secret_and_no_ciphertext(lastfm_apps):
@@ -306,7 +341,13 @@ def test_the_status_body_has_exactly_the_specs_fields(lastfm_apps):
 
         assert set(body) == KEYS
         assert set(body["counts"]) == set(ZERO)
-        assert set(body["recent_problems"][0]) == {"artist", "track", "listened_at", "status", "code"}
+        assert set(body["recent_problems"][0]) == {
+            "artist",
+            "track",
+            "listened_at",
+            "status",
+            "code",
+        }
 
 
 def test_the_startup_holder_shares_the_servers_state(open_app_client):
@@ -317,7 +358,6 @@ def test_the_startup_holder_shares_the_servers_state(open_app_client):
         assert response.status_code == 200
         assert response.json()["service"] == "off"
         assert client.app.state.lastfm_accounts.state is client.app.state.lastfm
-
 
 
 def test_r1_the_startup_holder_uses_the_configured_gap_and_closes_its_client(open_app_client):
@@ -362,7 +402,9 @@ def test_the_app_name_is_sent_beside_a_connected_account(open_app_client):
         body = _status(rig)
 
         assert (body["state"], body["account_name"], body["app_name"]) == (
-            "connected_disabled", "alpha", NAME,
+            "connected_disabled",
+            "alpha",
+            NAME,
         )
 
 

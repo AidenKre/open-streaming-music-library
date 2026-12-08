@@ -44,7 +44,9 @@ def test_default_is_off(settings_from_env):
     assert resolve_lastfm_config(settings_from_env({})) == LastfmOff(switch_unparseable=False)
 
 
-@pytest.mark.parametrize("value", ["false", "FALSE", "False", "0", "no", "off", "f", "n", " false ", ""])
+@pytest.mark.parametrize(
+    "value", ["false", "FALSE", "False", "0", "no", "off", "f", "n", " false ", ""]
+)
 def test_a_false_switch_is_off(settings_from_env, value):
     result = resolve_lastfm_config(settings_from_env({"LASTFM_ENABLED": value}))
     assert result == LastfmOff(switch_unparseable=False)
@@ -79,7 +81,9 @@ def test_an_enabled_valid_configuration_resolves(settings_from_env, value):
     assert isinstance(result, LastfmConfig)
     assert_secret_equal(result.api_key.get_secret_value(), planted.API_KEY, "api_key")
     assert_secret_equal(result.api_secret.get_secret_value(), planted.API_SECRET, "api_secret")
-    assert_secret_equal(result.credential_key.get_secret_value(), planted.CREDENTIAL_KEY, "credential_key")
+    assert_secret_equal(
+        result.credential_key.get_secret_value(), planted.CREDENTIAL_KEY, "credential_key"
+    )
     assert result.settle_delay_s == 60
     assert result.min_request_gap_s == 5
     assert result.api_url == DEFAULT_API_URL == "https://ws.audioscrobbler.com/2.0/"
@@ -158,7 +162,9 @@ def _scannable(value: str) -> str:
     return "" if value.isascii() and value.isdigit() and len(value) < 5 else value
 
 
-@pytest.mark.parametrize("value", ["abc", "-1", "3601", "1.5", "60.0", "1_0", "+5", "1e3", "٣", "6 0"])
+@pytest.mark.parametrize(
+    "value", ["abc", "-1", "3601", "1.5", "60.0", "1_0", "+5", "1e3", "٣", "6 0"]
+)
 def test_a_bad_settle_delay_names_the_setting(settings_from_env, value):
     result = resolve_lastfm_config(settings_from_env(valid_env(LASTFM_SETTLE_DELAY_S=value)))
     _assert_invalid(result, "LASTFM_SETTLE_DELAY_S", _scannable(value))
@@ -172,7 +178,12 @@ def test_a_bad_request_gap_names_the_setting(settings_from_env, value):
 
 @pytest.mark.parametrize(
     "value",
-    [planted.API_KEY[:-1], planted.API_KEY + "x", " " + planted.API_KEY, planted.API_KEY[:-1] + "é" * 2],
+    [
+        planted.API_KEY[:-1],
+        planted.API_KEY + "x",
+        " " + planted.API_KEY,
+        planted.API_KEY[:-1] + "é" * 2,
+    ],
 )
 def test_an_api_key_of_the_wrong_length_names_the_setting(settings_from_env, value):
     result = resolve_lastfm_config(settings_from_env(valid_env(LASTFM_API_KEY=value)))
@@ -240,13 +251,17 @@ def test_every_secret_can_come_from_its_file(settings_from_env, tmp_path, caplog
     assert isinstance(result, LastfmConfig), type(result).__name__
     assert_secret_equal(result.api_key.get_secret_value(), planted.API_KEY, "api_key")
     assert_secret_equal(result.api_secret.get_secret_value(), planted.API_SECRET, "api_secret")
-    assert_secret_equal(result.credential_key.get_secret_value(), planted.CREDENTIAL_KEY, "credential_key")
+    assert_secret_equal(
+        result.credential_key.get_secret_value(), planted.CREDENTIAL_KEY, "credential_key"
+    )
     assert [r for r in caplog.records if r.levelname == "WARNING"] == []
     assert_no_secret(caplog.text, "captured logs")
 
 
 @pytest.mark.parametrize("name", list(_SECRETS))
-def test_a_group_readable_secret_file_warns_and_still_works(settings_from_env, tmp_path, caplog, name):
+def test_a_group_readable_secret_file_warns_and_still_works(
+    settings_from_env, tmp_path, caplog, name
+):
     path = _secret_file(tmp_path, name, _SECRETS[name].encode(), mode=0o644)
     env = valid_env(**{f"{name}_FILE": str(path)})
     del env[name]
@@ -287,7 +302,11 @@ def test_a_non_utf8_secret_file_names_the_file_setting(settings_from_env, tmp_pa
 
 @pytest.mark.parametrize(
     ("name", "bad"),
-    [("LASTFM_API_KEY", planted.API_KEY + "Z"), ("LASTFM_API_SECRET", ""), ("LASTFM_CREDENTIAL_KEY", "planted-bad-fernet")],
+    [
+        ("LASTFM_API_KEY", planted.API_KEY + "Z"),
+        ("LASTFM_API_SECRET", ""),
+        ("LASTFM_CREDENTIAL_KEY", "planted-bad-fernet"),
+    ],
 )
 def test_a_bad_value_in_a_file_names_the_file_setting(settings_from_env, tmp_path, name, bad):
     env = valid_env(**{f"{name}_FILE": str(_secret_file(tmp_path, name, bad.encode()))})
@@ -314,7 +333,12 @@ def test_a_relative_secret_file_resolves_against_the_working_directory(settings_
 
 @pytest.mark.parametrize(
     "url",
-    ["http://127.0.0.1:8123/2.0/", "http://127.5.6.7/", "http://[::1]:9000/2.0/", "https://127.0.0.1:4443/"],
+    [
+        "http://127.0.0.1:8123/2.0/",
+        "http://127.5.6.7/",
+        "http://[::1]:9000/2.0/",
+        "https://127.0.0.1:4443/",
+    ],
 )
 def test_a_loopback_simulator_url_is_accepted(settings_from_env, url):
     result = resolve_lastfm_config(settings_from_env(valid_env(OSML_INSECURE_LASTFM_API_URL=url)))
@@ -387,7 +411,9 @@ def test_a_blank_plain_secret_counts_as_not_set(settings_from_env, name):
 @pytest.mark.parametrize("name", list(_SECRETS))
 def test_a_blank_plain_secret_beside_its_file_is_unset(settings_from_env, tmp_path, name):
     path = _secret_file(tmp_path, name, _SECRETS[name].encode())
-    result = resolve_lastfm_config(settings_from_env(valid_env(**{name: " ", f"{name}_FILE": str(path)})))
+    result = resolve_lastfm_config(
+        settings_from_env(valid_env(**{name: " ", f"{name}_FILE": str(path)}))
+    )
     assert isinstance(result, LastfmConfig), type(result).__name__
 
 
@@ -410,7 +436,12 @@ def test_a_non_utf8_file_says_so(settings_from_env, tmp_path):
 
 @pytest.mark.parametrize(
     "url",
-    ["http://127.0.0.1/\n@evil.example", "http://127.0.0.1/\x7f", "http://127.0.0.1/a b", "http://127.0.0.1/\tx"],
+    [
+        "http://127.0.0.1/\n@evil.example",
+        "http://127.0.0.1/\x7f",
+        "http://127.0.0.1/a b",
+        "http://127.0.0.1/\tx",
+    ],
 )
 def test_a_simulator_url_with_control_characters_or_spaces_is_refused(settings_from_env, url):
     result = resolve_lastfm_config(settings_from_env(valid_env(OSML_INSECURE_LASTFM_API_URL=url)))
@@ -452,7 +483,9 @@ _PADDED = {
     [("LASTFM_API_SECRET", planted.API_SECRET), ("LASTFM_API_KEY", planted.API_KEY[:-1])],
     ids=["secret", "key"],  # never print the values
 )
-def test_a_key_or_secret_with_white_space_at_either_end_names_the_setting(settings_from_env, pad, name, value):
+def test_a_key_or_secret_with_white_space_at_either_end_names_the_setting(
+    settings_from_env, pad, name, value
+):
     padded = _PADDED[pad](value)
     result = resolve_lastfm_config(settings_from_env(valid_env(**{name: padded})))
     _assert_invalid(result, name, padded)
@@ -460,9 +493,15 @@ def test_a_key_or_secret_with_white_space_at_either_end_names_the_setting(settin
 
 
 @pytest.mark.parametrize("name", ["LASTFM_API_SECRET", "LASTFM_API_KEY"])
-def test_a_secret_file_with_white_space_after_its_line_names_the_file_setting(settings_from_env, tmp_path, name):
+def test_a_secret_file_with_white_space_after_its_line_names_the_file_setting(
+    settings_from_env, tmp_path, name
+):
     # one final newline is the file's own line ending; anything more is part of the value
-    path = _secret_file(tmp_path, name, (_SECRETS[name][:31 if name == "LASTFM_API_KEY" else None] + " \n").encode())
+    path = _secret_file(
+        tmp_path,
+        name,
+        (_SECRETS[name][: 31 if name == "LASTFM_API_KEY" else None] + " \n").encode(),
+    )
     env = valid_env(**{f"{name}_FILE": str(path)})
     del env[name]
     result = resolve_lastfm_config(settings_from_env(env))
@@ -502,7 +541,15 @@ def test_a_blank_app_name_is_not_provided(settings_from_env, value):
         (" " + "b" * 100 + " ", "b" * 100),
         ("🎵" * 100, "🎵" * 100),
     ],
-    ids=["plain", "trimmed", "unicode", "100-ascii", "100-non-ascii", "100-after-trim", "100-astral"],
+    ids=[
+        "plain",
+        "trimmed",
+        "unicode",
+        "100-ascii",
+        "100-non-ascii",
+        "100-after-trim",
+        "100-astral",
+    ],
 )
 def test_an_app_name_is_kept_trimmed(settings_from_env, value, expected):
     result = resolve_lastfm_config(settings_from_env(valid_env(LASTFM_APP_NAME=value)))
@@ -525,7 +572,19 @@ def test_an_app_name_is_kept_trimmed(settings_from_env, value, expected):
         "OSML Home",  # paragraph separator
         "OSML\udcff",  # a byte that is not UTF-8 (lone surrogate)
     ],
-    ids=["101-ascii", "101-non-ascii", "101-astral", "newline", "c0", "del", "zwsp", "rlo", "ls", "ps", "surrogate"],
+    ids=[
+        "101-ascii",
+        "101-non-ascii",
+        "101-astral",
+        "newline",
+        "c0",
+        "del",
+        "zwsp",
+        "rlo",
+        "ls",
+        "ps",
+        "surrogate",
+    ],
 )
 def test_a_bad_app_name_is_ignored_not_invalid(settings_from_env, value):
     result = resolve_lastfm_config(settings_from_env(valid_env(LASTFM_APP_NAME=value)))

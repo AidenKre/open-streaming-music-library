@@ -104,11 +104,21 @@ def test_a_committed_catalog_only_deletion_keeps_its_master_missing_detail(world
 def test_cleaning_twice_changes_nothing_more(world):
     uuid_id, rev, op = crashed_at(world, "after_commit")
     janitor(world).retry_cleanups()
-    first = (disk(world), journal(world, uuid_id), item(world, op, uuid_id), tombstone(world, uuid_id))
+    first = (
+        disk(world),
+        journal(world, uuid_id),
+        item(world, op, uuid_id),
+        tombstone(world, uuid_id),
+    )
 
     janitor(world).retry_cleanups()
 
-    assert (disk(world), journal(world, uuid_id), item(world, op, uuid_id), tombstone(world, uuid_id)) == first
+    assert (
+        disk(world),
+        journal(world, uuid_id),
+        item(world, op, uuid_id),
+        tombstone(world, uuid_id),
+    ) == first
 
 
 def test_a_crash_inside_the_janitor_is_finished_by_the_next_pass(world):
@@ -182,7 +192,11 @@ def test_a_forged_quarantine_path_outside_the_quarantine_deletes_nothing(world):
     outside = world.tmp / "outside" / f"{uuid_id}.flac"
     outside.parent.mkdir()
     os.rename(quarantine_of(world, uuid_id), outside)
-    sql(world, "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?", (str(outside), uuid_id))
+    sql(
+        world,
+        "UPDATE deletion_journal SET quarantine_path = ? WHERE uuid_id = ?",
+        (str(outside), uuid_id),
+    )
     before = snapshot(world, uuid_id)
 
     janitor(world).retry_cleanups()

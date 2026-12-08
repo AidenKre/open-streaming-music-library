@@ -14,6 +14,7 @@ from tests.owned_database import add_test_user
 
 # ── assert_within ───────────────────────────────────────────────────────────
 
+
 def test_a_path_inside_the_root_passes(tmp_path):
     root = tmp_path / "music" / "sam"
 
@@ -27,9 +28,7 @@ def test_the_root_itself_is_not_inside(tmp_path):
         assert_within(root, root)
 
 
-@pytest.mark.parametrize(
-    "relative", ["../alex/a.flac", "../../a.flac", "Artist/../../alex/a.flac"]
-)
+@pytest.mark.parametrize("relative", ["../alex/a.flac", "../../a.flac", "Artist/../../alex/a.flac"])
 def test_dot_dot_out_of_the_root_is_refused(tmp_path, relative):
     root = tmp_path / "music" / "sam"
 
@@ -67,6 +66,7 @@ def test_a_root_reached_through_a_symlink_still_contains_its_files(tmp_path):
 
 
 # ── library_root ────────────────────────────────────────────────────────────
+
 
 def test_library_root_is_the_users_folder_under_the_music_dir(tmp_path):
     music = tmp_path / "music"

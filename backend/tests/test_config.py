@@ -91,7 +91,9 @@ def test_the_prefetch_threads_refuse_zero(in_tmp, monkeypatch):
     with pytest.raises(ValidationError) as caught:
         Settings(_env_file=None)
 
-    assert [error["loc"] for error in caught.value.errors()] == [("encoded_cache_prefetch_workers",)]
+    assert [error["loc"] for error in caught.value.errors()] == [
+        ("encoded_cache_prefetch_workers",)
+    ]
     assert caught.value.errors()[0]["type"] == "greater_than_equal"
 
 
@@ -151,7 +153,9 @@ def test_an_environment_variable_naming_a_removed_setting_is_ignored(in_tmp, mon
 
 
 @pytest.mark.parametrize("name", ["UPLOAD_MAX_RECEIVES", "UPLOAD_MAX_RECEIVES_PER_USER"])
-def test_the_server_wide_and_per_user_receive_counts_are_no_longer_settings(in_tmp, monkeypatch, name):
+def test_the_server_wide_and_per_user_receive_counts_are_no_longer_settings(
+    in_tmp, monkeypatch, name
+):
     monkeypatch.setenv(name, "3")
 
     settings = Settings(_env_file=None)
