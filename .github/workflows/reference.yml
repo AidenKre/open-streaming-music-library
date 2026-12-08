@@ -2,10 +2,10 @@ name: reference
 
 # The README's reference command: each Flutter test file in its own process. It
 # finds a test that passes only next to its shard's neighbours. Not a required
-# check.
+# check. It runs nightly on main, to leave the macOS runners to pull requests.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "17 9 * * *" # 09:17 UTC
   workflow_dispatch:
 
 permissions:

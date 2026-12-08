@@ -23,8 +23,8 @@ A check is added to `ENABLED` in the same change that makes CI enforce it.
 
 "Changed" is measured against `BASE` (default `origin/main`). A tree that passed
 `fast` or `tests` is not checked again until it changes. CI runs on every pull
-request (`.github/workflows/checks.yml` and `guard.yml`) and after each push to
-`main` (`checks.yml` and `reference.yml`).
+request (`.github/workflows/checks.yml` and `guard.yml`), after each push to
+`main` (`checks.yml`) and nightly on `main` (`reference.yml`).
 
 ## Limits
 
@@ -83,7 +83,7 @@ A failure here fails the run that checks it: CI, the pre-commit hook or `make`.
 | App tests, in shards | Behaviour | `flutter test` over `test_shards/` and the files the shards leave out | CI `frontend` job |
 | Suggestion pools timing test | A timing budget | `suggestion_pools_perf_test.dart`, alone | CI `frontend` job |
 | macOS app build | The app still builds | `flutter build macos --debug` | CI `frontend` job |
-| Each test file alone | A test that passes only beside its shard | `flutter test` per file | CI `frontend-reference`, after each push to `main` |
+| Each test file alone | A test that passes only beside its shard | `flutter test` per file | CI `frontend-reference`, nightly on `main` |
 | Secrets in staged changes | The repository is public | gitleaks 8.25 or newer | pre-commit, when gitleaks is installed |
 | Secrets in the pull request's commits | The repository is public | gitleaks 8.30.1, `main`'s `.gitleaks.toml` | CI `guard` job |
 | `.githooks/pre-commit` is executable | Git skips a hook that is not | the file's mode | CI `guard` job |
