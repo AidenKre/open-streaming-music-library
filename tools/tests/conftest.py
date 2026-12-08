@@ -4,6 +4,7 @@ what a rule scripts. Nothing is started and no time passes."""
 
 from __future__ import annotations
 
+import hashlib
 import os
 import signal
 import subprocess
@@ -88,6 +89,8 @@ class Checkout:
         # what `git add` put into the index
         self.index: dict[str, str] = {}
         self.git_calls: list[list[str]] = []
+        # the index `git add -A` was pointed at, and what that file held
+        self.hashed_with: list[tuple[Path, str]] = []
         self.absent: set[str] = set()
         self.calls: list[Call] = []
         self.tools: list[Tool] = []
@@ -130,6 +133,16 @@ class Checkout:
 
     def rules(self, *rules: Rule) -> None:
         self._rules = rules
+
+    def tree(self) -> str:
+        """Stands for git's tree hash: it changes with any file outside .git."""
+        files = sorted(p for p in self.repo.rglob("*") if p.is_file())
+        digest = hashlib.sha256()
+        for path in files:
+            name = path.relative_to(self.repo).as_posix()
+            if not name.startswith(".git/"):
+                digest.update(f"{name}\0".encode() + path.read_bytes() + b"\0")
+        return digest.hexdigest()
 
     def _put(self, name: str, text: str) -> Path:
         path = self.repo / name
@@ -203,6 +216,15 @@ class Checkout:
             names = self.unstaged
         elif args == ["ls-files", "-z", "--others", "--exclude-standard"]:
             names = self.untracked
+        elif args == ["add", "-A"]:
+            copy = Path(env["GIT_INDEX_FILE"])
+            self.hashed_with.append((copy, copy.read_text()))
+            names = []
+        elif args == ["write-tree"]:
+            assert Path(env["GIT_INDEX_FILE"]) == self.hashed_with[-1][0]
+            return f"{self.tree()}\n"
+        elif args[:1] == ["merge-base"] and args[2:] == ["origin/main"]:
+            return f"{args[1]}-and-main\n"
         elif args[:2] == ["add", "--"]:
             self.index.update((name, (self.repo / name).read_text()) for name in args[2:])
             names = []
