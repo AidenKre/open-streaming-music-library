@@ -6,18 +6,13 @@ name: reference
 on:
   push:
     branches: [main]
-  pull_request:
-    paths:
-      - .github/workflows/reference.yml
-      - .github/workflows/checks.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: reference-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: reference-${{ github.sha }}
 
 jobs:
   frontend-reference:
