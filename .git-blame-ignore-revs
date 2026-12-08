@@ -1,3 +1,5 @@
 # Commits that only reformat code, for git blame to look past.
 # Python: ruff format
 a2e5580619f1c7542223c4a92a6489011d217483
+# Dart: dart format
+5c84025d3c9592fbd1d3029df0d3a8ab56499185
