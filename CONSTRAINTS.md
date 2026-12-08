@@ -49,6 +49,7 @@ build. Its docstring is the full rule list. In short:
   `isort: skip`, Dart `ignore:`, `ignore_for_file:`, `coverage:ignore-`,
   `dart format off`) needs a `Reason:` comment of five words or more directly above.
 - A new skipped or expected-to-fail test needs a reason of five words or more.
+- A new full-line comment that is commented-out Python or Dart code fails.
 - A dependency change needs a `Dependency:` line in the commit message.
 - Exemptions only shrink: ruff per-file ignores, pyright `ignore` globs, Dart
   `analyzer: exclude` globs, folder `analysis_options.yaml` files that turn a rule
