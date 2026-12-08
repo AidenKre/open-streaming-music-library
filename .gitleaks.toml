@@ -1,0 +1,33 @@
+[extend]
+useDefault = true
+
+# Fake keys the Last.fm tests plant, each allowed only in the files that hold it:
+# condition = "AND" needs both the file and the key to match, so any other key in
+# these files is still reported. regexTarget = "secret" matches the key gitleaks
+# found, not the whole line.
+
+[[allowlists]]
+description = "Fake Last.fm API key in the app's tests"
+condition = "AND"
+regexTarget = "secret"
+paths = [
+  '''^frontend/test/api/lastfm_api_test\.dart$''',
+  '''^frontend/test/helpers/fake_lastfm_api\.dart$''',
+  '''^frontend/test/models/lastfm_authorization_url_test\.dart$''',
+  '''^frontend/test/models/dto/lastfm_dtos_test\.dart$''',
+]
+regexes = ['''^0123456789abcdef0123456789abcdef$''']
+
+[[allowlists]]
+description = "The example token from Last.fm's API documentation"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^backend/tests/test_lastfm_client_replies\.py$''']
+regexes = ['''^cf45fe5a3e3cebe168480a086d7fe481$''']
+
+[[allowlists]]
+description = "Made-up 32-byte encryption key"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''^backend/tests/test_lastfm_crypto\.py$''']
+regexes = ['''^b3RoZXItcGxhbnRlZC1jcmVkZW50aWFsLWtleS0zMiE=$''']
