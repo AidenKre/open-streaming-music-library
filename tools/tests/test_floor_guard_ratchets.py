@@ -143,7 +143,7 @@ class TestsKept(RatchetTest):
 
     def test_fewer_assertions(self) -> None:
         py, dart = "backend/tests/test_a.py", "frontend/test/a_test.dart"
-        weaker = self.PY.replace("    assert f()\n", "    # assert f()\n")
+        weaker = self.PY.replace("    assert f()\n", "")
         self.assertEqual(
             self.flags({py: self.PY}, {py: weaker}),
             [f"assertions fell {py}::test_a from 2 to 1"],
@@ -157,6 +157,20 @@ class TestsKept(RatchetTest):
             self.flags({helpers: self.HELPER}, {helpers: "def check():\n    assert f()\n"}),
             [f"assertions fell outside tests in {helpers}, from 2 to 1 over the change"],
         )
+
+    def test_a_commented_out_assertion_fails_and_is_flagged_as_removed(self) -> None:
+        for path, text, name, line, at in [
+            ("backend/tests/test_a.py", self.PY, "test_a", "assert f()", "2"),
+            ("frontend/test/a_test.dart", self.DART, "a", "verify(m.g());", "4"),
+        ]:
+            with self.subTest(path=path):
+                marker = "# " if path.endswith(".py") else "// "
+                after = {path: text.replace(line, marker + line)}
+                self.assertFails(
+                    self.guard({path: text}, after),
+                    f"floor_guard: {path}:{at}: commented-out code\n",
+                    f"attention: assertions fell {path}::{name} from 2 to 1\n",
+                )
 
     def test_an_assertion_moved_to_or_from_a_helper_is_kept(self) -> None:
         py, helpers = "backend/tests/test_a.py", "backend/tests/helpers.py"
