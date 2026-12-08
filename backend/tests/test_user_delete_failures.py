@@ -20,7 +20,7 @@ from app.services import user_delete
 from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import run_cli, sql
 from tests.crash import Crash
-from tests.user_delete_world import world  # noqa: F401  (the fixture)
+from tests.user_delete_world import user_delete_world  # noqa: F401  (the fixture)
 
 
 def _paths(world):
@@ -40,49 +40,53 @@ def _crash_after_mark(world, monkeypatch):
     monkeypatch.setattr(user_delete, "STEPS", original)
 
 
-def test_art_gained_after_the_capture_is_released(world, monkeypatch):
-    _crash_after_mark(world, monkeypatch)
-    late = world.settings.app_data_dir / "cover_art" / ("f" * 64 + ".jpg")
+def test_art_gained_after_the_capture_is_released(user_delete_world, monkeypatch):
+    _crash_after_mark(user_delete_world, monkeypatch)
+    late = user_delete_world.settings.app_data_dir / "cover_art" / ("f" * 64 + ".jpg")
     late.write_bytes(b"late art")
-    late_id = world.db.insert_cover_art(
+    late_id = user_delete_world.db.insert_cover_art(
         sha256="f" * 64, phash="1" * 16, phash_prefix="11", file_path=str(late)
     )
     sql(
-        world.db,
+        user_delete_world.db,
         "UPDATE trackmetadata SET cover_art_id = ? WHERE uuid_id = ?",
-        (late_id, world.sam_uuids[0]),
+        (late_id, user_delete_world.sam_uuids[0]),
     )
 
-    run_user_delete(world.db, world.sam, _paths(world))
+    run_user_delete(user_delete_world.db, user_delete_world.sam, _paths(user_delete_world))
 
-    assert sql(world.db, "SELECT count(*) FROM cover_arts WHERE id = ?", (late_id,)) == [(0,)]
+    assert sql(
+        user_delete_world.db, "SELECT count(*) FROM cover_arts WHERE id = ?", (late_id,)
+    ) == [(0,)]
     assert not late.exists()
-    assert world.art["a"][1].exists()  # still Alex's
+    assert user_delete_world.art["a"][1].exists()  # still Alex's
 
 
-def test_an_os_error_in_step_2_is_a_clean_cli_error(world, tmp_path, monkeypatch):
+def test_an_os_error_in_step_2_is_a_clean_cli_error(user_delete_world, tmp_path, monkeypatch):
     real_rmtree = shutil.rmtree
 
     def refuse(path, *args, **kwargs):
-        if str(path) == str(world.files["sam_music"]):
+        if str(path) == str(user_delete_world.files["sam_music"]):
             raise PermissionError(13, "Permission denied", str(path))
         return real_rmtree(path, *args, **kwargs)
 
     monkeypatch.setattr(user_delete.shutil, "rmtree", refuse)
 
-    result = run_cli(world.settings, tmp_path, "users", "delete", "Sam", confirm=lambda _: "Sam")
+    result = run_cli(
+        user_delete_world.settings, tmp_path, "users", "delete", "Sam", confirm=lambda _: "Sam"
+    )
 
     assert result.code == 1
     assert "Permission denied" in result.err
     assert "Traceback" not in result.err
-    assert world.db.get_user(world.sam)["deleting_at"] is not None
+    assert user_delete_world.db.get_user(user_delete_world.sam)["deleting_at"] is not None
 
 
 _UUID_READ = re.compile(r"uuid_id\s+FROM\s+(tracks|track_tombstones)\b", re.IGNORECASE)
 
 
 @pytest.mark.parametrize("table", ["tracks", "track_tombstones"])
-def test_a_failed_uuid_read_aborts_step_2(world, monkeypatch, table):
+def test_a_failed_uuid_read_aborts_step_2(user_delete_world, monkeypatch, table):
     """A transient ``database is locked`` on the UUID read must not be read
     as "the user has no tracks"."""
     real_connect = sqlite3.connect
@@ -100,9 +104,13 @@ def test_a_failed_uuid_read_aborts_step_2(world, monkeypatch, table):
     )
 
     with pytest.raises(sqlite3.OperationalError):
-        run_user_delete(world.db, world.sam, _paths(world))
+        run_user_delete(user_delete_world.db, user_delete_world.sam, _paths(user_delete_world))
 
     monkeypatch.undo()
-    assert world.files["sam_cache"].exists()  # untouched, so a rerun can find it
-    assert world.db.get_user(world.sam)["deleting_at"] is not None
-    assert sql(world.db, "SELECT count(*) FROM tracks WHERE owner_id = ?", (world.sam,)) == [(2,)]
+    assert user_delete_world.files["sam_cache"].exists()  # untouched, so a rerun can find it
+    assert user_delete_world.db.get_user(user_delete_world.sam)["deleting_at"] is not None
+    assert sql(
+        user_delete_world.db,
+        "SELECT count(*) FROM tracks WHERE owner_id = ?",
+        (user_delete_world.sam,),
+    ) == [(2,)]

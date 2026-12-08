@@ -67,6 +67,28 @@ try:
 except ImportError:  # Windows
     fcntl = None
 
+# Helper modules whose fixtures a test may take by name. A module with an autouse
+# fixture stays out: listed here, the fixture would apply to every test.
+# These two are imported before pytest reaches them in the list.
+pytest.register_assert_rewrite("tests.lastfm_sender_rig", "tests.schema_fixtures")
+pytest_plugins = [
+    "tests.cli_fixtures",
+    "tests.deletion_world",
+    "tests.identity_read_fixtures",
+    "tests.import_stand_ins",
+    "tests.import_startup_fixtures",
+    "tests.lastfm_outbox_helpers",
+    "tests.lastfm_sender_rig",
+    "tests.observer_stand_in",
+    "tests.process_state",
+    "tests.replace_matrix_rig",
+    "tests.schema_fixtures",
+    "tests.upload_test_fixtures",
+    "tests.upload_zip_fixtures",
+    "tests.user_delete_world",
+    "tests.worker_app_fixtures",
+]
+
 # Installed before any ``app`` import, so a module that captures
 # ``sqlite3.connect`` at import time gets the wrapper too (no product module
 # does today: every product connection goes through ``open_connection``, and

@@ -395,7 +395,7 @@ def build_world(settings) -> World:
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def user_delete_world(tmp_path, monkeypatch):
     """The populated two-user data dir under ``tmp_path``, with the working
     directory moved there."""
     monkeypatch.chdir(tmp_path)
@@ -403,8 +403,8 @@ def world(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def paths(world):
-    return DeletePaths.from_settings(world.settings)
+def paths(user_delete_world):
+    return DeletePaths.from_settings(user_delete_world.settings)
 
 
 @dataclass
