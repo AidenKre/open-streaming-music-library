@@ -1089,8 +1089,9 @@ class _FailOnceQueueRepository extends QueueRepository {
     required int startPlayPosition,
     required int limit,
   }) {
-    if (++pageReads == 1)
+    if (++pageReads == 1) {
       return Future.error(StateError('temporary read failure'));
+    }
     return super.getSessionTracksPage(
       sessionId,
       startPlayPosition: startPlayPosition,

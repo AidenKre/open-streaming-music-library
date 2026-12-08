@@ -936,8 +936,9 @@ class ApiClient {
       // global offline mode via the transport-failure hook — that would let a
       // failed manual connection attempt strand the app in offline mode.
       final data = await getJson([], retry: retry, triggerOfflineHook: false);
-      if (data['message'] == 'Healthy')
+      if (data['message'] == 'Healthy') {
         return const HealthResult(HealthStatus.ok);
+      }
       // An empty 2xx body reads as `{}`, like a literal `{}`: either comes
       // from something in front of the server, not from OSML.
       if (data.isEmpty) {

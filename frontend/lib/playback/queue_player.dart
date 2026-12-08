@@ -1358,8 +1358,9 @@ class QueuePlayer extends Notifier<AudioState>
   }) async {
     for (final issue in issues) {
       if (publish) _issues.publish(issue);
-      if (issue is LocalFileMissing)
+      if (issue is LocalFileMissing) {
         await _reconcileMissingDownload(issue.trackUuid);
+      }
     }
   }
 

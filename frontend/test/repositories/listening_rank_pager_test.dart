@@ -116,8 +116,9 @@ void main() {
       pages.add([for (final e in p.items) idOf(e.entry.entity)]);
       // Every fixture here ranks fewer than 200 entities: 4 pages at most.
       // A keyset that stops advancing fails here, never spins.
-      if (pages.length > 4)
+      if (pages.length > 4) {
         fail('paging did not end; stuck after ${p.nextCursor}');
+      }
       after = p.nextCursor;
     } while (after != null);
     return pages;
@@ -398,8 +399,9 @@ void main() {
         final p = pageOf(await tracks.page(token, after, rankingPageSize));
         recorder.on = false;
         counts.add(recorder.selects.length);
-        if (counts.length > 4)
+        if (counts.length > 4) {
           fail('paging did not end; stuck after ${p.nextCursor}');
+        }
         after = p.nextCursor;
       } while (after != null);
       expect(counts.toSet(), hasLength(1), reason: '$counts');
@@ -628,8 +630,9 @@ Future<List<List<String>>> traverseFrom(
       fail('expected a page, got expired');
     }
     pages.add([for (final e in r.items) e.entry.entity.uuidId]);
-    if (pages.length > 4)
+    if (pages.length > 4) {
       fail('paging did not end; stuck after ${r.nextCursor}');
+    }
     after = r.nextCursor;
   }
   return pages;

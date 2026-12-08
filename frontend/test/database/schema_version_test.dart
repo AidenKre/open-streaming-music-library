@@ -940,8 +940,9 @@ Future<List<String>> _snapshotDifferences(
       }
     } else {
       final on = nameOf[data['on']];
-      if (on != now.$2)
+      if (on != now.$2) {
         entity('index $name, table: snapshot `$on`, live `${now.$2}`');
+      }
       final unique =
           (await query(
             "SELECT \"unique\" FROM pragma_index_list('${now.$2}') WHERE name = '$name'",

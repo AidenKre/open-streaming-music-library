@@ -92,8 +92,9 @@ class _MetadataFormState extends State<MetadataForm> {
     if (superseded != null && !superseded.isCompleted) {
       superseded.complete(const Iterable<String>.empty());
     }
-    if (query.trim().isEmpty)
+    if (query.trim().isEmpty) {
       return Future.value(const Iterable<String>.empty());
+    }
     final completer = Completer<Iterable<String>>();
     _pending[key] = completer;
     _debounce[key] = Timer(const Duration(milliseconds: 250), () async {

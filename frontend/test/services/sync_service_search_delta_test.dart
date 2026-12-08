@@ -781,8 +781,9 @@ void main() {
           // move an album to another artist.
           if (rnd.nextInt(3) == 0) artistVersion[1 + rnd.nextInt(5)]++;
           if (rnd.nextInt(3) == 0) albumVersion[1 + rnd.nextInt(6)]++;
-          if (rnd.nextInt(4) == 0)
+          if (rnd.nextInt(4) == 0) {
             albumArtist[1 + rnd.nextInt(8)] = 1 + rnd.nextInt(5);
+          }
           final pageCount = rnd.nextInt(4); // 0: a sync that brings nothing
           final pagesOps = <List<_Op>>[];
           for (var p = 0; p < pageCount; p++) {

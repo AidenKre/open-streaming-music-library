@@ -61,8 +61,9 @@ class PlaybackTargetResolver {
         );
       }
     }
-    if (!offline)
+    if (!offline) {
       return PlaybackTargetResolution(null, issues: List.unmodifiable(issues));
+    }
     final from = preferred?.playPosition ?? 0;
     // A preferred item no longer in the session: position 0 is a candidate
     // too (the walk would else start past it).

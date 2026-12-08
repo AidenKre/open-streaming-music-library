@@ -242,13 +242,15 @@ final playbackAvailabilityProvider = Provider.autoDispose
       switch (scope) {
         case AlbumScope(:final albumId):
           final map = ref.watch(_albumDownloadCountsMapProvider).value;
-          if (map == null)
+          if (map == null) {
             return PlaybackAvailability.unknown(offline: offline);
+          }
           counts = map[albumId];
         case ArtistScope(:final artistId):
           final map = ref.watch(_artistDownloadCountsMapProvider).value;
-          if (map == null)
+          if (map == null) {
             return PlaybackAvailability.unknown(offline: offline);
+          }
           counts = map[artistId];
         // A download in a codec this device can't decode is still a
         // download (Delete applies) but doesn't play offline.
