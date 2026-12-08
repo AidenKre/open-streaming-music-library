@@ -1,0 +1,35 @@
+#!/bin/sh
+# Rewrite staged files, then check them. Tests run with `make check` and in CI.
+# Installed for this clone and its worktrees by `make hooks`.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+# Git GUIs and editors start hooks with a short PATH that misses Homebrew and uv.
+PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+# The repository is public: stop a secret before it is committed, not after the push.
+if command -v gitleaks >/dev/null 2>&1; then
+  v=$(gitleaks version 2>/dev/null | sed 's/^v//')
+  printf '%s\n' "$v" | awk -F. '{exit !($1+0>8 || ($1+0==8 && $2+0>=25))}' \
+    || { echo "pre-commit: gitleaks ${v:-?} is older than 8.25; brew upgrade gitleaks" >&2; exit 1; }
+  gitleaks git --pre-commit --staged --redact --no-banner --ignore-gitleaks-allow
+else
+  echo "pre-commit: gitleaks is missing (brew install gitleaks); secrets not scanned" >&2
+fi
+# One deadline for both steps: check.py stops its checks at this time.
+OSML_RUN_DEADLINE=$(python3 -c 'import time; print(time.time() + 90)')
+export OSML_RUN_DEADLINE
+# 75: out of time. 69: a tool is missing. Either way the commit goes ahead with a
+# note and CI runs what was skipped.
+note() {
+  case $1 in
+    75) echo "pre-commit: out of time, $2 skipped; CI runs them" >&2 ;;
+    69) echo "pre-commit: a tool is missing, $2 skipped; CI runs them" >&2 ;;
+    *) exit "$1" ;;
+  esac
+}
+status=0
+python3 tools/check.py fix --staged || status=$?
+[ "$status" -eq 0 ] || note "$status" "formatters"
+status=0
+python3 tools/check.py fast --staged || status=$?
+[ "$status" -eq 0 ] || note "$status" "fast checks"
+exit 0
