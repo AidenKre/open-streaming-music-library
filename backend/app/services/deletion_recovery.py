@@ -149,7 +149,7 @@ def _verdict(database, row, user, music_library_dir) -> str:
 
 
 def settle_uncommitted_journal(
-    database, row, *, music_library_dir, track_locks, lock_timeout_s=0, held=False
+    database, row, *, music_library_dir, track_locks, lock_timeout_s: float = 0, held=False
 ) -> bool:
     """The one verdict for an uncommitted (intent/moved) journal row, used at
     startup and at runtime. True when the journal was cleared. Exceptions

@@ -105,6 +105,7 @@ def check_master_in_root(root, file_path) -> MasterVerdict:
     if not parts or any(part in ("", ".", "..") for part in parts):
         return _REJECTED
     current = root
+    st = None
     for index, part in enumerate(parts):
         current = current / part
         try:

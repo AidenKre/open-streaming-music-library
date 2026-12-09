@@ -124,9 +124,8 @@ def hard_maximum(
     """The usable cores, at least 1; lowered to the cgroup quota when that is
     known. A setting above the result is clamped to it, with one WARNING."""
     if affinity is None:
-        affinity = getattr(os, "sched_getaffinity", None)
-        if affinity is not None:
-            sched_getaffinity = affinity
+        sched_getaffinity = getattr(os, "sched_getaffinity", None)
+        if sched_getaffinity is not None:
             affinity = lambda: sched_getaffinity(0)  # noqa: E731
     cores = len(affinity()) if affinity is not None else (cpu_count() or 1)
     result = max(1, cores)
@@ -248,7 +247,7 @@ class _Request:
         self.slot = None
         self.withdrawn = False
         self.reweigh_of = None  # the slot a re-weigh asks again for, granted back to it
-        self.job = None  # a submitted job's (fn, args, future), run on a pool thread
+        self.job: tuple | None = None  # a submitted job's (fn, args, future), run on a pool thread
 
 
 class WorkPool:
@@ -366,22 +365,21 @@ class WorkPool:
         if source not in SOURCES:
             raise ValueError(f"unknown work pool source: {source!r}")
         if callable(level):
-            level_of = level
+            level_of, current = level, None
         else:
-            level_of = None
-            level = WorkLevel(level)
+            level_of, current = None, WorkLevel(level)
         try:
             with self._cond:
                 if self._closed:
                     return None
                 deadline = None if timeout_s is None else self._clock() + timeout_s
                 if level_of is not None:
-                    level = level_of()
-                    if level is None:
-                        return None
+                    current = level_of()
+                if current is None:
+                    return None
                 self._seq += 1
-                request = _Request(level, level_of, source, slots, self._seq)
-                self._queues[level][source].append(request)
+                request = _Request(current, level_of, source, slots, self._seq)
+                self._queues[current][source].append(request)
                 if level_of is not None:
                     self._following.append(request)
                 self._evaluate_locked()
@@ -953,7 +951,7 @@ class SourceLevel:
         query: Callable[[], WorkLevel | None],
         *,
         pool: WorkPool,
-        wake: Callable[[], None],
+        wake: Callable[[], object],
     ):
         self.source = source
         self._query = query
