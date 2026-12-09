@@ -115,7 +115,8 @@ def add_catalog_track(rig, folder: Path, owner: int, **tags) -> str:
     conn = sqlite3.connect(rig.db.context.database_path)
     try:
         conn.execute(
-            "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, album_artist = ? WHERE uuid_id = ?",
+            "UPDATE trackmetadata SET title = ?, artist = ?, album = ?, album_artist = "
+            "? WHERE uuid_id = ?",
             (
                 values["title"],
                 values["artist"],

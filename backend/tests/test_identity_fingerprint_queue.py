@@ -202,7 +202,7 @@ def test_an_unknown_duration_reads_as_none(db):
     assert db.get_identity_subject(uuid_id, owner_id=ANY_OWNER)["duration"] is None
 
 
-# --- a fast upload's near copy is found by the worker after the import -----------------------------
+# --- a fast upload's near copy is found by the worker after the import ----------------------------
 
 
 def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_the_import(
@@ -221,8 +221,8 @@ def test_the_worker_pairs_a_fast_imports_near_copy_with_the_library_track_after_
     )
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
-        " VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, "
+        "duration_s, item_count, data) VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
         (library, ALGO, len(BASE), pack_fingerprint(BASE)),
     )
     sql(

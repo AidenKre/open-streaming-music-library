@@ -659,7 +659,8 @@ def test_a_shared_test_that_posts_a_play_queues_it_after_another_app_removed_the
     lastfm_apps(
         "running"
     )  # started before the other app, so its own start does not install the hook
-    ffmpeg_runner.open_startup_lane()  # the started app closed the process-wide lane; a second start needs it open
+    # the started app closed the process-wide lane; a second start needs it open
+    ffmpeg_runner.open_startup_lane()
     with open_rig(open_app_client):
         pass  # this app's shutdown removes the process-wide history hook
 

@@ -503,7 +503,10 @@ def test_a_wait_that_times_out_with_a_changed_file_is_queued_again(
 
 # Files left behind by an environmental outcome wait on the list -------------
 
-WAIT_LINE = "An archive in an import folder of user 7 was not unpacked now (insufficient_storage); it is tried again later."
+WAIT_LINE = (
+    "An archive in an import folder of user 7 was not unpacked now (insufficient_storage); it "
+    "is tried again later."
+)
 _Usage = namedtuple("_Usage", "total used free")
 
 

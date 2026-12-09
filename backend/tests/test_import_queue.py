@@ -54,10 +54,10 @@ def commit(
     )
     sql_dicts(
         db,
-        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename, selection_index,"
-        " expected_bytes, expected_sha256, received_sha256, source_path, detected_metadata, state,"
-        " created_at, updated_at, progress_at) VALUES (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?,"
-        " '/staged/source', '{}', ?, 0, 0, 0)",
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, "
+        "filename, selection_index, expected_bytes, expected_sha256, received_sha256, "
+        "source_path, detected_metadata, state, created_at, updated_at, progress_at) VALUES (?, "
+        "?, 'b', 'audio', 'f.flac', ?, 1, ?, ?, '/staged/source', '{}', ?, 0, 0, 0)",
         (owner, item, n, f"{n:064x}", sha, item_state),
     )
     sql_dicts(
@@ -279,7 +279,8 @@ def test_a_journal_taken_by_another_boot_between_the_read_and_the_lock_is_not_st
         # The claim's read snapshot is open: this write is not in what it reads.
         sql_dicts(
             db,
-            "UPDATE upload_commit_journal SET lease_boot_id = 'another-boot' WHERE operation_uuid = ?",
+            "UPDATE upload_commit_journal SET lease_boot_id = 'another-boot' WHERE "
+            "operation_uuid = ?",
             (only,),
         )
         return list(ids)
@@ -356,8 +357,8 @@ def test_the_dict_holds_the_staged_identity_row_with_its_state(db):
     )[0]["item_uuid"]
     sql_dicts(
         db,
-        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at, fp_state)"
-        " VALUES (?, ?, 'unsupported', 1, 'unavailable')",
+        "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, "
+        "computed_at, fp_state) VALUES (?, ?, 'unsupported', 1, 'unavailable')",
         (sam, item_uuid),
     )
 
@@ -397,16 +398,18 @@ def _world(tmp_path, name, *, big: int):
                 )
                 conn.executemany(
                     "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,"
-                    " selection_index, expected_bytes, expected_sha256, received_sha256, source_path,"
-                    " state, created_at, updated_at, progress_at) VALUES"
-                    " (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?, '/staged/source', 'committing', 0, 0, 0)",
+                    " selection_index, expected_bytes, expected_sha256, "
+                    "received_sha256, source_path, state, created_at, updated_at, "
+                    "progress_at) VALUES (?, ?, 'b', 'audio', 'f.flac', ?, 1, ?, ?, "
+                    "'/staged/source', 'committing', 0, 0, 0)",
                     [(owner, f"i{owner}-{i}", i, f"{i:064x}", SHA) for i in range(count)],
                 )
                 conn.executemany(
                     "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
-                    " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-                    " source_path, created_at, updated_at, decided_by) VALUES"
-                    " (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', '/staged/source', ?, ?, 'server')",
+                    " base_review_version, reserved_track_uuid, edits, write_tags, "
+                    "acknowledged_duplicates, source_path, created_at, updated_at, "
+                    "decided_by) VALUES (?, ?, ?, 'committing', 0, ?, '{}', 0, '[]', "
+                    "'/staged/source', ?, ?, 'server')",
                     [
                         (owner, f"o{owner}-{i}", f"i{owner}-{i}", f"t{owner}-{i}", i, i)
                         for i in range(count)

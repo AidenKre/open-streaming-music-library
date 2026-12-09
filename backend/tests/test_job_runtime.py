@@ -286,7 +286,8 @@ def test_a_claim_whose_key_matches_more_than_one_row_is_an_error(tmp_path):
     conn = connect_job_table(path)
     try:
         conn.execute(
-            "CREATE TABLE loose_jobs (job_uuid TEXT, state TEXT, lease_boot_id TEXT, cancel_requested INTEGER DEFAULT 0)"
+            "CREATE TABLE loose_jobs (job_uuid TEXT, state TEXT, lease_boot_id TEXT, "
+            "cancel_requested INTEGER DEFAULT 0)"
         )
         conn.executemany(
             "INSERT INTO loose_jobs (job_uuid, state) VALUES (?, 'pending')", [(JOB,), (JOB,)]

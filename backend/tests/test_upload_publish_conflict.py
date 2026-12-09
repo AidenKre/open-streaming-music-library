@@ -54,7 +54,8 @@ def second_db(db):
 
 
 def worker(db, music, *, cover_art=None, art=None, publisher_cover_art=None, seam=None, **kwargs):
-    """A real commit worker with the publisher; ``art`` (bytes) makes the probe report embedded art."""
+    """A real commit worker with the publisher; ``art`` (bytes) makes the
+    probe report embedded art."""
     cover_art = cover_art or FakeCoverArt()
     extra = {"probe": FakeProbe(art_meta()), "art": FakeArt(art)} if art else {}
     publisher = make_publisher(db, music, cover_art=publisher_cover_art or cover_art, seam=seam)
@@ -312,7 +313,8 @@ def test_a_final_file_that_a_track_now_names_is_never_removed(db, music):
         if name == "after_conflict_journal":
             sql(
                 db,
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES "
+                f"(?, {PATH_MARKS}, ?)",
                 (new_uuid(), *path_values(journal(db, a)["final_path"]), other),
             )
 

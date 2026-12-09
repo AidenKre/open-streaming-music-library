@@ -31,7 +31,8 @@ def _add_track(db_path, owner_id, fp_state):
             (uuid_id, *path_values(f"/m/{uuid_id}.flac"), owner_id),
         ).lastrowid
         conn.execute(
-            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) VALUES (?, ?, 'flac', 0)",
+            "INSERT INTO trackmetadata (track_id, uuid_id, codec, has_album_art) "
+            "VALUES (?, ?, 'flac', 0)",
             (track_id, uuid_id),
         )
         conn.execute(

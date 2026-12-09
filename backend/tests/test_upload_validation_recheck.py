@@ -54,14 +54,15 @@ def test_a_dead_receipt_of_one_user_never_touches_the_others_file_at_startup(db_
     # Sam's dead transfer of the same ids, with other expected bytes and no file of its own.
     sql(
         db,
-        "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) VALUES (?, ?, 1, 1)",
+        "INSERT INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) "
+        "VALUES (?, ?, 1, 1)",
         (sam, BATCH),
     )
     sql(
         db,
         "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
-        "expected_bytes, expected_sha256, state, lease_boot_id, created_at, updated_at, progress_at) "
-        "VALUES (?, ?, ?, 'x.flac', 0, 5, ?, 'receiving', ?, 1, 1, 1)",
+        "expected_bytes, expected_sha256, state, lease_boot_id, created_at, "
+        "updated_at, progress_at) VALUES (?, ?, ?, 'x.flac', 0, 5, ?, 'receiving', ?, 1, 1, 1)",
         (sam, ITEM, BATCH, "ee" * 32, DEAD_BOOT),
     )
 
@@ -196,7 +197,8 @@ def test_the_worker_never_reads_a_file_in_another_owners_folder(db_env):
     _, theirs, mine = _point_at_other_owners_file(db, root, alice)
     sql(
         db,
-        "UPDATE upload_items SET source_path = ?, progress_at = 0 WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET source_path = ?, progress_at = 0 WHERE owner_id = "
+        "? AND item_uuid = ?",
         (str(theirs["source"]), alice, mine["item_uuid"]),
     )
     probe = FakeProbe()

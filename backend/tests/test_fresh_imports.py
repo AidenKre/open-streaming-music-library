@@ -181,7 +181,8 @@ import sqlite3
 from app.core import job_runtime
 
 conn = sqlite3.connect(":memory:")
-conn.execute("CREATE TABLE upload_items (owner_id, item_uuid, state, lease_boot_id, cancel_requested)")
+conn.execute("CREATE TABLE upload_items (owner_id, item_uuid, state, lease_boot_id, \
+cancel_requested)")
 conn.execute("INSERT INTO upload_items VALUES (1, 'i', 'allocated', NULL, 0)")
 conn.execute(
     "CREATE TABLE deletion_job_items"

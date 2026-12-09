@@ -34,7 +34,7 @@ def _database(path: Path) -> Database:
     return Database(DatabaseContext(database_path=path, init_sql_path=INIT_SQL))
 
 
-# --- the schema upgrade -----------------------------------------------------------------------------
+# --- the schema upgrade ---------------------------------------------------------------------------
 
 
 # The upgrade line itself ("database schema upgraded from N to M", once, no path) is
@@ -54,7 +54,7 @@ def test_no_upgrade_line_for_a_new_or_current_database(tmp_path, caplog):
         conn.close()
 
 
-# --- the identity startup reconcile ------------------------------------------------------------------
+# --- the identity startup reconcile ---------------------------------------------------------------
 
 
 def test_the_identity_reconcile_result_is_logged_with_its_counts(tmp_path, caplog):
@@ -70,7 +70,7 @@ def test_the_identity_reconcile_result_is_logged_with_its_counts(tmp_path, caplo
     assert "Private" not in line and str(tmp_path) not in line
 
 
-# --- a missing fingerprint tool -----------------------------------------------------------------------
+# --- a missing fingerprint tool -------------------------------------------------------------------
 
 
 @pytest.fixture

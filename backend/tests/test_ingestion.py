@@ -284,8 +284,8 @@ class TestIngestionServiceIngestFile:
         assert outcome is ImportOutcome.FAILS_CHECK
         assert note.promises == []
         assert (
-            "A file in an import folder of user None was not imported: its place in the music library "
-            "leads outside the user's music folder."
+            "A file in an import folder of user None was not imported: its place in "
+            "the music library leads outside the user's music folder."
         ) in note.lines
         assert any(
             type(error).__name__ in r.getMessage()
@@ -2640,8 +2640,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
 
         assert outcome is expected
         assert note.lines == [
-            f"A file in an import folder of user {self.OWNER} was not imported now ({expected.value});"
-            " it is tried again later."
+            f"A file in an import folder of user {self.OWNER} was not imported now "
+            f"({expected.value}); it is tried again later."
         ]
         assert self._operator_lines(caplog) == []  # the watcher's list writes it, once
 
@@ -2660,8 +2660,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             _outcome, note = self._under_a_note(svc, music_path, folder / ".imported")
 
         assert note.promises == [
-            f"A file in an import folder of user {self.OWNER} was not imported now (database_error);"
-            " it is tried again later."
+            f"A file in an import folder of user {self.OWNER} was not imported "
+            "now (database_error); it is tried again later."
         ]
         assert note.kept_lines() == []
 
@@ -2749,7 +2749,10 @@ class TestALeftBehindFileSaysItIsTriedAgain:
             attempt_note.reset(token)
 
         assert note.lines == [
-            "ffprobe was not found on the server's PATH: install ffmpeg so that files can be imported."
+            (
+                "ffprobe was not found on the server's PATH: install ffmpeg so that "
+                "files can be imported."
+            )
         ]
         assert caplog.records == []
 
@@ -2811,7 +2814,10 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         assert outcome is ImportOutcome.FAILS_CHECK
         lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
         assert lines == [
-            f"song.flac of user {self.OWNER} was not imported: its tags and audio details could not be read."
+            (
+                f"song.flac of user {self.OWNER} was not imported: its tags and audio details "
+                "could not be read."
+            )
         ]
         assert "TrackMetaData" not in lines[0]
 
@@ -2938,8 +2944,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
 
         assert (first, note.retry) == (ImportOutcome.MOVE_FAILED, True)
         assert note.lines == [
-            f"An archive in an import folder of user {self.OWNER} could not be set aside in .imported"
-            " (EACCES); moving it aside is tried again later."
+            f"An archive in an import folder of user {self.OWNER} could not be set "
+            "aside in .imported (EACCES); moving it aside is tried again later."
         ]
 
     def test_the_set_aside_promise_is_kept_apart_from_the_note_s_other_lines(
@@ -2950,8 +2956,8 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         )
 
         assert note.promises == [
-            f"An archive in an import folder of user {self.OWNER} could not be set aside in .imported"
-            " (EACCES); moving it aside is tried again later."
+            f"An archive in an import folder of user {self.OWNER} could not be set "
+            "aside in .imported (EACCES); moving it aside is tried again later."
         ]
 
     def test_the_retried_set_aside_repeats_the_count_with_members_already_in_the_library(
@@ -3329,7 +3335,10 @@ class TestARefusedLooseFileIsSetAside:
         assert not song.exists()
         lines = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
         assert lines == [
-            f"a.flac of user {self.OWNER} was not imported ({expected.value}) and was moved to .imported/."
+            (
+                f"a.flac of user {self.OWNER} was not imported ({expected.value}) and was "
+                "moved to .imported/."
+            )
         ]
 
     def test_a_loose_file_whose_folder_was_moved_away_during_its_quick_check_is_not_set_aside(

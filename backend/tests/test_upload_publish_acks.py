@@ -118,8 +118,8 @@ def test_fingerprint_only_match_is_never_returned(db, music):
     t = library_track(db, music, b"different-audio", identity={"fp_state": "current"})
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, "
+        "duration_s, item_count, data) VALUES (?, ?, ?, ?, ?, ?)",
         (
             t,
             cols["fp_backend"],
@@ -164,7 +164,8 @@ def test_foreign_item_acknowledgement_rows_do_not_acknowledge_my_match(db, music
     other = add_test_user(db, "bob")
     mine = library_track(db, music)
     commit = prepared_commit(db, music)
-    # Bob's item imported Bob's track and lists Alice's item uuid; also a row claiming Alice's track.
+    # Bob's item imported Bob's track and lists Alice's item uuid; also a row
+    # claiming Alice's track.
     theirs = library_track(db, music, owner_id=other)
     import_item(db, music, theirs, owner_id=other, acks_for=(commit["item_uuid"],))
     assert preflight(db, commit) == [mine]

@@ -487,7 +487,10 @@ def test_a_check_outcome_waiting_for_the_database_is_dropped_when_the_item_is_ca
     assert woken == [LOOK_INTERVAL_S]  # the wait ended
 
 
-UNRECORDED_CHECK_BUSY_LINE = "An upload's file check could not be recorded now (the database was busy); it is tried again later."
+UNRECORDED_CHECK_BUSY_LINE = (
+    "An upload's file check could not be recorded now (the database was busy); it is "
+    "tried again later."
+)
 
 
 def _outcome_refused(env, monkeypatch, reason):

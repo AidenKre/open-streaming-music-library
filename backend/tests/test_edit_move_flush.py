@@ -53,7 +53,7 @@ def _flushed_while(calls, condition):
     return {path for path, state in calls if condition(state)}
 
 
-# --- tag edits -------------------------------------------------------------------------------------
+# --- tag edits ------------------------------------------------------------------------------------
 
 
 @pytest.mark.requires_ffmpeg
@@ -126,7 +126,7 @@ def test_a_failed_flush_does_not_fail_the_edit(tmp_path, monkeypatch):
     assert db.list_journal_entries() == []
 
 
-# --- conversions -----------------------------------------------------------------------------------
+# --- conversions ----------------------------------------------------------------------------------
 
 
 @pytest.mark.requires_ffmpeg
@@ -173,7 +173,7 @@ def test_an_in_place_conversion_flushes_its_folders_before_the_journal_row_goes(
     assert {source.parent, tmp_path / ".staging"} <= replaced_row_kept
 
 
-# --- recovery's own replace ------------------------------------------------------------------------
+# --- recovery's own replace -----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("intent", ["inplace", "convert"])

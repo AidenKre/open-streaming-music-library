@@ -200,7 +200,10 @@ def test_a_bytes_reply_that_is_not_utf8_is_still_redacted(caplog):
 @pytest.mark.parametrize("method", ["auth.getToken", "auth.getSession", "AUTH.getSession"])
 def test_an_auth_reply_body_is_never_logged(caplog, method):
     caplog.set_level(logging.DEBUG)
-    reply = "<lfm status='ok'><session><name>planted-account</name><key>NOT-A-LISTED-SECRET-123</key></session></lfm>"
+    reply = (
+        "<lfm status='ok'><session><name>planted-account</name><key>"
+        "NOT-A-LISTED-SECRET-123</key></session></lfm>"
+    )
 
     log_request_failure(method, status=200, error_code=None, reply=reply, secrets=[])
 

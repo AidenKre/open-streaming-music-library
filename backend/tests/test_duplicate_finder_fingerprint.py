@@ -447,8 +447,8 @@ def waiting_print(
     sql(
         db,
         "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind, "
-        "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, fp_state, fp_algorithm, "
-        "fp_backend, fp_duration_s, fp_item_count, fp_data) "
+        "exact_digest, sample_rate_hz, channels, bits_per_sample, computed_at, "
+        "fp_state, fp_algorithm, fp_backend, fp_duration_s, fp_item_count, fp_data) "
         "VALUES (?, ?, 'current', ?, ?, 44100, 2, 16, ?, 'current', ?, 'fpcalc', ?, ?, ?)",
         (
             item["owner_id"],

@@ -53,7 +53,8 @@ def spied(configure_app, monkeypatch):
     return main, calls
 
 
-def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(
+# Reason: the test name alone is over the line limit
+def test_the_reconciles_run_in_order_after_the_art_manager_and_caches_and_before_backfill_and_workers(  # noqa: E501
     spied, monkeypatch
 ):
     main, calls = spied
@@ -131,7 +132,10 @@ def _snapshot(db_path: Path, music: Path) -> dict:
     conn = sqlite3.connect(db_path)
     try:
         tables = {
-            "edit_journal": "SELECT intent, uuid_id, old_path, new_path, temp_path FROM edit_journal ORDER BY id",
+            "edit_journal": (
+                "SELECT intent, uuid_id, old_path, new_path, temp_path FROM "
+                "edit_journal ORDER BY id"
+            ),
             "conversion_jobs": "SELECT id, status, error_text FROM conversion_jobs ORDER BY id",
             "tracks": "SELECT uuid_id, file_path, revision FROM tracks ORDER BY uuid_id",
             "identity": (
@@ -172,8 +176,8 @@ def test_every_recovery_step_runs_twice_with_the_same_result(configure_app, monk
     conn = sqlite3.connect(db_path)
     try:
         conn.execute(
-            "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, status, owner_id) "
-            "VALUES (?, 'flac', 'flac', 'running', ?)",
+            "INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, "
+            "status, owner_id) VALUES (?, 'flac', 'flac', 'running', ?)",
             (converted_uuid, owner),
         )
         conn.commit()

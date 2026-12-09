@@ -167,7 +167,8 @@ def test_a_journal_without_commit_evidence_but_with_a_tombstone_is_kept(world):
     sql(world, "DELETE FROM tracks WHERE uuid_id = ?", (uuid_id,))
     sql(
         world,
-        "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) VALUES (?, 1, ?, ?)",
+        "INSERT INTO track_tombstones (uuid_id, deleted_at, revision, owner_id) "
+        "VALUES (?, 1, ?, ?)",
         (uuid_id, rev + 1, world.owner),
     )
     before, kept = disk(world), journal(world, uuid_id)

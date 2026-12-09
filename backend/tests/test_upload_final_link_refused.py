@@ -354,7 +354,8 @@ def test_a_folder_the_system_refuses_gives_the_permission_answer_not_a_changed_l
         if r.name == "uvicorn.error" and "Permission refused for user" in r.getMessage()
     ]
     assert permission_lines == [
-        f'Permission refused for user {commit["owner_id"]} on "{root.name}/Artist/{commit["track"]}.flac"'
+        f"Permission refused for user {commit['owner_id']} on "
+        f'"{root.name}/Artist/{commit["track"]}.flac"'
         " in the music folder: the server tried to read the file's details, and the system"
         ' answered "Permission denied".'
     ]

@@ -305,7 +305,10 @@ def test_a_failed_owner_lookup_waits_on_the_list(tmp_path):
 
     assert outcome is ImportOutcome.DATABASE_ERROR
     assert note.promises == [
-        "A file in a user import folder was not imported now (database_error); it is tried again later."
+        (
+            "A file in a user import folder was not imported now (database_error); it is "
+            "tried again later."
+        )
     ]
     assert note.lines == note.promises
 

@@ -69,8 +69,9 @@ class Env(UploadApi):
         sql(
             self.db,
             "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, "
-            "exact_digest, sample_rate_hz, channels, bits_per_sample, fp_state, match_state, priority) "
-            "VALUES (?, 1, 'current', ?, ?, ?, ?, ?, 'unavailable', 'current', 1)",
+            "exact_digest, sample_rate_hz, channels, bits_per_sample, fp_state, "
+            "match_state, priority) VALUES (?, 1, 'current', ?, ?, ?, ?, ?, "
+            "'unavailable', 'current', 1)",
             (
                 track.uuid_id,
                 exact.kind,

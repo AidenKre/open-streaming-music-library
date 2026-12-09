@@ -49,8 +49,8 @@ def printed(db, music, name, items=BASE, *, state="current", duration=200.0, own
     if items is not None:
         sql(
             db,
-            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-            "VALUES (?, 'fpcalc', ?, ?, ?, ?)",
+            "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+            "item_count, data) VALUES (?, 'fpcalc', ?, ?, ?, ?)",
             (uuid_id, ALGO, duration, len(items), pack_fingerprint(items)),
         )
     return uuid_id

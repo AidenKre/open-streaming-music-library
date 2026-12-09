@@ -50,8 +50,8 @@ def printed(db, music, name, *, content=None, owner_id=None):
     )
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', ?, 200.0, ?, ?)",
         (uuid_id, ALGO, len(BASE), pack_fingerprint(BASE)),
     )
     return uuid_id
@@ -266,7 +266,7 @@ def test_the_exact_pair_comes_back_when_the_hash_is_current_again(db, music):
     assert pair(db, x, y)["status"] == "open"
 
 
-# --- a failed layer is unknown: its pairs stay ------------------------------------------------------
+# --- a failed layer is unknown: its pairs stay ----------------------------------------------------
 
 
 @pytest.mark.parametrize("both", [False, True], ids=["partner-fails", "both-fail"])

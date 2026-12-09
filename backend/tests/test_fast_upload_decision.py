@@ -768,8 +768,8 @@ def _allocated_fast_item(db, root, content=b"allocated-fast"):
     )
     sql(
         db,
-        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, created_at) "
-        "VALUES (?, ?, ?, ?, NULL, 0)",
+        "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, "
+        "lease_boot_id, created_at) VALUES (?, ?, ?, ?, NULL, 0)",
         (db.owner_id, UPLOAD_SOURCE, item, len(content)),
     )
     return {"owner_id": db.owner_id, "item_uuid": item, "batch_uuid": batch, "source": source}
@@ -780,7 +780,8 @@ def test_a_failed_server_made_commit_returns_the_item_as_import_failed_by_its_ow
     assert make_worker(db, root).process_one() == "committing"
     [journal] = journals(db, staged)
     assert db.claim_upload_commit(boot_id=BOOT)["operation_uuid"] == journal["operation_uuid"]
-    # The item's own flag decides, not its batch's: a batch read on its behalf would answer no reason.
+    # The item's own flag decides, not its batch's: a batch read on its
+    # behalf would answer no reason.
     sql(
         db,
         "UPDATE upload_batches SET auto_import = 0 WHERE owner_id = ? AND batch_uuid = ?",

@@ -119,7 +119,8 @@ def test_r1_a_late_error_9_for_the_old_key_after_a_same_account_repair_changes_n
         # Complete for the same account: same connection_id, a new key, needs_reconnect cleared.
         execute(
             rig,
-            "UPDATE lastfm_connections SET session_key_enc = ?, needs_reconnect = 0 WHERE owner_id = ?",
+            "UPDATE lastfm_connections SET session_key_enc = ?, needs_reconnect = 0 "
+            "WHERE owner_id = ?",
             (encrypt(planted.CREDENTIAL_KEY, session_key_for("ana-repaired")), ana),
         )
         return failed(9)
