@@ -200,7 +200,7 @@ class _Row:
         self._left = 0  # left-in-place lines, written once the row is settled
         self.swap_outcome: str | None = None  # SWAP_DONE or a final job text
 
-    # --- predicates ---------------------------------------------------------------------------------
+    # --- predicates ------------------------------------------------------------------------------
 
     def claimed(self, path: Path) -> bool:
         return self.db.track_path_in_use(str(path), owner_id=ANY_OWNER, exclude_uuid=self.uuid)
@@ -231,7 +231,7 @@ class _Row:
             raise JournalRowKept("the recovered name is taken")
         return self.R
 
-    # --- phase 1: plan (reads only) -----------------------------------------------------------------
+    # --- phase 1: plan (reads only) --------------------------------------------------------------
 
     def plan_in_place(self) -> None:
         O, D = self.O, self.D
@@ -500,7 +500,7 @@ class _Row:
         except PathEscapesRoot:
             return False
 
-    # --- phase 2: act -------------------------------------------------------------------------------
+    # --- phase 2: act ----------------------------------------------------------------------------
 
     def act(self, identity_signal, cover_art) -> None:
         # 1. Every reading and verdict first: a failing read leaves everything as it

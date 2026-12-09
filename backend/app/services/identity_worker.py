@@ -626,7 +626,8 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         layer = self._layer
         if isinstance(e, MatchingUnavailable) and layer == "match" and subject is not None:
             # As for a busy database: set aside, nothing written, no row named.
-            # The helper writes one operator line when it stops answering and one when it answers again.
+            # The helper writes one operator line when it
+            # stops answering and one when it answers again.
             logger.info(
                 "audio identity worker: the matching helper is not available; retrying later"
             )
@@ -698,7 +699,8 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
             # Not an attempt: pause fingerprint work only; exact work and matching go on.
             if self.shared.pause("fpcalc", now + TOOL_MISSING_RETRY_S):
                 logger.warning(
-                    "audio identity: fingerprinting paused: a tool (fpcalc or ffmpeg) cannot run; retrying later"
+                    "audio identity: fingerprinting paused: a tool (fpcalc or ffmpeg) cannot run; "
+                    "retrying later"
                 )
             return StepResult("tool_missing", uuid_id, delay_s=0)
         return self._record_attempt(subject, reason, now, layer="fingerprint")

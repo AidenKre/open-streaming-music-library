@@ -74,7 +74,8 @@ REGISTRY = {
     "upload_batches": _owned(),
     # References itself for the ZIP parent; delete_order ignores self-references.
     "upload_items": _owned("upload_batches", "upload_items"),
-    # Own owner_id: item_uuid is unique per owner only, so a named= uuid link would purge other users' rows.
+    # Own owner_id: item_uuid is unique per owner only, so
+    # a named= uuid link would purge other users' rows.
     "upload_item_audio_identity": _owned("upload_items"),
     # Receipts: keyed (owner_id, operation_uuid), unique per owner only.
     "operation_receipts": _owned(),

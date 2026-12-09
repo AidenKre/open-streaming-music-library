@@ -533,7 +533,8 @@ _WAITING_PRINTS_SQL = (
     # Reason: Constant SQL; only the count of ? placeholders comes from a constant tuple.
     "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "  # noqa: S608
     "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-    "WHERE i.owner_id = ? AND i.item_uuid IS NOT ? AND i.fp_state = 'current' AND i.fp_algorithm = ? "
+    "WHERE i.owner_id = ? AND i.item_uuid IS NOT ? AND i.fp_state = 'current' "
+    "AND i.fp_algorithm = ? "
     "AND i.fp_duration_s BETWEEN ? AND ? "
     f"AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))}) ORDER BY i.item_uuid"
 )
@@ -604,7 +605,8 @@ def exact_library_matches(
 
     One indexed equality lookup on (kind, digest); ``current`` rows and
     ``pending`` rows that still carry a digest. The rows carry sample rate,
-    channels and bit depth; ``exact_match`` decides. ``exclude`` is skipped. Ordered by uuid, as the finder ranks them.
+    channels and bit depth; ``exact_match`` decides. ``exclude``
+    is skipped. Ordered by uuid, as the finder ranks them.
     """
     owner = _require_owner(owner_id)
     rows = conn.execute(
@@ -630,7 +632,8 @@ _STAGED_EXACT_SQL = (
     "SELECT i.item_uuid, i.sample_rate_hz, i.channels, i.bits_per_sample "  # noqa: S608
     "FROM upload_item_audio_identity i JOIN upload_items u "
     "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-    "WHERE i.owner_id = ? AND i.exact_kind = ? AND i.exact_digest = ? AND i.exact_digest IS NOT NULL "
+    "WHERE i.owner_id = ? AND i.exact_kind = ? AND i.exact_digest = ? "
+    "AND i.exact_digest IS NOT NULL "
     "AND i.item_uuid IS NOT ? "
     f"AND u.state IN ({', '.join('?' * len(STAGED_MATCH_STATES))})"
 )

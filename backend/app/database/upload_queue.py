@@ -14,7 +14,8 @@ from collections.abc import Callable, Collection
 from app.core import job_runtime
 from app.database.core import DatabaseCore, _age
 
-# A user with this many reviewed items in review_ready gets their reviewed items checked at bulk level.
+# A user with this many reviewed items in review_ready
+# gets their reviewed items checked at bulk level.
 INTERACTIVE_READY_LIMIT = 20
 
 # The count of ``_at_ready_limit``.
@@ -63,7 +64,8 @@ def _probe(conn, *, boot_id: str, owner_id: int, auto_import: int, exclude: Coll
     return conn.execute(
         # Reason: Module constants, the queue predicate and one ? per skipped item.
         f"SELECT {columns}, i.progress_at, i.member_order_key, i.lease_boot_id FROM upload_items i"  # noqa: S608
-        f" WHERE i.owner_id = ? AND i.auto_import = ? AND {_check_queue_predicate('i')}{passed_over}"
+        f" WHERE i.owner_id = ? AND i.auto_import = ?"
+        f" AND {_check_queue_predicate('i')}{passed_over}"
         " ORDER BY i.progress_at, i.member_order_key, i.item_uuid LIMIT 1",
         (owner_id, auto_import, boot_id, *skip),
     ).fetchone()
@@ -249,7 +251,8 @@ class UploadQueuePart(DatabaseCore):
             for owner_id, auto_import, waiting, oldest in conn.execute(
                 self._UPLOAD_CHECK_BACKLOG_SQL, (boot_id,)
             ).fetchall():
-                # At the ready limit the queue checks reviewed files at bulk level, so they count as bulk.
+                # At the ready limit the queue checks reviewed
+                # files at bulk level, so they count as bulk.
                 bulk = bool(auto_import) or _at_ready_limit(conn, owner_id)
                 level = counted["bulk" if bulk else "interactive"]
                 level[0] += waiting

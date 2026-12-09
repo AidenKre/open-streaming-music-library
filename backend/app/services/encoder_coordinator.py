@@ -257,7 +257,8 @@ class EncoderCoordinator:
     admin_owner_id: int | None = None
     # uuid -> owning user id (or None); used by background prefetch workers.
     owner_lookup: Callable[[str], int | None] | None = None
-    # Conversions and warm-up run on it; a stream's or prefetch's transcode counts on it as playback.
+    # Conversions and warm-up run on it; a stream's or
+    # prefetch's transcode counts on it as playback.
     pool: WorkPool | None = None
     # uuid -> stored bitrate in kbps, or None; spares a warm-up the probe.
     stored_bitrate_lookup: Callable[[str], int | None] | None = None

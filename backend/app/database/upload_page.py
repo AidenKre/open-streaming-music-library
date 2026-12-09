@@ -32,7 +32,8 @@ class UploadPagePart(DatabaseCore):
                     "SELECT t.uuid_id, tm.title, tm.artist, tm.album, tm.codec, tm.bitrate_kbps,"
                     " tm.sample_rate_hz, tm.duration,"
                     " NOT EXISTS (SELECT 1 FROM live_tracks lt"
-                    "  WHERE lt.uuid_id = t.uuid_id AND lt.owner_id = t.owner_id) AS pending_deletion"
+                    "  WHERE lt.uuid_id = t.uuid_id AND lt.owner_id = t.owner_id)"
+                    " AS pending_deletion"
                     " FROM tracks t JOIN trackmetadata tm ON tm.uuid_id = t.uuid_id"
                     f" WHERE t.owner_id = ? AND t.uuid_id IN ({marks})",
                     (owner, *chunk),
@@ -53,8 +54,9 @@ class UploadPagePart(DatabaseCore):
     def upload_page_staged_items(
         self, item_uuids: Sequence[str], *, owner_id: int
     ) -> dict[str, dict]:
-        """The owner's upload items among ``item_uuids``, in one query, each with the creation time of
-        its batch (None when no batch row is found). An item that is gone or another user's has no key."""
+        """The owner's upload items among ``item_uuids``, in one query,
+        each with the creation time of its batch (None when no batch row
+        is found). An item that is gone or another user's has no key."""
         owner = _require_owner(owner_id)
         found: dict[str, dict] = {}
         with self._connection() as conn:

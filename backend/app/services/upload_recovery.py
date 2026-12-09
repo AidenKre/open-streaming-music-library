@@ -36,7 +36,8 @@ _ERRNO_BY_NAME = {name: code for code, name in errno.errorcode.items()}
 
 
 def _errno_words(reason):
-    """An errno name (``EACCES``) as the system's own text, ``file_changed`` in words; any other reason as it is."""
+    """An errno name (``EACCES``) as the system's own text,
+    ``file_changed`` in words; any other reason as it is."""
     if reason == "file_changed":
         return "its library file changed during the check"
     code = _ERRNO_BY_NAME.get(reason)

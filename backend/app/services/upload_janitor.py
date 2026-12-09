@@ -44,7 +44,8 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def _every(interval_s: int) -> str:
-    """The pass interval as words: 'every hour', 'every 6 hours', 'every 5 minutes', 'every 45 seconds'."""
+    """The pass interval as words: 'every hour', 'every
+    6 hours', 'every 5 minutes', 'every 45 seconds'."""
     for unit_s, one, many in ((3_600, "hour", "hours"), (60, "minute", "minutes")):
         if interval_s % unit_s == 0:
             n = interval_s // unit_s

@@ -43,7 +43,8 @@ def _status_of(conn, owner: int, sha: str, length: int) -> dict | None:
         " ORDER BY i.created_at DESC, i.item_uuid DESC",
         (owner, sha, length),
     ).fetchall()
-    # A finished conversion replaced the bytes: an item whose track was converted after it no longer names them.
+    # A finished conversion replaced the bytes: an item whose
+    # track was converted after it no longer names them.
     kept = next(
         (
             i

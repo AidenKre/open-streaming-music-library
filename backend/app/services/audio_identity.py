@@ -65,7 +65,8 @@ HASH_MAX_STDOUT_BYTES = 4 * 1024
 # ffmpeg's exit when the decode error rate passes -max_error_rate (check_strict_decode).
 FFMPEG_ERROR_RATE_EXCEEDED_EXIT = 69
 DECODE_PROGRESS_MAX_STDOUT_BYTES = 1024 * 1024
-# Bump when the duration rule in compute_fingerprint changes, so prints that ended duration_unknown are retried.
+# Bump when the duration rule in compute_fingerprint changes,
+# so prints that ended duration_unknown are retried.
 FINGERPRINT_DURATION_RULE = "tool>track>decoded-1"
 
 _SHA256_RE = re.compile(r"SHA256=([0-9a-fA-F]{64})")

@@ -48,8 +48,8 @@ class DatabaseUnreadable(Exception):
     """Fatal: the database path holds a file SQLite cannot read."""
 
 
-# The refusal for a database file the server cannot open or read. It is a file-system problem, not a damaged
-# database, so it does not advise starting over.
+# The refusal for a database file the server cannot open or read. It is a file-system problem, not a
+# damaged database, so it does not advise starting over.
 UNREADABLE_DATABASE_FILE = (
     "{path} cannot be read ({error}). Check the permissions and owner of this file, "
     "its -wal and -shm files and its folder: the user the server runs as must be able "
