@@ -213,7 +213,7 @@ class ImportDispatcher:
         user_import_dir: Path,
         database,
         make_pipeline: Callable[[dict], tuple[Organizer, Ingestor]],
-    ):
+    ) -> None:
         self.user_import_dir = Path(user_import_dir)
         self.database = database
         self.make_pipeline = make_pipeline

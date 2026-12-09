@@ -149,7 +149,7 @@ def settle_journal_row(
 
 
 class _Row:
-    def __init__(self, database, entry: dict, root: Path, read_audio: Callable):
+    def __init__(self, database, entry: dict, root: Path, read_audio: Callable) -> None:
         self.db = database
         self.entry = entry
         self.root = root

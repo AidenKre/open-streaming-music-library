@@ -36,7 +36,7 @@ class LoadProbe:
         loadavg: Callable[[], tuple[float, float, float]] = _system_loadavg,
         cpu_count: Callable[[], int | None] = os.cpu_count,
         clock=time.monotonic,
-    ):
+    ) -> None:
         self._loadavg = loadavg
         self._cpu_count = cpu_count
         self._clock = clock

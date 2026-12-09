@@ -58,7 +58,7 @@ class TrackSourceError(Exception):
 
     No message carries a filesystem path."""
 
-    def __init__(self, status: int, detail: str):
+    def __init__(self, status: int, detail: str) -> None:
         super().__init__(detail)
         self.status = status
         self.detail = detail
@@ -70,12 +70,12 @@ class TrackSourceError(Exception):
 class TrackGone(TrackSourceError):
     """Unknown, foreign or tombstoned: answers exactly like an unknown uuid."""
 
-    def __init__(self, uuid_id: str):
+    def __init__(self, uuid_id: str) -> None:
         super().__init__(404, f"Could not find track with uuid: {uuid_id}")
 
 
 class StreamTrackPendingDeletion(TrackSourceError):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(410, "This track is being deleted.")
 
     def http(self) -> HTTPException:
@@ -85,7 +85,7 @@ class StreamTrackPendingDeletion(TrackSourceError):
 class StreamFolderUnusable(TrackSourceError):
     """The library folder cannot be entered: the folder's own refusal."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(503, "The library folder is not usable")
 
     def http(self) -> HTTPException:
@@ -95,7 +95,7 @@ class StreamFolderUnusable(TrackSourceError):
 class StreamFileRefused(TrackSourceError):
     """A look at or an open of the track's own file refused by permission."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(503, PERMISSION_REFUSED_MESSAGE)
 
     def http(self) -> HTTPException:

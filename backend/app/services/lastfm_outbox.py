@@ -17,7 +17,7 @@ MAX_FUTURE_MS = 86_400_000
 
 
 class ScrobbleOutbox:
-    def __init__(self, now_ms):
+    def __init__(self, now_ms) -> None:
         self.now_ms = now_ms
 
     def __call__(self, conn, new_events) -> None:

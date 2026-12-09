@@ -118,7 +118,7 @@ class UploadPublisher:
         extract_art=metadata.extract_cover_art_bytes,
         seam=None,
         copy_floor_bytes=None,
-    ):
+    ) -> None:
         self._database = database
         self._uploads_root = uploads_root
         self._music_library_dir = music_library_dir

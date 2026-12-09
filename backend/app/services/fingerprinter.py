@@ -192,7 +192,7 @@ class FpcalcFingerprinter:
     # the stored label is a guarantee, not an assumption.
     algorithm = f"chromaprint-{FPCALC_ALGORITHM}"
 
-    def __init__(self, executable: str, tool_version: str, *, timeout_s: float):
+    def __init__(self, executable: str, tool_version: str, *, timeout_s: float) -> None:
         self.executable = executable
         self.tool_version = tool_version
         self.timeout_s = timeout_s

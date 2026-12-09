@@ -48,7 +48,7 @@ class FfmpegError(Exception):
 
     category: str | None = None
 
-    def __init__(self, message: str, stderr: str = "", *, category: str | None = None):
+    def __init__(self, message: str, stderr: str = "", *, category: str | None = None) -> None:
         self.stderr = stderr
         if category is not None:
             self.category = category

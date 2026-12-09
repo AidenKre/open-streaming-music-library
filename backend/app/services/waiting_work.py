@@ -70,7 +70,9 @@ class WaitingWork(WorkerThread):
     thread_name = "waiting-work"
     join_timeout_s = STOP_JOIN_S
 
-    def __init__(self, *, clock: Callable[[], float] = time.monotonic, reader=shutil.disk_usage):
+    def __init__(
+        self, *, clock: Callable[[], float] = time.monotonic, reader=shutil.disk_usage
+    ) -> None:
         super().__init__()
         self._clock = clock
         self._reader = reader

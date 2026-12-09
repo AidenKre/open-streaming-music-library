@@ -96,7 +96,7 @@ class DeletionExecutor:
         seam=None,
         pending_old_masters=None,
         identity_signal=None,
-    ):
+    ) -> None:
         self._database = database
         self._music_library_dir = music_library_dir
         self._track_locks = track_locks
@@ -428,7 +428,7 @@ class DeletionExecutor:
             return self._release_held(item, cause=exc), None
         self._at("after_commit")
 
-        def cleanup():
+        def cleanup() -> None:
             self._cleanup(deletion, facts["cover_art_id"], user, final_details)
 
         return "deleted", cleanup
@@ -572,7 +572,7 @@ class DeletionExecutor:
         )
         self._cleanup(deletion, row["cover_art_id"], user, ["master_missing"] if missing else [])
 
-    def _cleanup(self, deletion: _Deletion, cover_art_id, user, final_details):
+    def _cleanup(self, deletion: _Deletion, cover_art_id, user, final_details) -> None:
         """Post-commit storage cleanup. A failure leaves the committed journal
         for a retry; the deletion stays logically committed."""
         quarantine = deletion.quarantine
@@ -626,7 +626,7 @@ class DeletionWorker(PollingWorkerThread):
 
     def __init__(
         self, executor, *, idle_poll_s, janitor=None, janitor_interval_s=None, clock=time.monotonic
-    ):
+    ) -> None:
         super().__init__(idle_poll_s=idle_poll_s)
         self._executor = executor
         self._janitor = janitor

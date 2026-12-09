@@ -94,7 +94,7 @@ def _configured_dirs(paths):
     ]
 
 
-def check_delete_guards(user, paths, others=()):
+def check_delete_guards(user, paths, others=()) -> None:
     try:
         library_root(paths.music_library_dir, user)
     except PathEscapesRoot as exc:
@@ -125,11 +125,11 @@ def check_delete_guards(user, paths, others=()):
                 raise DeleteRefused(f"{root} is, or contains, {other}; refusing to delete it")
 
 
-def mark(db, user, paths):
+def mark(db, user, paths) -> None:
     db.mark_user_deleting(user["id"], int(time.time()))
 
 
-def _name_has_key(name, keys, separator, whole_name):
+def _name_has_key(name, keys, separator, whole_name) -> bool:
     """True when ``name`` is a key, or starts with a key followed by ``separator``."""
     if whole_name and name in keys:
         return True
@@ -141,7 +141,7 @@ def _name_has_key(name, keys, separator, whole_name):
     return False
 
 
-def _remove_matching(directory, keys, separator, whole_name=False):
+def _remove_matching(directory, keys, separator, whole_name=False) -> None:
     if not directory.is_dir():
         return
     for entry in directory.iterdir():
@@ -151,7 +151,7 @@ def _remove_matching(directory, keys, separator, whole_name=False):
             entry.unlink(missing_ok=True)
 
 
-def remove_files(db, user, paths):
+def remove_files(db, user, paths) -> None:
     for base, name in _user_roots(user, paths):
         root = base / name
         if os.path.islink(root):
@@ -167,7 +167,7 @@ def remove_files(db, user, paths):
         _remove_matching(cache_dir, cache_keys, "__q")
 
 
-def delete_rows(db, user, paths):
+def delete_rows(db, user, paths) -> None:
     db.purge_user_rows(user["id"], delete_order())
 
 
@@ -176,7 +176,7 @@ _ART_NAME = re.compile(
 )
 
 
-def sweep_art_files(db, user, paths):
+def sweep_art_files(db, user, paths) -> None:
     if not paths.cover_art_dir.is_dir():
         return
     referenced = {Path(p).name for p in db.get_cover_art_file_paths()}
@@ -187,14 +187,14 @@ def sweep_art_files(db, user, paths):
             entry.unlink(missing_ok=True)
 
 
-def delete_user_row(db, user, paths):
+def delete_user_row(db, user, paths) -> None:
     db.delete_user_row(user["id"])
 
 
 STEPS = [mark, remove_files, delete_rows, sweep_art_files, delete_user_row]
 
 
-def run_user_delete(db, user_id, paths):
+def run_user_delete(db, user_id, paths) -> None:
     user = db.get_user(user_id)
     if user is None:
         return
@@ -204,7 +204,7 @@ def run_user_delete(db, user_id, paths):
         step(db, user, paths)
 
 
-def resume_user_deletes(db, paths):
+def resume_user_deletes(db, paths) -> None:
     """Finish every delete a crash interrupted. Never blocks the boot."""
     for user in db.list_user_folders():
         if user["deleting_at"] is None:

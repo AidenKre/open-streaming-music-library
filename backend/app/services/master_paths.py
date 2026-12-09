@@ -171,7 +171,7 @@ def put_back_file(original, quarantine, *, prove_identity, in_use=None) -> bool:
         return False
     before_rename = []
 
-    def remember_quarantine(_mode):  # rename only: allow_copy=False raises before a copy
+    def remember_quarantine(_mode) -> None:  # rename only: allow_copy=False raises before a copy
         before_rename.append(os.lstat(quarantine))
 
     # The original is our own track's master, so no other track check applies;

@@ -171,7 +171,7 @@ class Slot:
     """One grant: ``count`` slots at ``level`` for ``source``. Releasing it twice
     is harmless; leaving its ``with`` block releases it."""
 
-    def __init__(self, pool, level, source, count):
+    def __init__(self, pool, level, source, count) -> None:
         self._pool = pool
         self.level = level
         self.source = source
@@ -238,7 +238,7 @@ class _Request:
         "withdrawn",
     )
 
-    def __init__(self, level, level_of, source, count, seq):
+    def __init__(self, level, level_of, source, count, seq) -> None:
         self.level = level
         self.level_of = level_of  # the callable the level is read from, or None
         self.source = source
@@ -263,7 +263,7 @@ class WorkPool:
         stop_poll_s: float = 1.0,
         load_probe: "LoadProbe | None" = None,
         adaptive: bool = False,
-    ):
+    ) -> None:
         self._hard_maximum = hard_maximum
         self._base_budget = base_budget
         self._budget = base_budget
@@ -453,7 +453,7 @@ class WorkPool:
         future.cancel()
         return future
 
-    def _start_granted(self):
+    def _start_granted(self) -> None:
         """Start, outside the pool's lock and in grant order, the threads of the
         submitted jobs granted so far. A start that fails frees the job's slot
         and fails its future; the other starts go on."""
@@ -477,7 +477,7 @@ class WorkPool:
                 slot.release()
                 future.set_exception(e)
 
-    def _run_job(self, slot, fn, args, future):
+    def _run_job(self, slot, fn, args, future) -> None:
         if not future.set_running_or_notify_cancel():
             slot.release()
             return
@@ -505,7 +505,7 @@ class WorkPool:
                 self._cond.wait(min(remaining, self._stop_poll_s))
             return True
 
-    def _idle_locked(self):
+    def _idle_locked(self) -> bool:
         if self._running:
             return False
         return not any(queue for queues in self._queues.values() for queue in queues.values())
@@ -668,7 +668,7 @@ class WorkPool:
             self._evaluate_locked()
         self._start_granted()
 
-    def _drop_locked(self, request):
+    def _drop_locked(self, request) -> None:
         self._queues[request.level][request.source].remove(request)
         if request.reweigh_of is not None:
             self._reweighed[request.level].remove(request)
@@ -721,7 +721,7 @@ class WorkPool:
                 best, best_key = queue[0], key
         return best
 
-    def _age_locked(self, now):
+    def _age_locked(self, now) -> None:
         """Start or keep maintenance's ageing at one evaluation. Once aged, an
         empty maintenance queue does not end it (a worker with one request at a
         time keeps its turns between its jobs): only a due turn granted to bulk
@@ -757,7 +757,7 @@ class WorkPool:
             return request
         return self._head(WorkLevel.MAINTENANCE)
 
-    def _count_background_grant_locked(self, level, now):
+    def _count_background_grant_locked(self, level, now) -> None:
         if level is WorkLevel.MAINTENANCE:
             self._maintenance_since = now
             self._since_turn = 0
@@ -769,7 +769,7 @@ class WorkPool:
             else:
                 self._since_turn += 1
 
-    def _evaluate_locked(self):
+    def _evaluate_locked(self) -> None:
         granted = False
         now = self._clock()
         while True:
@@ -814,7 +814,7 @@ class WorkPool:
         # (c) one interactive job runs whatever the budget
         return request.level is WorkLevel.INTERACTIVE and self._interactive_running == 0
 
-    def _release(self, slot, finished):
+    def _release(self, slot, finished) -> None:
         with self._cond:
             if slot.released:
                 return
@@ -827,7 +827,7 @@ class WorkPool:
                 self._cond.notify_all()  # wakes wait_idle
         self._start_granted()
 
-    def _give_back_locked(self, slot):
+    def _give_back_locked(self, slot) -> None:
         slot.released = True
         self._running -= slot.count
         self._running_by_level[slot.level] -= slot.count
@@ -952,7 +952,7 @@ class SourceLevel:
         *,
         pool: WorkPool,
         wake: Callable[[], object],
-    ):
+    ) -> None:
         self.source = source
         self._query = query
         self._pool = pool
@@ -987,7 +987,7 @@ class UserTurns:
     """Which user goes next, kept in memory for one source: the least recently
     served first; a user never served comes first, in user-ID order."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self._serves = 0
         self._served: dict[int, int] = {}  # owner id -> serve counter
@@ -1005,7 +1005,7 @@ class UserTurns:
 class MatcherToken:
     """One process-wide token: one fingerprint comparison loop at a time."""
 
-    def __init__(self, *, stop_poll_s: float = 1.0):
+    def __init__(self, *, stop_poll_s: float = 1.0) -> None:
         self._stop_poll_s = stop_poll_s
         self._cond = threading.Condition(threading.Lock())
         self._held = False
@@ -1044,7 +1044,7 @@ class MatcherToken:
         with self._cond:
             return self._wait_free_locked(should_stop)
 
-    def _wait_free_locked(self, should_stop):
+    def _wait_free_locked(self, should_stop) -> bool:
         while True:
             if not self._held:
                 return True

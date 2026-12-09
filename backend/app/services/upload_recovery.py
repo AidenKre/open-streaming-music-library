@@ -321,7 +321,7 @@ class _AudioProof:
     proved the final. Built only when the stored digest describes the work file
     (checked, current, usable) and the item's demuxer is known."""
 
-    def __init__(self, compute_exact, codec, expected, demuxer):
+    def __init__(self, compute_exact, codec, expected, demuxer) -> None:
         self._args = (codec, expected, demuxer)
         self._compute_exact = compute_exact
         self.matched = False

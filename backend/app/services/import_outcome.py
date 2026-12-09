@@ -128,7 +128,7 @@ class EntryMemory:
     the latest ``SKIPPED_ENTRIES_REMEMBERED`` only, the oldest dropped first
     (one may then be named or tried again). Safe across worker threads."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._bound = SKIPPED_ENTRIES_REMEMBERED
         self._keys: OrderedDict = OrderedDict()
         self._lock = threading.Lock()

@@ -84,7 +84,7 @@ class SettleCheck(WorkerThread):
         stop_event: threading.Event | None = None,
         window: float = SETTLE_WINDOW_S,
         waiting_work: WaitingWork | None = None,
-    ):
+    ) -> None:
         super().__init__()
         self._refresh = refresh
         # The application's list of waiting work (None: a refresh the database
@@ -218,11 +218,11 @@ class SettleCheck(WorkerThread):
     def _first_wait_s(self) -> float | None:
         return self._wait_s()
 
-    def _wait(self, timeout):
+    def _wait(self, timeout) -> None:
         # The stop flag is the only thing that ends a wait early.
         self._stop.wait(timeout)
 
-    def _run_loop(self):
+    def _run_loop(self) -> None:
         try:
             super()._run_loop()
         finally:

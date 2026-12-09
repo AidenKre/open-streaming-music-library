@@ -151,7 +151,7 @@ class LibraryChanged(PathEscapesRoot):
     with "/" separators: never absolute, never empty. The message holds no
     path."""
 
-    def __init__(self, found: str):
+    def __init__(self, found: str) -> None:
         super().__init__(_NOT_PLAIN)
         self.found = found
 
@@ -162,7 +162,7 @@ class DestinationRefused(PathEscapesRoot):
     same look that judged the name, not by a second walk. ``refusal`` is the
     system's ``PermissionError``. The message holds no path."""
 
-    def __init__(self, path, attempt, refusal):
+    def __init__(self, path, attempt, refusal) -> None:
         super().__init__(_NOT_PLAIN)
         self.path = path
         self.attempt = attempt
@@ -360,7 +360,7 @@ class AudioUnknown(organizer.LinkUnknown):
     """The final's audio could not be compared now; ``reason`` is a fixed word
     (never a path)."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 

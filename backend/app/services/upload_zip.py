@@ -19,7 +19,7 @@ from collections.abc import Callable
 from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from typing import NamedTuple, Never
 
 import app.database.core as database_core
 from app.config import Settings
@@ -63,7 +63,7 @@ class UnpackSlots:
     check queue is refreshed at the next release. Those ZIPs then go ahead of
     import-folder archives for ``ZIP_FIRST_S``."""
 
-    def __init__(self, semaphore=None, *, clock=time.monotonic):
+    def __init__(self, semaphore=None, *, clock=time.monotonic) -> None:
         self._slots = (
             semaphore if semaphore is not None else threading.BoundedSemaphore(CONCURRENT_UNPACKS)
         )
@@ -462,7 +462,7 @@ class KeptMembers:
     unpacked at most; an entry dropped has its files removed, so it costs
     only the copy again."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self._archives: dict[_KeptKey, _KeptArchive] = {}
 
@@ -562,7 +562,7 @@ class ZipExpander:
         files=None,
         clock=time.time,
         chunk_size=1024 * 1024,
-    ):
+    ) -> None:
         self._database = database
         self._root = uploads_root
         self._boot_id = boot_id
@@ -742,7 +742,7 @@ class ZipExpander:
         except Exception as e:  # noqa: BLE001
             log.warning("expanded archive not released: %s", type(e).__name__)
 
-    def _on_failure(self, exc, run, token, stopping):
+    def _on_failure(self, exc, run, token, stopping) -> Never:
         """Raises what the step ends with; called while ``exc`` is being handled."""
         if stopping() and not token.cancelled:
             # A restart reuses the manifest and overwrites the files; record nothing.
@@ -797,12 +797,12 @@ class ZipExpander:
             # next start's reconcile releases the lease of this server run.
             log.warning("expanded archive reservation not released: %s", type(e).__name__)
 
-    def _discard_children(self, owner, children):
+    def _discard_children(self, owner, children) -> None:
         for child in children:
             discard_child_files(self._files, self._root, owner, child)
 
     def _stage(self, zf, children, by_name, owner, limits, reserved, token, stopping, kept=None):
-        def between():
+        def between() -> None:
             if token.cancelled or stopping():
                 raise ValidationInterrupted()
 

@@ -110,7 +110,7 @@ class _PageLookups:
     for the whole page (the staged items with their batch, then the tracks by UUID), so a ref the
     caller cannot see reads as unavailable and the cost does not grow with the matches."""
 
-    def __init__(self, library, rows: list[dict]):
+    def __init__(self, library, rows: list[dict]) -> None:
         self.reports: dict[str, DuplicateReport | None] = {}
         self.conflicts: dict[str, list[str] | None] = {}
         track_uuids: set[str] = set()

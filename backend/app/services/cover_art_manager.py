@@ -121,7 +121,7 @@ class _RunningPass:
     the instance lock is kept while it runs. The import stop flag, set before
     any worker is asked to stop, is what stops it."""
 
-    def __init__(self, manager: "CoverArtManager"):
+    def __init__(self, manager: "CoverArtManager") -> None:
         self._manager = manager
 
     @property
@@ -194,7 +194,7 @@ def _no_room_or_refused(error: Exception) -> bool:
 
 
 class CoverArtManager:
-    def __init__(self, ctx: CoverArtContext):
+    def __init__(self, ctx: CoverArtContext) -> None:
         self.ctx = ctx
         self.ctx.cover_art_dir.mkdir(parents=True, exist_ok=True)
         # A temporary file a killed run left is never an image: removed.

@@ -60,7 +60,7 @@ class SizePass(WorkerThread):
         batch: int = SIZE_PASS_BATCH,
         clock: Callable[[], float] = time.monotonic,
         settle_check,
-    ):
+    ) -> None:
         super().__init__()
         self._database = database
         self._interval_s = interval_s
@@ -90,7 +90,7 @@ class SizePass(WorkerThread):
             self._failure_logged_at = None
         return SIZE_CHECK_GAP_S if checking else self._interval_s
 
-    def _pass(self):
+    def _pass(self) -> None:
         rows = self._database.tracks_missing_size(
             limit=self._batch, last_owner=self._last_owner, resume=self._resume
         )

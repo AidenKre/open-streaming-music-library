@@ -23,7 +23,7 @@ class EncodedCacheContext:
 
 
 class EncodedCache:
-    def __init__(self, ctx: EncodedCacheContext):
+    def __init__(self, ctx: EncodedCacheContext) -> None:
         self.ctx = ctx
         self.ctx.cache_dir.mkdir(parents=True, exist_ok=True)
         # Guards the generations and makes insert's check-and-replace atomic

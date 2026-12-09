@@ -14,7 +14,7 @@ class KeyedLocks[K: Hashable]:
     Shared by the per-uuid edit locks and the encoder coordinator's per
     ``(uuid, quality)`` encode locks."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._locks: dict[K, threading.Lock] = {}
         self._guard = threading.Lock()
 

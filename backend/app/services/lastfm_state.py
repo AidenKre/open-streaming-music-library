@@ -24,7 +24,7 @@ class LastfmService(StrEnum):
 
 
 class LastfmState:
-    def __init__(self, service: LastfmService, config: LastfmConfig | None):
+    def __init__(self, service: LastfmService, config: LastfmConfig | None) -> None:
         self._service = service
         self._config = config
         self._lock = threading.Lock()

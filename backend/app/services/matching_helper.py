@@ -77,7 +77,7 @@ class _ChildFailure(Exception):
     """An outcome of the child (an answer or an exception) that does not
     cross the pipe: only its type's name crosses."""
 
-    def __init__(self, name: str):
+    def __init__(self, name: str) -> None:
         super().__init__(name)
         self.name = name
 
@@ -126,7 +126,7 @@ def _child_main(conn, initializer) -> None:
 class _Reply:
     """The outcome of one request, set once by its exchange thread."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._done = threading.Event()
         self._outcome = None
 
@@ -158,7 +158,7 @@ class _HelperChild:
     A SIGKILL of the child ends that thread with an end of file or a broken
     pipe. After ``kill()`` no request is sent: its reply is lost at once."""
 
-    def __init__(self, ctx, initializer):
+    def __init__(self, ctx, initializer) -> None:
         self.initializer = initializer
         here, there = ctx.Pipe(duplex=True)
         self._conn = here
@@ -252,7 +252,7 @@ class MatchingHelper:
         database_path: str | os.PathLike,
         timeout_s: float = MATCH_REQUEST_TIMEOUT_S,
         token: MatcherToken,
-    ):
+    ) -> None:
         self._file = os.fspath(database_path)
         self.timeout_s = timeout_s
         self._token = token

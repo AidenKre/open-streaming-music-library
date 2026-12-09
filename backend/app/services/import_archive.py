@@ -203,7 +203,7 @@ def _walk_tar(
     and ``should_stop()`` is checked per header and per chunk read.
     """
 
-    def stop_check():
+    def stop_check() -> None:
         if should_stop is not None and should_stop():
             raise ArchiveStopped()
 
@@ -400,7 +400,7 @@ def unpack_slot(should_stop: Callable[[], bool]) -> Iterator[None]:
 
 
 class _Coded(Exception):
-    def __init__(self, code):
+    def __init__(self, code) -> None:
         super().__init__(code)
         self.code = code
 
@@ -410,7 +410,7 @@ class ArchiveRefused(_Coded):
     or ``set_aside_failed`` for a remembered archive that could not be set aside).
     ``remembered``: refused earlier, unchanged since, and not inspected again."""
 
-    def __init__(self, code, *, remembered=False):
+    def __init__(self, code, *, remembered=False) -> None:
         super().__init__(code)
         self.remembered = remembered
 
@@ -419,7 +419,7 @@ class ArchiveNoSpace(_Coded):
     """Environmental: insufficient_storage, free_space_unknown or disk_full.
     ``room``: what a later look asks before the archive is tried again."""
 
-    def __init__(self, code, *, room: RoomNeeded | None = None):
+    def __init__(self, code, *, room: RoomNeeded | None = None) -> None:
         super().__init__(code)
         self.room = room
 
@@ -427,7 +427,7 @@ class ArchiveNoSpace(_Coded):
 class ArchiveWriteFailed(_Coded):
     """Environmental: writing an entry failed for another reason."""
 
-    def __init__(self, code="write_failed"):
+    def __init__(self, code="write_failed") -> None:
         super().__init__(code)
 
 
@@ -471,7 +471,7 @@ class ArchiveUnpacker:
     remembered by the file's identity and the limits in effect, so an
     unchanged archive is not inspected again on every scan."""
 
-    def __init__(self, *, owner_id, ledger, limits, chunk_size=1024 * 1024):
+    def __init__(self, *, owner_id, ledger, limits, chunk_size=1024 * 1024) -> None:
         self._owner_id = owner_id
         self._ledger = ledger  # None: no reservation (unit tests only)
         self._limits = limits
@@ -673,7 +673,7 @@ class ArchiveUnpacker:
         it declared (more is a corrupt archive, the reservation counted the
         declared size), the ratio, and never more in total than was reserved."""
 
-        def between():
+        def between() -> None:
             if should_stop():
                 raise ArchiveStopped()
 

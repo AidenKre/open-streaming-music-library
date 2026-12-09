@@ -22,7 +22,7 @@ class Notice:
 
 
 class NowPlayingNotices:
-    def __init__(self, *, clock=time.monotonic, wake=None):
+    def __init__(self, *, clock=time.monotonic, wake=None) -> None:
         self._clock = clock
         self._wake = wake
         self._lock = threading.Lock()

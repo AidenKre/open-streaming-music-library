@@ -126,7 +126,7 @@ class FileWatcher(FileSystemEventHandler):
         rescan_clock: Callable[[], float] | None = None,
         follow_folder_links: bool = False,
         owned_folders: Callable[[], set[str] | None] | None = None,
-    ):
+    ) -> None:
         self.import_dir = import_dir
         # True for the user import folders: a link at the
         # first level is a user's folder kept elsewhere.
@@ -168,13 +168,13 @@ class FileWatcher(FileSystemEventHandler):
         # path -> look_signature of the version the operator was told cannot be opened
         self._told_unreadable: dict[Path, LookSignature | None] = {}
 
-    def on_created(self, event):
+    def on_created(self, event) -> None:
         if event.is_directory:
             return
 
         self._on_event(Path(os.fsdecode(event.src_path)), created=True)
 
-    def on_moved(self, event):
+    def on_moved(self, event) -> None:
         """A rename into (or inside) the folder, e.g. ``.a.tmp`` -> ``a.flac``,
         is a create at the destination; a source in the folder is gone."""
         if event.is_directory:
@@ -186,7 +186,7 @@ class FileWatcher(FileSystemEventHandler):
         if dest.is_relative_to(self.import_dir):
             self._on_event(dest)
 
-    def on_deleted(self, event):
+    def on_deleted(self, event) -> None:
         """A file that is gone no longer waits (one queued for an attempt ends its own wait)."""
         if event.is_directory:
             return
@@ -202,7 +202,7 @@ class FileWatcher(FileSystemEventHandler):
             if path not in self.processed:
                 self._end_wait(path)
 
-    def on_modified(self, event):
+    def on_modified(self, event) -> None:
         """Retry a file whose earlier import failed (e.g. a slow copy that
         passed the stability check early). In-flight paths are ignored by
         ``_submit_new``."""
@@ -435,7 +435,7 @@ class FileWatcher(FileSystemEventHandler):
                 logger.warning("the regular look at the import folder failed (%s)", kind)
             return 0
 
-    def start_file_watcher(self):
+    def start_file_watcher(self) -> None:
         if self.observer is None or not self.observer.is_alive():
             observer = Observer()
             observer.schedule(self, str(self.import_dir), recursive=True)
@@ -841,7 +841,7 @@ class ImportFolderLook(WorkerThread):
 
     thread_name = "import-folder-look"
 
-    def __init__(self, watchers, *, interval_s=RESCAN_INTERVAL_S):
+    def __init__(self, watchers, *, interval_s=RESCAN_INTERVAL_S) -> None:
         super().__init__()
         self._watchers = tuple(watchers)
         self._interval_s = interval_s

@@ -136,7 +136,7 @@ class _AudioNotReadableNow(Exception):
     """The audio of the file already under a taken name cannot be read now: the
     import is a temporary failure with ``outcome``, retried later."""
 
-    def __init__(self, outcome: ImportOutcome):
+    def __init__(self, outcome: ImportOutcome) -> None:
         super().__init__(outcome.value)
         self.outcome = outcome
 
@@ -284,7 +284,7 @@ class OrganizerContext:
 
 
 class Organizer:
-    def __init__(self, ctx: OrganizerContext):
+    def __init__(self, ctx: OrganizerContext) -> None:
         self.ctx = ctx
 
     def _held_wide_enough(self, codec: str | None) -> bool:

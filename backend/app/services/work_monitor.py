@@ -139,7 +139,7 @@ class WorkMonitor(WorkerThread):
         thresholds: BacklogThresholds,
         boot_id: str,
         clock: Callable[[], float] = time.time,
-    ):
+    ) -> None:
         super().__init__()
         self._database = database
         self._pool = pool

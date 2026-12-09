@@ -67,7 +67,7 @@ def make_pipeline(
     organizer_hook = None
     if on_imported is not None:
 
-        def hook(track, signature):
+        def hook(track, signature) -> None:
             on_imported(track.uuid_id, user["id"], Path(track.file_path), signature)
 
         organizer_hook = hook

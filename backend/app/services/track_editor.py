@@ -74,7 +74,9 @@ class MasterSwapPending(Exception):
     (the track's next edit, or startup). ``revision`` is the edit's committed
     revision: the edit is saved, so the route answers it as saved."""
 
-    def __init__(self, revision: int, message: str = "could not write the new master to disk"):
+    def __init__(
+        self, revision: int, message: str = "could not write the new master to disk"
+    ) -> None:
         super().__init__(message)
         self.revision = revision
 
@@ -100,7 +102,7 @@ class TrackEditor:
         pending_old_masters=None,
         *,
         storage_ledger: StorageLedger | None = None,
-    ):
+    ) -> None:
         self._library = Path(music_library_dir)
         # Anything with notify() (the app passes the identity worker's wake-up); None = no wake-up.
         self._identity_signal = identity_signal

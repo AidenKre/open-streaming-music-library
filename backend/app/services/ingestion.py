@@ -167,7 +167,7 @@ class _SkippedEntry(Exception):
 
 
 class Ingestor:
-    def __init__(self, ctx: IngestorContext):
+    def __init__(self, ctx: IngestorContext) -> None:
         self.ctx = ctx
         self.organize_function = ctx.organize_function
         self._archives = ctx.archives or ArchiveUnpacker(
@@ -756,7 +756,7 @@ class SetAsideRefused(Exception):
     system refused (no permission, read-only, no space). Nothing was moved.
     ``reason`` is short: an errno name."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str) -> None:
         super().__init__(reason)
         self.reason = reason
 

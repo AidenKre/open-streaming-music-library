@@ -292,7 +292,7 @@ class DeletionJanitor:
     prove to be their live track's missing master; any other such file is
     reported and kept (never deleted)."""
 
-    def __init__(self, database, *, executor, music_library_dir):
+    def __init__(self, database, *, executor, music_library_dir) -> None:
         self._database = database
         self._executor = executor
         self._music_library_dir = music_library_dir

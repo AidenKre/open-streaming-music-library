@@ -369,7 +369,7 @@ def _made(result, created, made):
     return result
 
 
-def _rename_fallback(source, destination, before_fallback):
+def _rename_fallback(source, destination, before_fallback) -> str | None:
     """Under the directory lock: the source renamed to a free ``destination``."""
     if before_fallback is not None:
         before_fallback("rename")
@@ -391,7 +391,7 @@ def _is_absent(path) -> bool:
 
 def _copy_through_temp(
     source, destination, before_fallback, copy_floor_bytes, seam, before_temp=None
-):
+) -> str | None:
     """The EXDEV fallback: copy ``source`` into a fresh temp beside ``destination``
     (O_EXCL), fsync it, then link it to ``destination`` (rename where links are
     refused), so a taken name is never replaced and no partial file ever has the

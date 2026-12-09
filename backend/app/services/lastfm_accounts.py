@@ -74,7 +74,7 @@ def _plausible_credential(value) -> TypeGuard[str]:
 
 
 class LastfmAccounts:
-    def __init__(self, state, *, client, gate, cooldown, now_ms, notices):
+    def __init__(self, state, *, client, gate, cooldown, now_ms, notices) -> None:
         self.state = state
         self.client = client
         self.gate = gate

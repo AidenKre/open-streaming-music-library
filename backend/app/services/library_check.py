@@ -22,7 +22,7 @@ class ReportNotWritten(Exception):
     """The report could not be written; ``error`` is the ``OSError``. Not an
     ``OSError`` itself, so the walk never takes it for an unreadable folder."""
 
-    def __init__(self, error: OSError):
+    def __init__(self, error: OSError) -> None:
         super().__init__(error)
         self.error = error
 
@@ -40,7 +40,7 @@ class TrackReach(NamedTuple):
 class ReportOutput:
     """``out`` whose failed write or flush raises ``ReportNotWritten``."""
 
-    def __init__(self, out):
+    def __init__(self, out) -> None:
         self._out = out
 
     def write(self, text):
@@ -49,7 +49,7 @@ class ReportOutput:
         except OSError as exc:
             raise ReportNotWritten(exc) from exc
 
-    def flush(self):
+    def flush(self) -> None:
         try:
             self._out.flush()
         except OSError as exc:
@@ -183,20 +183,20 @@ class _Findings:
     """The user's finding lines, written as they are found, and their counts;
     each unreadable folder is reported once."""
 
-    def __init__(self, out, name, root: Path):
+    def __init__(self, out, name, root: Path) -> None:
         self._out = out
         self._name = name
         self._root = root
         self.counts = {"unused": 0, "missing": 0, "link": 0, "unreadable": 0, "recent": 0}
         self._unreadable = set()
 
-    def add(self, kind, path):
+    def add(self, kind, path) -> None:
         self.counts[kind] += 1
         self._out.write(
             f"{self._name}\t{kind}\t{escape_unprintable(_relative(path, self._root))}\n"
         )
 
-    def unreadable(self, folder):
+    def unreadable(self, folder) -> None:
         if folder not in self._unreadable:
             self._unreadable.add(folder)
             self.add("unreadable", folder)

@@ -72,7 +72,7 @@ class WorkerThread:
     thread_name = "worker"
     join_timeout_s = 5.0
 
-    def __init__(self, *, kill_registry=None):
+    def __init__(self, *, kill_registry=None) -> None:
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = None
@@ -88,17 +88,17 @@ class WorkerThread:
     def _first_wait_s(self) -> float | None:
         return None
 
-    def _wait(self, timeout):
+    def _wait(self, timeout) -> None:
         self._wake.wait(timeout)
         self._wake.clear()
 
-    def _signal(self):
+    def _signal(self) -> None:
         self._wake.set()
 
-    def wake(self):
+    def wake(self) -> None:
         self._signal()
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         """Stop soon: end the wait and kill the process step in flight."""
         self._stop.set()
         self._signal()
@@ -108,7 +108,7 @@ class WorkerThread:
             if self._kill_registry is not None:
                 self._kill_registry.kill(job_id)
 
-    def start(self):
+    def start(self) -> None:
         if self._thread is not None:
             raise RuntimeError(f"{self.thread_name} is already started")
         self._thread = threading.Thread(
@@ -120,7 +120,7 @@ class WorkerThread:
             self._thread = None  # never started: stop/join resolve `done`
             raise
 
-    def _run_loop(self):
+    def _run_loop(self) -> None:
         wait_s = self._first_wait_s()
         while not self._stop.is_set():
             if wait_s is not None:
@@ -129,7 +129,7 @@ class WorkerThread:
                     break
             wait_s = self.run_step()
 
-    def _thread_main(self):
+    def _thread_main(self) -> None:
         try:
             self._run_loop()
         # Reason: The thread's end is logged and its done future still set.
@@ -142,7 +142,7 @@ class WorkerThread:
     def is_alive(self):
         return self._thread is not None and self._thread.is_alive()
 
-    def join(self, timeout=None):
+    def join(self, timeout=None) -> bool:
         """True once the thread has ended (or never started)."""
         if self._thread is None:
             if not self.done.done():
@@ -178,7 +178,7 @@ class PollingWorkerThread(WorkerThread):
 
     IDLE_OUTCOMES = (StepOutcome.IDLE, StepOutcome.ERROR)
 
-    def __init__(self, *, idle_poll_s, kill_registry=None):
+    def __init__(self, *, idle_poll_s, kill_registry=None) -> None:
         super().__init__(kill_registry=kill_registry)
         self._idle_poll_s = idle_poll_s
 
@@ -206,7 +206,7 @@ class PooledWorker:
 
         def wake(self) -> None: ...
 
-    def __init__(self, *, pool: WorkPool | None, source: str, instance: int, **kw):
+    def __init__(self, *, pool: WorkPool | None, source: str, instance: int, **kw) -> None:
         super().__init__(**kw)
         self.pool = pool
         self.source = source
@@ -243,7 +243,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
     Subclasses give ``claim``, ``run``, ``give_back`` and ``fail``. ``process_one()`` with no
     arguments claims at any level with no slot."""
 
-    def __init__(self, *, pool, source, instance, level, idle_poll_s, kill_registry=None):
+    def __init__(self, *, pool, source, instance, level, idle_poll_s, kill_registry=None) -> None:
         super().__init__(
             pool=pool,
             source=source,
@@ -270,7 +270,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
     # Seconds clock for the hourly rule of a repeating claim or fail failure.
     hook_clock = staticmethod(time.monotonic)
 
-    def wake(self):
+    def wake(self) -> None:
         if self._own_refresh != threading.get_ident():
             super().wake()
 
@@ -286,7 +286,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
         finally:
             self._own_refresh = None
 
-    def start(self):
+    def start(self) -> None:
         if self.pool is None:
             raise RuntimeError(
                 f"{self.thread_name} has no pool: it runs only through process_one()"
@@ -469,7 +469,7 @@ class PooledPollingWorker(PooledWorker, PollingWorkerThread):
             return
         self._waiting().forget(key)
 
-    def run_step(self):
+    def run_step(self) -> None:
         if self._run_handed_back():
             return
         level = self.level
@@ -544,7 +544,7 @@ class PoolClock(WorkerThread):
         *,
         interval_s: float = TICK_S,
         clock: Callable[[], float] = time.monotonic,
-    ):
+    ) -> None:
         super().__init__()
         self._pool = pool
         self._interval_s = interval_s

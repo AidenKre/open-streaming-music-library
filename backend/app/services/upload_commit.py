@@ -184,7 +184,7 @@ class LibraryFolderRefused(LibraryPathUnreadable):
     to a folder inside it on the way to the final name (``path``, looked at as
     ``attempt``)."""
 
-    def __init__(self, root, refusal, *, path=None, attempt=ENTER_FOLDER):
+    def __init__(self, root, refusal, *, path=None, attempt=ENTER_FOLDER) -> None:
         super().__init__(str(refusal))
         self.root = root
         self.refusal = refusal
@@ -378,7 +378,7 @@ class UploadCommitWorker(PooledPollingWorker):
         turns: UserTurns | None = None,
         waiting_work=None,
         unusable_named: set[int] | None = None,
-    ):
+    ) -> None:
         if pool is None:
             level = WorkLevel.BULK
         elif sources is None or turns is None:
@@ -752,7 +752,7 @@ class UploadCommitWorker(PooledPollingWorker):
             log.warning("commit work copy not removed: %s", type(e).__name__)
         return self._record_failure(claimed, exc, error, item_state, removed, state)
 
-    def _record_failure(self, claimed, exc, error, item_state, removed, state):
+    def _record_failure(self, claimed, exc, error, item_state, removed, state) -> str:
         """Writes the failure ``_fail`` decided. A write the full database refused
         keeps this boot's lease and the reservation, and waits on the list until
         the database lets it (the same failure again, never a new prepare), and
@@ -872,7 +872,7 @@ class UploadCommitWorker(PooledPollingWorker):
         if known:
             not_none(self._waiting_work, "the list of waiting work").forget(key)
 
-    def _give_back(self, claimed, state):
+    def _give_back(self, claimed, state) -> None:
         """No result was written: release the work reservation and the leases.
         A busy release is raised: the base keeps the claim and gives it back
         again after ``BUSY_RETRY_S`` until the lease is released. A release the
@@ -1137,7 +1137,7 @@ class UploadCommitWorker(PooledPollingWorker):
         state.art = _Art(result.cover_art_id, bool(created))
         return result.cover_art_id
 
-    def _give_back_unrecorded_art(self, result, owner, operation):
+    def _give_back_unrecorded_art(self, result, owner, operation) -> None:
         """An image this call created that the journal could not name: nothing
         else would ever give it back. Kept while another commit's journal
         names it (another importer found the same image meanwhile)."""

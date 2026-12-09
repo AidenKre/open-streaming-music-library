@@ -431,7 +431,7 @@ def _hash_and_write(files: ReceiptFiles, handle, hasher, block: bytes) -> None:
 class _Ended(Exception):
     """The body ended in a known way that is not a success."""
 
-    def __init__(self, outcome: Outcome):
+    def __init__(self, outcome: Outcome) -> None:
         self.outcome = outcome
 
 
@@ -439,7 +439,7 @@ class _Receipt:
     """What one transfer acquired, and the one terminal handler that gives it
     all back exactly once."""
 
-    def __init__(self, runtime: ReceiptRuntime, library, item_uuid: str, now: int):
+    def __init__(self, runtime: ReceiptRuntime, library, item_uuid: str, now: int) -> None:
         self.runtime = runtime
         self.library = library
         self.item_uuid = item_uuid
@@ -661,7 +661,7 @@ class _LateEnd:
         *,
         part_path: str | None = None,
         ended: bool = False,
-    ):
+    ) -> None:
         self._waiting = waiting
         self._ledger = runtime.ledger
         self._end_write = end_write

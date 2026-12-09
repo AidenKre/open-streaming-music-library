@@ -154,7 +154,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         tool_versions: Callable[[ToolOptions], str | None] | None = None,
         idle_poll_s: float = IDLE_POLL_S,
         matching_helper: MatchingHelper | None = None,
-    ):
+    ) -> None:
         self.database = database
         self.wakeup = wakeup  # before the pool can reach on_tick
         super().__init__(
@@ -185,10 +185,10 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         self._stat1: _Stat | None = None
         self._stat_known = False
 
-    def _wait(self, timeout):
+    def _wait(self, timeout) -> None:
         self.wakeup.wait(timeout)
 
-    def _signal(self):
+    def _signal(self) -> None:
         self.wakeup.notify()
 
     def on_tick(self) -> None:

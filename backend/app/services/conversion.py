@@ -190,7 +190,7 @@ class TrackFileUnreadable(Exception):
 
     refused: the look was refused by permission (EACCES/EPERM)."""
 
-    def __init__(self, *, refused: bool = False):
+    def __init__(self, *, refused: bool = False) -> None:
         super().__init__()
         self.refused = refused
 
@@ -232,7 +232,7 @@ class ConversionRequestInvalid(ValueError):
     ``job_text`` is the whole sentence a queued job stores when it meets the
     refusal only when it runs (None: the text itself is already one)."""
 
-    def __init__(self, message: str, *, job_text: str | None = None):
+    def __init__(self, message: str, *, job_text: str | None = None) -> None:
         super().__init__(message)
         self.job_text = job_text
 
@@ -258,7 +258,7 @@ class TargetPathTaken(Exception):
     ``taken_by`` is ``TAKEN_BY_FILE`` when a different file is at the path, and
     ``TAKEN_BY_TRACK`` when nothing is there and another track's row names it."""
 
-    def __init__(self, *, taken_by: str):
+    def __init__(self, *, taken_by: str) -> None:
         super().__init__(taken_by)
         self.taken_by = taken_by
 
@@ -271,7 +271,7 @@ class PendingRecovery(Exception):
     that waits for the next start: its job's own ``SWAP_PENDING_ERROR``), else
     None."""
 
-    def __init__(self, *args, message: str | None = None):
+    def __init__(self, *args, message: str | None = None) -> None:
         super().__init__(*args)
         self.message = message
 
@@ -280,7 +280,7 @@ class ConversionFailed(Exception):
     """The pipeline itself failed (transcode, tag-bake, verify, or a
     cancellation arriving mid-run) -- distinct from a rejected enqueue()."""
 
-    def __init__(self, *args, retryable: bool = True):
+    def __init__(self, *args, retryable: bool = True) -> None:
         super().__init__(*args)
         self.retryable = retryable
 
@@ -301,7 +301,7 @@ class _KeptFailure:
         owner_id: int,
         text: str,
         retryable: bool,
-    ):
+    ) -> None:
         self._database = database
         self._waiting = waiting_work
         self._job_id = job_id

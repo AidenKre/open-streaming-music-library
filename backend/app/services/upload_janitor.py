@@ -102,7 +102,7 @@ class UploadJanitor:
         continue_from: "UploadJanitor | None" = None,
         expire: bool = True,
         expiry_grace_s: int = 0,
-    ):
+    ) -> None:
         """``continue_from``: the start-up janitor, whose pass state this one takes over."""
         self._database = database
         self._uploads_root = uploads_root
@@ -396,7 +396,7 @@ class UploadJanitorThread(WorkerThread):
 
     thread_name = "upload-janitor"
 
-    def __init__(self, janitor, *, interval_s):
+    def __init__(self, janitor, *, interval_s) -> None:
         super().__init__()
         self._janitor = janitor
         self._interval_s = interval_s

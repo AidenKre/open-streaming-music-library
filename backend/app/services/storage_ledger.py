@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 class InsufficientStorage(Exception):
     def __init__(
         self, code, message, *, needed, available, limit=None, used=None, sizes_unknown=None
-    ):
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
@@ -81,7 +81,7 @@ class StorageLedger:
         boot_id,
         default_limit_bytes: int | None,
         disk_usage=shutil.disk_usage,
-    ):
+    ) -> None:
         if not isinstance(boot_id, str) or not boot_id:
             # A NULL lease would look durable and never be reconciled.
             raise ValueError("boot_id must be a non-empty str")
@@ -96,7 +96,7 @@ class StorageLedger:
     def floor_bytes(self) -> int:
         return self._floor
 
-    def _validate(self, owner_id, purpose, nbytes):
+    def _validate(self, owner_id, purpose, nbytes) -> None:
         _require_owner(owner_id)
         if purpose not in ALL_PURPOSES:
             raise ValueError("storage purpose is not registered")

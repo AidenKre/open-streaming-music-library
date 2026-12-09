@@ -44,7 +44,7 @@ class ScrobbleSender(WorkerThread):
         notices,
         settle_delay_s,
         now_ms=wall_ms,
-    ):
+    ) -> None:
         super().__init__()
         self.notices = notices
         notices.attach(self.wake)
@@ -283,7 +283,7 @@ class ScrobbleSender(WorkerThread):
         if self._rejected_in_a_row >= MAX_REJECTED_IN_A_ROW:
             self._state.stop("ten track.scrobble requests in a row were rejected")
 
-    def _run_loop(self):
+    def _run_loop(self) -> None:
         """A clean stop retries the kept writes once; if that fails they are lost with this
         process (logged at ERROR) and those rows are sent again after the restart. A crash
         may also resend."""
@@ -312,6 +312,6 @@ class ScrobbleSender(WorkerThread):
             operator_logger.error("Last.fm sender pass failed: %s", type(exc).__name__)
             return PASS_INTERVAL_S
 
-    def request_stop(self):
+    def request_stop(self) -> None:
         super().request_stop()
         self._gate.wake()  # setting the cancel event alone does not wake a gate waiter

@@ -9,7 +9,7 @@ class UserCooldown:
     """When each user last took each action, kept in memory per user and per
     action; a restart empties it."""
 
-    def __init__(self, *, clock=time.monotonic):
+    def __init__(self, *, clock=time.monotonic) -> None:
         self._clock = clock
         self._lock = threading.Lock()
         self._last: dict = {}

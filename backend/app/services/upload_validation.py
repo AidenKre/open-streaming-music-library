@@ -116,7 +116,7 @@ _SUPPORTED_MIME: dict[tuple[str | None, str | None], str] = {
 class ValidationFailed(Exception):
     """The item fails validation with ``error`` (an UploadError)."""
 
-    def __init__(self, error):
+    def __init__(self, error) -> None:
         super().__init__(error.code)
         self.error = error
 
@@ -482,7 +482,7 @@ class UploadValidationWorker(PooledPollingWorker):
         matching_helper: MatchingHelper | None = None,
         identity_worker_enabled: bool = True,
         waiting_work=None,
-    ):
+    ) -> None:
         if pool is None:
             level = WorkLevel.BULK
         elif sources is None or turns is None:
@@ -1015,7 +1015,7 @@ class UploadValidationWorker(PooledPollingWorker):
         refused = False
         source = self._sources.get("upload_check") if self._sources is not None else None
 
-        def between(should_stop):
+        def between(should_stop) -> bool:
             nonlocal taken, refused
             slots = upload_zip.unpack_slots
             if slots.take(
@@ -1049,7 +1049,7 @@ class UploadValidationWorker(PooledPollingWorker):
         finally:
             taken.release()
 
-    def _release_skipped(self, claimed, path):
+    def _release_skipped(self, claimed, path) -> None:
         """After the transaction that ended the item as a duplicate: give its
         staged source back at once, from ``duplicate`` only. A release that
         raises leaves the item ``duplicate`` with its source recorded; the
