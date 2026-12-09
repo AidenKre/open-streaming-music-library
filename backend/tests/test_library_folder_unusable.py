@@ -222,10 +222,9 @@ def _post_job(app_client, sam):
 def test_a_library_folder_at_mode_000_answers_the_permission_sentence_on_every_route(
     app_client, sam, tmp_path, caplog, fresh_names
 ):
-    with _mode_000(sam["root"]):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            answers = _requests(app_client, sam)
-            answers["job"] = _post_job(app_client, sam)
+    with _mode_000(sam["root"]), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        answers = _requests(app_client, sam)
+        answers["job"] = _post_job(app_client, sam)
 
     for name, response in answers.items():
         assert response.status_code == 503, (name, response.text)

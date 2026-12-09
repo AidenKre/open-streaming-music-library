@@ -9,43 +9,24 @@ import os
 import sqlite3
 import subprocess
 import threading
+from dataclasses import replace
 from pathlib import Path
+from types import MethodType, SimpleNamespace
 
 import pytest
 
 from app.core.media_types import CODEC_TO_EXT
-from app.library import Library
-from tests.conversion_fixtures import (
-    _add_track,
-    _assert_track_untouched,
-    _lib,
-    _make_orchestrator,
-    _root,
-    _FakeCoordinator,
-    _run_submitted,
-    _staging_files,
-)
-from dataclasses import replace
-from types import MethodType, SimpleNamespace
-
-from app.services.encoder_coordinator import EncoderCoordinator
-from app.services import audio_identity as audio_identity_module
-from app.services import ffmpeg_runner
-from app.services import metadata as metadata_module
-from app.services import transcoder as transcoder_module
-from app.services.ffmpeg_runner import FfmpegProcessRegistry
-from app.services.work_pool import BUSY_RETRY_S, UserTurns, WorkLevel, WorkPool
-from tests.conversion_stand_ins import install_conversion_tools, probe_master, write_master
-from tests.crash import Crash
-from tests.manual_clock import ManualClock
-from tests.owned_database import add_test_user
-from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from app.database.core import TrackNotFound
 from app.database.database import Database
+from app.database.tracks import SIZE_UNCHANGED, ConversionJobActive, RevisionConflict
+from app.library import Library
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
-from app.services import master_replace
+from app.services import audio_identity as audio_identity_module
 from app.services import conversion as conversion_module
+from app.services import ffmpeg_runner, master_replace
+from app.services import metadata as metadata_module
+from app.services import transcoder as transcoder_module
 from app.services.conversion import (
     TRACK_CHANGED_ERROR,
     InsufficientDiskSpace,
@@ -54,12 +35,29 @@ from app.services.conversion import (
     TargetPathTaken,
     reconcile_conversion_jobs,
 )
+from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.ffmpeg_runner import FfmpegProcessRegistry
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
+from app.services.work_pool import BUSY_RETRY_S, UserTurns, WorkLevel, WorkPool
+from tests.conversion_fixtures import (
+    _add_track,
+    _assert_track_untouched,
+    _FakeCoordinator,
+    _lib,
+    _make_orchestrator,
+    _root,
+    _run_submitted,
+    _staging_files,
+)
+from tests.conversion_stand_ins import install_conversion_tools, probe_master, write_master
+from tests.crash import Crash
+from tests.manual_clock import ManualClock
+from tests.owned_database import add_test_user
+from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
-from app.database.tracks import SIZE_UNCHANGED, ConversionJobActive, RevisionConflict
 
 # What a job says when it failed for a reason the server has no sentence for.
 CONVERSION_FAILED_TEXT = "The conversion failed. The original was kept."

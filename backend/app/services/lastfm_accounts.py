@@ -5,18 +5,18 @@ import unicodedata
 import urllib.parse
 import uuid
 
-from app.services.lastfm_client import AnswerKind, LastfmClient
 from app.models.lastfm import BindOutcome, EnableOutcome
+from app.services.lastfm_client import AnswerKind, LastfmClient
 from app.services.lastfm_crypto import CredentialUndecryptable, decrypt, encrypt
 from app.services.lastfm_errors import (
+    LastfmError,
     lastfm_account_mismatch,
     lastfm_approval_expired,
     lastfm_connection_changed,
-    lastfm_not_connected,
-    lastfm_reconnect_required,
-    LastfmError,
     lastfm_disabled,
     lastfm_not_authorized_yet,
+    lastfm_not_connected,
+    lastfm_reconnect_required,
     lastfm_stopped,
     lastfm_too_soon,
     lastfm_unavailable,

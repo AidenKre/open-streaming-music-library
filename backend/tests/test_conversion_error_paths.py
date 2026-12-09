@@ -13,23 +13,23 @@ import sqlite3
 
 import pytest
 
+import app.services.conversion as conv_mod
+import tests.conversion_fixtures as conv
 from app.core import permission_refusal
 from app.core.disk_full import DISK_FULL_CATEGORY
 from app.database import ANY_OWNER
+from app.database.deletion import TrackPendingDeletion
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.services import file_ops, master_replace, transcoder
-from tests.conftest import bearer
-from app.services.ffmpeg_runner import FfmpegError
-import app.services.conversion as conv_mod
-import tests.conversion_fixtures as conv
-from app.database.deletion import TrackPendingDeletion
-from app.services.journal_settle import TRACK_CHANGED_TEXT, reconcile_journal
-from app.services.path_sanitize import PathEscapesRoot
 from app.services.audio_identity import ExactUnavailable
-from app.services.recovery_audio import PROBE_OK, AudioReading
+from app.services.ffmpeg_runner import FfmpegError
+from app.services.journal_settle import TRACK_CHANGED_TEXT, reconcile_journal
 from app.services.metadata import TagReadbackError, TagWriteError, write_metadata_tags
+from app.services.path_sanitize import PathEscapesRoot
+from app.services.recovery_audio import PROBE_OK, AudioReading
 from app.services.transcoder import TranscodeResult, transcode
+from tests.conftest import bearer
 from tests.sqlite_helpers import table_count
 from tests.tool_call_capture import bound_to
 
@@ -1419,9 +1419,8 @@ def test_a_track_file_the_server_may_not_open_is_refused_when_the_job_is_asked_f
     started = _no_tool_on(monkeypatch)
     source = ana["root"] / "Album" / "song.flac"
 
-    with _mode_000(source):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            response = _post_job(app_client, ana)
+    with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        response = _post_job(app_client, ana)
 
     assert response.status_code == 503, response.text
     assert response.json()["detail"] == REFUSED_TRACK
@@ -1448,9 +1447,8 @@ def test_a_queued_job_whose_file_the_server_may_no_longer_open_fails_before_any_
     job_id = orch.enqueue(conv._lib(orch), track.uuid_id, "aac", 192, track.revision)
     started = _no_tool_on(monkeypatch, orch)
 
-    with _mode_000(source):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            conv._run_submitted(coordinator)
+    with _mode_000(source), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        conv._run_submitted(coordinator)
 
     job = db.get_conversion_job(job_id)
     assert (job["status"], job["error_text"], job["retryable"]) == (
@@ -1597,18 +1595,17 @@ def test_the_unsettled_swap_line_is_written_when_marking_the_job_failed_raises(t
         def mark_conversion_job_failed(self, *args, **kwargs):
             raise sqlite3.OperationalError("disk I/O error")
 
-    with caplog.at_level(logging.INFO):
-        with pytest.raises(sqlite3.OperationalError):
-            orch._undo_refused_swap(
-                _FailingLibrary(),
-                5,
-                track.uuid_id,
-                9,
-                track,
-                staged,
-                original_in_place=False,
-                original_size=4,
-            )
+    with caplog.at_level(logging.INFO), pytest.raises(sqlite3.OperationalError):
+        orch._undo_refused_swap(
+            _FailingLibrary(),
+            5,
+            track.uuid_id,
+            9,
+            track,
+            staged,
+            original_in_place=False,
+            original_size=4,
+        )
 
     [record] = [
         r for r in caplog.records if r.name == "uvicorn.error" and r.levelno == logging.WARNING

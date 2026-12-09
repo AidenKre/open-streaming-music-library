@@ -12,6 +12,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.config import Settings
+from app.services.size_pass import SizePass
 from app.services.work_monitor import (
     MAX_SAMPLES,
     MONITOR_INTERVAL_S,
@@ -19,7 +20,6 @@ from app.services.work_monitor import (
     BacklogThresholds,
     WorkMonitor,
 )
-from app.services.size_pass import SizePass
 from app.services.work_pool import PoolSnapshot
 from tests.database_fixtures import plain_database
 from tests.manual_clock import ManualClock
@@ -1092,9 +1092,9 @@ def test_work_status_prints_the_figures_the_warning_printed(
     start = clock.now
     for hour, done, at_zero in ((1, 5, 100.0), (2, 8, 200.0)):
         clock.now = start + hour * HOUR
-        pool.finished = {
-            s: done for s in ("upload_check", "upload_import", "identity", "import_folder")
-        }
+        pool.finished = dict.fromkeys(
+            ("upload_check", "upload_import", "identity", "import_folder"), done
+        )
         pool.finished_by_level = {"upload_check/interactive": done, "upload_check/bulk": done}
         pool.seconds_at_zero = at_zero
         monitor.run_step()
@@ -1102,7 +1102,7 @@ def test_work_status_prints_the_figures_the_warning_printed(
 
     # Twelve more jobs of each source finished since the last sample, then every source warns.
     clock.now = start + 2 * HOUR + HOUR // 2
-    pool.finished = {s: 20 for s in pool.finished}
+    pool.finished = dict.fromkeys(pool.finished, 20)
     pool.finished_by_level = {"upload_check/interactive": 20, "upload_check/bulk": 20}
     pool.seconds_at_zero = 500.0
     backlog.check = {"interactive": (3, 5000), "bulk": (4, 90_000)}

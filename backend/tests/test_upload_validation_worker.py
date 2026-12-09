@@ -99,8 +99,9 @@ def test_validation_leaves_the_source_and_its_quota_row_in_place(db, root):
 
 
 def test_a_probe_stopped_by_a_signal_keeps_the_source_for_a_retry(db, root):
-    from app.services.ffmpeg_runner import CaptureResult
     import signal
+
+    from app.services.ffmpeg_runner import CaptureResult
 
     staged = stage_item(db, root, content=b"audio-A")
 
@@ -702,9 +703,8 @@ def test_a_stop_ends_an_import_folder_archives_wait_while_a_zip_goes_first(slots
     assert not upload_zip.unpack_slots.take(1, "zip")
     upload_zip.unpack_slots.release()
 
-    with pytest.raises(ArchiveStopped):
-        with import_archive.unpack_slot(lambda: True):
-            pytest.fail("took the ZIP's slot")
+    with pytest.raises(ArchiveStopped), import_archive.unpack_slot(lambda: True):
+        pytest.fail("took the ZIP's slot")
 
     assert slots.held == 1
     upload_zip.unpack_slots.release()

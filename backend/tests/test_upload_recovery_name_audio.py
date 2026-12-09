@@ -20,9 +20,9 @@ from pathlib import Path
 import pytest
 
 from app.services import upload_recovery
-from app.services.upload_commit import _KeptImport
 from app.services.audio_identity import ExactUnavailable
 from app.services.ffmpeg_runner import ToolLane
+from app.services.upload_commit import _KeptImport
 from app.services.work_pool import WorkLevel
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeExact, journal, library_root, make_commit_worker

@@ -207,9 +207,8 @@ def test_startup_bootstraps_the_admin_after_initialize(configure_app):
 
 def test_startup_without_admin_variables_fails(configure_app):
     main = configure_app(env={"OSML_ADMIN_USERNAME": ""})
-    with pytest.raises(BootstrapError):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(BootstrapError), TestClient(main.app):
+        pass
 
 
 # ── password file and permission warning ────────────────────────────────────

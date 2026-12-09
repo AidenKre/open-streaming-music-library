@@ -281,7 +281,7 @@ def _scan() -> dict:
 
 def test_only_the_listed_functions_name_the_database_path():
     assert _scan()["names_path"] == set(NAMES_THE_DATABASE_PATH)
-    assert ONLY_THE_NAMING_STATEMENT <= set(NAMES_THE_DATABASE_PATH)
+    assert set(NAMES_THE_DATABASE_PATH) >= ONLY_THE_NAMING_STATEMENT
 
 
 def test_a_function_that_names_the_database_files_makes_no_raw_file_call():

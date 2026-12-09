@@ -11,8 +11,8 @@ import errno
 import functools
 import logging
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from app.core.disk_full import is_disk_full
 from app.core.operator_log import operator_logger

@@ -1,20 +1,20 @@
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.auth import accounts
-from app.auth.principal import Principal, auth_error, current_principal
 from app.auth.passwords import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
     AuthBusy,
     WeakPassword,
 )
+from app.auth.principal import Principal, auth_error, current_principal
 from app.auth.sessions import revoke_session_hash
 from app.auth.signup_policy import SignupDisabled, UserLimitReached
 from app.core.api_errors import api_error
 from app.core.bounded_body import json_body
 from app.database.users import UsernameTaken
-from app.services.import_folders import prepare_signup_import_folder
 from app.models.auth import AuthResponse, AuthUser, Credentials, MeResponse
+from app.services.import_folders import prepare_signup_import_folder
 
 router = APIRouter(prefix="/auth")
 

@@ -41,10 +41,9 @@ def test_the_boot_id_exists_before_the_recovery_steps_run(configure_app, monkeyp
 
 def test_the_boot_id_is_never_logged_or_printed(configure_app, caplog, capsys):
     main = configure_app()
-    with caplog.at_level(logging.DEBUG):
-        with TestClient(main.app) as client:
-            boot_id = main.app.state.boot_id
-            client.get("/")
+    with caplog.at_level(logging.DEBUG), TestClient(main.app) as client:
+        boot_id = main.app.state.boot_id
+        client.get("/")
 
     assert boot_id
     assert not [r for r in caplog.records if boot_id in r.getMessage()]

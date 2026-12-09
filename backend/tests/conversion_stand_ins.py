@@ -41,8 +41,14 @@ from pathlib import Path
 from typing import Optional
 
 from app.core.media_types import is_lossless, is_lossy
-from app.services import audio_identity, conversion, metadata, recovery_audio, track_editor
-from app.services import transcoder
+from app.services import (
+    audio_identity,
+    conversion,
+    metadata,
+    recovery_audio,
+    track_editor,
+    transcoder,
+)
 from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.identity_reasons import (
     REASON_DECODE_ERROR,
@@ -64,9 +70,9 @@ class Media:
     size: int
     sample_rate_hz: int = 44100
     channels: int = 2
-    bits_per_sample: Optional[int] = None
+    bits_per_sample: int | None = None
     # The key of the recorded probe answer; None: the codec.
-    answer: Optional[str] = None
+    answer: str | None = None
 
 
 MEDIA = {
@@ -116,7 +122,7 @@ def _write(path: Path, audio: str, tags: dict) -> None:
     path.write_bytes(_marker_bytes(audio, tags))
 
 
-def _read_marker(path) -> Optional[tuple[str, dict]]:
+def _read_marker(path) -> tuple[str, dict] | None:
     """(audio ID, tags) of a marker file; None for any other bytes. A file that
     cannot be read raises its ``OSError``."""
     data = Path(path).read_bytes()
@@ -157,7 +163,7 @@ def _recorded_probes() -> dict:
     return json.loads(_PROBES.read_text())
 
 
-def probe_master(path) -> Optional[dict]:
+def probe_master(path) -> dict | None:
     """ffprobe's answer for ``path``: a fresh dict each read, or None."""
     try:
         marker = _read_marker(path)

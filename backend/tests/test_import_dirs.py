@@ -31,9 +31,8 @@ def test_overlapping_import_trees_refuse_to_start(
         env={"USER_IMPORT_DIR": str(tmp_path / user_imports)},
     )
 
-    with pytest.raises(RuntimeError, match="must not overlap"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="must not overlap"), TestClient(main.app):
+        pass
 
 
 def test_sibling_import_trees_start(configure_app, tmp_path):
@@ -68,9 +67,8 @@ def test_a_data_dir_inside_or_equal_to_another_tree_refuses_to_start(
         env={"USER_IMPORT_DIR": str(tmp_path / user_imports)},
     )
 
-    with pytest.raises(RuntimeError, match="must not overlap"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="must not overlap"), TestClient(main.app):
+        pass
 
 
 def test_other_trees_inside_the_data_dir_start(configure_app, tmp_path):
@@ -100,6 +98,5 @@ def test_a_case_alias_of_a_nested_tree_refuses_to_start(configure_app, tmp_path)
         pytest.skip("needs a case-insensitive temp filesystem")
     main = configure_app(music_dir="music", import_dir="Music/in")
 
-    with pytest.raises(RuntimeError, match="must not overlap"):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError, match="must not overlap"), TestClient(main.app):
+        pass

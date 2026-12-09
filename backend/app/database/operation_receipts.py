@@ -20,7 +20,7 @@ class New:
 class Replay:
     """The same owner sent the same operation before; its stored result."""
 
-    result_ref: Optional[str]
+    result_ref: str | None
 
 
 class OperationConflict(Exception):

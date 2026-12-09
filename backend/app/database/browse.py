@@ -5,11 +5,11 @@ core and never another part.
 """
 
 from dataclasses import dataclass
-from enum import auto, Flag
+from enum import Flag, auto
 from typing import List, Literal, Optional
 
-from app.core.owner import Owner, _owner_predicate, _require_owner
 from app.core.operator_log import operator_logger
+from app.core.owner import Owner, _owner_predicate, _require_owner
 from app.database.core import DatabaseCore, _row_to_track, _track_select_columns
 from app.models.album import Album
 from app.models.artist import Artist
@@ -54,9 +54,9 @@ class SearchEntityType(Flag):
 
 @dataclass(frozen=True)
 class SearchResults:
-    tracks: List[Track]
-    artists: List[Artist]
-    albums: List[Album]
+    tracks: list[Track]
+    artists: list[Artist]
+    albums: list[Album]
 
 
 @dataclass(frozen=True)
@@ -67,14 +67,14 @@ class TrackChange:
     type: Literal["upsert", "delete"]
     revision: int
     uuid_id: str
-    track: Optional[Track] = None
+    track: Track | None = None
 
 
 @dataclass(frozen=True)
 class SearchParameter:
     column: str
     operator: str
-    value: Optional[str]
+    value: str | None
 
     def __post_init__(self):
         if self.operator not in ALLOWED_OPERATORS:
@@ -97,7 +97,7 @@ class OrderParameter:
 @dataclass(frozen=True)
 class RowFilterParameter:
     column: str
-    value: Optional[str]
+    value: str | None
 
     def __post_init__(self):
         if self.column not in set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS):
@@ -118,7 +118,7 @@ class AlbumOrderParameter:
 @dataclass(frozen=True)
 class AlbumRowFilterParameter:
     column: str
-    value: Optional[str]
+    value: str | None
 
     def __post_init__(self):
         if self.column not in ALLOWED_ALBUM_COLUMNS:
@@ -138,7 +138,7 @@ class ArtistOrderParameter:
 @dataclass(frozen=True)
 class ArtistRowFilterParameter:
     column: str
-    value: Optional[str]
+    value: str | None
 
     def __post_init__(self):
         if self.column not in ALLOWED_ARTIST_COLUMNS:
@@ -156,16 +156,15 @@ def prepare_fts_query(raw_query: str) -> str:
 def alias_map(column: str) -> str:
     if column in ALLOWED_METADATA_COLUMNS:
         return "tm"
-    else:
-        return "t"
+    return "t"
 
 
 # Sort-key cursor pagination logic. The app keeps no copy of it, so
 # nothing there must match.
 def filter_for_cursor(
-    row_filter_list: List[RowFilterParameter],
-    order_parameters: List[OrderParameter],
-) -> tuple[str, List[str]]:
+    row_filter_list: list[RowFilterParameter],
+    order_parameters: list[OrderParameter],
+) -> tuple[str, list[str]]:
     columns = [param.column for param in row_filter_list]
     allowed_columns = set(ALLOWED_TRACK_COLUMNS + ALLOWED_METADATA_COLUMNS)
     input_columns = set(columns)
@@ -181,12 +180,12 @@ def filter_for_cursor(
     if columns != order_columns:
         raise ValueError("row_filter_parameters columns must match order_parameters columns")
 
-    constraints: List[str] = []
-    values: List[str] = []
+    constraints: list[str] = []
+    values: list[str] = []
 
     for depth in range(len(row_filter_list)):
-        equality_parts: List[str] = []
-        equality_values: List[str] = []
+        equality_parts: list[str] = []
+        equality_values: list[str] = []
 
         for i in range(depth):
             alias = alias_map(row_filter_list[i].column)
@@ -242,9 +241,9 @@ def _album_col_ref(col: str) -> str:
 
 
 def filter_for_album_cursor(
-    row_filter_list: List[AlbumRowFilterParameter],
-    order_parameters: List[AlbumOrderParameter],
-) -> tuple[str, List[str]]:
+    row_filter_list: list[AlbumRowFilterParameter],
+    order_parameters: list[AlbumOrderParameter],
+) -> tuple[str, list[str]]:
     if not row_filter_list:
         return ("", [])
 
@@ -262,12 +261,12 @@ def filter_for_album_cursor(
     if columns != order_columns:
         raise ValueError("row_filter_parameters columns must match order_parameters columns")
 
-    constraints: List[str] = []
-    values: List[str] = []
+    constraints: list[str] = []
+    values: list[str] = []
 
     for depth in range(len(row_filter_list)):
-        equality_parts: List[str] = []
-        equality_values: List[str] = []
+        equality_parts: list[str] = []
+        equality_values: list[str] = []
 
         for i in range(depth):
             col = row_filter_list[i].column
@@ -292,7 +291,7 @@ def filter_for_album_cursor(
             if nulls_last:
                 # NULLs sort last: nothing comes after NULL
                 continue
-            elif order_parameters[depth].isAscending:
+            if order_parameters[depth].isAscending:
                 # NULLs sort first (default): any non-null comes after NULL
                 final_part = f"{col_ref} IS NOT NULL"
             else:
@@ -325,9 +324,9 @@ def filter_for_album_cursor(
 
 
 def filter_for_artist_cursor(
-    row_filter_list: List[ArtistRowFilterParameter],
-    order_parameters: List[ArtistOrderParameter],
-) -> tuple[str, List[str]]:
+    row_filter_list: list[ArtistRowFilterParameter],
+    order_parameters: list[ArtistOrderParameter],
+) -> tuple[str, list[str]]:
     if not row_filter_list:
         return ("", [])
 
@@ -345,12 +344,12 @@ def filter_for_artist_cursor(
     if columns != order_columns:
         raise ValueError("row_filter_parameters columns must match order_parameters columns")
 
-    constraints: List[str] = []
-    values: List[str] = []
+    constraints: list[str] = []
+    values: list[str] = []
 
     for depth in range(len(row_filter_list)):
-        equality_parts: List[str] = []
-        equality_values: List[str] = []
+        equality_parts: list[str] = []
+        equality_values: list[str] = []
 
         for i in range(depth):
             col = row_filter_list[i].column
@@ -397,17 +396,17 @@ class BrowsePart(DatabaseCore):
 
     def get_tracks(
         self,
-        search_parameters: List[SearchParameter] | None = None,
-        order_parameters: List[OrderParameter] | None = None,
-        row_filter_parameters: List[RowFilterParameter] | None = None,
-        artist_id: Optional[int] = None,
-        album_id: Optional[int] = None,
+        search_parameters: list[SearchParameter] | None = None,
+        order_parameters: list[OrderParameter] | None = None,
+        row_filter_parameters: list[RowFilterParameter] | None = None,
+        artist_id: int | None = None,
+        album_id: int | None = None,
         timeout: float = 5,
         limit: int = 100,
         offset: int = 0,
         *,
         owner_id: Owner,
-    ) -> List[Track]:
+    ) -> list[Track]:
         if search_parameters is None:
             search_parameters = []
         if order_parameters is None:
@@ -504,13 +503,13 @@ class BrowsePart(DatabaseCore):
         with self._connection(timeout=timeout) as conn:
             rows = conn.cursor().execute(search_query, tuple(search_values)).fetchall()
 
-        tracks: List[Track] = [_row_to_track(row) for row in rows]
+        tracks: list[Track] = [_row_to_track(row) for row in rows]
 
         return tracks
 
     def get_changes(
         self, after_revision: int, limit: int, timeout: float = 5, *, owner_id: int
-    ) -> tuple[List[TrackChange], int, Optional[int]]:
+    ) -> tuple[list[TrackChange], int, int | None]:
         """Return up to ``limit`` change entries with ``revision >
         after_revision`` (ascending), the current latest revision, and the
         next cursor (the highest revision consumed, or ``None`` once caught up).
@@ -563,7 +562,7 @@ class BrowsePart(DatabaseCore):
                 ).fetchall()
                 track_by_uuid = {row["uuid_id"]: _row_to_track(row) for row in hydrated}
 
-            changes: List[TrackChange] = []
+            changes: list[TrackChange] = []
             for r in stream:
                 if r["change_type"] == "upsert":
                     track = track_by_uuid.get(r["uuid_id"])
@@ -605,11 +604,11 @@ class BrowsePart(DatabaseCore):
 
     def get_tracks_count(
         self,
-        search_parameters: List[SearchParameter] | None = None,
-        order_parameters: List[OrderParameter] | None = None,
-        row_filter_parameters: List[RowFilterParameter] | None = None,
-        artist_id: Optional[int] = None,
-        album_id: Optional[int] = None,
+        search_parameters: list[SearchParameter] | None = None,
+        order_parameters: list[OrderParameter] | None = None,
+        row_filter_parameters: list[RowFilterParameter] | None = None,
+        artist_id: int | None = None,
+        album_id: int | None = None,
         timeout: float = 5,
         *,
         owner_id: Owner,
@@ -670,14 +669,14 @@ class BrowsePart(DatabaseCore):
 
     def get_artists(
         self,
-        order_parameters: List[ArtistOrderParameter] | None = None,
-        row_filter_parameters: List[ArtistRowFilterParameter] | None = None,
+        order_parameters: list[ArtistOrderParameter] | None = None,
+        row_filter_parameters: list[ArtistRowFilterParameter] | None = None,
         limit: int = 100,
         offset: int = 0,
         timeout: float = 5,
         *,
         owner_id: Owner,
-    ) -> List[Artist] | None:
+    ) -> list[Artist] | None:
         if order_parameters is None:
             order_parameters = []
         if row_filter_parameters is None:
@@ -727,8 +726,8 @@ class BrowsePart(DatabaseCore):
 
     def get_artists_count(
         self,
-        order_parameters: List[ArtistOrderParameter] | None = None,
-        row_filter_parameters: List[ArtistRowFilterParameter] | None = None,
+        order_parameters: list[ArtistOrderParameter] | None = None,
+        row_filter_parameters: list[ArtistRowFilterParameter] | None = None,
         timeout: float = 5,
         *,
         owner_id: Owner,
@@ -760,15 +759,15 @@ class BrowsePart(DatabaseCore):
 
     def get_albums(
         self,
-        artist_id: Optional[int] = None,
-        order_parameters: List[AlbumOrderParameter] | None = None,
-        row_filter_parameters: List[AlbumRowFilterParameter] | None = None,
+        artist_id: int | None = None,
+        order_parameters: list[AlbumOrderParameter] | None = None,
+        row_filter_parameters: list[AlbumRowFilterParameter] | None = None,
         limit: int = 100,
         offset: int = 0,
         timeout: float = 5,
         *,
         owner_id: Owner,
-    ) -> List[Album] | None:
+    ) -> list[Album] | None:
         if order_parameters is None:
             order_parameters = []
         if row_filter_parameters is None:
@@ -841,9 +840,9 @@ class BrowsePart(DatabaseCore):
 
     def get_albums_count(
         self,
-        artist_id: Optional[int] = None,
-        order_parameters: List[AlbumOrderParameter] | None = None,
-        row_filter_parameters: List[AlbumRowFilterParameter] | None = None,
+        artist_id: int | None = None,
+        order_parameters: list[AlbumOrderParameter] | None = None,
+        row_filter_parameters: list[AlbumRowFilterParameter] | None = None,
         timeout: float = 5,
         *,
         owner_id: Owner,
@@ -895,9 +894,9 @@ class BrowsePart(DatabaseCore):
         if not fts_query:
             return SearchResults(tracks=[], artists=[], albums=[])
 
-        result_tracks: List[Track] = []
-        result_artists: List[Artist] = []
-        result_albums: List[Album] = []
+        result_tracks: list[Track] = []
+        result_artists: list[Artist] = []
+        result_albums: list[Album] = []
 
         with self._connection(timeout=timeout) as conn:
             if SearchEntityType.TRACKS in return_types:

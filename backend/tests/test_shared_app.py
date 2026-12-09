@@ -97,9 +97,8 @@ def test_a_lock_left_held_fails_the_put_back_with_a_clear_message(shared, monkey
     holder.start()
     try:
         assert held.wait(PUT_BACK_HANG_BOUND_S)
-        with pytest.raises(pytest.fail.Exception) as failed:
-            with restored_after(shared):
-                pass
+        with pytest.raises(pytest.fail.Exception) as failed, restored_after(shared):
+            pass
     finally:
         release.set()
         holder.join()

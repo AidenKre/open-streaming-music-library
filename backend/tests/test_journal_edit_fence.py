@@ -245,8 +245,7 @@ def test_an_edit_waits_for_startup_while_a_converted_temp_is_not_in_place(tmp_pa
     encodes made from the old bytes, so the edit is refused until a restart has
     placed them. After the restart the edit goes through."""
     from app.main import _interrupted_conversion_uuids
-    from app.services.encoded_cache import evict_track_caches
-    from app.services.encoded_cache import EncodedCache, EncodedCacheContext
+    from app.services.encoded_cache import EncodedCache, EncodedCacheContext, evict_track_caches
 
     library, audio, db, track, before = _world(tmp_path)
     converted = library / ".staging" / f"{track.uuid_id}.7.tagged.m4a"

@@ -45,9 +45,9 @@ class FfmpegError(Exception):
     "not found", "could not start", "timed out", "killed", "exit <code>",
     "no output", "too much output", "disk full" (None when the raiser gave none)."""
 
-    category: Optional[str] = None
+    category: str | None = None
 
-    def __init__(self, message: str, stderr: str = "", *, category: Optional[str] = None):
+    def __init__(self, message: str, stderr: str = "", *, category: str | None = None):
         self.stderr = stderr
         if category is not None:
             self.category = category
@@ -167,10 +167,10 @@ class ToolOptions:
     the switch on (``require_held``) a start without one is refused.
     """
 
-    registry: Optional[FfmpegProcessRegistry] = None
-    job_id: Optional[Any] = None
+    registry: FfmpegProcessRegistry | None = None
+    job_id: Any | None = None
     low_priority: bool = False
-    input_format: Optional[str] = None
+    input_format: str | None = None
     held: Any = None
 
 

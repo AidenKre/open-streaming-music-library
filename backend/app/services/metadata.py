@@ -11,12 +11,10 @@ from app.database.tracks import year_from_date
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.track_meta_data import TrackMetaData
 from app.services import audio_identity
-from app.services.import_outcome import tell_operator
-from app.services.media_input import ffmpeg_input_args
 from app.services.ffmpeg_runner import (
+    NO_OPTIONS,
     CaptureOverflow,
     CaptureTimeout,
-    NO_OPTIONS,
     FfmpegError,
     FfmpegProcessRegistry,
     ToolOptions,
@@ -26,6 +24,8 @@ from app.services.ffmpeg_runner import (
     scaled_timeout,
     thread_args,
 )
+from app.services.import_outcome import tell_operator
+from app.services.media_input import ffmpeg_input_args
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ class TagReadbackError(TagWriteError):
     re-probe found nothing). It says nothing about whether the tags are in it."""
 
 
-def build_ffmpeg_tags(fields: dict) -> dict[str, Optional[str]]:
+def build_ffmpeg_tags(fields: dict) -> dict[str, str | None]:
     """Map DB columns to ffmpeg metadata keys for the columns present in
     ``fields``: a present ``None`` clears the tag, an absent column leaves the
     file's tag untouched (the caller decides which columns to reconcile).
@@ -60,7 +60,7 @@ def build_ffmpeg_tags(fields: dict) -> dict[str, Optional[str]]:
     ``date`` wins, else ``year``. Shared by the PATCH tag-reconcile path and
     the conversion tag-baking (which reconciles every editable column,
     not just the ones a PATCH touched)."""
-    tags: dict[str, Optional[str]] = {}
+    tags: dict[str, str | None] = {}
     for col in ("title", "artist", "album", "album_artist", "genre"):
         if col in fields:
             tags[col] = fields[col]
@@ -217,21 +217,21 @@ def probe_registration():
             current.registry.forget(job_id)
 
 
-def probe_timeout(timeout: Optional[float]) -> float:
+def probe_timeout(timeout: float | None) -> float:
     """The bound for one probe: ``timeout``, else the shared probe bound
     (read at call time)."""
     return audio_identity.PROBE_TIMEOUT_S if timeout is None else timeout
 
 
-def _probe_unavailable(message: str, cause: Optional[BaseException] = None) -> None:
+def _probe_unavailable(message: str, cause: BaseException | None = None) -> None:
     """Unreadable for now (environmental): raises inside
     probe_unavailable_raises, else None."""
     if _raise_if_unavailable.get():
         raise ProbeUnavailable(message) from cause
-    return None
+    return
 
 
-def get_track_metadata(file_path: Path, timeout: Optional[float] = None) -> TrackMetaData | None:
+def get_track_metadata(file_path: Path, timeout: float | None = None) -> TrackMetaData | None:
     json_data = ffprobe_for_metadata(file_path, timeout=timeout)
     if json_data is None:
         return None
@@ -244,7 +244,7 @@ def get_track_metadata(file_path: Path, timeout: Optional[float] = None) -> Trac
 
 
 def get_audio_bitrate_kbps(
-    path: Path, timeout: Optional[float] = None, *, options: ToolOptions = NO_OPTIONS
+    path: Path, timeout: float | None = None, *, options: ToolOptions = NO_OPTIONS
 ) -> int | None:
     """Return the audio stream's bitrate in kbps, or None on failure.
 
@@ -287,7 +287,7 @@ def get_audio_bitrate_kbps(
 
 
 def ffprobe_for_metadata(
-    file_path: Path, input_format: str | None = None, timeout: Optional[float] = None
+    file_path: Path, input_format: str | None = None, timeout: float | None = None
 ) -> dict | None:
     """ffprobe's JSON for ``file_path``, or None. Bounded by ``timeout``
     (default the shared probe bound). A tool that cannot start, a time-out, a

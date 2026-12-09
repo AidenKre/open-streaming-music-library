@@ -15,8 +15,8 @@ from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import (
     BOOT,
-    CheckPool,
     DEAD_BOOT,
+    CheckPool,
     FakeProbe,
     item_row,
     make_worker,

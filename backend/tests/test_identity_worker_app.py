@@ -20,8 +20,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services import identity_worker as identity_worker_mod
-from tests.worker_app_fixtures import _lock_is_held
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
+from tests.worker_app_fixtures import _lock_is_held
 
 ON = {"ENABLE_IDENTITY_WORKER": "true"}
 ON_WATCH = {**ON, "ENABLE_FILE_WATCHER": "true"}
@@ -251,11 +251,10 @@ def test_a_shutdown_step_that_raises_before_the_join_still_keeps_the_lock_while_
     def broken_stop_watchers(*args, **kwargs):
         raise RuntimeError("a watcher would not stop")
 
-    with pytest.raises(RuntimeError, match="would not stop"):
-        with TestClient(main.app):
-            worker = fake_worker.instances[0]
-            worker.join_ends_thread = False
-            monkeypatch.setattr(main, "stop_watchers", broken_stop_watchers)
+    with pytest.raises(RuntimeError, match="would not stop"), TestClient(main.app):
+        worker = fake_worker.instances[0]
+        worker.join_ends_thread = False
+        monkeypatch.setattr(main, "stop_watchers", broken_stop_watchers)
 
     assert "join" in worker.events and worker.is_alive()
     assert _lock_is_held(tmp_path / "data")
@@ -282,9 +281,8 @@ def test_a_failed_worker_start_leaves_no_thread_and_frees_the_lock(
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
 
-    with pytest.raises(RuntimeError):
-        with TestClient(configure_app(env=ON).app):
-            pass
+    with pytest.raises(RuntimeError), TestClient(configure_app(env=ON).app):
+        pass
 
     [worker] = started
     assert not worker.is_alive()  # startup's failure path stopped and joined it

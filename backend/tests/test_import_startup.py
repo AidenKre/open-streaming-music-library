@@ -20,7 +20,6 @@ from tests.manual_clock import ManualClock
 from tests.observer_stand_in import InertObserver
 from tests.owned_database import add_test_user
 
-
 pytestmark = pytest.mark.usefixtures("virtual_stability")
 
 # A watching start of these tests: no adaptive budget beside the watchers.
@@ -221,7 +220,7 @@ def _register_and_wait_for_the_scan(c, monkeypatch):
     response = c.post(
         "/auth/register", json={"username": "Robin", "password": "a long enough password"}
     )
-    for future in list(handed):
+    for future in handed:
         future.result(timeout=10)
     return response
 

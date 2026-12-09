@@ -389,9 +389,8 @@ def test_r1_a_failed_startup_leaves_no_subscriber_registered(configure_app, monk
         raise RuntimeError("startup fails after the Last.fm state was built")
 
     monkeypatch.setattr(main, "_startup_locked", boom)
-    with pytest.raises(RuntimeError):
-        with TestClient(main.app):
-            pass
+    with pytest.raises(RuntimeError), TestClient(main.app):
+        pass
 
     assert HOOK_NAME not in history_hooks._hooks
 
@@ -402,9 +401,8 @@ def test_r1_a_failing_client_close_at_shutdown_still_removes_the_subscriber(open
     def boom():
         raise RuntimeError("closing the Last.fm client fails")
 
-    with pytest.raises(RuntimeError):
-        with open_rig(open_app_client) as rig:
-            assert HOOK_NAME in history_hooks._hooks  # control
-            rig.accounts.client.close = boom
+    with pytest.raises(RuntimeError), open_rig(open_app_client) as rig:
+        assert HOOK_NAME in history_hooks._hooks  # control
+        rig.accounts.client.close = boom
 
     assert HOOK_NAME not in history_hooks._hooks

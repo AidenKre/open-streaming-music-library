@@ -124,7 +124,7 @@ def test_ids_are_autoincrement(conn, table):
 
 
 def test_required_indexes_exist(conn):
-    assert REQUIRED_INDEXES <= _indexes(conn)
+    assert _indexes(conn) >= REQUIRED_INDEXES
 
 
 def test_artists_tracks_and_tombstones_carry_only_the_indexes_their_reads_use(conn):

@@ -19,8 +19,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
-from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services import file_watcher
+from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.file_watcher import FileWatcher, stop_watchers
 from app.services.import_outcome import ImportOutcome
 from app.services.pipeline import make_pipeline

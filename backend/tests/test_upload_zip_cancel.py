@@ -10,15 +10,16 @@ from pathlib import Path
 
 import pytest
 
-from app.library import Library
 import app.database.core as database_core
 from app.core.job_runtime import CancelTokens
+from app.core.upload_states import CANCELLABLE
+from app.library import Library
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_zip import reconcile_expanded_archives
-from app.core.upload_states import CANCELLABLE
 from app.services.uploads import cancel
 from tests.identity_worker_fixtures import make_db, sql
 from tests.upload_test_fixtures import UploadApi, second_user
+from tests.upload_validation_fixtures import item_row
 from tests.upload_zip_fixtures import (
     CallbackFiles,
     Entry,
@@ -29,7 +30,6 @@ from tests.upload_zip_fixtures import (
     stage_zip,
     zip_worker,
 )
-from tests.upload_validation_fixtures import item_row
 
 NOW = 1_700_000_000
 NAMES = ["a.flac", "b.flac", "c.flac", "d.flac"]

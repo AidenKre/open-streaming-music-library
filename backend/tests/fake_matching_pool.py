@@ -26,8 +26,9 @@ import pickle
 import signal
 import threading
 import types
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from tests.manual_clock import ManualClock
 
@@ -75,7 +76,7 @@ class FakeChild:
     pid: int
     niceness: int = STARTING_NICENESS
     nice_steps: list = field(default_factory=list)
-    exitcode: Optional[int] = None
+    exitcode: int | None = None
     outstanding: int = 0
     kills: list = field(default_factory=list)
     joins: list = field(default_factory=list)
@@ -105,7 +106,7 @@ class FakeCall:
     sent_at: float
     outstanding_at_send: int
     budgets: list = field(default_factory=list)
-    failure: Optional[BaseException] = None
+    failure: BaseException | None = None
 
     @property
     def waited(self) -> float:
@@ -257,12 +258,12 @@ class FakeMatchingPoolFactory:
     - ``build_cost_s``: clock time each build takes (the child's start).
     """
 
-    def __init__(self, clock: Optional[ManualClock] = None, *, build_cost_s: float = 0.0):
+    def __init__(self, clock: ManualClock | None = None, *, build_cost_s: float = 0.0):
         self.clock = clock if clock is not None else ManualClock()
         self.build_cost_s = build_cost_s
-        self.respond: Optional[Callable[[FakeCall], Any]] = None
-        self.refuse: Optional[BaseException] = None
-        self.before_build: Optional[Callable[[], None]] = None
+        self.respond: Callable[[FakeCall], Any] | None = None
+        self.refuse: BaseException | None = None
+        self.before_build: Callable[[], None] | None = None
         self.contexts: list[str] = []
         self.attempts: list[int] = []
         self.pools: list[FakeHelperChild] = []

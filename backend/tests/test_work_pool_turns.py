@@ -9,13 +9,13 @@ from app.services.work_pool import WIDE_DECODE_SLOTS, WorkLevel
 from tests.conftest import acquire_on_own_thread
 from tests.test_work_pool import (
     _Clock,
-    _Waiter,
     _end_all,
     _let_go,
     _never,
     _pool,
     _queue,
     _wait_until,
+    _Waiter,
     _waiting,
 )
 

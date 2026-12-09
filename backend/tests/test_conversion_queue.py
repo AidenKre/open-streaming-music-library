@@ -12,7 +12,7 @@ import pytest
 
 from app.database import core
 from app.database.database import Database, DatabaseContext
-from app.services.audio_identity import AudioIdentity, ExactAudioHash, ExactUnavailable, KIND_PCM
+from app.services.audio_identity import KIND_PCM, AudioIdentity, ExactAudioHash, ExactUnavailable
 from app.services.conversion import (
     AUDIO_CHECK_STOPPED_ERROR,
     ConversionFailed,

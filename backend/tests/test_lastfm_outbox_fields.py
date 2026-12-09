@@ -19,7 +19,8 @@ the expected payloads are written out by hand."""
 import pytest
 
 from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
-from tests.lastfm_outbox_helpers import TIMESTAMP, queue_direct as _queue
+from tests.lastfm_outbox_helpers import TIMESTAMP
+from tests.lastfm_outbox_helpers import queue_direct as _queue
 
 DAY_MS = 86_400_000
 

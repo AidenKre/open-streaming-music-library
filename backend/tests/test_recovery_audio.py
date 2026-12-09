@@ -26,8 +26,10 @@ import pytest
 
 from app.database import ANY_OWNER
 from app.models.track_meta_data import TrackMetaData
-from app.services import audio_identity
+from app.services import audio_identity, organizer
 from app.services import metadata as metadata_mod
+from app.services import recovery_audio as recovery_audio_mod
+from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.ffmpeg_runner import (
     CaptureOverflow,
     CaptureResult,
@@ -35,9 +37,6 @@ from app.services.ffmpeg_runner import (
     ToolLane,
     run_capture,
 )
-from app.services import organizer
-from app.services import recovery_audio as recovery_audio_mod
-from app.services.audio_identity import ExactAudioHash, ExactUnavailable
 from app.services.metadata import ProbeUnavailable, probe_unavailable_raises
 from app.services.recovery_audio import (
     LEAVE,
@@ -52,9 +51,9 @@ from app.services.recovery_audio import (
     leftover_verdict,
     read_audio,
 )
-from tests.track_editor_fixtures import _add_track, _db
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
+from tests.track_editor_fixtures import _add_track, _db
 
 META = TrackMetaData(
     codec="aac", duration=1.0, bitrate_kbps=192.0, sample_rate_hz=44100, channels=2, title="T"

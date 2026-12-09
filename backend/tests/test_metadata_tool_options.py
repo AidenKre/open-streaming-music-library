@@ -33,9 +33,8 @@ class TestToolOptions:
     def test_each_field_left_at_its_default_inside__keeps_the_outer_value(self):
         slot, registry = _Slot(), FfmpegProcessRegistry()
         outer = ToolOptions(registry=registry, low_priority=True, input_format="mp3", held=slot)
-        with metadata.tool_options(outer):
-            with metadata.tool_options(ToolOptions()):
-                seen = _seen()
+        with metadata.tool_options(outer), metadata.tool_options(ToolOptions()):
+            seen = _seen()
         assert seen.held is slot
         assert seen.registry is registry
         assert seen.low_priority is True

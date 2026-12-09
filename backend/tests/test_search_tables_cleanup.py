@@ -16,10 +16,10 @@ oracle: a fresh database filled directly with the final values.
 import sqlite3
 import unicodedata
 
+from app.database.tracks import SIZE_UNCHANGED
 from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from tests.database_fixtures import make_db
-from app.database.tracks import SIZE_UNCHANGED
 
 TABLES = ("fts_tracks", "fts_artists", "fts_albums")
 

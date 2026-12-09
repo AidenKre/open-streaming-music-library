@@ -37,9 +37,8 @@ def test_a_refused_acquire_logs_nothing_its_caller_says_it_once(tmp_path, caplog
     # would reach the tool's standard error as a second one.
     first = acquire_instance_lock(tmp_path)
     try:
-        with caplog.at_level(logging.DEBUG):
-            with pytest.raises(InstanceLockHeld):
-                acquire_instance_lock(tmp_path)
+        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld):
+            acquire_instance_lock(tmp_path)
     finally:
         first.release()
 
@@ -52,10 +51,9 @@ def test_a_start_refused_by_the_lock_logs_one_error_line(tmp_path, configure_app
     other_instance = acquire_instance_lock(data_dir)
     try:
         main = configure_app()
-        with caplog.at_level(logging.DEBUG):
-            with pytest.raises(InstanceLockHeld):
-                with TestClient(main.app):
-                    pass
+        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld):
+            with TestClient(main.app):
+                pass
     finally:
         other_instance.release()
 
@@ -86,9 +84,8 @@ def test_startup_refuses_while_another_instance_holds_the_lock(tmp_path, configu
     other_instance = acquire_instance_lock(data_dir)
     try:
         main = configure_app()
-        with pytest.raises(InstanceLockHeld):
-            with TestClient(main.app):
-                pass
+        with pytest.raises(InstanceLockHeld), TestClient(main.app):
+            pass
         # Refused BEFORE migrations: the database was never created.
         assert not (data_dir / "database" / "database.db").exists()
     finally:
@@ -98,9 +95,8 @@ def test_startup_refuses_while_another_instance_holds_the_lock(tmp_path, configu
 def test_running_instance_holds_the_lock_and_shutdown_releases_it(tmp_path, configure_app):
     main = configure_app()
     data_dir = tmp_path / "data"
-    with TestClient(main.app):
-        with pytest.raises(InstanceLockHeld):
-            acquire_instance_lock(data_dir)
+    with TestClient(main.app), pytest.raises(InstanceLockHeld):
+        acquire_instance_lock(data_dir)
     # After shutdown the lock is free again (restart in the same data dir).
     acquire_instance_lock(data_dir).release()
 
@@ -163,10 +159,9 @@ def test_a_start_refused_by_the_lock_says_another_process_is_using_the_data_fold
     other_instance = acquire_instance_lock(data_dir)
     try:
         main = configure_app()
-        with caplog.at_level(logging.DEBUG):
-            with pytest.raises(InstanceLockHeld):
-                with TestClient(main.app):
-                    pass
+        with caplog.at_level(logging.DEBUG), pytest.raises(InstanceLockHeld):
+            with TestClient(main.app):
+                pass
     finally:
         other_instance.release()
 

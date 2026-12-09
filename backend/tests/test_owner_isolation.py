@@ -7,23 +7,23 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.database import OrderParameter, SearchParameter, TrackNotFound
 from app.database.core import OwnerMismatch
 from app.database.database import Database
 from app.database.history import HistoryEventConflict
+from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
+from app.library import Library, library_root
+from app.models.history import HistoryEvent
 from app.services.conversion import ConversionOrchestrator, reconcile_conversion_jobs
 from app.services.cover_art_manager import CoverArtAddResult, CoverArtContext, CoverArtManager
+from app.services.history_hooks import register_history_hook, unregister_history_hook
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.track_locks import TrackLocks
-from app.models.history import HistoryEvent
-from app.services.history_hooks import register_history_hook, unregister_history_hook
-from app.database import OrderParameter, SearchParameter, TrackNotFound
-from app.library import Library, library_root
 from tests.owned_database import add_test_user
 from tests.rows import track_of
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track, tombstone_uuids
-from app.database.tracks import SIZE_UNCHANGED, ConversionJobNotRunning
 
 
 def _track(title, artist="Radiohead", album="OK Computer", n=1):

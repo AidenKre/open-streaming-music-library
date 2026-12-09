@@ -17,9 +17,9 @@ import pytest
 from app.core.storage_limit import StorageLimitKind
 from app.database import ANY_OWNER
 from app.database.database import Database
+from app.database.tracks import SIZE_UNCHANGED
 from app.library import Library
 from app.models.history import HistoryEvent
-from app.database.tracks import SIZE_UNCHANGED
 from tests.app_source import source_and_tree
 from tests.database_fixtures import make_db
 from tests.rows import track_of

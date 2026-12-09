@@ -10,7 +10,6 @@ from app.core.durable_fs import fsync_dir
 from app.core.operator_log import operator_logger
 from app.library import library_root
 from app.services import file_ops
-from app.services.startup_recovery import StartupStep
 from app.services.deletion_worker import _EXTENSION, DeletionExecutor
 from app.services.master_paths import (
     MasterState,
@@ -21,6 +20,7 @@ from app.services.master_paths import (
     quarantine_dir,
     quarantine_state,
 )
+from app.services.startup_recovery import StartupStep
 
 logger = logging.getLogger(__name__)
 

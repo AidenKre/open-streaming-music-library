@@ -1,26 +1,27 @@
 """One track: its current state, and the metadata edit."""
 
 import threading
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Iterator
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.bounded_body import JSON_BODY_LIMIT, json_body
+from app.core.permission_refusal import permission_refused_error
 from app.database import (
     EmptyTrackEdit,
     RevisionConflict,
     TrackNotFound,
     TrackPendingDeletion,
 )
-from app.core.permission_refusal import permission_refused_error
 from app.library import Library, current_library, permission_folder_error
 from app.models import ClientTrack, PatchTrackResponse
 from app.services.conversion import LibraryFolderUnusable
 from app.services.deletion_errors import track_pending_deletion_error
 from app.services.metadata import TagWriteError
 from app.services.storage_ledger import InsufficientStorage
+from app.services.track_edit import TrackPatchRequest, WriteMode
 from app.services.track_edit_errors import (
     TagEditDiskFull,
     name_in_use,
@@ -28,7 +29,6 @@ from app.services.track_edit_errors import (
     tag_edit_disk_full,
     tag_edit_storage_refused,
 )
-from app.services.track_edit import TrackPatchRequest, WriteMode
 from app.services.track_editor import (
     MasterFileRefused,
     MasterSwapPending,

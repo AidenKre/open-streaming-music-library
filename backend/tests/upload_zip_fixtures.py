@@ -6,9 +6,9 @@ import stat
 import struct
 import warnings
 import zipfile
-from types import SimpleNamespace
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 

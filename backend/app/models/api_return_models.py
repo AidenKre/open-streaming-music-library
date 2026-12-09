@@ -8,8 +8,8 @@ from .client_track import ClientTrack
 
 
 class GetTracksResponse(BaseModel):
-    data: List[ClientTrack]
-    nextCursor: Optional[str] = None
+    data: list[ClientTrack]
+    nextCursor: str | None = None
 
 
 class ChangeEntry(BaseModel):
@@ -20,7 +20,7 @@ class ChangeEntry(BaseModel):
     type: Literal["upsert", "delete"]
     revision: int
     uuid_id: str
-    track: Optional[ClientTrack] = None
+    track: ClientTrack | None = None
 
     @model_validator(mode="after")
     def validate_track_payload(self) -> Self:
@@ -32,41 +32,41 @@ class ChangeEntry(BaseModel):
 
 
 class GetChangesResponse(BaseModel):
-    changes: List[ChangeEntry]
+    changes: list[ChangeEntry]
     # Revision to request next when the raw page filled and the client should
     # probe again; ``None`` once the client has caught up.
-    nextCursor: Optional[int] = None
+    nextCursor: int | None = None
     # Current server revision at query time — informational. The client should
     # persist the last *applied* entry's revision, not this.
     latestRevision: int
 
 
 class GetArtistsResponse(BaseModel):
-    data: List[Artist]
-    nextCursor: Optional[str] = None
+    data: list[Artist]
+    nextCursor: str | None = None
 
 
 class GetAlbumsResponse(BaseModel):
-    data: List[Album]
-    nextCursor: Optional[str] = None
+    data: list[Album]
+    nextCursor: str | None = None
 
 
 class GetSearchResponse(BaseModel):
-    tracks: List[ClientTrack] = []
-    artists: List[Artist] = []
-    albums: List[Album] = []
+    tracks: list[ClientTrack] = []
+    artists: list[Artist] = []
+    albums: list[Album] = []
 
 
 class WarmRequest(BaseModel):
-    session_id: Optional[str] = None
+    session_id: str | None = None
     current_index: int = Field(ge=0)
     quality: str
-    track_uuids: List[str]
+    track_uuids: list[str]
     # How many uuids (from current_index) to warm. Defaults to the server's
     # prefetch_lookahead window (the queue look-ahead use case). The
     # download-driven path passes the full batch length so every queued
     # download is warmed, not just the first look-ahead window.
-    count: Optional[int] = Field(default=None, ge=1)
+    count: int | None = Field(default=None, ge=1)
 
 
 class WarmResponse(BaseModel):
@@ -90,9 +90,9 @@ class FieldDescriptor(BaseModel):
 
 
 class EntityInfo(BaseModel):
-    fields: List[FieldDescriptor] = []
+    fields: list[FieldDescriptor] = []
     # Non-mutation operations (e.g. master-type conversion).
-    actions: List[str] = []
+    actions: list[str] = []
 
 
 class ConversionTargetInfo(BaseModel):
@@ -108,10 +108,10 @@ class ConversionTargetInfo(BaseModel):
 
 
 class ConversionCapabilities(BaseModel):
-    targets: List[ConversionTargetInfo]
+    targets: list[ConversionTargetInfo]
     # Reuses the existing streaming-quality presets (320/256/192/128) --
     # see transcoder.QUALITY_BITRATES_KBPS. Lossless targets ignore this.
-    bitrate_presets: List[int]
+    bitrate_presets: list[int]
 
 
 class ServerInfo(BaseModel):
@@ -145,7 +145,7 @@ class UploadsCapabilities(BaseModel):
     version: int = 1
     limits: UploadLimitsInfo
     # Sorted, lower case, without the leading dot.
-    audio_extensions: List[str]
+    audio_extensions: list[str]
 
 
 class LibraryToolsCapabilities(BaseModel):
@@ -187,20 +187,20 @@ class JobResponse(BaseModel):
     uuid_id: str
     target_codec: str
     target_container: str
-    target_bitrate: Optional[int] = None
+    target_bitrate: int | None = None
     status: Literal["queued", "running", "done", "failed", "cancelled"]
-    error_text: Optional[str] = None
-    retryable: Optional[bool] = None
+    error_text: str | None = None
+    retryable: bool | None = None
     created_at: int
     updated_at: int
 
 
 class GetJobsResponse(BaseModel):
-    data: List[JobResponse]
+    data: list[JobResponse]
     # The last job id consumed when the page filled exactly `limit` (more may
     # exist); None once the client has caught up. Mirrors GetChangesResponse's
     # int-cursor convention.
-    nextCursor: Optional[int] = None
+    nextCursor: int | None = None
 
 
 class DeleteJobResponse(BaseModel):

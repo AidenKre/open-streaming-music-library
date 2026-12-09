@@ -457,9 +457,8 @@ def test_a_server_with_a_failing_probe_logs_that_it_adapts_to_playback_only(
 
     main = configure_app(env={"WORK_POOL_MAX_SLOTS": "1"})
     monkeypatch.setattr(main, "LoadProbe", lambda: LoadProbe(loadavg=_failing_load_average))
-    with caplog.at_level(logging.INFO):
-        with TestClient(main.app):
-            pass
+    with caplog.at_level(logging.INFO), TestClient(main.app):
+        pass
     assert _work_pool_lines(caplog) == [
         "Work pool: 1 slots at most, 1 by default; "
         "adapts to playback only (the load probe is not available)"
@@ -480,14 +479,13 @@ def test_a_failing_probe_at_start_logs_the_one_info_line_and_the_next_failing_re
 
     monkeypatch.setattr(main, "LoadProbe", make_probe)
     text = "the load probe failed; the work pool follows playback only"
-    with caplog.at_level(logging.INFO):
-        with TestClient(main.app):
-            messages = [r.getMessage() for r in caplog.records]
-            assert len(_work_pool_lines(caplog)) == 1
-            assert text not in messages
-            assert probes[0].other_load(0.0, 1) == 0.0
-            messages = [r.getMessage() for r in caplog.records]
-            assert messages.count(text) == 1
+    with caplog.at_level(logging.INFO), TestClient(main.app):
+        messages = [r.getMessage() for r in caplog.records]
+        assert len(_work_pool_lines(caplog)) == 1
+        assert text not in messages
+        assert probes[0].other_load(0.0, 1) == 0.0
+        messages = [r.getMessage() for r in caplog.records]
+        assert messages.count(text) == 1
 
 
 def test_a_server_with_the_setting_off_logs_that_the_pool_is_fixed(open_app_client, caplog):

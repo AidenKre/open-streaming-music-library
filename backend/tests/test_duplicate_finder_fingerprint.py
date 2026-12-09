@@ -24,7 +24,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.config import Settings
 from app.core.upload_states import STAGED_MATCH_STATES
+from app.services import duplicate_detection
 from app.services.audio_identity import (
     KIND_PCM,
     AudioIdentity,
@@ -32,19 +34,19 @@ from app.services.audio_identity import (
     FingerprintIdentity,
     FingerprintUnavailable,
 )
-from app.config import Settings
-from app.services import duplicate_detection
 from app.services.duplicate_detection import (
     DuplicateMatch,
     MatcherParams,
     StagedIdentity,
     StagedRef,
     TrackRef,
-    _fingerprint_matches,
     _close_helper_connection,
+    _fingerprint_matches,
     find_duplicates,
     fingerprint_matches,
 )
+from app.services.fingerprinter import pack_fingerprint
+from app.services.upload_validation import staged_identity_from_row
 from tests.fingerprint_fixtures import (
     ALGO,
     BASE,
@@ -54,12 +56,10 @@ from tests.fingerprint_fixtures import (
     pin_matcher_settings,
     random_print,
 )
-from app.services.fingerprinter import pack_fingerprint
-from app.services.upload_validation import staged_identity_from_row
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.upload_validation_fixtures import stage_item
 from tests.pending_deletion import mark_pending_deletion
+from tests.upload_validation_fixtures import stage_item
 
 T = 1_800_000_000
 

@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from app.services import audio_identity
 from app.database.core import IDENTITY_COLUMNS
+from app.services import audio_identity
 from app.services.audio_identity import (
     AudioIdentity,
     ExactAudioHash,

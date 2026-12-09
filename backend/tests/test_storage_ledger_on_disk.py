@@ -20,7 +20,7 @@ from app.services.storage_ledger import (
     StorageLedger,
 )
 from tests.test_query_plans import _traced
-from tests.test_storage_ledger import FakeDisk, _rows, library_dir  # noqa: F401  (fixtures)
+from tests.test_storage_ledger import FakeDisk, _rows
 
 BOOT = "boot-current"
 LIMIT = 1000

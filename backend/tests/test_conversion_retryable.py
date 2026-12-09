@@ -433,7 +433,7 @@ class _RecordingLibrary:
 
     def undo_inplace_conversion(self, *args, **kwargs):
         self.calls.append(("undo", args, kwargs))
-        return None
+        return
 
     def mark_conversion_job_failed(self, *args, **kwargs):
         self.calls.append(("failed", args, kwargs))
