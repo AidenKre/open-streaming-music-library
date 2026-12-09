@@ -69,7 +69,7 @@ except ImportError:  # Windows
 
 # Helper modules whose fixtures a test may take by name. A module with an autouse
 # fixture stays out: listed here, the fixture would apply to every test.
-# These two are imported before pytest reaches them in the list.
+# Their asserts are rewritten even if something imports them before pytest does.
 pytest.register_assert_rewrite(
     "tests.lastfm_sender_rig", "tests.recorded_conversion_tools", "tests.schema_fixtures"
 )
