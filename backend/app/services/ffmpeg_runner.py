@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 from app.core.disk_full import DISK_FULL_CATEGORY, output_says_disk_full
 
@@ -193,17 +193,20 @@ _STARTUP_LANE_OPEN = True
 def require_held(on: bool) -> None:
     """Switch the rule on or off, process-wide: with it on, a tool starts only
     under a live slot or an open lane."""
-    global _REQUIRE_HELD
+    # Reason: The rule is one process-wide switch, kept in this module by design.
+    global _REQUIRE_HELD  # noqa: PLW0603
     _REQUIRE_HELD = bool(on)
 
 
 def close_startup_lane() -> None:
-    global _STARTUP_LANE_OPEN
+    # Reason: The start-up lane is one process-wide switch, kept in this module.
+    global _STARTUP_LANE_OPEN  # noqa: PLW0603
     _STARTUP_LANE_OPEN = False
 
 
 def open_startup_lane() -> None:
-    global _STARTUP_LANE_OPEN
+    # Reason: The start-up lane is one process-wide switch, kept in this module.
+    global _STARTUP_LANE_OPEN  # noqa: PLW0603
     _STARTUP_LANE_OPEN = True
 
 
@@ -353,7 +356,8 @@ def run_ffmpeg(
         # start_new_session=True makes this process its own process-group
         # leader, so a cancel can kill the whole group, not just ffmpeg
         # itself (relevant if ffmpeg forks helpers).
-        proc = subprocess.Popen(
+        # Reason: The argv list is built by the server for its own tools, with no shell.
+        proc = subprocess.Popen(  # noqa: S603
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -463,7 +467,8 @@ def _ionice_usable(ionice: str) -> bool:
         if _ionice_clock() < _IONICE_RECHECK_AT.get(ionice, float("-inf")):
             return False
         try:
-            completed = subprocess.run(
+            # Reason: A fixed argv that probes ionice with this interpreter, with no shell.
+            completed = subprocess.run(  # noqa: S603
                 [ionice, "-c3", sys.executable, "-I", "-S", "-c", ""],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -548,7 +553,8 @@ def run_capture(
     registry, job_id = options.registry, options.job_id
     argv = _prioritised_argv(cmd, options)
     try:
-        proc = subprocess.Popen(
+        # Reason: The argv list is built by the server for its own tools, with no shell.
+        proc = subprocess.Popen(  # noqa: S603
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,

@@ -23,7 +23,6 @@ import logging
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Optional
 
 from app.core.operator_log import operator_logger
 from app.database import ANY_OWNER
@@ -114,7 +113,8 @@ def reconcile_journal(
                 read_audio or recovery_audio.read_audio,
                 cover_art,
             )
-        except Exception as e:  # never let one bad row block startup
+        # Reason: One bad row of any kind must never block start-up; it is kept.
+        except Exception as e:  # noqa: BLE001
             reason = (
                 str(e)
                 if isinstance(e, (JournalOwnershipUnproven, JournalRowKept))
@@ -471,7 +471,8 @@ class _Row:
         for target in targets:
             if target is None:
                 continue
-            target = Path(target)
+            # Reason: Each target is normalised to a Path in place before it is judged.
+            target = Path(target)  # noqa: PLW2901
             if str(target) == self.D and not self._inside_root(target):
                 continue
             if (
@@ -669,7 +670,8 @@ class _Row:
             try:
                 if not move_back(placed, came_from):
                     raise OSError("move back refused")
-            except Exception as e:
+            # Reason: Best effort: a staged copy that cannot be put back is logged, the row kept.
+            except Exception as e:  # noqa: BLE001
                 logger.warning(
                     "journal entry %s: could not put a staged copy back: %s",
                     self.entry["id"],

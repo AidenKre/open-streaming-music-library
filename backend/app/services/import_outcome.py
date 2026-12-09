@@ -238,7 +238,8 @@ def open_regular_file(path: Path):
     Raises ``OSError`` (``NotARegularFile`` for the wrong kind of file)."""
     if not stat.S_ISREG(os.lstat(path).st_mode):
         raise NotARegularFile("not a regular file")
-    f = open(path, "rb", opener=open_no_follow)
+    # Reason: The open file is returned to the caller, which closes it.
+    f = open(path, "rb", opener=open_no_follow)  # noqa: SIM115
     try:
         if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
             raise NotARegularFile("not a regular file")

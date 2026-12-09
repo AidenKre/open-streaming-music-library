@@ -10,7 +10,6 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Optional
 
 from app.services.transcoder import QUALITY_BITRATES_KBPS
 
