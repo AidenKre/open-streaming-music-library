@@ -70,6 +70,7 @@ class _ScriptedListReads extends UploadsListReads {
       onCancel: () => cancelled.add(offset),
     );
     pages.add((offset: offset, c: c));
+    addTearDown(() => unawaited(c.close()));
     return c.stream;
   }
 }

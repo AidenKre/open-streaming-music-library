@@ -2026,6 +2026,7 @@ void main() {
 
     setUp(() {
       reads = _FakeListReads();
+      addTearDown(reads.close);
       container.dispose();
       container = ProviderContainer(
         overrides: [
@@ -2462,6 +2463,8 @@ void main() {
 /// The list's reads, with every listener counted.
 class _FakeListReads implements UploadsListReads {
   late final count = StreamController<int>(onListen: () => countListens++);
+
+  void close() => unawaited(count.close());
   int countListens = 0;
   final pageListens = <int, int>{};
   final openPages = <int>[];
@@ -2484,6 +2487,7 @@ class _FakeListReads implements UploadsListReads {
       onCancel: () => openPages.remove(offset),
     );
     pageControllers[offset] = controller;
+    addTearDown(() => unawaited(controller.close()));
     return controller.stream;
   }
 }
