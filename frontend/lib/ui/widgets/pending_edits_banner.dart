@@ -69,7 +69,7 @@ class PendingEditsBanner extends ConsumerWidget {
   }
 
   void _openIssues(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet(
+    showModalBottomSheet<void>(
       context: context,
       builder: (ctx) => const _OutboxIssuesList(),
     );

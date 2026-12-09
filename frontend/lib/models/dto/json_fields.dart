@@ -36,7 +36,7 @@ int? jsonIntOrNull(Map<String, dynamic> m, String key) {
 
 /// A count: [m]`[key]` when it is an `int` of at least 0, else null (unknown,
 /// never 0). Lenient on purpose: it never throws.
-int? jsonCountOrNull(Map m, String key) {
+int? jsonCountOrNull(Map<Object?, Object?> m, String key) {
   final v = m[key];
   return v is int && v >= 0 ? v : null;
 }

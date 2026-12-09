@@ -297,7 +297,11 @@ void main() {
           'i-$s',
           ReviewActionKind.commit,
           reviewVersion: 1,
-          body: {'base_review_version': 1, 'edits': {}, 'write_tags': false},
+          body: {
+            'base_review_version': 1,
+            'edits': <dynamic, dynamic>{},
+            'write_tags': false,
+          },
         );
       }
       final rows = await _rows(h.db);

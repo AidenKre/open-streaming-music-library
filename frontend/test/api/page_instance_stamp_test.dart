@@ -16,13 +16,13 @@ import 'package:http/testing.dart';
 const _instance = '3f1c2a9e-7b4d-4e2a-9c1f-0a1b2c3d4e5f';
 
 Response _changes(Map<String, String> headers) => Response(
-  jsonEncode({'changes': [], 'nextCursor': null, 'latestRevision': 0}),
+  jsonEncode({'changes': <dynamic>[], 'nextCursor': null, 'latestRevision': 0}),
   200,
   headers: headers,
 );
 
 Response _history(Map<String, String> headers) => Response(
-  jsonEncode({'events': [], 'nextCursor': null, 'latestRevision': 0}),
+  jsonEncode({'events': <dynamic>[], 'nextCursor': null, 'latestRevision': 0}),
   200,
   headers: headers,
 );

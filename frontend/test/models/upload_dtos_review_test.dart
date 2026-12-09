@@ -269,7 +269,10 @@ void main() {
         'base_review_version': 3,
         'edits': {'album': null, 'title': 'New'},
         'write_tags': true,
-        'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+        'acknowledged_duplicates': {
+          'library_tracks': <dynamic>[],
+          'staged_items': <dynamic>[],
+        },
       });
     });
 

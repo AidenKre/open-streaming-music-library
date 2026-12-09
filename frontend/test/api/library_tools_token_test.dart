@@ -34,7 +34,13 @@ class _Wire extends http.BaseClient {
     requests.add(request);
     return http.StreamedResponse(
       Stream.value(
-        utf8.encode(jsonEncode({'jobs': [], 'pairs': [], 'next_after': null})),
+        utf8.encode(
+          jsonEncode({
+            'jobs': <dynamic>[],
+            'pairs': <dynamic>[],
+            'next_after': null,
+          }),
+        ),
       ),
       200,
       headers: {
