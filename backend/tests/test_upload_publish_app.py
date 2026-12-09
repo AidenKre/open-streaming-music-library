@@ -12,8 +12,8 @@ from fastapi.testclient import TestClient
 from app.services import audio_identity
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_publish import UploadPublisher
-from tests.test_upload_commit_app import fake_commit  # noqa: F401
-from tests.upload_commit_fixtures import FakeArt, FakeExact, FakeTagWriter, ready_item
+from tests.upload_commit_fixtures import FakeArt, FakeExact, FakeTagWriter
+from tests.upload_commit_fixtures import ready_item
 from tests.upload_validation_fixtures import FakeProbe, FakeRegistry
 
 ON = {"ENABLE_UPLOAD_COMMIT_WORKER": "true"}

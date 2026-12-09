@@ -15,19 +15,13 @@ import pytest
 
 import app.services.conversion as conv_mod
 import tests.conversion_fixtures as conv
-from app.services.audio_identity import compute_identity
 from app.services.conversion import TRACK_CHANGED_ERROR
-from tests.identity_rows import _identity
+from app.services.audio_identity import compute_identity
 from tests.sqlite_helpers import sql_dicts
-from tests.test_identity_conversion import (  # noqa: F401  (tools is a fixture)
-    EXACT,
-    MISMATCH,
-    _label_of,
-    _mismatched,
-    _recorded_world,
-    tools,
-)
 from tests.tool_call_capture import tool_call
+from tests.identity_rows import _identity
+from tests.recorded_conversion_tools import EXACT, _label_of
+from tests.test_identity_conversion import MISMATCH, _mismatched, _recorded_world
 
 STALE = "f" * 64
 
