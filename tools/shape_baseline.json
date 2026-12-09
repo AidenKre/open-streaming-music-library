@@ -26,7 +26,7 @@
  },
  "backend/app/database/core.py": {
   "<file>": {
-   "file-lines": 1310
+   "file-lines": 1360
   },
   "DatabaseCore._insert_track_in": {
    "function-lines": 119
@@ -45,7 +45,7 @@
  },
  "backend/app/database/identity.py": {
   "<file>": {
-   "file-lines": 1199
+   "file-lines": 1210
   },
   "IdentityPart.list_duplicate_candidates": {
    "function-lines": 97
@@ -70,7 +70,7 @@
  },
  "backend/app/database/tracks.py": {
   "<file>": {
-   "file-lines": 1069
+   "file-lines": 1076
   },
   "TracksPart._apply_conversion_result": {
    "PLR0913": 9
@@ -93,7 +93,7 @@
  },
  "backend/app/database/uploads.py": {
   "<file>": {
-   "file-lines": 3056
+   "file-lines": 3113
   },
   "UploadsPart._record_upload_conflict_in": {
    "PLR0913": 8
@@ -145,14 +145,14 @@
  },
  "backend/app/main.py": {
   "<file>": {
-   "file-lines": 1446
+   "file-lines": 1486
   },
   "_start_import_watchers": {
    "function-lines": 83
   },
   "_startup_recovery_steps": {
    "PLR0913": 14,
-   "function-lines": 136
+   "function-lines": 139
   },
   "_teardown": {
    "function-lines": 88
@@ -473,7 +473,7 @@
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 4060
+   "file-lines": 4066
   }
  },
  "backend/tests/test_conversion_error_paths.py": {
@@ -513,7 +513,7 @@
  },
  "backend/tests/test_matching_helper.py": {
   "<file>": {
-   "file-lines": 1731
+   "file-lines": 1729
   }
  },
  "backend/tests/test_one_core_combined.py": {
