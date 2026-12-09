@@ -347,25 +347,21 @@ class ApiClient {
   void _log(String message) => _logSink(message);
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setLogSinkForTest(void Function(String message) sink) {
     _logSink = sink;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setDelayFnForTest(DelayFn fn) {
     _delay = fn;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setNowForTest(DateTime Function() now) {
     _now = now;
   }
 
   @visibleForTesting
-  // ignore: use_setters_to_change_properties
   void setPerAttemptTimeoutForTest(Duration timeout) {
     _perAttemptTimeoutOverride = timeout;
   }
