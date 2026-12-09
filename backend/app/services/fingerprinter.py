@@ -42,6 +42,9 @@ from app.services.identity_reasons import (
     REASON_TOOL_MISSING,
 )
 
+# Re-exported: other modules import these from here.
+__all__ = ["REASON_KILLED", "REASON_TIMEOUT", "REASON_TOOL_MISSING"]
+
 logger = logging.getLogger(__name__)
 
 # Only the first 120 s are fingerprinted.

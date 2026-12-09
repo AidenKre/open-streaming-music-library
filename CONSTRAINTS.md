@@ -92,7 +92,7 @@ A failure here fails the run that checks it: CI, the pre-commit hook or `make`.
 
 | Check | Settings today | Where |
 | --- | --- | --- |
-| ruff check | ruff 0.16.9 default rules, 100 columns (`backend/pyproject.toml`) | CI `backend` job |
+| ruff check | ruff 0.16.9, the server lint rules below with no per-file ignores yet, 100 columns (`backend/pyproject.toml`) | CI `backend` job |
 | pyright | 1.1.414, standard mode (its default), no settings file | CI `backend` job |
 | flutter analyze `--fatal-infos` | `frontend/analysis_options.yaml` (`package:lints/recommended.yaml`) | CI `frontend` job |
 | Changed-lines coverage, 80% | `diff-cover` on `coverage.xml` and `lcov.info` | CI, pull requests only |
@@ -106,7 +106,7 @@ change that drops `continue-on-error` from its CI step.
 
 | Check | Decided settings | Switched on by |
 | --- | --- | --- |
-| Server lint | ruff `E W F I UP B BLE S C4 SIM RET PIE PERF RUF PGH003 PGH004 PLE PLW EXE T20`, `E501` ignored (the formatter owns line length). `S101` (assert) is not checked in `tests/`. `F811` stays checked, and its findings are fixed first. Other per-file ignores are still to be measured | `lint` |
+| Server lint | ruff `E W F I UP B BLE S C4 SIM RET PIE PERF RUF ERA001 PGH003 PGH004 PLE PLW EXE T20`, `E501` ignored (the formatter owns line length). `S101` (assert) is not checked in `tests/`. `F811` stays checked, and its findings are fixed first. Other per-file ignores are still to be measured | `lint` |
 | Server annotations | ruff `ANN` | `annotations` |
 | Server types | pyright standard; errors counted per file and rule against `tools/pyright_baseline.json`, which may only shrink | `types` |
 | App lint | `flutter_lints` 6 plus `document_ignores`, `unnecessary_ignore`, `prefer_final_locals`, `directives_ordering`, `unnecessary_lambdas`, `only_throw_errors` | `lint`, and the rules in `frontend/analysis_options.yaml` |

@@ -56,6 +56,9 @@ from app.database.users import (
     UsersPart,
 )
 
+# DatabaseContext is re-exported: other modules import it from here.
+__all__ = ["Database", "DatabaseContext", "server_database"]
+
 
 class Database(
     SchemaPart,

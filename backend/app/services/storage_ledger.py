@@ -36,6 +36,17 @@ from app.core.storage_purposes import (
 from app.core.owner import _require_owner
 from app.database.core import StorageTotals
 
+# Re-exported: other modules import these from here.
+__all__ = [
+    "CONVERSION",
+    "IMPORT_UNPACK",
+    "TAG_WRITE",
+    "UPLOAD_EXPAND",
+    "UPLOAD_RECEIVE",
+    "UPLOAD_SOURCE",
+    "UPLOAD_WORK_RESERVE",
+]
+
 logger = logging.getLogger(__name__)
 
 
