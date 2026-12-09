@@ -7,7 +7,7 @@ the clean-up."""
 import os
 
 from tests.deletion_recovery_helpers import crashed_at, janitor
-from tests.deletion_world import item, journal, world  # noqa: F401  (the fixture)
+from tests.deletion_world import item, journal
 
 
 def test_a_committed_cleanup_with_the_library_not_mounted_keeps_its_journal(world):

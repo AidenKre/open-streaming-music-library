@@ -17,7 +17,6 @@ from tests.identity_matching_test_helpers import drain
 from tests.identity_worker_fakes import bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity, sql
 from tests.owned_database import add_test_user
-from tests.upload_test_fixtures import music  # noqa: F401
 
 V1 = "matcher-v1"
 

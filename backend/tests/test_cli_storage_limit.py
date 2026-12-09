@@ -9,11 +9,16 @@ import pytest
 from app.core.instance_lock import acquire_instance_lock
 from app.core.byte_sizes import SizeTooLarge, format_bytes, parse_size
 from tests.cli_fixtures import ADMIN, add_track, add_user, cli_settings, run_cli, sql
-from tests.cli_fixtures import cli_admin_db as db  # noqa: F401  (the fixtures)
-from tests.cli_fixtures import cli_test_settings, settings  # noqa: F401
+from tests.cli_fixtures import cli_test_settings  # noqa: F401
 
 GIB = 1024**3
 DEFAULT = 100 * GIB
+
+
+@pytest.fixture
+def db(cli_admin_db):
+    return cli_admin_db
+
 
 NOT_A_LIMIT = (
     "Not a storage limit: '{value}'. Give a size such as 200G or 750M, none, or default. "

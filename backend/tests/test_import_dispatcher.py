@@ -21,7 +21,7 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.import_folders import ImportDispatcher
 from app.services.import_outcome import AttemptNote, ImportOutcome, attempt_note
 from app.services.pipeline import make_pipeline
-from tests.import_stand_ins import mp3_import_exact, mp3_import_probes, write_import_mp3  # noqa: F401  (fixtures)
+from tests.import_stand_ins import write_import_mp3
 from tests.owned_database import add_test_user
 
 

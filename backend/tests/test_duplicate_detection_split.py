@@ -20,7 +20,6 @@ from app.services.duplicate_detection import (
     find_matches,
 )
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, sql
-from tests.identity_read_fixtures import conn  # noqa: F401  (fixture)
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import stage_item
 

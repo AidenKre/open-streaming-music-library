@@ -24,7 +24,6 @@ from tests.identity_worker_fakes import (
 from tests.identity_worker_fixtures import add_journal, add_track, identity, set_identity, sql
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_dicts
-from tests.upload_test_fixtures import music  # noqa: F401
 
 VARIED_BLOB = struct.pack("<200I", *VARIED_ITEMS)
 FLAT_BLOB = struct.pack("<200I", *FLAT_ITEMS)

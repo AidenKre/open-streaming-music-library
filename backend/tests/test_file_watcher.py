@@ -17,7 +17,6 @@ from app.services.file_watcher import FileWatcher
 from app.services.import_outcome import ImportOutcome
 from tests.conftest import on_own_thread
 from tests.manual_clock import ManualClock
-from tests.observer_stand_in import inert_observer  # noqa: F401  (a fixture)
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 
 # Every pool test runs on one core and on a large server.

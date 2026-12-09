@@ -14,7 +14,7 @@ import sqlite3
 import pytest
 
 from app.models import Track, TrackMetaData
-from tests.deletion_world import dump, me, sam  # noqa: F401  (fixtures)
+from tests.deletion_world import dump
 from tests.pending_deletion import mark_pending_deletion
 from tests.sqlite_helpers import sql_exec
 from tests.track_removal import delete_track

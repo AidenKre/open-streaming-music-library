@@ -20,7 +20,6 @@ from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
-from tests.upload_test_fixtures import music  # noqa: F401
 
 ORIGINAL = ExactAudioHash("pcm_sha256", DIGEST_A, 44100, 2, 16)
 CURRENT = {

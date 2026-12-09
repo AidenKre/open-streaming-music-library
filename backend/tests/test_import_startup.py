@@ -14,10 +14,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services.file_watcher import FileWatcher, ImportFolderLook
-from tests.import_stand_ins import mp3_import_exact, mp3_import_probes, write_import_mp3  # noqa: F401  (fixtures)
+from tests.import_stand_ins import write_import_mp3
 from tests.import_startup_fixtures import WATCH, _drain_imports
 from tests.manual_clock import ManualClock
-from tests.observer_stand_in import InertObserver, inert_observer  # noqa: F401  (a fixture)
+from tests.observer_stand_in import InertObserver
 from tests.owned_database import add_test_user
 
 

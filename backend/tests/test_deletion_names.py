@@ -9,7 +9,6 @@ import pytest
 from app.library import Library
 from app.models import Track, TrackMetaData
 from app.models.deletions import DeletionJobRequest
-from tests.deletion_world import me, sam  # noqa: F401  (fixtures)
 from tests.owned_database import add_test_user
 from tests.sqlite_helpers import sql_rows
 from tests.track_removal import delete_track

@@ -27,7 +27,6 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import add_track, identity
-from tests.upload_test_fixtures import music  # noqa: F401
 
 WAITS = (60, 3600, 86400)
 
