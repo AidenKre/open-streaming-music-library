@@ -41,7 +41,7 @@ void main() {
   late String token;
   late List<String> unlinked;
   // Throws while set, simulating an unlink failure (EACCES, EBUSY).
-  late Object? unlinkError;
+  late Exception? unlinkError;
 
   OwnedFileCleanup newCleanup() => OwnedFileCleanup(
     db: db,

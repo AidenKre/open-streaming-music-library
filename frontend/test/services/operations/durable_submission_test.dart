@@ -387,7 +387,8 @@ void main() {
         await prepared('op-$i');
         final outcome = await submissions.submit(
           'op-$i',
-          send: (_) async => throw error,
+          send: (_) async =>
+              Error.throwWithStackTrace(error, StackTrace.current),
           status: _noStatus,
         );
         expect(outcome, isA<SubmissionAmbiguous>(), reason: '$error');

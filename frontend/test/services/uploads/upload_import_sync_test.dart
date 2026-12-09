@@ -39,7 +39,7 @@ Map<String, int> _counts(Map<String, String> states) {
 void main() {
   late int syncs;
   late Completer<void>? gate;
-  late Object? error;
+  late Exception? error;
   late bool ran;
   late ManualTimers timers;
   late UploadImportSync sync;

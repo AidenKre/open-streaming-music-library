@@ -208,7 +208,7 @@ class TestSeekQueuePlayer extends QueuePlayer {
   Future<void> seek(Duration position) async {
     seekCalls.add(position);
     final error = seekError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     if (!applySeek) return;
     state = state.copyWith(
       playback: state.playback.copyWith(position: position),

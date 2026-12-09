@@ -43,7 +43,7 @@ class _FakePermit implements TokenPermit {
   bool allowsTokenTo(Uri url) {
     asked.add(url);
     final e = throwOnAsk;
-    if (e != null) throw e;
+    if (e != null) Error.throwWithStackTrace(e, StackTrace.current);
     return allow;
   }
 

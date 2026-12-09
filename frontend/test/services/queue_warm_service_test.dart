@@ -28,7 +28,7 @@ class _FakeQueueRepo implements QueueRepository {
   }) async {
     callCount++;
     final error = readError;
-    if (error != null) throw error;
+    if (error != null) Error.throwWithStackTrace(error, StackTrace.current);
     lastStartPlayPosition = startPlayPosition;
     lastLimit = limit;
     return entries

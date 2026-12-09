@@ -11,7 +11,9 @@ import 'package:frontend/playback/playback_requests.dart';
 /// [PlaybackRequests] and rethrows a Failed outcome, as those entry points did.
 Future<void> _submit(ProviderContainer c, PlaybackRequest request) async {
   final outcome = await c.read(playbackRequestsProvider).submit(request);
-  if (outcome is Failed) throw outcome.error;
+  if (outcome is Failed) {
+    Error.throwWithStackTrace(outcome.error, StackTrace.current);
+  }
 }
 
 Future<void> play(ProviderContainer c, TrackUI track) =>

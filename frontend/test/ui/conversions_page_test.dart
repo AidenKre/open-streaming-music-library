@@ -36,7 +36,7 @@ class _FixedConversionJobs extends ConversionJobsNotifier {
     this.realDismiss = false,
   });
   final List<ConversionJob> _jobs;
-  final Object? enqueueError;
+  final Exception? enqueueError;
 
   /// Dismiss through the notifier's own rule and its store.
   final bool realDismiss;
