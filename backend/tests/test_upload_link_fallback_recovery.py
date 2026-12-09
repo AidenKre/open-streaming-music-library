@@ -25,9 +25,13 @@ from tests.upload_commit_fixtures import (
 )
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit, track_row
 from tests.upload_validation_fixtures import item_row
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 _real_link = os.link
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def _refuse(monkeypatch, err):

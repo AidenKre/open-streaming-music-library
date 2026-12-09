@@ -13,10 +13,14 @@ from app.auth.sessions import hash_token
 from app.core.instance_lock import acquire_instance_lock
 from tests.auth_helpers import create_session
 from tests.cli_fixtures import ADMIN, add_user, run_cli, sql
-from tests.cli_fixtures import cli_admin_db as db  # noqa: F401  (the fixtures)
-from tests.cli_fixtures import cli_test_settings, settings  # noqa: F401
+from tests.cli_fixtures import cli_test_settings  # noqa: F401
 
 NEW_PASSWORD = "a-good-new-password"
+
+
+@pytest.fixture
+def db(cli_admin_db):
+    return cli_admin_db
 
 
 def _user(db, name):

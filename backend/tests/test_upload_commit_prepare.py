@@ -13,7 +13,6 @@ import os
 
 import pytest
 
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import (

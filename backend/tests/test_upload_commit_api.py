@@ -18,7 +18,7 @@ import pytest
 
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.upload_test_fixtures import NOW, UploadApi, Wakes, client  # noqa: F401
+from tests.upload_test_fixtures import NOW, UploadApi, Wakes
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
 
 UNKNOWN = "00000000-0000-4000-8000-0000000000ff"

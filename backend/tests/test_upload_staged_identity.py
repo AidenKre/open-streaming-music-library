@@ -31,7 +31,6 @@ from app.services.upload_validation import (
     staged_identity_from_row,
 )
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import (
     BOOT,
     detected,

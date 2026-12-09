@@ -25,7 +25,6 @@ from app.services.identity_worker import (
 from tests.identity_worker_fakes import T0, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.track_paths import set_track_path
-from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _file(music, name, content=b"audio"):

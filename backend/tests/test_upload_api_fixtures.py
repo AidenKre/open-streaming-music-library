@@ -5,11 +5,10 @@ write again."""
 import hashlib
 
 from tests.sqlite_helpers import sql_rows
-from tests.upload_test_fixtures import (  # noqa: F401  (the fixtures)
+from tests.upload_test_fixtures import (
     NOW,
     UploadApi,
     Wakes,
-    client,
     second_user,
 )
 

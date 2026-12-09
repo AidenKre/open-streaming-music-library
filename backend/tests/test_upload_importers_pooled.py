@@ -40,7 +40,6 @@ from tests.upload_commit_fixtures import (
     reservations,
 )
 from tests.upload_publish_fixtures import make_publisher
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, FakeProbe, detected, item_row
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event

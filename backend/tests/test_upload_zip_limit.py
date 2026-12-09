@@ -21,7 +21,6 @@ from app.services.upload_receipt import owner_dir
 from app.services.uploads import cancel
 from tests.generated_rows import fill_user
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, item_row, source_rows
 from tests.upload_zip_fixtures import (
     CallbackFiles,
@@ -42,6 +41,11 @@ MEMBER = 50 * 1024
 UNPACKED = 2 * MEMBER
 LIMIT = 150 * 1024
 LIBRARY = 100 * 1024
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def roomy():

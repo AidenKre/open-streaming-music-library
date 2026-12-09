@@ -16,7 +16,6 @@ from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, library_root, ready_item
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 BATCH = "c3000000-0000-4000-8000-000000000001"

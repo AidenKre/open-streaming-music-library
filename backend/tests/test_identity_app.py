@@ -17,7 +17,7 @@ from app.services import audio_identity, ffmpeg_runner
 from app.services.ffmpeg_runner import CaptureResult, CaptureTimeout, FfmpegError
 from app.services.file_watcher import ImportFolderLook
 from app.services.identity_wakeup import IdentityWakeup
-from tests.import_stand_ins import mp3_import_probes, write_import_mp3  # noqa: F401  (a fixture)
+from tests.import_stand_ins import write_import_mp3
 from tests.import_startup_fixtures import WATCH, _drain_imports
 from tests.observer_stand_in import inert_observer  # noqa: F401  (a fixture)
 from tests.sqlite_helpers import sql_rows

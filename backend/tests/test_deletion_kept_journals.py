@@ -37,7 +37,6 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-    world,  # noqa: F401  (fixture)
 )
 from app.services.deletion_recovery import reclaim_deletion_items
 from tests.deletion_recovery_helpers import restarted_db

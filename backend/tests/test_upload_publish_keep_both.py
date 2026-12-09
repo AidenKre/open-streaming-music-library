@@ -15,7 +15,6 @@ from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.schema_fixtures import INIT_SQL
 from tests.upload_commit_fixtures import NOW, accept, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import frozen_acks, library_track, make_publisher
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, item_row, new_uuid, print_of, stage_item
 
 

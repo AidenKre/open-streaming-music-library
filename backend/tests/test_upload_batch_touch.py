@@ -21,7 +21,6 @@ from app.services import upload_commit
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import accept, journal, library_root
 from tests.upload_publish_fixtures import library_track, make_publisher, prepared_commit
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, detected, stage_item
 
 SEEDED = 100

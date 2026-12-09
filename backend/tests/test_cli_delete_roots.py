@@ -14,7 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from tests.cli_fixtures import run_cli
-from tests.user_delete_world import dump, exists, user_delete_world  # noqa: F401  (the fixture)
+from tests.user_delete_world import dump, exists
 
 ROOTS = ("music_library_dir", "import_dir", "user_import_dir")
 

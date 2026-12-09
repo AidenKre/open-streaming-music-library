@@ -14,7 +14,6 @@ from tests import lastfm_secrets as planted
 from tests.lastfm_fake import failed, ok_now_playing, xml_reply
 from tests.lastfm_sender_rig import add_track, connect_user, query, session_key_for
 from tests.lastfm_sender_rig import echo_secrets as _echo
-from tests.lastfm_sender_rig import rig  # noqa: F401  (the fixture)
 
 TITLE = "Zqx-Title-Marker"
 ARTIST = "Zqx-Artist-Marker"

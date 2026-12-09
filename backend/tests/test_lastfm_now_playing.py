@@ -18,7 +18,6 @@ from tests.lastfm_sender_rig import (
     during_the_gate_wait,
     execute,
     method,
-    rig,  # noqa: F401  (the fixture)
     session_key_for,
     sk,
 )

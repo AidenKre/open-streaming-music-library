@@ -36,7 +36,6 @@ from tests.upload_validation_fixtures import (
     stage_item,
 )
 from tests.upload_zip_fixtures import Entry, make_expander, stage_zip, zip_worker
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 NOW = 2_000_000_000
 
@@ -45,6 +44,11 @@ _REQUIRED = {
     "imported": ", result_track_uuid = 't', result_revision = 1",
     "expanded": ", kind = 'zip'",
 }
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def staged_in(db, root, state, **kwargs):

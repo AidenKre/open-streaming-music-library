@@ -9,7 +9,6 @@ from app.services.audio_identity import AudioIdentity, identity_to_columns
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_publish_fixtures import import_item, library_track, prepared_commit
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, new_uuid, print_of
 
 TABLES = (

@@ -28,7 +28,7 @@ from tests.deletion_recovery_helpers import (
     janitor,
     recover,
 )
-from tests.deletion_world import item, journal, live, path_of, sql, world  # noqa: F401  (fixture)
+from tests.deletion_world import item, journal, live, path_of, sql
 
 
 def test_a_put_back_that_raises_never_strands_the_item(world, monkeypatch):

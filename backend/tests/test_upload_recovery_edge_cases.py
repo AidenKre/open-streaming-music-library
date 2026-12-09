@@ -24,13 +24,17 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import library_track, track_row
 from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 DAY = 86_400
 NOW = 2_000_000_000
 
 
 # ── a restart after the link meets a duplicate ─────────────────────────────
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def test_a_conflict_met_after_a_crash_after_the_link_removes_the_placed_file(world):

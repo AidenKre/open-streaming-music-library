@@ -28,7 +28,7 @@ from tests.upload_validation_fixtures import (
 from tests.track_removal import delete_track
 from tests.upload_commit_fixtures import make_commit_worker
 from tests.upload_publish_fixtures import make_publisher
-from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi
 
 EMPTY = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
 

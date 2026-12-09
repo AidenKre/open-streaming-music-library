@@ -9,7 +9,7 @@ import threading
 
 from app.services import lastfm_sender
 from tests.lastfm_fake import ok_scrobbles, scrobble_result
-from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row, rig  # noqa: F401  (rig is a fixture)
+from tests.lastfm_sender_rig import NOW_S, connect_user, queue_row
 
 JOIN_BOUND_S = 10
 

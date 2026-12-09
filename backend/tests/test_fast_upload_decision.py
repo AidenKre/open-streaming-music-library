@@ -170,7 +170,11 @@ from tests.upload_validation_fixtures import (  # noqa: E402
     report_of,
     stage_item,
 )
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: E402, F401
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def fast_item(db, root, *, content=b"fast", **kwargs):

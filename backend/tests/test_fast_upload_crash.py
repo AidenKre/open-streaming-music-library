@@ -24,7 +24,6 @@ from tests.upload_commit_fixtures import (
     make_ledger,
 )
 from tests.upload_publish_fixtures import make_publisher
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, item_row, make_worker, new_uuid, stage_item
 
 _boots = itertools.count(1)

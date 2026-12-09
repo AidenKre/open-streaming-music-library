@@ -11,6 +11,7 @@ import json
 import logging
 
 from tests import lastfm_secrets as planted
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_outbox_helpers import (
     add_catalog_track,
     history_uuids,
@@ -20,10 +21,8 @@ from tests.lastfm_outbox_helpers import (
     outbox_rig,
     post,
 )
-from tests.lastfm_routes import (  # noqa: F401
+from tests.lastfm_routes import (
     admin_id,
-    clean_lastfm_env,
-    lastfm_app_client,
     seed_connection,
 )
 from tests.lastfm_sender_rig import execute

@@ -14,7 +14,6 @@ import pytest
 
 from app.database.operation_receipts import OperationConflict
 from app.models.deletions import DeletionJobRequest
-from tests.deletion_world import me, sam  # noqa: F401  (fixtures)
 from tests.sqlite_helpers import sql_rows
 
 OP = "11111111-1111-4111-8111-111111111111"
