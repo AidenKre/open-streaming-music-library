@@ -42,12 +42,38 @@ select = [
     "E", "W", "F", "I", "UP", "B", "BLE", "S", "C4", "SIM", "RET", "PIE", "PERF", "RUF",
     "ERA001", "PGH003", "PGH004", "PLE", "PLW", "EXE", "T20",
 ]
-ignore = [
-    "E501", # ruff format wraps code; this would mostly flag long comments and strings
-]
+ignore = []
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "app.core.bounded_body.json_body"]
+
+[tool.ruff.lint.per-file-ignores]
+"app/database/conversion_queue.py" = ["S608"]
+"app/database/cover_art.py" = ["S608"]
+"app/database/deletion.py" = ["S608"]
+"app/database/history.py" = ["S608"]
+"app/database/import_queue.py" = ["S608"]
+"app/database/lastfm.py" = ["S608"]
+"app/database/size_pass_queries.py" = ["S608"]
+"app/database/storage_usage.py" = ["S608"]
+"app/database/tracks.py" = ["S608"]
+"app/database/upload_page.py" = ["S608"]
+"app/services/journal_settle.py" = ["E741"]
+"scripts/*.py" = ["T201"]
+"tests/**" = ["S101", "S103", "S104", "S105", "S106", "S108", "S301", "S311", "S603", "S607", "S608"]
+"tests/lastfm_simulator.py" = ["T201"]
+"tests/test_lastfm_client_*.py" = ["S324"]
 
 [tool.ruff.format]
 quote-style = "double"
+
+[tool.pyright]
+include = ["app", "scripts", "tests"]
+pythonVersion = "3.12"
+typeCheckingMode = "standard"
+enableTypeIgnoreComments = false
+venvPath = "."
+venv = ".venv"
 
 [tool.pytest.ini_options]
 # One worker per CPU by default; pin `-n 2` for like-for-like timings,

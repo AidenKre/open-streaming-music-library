@@ -141,20 +141,22 @@ def _seed_archives(db, owner_id, archives):
     try:
         with conn:
             conn.executemany(
-                "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at)"
-                " VALUES (?, ?, 0, 0)",
+                "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, "
+                "created_at, updated_at) VALUES (?, ?, 0, 0)",
                 [(owner_id, batch) for batch, _, _ in archives],
             )
             conn.executemany(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
-                " expected_bytes, expected_sha256, state, lease_boot_id, created_at, updated_at,"
-                " progress_at) VALUES (?, ?, ?, 'a.zip', 0, 10, ?, 'validating', 'boot', 0, 0, 0)",
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "filename, selection_index, expected_bytes, expected_sha256, state, "
+                "lease_boot_id, created_at, updated_at, progress_at) VALUES (?, ?, ?, 'a.zip', 0, "
+                "10, ?, 'validating', 'boot', 0, 0, 0)",
                 [(owner_id, parent, batch, "0" * 64) for batch, parent, _ in archives],
             )
             conn.executemany(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, filename,"
-                " selection_index, member_order_key, state, created_at, updated_at, progress_at)"
-                " VALUES (?, ?, ?, ?, ?, 0, ?, 'validating', 0, 0, 0)",
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "parent_item_uuid, filename, selection_index, member_order_key, state, "
+                "created_at, updated_at, progress_at) VALUES (?, ?, ?, ?, ?, 0, ?, "
+                "'validating', 0, 0, 0)",
                 [
                     (owner_id, child, batch, parent, f"{child}.flac", f"{child}.flac")
                     for batch, parent, children in archives
@@ -500,7 +502,8 @@ def _seed_album(db, owner_id, folder, count):
     try:
         with conn:
             conn.executemany(
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES "
+                f"(?, {PATH_MARKS}, ?)",
                 [
                     (f"{folder}/{n}", *path_values(f"{folder}/{n:05d} Song.flac"), owner_id)
                     for n in range(count)

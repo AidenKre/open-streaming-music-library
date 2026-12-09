@@ -387,7 +387,8 @@ def test_a_crash_before_the_comparison_is_copied_and_compared_again_at_each_rest
     assert [r["purpose"] for r in reservations(db, commit["owner_id"])] == ["upload_source"]
 
 
-def test_a_crash_after_the_copy_is_removed_and_before_the_failure_commits_fails_the_item_at_the_next_claim(
+# Reason: the test name alone is over the line limit
+def test_a_crash_after_the_copy_is_removed_and_before_the_failure_commits_fails_the_item_at_the_next_claim(  # noqa: E501
     db, music, monkeypatch
 ):
     commit = _mismatched(db, music)

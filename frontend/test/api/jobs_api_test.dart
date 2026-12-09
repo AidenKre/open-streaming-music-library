@@ -128,7 +128,10 @@ void main() {
         'http://localhost:8000',
         MockClient((req) async {
           captured = req.url;
-          return Response(jsonEncode({'data': [], 'nextCursor': null}), 200);
+          return Response(
+            jsonEncode({'data': <dynamic>[], 'nextCursor': null}),
+            200,
+          );
         }),
       );
 
@@ -148,7 +151,10 @@ void main() {
         'http://localhost:8000',
         MockClient((req) async {
           captured = req.url;
-          return Response(jsonEncode({'data': [], 'nextCursor': null}), 200);
+          return Response(
+            jsonEncode({'data': <dynamic>[], 'nextCursor': null}),
+            200,
+          );
         }),
       );
 
@@ -244,8 +250,11 @@ void main() {
           'data': [1],
         },
       ),
-      ('nextCursor is a string', {'data': [], 'nextCursor': '5'}),
-      ('nextCursor is not a whole number', {'data': [], 'nextCursor': 5.5}),
+      ('nextCursor is a string', {'data': <dynamic>[], 'nextCursor': '5'}),
+      (
+        'nextCursor is not a whole number',
+        {'data': <dynamic>[], 'nextCursor': 5.5},
+      ),
     ]) {
       test('getJobsPage: $label', () async {
         await expectLater(

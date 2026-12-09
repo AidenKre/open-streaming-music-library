@@ -76,7 +76,8 @@ def library_track(
     *,
     owner_id: int | None = None,
     exact_state: str = "current",
-    digest: str | None = ...,  # type: ignore[assignment]
+    # Reason: the ellipsis marks an argument the caller left out.
+    digest: str | None = ...,  # pyright: ignore[reportArgumentType]
     identity: dict | None = None,
 ) -> str:
     """A library track whose exact identity follows ``content`` (override with
@@ -117,8 +118,8 @@ def import_item(
     for subject in acks_for:
         sql(
             db,
-            "INSERT INTO upload_item_acknowledgements (owner_id, item_uuid, subject_kind, subject_ref)"
-            " VALUES (?, ?, 'staged_item', ?)",
+            "INSERT INTO upload_item_acknowledgements (owner_id, item_uuid, "
+            "subject_kind, subject_ref) VALUES (?, ?, 'staged_item', ?)",
             (staged["owner_id"], staged["item_uuid"], subject),
         )
     return staged

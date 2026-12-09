@@ -542,7 +542,10 @@ def test_a_child_whose_two_removals_fail_goes_with_its_batch_folder(
         c["item_uuid"] for c in children_of(db, staged)
     }  # its row is gone
     assert [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"] == [
-        "a failed archive's unpacked file could not be removed; it is removed when its upload is pruned"
+        (
+            "a failed archive's unpacked file could not be removed; it is removed when "
+            "its upload is pruned"
+        )
     ]
     assert child_quota(db, staged) == []  # on the disk, not counted for the owner
 

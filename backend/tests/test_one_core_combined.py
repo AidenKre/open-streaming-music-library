@@ -127,7 +127,8 @@ class _WatchedToken(MatcherToken):
 
 
 class _UnpackSlots(threading.BoundedSemaphore):
-    """The semaphore of the archive unpack slots; records every slot taken, with the taking thread."""
+    """The semaphore of the archive unpack slots; records every slot taken,
+    with the taking thread."""
 
     def __init__(self, value, events):
         super().__init__(value)

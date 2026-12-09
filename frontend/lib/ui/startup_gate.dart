@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:developer' as developer;
 
 import 'package:flutter/material.dart';
@@ -31,7 +32,7 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   void initState() {
     super.initState();
     _session.addListener(_onSessionChanged);
-    _session.start();
+    unawaited(_session.start());
   }
 
   @override
@@ -43,9 +44,9 @@ class _StartupGateState extends ConsumerState<StartupGate> {
   void _onSessionChanged() {
     if (!mounted) return;
     setState(() {});
-    if (_session.phase == SessionPhase.resetComplete) _finishReset();
-    if (_session.pendingServerSwitch != null) _askServerSwitch();
-    if (_session.pendingUserSwitch != null) _askUserSwitch();
+    if (_session.phase == SessionPhase.resetComplete) unawaited(_finishReset());
+    if (_session.pendingServerSwitch != null) unawaited(_askServerSwitch());
+    if (_session.pendingUserSwitch != null) unawaited(_askUserSwitch());
   }
 
   /// A login found a different server: confirm the reset, naming what it
@@ -230,7 +231,8 @@ class _StartupGateState extends ConsumerState<StartupGate> {
                       ),
                       const SizedBox(height: 8),
                       const Text(
-                        'Your saved sign-in is still on this device. Try again, or log in again to '
+                        'Your saved sign-in is still on this device. '
+                        'Try again, or log in again to '
                         'replace it.',
                         textAlign: TextAlign.center,
                       ),

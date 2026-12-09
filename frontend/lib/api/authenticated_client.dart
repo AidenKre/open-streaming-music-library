@@ -18,7 +18,8 @@ Map<String, String> bearerAuthHeader(String token) => {
 ///
 /// [onUnauthorized] is called synchronously on a 401, before the response is
 /// returned, with the answer's `X-Server-Instance-Id` stamp (null without
-/// one): who sent the 401. It is a no-op once [dispose]d, and it only sets in-memory state:
+/// one): who sent the 401. It is a no-op once [dispose]d, and it only sets
+/// in-memory state:
 /// this class never touches stored credentials.
 class AuthenticatedClient extends http.BaseClient {
   AuthenticatedClient(
@@ -103,7 +104,8 @@ class TokenWithheldException implements Exception {
 
   @override
   String toString() =>
-      'TokenWithheldException: the server is not verified; the request was not sent';
+      'TokenWithheldException: the server is not verified; '
+      'the request was not sent';
 }
 
 class _RevokeExemptionClient extends http.BaseClient {

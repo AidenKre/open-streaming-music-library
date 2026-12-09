@@ -1,7 +1,7 @@
 """Cross-user access is granted in one place.
 
-``policy.can(viewer, action, owner)`` returns ``viewer == owner``; future friend features extend this module
-instead of adding owner checks.
+``policy.can(viewer, action, owner)`` returns ``viewer == owner``; future
+friend features extend this module instead of adding owner checks.
 """
 
 import pytest

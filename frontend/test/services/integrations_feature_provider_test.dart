@@ -17,7 +17,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/test_container.dart';
 
 const _blob = {
-  'entities': {},
+  'entities': <dynamic, dynamic>{},
   'history': {'version': 1},
   'integrations': {
     'version': 1,
@@ -89,7 +89,7 @@ void main() {
         offline: false,
         server: () => http.Response(
           jsonEncode({
-            'entities': {},
+            'entities': <dynamic, dynamic>{},
             'history': {'version': 1},
           }),
           200,

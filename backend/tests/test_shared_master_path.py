@@ -78,7 +78,7 @@ def test_deleting_a_track_never_takes_the_file_of_a_track_that_moved_to_its_path
     assert deletion.live(view, world.uuid)
 
 
-# --- the deletion's side: a file another track's row names is left alone ------------------------------
+# --- the deletion's side: a file another track's row names is left alone --------------------------
 
 
 @pytest.fixture

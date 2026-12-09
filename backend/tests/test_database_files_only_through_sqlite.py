@@ -307,7 +307,8 @@ def test_the_database_path_is_handed_only_to_a_sqlite_open():
 def test_a_matching_helper_given_the_database_path_outside_its_builder_is_refused():
     elsewhere = (
         "def _build_another_helper(database, pool):\n"
-        "    return MatchingHelper(database_path=database.context.database_path, token=pool.matcher_token)\n"
+        "    return MatchingHelper(database_path=database.context.database_path, "
+        "token=pool.matcher_token)\n"
     )
     builder = elsewhere.replace("_build_another_helper", "_build_matching_helper")
 

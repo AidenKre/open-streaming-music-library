@@ -636,9 +636,9 @@ def test_the_second_look_is_driven_by_the_rowid_range(db, root, traced, monkeypa
             )
             sql(
                 db,
-                "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, exact_kind,"
-                " exact_digest, computed_at, fp_state) VALUES (?, ?, 'current', 'pcm_sha256', ?, 0,"
-                " 'unavailable')",
+                "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, "
+                "exact_state, exact_kind, exact_digest, computed_at, fp_state) VALUES (?, ?, "
+                "'current', 'pcm_sha256', ?, 0, 'unavailable')",
                 (owner, later["item_uuid"], exact_for(later["source"].read_bytes()).digest),
             )
 
@@ -806,7 +806,8 @@ def test_the_second_look_still_compares_in_the_server_when_a_waiting_item_is_new
     assert ("staged_item", b["item_uuid"], "fingerprint") in _matches(db, a)
 
 
-def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_failed_and_keeps_the_exact_matches(
+# Reason: the test name alone is over the line limit
+def test_a_request_the_helper_cannot_serve_stores_the_fingerprint_layer_as_failed_and_keeps_the_exact_matches(  # noqa: E501
     db, root
 ):
     setup = CheckPool(db, hard_maximum=2)

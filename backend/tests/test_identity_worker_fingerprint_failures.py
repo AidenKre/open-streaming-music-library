@@ -103,8 +103,8 @@ def test_a_failing_print_backs_off_then_fails_with_its_reason(db, music, reason,
     uuid_id = _settled(db, path)
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
         (uuid_id,),
     )
     exact_before = _exact(db, uuid_id)
@@ -149,7 +149,7 @@ def test_a_print_in_backoff_never_holds_back_matching(db, music):
     assert _fp(db, uuid_id)[:2] == ("pending", 1)
 
 
-# --- not attempts --------------------------------------------------------------------------------------
+# --- not attempts ---------------------------------------------------------------------------------
 
 
 def test_a_kill_while_the_worker_stops_is_not_an_attempt(db, music):
@@ -277,7 +277,7 @@ def test_an_unexpected_exception_counts_against_the_print_not_the_exact_layer(
     assert _exact(db, uuid_id) == exact_before
 
 
-# --- nothing spins -----------------------------------------------------------------------------------
+# --- nothing spins --------------------------------------------------------------------------------
 
 
 def test_with_every_track_in_a_final_state_the_worker_idles(db, music):

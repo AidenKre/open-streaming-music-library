@@ -99,7 +99,7 @@ from tests.replace_matrix_rig import (
     meet_at_runtime,
 )
 
-# --- the steps of an undisturbed run ------------------------------------------------------------------
+# --- the steps of an undisturbed run --------------------------------------------------------------
 
 # The order of journal, disk, flush and database steps. A step added,
 # dropped or moved by a later change shows here first.
@@ -260,7 +260,7 @@ def test_two_writers_that_differ_only_in_their_old_audio_get_their_own_seed(tmp_
     assert worlds[0][1] != worlds[1][1]
 
 
-# --- the cells ----------------------------------------------------------------------------------------
+# --- the cells ------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -410,7 +410,7 @@ def test_the_rig_classifies_real_database_methods_only():
     assert not DB_READS & DB_WRITES
 
 
-# --- a kill, then the next start ----------------------------------------------------------------------
+# --- a kill, then the next start ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("name, cell", ALL_CELLS)
@@ -460,7 +460,7 @@ def test_a_second_kill_at_any_step_of_the_next_start(tmp_path, monkeypatch, name
     assert killed > 0, "the next start took no step at all"
 
 
-# --- an interruption the server survives, then runtime recovery, then the next start ------------------
+# --- an interruption the server survives, then runtime recovery, then the next start --------------
 
 
 @pytest.mark.parametrize("path", RUNTIME_PATHS)
@@ -483,7 +483,7 @@ def test_an_interruption_the_server_survives(tmp_path, replace_worlds, name, cel
     check_final(world, expect)
 
 
-# --- the running server takes a move back, and is killed between its two steps ------------------------
+# --- the running server takes a move back, and is killed between its two steps --------------------
 
 
 @pytest.mark.parametrize(

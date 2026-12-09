@@ -576,11 +576,15 @@ import sqlite3  # noqa: E402
 
 from app.services.waiting_work import LOOK_INTERVAL_S, WaitingWork  # noqa: E402
 
-UNRECORDED_LINE = "An upload's failed import could not be recorded now (the disk is full); it is tried again later."
+UNRECORDED_LINE = (
+    "An upload's failed import could not be recorded now (the disk is full); it is "
+    "tried again later."
+)
 
 
 def _full_database_at_the_failure(db, monkeypatch, full):
-    """The failure's write and the lease's release raise SQLite's full-disk error while ``full[0]``."""
+    """The failure's write and the lease's release raise SQLite's full-disk
+    error while ``full[0]``."""
     for name in ("fail_upload_commit", "release_upload_commit_lease"):
         real = getattr(db, name)
 
@@ -611,7 +615,8 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
     with caplog.at_level(logging.INFO, logger="uvicorn.error"):
         assert worker.process_one() == "error"
 
-        # Nothing was recorded, and the claim stays this boot's: no claim takes it to prepare it again.
+        # Nothing was recorded, and the claim stays this boot's: no claim takes
+        # it to prepare it again.
         item = item_row(db, commit)
         assert (item["state"], item["lease_boot_id"]) == ("committing", BOOT)
         assert (journal(db, commit)["state"], journal(db, commit)["lease_boot_id"]) == (

@@ -6,8 +6,9 @@ drives it: the commit worker with the publisher behind it, or the start-up
 step; real folders, a real link put in place before the commit.
 
 An entry that cannot be examined gets the one permission sentence, for good; a
-link at the file name itself stays the retryable refusal; the library folder itself may be a link inside the music
-folder (see ``test_upload_final_link_refused.py``)."""
+link at the file name itself stays the retryable refusal; the library folder
+itself may be a link inside the music folder (see
+``test_upload_final_link_refused.py``)."""
 
 import logging
 import os

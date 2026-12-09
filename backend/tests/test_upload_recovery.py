@@ -148,9 +148,9 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
                 (owner, batch),
             )
             conn.execute(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
-                " expected_bytes, expected_sha256, received_bytes, source_path, state,"
-                " kind, created_at, updated_at, progress_at)"
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "filename, selection_index, expected_bytes, expected_sha256, received_bytes, "
+                "source_path, state, kind, created_at, updated_at, progress_at)"
                 " VALUES (?, ?, ?, 'a.flac', 0, ?, ?, ?, ?, 'committing', 'audio', 1, 1, 1)",
                 (
                     owner,
@@ -169,10 +169,11 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
             )
             conn.execute(
                 "INSERT INTO upload_commit_journal (owner_id, operation_uuid, item_uuid, state,"
-                " base_review_version, reserved_track_uuid, edits, write_tags, acknowledged_duplicates,"
-                " source_path, work_path, final_path, final_metadata, exact_state, failure_reason,"
-                " fp_state, digest_check, created_at, updated_at)"
-                " VALUES (?, ?, ?, 'prepared', 0, ?, '{}', 0, '{\"library_tracks\":[],\"staged_items\":[]}',"
+                " base_review_version, reserved_track_uuid, edits, write_tags, "
+                "acknowledged_duplicates, source_path, work_path, final_path, final_metadata, "
+                "exact_state, failure_reason, fp_state, digest_check, created_at, updated_at)"
+                " VALUES (?, ?, ?, 'prepared', 0, ?, '{}', 0, "
+                '\'{"library_tracks":[],"staged_items":[]}\','
                 " ?, ?, ?, ?, 'failed', 'decode_failed', 'unavailable', 'unverified', 1, 1)",
                 (
                     owner,
@@ -182,7 +183,10 @@ def test_startup_resumes_a_prepared_journal_with_the_real_publisher(configure_ap
                     str(item_dir / "source"),
                     str(work),
                     str(final),
-                    '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK Computer","codec":"flac"}',
+                    (
+                        '{"v":1,"title":"Airbag","artist":"Radiohead","album":"OK '
+                        'Computer","codec":"flac"}'
+                    ),
                 ),
             )
     finally:

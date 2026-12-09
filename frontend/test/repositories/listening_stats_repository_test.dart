@@ -233,8 +233,8 @@ void main() {
         Future<void>? writing;
         try {
           await Future.any([gate.reached, loading]);
-          // A tombstone of t-b (top track), a rewritten payload of t-c and a new
-          // listen, all while load is paused.
+          // A tombstone of t-b (top track), a rewritten payload of t-c and a
+          // new listen, all while load is paused.
           writing = () async {
             await db.customUpdate(
               "DELETE FROM trackmetadata WHERE uuid_id = 't-b'",

@@ -53,9 +53,9 @@ class HistorySyncStatus {
 /// connection edge requests it again. Upload failures don't stop the pull;
 /// a 409 or 413/422 quarantines the affected events (retained, never
 /// rewritten) and the healthy ones continue; a refusal that names no event
-/// halves the batch until the refused event stands alone. A fenced write (a reset) ends
-/// the pass quietly. A page or an upload response stamped by another server
-/// instance is not applied: the pass reports it through
+/// halves the batch until the refused event stands alone. A fenced write (a
+/// reset) ends the pass quietly. A page or an upload response stamped by
+/// another server instance is not applied: the pass reports it through
 /// `onServerInstanceChanged`, sends nothing further (no next batch, no pull)
 /// and fails with the offline wait.
 class HistorySyncService {
@@ -269,14 +269,15 @@ class HistorySyncService {
             final indices = <int>{};
             for (final error in e.validationErrors ?? const []) {
               final loc = error is Map ? error['loc'] : null;
-              if (loc is List &&
-                  loc.length >= 3 &&
-                  loc[0] == 'body' &&
-                  loc[1] == 'events' &&
-                  loc[2] is int &&
-                  loc[2] >= 0 &&
-                  loc[2] < batch.events.length) {
-                indices.add(loc[2] as int);
+              if (loc is List && loc.length >= 3) {
+                final index = loc[2];
+                if (loc[0] == 'body' &&
+                    loc[1] == 'events' &&
+                    index is int &&
+                    index >= 0 &&
+                    index < batch.events.length) {
+                  indices.add(index);
+                }
               }
             }
             if (indices.isEmpty && batch.events.length > 1) {

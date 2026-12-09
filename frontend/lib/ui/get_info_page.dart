@@ -46,7 +46,7 @@ class _GetInfoPageState extends ConsumerState<GetInfoPage> {
   @override
   void initState() {
     super.initState();
-    _loadPendingWriteMode();
+    unawaited(_loadPendingWriteMode());
   }
 
   /// Reflect a queued `db_and_master` edit so reopening Get Info shows the
@@ -198,7 +198,8 @@ class _GetInfoPageState extends ConsumerState<GetInfoPage> {
               contentPadding: EdgeInsets.zero,
               title: const Text('Update master file on server'),
               subtitle: const Text(
-                'Rewrites tags on the backend server’s disk; may move the file.',
+                'Rewrites tags on the backend server’s disk; '
+                'may move the file.',
               ),
               value: _writeToFile,
               onChanged: (v) => setState(() => _writeToFile = v),

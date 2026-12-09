@@ -76,9 +76,10 @@ def item(
     )
     run(
         db,
-        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, kind, filename,"
-        " selection_index, member_order_key, expected_bytes, expected_sha256, source_path, state,"
-        " lease_boot_id, cancel_requested, created_at, updated_at, progress_at, auto_import, hold_reason)"
+        "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+        "parent_item_uuid, kind, filename, selection_index, member_order_key, expected_bytes, "
+        "expected_sha256, source_path, state, lease_boot_id, cancel_requested, created_at, "
+        "updated_at, progress_at, auto_import, hold_reason)"
         " VALUES (?, ?, ?, ?, ?, 'f', ?, ?, 1, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)",
         (
             owner,

@@ -301,7 +301,8 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
         INSERT INTO trackmetadata (track_id, uuid_id, artist_id, album_id, has_album_art)
             VALUES (1, 'u', 1, 1, 0);
         INSERT INTO track_tombstones VALUES ('v', 0, 1, 1);
-        INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', 'u', 0, 1);
+        INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('relocate', 'u', \
+0, 1);
         INSERT INTO conversion_jobs (uuid_id, target_codec, target_container, owner_id)
             VALUES ('u', 'aac', 'm4a', 1);
         INSERT INTO history_events VALUES ('e', 1, 'listen', 'track', 'u', 0, 1, 2, 0, 1);
@@ -311,7 +312,8 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
             VALUES ('u', 'pending', 'pending');
         INSERT INTO track_audio_fingerprint VALUES ('u', 'fpcalc', 'chromaprint-2', 1.5, 1, X'00');
         INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)
-            VALUES (1, '0000000000000000000000000000000000000000000000000000000000000000', 1, 'u', 0);
+            VALUES (1, '0000000000000000000000000000000000000000000000000000000000000000', 1, 'u', \
+0);
         INSERT INTO tracks (id, uuid_id, file_path, file_path_fold, file_folder_fold, owner_id)
             VALUES (2, 'w', '/m/sam/b', '/m/sam/b', '/m/sam', 1);
         INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank,
@@ -320,14 +322,16 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
             VALUES (1, 'b', 0, 0);
         INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, kind, filename,
             selection_index, expected_bytes, expected_sha256, state, created_at, updated_at,
-            progress_at) VALUES (1, 'z', 'b', 'zip', 'a.zip', 0, 1, '0000000000000000000000000000000000000000000000000000000000000000', 'expanded', 0, 0, 0);
+            progress_at) VALUES (1, 'z', 'b', 'zip', 'a.zip', 0, 1, \
+'0000000000000000000000000000000000000000000000000000000000000000', 'expanded', 0, 0, 0);
         INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid,
             filename, selection_index, member_order_key, state, created_at, updated_at,
             progress_at) VALUES (1, 'c', 'b', 'z', 'a.flac', 0, 'a.flac', 'validating', 0, 0, 0);
         INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at,
             fp_state) VALUES (1, 'c', 'unsupported', 0, 'unavailable');
         INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at)
-            VALUES (1, 'op', 'upload_commit', 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', 0);
+            VALUES (1, 'op', 'upload_commit', \
+'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', 0);
         INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, created_at)
             VALUES (1, 'upload_receive', 'c', 5, 0);
         INSERT INTO upload_item_acknowledgements VALUES (1, 'c', 'library_track', 'u');
@@ -336,7 +340,8 @@ def test_rows_deleted_in_that_order_never_violate_a_foreign_key(conn):
             acknowledged_duplicates, source_path, created_at, updated_at)
             VALUES (1, 'op', 'c', 'committing', 0, 'n', '{}', 0, '{}', '/s', 0, 0);
         INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at)
-            VALUES (1, 'del', 'track_deletion', 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 0);
+            VALUES (1, 'del', 'track_deletion', \
+'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd', 0);
         INSERT INTO deletion_jobs (owner_id, operation_uuid, created_at, status)
             VALUES (1, 'del', 0, 'accepted');
         INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position, base_revision,

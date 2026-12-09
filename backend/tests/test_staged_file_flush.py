@@ -201,7 +201,7 @@ def test_a_conversion_whose_staged_copy_cannot_be_flushed_fails_and_changes_noth
     assert conv._staging_files(tmp_path) == []
 
 
-# --- recovery's redo of an in-place replace --------------------------------------------------------
+# --- recovery's redo of an in-place replace -------------------------------------------------------
 
 
 def _inplace_row(tmp_path, intent):

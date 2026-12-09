@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -459,10 +461,12 @@ class _EntityRailState extends State<_EntityRail> {
   void _backToStart() {
     setState(() => _newActivity = false);
     if (!_controller.hasClients) return;
-    _controller.animateTo(
-      0,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
+    unawaited(
+      _controller.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      ),
     );
   }
 
@@ -621,10 +625,12 @@ class SectionedFeedViewState extends State<SectionedFeedView> {
   /// Scrolls the feed back to its top (shell re-tap on a visible root).
   void scrollToTop() {
     if (!_controller.hasClients) return;
-    _controller.animateTo(
-      0,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOut,
+    unawaited(
+      _controller.animateTo(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      ),
     );
   }
 

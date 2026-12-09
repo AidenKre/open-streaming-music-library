@@ -56,7 +56,8 @@ def staged_in(db, root, state, **kwargs):
     staged = stage_item(db, root, state="review_ready", **kwargs)
     sql(
         db,
-        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = ? AND item_uuid = ?",
+        f"UPDATE upload_items SET state = ?{_REQUIRED.get(state, '')} WHERE owner_id = "
+        "? AND item_uuid = ?",
         (state, staged["owner_id"], staged["item_uuid"]),
     )
     return staged

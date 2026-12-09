@@ -249,7 +249,7 @@ void main() {
           if (req.url.path == '/history/changes') {
             return http.Response(
               jsonEncode({
-                'events': [],
+                'events': <dynamic>[],
                 'nextCursor': null,
                 'latestRevision': 0,
               }),

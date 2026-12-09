@@ -31,7 +31,10 @@ TOOL_VERSIONS = "ffmpeg test"
 # How long the put-back waits for the database's write lock before it fails the
 # test that left it held.
 PUT_BACK_LOCK_WAIT_S = 5.0
-STILL_LOCKED = "the shared app's database is still locked by the test that just ran: it left a transaction open"
+STILL_LOCKED = (
+    "the shared app's database is still locked by the test that just ran: it left "
+    "a transaction open"
+)
 
 
 @dataclass
