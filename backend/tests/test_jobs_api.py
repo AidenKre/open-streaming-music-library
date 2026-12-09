@@ -10,10 +10,8 @@ from app.models.track import Track
 from app.models.track_meta_data import TrackMetaData
 from app.services.conversion import ConversionOrchestrator
 from tests.conversion_stand_ins import install_conversion_tools, write_master
-from tests.jobs_api_fixtures import _post_job
+from tests.jobs_api_fixtures import _ALL_CODECS, _hold_worker, _post_job
 from tests.shared_app import restored_after, start_shared_app
-
-_ALL_CODECS = frozenset({"aac", "alac", "flac", "mp3"})
 
 
 @pytest.fixture
@@ -25,37 +23,6 @@ def client(app_client):
 def make_client(open_app_client):
     with contextlib.ExitStack() as stack:
         yield lambda encoders=None: stack.enter_context(open_app_client(encoders=encoders))
-
-
-class _HeldCoordinator:
-    """Stands in for the encoder pool: records submissions so jobs stay
-    'queued' until a test runs them explicitly (no race with a real worker)."""
-
-    def __init__(self):
-        self.submitted = []
-
-    def submit_conversion(self, fn):
-        self.submitted.append((fn, (object(),), {}))  # run with a stand-in slot
-
-    def run_last(self):
-        fn, args, kwargs = self.submitted[-1]
-        fn(*args, **kwargs)
-
-
-def _hold_worker(client, encoders=_ALL_CODECS) -> _HeldCoordinator:
-    orchestrator = client.app.state.conversion_orchestrator
-    held = _HeldCoordinator()
-    orchestrator.encoder_coordinator = held
-    if encoders is not None:
-        orchestrator.available_encoders = frozenset(encoders)
-    return held
-
-
-@pytest.fixture
-def held_client(client):
-    held = _hold_worker(client)
-    client.held = held
-    return client
 
 
 @pytest.fixture(scope="module")

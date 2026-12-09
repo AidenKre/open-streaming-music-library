@@ -30,12 +30,7 @@ from app.services.storage_ledger import (
 )
 from app.services.transcoder import TranscodeResult, transcode
 from tests.sqlite_helpers import sql_rows
-from tests.test_identity_conversion import (  # noqa: F401  (tools is a fixture)
-    _failed,
-    _mismatched,
-    _recorded_world,
-    tools,
-)
+from tests.test_identity_conversion import _failed, _mismatched, _recorded_world
 from tests.test_identity_conversion_stale_digest import STALE, _failing_source_rehash
 from tests.tool_call_capture import bound_to
 from app.database.tracks import SIZE_UNCHANGED
