@@ -21,6 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services import identity_worker as identity_worker_mod
+from tests.rows import must
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.worker_app_fixtures import _lock_is_held
 
@@ -107,7 +108,7 @@ def test_startup_gives_a_track_without_an_identity_row_one(configure_app, tmp_pa
     with TestClient(configure_app().app):
         pass
 
-    row = _identity(db_path, uuid_id)
+    row = must(_identity(db_path, uuid_id))
     assert (row["exact_state"], row["priority"], row["fp_state"]) == ("pending", 0, "unavailable")
 
 

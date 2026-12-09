@@ -20,6 +20,7 @@ from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.identity_worker_fixtures import add_track, sql
+from tests.rows import must
 from tests.test_upload_staged_identity import _plant_identity
 from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_validation_fixtures import (
@@ -132,7 +133,7 @@ def test_a_retry_revalidates_from_scratch(env):
     env.validate(probe=probe, compute=FakeCompute(), fingerprinter=FINGERPRINTER)
     assert len(probe.calls) == 1
     # The kept row (the newest in the table) is replaced by the one this check computed.
-    fresh = identity_row(env.db, staged)
+    fresh = must(identity_row(env.db, staged))
     assert (fresh["exact_state"], fresh["computed_at"], fresh["fp_state"]) == (
         "current",
         1700,

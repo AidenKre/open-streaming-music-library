@@ -16,6 +16,7 @@ from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.storage_ledger import StorageLedger
 from app.services.track_locks import TrackLocks
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 
 _INIT_SQL = Path(__file__).parent.parent / "app" / "database" / "init.sql"
 _ALL_CODECS = frozenset({"aac", "alac", "flac", "mp3"})
@@ -143,7 +144,7 @@ def _staging_files(tmp_path: Path) -> list[str]:
 def _assert_track_untouched(
     db: OwnedTestDatabase, before: Track, source: Path, original: bytes
 ) -> None:
-    after = db.get_track_by_uuid(before.uuid_id)
+    after = must(db.get_track_by_uuid(before.uuid_id))
     assert after.metadata.codec == before.metadata.codec
     assert str(after.file_path) == str(before.file_path)
     assert after.revision == before.revision

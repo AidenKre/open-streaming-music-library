@@ -24,6 +24,7 @@ from tests.lastfm_routes import (
     seed_token,
 )
 from tests.lastfm_secrets import valid_env
+from tests.rows import must
 
 COMPLETE = f"{BASE}/complete"
 CONNECT = f"{BASE}/connect"
@@ -103,7 +104,7 @@ def test_a_real_second_tap_one_gate_gap_later_binds(lastfm_app_client, gap):
 
         assert response.status_code == 200
         assert response.json()["account_name"] == "alpha"
-        assert connection_row(rig, owner)["account_name"] == "alpha"
+        assert must(connection_row(rig, owner))["account_name"] == "alpha"
         assert len(rig.fake.requests) == 2
 
 
@@ -154,7 +155,7 @@ def test_one_users_finish_never_holds_back_anothers(lastfm_app_client, monkeypat
         response = rig.client.post(COMPLETE, json={}, headers=b_headers)
 
         assert response.status_code == 200
-        assert connection_row(rig, b)["account_name"] == "beta"
+        assert must(connection_row(rig, b))["account_name"] == "beta"
         assert len(turns) == 2
 
 

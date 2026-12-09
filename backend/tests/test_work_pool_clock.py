@@ -7,6 +7,7 @@ from app.services import work_pool, worker_thread
 from app.services.work_pool import TICK_S, SourceLevel, WorkLevel, WorkPool
 from app.services.worker_thread import PoolClock, PooledWorker, WorkerThread
 from tests.manual_clock import ManualClock
+from tests.rows import must
 
 
 def _never():
@@ -51,7 +52,7 @@ class _Asker:
 
 def test_tick_refreshes_every_registered_source_level_and_its_waiter_is_granted():
     pool = _pool(budget=1)
-    holder = pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
     answers = {"upload_check": WorkLevel.BULK, "warmup": WorkLevel.BULK}
     queried = []
 
@@ -87,7 +88,7 @@ def test_tick_refreshes_every_registered_source_level_and_its_waiter_is_granted(
 
 def test_tick_evaluates_even_with_no_source_level_registered():
     pool = _pool(budget=1)
-    holder = pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
     level = {"value": WorkLevel.BULK}
     asker = _Asker(pool, lambda: level["value"], "upload_check")
     try:
@@ -165,9 +166,9 @@ class _TickedWorker(PooledWorker):
         self.woken = 0
 
     def wake(self):
-        got = self.pool._cond.acquire(blocking=False)
+        got = must(self.pool)._cond.acquire(blocking=False)
         if got:
-            self.pool._cond.release()
+            must(self.pool)._cond.release()
         self._lock_free.append(got)
         self.woken += 1
 
@@ -196,7 +197,7 @@ def test_a_raising_on_tick_leaves_the_tick_going_and_its_grant_made(caplog, hard
     lock_free = []
     failing = _FailingTickWorker(pool, lock_free)
     second = _TickedWorker(pool, lock_free)
-    holder = pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never)
+    holder = must(pool.acquire(WorkLevel.BULK, source="upload_import", should_stop=_never))
     level = {"value": WorkLevel.BULK}
     asker = _Asker(pool, lambda: level["value"], "upload_check")
     try:

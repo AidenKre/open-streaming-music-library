@@ -14,6 +14,7 @@ from app.services.encoder_coordinator import EncodeCause, EncoderCoordinator, Pr
 from app.services.ffmpeg_runner import ToolLane
 from app.services.work_pool import WorkPool
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.rows import must
 
 ADMIN = 1
 SAM = 2
@@ -134,8 +135,10 @@ class TestWriteRouting:
         )
         cached = default.get("a", "192")
 
-        result = c.encode_for_stream(
-            "a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+        result = must(
+            c.encode_for_stream(
+                "a", "192", owner_id=SAM, cause=EncodeCause.STREAM, held=ToolLane.PLAYBACK
+            )
         )
 
         assert result.path == cached

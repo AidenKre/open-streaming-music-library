@@ -17,6 +17,7 @@ from app.services.duplicate_detection import MatcherParams
 from tests.fingerprint_fixtures import fp_track, noisy, pin_matcher_settings, random_print
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     FINGERPRINTER,
@@ -93,7 +94,7 @@ def test_a_staged_pair_is_reported_once_on_the_later_item(db, root):
     assert _refs(earlier_report) == []
     assert _refs(report_of(db, later)) == [("staged_item", first["item_uuid"], "exact", "exact")]
     assert item_row(db, later)["state"] == "review_ready"
-    assert report_of(db, later)["fingerprint"]["subject_state"] == "unavailable"
+    assert must(report_of(db, later))["fingerprint"]["subject_state"] == "unavailable"
     assert report_of(db, first) == earlier_report  # never rewritten
 
 
@@ -149,7 +150,7 @@ def test_two_users_identical_staged_items_and_tracks_never_pair(db, root):
     assert len(_refs(report_of(db, sams))) == 1  # sam's own track: the control
     assert _refs(report_of(db, alexs)) == []
     assert (
-        report_of(db, alexs)["exact"]["library_pending"] == 0
+        must(report_of(db, alexs))["exact"]["library_pending"] == 0
     )  # sam's library is not even counted
 
 
@@ -158,7 +159,7 @@ def test_without_the_fingerprint_tool_the_layer_is_unavailable_and_the_item_revi
 
     make_worker(db, root, fingerprinter=None).process_one()
 
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert report["fingerprint"]["subject_state"] == "unavailable"
     assert item_row(db, staged)["state"] == "review_ready"
     assert item_row(db, staged)["error_code"] is None
@@ -171,7 +172,7 @@ def test_a_print_that_failed_is_reported_failed_and_the_item_stays_reviewable(db
 
     make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
 
-    assert report_of(db, staged)["fingerprint"]["subject_state"] == "failed"
+    assert must(report_of(db, staged))["fingerprint"]["subject_state"] == "failed"
     assert item_row(db, staged)["state"] == "review_ready"
 
 
@@ -184,8 +185,8 @@ def test_a_failed_exact_hash_is_reported_failed_and_the_item_stays_reviewable(db
 
     make_worker(db, root, compute=compute).process_one()
 
-    assert report_of(db, staged)["exact"]["subject_state"] == "failed"
-    assert report_of(db, staged)["matches"] == []
+    assert must(report_of(db, staged))["exact"]["subject_state"] == "failed"
+    assert must(report_of(db, staged))["matches"] == []
     assert item_row(db, staged)["state"] == "review_ready"
 
 
@@ -199,7 +200,7 @@ def test_partial_library_coverage_is_counted(db, root):
 
     make_worker(db, root).process_one()
 
-    assert report_of(db, staged)["exact"] == {
+    assert must(report_of(db, staged))["exact"] == {
         "subject_state": "current",
         "library_pending": 3,
         "library_failed": 1,
@@ -216,7 +217,7 @@ def test_a_fingerprint_match_with_a_library_track_is_reported_with_its_band(db, 
 
     make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
 
-    [match] = report_of(db, staged)["matches"]
+    [match] = must(report_of(db, staged))["matches"]
     assert (match["ref"], match["id"], match["kind"], match["band"]) == (
         "library_track",
         track,
@@ -225,7 +226,7 @@ def test_a_fingerprint_match_with_a_library_track_is_reported_with_its_band(db, 
     )
     assert match["score"] == pytest.approx(1 - 1 / 32)
     assert item_row(db, staged)["state"] == "review_ready"
-    assert report_of(db, staged)["fingerprint"]["subject_state"] == "current"
+    assert must(report_of(db, staged))["fingerprint"]["subject_state"] == "current"
 
 
 def test_a_library_copy_with_a_longer_lead_in_is_reported(db, root):
@@ -241,7 +242,7 @@ def test_a_library_copy_with_a_longer_lead_in_is_reported(db, root):
 
     make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
 
-    [match] = report_of(db, staged)["matches"]
+    [match] = must(report_of(db, staged))["matches"]
     assert (match["ref"], match["id"], match["kind"], match["band"]) == (
         "library_track",
         track,
@@ -266,7 +267,7 @@ def test_at_the_defaults_a_library_copy_5_s_longer_by_its_lead_in_is_reported(
 
     make_worker(db, root, compute=compute, fingerprinter=FINGERPRINTER).process_one()
 
-    [match] = report_of(db, staged)["matches"]
+    [match] = must(report_of(db, staged))["matches"]
     assert (match["ref"], match["id"], match["kind"], match["band"]) == (
         "library_track",
         track,
@@ -287,8 +288,8 @@ def test_a_staged_fingerprint_pair_is_reported_on_the_later_item(db, root):
     worker.process_one()
     worker.process_one()
 
-    assert report_of(db, first)["matches"] == []
-    assert [(m["ref"], m["id"], m["kind"]) for m in report_of(db, later)["matches"]] == [
+    assert must(report_of(db, first))["matches"] == []
+    assert [(m["ref"], m["id"], m["kind"]) for m in must(report_of(db, later))["matches"]] == [
         ("staged_item", first["item_uuid"], "fingerprint"),
     ]
 

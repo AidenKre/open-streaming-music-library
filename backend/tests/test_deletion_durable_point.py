@@ -33,6 +33,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
 def holding(world) -> dict:
@@ -327,7 +328,7 @@ def test_a_failed_durable_point_removes_nothing_and_keeps_the_journal(world, mon
     after = item(world, op, uuid_id)
     assert after["status"] == "deleted"
     assert "storage_cleanup_pending" in after["details"]  # the receipt claims nothing more
-    assert journal(world, uuid_id)["stage"] == "committed"
+    assert must(journal(world, uuid_id))["stage"] == "committed"
     assert len(holding(world)) == 1 and not master.exists()
     assert world.cache.evicted == []
     assert tombstone(world, uuid_id) is not None
@@ -351,7 +352,7 @@ def _two_committed_cleanups(world):
         uuid_id = add_master(world, f"A/{name}.flac")
         accept_job(world, (uuid_id, revision(world, uuid_id)))
         run_until_crash(world, "after_commit")
-        assert journal(world, uuid_id)["stage"] == "committed"
+        assert must(journal(world, uuid_id))["stage"] == "committed"
         uuids.append(uuid_id)
     assert len(holding(world)) == 2
     return uuids
@@ -381,7 +382,7 @@ def test_a_janitor_pass_whose_durable_point_fails_keeps_every_journal(world, mon
     ).retry_cleanups()
 
     assert len(holding(world)) == 2
-    assert all(journal(world, u)["stage"] == "committed" for u in uuids)
+    assert all(must(journal(world, u))["stage"] == "committed" for u in uuids)
 
 
 def test_a_janitor_pass_with_nothing_to_clean_needs_no_durable_point(world, monkeypatch):

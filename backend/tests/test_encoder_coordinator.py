@@ -23,6 +23,7 @@ from app.services.ffmpeg_runner import ToolLane
 from app.services.transcoder import ORIGINAL_QUALITY
 from app.services.work_pool import Slot, WorkLevel, WorkPool
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
+from tests.rows import must
 
 # The master admin's id: only its tracks are routed to default_cache.
 ADMIN_OWNER = 1
@@ -75,7 +76,7 @@ def _make_coordinator(
 def _maintenance_slot(c: EncoderCoordinator):
     """One slot of the coordinator's pool at maintenance level, as a warm-up's
     request is granted; a context manager that releases it."""
-    slot = c.pool.acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
+    slot = must(c.pool).acquire(WorkLevel.MAINTENANCE, source="warmup", should_stop=lambda: False)
     assert slot is not None
     return slot
 
@@ -115,7 +116,7 @@ class TestDefaultStateLocking:
             for t in threads:
                 t.join()
 
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
 
         c.drain()
 
@@ -167,12 +168,12 @@ class TestDefaultStateLocking:
             t.start()
         for t in threads:
             t.join()
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
         # No (uuid, quality) may be present in both caches.
         for uid, q in ((u, q) for u in uuids for q in qualities):
-            in_default = c.default_cache.has(uid, q)
+            in_default = must(c.default_cache).has(uid, q)
             in_stream = c.cache.has(uid, q)
             assert not (in_default and in_stream), f"({uid}, {q}) duplicated across both caches"
 
@@ -212,7 +213,7 @@ class TestDefaultStateLocking:
         stop.set()
         for r in readers:
             r.join()
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
         quality, _, generation = c._snapshot_default_state()
         assert (quality, generation) == ("q199", 199)
@@ -303,7 +304,7 @@ class TestKeyLockDedup:
         for t in threads:
             t.join(timeout=10)
         assert not any(t.is_alive() for t in threads)
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
         # Exactly one transcode, despite 8 concurrent callers.
@@ -454,7 +455,7 @@ class TestPersistAndSetDefaultQuality:
             c.persist_and_set_default_quality("256", persist)
 
         assert c.default_quality == "192"
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
     def test_no_op_when_quality_unchanged_skips_persist(self, tmp_path):
@@ -467,7 +468,7 @@ class TestPersistAndSetDefaultQuality:
         assert changed is False
         assert warming is False
         assert persisted == []
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
     def test_live_matches_but_stored_differs__persists_without_warming(self, tmp_path):
@@ -486,7 +487,7 @@ class TestPersistAndSetDefaultQuality:
         assert (changed, warming) == (False, False)
         assert c.default_quality == "192"
         assert c.warm_generation == generation  # no warm, no cache delete
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
     def test_live_and_stored_match__skips_persist(self, tmp_path):
@@ -500,7 +501,7 @@ class TestPersistAndSetDefaultQuality:
 
         assert (changed, warming) == (False, False)
         assert persisted == []
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
     def test_concurrent_puts__persisted_matches_live(self, tmp_path):
@@ -553,7 +554,7 @@ class TestPersistAndSetDefaultQuality:
         for t in (first, later):
             t.join(timeout=10)
         assert not first.is_alive() and not later.is_alive()
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
         # The interleaving "persist A, persist B, live=B, live=A", where the
@@ -601,7 +602,7 @@ class TestEvictionDuringEncode:
             is None
         )
         assert not c.cache.has("u1", quality)
-        assert not default_cache.has("u1", quality)
+        assert not must(default_cache).has("u1", quality)
         assert list((c._scratch_dir).glob("*.m4a")) == []
 
         result = c.encode_for_stream(
@@ -613,9 +614,9 @@ class TestEvictionDuringEncode:
             held=ToolLane.PLAYBACK,
         )
         assert result is not None and result.transcoded
-        target = default_cache if quality == "192" else c.cache
+        target = must(default_cache if quality == "192" else c.cache)
         assert target.has("u1", quality)
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
     def test_insert__stale_generation__dropped_and_source_deleted(self, tmp_path):
@@ -712,7 +713,7 @@ class TestSourceChangedDuringEncode:
             is None
         )
         assert not c.cache.has("u1", quality)
-        assert not default_cache.has("u1", quality)
+        assert not must(default_cache).has("u1", quality)
         assert list(c._scratch_dir.glob("*.m4a")) == []
 
         # The source is quiet now: the next encode is kept.
@@ -725,10 +726,10 @@ class TestSourceChangedDuringEncode:
             held=ToolLane.PLAYBACK,
         )
         assert result is not None and result.transcoded
-        target = default_cache if quality == "192" else c.cache
+        target = must(default_cache if quality == "192" else c.cache)
         assert target.has("u1", quality)
         assert source.read_bytes().endswith(b"the rest of the copy") == (change == "grows")
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
     def test_a_warm_of_a_source_that_changed_meanwhile_leaves_no_cache_entry(self, tmp_path):
@@ -745,9 +746,9 @@ class TestSourceChangedDuringEncode:
         with _maintenance_slot(c) as slot:
             c._warm_one(slot, "u1", "192", gen)
 
-        assert not default_cache.has("u1", "192")
+        assert not must(default_cache).has("u1", "192")
         assert not c.cache.has("u1", "192")
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
 
@@ -777,7 +778,9 @@ class TestShutdown:
         c.owner_lookup = lambda _uuid: ADMIN_OWNER
         c.pool = WorkPool(hard_maximum=1, base_budget=1)
         # Another interactive job holds the work pool's one slot.
-        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        held = must(
+            c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        )
         conversions: list[int] = []
 
         c.enqueue_prefetch("running", "320", source_bitrate_kbps=1000)
@@ -811,7 +814,9 @@ class TestPoolOrder:
         c.pool = WorkPool(hard_maximum=1, base_budget=1)
         ran: list[str] = []
         # Another interactive job holds the one slot while the others queue.
-        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        held = must(
+            c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        )
         c.pool.submit(WorkLevel.MAINTENANCE, lambda slot: ran.append("warmup"), source="warmup")
         c.pool.submit(WorkLevel.BULK, lambda slot: ran.append("bulk"), source="upload_import")
         c.submit_conversion(lambda slot: ran.append("conversion"))
@@ -840,7 +845,7 @@ class TestPoolErrorLog:
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
             c._executor.submit(broken)
-            assert c.pool.wait_idle(10)
+            assert must(c.pool).wait_idle(10)
             c.drain()
 
         assert self._lines(caplog) == [("WARNING", "encoder pool task failed: RuntimeError")]
@@ -855,20 +860,20 @@ class TestPoolErrorLog:
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
             c.enqueue_prefetch("uuid-a", "320", source_bitrate_kbps=1000)
-            assert c.pool.wait_idle(10)
+            assert must(c.pool).wait_idle(10)
             c.drain()
 
         assert self._lines(caplog) == [("WARNING", "prefetch failed: LookupError")]
 
     def test_a_failed_default_cache_clean_up_leaves_one_line_with_its_type(self, tmp_path, caplog):
         c = _make_coordinator(tmp_path, workers=1)
-        cache_dir = c.default_cache.ctx.cache_dir
+        cache_dir = must(c.default_cache).ctx.cache_dir
         cache_dir.rmdir()
         cache_dir.write_bytes(b"not a folder")  # iterdir() raises NotADirectoryError
 
         with caplog.at_level("DEBUG", logger=self.LOGGER):
             c.set_default_quality(ORIGINAL_QUALITY)
-            assert c.pool.wait_idle(10)
+            assert must(c.pool).wait_idle(10)
             c.drain()
 
         assert self._lines(caplog) == [
@@ -937,7 +942,7 @@ class TestPlaybackCount:
         pool = _CountingPool()
         seen: list[int] = []
         c = self._coordinator(tmp_path, pool, seen)
-        with self._slot_for_a_warm_up(tmp_path) as slot:
+        with must(self._slot_for_a_warm_up(tmp_path)) as slot:
             result = c.encode_for_stream(
                 "uuid-a",
                 "320",
@@ -953,7 +958,7 @@ class TestPlaybackCount:
     def test_a_cache_hit_a_passthrough_and_original_quality_are_not_counted(self, tmp_path):
         pool = _CountingPool()
         c = self._coordinator(tmp_path, pool)
-        with self._slot_for_a_warm_up(tmp_path) as slot:
+        with must(self._slot_for_a_warm_up(tmp_path)) as slot:
             c.encode_for_stream(
                 "uuid-a",
                 "320",
@@ -1163,14 +1168,18 @@ class TestWarmUpThroughThePool:
         uuids = ["a", "b", "c"]
         c, probe = self._held_pool_coordinator(tmp_path, uuids, probed, transcoded)
         monkeypatch.setattr("app.services.encoder_coordinator.get_audio_bitrate_kbps", probe)
-        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        held = must(
+            must(c.pool).acquire(
+                WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False
+            )
+        )
 
         assert c.set_default_quality("192") is True
 
         assert _waiting(c.pool, "warmup") == 3
         assert transcoded == []
         held.release(finished=True)
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
 
         assert len(transcoded) == 3
         for _, options in transcoded:
@@ -1194,7 +1203,7 @@ class TestWarmUpThroughThePool:
             c._warm_one(slot, "u1", "256", old_generation)
 
         assert transcoded == []
-        assert not c.default_cache.has("u1", "256")
+        assert not must(c.default_cache).has("u1", "256")
 
     @pytest.mark.parametrize("hard_maximum", [1, 12])
     def test_a_waiting_identity_request_is_granted_after_at_most_one_warm_up(
@@ -1214,11 +1223,15 @@ class TestWarmUpThroughThePool:
             return real_transcode(src, dst, bitrate, options=options)
 
         c.transcode_fn = noting_transcode
-        held = c.pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        held = must(
+            must(c.pool).acquire(
+                WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False
+            )
+        )
         c.set_default_quality("192")
 
         def identity_request():
-            slot = c.pool.acquire(
+            slot = must(c.pool).acquire(
                 WorkLevel.MAINTENANCE, source="identity", should_stop=lambda: False
             )
             if slot is None:  # the pool was closed by a failed run
@@ -1232,9 +1245,9 @@ class TestWarmUpThroughThePool:
             _wait_for(lambda: _waiting(c.pool, "identity") == 1 and _waiting(c.pool, "warmup") == 4)
             held.release(finished=True)
             thread.join(timeout=10)
-            assert c.pool.wait_idle(10)
+            assert must(c.pool).wait_idle(10)
         finally:
-            c.pool.close()  # ends a request still waiting if the run failed
+            must(c.pool).close()  # ends a request still waiting if the run failed
 
         assert events.count("warmup") == 4
         assert events.index("identity") <= 1
@@ -1306,15 +1319,15 @@ class TestStopKillsTheScratchTranscode:
 
         def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
             # Stands in for run_ffmpeg: registers its process for the run.
-            registry = options.registry
+            registry = must(options).registry
             if registry is not None:
-                registry.register(options.job_id, SimpleNamespace(pid=next(pids)))
+                registry.register(must(options).job_id, SimpleNamespace(pid=next(pids)))
             try:
                 started.set()
                 assert release.wait(timeout=10)
             finally:
                 if registry is not None:
-                    registry.discard(options.job_id)
+                    registry.discard(must(options).job_id)
             return False
 
         c = _make_coordinator(tmp_path, workers=1, transcode_fn=transcode)
@@ -1365,13 +1378,13 @@ class TestWarmUpSkipsALowBitrateTrack:
         c.stored_bitrate_lookup = {"low": 128, "unknown": None}.get
 
         c.startup()
-        assert c.pool.wait_idle(10)
+        assert must(c.pool).wait_idle(10)
         c.drain()
 
         assert len(probed) == 1  # only the track whose stored bitrate is unknown
         assert [bitrate for bitrate, _ in transcoded] == [256]
-        assert c.default_cache.has("unknown", "256")
-        assert not c.default_cache.has("low", "256")
+        assert must(c.default_cache).has("unknown", "256")
+        assert not must(c.default_cache).has("low", "256")
 
 
 class TestWarmingWhenTheLibraryCannotBeRead:
@@ -1418,7 +1431,7 @@ class TestWarmingWhenTheLibraryCannotBeRead:
 
         with caplog.at_level("DEBUG"):
             c.startup()
-            assert c.pool.wait_idle(10)
+            assert must(c.pool).wait_idle(10)
 
         assert queued == []
         lines = self._skipped_lines(caplog)

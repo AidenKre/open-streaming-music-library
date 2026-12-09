@@ -32,6 +32,7 @@ from tests.deletion_world import (
     sql,
     tombstone,
 )
+from tests.rows import must
 
 
 def _outcome(world, op, uuid_id):
@@ -123,7 +124,7 @@ def test_a_revision_changed_after_the_move_restores_the_master(world):
     uuid_id = add_master(world, "A/Album/a.flac")
     master = path_of(world, uuid_id)
     ino = os.lstat(master).st_ino
-    rev = revision(world, uuid_id)
+    rev = must(revision(world, uuid_id))
     op = accept_job(world, (uuid_id, rev))
 
     def seam(name):
@@ -223,7 +224,7 @@ def test_a_restore_that_fails_keeps_the_journal(world):
     assert q.read_bytes() == b"master A/Album/a.flac"
     assert not os.path.lexists(master)
     assert journal(world, uuid_id) is not None and not live(world, uuid_id)
-    assert Path(journal(world, uuid_id)["quarantine_path"]) == q
+    assert Path(must(journal(world, uuid_id))["quarantine_path"]) == q
 
 
 # ── the commit is one transaction ──────────────────────────────────────────

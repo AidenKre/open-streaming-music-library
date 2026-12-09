@@ -26,6 +26,7 @@ from app.services.track_editor import PendingOldMasters, TrackEditor
 from tests.identity_editor_fixtures import _settle
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
+from tests.rows import must
 from tests.tool_call_capture import bound_to
 from tests.tool_stand_ins import copying_tags
 from tests.track_editor_fixtures import _add_track, _db, _lib
@@ -86,11 +87,12 @@ class _Edit:
             _lib(self.db),
             self.track.uuid_id,
             {"artist": "New"},
-            self.db.get_track_by_uuid(self.track.uuid_id).revision,
+            must(self.db.get_track_by_uuid(self.track.uuid_id)).revision,
             WriteMode.db_and_master,
         )
         assert (
-            written is True and revision == self.db.get_track_by_uuid(self.track.uuid_id).revision
+            written is True
+            and revision == must(self.db.get_track_by_uuid(self.track.uuid_id)).revision
         )
 
 
@@ -113,7 +115,7 @@ class _Conversion:
             conv._lib(self.orch), self.track.uuid_id, "aac", 192, self.track.revision
         )
         conv._run_submitted(self.coordinator)
-        assert self.db.get_conversion_job(job_id)["status"] == "done"
+        assert must(self.db.get_conversion_job(job_id))["status"] == "done"
 
 
 WRITERS = [_Edit, _Conversion]

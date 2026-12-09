@@ -16,6 +16,7 @@ from app.services.audio_identity import ExactUnavailable
 from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_worker_fakes import FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
+from tests.rows import must
 
 WAIT = 10  # generous upper bound for an event; a passing run never waits this long
 
@@ -86,7 +87,7 @@ def test_a_notify_after_a_commit_wakes_the_idle_worker(db, music, stop_after):
 
     assert computed.wait(WAIT)
     assert worker.stop(timeout=WAIT)
-    assert identity(db, uuid_id)["exact_digest"] == bytes_digest(path)
+    assert must(identity(db, uuid_id))["exact_digest"] == bytes_digest(path)
 
 
 class FakeChild:
@@ -134,7 +135,7 @@ def test_stop_kills_the_running_child_and_joins(db, music, stop_after, monkeypat
     assert worker.stop(timeout=WAIT) is True
     assert events == [("signal", FakeChild.pid, signal.SIGKILL), ("killed", True), ("discarded",)]
     assert children[0].returncode is not None and children[0].returncode < 0
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["exact_state"], row["attempts"]) == ("pending", 0)  # a shutdown kill is no attempt
 
 
@@ -182,4 +183,4 @@ def test_a_stopped_worker_does_not_take_more_work(db, music, stop_after):
     worker.start()
     assert worker.join(timeout=WAIT) is True
     assert compute.calls == []
-    assert identity(db, uuid_id)["exact_state"] == "pending"
+    assert must(identity(db, uuid_id))["exact_state"] == "pending"

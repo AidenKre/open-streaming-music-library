@@ -24,6 +24,7 @@ from app.services import fingerprinter as fingerprinter_mod
 from app.services.ffmpeg_runner import CaptureResult
 from tests.identity_worker_fakes import BlockingCapture, FakeFingerprinter
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity, sql
+from tests.rows import must
 
 WORKER_ON = {"ENABLE_IDENTITY_WORKER": "true"}
 ENCODERS = ("aac", "libopus")
@@ -62,7 +63,9 @@ def _converge_two(configure_app, monkeypatch, db, uuids, env):
     def store(self, *args, **kwargs):
         stored = real_store(self, *args, **kwargs)
         rows = [identity(db, u) for u in uuids]
-        if all((r["fp_state"], r["match_state"]) == ("current", "current") for r in rows):
+        if all(
+            (must(r)["fp_state"], must(r)["match_state"]) == ("current", "current") for r in rows
+        ):
             settled.set()
         return stored
 
@@ -168,5 +171,5 @@ def test_shutdown_kills_a_fingerprint_in_flight_and_it_is_not_an_attempt(
     assert killed is not None and killed < 0  # killed by a signal, not finished
     assert not worker.is_alive()
     acquire_instance_lock(tmp_path / "data").release()
-    row = identity(db, uuid_id)
+    row = must(identity(db, uuid_id))
     assert (row["fp_state"], row["attempts"], row["failure_reason"]) == ("pending", 0, None)

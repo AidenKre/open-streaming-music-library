@@ -17,6 +17,7 @@ from app.services.cover_art_manager import CoverArtContext, CoverArtManager
 from app.services.upload_publish import SimulatedCrash
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import OwnedTestDatabase
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 from tests.track_paths import PATH_COLUMNS, PATH_MARKS, path_values
 from tests.upload_commit_fixtures import (
@@ -183,7 +184,7 @@ def test_a_conflict_inside_the_transaction_removes_only_this_operations_file(db,
     assert a["source"].exists()
     b_final = journal(db, b)["final_path"]
     assert os.path.isfile(b_final)
-    assert track_row(db, b["track"])["file_path"] == b_final
+    assert must(track_row(db, b["track"]))["file_path"] == b_final
     never_duplicate(db)
 
 

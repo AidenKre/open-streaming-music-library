@@ -20,6 +20,7 @@ from tests.queue_rig import (
     job_row,
     register_scratch_job_table,
 )
+from tests.rows import must
 
 TABLE = "test_runtime_jobs"
 
@@ -59,7 +60,7 @@ def test_a_claim_moves_a_pending_row_to_running_and_stamps_the_boot_id(db_path):
 
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": JOB}, BOOT_A) is True
 
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == ("running", BOOT_A)
 
 
@@ -71,7 +72,7 @@ def test_two_connections_claiming_the_same_row_only_one_wins(db_path):
     second = _claim_and_commit(db_path, key, BOOT_B)
 
     assert (first, second) == (True, False)
-    assert job_row(db_path, TABLE, 1, JOB)["lease_boot_id"] == BOOT_A
+    assert must(job_row(db_path, TABLE, 1, JOB))["lease_boot_id"] == BOOT_A
 
 
 def test_concurrent_claims_from_threads_with_their_own_connections_have_one_winner(db_path):
@@ -110,7 +111,7 @@ def test_a_row_that_is_not_pending_is_not_claimed_and_keeps_its_lease(db_path, s
 
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": JOB}, BOOT_B) is False
 
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == (state, BOOT_A)
 
 
@@ -120,8 +121,8 @@ def test_a_claim_names_the_whole_key_so_another_owners_row_is_untouched(db_path)
 
     assert _claim_and_commit(db_path, {"owner_id": 2, "job_uuid": JOB}, BOOT_A) is True
 
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
-    assert job_row(db_path, TABLE, 2, JOB)["state"] == "running"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 2, JOB))["state"] == "running"
 
 
 def test_a_missing_row_is_not_claimed(db_path):
@@ -138,7 +139,7 @@ def test_a_claim_can_name_other_states_for_a_typed_lease(db_path):
         is True
     )
 
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == ("receiving", BOOT_A)
 
 
@@ -147,7 +148,7 @@ def test_key_values_are_bound_never_spliced_into_the_sql(db_path):
     hostile = f"{JOB}' OR '1'='1"
 
     assert _claim_and_commit(db_path, {"owner_id": 1, "job_uuid": hostile}, BOOT_A) is False
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
 
 
 def test_a_claim_does_not_commit_the_callers_transaction(db_path):
@@ -159,7 +160,7 @@ def test_a_claim_does_not_commit_the_callers_transaction(db_path):
     finally:
         conn.close()
 
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
 
 
 def test_an_unregistered_table_is_refused(db_path):
@@ -195,7 +196,7 @@ def test_key_names_must_be_exactly_the_registered_key_columns(db_path, key):
             claim(conn, TABLE, key, boot_id=BOOT_A)
     finally:
         conn.close()
-    assert job_row(db_path, TABLE, 1, JOB)["state"] == "pending"
+    assert must(job_row(db_path, TABLE, 1, JOB))["state"] == "pending"
 
 
 @pytest.mark.parametrize(
@@ -229,7 +230,7 @@ def test_a_lease_left_by_a_previous_process_reads_dead_after_a_restart(db_path):
 
     # The process dies; the next one starts with a fresh boot id.
     new_boot = str(uuid.uuid4())
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
 
     assert row["state"] == "running"
     assert row["lease_boot_id"] == old_boot != new_boot
@@ -276,7 +277,7 @@ def test_a_claim_never_reopens_a_terminal_row(db_path, state):
         conn.commit()
     finally:
         conn.close()
-    row = job_row(db_path, TABLE, 1, JOB)
+    row = must(job_row(db_path, TABLE, 1, JOB))
     assert (row["state"], row["lease_boot_id"]) == (state, BOOT_A)
 
 

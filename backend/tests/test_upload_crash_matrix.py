@@ -31,6 +31,7 @@ from app.services import organizer, upload_commit, upload_publish
 from app.services.upload_publish import SimulatedCrash
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import library_track, track_row
 from tests.upload_recovery_fixtures import art_ids
@@ -206,7 +207,7 @@ def test_import_path(world, bystanders, mode, point):
 
     assert_imported(world, commit)
     if expected_final is not None:
-        assert track_row(world.db, commit["track"])["file_path"] == expected_final
+        assert must(track_row(world.db, commit["track"]))["file_path"] == expected_final
 
 
 @pytest.mark.parametrize("point", PREFLIGHT_CONFLICT_POINTS)

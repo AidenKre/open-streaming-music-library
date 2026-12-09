@@ -12,6 +12,7 @@ import app.services.organizer as organizer
 from app.services.file_ops import MoveResult
 from app.services.import_outcome import ImportOutcome
 from tests.conftest import acquire_on_own_thread
+from tests.rows import must
 from tests.test_work_pool import _Clock as _PoolClock  # the pool's own injected clock
 
 # Every pool test runs on one core and on a large server.
@@ -146,7 +147,7 @@ def test_a_flac_loose_file_asks_for_three_slots_after_its_probe_and_before_its_h
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
-    slot = _bulk_slot(pool)
+    slot = must(_bulk_slot(pool))
     events = []
 
     outcome = _organize_under(
@@ -167,7 +168,7 @@ def test_an_mp3_loose_file_keeps_its_one_slot(rig, monkeypatch, hard_max):
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
-    slot = _bulk_slot(pool)
+    slot = must(_bulk_slot(pool))
     events = []
 
     outcome = _organize_under(
@@ -191,7 +192,7 @@ def test_a_slot_already_at_three_is_not_reweighed(rig, monkeypatch, hard_max):
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=hard_max, base_budget=hard_max, clock=_PoolClock())
-    slot = _bulk_slot(pool, slots=WIDE_DECODE_SLOTS)
+    slot = must(_bulk_slot(pool, slots=WIDE_DECODE_SLOTS))
 
     outcome = _organize_under(rig, monkeypatch, rig.source("a", "song.flac", b"mine|t"), None, slot)
 
@@ -223,7 +224,7 @@ def test_on_one_core_a_flac_loose_file_runs_alone(rig, monkeypatch):
 
     reweighs = _Reweighs(monkeypatch)
     pool = WorkPool(hard_maximum=1, base_budget=1, clock=_PoolClock())
-    slot = _bulk_slot(pool)
+    slot = must(_bulk_slot(pool))
     events = []
 
     outcome = _organize_under(
@@ -245,7 +246,7 @@ def test_a_stop_during_the_reweigh_ends_the_import_as_stopped_with_nothing_moved
     reweighs = _Reweighs(monkeypatch)
     # A budget of two: the other job's slot leaves one, so three are never granted.
     pool = WorkPool(hard_maximum=hard_max, base_budget=2, clock=_PoolClock())
-    slot = _bulk_slot(pool)
+    slot = must(_bulk_slot(pool))
     # Another job holds the second slot; the stop ends the wait.
     other = acquire_on_own_thread(
         pool, WorkLevel.BULK, source="upload_check", should_stop=lambda: False

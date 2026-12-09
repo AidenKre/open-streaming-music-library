@@ -31,6 +31,7 @@ from app.services.upload_validation import (
     staged_identity_from_row,
 )
 from tests.identity_worker_fixtures import sql
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     detected,
@@ -343,7 +344,7 @@ def test_the_kept_identity_row_of_a_retried_item_is_never_a_match_for_another_ch
     make_worker(db, music / ".uploads").process_one()
 
     assert item_row(db, checked)["state"] == "review_ready"
-    staged = [m["id"] for m in report_of(db, checked)["matches"] if m["ref"] == "staged_item"]
+    staged = [m["id"] for m in must(report_of(db, checked))["matches"] if m["ref"] == "staged_item"]
     assert staged == [waiting["item_uuid"]]
 
 

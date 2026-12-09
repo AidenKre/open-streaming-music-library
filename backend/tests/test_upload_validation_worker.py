@@ -26,6 +26,7 @@ from tests.conftest import acquire_on_own_thread
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.pool_rig import SourcePoolRig
+from tests.rows import must
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
@@ -77,7 +78,7 @@ def test_one_step_validates_the_next_item_into_review_ready(db, root):
     assert json.loads(row["detected_metadata"]) == detected()
     # The stored identity is exactly the identity columns of what was computed.
     expected = staged_identity_columns(compute(staged["source"], "flac"))
-    stored = identity_row(db, staged)
+    stored = must(identity_row(db, staged))
     assert {k: stored[k] for k in expected} == expected
     assert report_of(db, staged) == {
         "v": 1,
@@ -236,7 +237,7 @@ def test_an_item_of_another_owner_is_validated_as_that_owners(db, root):
     make_worker(db, root).process_one()
 
     assert item_row(db, staged)["state"] == "review_ready"
-    assert identity_row(db, staged)["owner_id"] == sam
+    assert must(identity_row(db, staged))["owner_id"] == sam
 
 
 def test_a_checker_uses_the_matcher_parameters_of_the_settings_it_was_handed(db, root):
@@ -652,8 +653,8 @@ class FolderArchiveWaiting:
 
     def finish(self):
         self.leave.set()
-        self.thread.join(WAIT_S)
-        assert not self.thread.is_alive()
+        must(self.thread).join(WAIT_S)
+        assert not must(self.thread).is_alive()
         upload_zip.unpack_slots.release()  # the last slot the test holds
 
 
@@ -878,7 +879,7 @@ def test_a_reviewed_item_runs_the_print_the_helper_request_and_the_coverage(db, 
     assert compute.calls[0]["fingerprinter"] is FINGERPRINTER
     assert helper.calls == 1
     assert len(coverage_calls) == 1
-    assert report_of(db, staged)["fingerprint"]["library_pending"] == 0
+    assert must(report_of(db, staged))["fingerprint"]["library_pending"] == 0
 
 
 def test_a_fast_item_is_checked_on_its_exact_layer_only(db, root, monkeypatch):
@@ -924,7 +925,7 @@ def test_with_the_identity_worker_off_a_fast_item_computes_the_print_and_the_cov
     assert compute.calls[0]["fingerprinter"] is FINGERPRINTER
     assert helper.calls == 1
     assert len(coverage_calls) == 1
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert report["fingerprint"]["subject_state"] != "not_run"
     assert report["exact"]["library_pending"] == 0
     assert report["fingerprint"]["library_pending"] == 0
@@ -940,7 +941,7 @@ def test_a_fast_items_stored_report_holds_unknown_counts_and_a_fingerprint_layer
     worker.process_one()
 
     unknown = {"library_pending": None, "library_failed": None, "library_not_comparable": None}
-    report = report_of(db, staged)
+    report = must(report_of(db, staged))
     assert report["exact"] == {"subject_state": "current", **unknown}
     assert report["fingerprint"] == {"subject_state": "not_run", **unknown}
     assert report["matches"] == []

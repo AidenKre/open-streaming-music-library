@@ -54,6 +54,7 @@ from tests.database_file_probes import (
     log_bytes,
     setting_in_the_main_file_alone,
 )
+from tests.rows import must
 from tests.schema_fixtures import INIT_SQL
 
 pytestmark = pytest.mark.integration
@@ -102,16 +103,16 @@ class Holder:
             cwd=cwd,
             env={**os.environ, "PYTHONPATH": str(BACKEND)},
         )
-        line = self.proc.stdout.readline().strip()
+        line = must(self.proc.stdout).readline().strip()
         if line != "ready":
             self.proc.kill()
             raise AssertionError(f"the holder did not start: {self.proc.communicate()[1]}")
 
     def ask(self, command: str) -> str:
         """Send one command; its one-line answer."""
-        self.proc.stdin.write(command + "\n")
-        self.proc.stdin.flush()
-        answer = self.proc.stdout.readline().strip()
+        must(self.proc.stdin).write(command + "\n")
+        must(self.proc.stdin).flush()
+        answer = must(self.proc.stdout).readline().strip()
         if not answer:
             self.proc.kill()
             raise AssertionError(f"the holder ended at {command!r}: {self.proc.communicate()[1]}")
@@ -120,7 +121,7 @@ class Holder:
     def close(self):
         """Let it close its connection and end."""
         if self.proc.poll() is None:
-            self.proc.stdin.close()
+            must(self.proc.stdin).close()
             self.proc.wait(timeout=30)
         self._release_pipes()
 

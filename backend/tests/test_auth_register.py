@@ -14,6 +14,7 @@ from argon2 import PasswordHasher
 
 from app.auth.sessions import lookup_session
 from tests.auth_helpers import sha256_hex
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts
 
 PASSWORD = "a long enough password"
@@ -83,7 +84,7 @@ def test_the_returned_tokens_are_a_live_session_stored_only_as_hashes(client):
             "revoked_at": None,
         }
     ]
-    live = anyio.run(lookup_session, client.app.state.database, body["token"])
+    live = must(anyio.run(lookup_session, client.app.state.database, body["token"]))
     assert live.user_id == body["user"]["id"]
     path = client.app.state.database.context.database_path
     conn = sqlite3.connect(path)

@@ -55,6 +55,7 @@ from tests.conversion_stand_ins import install_conversion_tools, probe_master, w
 from tests.crash import Crash
 from tests.manual_clock import ManualClock
 from tests.owned_database import OwnedTestDatabase, add_test_user
+from tests.rows import must
 from tests.sqlite_helpers import sql_dicts, sql_exec, sql_rows
 from tests.tool_call_capture import bound_to, tool_call
 from tests.track_paths import allow_two_tracks_on_one_path, set_track_path
@@ -171,7 +172,7 @@ class TestEnqueueValidation:
 
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, track.revision)
 
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
         assert len(coordinator.submitted) == 1
 
     def test_enqueue__insufficient_disk_space__raises(self, tmp_path, monkeypatch):
@@ -203,7 +204,7 @@ class TestEnqueueValidation:
 
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "queued"
         assert job["target_codec"] == "aac"
         assert job["target_container"] == "m4a"
@@ -229,11 +230,11 @@ class TestEnqueueValidation:
             ),
         )
         assert db.add_track(added, owner_id=other)
-        track = db.get_track_by_uuid(added.uuid_id, owner_id=other)
+        track = must(db.get_track_by_uuid(added.uuid_id, owner_id=other))
 
         job_id = orch.enqueue(Library(db, other), track.uuid_id, "aac", 192, track.revision)
 
-        assert db.get_conversion_job(job_id, owner_id=other)["owner_id"] == other
+        assert must(db.get_conversion_job(job_id, owner_id=other))["owner_id"] == other
 
     def test_enqueue__job_already_active__raises_conversion_job_active(self, tmp_path):
         db, orch, coordinator = _make_orchestrator(tmp_path)
@@ -274,7 +275,7 @@ class TestCancel:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
 
         assert orch.cancel(_lib(orch), job_id) is True
-        assert db.get_conversion_job(job_id)["status"] == "cancelled"
+        assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
 
     def test_cancel__already_terminal__returns_false(self, tmp_path):
         db, orch, _ = _make_orchestrator(tmp_path)
@@ -300,7 +301,7 @@ class TestCancel:
         orch.cancel(_lib(orch), job_id)
 
         assert killed["id"] == job_id
-        assert db.get_conversion_job(job_id)["status"] == "cancelled"
+        assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
 
 
 # ── worker pipeline: race safety (no ffmpeg) ────────────────────────────────
@@ -317,7 +318,7 @@ class TestWorkerRaceSafety:
 
         _run_submitted(coordinator)  # simulate the pool finally getting to it
 
-        assert db.get_conversion_job(job_id)["status"] == "cancelled"
+        assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
         assert source.exists()
 
     def test_worker__cancel_arrives_mid_run__stays_cancelled_not_failed(
@@ -341,7 +342,7 @@ class TestWorkerRaceSafety:
 
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "cancelled"
+        assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
         assert _staging_files(tmp_path) == []
         _assert_track_untouched(db, track, source, b"fake")
         assert not (_root(tmp_path) / "song.m4a").exists()
@@ -361,7 +362,7 @@ class TestWorkerRaceSafety:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         # ffmpeg stderr names files; it goes to the log only.
         assert job["error_text"] == "The conversion failed. The original was kept."
@@ -388,7 +389,7 @@ class TestWorkerRaceSafety:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         assert job["error_text"] == TRACK_CHANGED_ERROR
         assert transcoded == []  # failed fast, before any encode
@@ -412,7 +413,7 @@ class TestWorkerRaceSafety:
 
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "failed"
+        assert must(db.get_conversion_job(job_id))["status"] == "failed"
         assert transcoded == []
         assert squatter.read_bytes() == b"someone else"
         _assert_track_untouched(db, track, source, b"fake")
@@ -443,7 +444,7 @@ class TestRunTimeRefusals:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", CONVERSION_FAILED_TEXT)
         assert transcoded == []
         assert source.read_bytes() == b"fake"
@@ -467,7 +468,7 @@ class TestRunTimeRefusals:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == (
             "failed",
             "The server cannot convert to mp3, so the track was not converted.",
@@ -491,7 +492,7 @@ class TestRunTimeRefusals:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == (
             "failed",
             "A file already exists where the converted file would go, "
@@ -517,7 +518,7 @@ class TestReconcileConversionJobs:
 
         reconcile_conversion_jobs(db, tmp_path / ".staging")
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         assert job["error_text"] == "Interrupted by a server restart."
 
@@ -532,8 +533,8 @@ class TestReconcileConversionJobs:
 
         reconcile_conversion_jobs(db, tmp_path / ".staging")
 
-        assert db.get_conversion_job(queued)["status"] == "queued"
-        assert db.get_conversion_job(done)["status"] == "done"
+        assert must(db.get_conversion_job(queued))["status"] == "queued"
+        assert must(db.get_conversion_job(done))["status"] == "done"
 
     def test_reconcile__missing_staging_dir__no_error(self, tmp_path):
         db, _, _ = _make_orchestrator(tmp_path)
@@ -600,7 +601,7 @@ class TestResumeQueued:
         orch.resume_queued()
 
         assert [fn for fn, _, _ in coordinator.submitted] == [orch._claim_and_run]
-        assert db.get_conversion_job(kept)["status"] == "queued"
+        assert must(db.get_conversion_job(kept))["status"] == "queued"
 
     def test_resume_queued__resumed_job_runs_and_validates(self, tmp_path, monkeypatch):
         # A queued job resubmitted after a restart re-runs every enqueue check:
@@ -615,7 +616,7 @@ class TestResumeQueued:
         orch.resume_queued()
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == (
             "failed",
             "The track's file is missing on the server, so it was not converted.",
@@ -636,7 +637,7 @@ class TestResumeQueued:
         orch.resume_queued()
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         assert job["error_text"] == TRACK_CHANGED_ERROR
         assert source.read_bytes() == b"fake"
@@ -662,8 +663,8 @@ class TestResumeQueuedEndToEnd:
         assert len(coordinator.submitted) == 1
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        updated = db.get_track_by_uuid(track.uuid_id)
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "aac"
         assert _audio_stream(probe_master(Path(updated.file_path)))["codec_name"] == "aac"
 
@@ -675,8 +676,8 @@ class TestResumeQueuedEndToEnd:
         assert len(coordinator.submitted) == 1
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        updated = db.get_track_by_uuid(track.uuid_id)
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "aac"
         assert _audio_stream(probe_master(Path(updated.file_path)))["codec_name"] == "aac"
 
@@ -727,7 +728,7 @@ class TestClaimWhenGranted:
         track = _add_track(db, source, codec="flac")
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         # The server stops before the pool grants the call: the job stays queued.
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
 
         restarted = _FakeCoordinator()
         again = replace(
@@ -741,7 +742,7 @@ class TestClaimWhenGranted:
         _run_submitted(restarted)
 
         assert [job["id"] for job in ran] == [job_id]
-        assert db.get_conversion_job(job_id)["status"] == "running"
+        assert must(db.get_conversion_job(job_id))["status"] == "running"
 
     def test_nothing_queued_starts_after_the_pool_is_closed(self, tmp_path, monkeypatch):
         db, orch, _ = _make_orchestrator(tmp_path)
@@ -753,7 +754,9 @@ class TestClaimWhenGranted:
             )
         )
         # Another interactive job holds the one slot, so the conversion waits.
-        held = pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        held = must(
+            pool.acquire(WorkLevel.INTERACTIVE, source="tag_edit", should_stop=lambda: False)
+        )
         source = _root(tmp_path) / "song.flac"
         source.write_bytes(b"fake")
         track = _add_track(db, source, codec="flac")
@@ -765,7 +768,7 @@ class TestClaimWhenGranted:
 
         assert pool.wait_idle(5)
         assert ran == []
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
 
     def test_a_job_cancelled_while_its_call_waited_is_not_run(self, tmp_path, monkeypatch):
         db, orch, coordinator = _make_orchestrator(tmp_path)
@@ -779,7 +782,7 @@ class TestClaimWhenGranted:
         _run_submitted(coordinator)
 
         assert ran == []
-        assert db.get_conversion_job(job_id)["status"] == "cancelled"
+        assert must(db.get_conversion_job(job_id))["status"] == "cancelled"
 
 
 # ── a claim that fails is tried again (real pool, injected clock) ───────────
@@ -910,7 +913,7 @@ class TestAConversionAtBudgetZeroOnOneCore:
             assert events[0][1:] == (0, WorkLevel.INTERACTIVE)
 
             finish.set()
-            _wait_for_condition(lambda: db.get_conversion_job(job_id)["status"] != "queued")
+            _wait_for_condition(lambda: must(db.get_conversion_job(job_id))["status"] != "queued")
             _wait_for_condition(lambda: pool.running == 0)
             # The conversion is over, but playback still holds the budget at 0.
             assert [e[0] for e in events] == ["conversion started", "conversion ended"]
@@ -955,7 +958,7 @@ class TestAFailedClaimIsTriedAgain:
         _settled(pool)
         assert len(attempts) == 1
         # Busy is no job's failure: the job waits, queued.
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
 
         clock.now += BUSY_RETRY_S - 1
         pool.tick()
@@ -966,8 +969,8 @@ class TestAFailedClaimIsTriedAgain:
         pool.tick()
         _settled(pool)
         assert len(attempts) == 2, "the busy claim was never tried again"
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        assert db.get_track_by_uuid(track.uuid_id).metadata.codec == "aac"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.codec == "aac"
 
     def test_a_claim_busy_for_three_retry_times_is_tried_once_per_retry_time(
         self, tmp_path, monkeypatch, hard_max
@@ -983,7 +986,7 @@ class TestAFailedClaimIsTriedAgain:
         assert len(attempts) == 1
 
         for attempt in (2, 3, 4):
-            assert db.get_conversion_job(job_id)["status"] == "queued"
+            assert must(db.get_conversion_job(job_id))["status"] == "queued"
             pool.tick()  # no retry time has passed: no attempt, no spin
             _settled(pool)
             assert len(attempts) == attempt - 1
@@ -992,7 +995,7 @@ class TestAFailedClaimIsTriedAgain:
             _settled(pool)
             assert len(attempts) == attempt
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
 
     def test_each_failed_claim_logs_one_line_with_no_path(
         self, tmp_path, monkeypatch, caplog, hard_max
@@ -1096,7 +1099,7 @@ class TestAFailedRunIsNotAFailedClaim:
             pool.tick()
             _settled(pool)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         assert job["error_text"] == CONVERSION_FAILED_TEXT
         assert submitted == [1], "a failed run scheduled another claim"
@@ -1144,7 +1147,7 @@ class TestALastingClaimErrorBacksOff:
             assert times[attempts:] == [clock.now] * 5, f"not tried again after {wait} s"
             # This round's line is written at the next tick, one for all five calls.
             assert _conversion_lines(caplog) == [failed_line] * round_
-        assert all(db.get_conversion_job(j)["status"] == "queued" for j in jobs)
+        assert all(must(db.get_conversion_job(j))["status"] == "queued" for j in jobs)
         assert str(tmp_path) not in caplog.text
 
         # The error stops: at the next retry time every queued job converts.
@@ -1152,8 +1155,8 @@ class TestALastingClaimErrorBacksOff:
         clock.now += 300
         pool.tick()
         _settled(pool)
-        assert [db.get_conversion_job(j)["status"] for j in jobs] == ["done"] * 5
-        assert all(db.get_track_by_uuid(t.uuid_id).metadata.codec == "aac" for t in tracks)
+        assert [must(db.get_conversion_job(j))["status"] for j in jobs] == ["done"] * 5
+        assert all(must(db.get_track_by_uuid(t.uuid_id)).metadata.codec == "aac" for t in tracks)
 
         # The wait is set back: the next lasting error is tried again after BUSY_RETRY_S.
         later = _flac_track(db, tmp_path, "later")
@@ -1246,10 +1249,10 @@ class TestEndToEndConversion:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "done"
 
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "aac"
         assert str(updated.file_path).endswith(".m4a")
         assert Path(updated.file_path).exists()
@@ -1274,8 +1277,8 @@ class TestEndToEndConversion:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "alac", None, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        updated = db.get_track_by_uuid(track.uuid_id)
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "alac"
         assert str(updated.file_path).endswith(".m4a")
         stream = _audio_stream(probe_master(Path(updated.file_path)))
@@ -1299,7 +1302,7 @@ class TestEndToEndConversion:
 
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
         assert calls and all(v["held"] is slot for _, v in calls)
         names = [name for name, _ in calls]
         assert "transcode" in names
@@ -1323,10 +1326,10 @@ class TestEndToEndConversion:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, track.revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "done"
 
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "mp3"
         assert str(updated.file_path) == str(source)
         probed_kbps = int(_audio_stream(probe_master(source))["bit_rate"]) / 1000
@@ -1348,9 +1351,9 @@ class TestEndToEndConversion:
 
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
 
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert _tag(probe_master(Path(updated.file_path)), "title") == "Fresh DB Title"
 
 
@@ -1430,7 +1433,7 @@ def test_the_source_parameters_come_from_the_probe(answer, source_codec, expecte
 
 
 def _assert_db_matches_master(db: OwnedTestDatabase, uuid_id: str) -> dict:
-    updated = db.get_track_by_uuid(uuid_id)
+    updated = must(db.get_track_by_uuid(uuid_id))
     stream = _audio_stream(probe_master(Path(updated.file_path)))
     assert updated.metadata.codec == stream["codec_name"]
     assert updated.metadata.sample_rate_hz == int(stream["sample_rate"])
@@ -1440,12 +1443,7 @@ def _assert_db_matches_master(db: OwnedTestDatabase, uuid_id: str) -> dict:
 
 class TestRealConversionMatrix:
     @pytest.mark.parametrize(
-        "target,bitrate,ext",
-        [
-            ("aac", 256, "m4a"),
-            ("alac", None, "m4a"),
-            ("mp3", 320, "mp3"),
-        ],
+        "target,bitrate,ext", [("aac", 256, "m4a"), ("alac", None, "m4a"), ("mp3", 320, "mp3")]
     )
     def test_hires_flac_with_cover__converts_keeps_art_and_stores_probed_values(
         self, tmp_path, monkeypatch, target, bitrate, ext
@@ -1460,9 +1458,9 @@ class TestRealConversionMatrix:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, target, bitrate, track.revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "done", job
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert Path(updated.file_path).suffix == f".{ext}"
         assert not source.exists()
         stream = _assert_db_matches_master(db, track.uuid_id)
@@ -1488,14 +1486,14 @@ class TestRealConversionMatrix:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "flac", None, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
         stream = _assert_db_matches_master(db, track.uuid_id)
         assert stream["codec_name"] == "flac"
         assert [v["source_params"] for n, v in calls if n == "transcode"] == [
             SourceAudioParams(16, 44100, 2)
         ]
-        updated = db.get_track_by_uuid(track.uuid_id)
-        assert updated.metadata.bitrate_kbps > 0  # format-level fallback for lossless
+        updated = must(db.get_track_by_uuid(track.uuid_id))
+        assert must(updated.metadata.bitrate_kbps) > 0  # format-level fallback for lossless
 
     def test_alac_to_flac__keeps_24_bit(self, tmp_path, monkeypatch):
         db, orch, coordinator = _make_orchestrator(tmp_path)
@@ -1509,7 +1507,7 @@ class TestRealConversionMatrix:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "flac", None, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
         stream = _assert_db_matches_master(db, track.uuid_id)
         assert stream["codec_name"] == "flac"
         assert [v["source_params"] for n, v in calls if n == "transcode"] == [
@@ -1529,7 +1527,7 @@ class TestRealConversionMatrix:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 320, track.revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "done", job
         stream = _assert_db_matches_master(db, track.uuid_id)
         assert int(stream["sample_rate"]) <= 48000
@@ -1557,9 +1555,9 @@ class TestWavSources:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, target, None, track.revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "done", job
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert Path(updated.file_path).suffix == f".{CODEC_TO_EXT[target]}"
         assert not source.exists()
         stream = _assert_db_matches_master(db, track.uuid_id)
@@ -1689,10 +1687,9 @@ _WAIT_S = 30
 
 class TestCancelThenRepostOverlap:
     def test_cancelled_job_still_running__new_job_converts_once(self, tmp_path, monkeypatch):
-        # A user cancels job A while its worker is still mid-transcode, then
-        # immediately re-POSTs (job B). B must run to completion while A is
-        # still alive, and A's eventual wake-up must neither commit nor touch
-        # B's temps or B's converted master.
+        # A user cancels job A while its worker is still mid-transcode, then immediately re-POSTs
+        # (job B). B must run to completion while A is still alive, and A's eventual wake-up must
+        # neither commit nor touch B's temps or B's converted master.
         db, orch, coordinator = _make_orchestrator(tmp_path)
         install_conversion_tools(monkeypatch, orch)
         source = _root(tmp_path) / "song.flac"
@@ -1723,11 +1720,11 @@ class TestCancelThenRepostOverlap:
         thread_a.start()
         try:
             assert a_entered.wait(timeout=_WAIT_S), "job A never reached transcode"
-            assert db.get_conversion_job(job_a)["status"] == "running"
+            assert must(db.get_conversion_job(job_a))["status"] == "running"
             assert orch.cancel(_lib(orch), job_a) is True
 
             # Re-POST right away: allowed, A is no longer queued/running.
-            pre_b = db.get_track_by_uuid(track.uuid_id)
+            pre_b = must(db.get_track_by_uuid(track.uuid_id))
             job_b = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, pre_b.revision)
             assert job_b != job_a
             fn_b, args_b, kwargs_b = coordinator.submitted[-1]
@@ -1736,16 +1733,18 @@ class TestCancelThenRepostOverlap:
             thread_b.join(timeout=_WAIT_S)
             assert not thread_b.is_alive(), "job B did not finish"
             assert thread_a.is_alive()  # A is still parked in its transcode
-            assert db.get_conversion_job(job_b)["status"] == "done", db.get_conversion_job(job_b)
+            assert must(db.get_conversion_job(job_b))["status"] == "done", db.get_conversion_job(
+                job_b
+            )
         finally:
             release_a.set()
             thread_a.join(timeout=_WAIT_S)
         assert not thread_a.is_alive(), "job A did not finish after release"
         assert a_wait_timed_out == []
 
-        assert db.get_conversion_job(job_a)["status"] == "cancelled"
-        assert db.get_conversion_job(job_b)["status"] == "done"
-        updated = db.get_track_by_uuid(track.uuid_id)
+        assert must(db.get_conversion_job(job_a))["status"] == "cancelled"
+        assert must(db.get_conversion_job(job_b))["status"] == "done"
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         assert updated.metadata.codec == "aac"
         assert Path(updated.file_path) == _root(tmp_path) / "song.m4a"
         assert updated.revision == pre_b.revision + 1
@@ -1783,7 +1782,7 @@ class TestSamePathJournaling:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         # An unexpected error is stored as one plain sentence: no text of the
         # error (it may name a path) and no class name.
@@ -1824,7 +1823,7 @@ class TestSamePathJournaling:
         assert entries[0]["intent"] == "convert"
         assert Path(entries[0]["temp_path"]).exists()  # the journal owns the temp
         assert source.read_bytes() == original  # replace hasn't happened yet
-        advanced = db.get_track_by_uuid(track.uuid_id)
+        advanced = must(db.get_track_by_uuid(track.uuid_id))
         assert advanced.revision > track.revision
 
         # Startup: the journal sweep must not eat the journal-owned temp.
@@ -1863,7 +1862,7 @@ class TestPendingRecovery:
         db, orch, coordinator, track, _source, owned_temp = self._leave_pending_replace(
             tmp_path, monkeypatch
         )
-        current = db.get_track_by_uuid(track.uuid_id)
+        current = must(db.get_track_by_uuid(track.uuid_id))
         submitted = len(coordinator.submitted)
 
         with pytest.raises(conversion_module.PendingRecovery):
@@ -1891,7 +1890,7 @@ class TestPendingRecovery:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == (
             "failed",
             "This track had an unfinished file operation that the server had not settled "
@@ -1916,7 +1915,7 @@ class TestPendingRecovery:
 
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
         assert db.list_journal_entries() == []
         assert source.with_suffix(".m4a").exists()
 
@@ -1938,7 +1937,7 @@ class TestPendingRecovery:
         _run_submitted(coordinator)
 
         assert seen == [f"{track.uuid_id}.{job_id}.convert.m4a"]
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
 
 
 class TestWorkerBookkeepingFailures:
@@ -1959,7 +1958,7 @@ class TestWorkerBookkeepingFailures:
             m.setattr(db, "get_conversion_job", busy)
             _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         # An unexpected error is stored as one plain sentence: no text of the
         # error (it may name a path) and no class name.
@@ -1988,15 +1987,15 @@ class TestWorkerBookkeepingFailures:
         jobs = [orch.enqueue(_lib(orch), t.uuid_id, "aac", 192, t.revision) for t in tracks]
         _settled(pool)
 
-        by_status = {db.get_conversion_job(j)["status"]: j for j in jobs}
+        by_status = {must(db.get_conversion_job(j))["status"]: j for j in jobs}
         # The named job failed, not stuck; the next queued job still ran.
         assert sorted(by_status) == ["done", "failed"]
-        job = db.get_conversion_job(by_status["failed"])
+        job = must(db.get_conversion_job(by_status["failed"]))
         # An unexpected error is stored as one plain sentence: no text of the
         # error (it may name a path) and no class name.
         assert job["error_text"] == CONVERSION_FAILED_TEXT
         # No longer "active": the track can be converted again.
-        track = db.get_track_by_uuid(job["uuid_id"])
+        track = must(db.get_track_by_uuid(job["uuid_id"]))
         assert orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision) != job["id"]
         _settled(pool)
 
@@ -2046,7 +2045,7 @@ class TestWorkerBookkeepingFailures:
 
         # Killed on arrival (SIGKILL), not ended by run_ffmpeg's own timeout.
         assert len(errors) == 1 and errors[0].startswith("ffmpeg exited -9"), errors
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
         assert source.read_bytes() == b"x"
 
     def test_shutdown__a_queued_job_taken_afterwards_stays_queued(self, tmp_path, monkeypatch):
@@ -2070,7 +2069,7 @@ class TestWorkerBookkeepingFailures:
         _run_submitted(coordinator)
 
         assert started == []
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
         assert source.read_bytes() == b"x"
 
 
@@ -2131,7 +2130,7 @@ class TestPathChangeCrashWindows:
 
         self._assert_reverted(snap, track, source, original)
         reconcile_conversion_jobs(db, tmp_path / ".staging")
-        assert db.get_conversion_job(job_id)["status"] == "failed"
+        assert must(db.get_conversion_job(job_id))["status"] == "failed"
         assert _staging_files(tmp_path) == []
 
     def test_crash_after_move_before_commit__new_copy_dropped(self, tmp_path, monkeypatch):
@@ -2154,7 +2153,7 @@ class TestPathChangeCrashWindows:
 
         self._assert_reverted(snap, track, source, original)
         reconcile_conversion_jobs(db, tmp_path / ".staging")
-        assert db.get_conversion_job(job_id)["status"] == "failed"
+        assert must(db.get_conversion_job(job_id))["status"] == "failed"
 
     def test_crash_after_commit_before_source_unlink__new_master_kept(self, tmp_path, monkeypatch):
         db, _orch, coordinator, track, source, dest, job_id = self._setup(tmp_path, monkeypatch)
@@ -2179,7 +2178,7 @@ class TestPathChangeCrashWindows:
         assert snap["db_path"] == str(dest)
         assert snap["db_codec"] == snap["dest_codec"] == "aac"
         assert snap["db_revision"] > track.revision
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
 
 
 # ── revision re-check (tool stand-ins) ──────────────────────────────────────
@@ -2208,10 +2207,10 @@ class TestRevisionRecheck:
 
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert job["status"] == "failed"
         assert job["error_text"] == TRACK_CHANGED_ERROR
-        edited = db.get_track_by_uuid(track.uuid_id)
+        edited = must(db.get_track_by_uuid(track.uuid_id))
         assert edited.metadata.title == "Edited"
         assert edited.metadata.codec == "flac"
         assert str(edited.file_path) == str(source)
@@ -2235,8 +2234,8 @@ class TestExtensionCase:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        updated = db.get_track_by_uuid(track.uuid_id)
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         if _is_case_insensitive_fs(tmp_path):
             assert str(updated.file_path) == str(source)  # replaced in place
         audio = [p for p in _root(tmp_path).iterdir() if p.suffix.lower() == ".mp3"]
@@ -2258,8 +2257,8 @@ class TestExtensionCase:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        updated = db.get_track_by_uuid(track.uuid_id)
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         if case_insensitive:
             assert str(updated.file_path) == str(source)
         else:
@@ -2356,17 +2355,17 @@ class TestOwnerRootContainment:
             ),
         )
         assert db.add_track(track, owner_id=sam)
-        revision = db.get_track_by_uuid(track.uuid_id, owner_id=sam).revision
+        revision = must(db.get_track_by_uuid(track.uuid_id, owner_id=sam)).revision
         lib = Library(db, sam, root=tmp_path / "sam")
 
         job_id = orch.enqueue(lib, track.uuid_id, "aac", 192, revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id, owner_id=sam)["status"] == "done"
+        assert must(db.get_conversion_job(job_id, owner_id=sam))["status"] == "done"
         new_path = tmp_path / "sam" / "Art" / "x.m4a"
         assert new_path.exists()
         assert not source.exists()
-        updated = db.get_track_by_uuid(track.uuid_id, owner_id=sam)
+        updated = must(db.get_track_by_uuid(track.uuid_id, owner_id=sam))
         assert str(updated.file_path) == str(new_path)
         assert updated.metadata.codec == "aac"
         assert list(_root(tmp_path).iterdir()) == []
@@ -2390,7 +2389,7 @@ class TestCacheEviction:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
         assert track.uuid_id in evicted["cache"]
         assert track.uuid_id in evicted["default"]
 
@@ -2411,7 +2410,7 @@ class TestCacheEviction:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == (
             "failed",
             "The conversion failed. The original was kept.",
@@ -2430,7 +2429,7 @@ class TestCacheEviction:
         job_id = orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
         assert track.uuid_id in evicted
 
 
@@ -2448,7 +2447,7 @@ class TestTagBake:
         orch.enqueue(_lib(orch), track.uuid_id, "aac", 192, track.revision)
         _run_submitted(coordinator)
 
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         probe = probe_master(Path(updated.file_path))
         assert (_tag(probe, "track") or "").split("/")[0] == "7"
         assert _tag(probe, "genre") == "FileGenre"
@@ -2463,7 +2462,7 @@ class TestTagBake:
         orch.enqueue(_lib(orch), track.uuid_id, "mp3", 192, track.revision)
         _run_submitted(coordinator)
 
-        updated = db.get_track_by_uuid(track.uuid_id)
+        updated = must(db.get_track_by_uuid(track.uuid_id))
         probe = probe_master(Path(updated.file_path))
         assert (_tag(probe, "track") or "").split("/")[0] == "3"
         assert _tag(probe, "genre") == "DbGenre"
@@ -2603,7 +2602,7 @@ class TestSameFileSwapRefused:
         _run_submitted(coordinator)
 
         assert len(failures) == 1  # one attempt, no retry
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_REFUSED_TEXT)
         assert source.read_bytes() == original
         assert _catalog_row(db, track.uuid_id) == before
@@ -2612,7 +2611,9 @@ class TestSameFileSwapRefused:
         # A client that read the committed row reads the track again.
         [committed] = seen
         assert committed.metadata.bitrate_kbps == pytest.approx(128, abs=8)
-        assert track.revision < committed.revision < db.get_track_by_uuid(track.uuid_id).revision
+        assert (
+            track.revision < committed.revision < must(db.get_track_by_uuid(track.uuid_id)).revision
+        )
 
     def test_a_swap_refused_by_permission_stores_the_sentence_and_cannot_be_retried(
         self, tmp_path, monkeypatch, caplog
@@ -2637,7 +2638,7 @@ class TestSameFileSwapRefused:
             _run_submitted(coordinator)
 
         assert len(failures) == 1
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"], job["retryable"]) == (
             "failed",
             PERMISSION_SENTENCE,
@@ -2665,7 +2666,7 @@ class TestSameFileSwapRefused:
 
         assert source.read_bytes() == original
         assert db.get_track_by_uuid(track.uuid_id) == undone
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_REFUSED_TEXT)
 
     def test_after_a_refused_swap_the_track_is_edited_and_converted_again(
@@ -2682,7 +2683,7 @@ class TestSameFileSwapRefused:
             _fail_tagged_replace(m)
             _run_submitted(coordinator)
 
-        current = db.get_track_by_uuid(track.uuid_id)
+        current = must(db.get_track_by_uuid(track.uuid_id))
         revision, _ = TrackEditor(tmp_path, tmp_path / ".staging").apply_edit(
             _lib(orch),
             track.uuid_id,
@@ -2693,9 +2694,9 @@ class TestSameFileSwapRefused:
         again = orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, revision)
         _run_submitted(coordinator)
 
-        job = db.get_conversion_job(again)
+        job = must(db.get_conversion_job(again))
         assert (job["status"], job["error_text"]) == ("done", None)
-        assert db.get_track_by_uuid(track.uuid_id).metadata.bitrate_kbps == pytest.approx(
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
             128, abs=8
         )
         assert db.list_journal_entries() == [] and _staging_files(tmp_path) == []
@@ -2713,7 +2714,7 @@ class TestSameFileSwapRefused:
             "WHERE uuid_id = ?",
             (track.uuid_id,),
         )
-        generation = db.get_audio_identity(track.uuid_id, owner_id=db.owner_id)["generation"]
+        generation = must(db.get_audio_identity(track.uuid_id, owner_id=db.owner_id))["generation"]
         notified = []
         orch.identity_signal = type(
             "Signal", (), {"notify": lambda self: notified.append(db.list_journal_entries())}
@@ -2722,7 +2723,7 @@ class TestSameFileSwapRefused:
 
         _run_submitted(coordinator)
 
-        row = db.get_audio_identity(track.uuid_id, owner_id=db.owner_id)
+        row = must(db.get_audio_identity(track.uuid_id, owner_id=db.owner_id))
         assert (row["exact_state"], row["exact_digest"], row["match_state"]) == (
             "pending",
             None,
@@ -2741,11 +2742,11 @@ class TestSameFileSwapRefused:
 
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         assert entry["intent"] == "convert" and Path(entry["temp_path"]).is_file()
         assert source.read_bytes() == original
-        current = db.get_track_by_uuid(track.uuid_id)
+        current = must(db.get_track_by_uuid(track.uuid_id))
         # Like any kept row: the track's edits and conversions wait for it.
         with pytest.raises(MasterWriteError):
             TrackEditor(tmp_path, tmp_path / ".staging").apply_edit(
@@ -2771,7 +2772,7 @@ class TestSameFileSwapRefused:
             m.setattr(db, "undo_inplace_conversion", lambda *args, **kwargs: None)
             _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         [entry] = db.list_journal_entries()
         staged = Path(entry["temp_path"]).read_bytes()
@@ -2779,7 +2780,7 @@ class TestSameFileSwapRefused:
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert source.read_bytes() == staged
 
@@ -2793,17 +2794,17 @@ class TestSameFileSwapRefused:
             _fail_tagged_replace(m, after=True)
             _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         assert source.read_bytes() != original
         assert len(db.list_journal_entries()) == 1
-        assert db.get_track_by_uuid(track.uuid_id).metadata.bitrate_kbps == pytest.approx(
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
             128, abs=8
         )
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert source.read_bytes() != original
         assert db.list_journal_entries() == []
@@ -2827,19 +2828,19 @@ class TestSameFileSwapRefused:
             _run_submitted(coordinator)
 
         assert len(failures) == 1
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         [entry] = db.list_journal_entries()
         staged = Path(entry["temp_path"]).read_bytes()
         assert source.read_bytes() == staged != original
         # Not written back to the original's values: the file is the converted one.
-        assert db.get_track_by_uuid(track.uuid_id).metadata.bitrate_kbps == pytest.approx(
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
             128, abs=8
         )
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert source.read_bytes() == staged
         assert db.list_journal_entries() == [] and _staging_files(tmp_path) == []
@@ -2858,11 +2859,11 @@ class TestSameFileSwapRefused:
             _run_submitted(coordinator)
 
         assert len(failures) == 1
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         [entry] = db.list_journal_entries()
         assert Path(entry["temp_path"]).is_file()
-        assert db.get_track_by_uuid(track.uuid_id).metadata.bitrate_kbps == pytest.approx(
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
             128, abs=8
         )
 
@@ -2888,17 +2889,17 @@ class TestSameFileSwapRefused:
             _run_submitted(coordinator)
 
         assert len(failures) == 1 and not source.exists()
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         [entry] = db.list_journal_entries()
         staged = Path(entry["temp_path"]).read_bytes()
-        assert db.get_track_by_uuid(track.uuid_id).metadata.bitrate_kbps == pytest.approx(
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
             128, abs=8
         )
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert source.read_bytes() == staged
         assert db.list_journal_entries() == [] and _staging_files(tmp_path) == []
@@ -2915,12 +2916,12 @@ class TestSameFileSwapRefused:
             _run_submitted(coordinator)
 
         assert len(failures) == 1
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
         [entry] = db.list_journal_entries()
         assert source.is_symlink()
         assert target.read_bytes() == Path(entry["temp_path"]).read_bytes() != original
-        assert db.get_track_by_uuid(track.uuid_id).metadata.bitrate_kbps == pytest.approx(
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.bitrate_kbps == pytest.approx(
             128, abs=8
         )
 
@@ -2930,7 +2931,7 @@ class TestSameFileSwapRefused:
         from app.services.track_editor import finish_kept_journal_rows
 
         db, orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
-        committed = db.get_track_by_uuid(track.uuid_id)
+        committed = must(db.get_track_by_uuid(track.uuid_id))
 
         assert finish_kept_journal_rows(db, tmp_path, orch.track_locks) == 0
         Path(entry["temp_path"]).unlink()
@@ -2938,40 +2939,40 @@ class TestSameFileSwapRefused:
 
         assert source.read_bytes() == original
         assert len(db.list_journal_entries()) == 1
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_PENDING_TEXT)
-        assert db.get_track_by_uuid(track.uuid_id).revision == committed.revision
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision == committed.revision
 
     def test_the_next_start_puts_it_in_place_bumps_the_revision_and_marks_it_done(
         self, tmp_path, monkeypatch
     ):
         db, _orch, track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         staged = Path(entry["temp_path"]).read_bytes()
-        committed = db.get_track_by_uuid(track.uuid_id)
+        committed = must(db.get_track_by_uuid(track.uuid_id))
 
         _start(db, tmp_path)
 
         assert source.read_bytes() == staged
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert db.list_journal_entries() == [] and _staging_files(tmp_path) == []
         # apps learn that the audio changed.
-        assert db.get_track_by_uuid(track.uuid_id).revision > committed.revision
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision > committed.revision
 
     def test_a_lost_staged_file_ends_the_job_failed_with_the_database_back_in_line(
         self, tmp_path, monkeypatch
     ):
         db, _orch, track, source, original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
         Path(entry["temp_path"]).unlink()  # deleted outside the app
-        committed = db.get_track_by_uuid(track.uuid_id)
+        committed = must(db.get_track_by_uuid(track.uuid_id))
         assert committed.metadata.bitrate_kbps == pytest.approx(128, abs=8)
 
         _start(db, tmp_path)
 
         assert source.read_bytes() == original
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_LOST_TEXT)
-        after = db.get_track_by_uuid(track.uuid_id)
+        after = must(db.get_track_by_uuid(track.uuid_id))
         assert after.metadata.bitrate_kbps == pytest.approx(192, abs=8)  # the file's own
         assert after.revision > committed.revision
         assert db.list_journal_entries() == []
@@ -2991,7 +2992,7 @@ class TestSameFileSwapRefused:
         _start(db, tmp_path)
 
         assert source.read_bytes() == b"track B's only copy"
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_UNPROVEN_TEXT)
         assert Path(entry["temp_path"]).is_file()  # kept as evidence
         assert len(db.list_journal_entries()) == 1
@@ -3008,7 +3009,7 @@ class TestSameFileSwapRefused:
         # is removed as redundant; the track's file stays.
         assert other.read_bytes() == original
         assert not source.exists() or source.read_bytes() == original
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
         assert db.list_journal_entries() == []
 
@@ -3050,16 +3051,16 @@ class TestSameFileSwapRefused:
                     _run_submitted(coordinator)
         [entry] = db.list_journal_entries()
         staged = Path(entry["temp_path"]).read_bytes()
-        committed = db.get_track_by_uuid(track.uuid_id)
+        committed = must(db.get_track_by_uuid(track.uuid_id))
         assert source.read_bytes() == original
 
         _start(db, tmp_path)
 
         assert source.read_bytes() == staged
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert db.list_journal_entries() == [] and _staging_files(tmp_path) == []
-        assert db.get_track_by_uuid(track.uuid_id).revision > committed.revision
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision > committed.revision
 
     @pytest.mark.parametrize("crash_at", ["flush", "unlink"])
     def test_a_crash_after_the_undo_ends_undone_at_the_next_start(
@@ -3101,7 +3102,7 @@ class TestSameFileSwapRefused:
 
         assert source.read_bytes() == original
         assert _catalog_row(db, track.uuid_id) == before
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_REFUSED_TEXT)
         assert _staging_files(tmp_path) == []
 
@@ -3122,7 +3123,7 @@ class TestSameFileSwapRefused:
             m.setattr(Path, "unlink", unlink)
             _run_submitted(coordinator)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_REFUSED_TEXT)
         assert _catalog_row(db, track.uuid_id) == before and db.list_journal_entries() == []
         assert sql_rows(db, "SELECT COUNT(*) FROM storage_reservations") == [(0,)]
@@ -3152,17 +3153,17 @@ class TestSameFileSwapRefused:
             _run_submitted(coordinator)
         submitted = len(coordinator.submitted)
 
-        current = db.get_track_by_uuid(track.uuid_id)
+        current = must(db.get_track_by_uuid(track.uuid_id))
         with pytest.raises(conversion_module.PendingRecovery):
             orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, current.revision)
         _start(db, tmp_path)
-        current = db.get_track_by_uuid(track.uuid_id)
+        current = must(db.get_track_by_uuid(track.uuid_id))
         with pytest.raises(ValueError, match="already in this format"):
             orch.enqueue(_lib(orch), track.uuid_id, "mp3", 128, current.revision)
 
         assert len(coordinator.submitted) == submitted
         assert transcodes == [1]
-        assert db.get_conversion_job(job_id)["status"] == "done"
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
 
 
 class TestSameFileSwapStartupRecheck:
@@ -3189,7 +3190,7 @@ class TestSameFileSwapStartupRecheck:
         _start(db, tmp_path)
 
         assert source.read_bytes() == original
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_LOST_TEXT)
         assert db.list_journal_entries() == []
 
@@ -3204,7 +3205,7 @@ class TestSameFileSwapStartupRecheck:
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", TRACK_CHANGED_ERROR)
         assert db.list_journal_entries() == []
         # The startup settle: the old path's copy has the track's own audio, so it
@@ -3221,7 +3222,7 @@ class TestSameFileSwapStartupRecheck:
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_UNPROVEN_TEXT)
         # The startup settle: a row with no copy and no track file goes; the job's
         # sentence is the same.
@@ -3255,14 +3256,14 @@ class TestSameFileSwapPhase8:
         elsewhere.write_bytes(staged.read_bytes())
         staged.unlink()
         staged.symlink_to(elsewhere)
-        committed = db.get_track_by_uuid(track.uuid_id)
+        committed = must(db.get_track_by_uuid(track.uuid_id))
 
         _start(db, tmp_path)
 
         assert source.read_bytes() == original
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_LOST_TEXT)
-        after = db.get_track_by_uuid(track.uuid_id)
+        after = must(db.get_track_by_uuid(track.uuid_id))
         assert after.metadata.bitrate_kbps == pytest.approx(192, abs=8)
         assert after.revision > committed.revision
 
@@ -3281,9 +3282,9 @@ class TestSameFileSwapPhase8:
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
-        after = db.get_track_by_uuid(track.uuid_id)
+        after = must(db.get_track_by_uuid(track.uuid_id))
         assert Path(after.file_path).read_bytes() == converted
         assert db.list_journal_entries() == []
 
@@ -3310,9 +3311,9 @@ class TestSameFileSwapPhase8Recheck:
                 reconcile_journal(db, tmp_path)
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
-        assert Path(db.get_track_by_uuid(track.uuid_id).file_path).read_bytes() == converted
+        assert Path(must(db.get_track_by_uuid(track.uuid_id)).file_path).read_bytes() == converted
         assert db.list_journal_entries() == []
 
     @pytest.mark.parametrize("staged_left", [False, True], ids=["staged-gone", "staged-left"])
@@ -3332,12 +3333,12 @@ class TestSameFileSwapPhase8Recheck:
         set_track_path(db, track.uuid_id, recovered)
         if staged_left:
             staged.write_bytes(converted)
-        committed = db.get_track_by_uuid(track.uuid_id)
+        committed = must(db.get_track_by_uuid(track.uuid_id))
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
-        after = db.get_track_by_uuid(track.uuid_id)
+        job = must(db.get_conversion_job(job_id))
+        after = must(db.get_track_by_uuid(track.uuid_id))
         assert str(after.file_path) == str(recovered) and recovered.read_bytes() == converted
         assert db.list_journal_entries() == []
         if staged_left:
@@ -3371,12 +3372,12 @@ class TestSameFileSwapPhase8Recheck:
             m.setattr(db, crash_at, crash)
             with pytest.raises(Crash):
                 reconcile_journal(db, tmp_path)
-        assert str(db.get_track_by_uuid(track.uuid_id).file_path) == str(recovered)
+        assert str(must(db.get_track_by_uuid(track.uuid_id)).file_path) == str(recovered)
         assert not os.path.lexists(staged) and len(db.list_journal_entries()) == 1
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("done", None)
         assert recovered.read_bytes() == converted
         assert db.list_journal_entries() == []
@@ -3390,10 +3391,10 @@ class TestSameFileSwapPhase8Recheck:
 
         _start(db, tmp_path)
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ("failed", SWAP_UNPROVEN_TEXT)
         assert db.list_journal_entries() == []
-        assert db.get_track_by_uuid(track.uuid_id).metadata.codec is None
+        assert must(db.get_track_by_uuid(track.uuid_id)).metadata.codec is None
         assert db.read_deletion_target(track.uuid_id, owner_id=db.owner_id)["busy"] is False
 
 
@@ -3478,7 +3479,7 @@ class TestSwapJobTransitions:
 
         assert db.mark_conversion_job_failed(job_id, "the reason", expect="done") is moved
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == (
             ("failed", "the reason") if moved else (status, "why")
         )
@@ -3503,15 +3504,15 @@ class TestSwapJobTransitions:
         assert db.settle_swapped_conversion_job(job_id, "another-track", error_text=text) is False
         assert db.settle_swapped_conversion_job(job_id, track.uuid_id, error_text=text) is moved
 
-        job = db.get_conversion_job(job_id)
+        job = must(db.get_conversion_job(job_id))
         assert (job["status"], job["error_text"]) == ((outcome, text) if moved else (status, "why"))
 
     def test_bump_track_revision_advances_the_revision(self, tmp_path):
         db, _orch, track, _job_id = self._job(tmp_path, "done")
-        revision = db.get_track_by_uuid(track.uuid_id).revision
+        revision = must(db.get_track_by_uuid(track.uuid_id)).revision
 
         assert db.bump_track_revision(track.uuid_id, owner_id=db.owner_id) == revision + 1
-        assert db.get_track_by_uuid(track.uuid_id).revision == revision + 1
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision == revision + 1
 
     def _committed(self, tmp_path):
         """A same-file conversion as its commit leaves it: the job done, the
@@ -3593,8 +3594,7 @@ class TestSwapJobTransitions:
             "row_gone",
             "another_row",
             "another_track",
-            # A row that exists but is not this conversion's own is never deleted in
-            # its place.
+            # A row that exists but is not this conversion's own is never deleted in its place.
             "another_tracks_row",
             "another_owners_row",
             "not_a_convert_row",
@@ -3664,7 +3664,7 @@ class TestSwapJobTransitions:
     def test_another_owner_can_move_nothing(self, tmp_path):
         db, _orch, track, job_id = self._job(tmp_path, "done")
         other = _second_owner(db)
-        revision = db.get_track_by_uuid(track.uuid_id).revision
+        revision = must(db.get_track_by_uuid(track.uuid_id)).revision
 
         assert (
             Database.mark_conversion_job_failed(db, job_id, "x", owner_id=other, expect="done")
@@ -3675,8 +3675,8 @@ class TestSwapJobTransitions:
             is False
         )
         assert Database.bump_track_revision(db, track.uuid_id, owner_id=other) is None
-        assert db.get_conversion_job(job_id)["status"] == "done"
-        assert db.get_track_by_uuid(track.uuid_id).revision == revision
+        assert must(db.get_conversion_job(job_id))["status"] == "done"
+        assert must(db.get_track_by_uuid(track.uuid_id)).revision == revision
 
 
 def test_the_track_changed_text_is_written_once_in_a_module_without_imports():
@@ -3754,7 +3754,7 @@ class TestAStoppedConversionIsNotLoggedAsFailed:
 
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "queued"
+        assert must(db.get_conversion_job(job_id))["status"] == "queued"
         lines = _job_lines(caplog)
         assert not [line for _, line in lines if "failed" in line]
         assert (
@@ -3781,7 +3781,7 @@ class TestAStoppedConversionIsNotLoggedAsFailed:
 
         _run_submitted(coordinator)
 
-        assert db.get_conversion_job(job_id)["status"] == "failed"
+        assert must(db.get_conversion_job(job_id))["status"] == "failed"
         lines = _job_lines(caplog)
         assert (logging.WARNING, "transcode to aac failed: FfmpegError (exit 1)") in lines
         assert not [line for _, line in lines if "interrupted by the server's stop" in line]
