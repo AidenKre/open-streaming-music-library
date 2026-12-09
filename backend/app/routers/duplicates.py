@@ -15,7 +15,9 @@ router = APIRouter(prefix="/tracks/duplicates")
 
 
 @router.get("/summary", response_model=DuplicateSummaryOut)
-def duplicate_summary(request: Request, library: Library = Depends(current_library)):
+def duplicate_summary(
+    request: Request, library: Library = Depends(current_library)
+) -> DuplicateSummaryOut:
     fingerprinter = request.app.state.fingerprinter
     return duplicate_rules.summary(library, None if fingerprinter is None else fingerprinter.name)
 
@@ -26,7 +28,7 @@ def list_possible_duplicates(
     after: str | None = Query(None),
     limit: int = Query(25, ge=1, le=100),
     library: Library = Depends(current_library),
-):
+) -> DuplicatePairPage:
     return duplicate_rules.list_pairs(library, status, after, limit)
 
 
@@ -41,7 +43,7 @@ def _set_status(
 def dismiss_pair(
     library: Library = Depends(current_library),
     body: PairRequest = Depends(json_body(PairRequest, 64 * 1024)),
-):
+) -> PairStatusOut:
     return _set_status(library, body, "dismissed")
 
 
@@ -50,7 +52,7 @@ def restore_pair(
     request: Request,
     library: Library = Depends(current_library),
     body: PairRequest = Depends(json_body(PairRequest, 64 * 1024)),
-):
+) -> PairStatusOut:
     out = _set_status(library, body, "open")
     # The restore sent both tracks back to matching: run it now.
     request.app.state.identity_wakeup.notify()

@@ -17,12 +17,13 @@ from app.database.core import TrackAlreadyDeleted, TrackNotFound
 from app.library import Library
 
 if TYPE_CHECKING:
+    from app.database.database import Database
     from tests.owned_database import OwnedTestDatabase
 
 
 def _database_and_owner(
     target: "Library | OwnedTestDatabase", owner_id: int | None
-) -> "tuple[OwnedTestDatabase, int]":
+) -> "tuple[Database, int]":
     """``target`` is a ``Library`` (its owner) or a ``Database`` (``owner_id``,
     or the test adapter's own owner when none is given)."""
     if isinstance(target, Library):

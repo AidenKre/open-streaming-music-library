@@ -12,14 +12,17 @@ measured on.
 
 import contextlib
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Unpack
 
 import pytest
 
 from app.database import core
+from tests.conftest import _OpenOptions
 from tests.generated_rows import upload_page_items
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
@@ -163,8 +166,10 @@ class Env(UploadApi):
         statements: list[str] = []
         real_open = core.open_connection
 
-        def tracing(*args: object, **kwargs: object) -> sqlite3.Connection:
-            conn = real_open(*args, **kwargs)
+        def tracing(
+            path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+        ) -> sqlite3.Connection:
+            conn = real_open(path, **kwargs)
             conn.set_trace_callback(statements.append)
             return conn
 

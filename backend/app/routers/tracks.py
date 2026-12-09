@@ -53,7 +53,7 @@ TAG_EDITS_PER_USER = 2
 class TagEditCounts:
     """How many file-writing tag edits each user has in flight."""
 
-    def __init__(self, cap: int = TAG_EDITS_PER_USER):
+    def __init__(self, cap: int = TAG_EDITS_PER_USER) -> None:
         self._cap = cap
         self._lock = threading.Lock()
         self._held: dict[int, int] = {}
@@ -111,7 +111,7 @@ def _tag_edit_slot(
 
 
 @router.get("/tracks/{uuid_id:uuid}", response_model=ClientTrack)
-def get_track(uuid_id: UUID, library: Library = Depends(current_library)):
+def get_track(uuid_id: UUID, library: Library = Depends(current_library)) -> ClientTrack:
     """Authoritative current state of a single track. Lets a client reconcile
     one track to server truth without a watermark-driven `/changes` pull — used
     by edit-conflict "take server" resolution, where the watermark may already
@@ -129,7 +129,7 @@ def patch_track(
     http_request: Request,
     library: Library = Depends(current_library),
     request: TrackPatchRequest = Depends(json_body(TrackPatchRequest, JSON_BODY_LIMIT)),
-):
+) -> PatchTrackResponse:
     """Partial track metadata edit. Non-allowlisted fields + type/range are
     rejected by ``TrackPatchRequest`` (422). ``db_only`` writes the DB; the
     confirmation-gated ``db_and_master`` also rewrites the file tags and

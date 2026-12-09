@@ -129,7 +129,7 @@ def _runs_into_link_loop(path: Path) -> bool:
     return False
 
 
-def assert_within(path: Path | str, root: Path | str) -> None:
+def assert_within(path: str | os.PathLike[str], root: str | os.PathLike[str]) -> None:
     """Raise PathEscapesRoot unless ``path`` is strictly inside ``root`` once
     both are resolved. Explicit raise (not assert) so it holds under -O.
     A loop of symbolic links on either side resolves to nowhere: refused too,

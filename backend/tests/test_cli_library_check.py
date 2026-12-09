@@ -26,7 +26,7 @@ import os
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
-from typing import NoReturn, Self
+from typing import NoReturn, Self, Unpack
 
 import pytest
 
@@ -46,6 +46,7 @@ from tests.cli_fixtures import (
     run_cli,
     sql,
 )
+from tests.conftest import _OpenOptions
 from tests.rows import must
 from tests.user_delete_world import dump
 
@@ -662,11 +663,13 @@ def _main_with(
         pytest.fail(f"{type(exc).__name__} escaped the tool")
 
 
-class _FailingOutput:
+class _FailingOutput(io.StringIO):
     """An output whose second write fails, as a closed pipe or a full disk does."""
 
     def __init__(self, error: OSError) -> None:
-        self.written, self.error = [], error
+        super().__init__()
+        self.written: list[str] = []
+        self.error = error
 
     def write(self, text: str) -> int:
         if self.written:
@@ -1142,9 +1145,11 @@ def test_the_check_reads_in_pages_not_once_per_file(
     reads = []
     real_open = core.open_connection
 
-    def counting(*args: object, **kwargs: object) -> sqlite3.Connection:
+    def counting(
+        path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+    ) -> sqlite3.Connection:
         reads.append(1)
-        return real_open(*args, **kwargs)
+        return real_open(path, **kwargs)
 
     monkeypatch.setattr(core, "open_connection", counting)
 

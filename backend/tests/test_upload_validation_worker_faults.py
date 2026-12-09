@@ -752,21 +752,23 @@ def test_a_check_failure_found_before_the_probe_waits_for_the_full_database_too(
 
 
 def test_the_checker_the_server_builds_is_given_the_list_of_waiting_work(env: Env) -> None:
-    from types import SimpleNamespace
+    from starlette.datastructures import State
 
     from app import main
 
     state = env.client.app.state
-    built = SimpleNamespace(
-        database=env.db,
-        boot_id=BOOT,
-        upload_cancel_tokens=env.tokens,
-        upload_validation_registry=env.registry,
-        fingerprinter=None,
-        work_pool=None,
-        storage_ledger=state.storage_ledger,
-        matching_helper=None,
-        waiting_work=state.waiting_work,
+    built = State(
+        {
+            "database": env.db,
+            "boot_id": BOOT,
+            "upload_cancel_tokens": env.tokens,
+            "upload_validation_registry": env.registry,
+            "fingerprinter": None,
+            "work_pool": None,
+            "storage_ledger": state.storage_ledger,
+            "matching_helper": None,
+            "waiting_work": state.waiting_work,
+        }
     )
 
     worker = main._build_upload_checker(built, 0, sources=None, turns=None)

@@ -30,6 +30,7 @@ from app.database import core
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_receipt import ReceiptFiles
+from tests.conftest import _OpenOptions
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.manual_clock import ManualClock
@@ -481,8 +482,8 @@ def counted(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[Path]]:
     removals: list[Path] = []
     real_open, real_rmdir = core.open_connection, os.rmdir
 
-    def open_traced(*args: object, **kw: object) -> sqlite3.Connection:
-        conn = real_open(*args, **kw)
+    def open_traced(path: str | os.PathLike[str], **kw: Unpack[_OpenOptions]) -> sqlite3.Connection:
+        conn = real_open(path, **kw)
         conn.set_trace_callback(statements.append)
         return conn
 

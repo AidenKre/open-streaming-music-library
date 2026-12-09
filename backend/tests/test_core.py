@@ -2,16 +2,19 @@
 the sums over the user's tracks and announced items would be thrown away, and they run
 under the database's write lock."""
 
+import os
 import re
 import sqlite3
 from collections.abc import Iterable
 from pathlib import Path
+from typing import Unpack
 
 import pytest
 
 from app.database import core
 from app.library import Library
 from app.services.storage_ledger import UPLOAD_RECEIVE, StorageLedger
+from tests.conftest import _OpenOptions
 from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
@@ -34,8 +37,10 @@ def statements(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
     real_open = core.open_connection
 
-    def open_traced(*args: object, **kwargs: object) -> sqlite3.Connection:
-        conn = real_open(*args, **kwargs)
+    def open_traced(
+        path: str | os.PathLike[str], **kwargs: Unpack[_OpenOptions]
+    ) -> sqlite3.Connection:
+        conn = real_open(path, **kwargs)
         conn.set_trace_callback(seen.append)
         return conn
 

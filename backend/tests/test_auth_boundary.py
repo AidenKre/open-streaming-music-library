@@ -5,6 +5,8 @@ and sits directly inside Starlette's ``ServerErrorMiddleware``, so it runs
 before ``ExceptionMiddleware``, routing, dependencies and any body read.
 """
 
+from typing import Any
+
 from fastapi.testclient import TestClient
 from starlette.middleware.errors import ServerErrorMiddleware
 from starlette.middleware.exceptions import ExceptionMiddleware
@@ -25,7 +27,7 @@ def test_the_built_stack_runs_auth_before_exception_handling(app_client: AppClie
 
     assert isinstance(stack, ServerErrorMiddleware)
     assert isinstance(stack.app, AuthMiddleware)
-    inner = stack.app.app
+    inner: Any = stack.app.app
     while not isinstance(inner, ExceptionMiddleware):
         assert not isinstance(inner, AuthMiddleware)
         inner = inner.app

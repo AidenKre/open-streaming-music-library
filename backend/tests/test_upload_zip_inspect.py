@@ -48,7 +48,7 @@ def _fail(
     path: "Path | _ReadFailsOnce",
     code: str,
     tmp_path: Path,
-    *names: object,
+    *names: str,
     **kw: ArchiveLimits,
 ) -> UploadError:
     limits = kw.pop("limits", None) or tiny_limits()

@@ -1,6 +1,6 @@
 """Deletion API DTOs. The one home for deletion request/response models."""
 
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
@@ -30,7 +30,7 @@ class DeletionPreviewRequest(BaseModel):
     targets: list[DeletionTarget] = Field(min_length=1, max_length=100)
 
     @model_validator(mode="after")
-    def _unique_targets(self):
+    def _unique_targets(self) -> Self:
         _require_unique_targets(self.targets)
         return self
 
@@ -73,7 +73,7 @@ class DeletionJobRequest(BaseModel):
     confirmed_count: StrictInt
 
     @model_validator(mode="after")
-    def _valid_job(self):
+    def _valid_job(self) -> Self:
         _require_unique_targets(self.targets)
         if self.confirmed_count != len(self.targets):
             raise ValueError("confirmed_count must equal the number of targets")

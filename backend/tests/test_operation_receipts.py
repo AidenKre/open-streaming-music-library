@@ -210,7 +210,7 @@ def _in_transaction[T](conn: sqlite3.Connection, call: Callable[[], T]) -> T:
 
 def _op(
     conn: sqlite3.Connection,
-    owner: object,
+    owner: int,
     body: Commit,
     *,
     kind: str = KIND,
@@ -391,4 +391,5 @@ class WithGenericSecret(BaseModel):
 def test_a_generic_secret_never_enters_a_receipt_hash() -> None:
     """Pydantic's generic Secret[T] would hash masked."""
     with pytest.raises(TypeError):
-        request_hash(WithGenericSecret(pin=1234))
+        # Reason: a plain int where the model asks for a Secret, on purpose.
+        request_hash(WithGenericSecret(pin=1234))  # pyright: ignore[reportArgumentType]

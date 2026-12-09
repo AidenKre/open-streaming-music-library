@@ -348,7 +348,10 @@ def test_the_upload_duplicate_resolution_sees_a_pending_track_as_gone(
                 owner_id=db.owner_id,
                 now=NOW,
                 decide=decide,
-                request_model=_Request(request=_Inner(operation_uuid=str(uuidlib.uuid4()))),
+                # Reason: a stand-in with only the fields the route reads.
+                request_model=_Request(  # pyright: ignore[reportArgumentType]
+                    request=_Inner(operation_uuid=str(uuidlib.uuid4()))
+                ),
             )
         return seen
 

@@ -41,6 +41,7 @@ from app.services.conversion import (
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.ffmpeg_runner import FfmpegProcessRegistry, ToolOptions
 from app.services.file_ops import MoveResult
+from app.services.load_probe import LoadProbe
 from app.services.storage_ledger import StorageLedger
 from app.services.track_editor import reconcile_journal
 from app.services.transcoder import SourceAudioParams, TranscodeResult, transcode
@@ -740,7 +741,7 @@ class TestClaimWhenGranted:
         ran = self._recording(orch, monkeypatch)
 
         for _ in range(3):
-            orch._claim_and_run(object())  # a stand-in slot
+            orch._claim_and_run(_a_slot())
 
         # The owner's two queued jobs do not hold sam's: A, B, A, not A, A, B.
         assert [job["id"] for job in ran] == [first, sams, second]
@@ -753,7 +754,7 @@ class TestClaimWhenGranted:
         _db, orch, _coordinator = _make_orchestrator(tmp_path)
         ran = self._recording(orch, monkeypatch)
 
-        assert orch._claim_and_run(object()) is None
+        assert orch._claim_and_run(_a_slot()) is None
 
         assert ran == []
 
@@ -830,6 +831,11 @@ class TestClaimWhenGranted:
 # ── a claim that fails is tried again (real pool, injected clock) ───────────
 
 
+def _a_slot() -> Slot:
+    """A real grant on a pool of its own, for a call that only passes the slot along."""
+    return Slot(WorkPool(hard_maximum=1, base_budget=1), WorkLevel.BULK, "stand-in", 1)
+
+
 def _on_a_real_pool(
     # Reason: a namespace stands in for its typed encoder coordinator
     orch,  # noqa: ANN001
@@ -876,7 +882,7 @@ def _flac_track(db: OwnedTestDatabase, tmp_path: Path, name: str = "song") -> Tr
     return _add_track(db, source, codec="flac")
 
 
-class _NoOtherLoad:
+class _NoOtherLoad(LoadProbe):
     """A load probe that reads no other load on the machine."""
 
     works = True
@@ -2103,11 +2109,11 @@ class TestWorkerBookkeepingFailures:
         real_library = conversion_module.Library
         fails = [RuntimeError("not a busy database")]
 
-        def library(*args: object, **kwargs: object) -> Library:
+        def library(db: Database, owner_id: int, root: Path | None = None) -> Library:
             # The claim has named a job and marked it running; what follows fails once.
             if fails:
                 raise fails.pop()
-            return real_library(*args, **kwargs)
+            return real_library(db, owner_id, root)
 
         monkeypatch.setattr(conversion_module, "Library", library)
         jobs = [orch.enqueue(_lib(orch), t.uuid_id, "aac", 192, t.revision) for t in tracks]

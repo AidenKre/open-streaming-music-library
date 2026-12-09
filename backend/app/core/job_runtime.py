@@ -22,7 +22,7 @@ import logging
 import re
 import sqlite3
 import threading
-from collections.abc import Callable, Hashable, Mapping
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from typing import TypeVar
 
 from app.core.deletion_states import DELETION_ITEM_TERMINAL_STATES
@@ -37,7 +37,13 @@ _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _TABLES: dict[str, tuple[tuple[str, ...], str, tuple[str, ...]]] = {}
 
 
-def register_job_table(name, *, key_columns, state_column="status", terminal_states=()):
+def register_job_table(
+    name: str,
+    *,
+    key_columns: Sequence[str],
+    state_column: str = "status",
+    terminal_states: Sequence[str] = (),
+) -> None:
     if isinstance(key_columns, str) or isinstance(terminal_states, str):
         raise ValueError("key_columns and terminal_states must be sequences, not str")
     key_columns = tuple(key_columns)
@@ -54,7 +60,9 @@ def register_job_table(name, *, key_columns, state_column="status", terminal_sta
         raise ValueError(f"job table {name!r} is already registered differently")
 
 
-def _target(table, key):
+def _target(
+    table: str, key: Mapping[str, object]
+) -> tuple[str, tuple[str, ...], str, tuple[object, ...]]:
     """Validated (state column, terminal states, WHERE clause, bound key values)."""
     if table not in _TABLES:
         raise ValueError("job table is not registered")
@@ -65,7 +73,7 @@ def _target(table, key):
     return state_column, terminal, where, tuple(key[col] for col in key_columns)
 
 
-def _not_terminal(state_column, terminal):
+def _not_terminal(state_column: str, terminal: tuple[str, ...]) -> tuple[str, tuple[str, ...]]:
     if not terminal:
         return "", ()
     return f" AND {state_column} NOT IN ({','.join('?' * len(terminal))})", terminal
@@ -141,7 +149,7 @@ def claim_next[Answer](
         return answer
 
 
-def _one_row(cursor) -> bool:
+def _one_row(cursor: sqlite3.Cursor) -> bool:
     if cursor.rowcount > 1:
         # Registered key columns must be unique; the caller's transaction rolls back.
         raise RuntimeError("key matched more than one row")

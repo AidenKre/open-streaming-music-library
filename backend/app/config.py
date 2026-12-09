@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal, Never, Self, cast
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -169,7 +169,7 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def _fingerprint_thresholds_consistent(self):
+    def _fingerprint_thresholds_consistent(self) -> Self:
         if self.fp_possible > self.fp_strong:
             raise ValueError("fp_possible must be <= fp_strong")
         if self.fp_min_overlap > self.fp_min_items:
@@ -178,7 +178,7 @@ class Settings(BaseSettings):
 
     @field_validator("storage_limit_default_bytes", mode="before")
     @classmethod
-    def _storage_limit_is_a_size(cls, value):
+    def _storage_limit_is_a_size(cls, value: object) -> object:
         if value is None or isinstance(value, bool):
             return value
         if isinstance(value, int):
@@ -189,7 +189,7 @@ class Settings(BaseSettings):
 
     @field_validator("osml_admin_password_file", "fpcalc_path", mode="before")
     @classmethod
-    def _empty_path_is_unset(cls, value):
+    def _empty_path_is_unset(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
             return None
         return value
@@ -208,10 +208,10 @@ class _RefusedSettings:
     line and still prints its ``--help``); the server's first read of any setting
     raises the original ``ValidationError``, so it still refuses to start."""
 
-    def __init__(self, error: ValidationError):
+    def __init__(self, error: ValidationError) -> None:
         object.__setattr__(self, "_error", error)
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: str) -> Never:
         raise object.__getattribute__(self, "_error")
 
 

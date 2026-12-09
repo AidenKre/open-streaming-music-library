@@ -636,10 +636,12 @@ class TestTrackEditorMaster:
         _marker(audio)
         db = _db(tmp_path)
         with db._connection(commit=True) as conn:
-            other = conn.execute(
-                "INSERT INTO users (username, username_key, password_hash, "
-                "library_folder, created_at) VALUES ('other', 'other', 'h', 'other', 0)"
-            ).lastrowid
+            other = must(
+                conn.execute(
+                    "INSERT INTO users (username, username_key, password_hash, "
+                    "library_folder, created_at) VALUES ('other', 'other', 'h', 'other', 0)"
+                ).lastrowid
+            )
         meta = TrackMetaData(
             codec="aac",
             duration=1.0,

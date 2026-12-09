@@ -143,7 +143,7 @@ def _report_refusal(
     library: Library, path: Path | None, attempt: str, exc: PermissionError
 ) -> None:
     """The operator's line for a refusal under the library root; none without a root."""
-    if library.root is not None:
+    if library.root is not None and path is not None:
         report_permission_refusal(
             user_id=library.owner_id,
             root=library.root,
