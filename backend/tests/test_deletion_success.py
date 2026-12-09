@@ -24,7 +24,6 @@ from tests.deletion_world import (
     revision,
     sql,
     tombstone,
-    world,  # noqa: F401  (fixture)
 )
 
 SEAMS = [

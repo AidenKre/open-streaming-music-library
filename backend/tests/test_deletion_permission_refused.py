@@ -14,7 +14,6 @@ from app.core import permission_refusal
 from tests.deletion_world import (
     accept_job,
     add_master,
-    world,  # noqa: F401  (the fixture)
     files_under,
     item,
     journal,

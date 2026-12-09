@@ -27,7 +27,6 @@ from app.services.identity_worker import (
 )
 from tests.identity_worker_fakes import T0, TOOLS, FakeClock, FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 
 
 def _file(music, name, content=b"audio"):

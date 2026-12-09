@@ -38,7 +38,6 @@ from tests.identity_worker_fixtures import (
     sql,
 )
 from app.database.tracks import SIZE_UNCHANGED
-from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _file(music, name, content=b"audio-1"):

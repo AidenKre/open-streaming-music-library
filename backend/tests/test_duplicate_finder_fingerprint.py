@@ -57,7 +57,6 @@ from tests.fingerprint_fixtures import (
 from app.services.fingerprinter import pack_fingerprint
 from app.services.upload_validation import staged_identity_from_row
 from tests.identity_worker_fixtures import sql
-from tests.identity_read_fixtures import conn  # noqa: F401  (fixture)
 from tests.owned_database import add_test_user
 from tests.upload_validation_fixtures import stage_item
 from tests.pending_deletion import mark_pending_deletion

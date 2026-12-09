@@ -8,11 +8,7 @@ space has its own code, never 0.
 from types import SimpleNamespace
 
 from tests.jobs_api_fixtures import _post_job
-from tests.test_jobs_api import (
-    _add_track_with_file,
-    client,
-    held_client,
-)
+from tests.test_jobs_api import _add_track_with_file
 
 MIB = 1024 * 1024
 

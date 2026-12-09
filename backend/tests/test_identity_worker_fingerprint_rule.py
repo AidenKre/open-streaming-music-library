@@ -24,7 +24,6 @@ from tests.identity_worker_fakes import (
     make_worker,
 )
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 
 
 def _file(music, name="a.flac", content=b"audio bytes"):

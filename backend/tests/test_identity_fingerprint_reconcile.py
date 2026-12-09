@@ -20,7 +20,6 @@ import pytest
 from app.database import ANY_OWNER
 from app.services.identity_worker import reconcile_audio_identity
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
-from tests.upload_test_fixtures import music  # noqa: F401
 
 TOOLS = "ffmpeg 9.0.2; fpcalc 1.6.2"
 ALG = "chromaprint-2"

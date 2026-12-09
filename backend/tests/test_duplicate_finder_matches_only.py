@@ -27,10 +27,14 @@ from app.services.duplicate_detection import (
     find_matches,
 )
 from tests.fingerprint_fixtures import ALGO, BASE, EXPLICIT, fp_track, noisy
-from tests.schema_fixtures import db_conn as conn  # noqa: F401
 
 T = 1_800_000_000
 SUBJECT_DIGEST = "ee" * 32
+
+
+@pytest.fixture
+def conn(db_conn):
+    return db_conn
 
 
 def print_of(items=BASE, duration=200.0):

@@ -23,7 +23,6 @@ from tests.deletion_world import (
     path_of,
     revision,
     tombstone,
-    world,  # noqa: F401  (the fixture)
 )
 
 

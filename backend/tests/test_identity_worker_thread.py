@@ -16,7 +16,6 @@ from app.services.audio_identity import ExactUnavailable
 from app.services.identity_wakeup import IdentityWakeup
 from tests.identity_worker_fakes import FakeCompute, bytes_digest, make_worker
 from tests.identity_worker_fixtures import add_track, identity
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 
 WAIT = 10  # generous upper bound for an event; a passing run never waits this long
 
