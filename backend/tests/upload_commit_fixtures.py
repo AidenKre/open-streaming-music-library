@@ -24,7 +24,16 @@ from tests.tool_call_capture import option_fields, tool_call
 from tests.identity_worker_fixtures import sql
 from tests.sqlite_helpers import sql_exec
 from tests.pool_rig import SourcePoolRig
-from tests.upload_validation_fixtures import BOOT, FakeProbe, FakeRegistry, detected, exact_for, stage_item  # noqa: F401  (re-exported)
+from tests.upload_validation_fixtures import (
+    BOOT,
+    FakeProbe,
+    FakeRegistry,
+    detected,
+    exact_for,
+    stage_item,
+)
+
+__all__ = ["BOOT", "FakeProbe", "FakeRegistry", "detected", "exact_for", "stage_item"]
 
 NOW = 1_700_000_000
 NO_ACKS = '{"library_tracks":[],"staged_items":[]}'

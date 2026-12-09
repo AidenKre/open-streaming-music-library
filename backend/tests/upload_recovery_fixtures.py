@@ -32,7 +32,16 @@ import pytest  # noqa: E402
 
 from app.services.upload_publish import SimulatedCrash  # noqa: E402
 from app.services.upload_recovery import reconcile_upload_commits  # noqa: E402
-from tests.upload_commit_fixtures import FakeArt, FakeExact, accept, make_commit_worker, make_ledger, ready_item  # noqa: E402
+
+# Reason: this import belongs to the helpers below
+from tests.upload_commit_fixtures import (  # noqa: E402
+    FakeArt,
+    FakeExact,
+    accept,
+    make_commit_worker,
+    make_ledger,
+    ready_item,
+)
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher  # noqa: E402
 from tests.upload_validation_fixtures import FakeProbe, detected  # noqa: E402
 
