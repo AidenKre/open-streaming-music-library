@@ -523,9 +523,7 @@ class AudioIdentityWorker(PooledWorker, WorkerThread):
         """Every identity tool run: killable through this worker's registry, low priority."""
         return ToolOptions(registry=self.registry, job_id=job_id, low_priority=True, held=self.slot)
 
-    def _exact_values(
-        self, subject: dict, exact, stat1: _Stat | None, now: int
-    ) -> dict[str, Any]:
+    def _exact_values(self, subject: dict, exact, stat1: _Stat | None, now: int) -> dict[str, Any]:
         values = identity_to_columns(
             AudioIdentity(exact=exact, tool_versions=self._versions(), computed_at=now)
         )

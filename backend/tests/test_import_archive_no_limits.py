@@ -484,7 +484,8 @@ def test_r2_4_at_most_two_archives_are_inspected_and_copied_at_once(
     def while_the_first_copies():
         if not waited:
             with (
-                pytest.raises(ArchiveStopped), import_archive.unpack_slot(lambda: True),
+                pytest.raises(ArchiveStopped),
+                import_archive.unpack_slot(lambda: True),
                 unpacker.unpack(second, tmp_path / "ws", should_stop=lambda: True),
             ):
                 pytest.fail("a second unpack ran while the only slot was taken")

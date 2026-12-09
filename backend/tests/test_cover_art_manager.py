@@ -395,11 +395,14 @@ class TestAddAlbumArt:
         manager = _create_manager(tmp_path)
         png_bytes = _make_png_bytes()
 
-        with patch.object(
-            manager.ctx.database,
-            "insert_cover_art",
-            side_effect=sqlite3.IntegrityError("UNIQUE constraint failed"),
-        ), pytest.raises(sqlite3.IntegrityError):
+        with (
+            patch.object(
+                manager.ctx.database,
+                "insert_cover_art",
+                side_effect=sqlite3.IntegrityError("UNIQUE constraint failed"),
+            ),
+            pytest.raises(sqlite3.IntegrityError),
+        ):
             manager.add_album_art(png_bytes, owner_id=manager.ctx.database.owner_id)
 
         cover_art_files = list(manager.ctx.cover_art_dir.iterdir())

@@ -45,9 +45,7 @@ def tombstone_uuids(target, *, owner_id: int | None = None) -> list[str]:
         conn.close()
 
 
-def delete_track(
-    target, uuid_id: str, *, owner_id: int | None = None, timeout: float = 5
-) -> bool:
+def delete_track(target, uuid_id: str, *, owner_id: int | None = None, timeout: float = 5) -> bool:
     """``target`` is a ``Library`` (its owner's track) or a ``Database``
     (``owner_id``, or the test adapter's own owner when none is given).
 

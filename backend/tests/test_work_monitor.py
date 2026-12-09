@@ -1092,7 +1092,9 @@ def test_work_status_prints_the_figures_the_warning_printed(
     start = clock.now
     for hour, done, at_zero in ((1, 5, 100.0), (2, 8, 200.0)):
         clock.now = start + hour * HOUR
-        pool.finished = dict.fromkeys(("upload_check", "upload_import", "identity", "import_folder"), done)
+        pool.finished = dict.fromkeys(
+            ("upload_check", "upload_import", "identity", "import_folder"), done
+        )
         pool.finished_by_level = {"upload_check/interactive": done, "upload_check/bulk": done}
         pool.seconds_at_zero = at_zero
         monitor.run_step()

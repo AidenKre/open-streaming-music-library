@@ -507,9 +507,7 @@ def test_an_open_that_fails_for_another_reason_keeps_its_own_warning(monkeypatch
     monkeypatch.setattr(track_source, "_open_source", failing)
 
     with caplog.at_level(logging.WARNING), pytest.raises(track_source.TrackSourceError):
-        track_source.open_track_source(
-            library, track.uuid_id, "original", coordinator=coordinator
-        )
+        track_source.open_track_source(library, track.uuid_id, "original", coordinator=coordinator)
 
     assert _warnings(caplog) == ["track file could not be opened: OSError"]
 

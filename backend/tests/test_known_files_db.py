@@ -356,20 +356,23 @@ def test_an_item_still_allocated_or_receiving_is_unknown(kdb, owner, state):
 
 
 def test_content_failure_codes_are_exactly_the_contracts_list():
-    assert frozenset(
-        {
-            "upload_unsupported_audio",
-            "upload_archive_corrupt",
-            "upload_archive_encrypted",
-            "upload_archive_invalid",
-            "upload_archive_nested",
-            "upload_archive_unsafe_path",
-            "upload_archive_unsafe_member",
-            "upload_archive_unsupported",
-            "upload_archive_unsupported_compression",
-            "upload_archive_duplicate_names",
-        }
-    ) == CONTENT_FAILURE_CODES
+    assert (
+        frozenset(
+            {
+                "upload_unsupported_audio",
+                "upload_archive_corrupt",
+                "upload_archive_encrypted",
+                "upload_archive_invalid",
+                "upload_archive_nested",
+                "upload_archive_unsafe_path",
+                "upload_archive_unsafe_member",
+                "upload_archive_unsupported",
+                "upload_archive_unsupported_compression",
+                "upload_archive_duplicate_names",
+            }
+        )
+        == CONTENT_FAILURE_CODES
+    )
 
 
 def test_every_content_failure_code_is_a_code_the_server_defines():

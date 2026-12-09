@@ -307,9 +307,10 @@ def test_a_websocket_with_a_valid_token_gets_its_principal(db):
     user_id = add_test_user(db, "sam")
     tokens = create_session(db, user_id)
     reached = []
-    with TestClient(_ws_app(db, reached)) as client, client.websocket_connect(
-        "/ws", headers={"Authorization": f"Bearer {tokens.token}"}
-    ) as ws:
+    with (
+        TestClient(_ws_app(db, reached)) as client,
+        client.websocket_connect("/ws", headers={"Authorization": f"Bearer {tokens.token}"}) as ws,
+    ):
         assert ws.receive_json() == {"user_id": user_id}
 
     assert reached == ["/ws"]

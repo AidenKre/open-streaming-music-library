@@ -260,6 +260,7 @@ def _logging_left_as_found(monkeypatch):
 _IMPORT_CWD = tempfile.mkdtemp(prefix="osml-tests-import-")
 atexit.register(shutil.rmtree, _IMPORT_CWD, ignore_errors=True)
 with contextlib.chdir(_IMPORT_CWD):
+    # Reason: imported only so Settings is built from this folder.
     import app.config  # noqa: F401
 
 import app.database.core as _database_core  # noqa: E402  (after the sqlite3 wrapper)
