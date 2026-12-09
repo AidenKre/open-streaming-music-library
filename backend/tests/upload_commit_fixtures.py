@@ -11,15 +11,23 @@ the tags it was asked to write.
 import hashlib
 import json
 import uuid as uuid_mod
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
-from app.services.audio_identity import AudioIdentity, compute_exact
+from app.database.database import Database
+from app.services.audio_identity import (
+    AudioIdentity,
+    ExactAudioHash,
+    ExactUnavailable,
+    compute_exact,
+)
 from app.services.cover_art_manager import CoverArtAddResult
 from app.services.metadata import write_metadata_tags
 from app.services.storage_ledger import StorageLedger
 from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_validation import staged_identity_columns
+from app.services.work_pool import SourceLevel, UserTurns, WorkLevel, WorkPool
 from tests.identity_worker_fixtures import sql
 from tests.pool_rig import SourcePoolRig
 from tests.sqlite_helpers import sql_exec
@@ -40,10 +48,10 @@ NO_ACKS = '{"library_tracks":[],"staged_items":[]}'
 
 
 class FreeSpace:
-    def __init__(self, free=10**12):
+    def __init__(self, free: int | BaseException = 10**12) -> None:
         self.free = free
 
-    def __call__(self, path):
+    def __call__(self, path: Path) -> object:
         class Usage:
             pass
 
@@ -54,7 +62,9 @@ class FreeSpace:
         return usage
 
 
-def make_ledger(db, music: Path, *, free=10**12, boot_id=BOOT) -> StorageLedger:
+def make_ledger(
+    db: object, music: Path, *, free: int | BaseException = 10**12, boot_id: str = BOOT
+) -> StorageLedger:
     return StorageLedger(
         db,
         path=music,
@@ -69,11 +79,13 @@ class FakeExact:
     """``compute_exact`` stand-in: the exact hash of the file's bytes, unless
     ``result`` (a value or an exception) is set."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.calls: list[dict] = []
         self.result: Any = None
 
-    def __call__(self, path, codec_hint, **kwargs):
+    def __call__(
+        self, path: Path, codec_hint: str | None, **kwargs: object
+    ) -> ExactAudioHash | ExactUnavailable:
         options = tool_call(compute_exact, path, codec_hint, **kwargs)["options"]
         self.calls.append({"path": Path(path), "codec_hint": codec_hint, **option_fields(options)})
         if isinstance(self.result, BaseException):
@@ -86,12 +98,14 @@ class FakeExact:
 class FakeTagWriter:
     """``write_metadata_tags`` stand-in: dest = source bytes (+ ``extra``), tags recorded."""
 
-    def __init__(self, extra: bytes = b""):
+    def __init__(self, extra: bytes = b"") -> None:
         self.calls: list[dict] = []
         self.extra = extra
         self.raises: BaseException | None = None
 
-    def __call__(self, source, dest, tags, **kwargs):
+    def __call__(
+        self, source: Path, dest: Path, tags: Mapping[str, str | None], **kwargs: object
+    ) -> None:
         options = tool_call(write_metadata_tags, source, dest, tags, **kwargs)["options"]
         self.calls.append(
             {
@@ -109,13 +123,13 @@ class FakeTagWriter:
 class FakeArt:
     """``extract_cover_art_bytes`` stand-in."""
 
-    def __init__(self, data: bytes | None = b"PNG-bytes"):
+    def __init__(self, data: bytes | None = b"PNG-bytes") -> None:
         self.data = data
         self.calls: list[Path] = []
         self.kwargs: list[dict] = []  # the forced demuxer is visible
         self.raises: BaseException | None = None
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: object) -> bytes | None:
         self.calls.append(Path(path))
         self.kwargs.append(kwargs)
         if self.raises is not None:
@@ -126,7 +140,7 @@ class FakeArt:
 class FakeCoverArt:
     """``CoverArtManager`` stand-in: one art id per distinct image."""
 
-    def __init__(self, first_id=500):
+    def __init__(self, first_id: int = 500) -> None:
         self.ids: dict[bytes, int] = {}
         self.next_id = first_id
         self.calls: list[bytes] = []
@@ -153,13 +167,16 @@ class FakeCoverArt:
 
 
 def ready_item(
-    db,
+    db: Database,
     uploads_root: Path,
     *,
-    meta=None,
-    identity: AudioIdentity | None = None,
-    identity_columns: dict | None = None,
-    **kwargs,
+    meta: object = None,
+    # Reason: callers splat untyped option dicts that a typed signature rejects
+    identity=None,  # noqa: ANN001
+    # Reason: callers splat untyped option dicts that a typed signature rejects
+    identity_columns=None,  # noqa: ANN001
+    # Reason: callers splat untyped option dicts that a typed signature rejects
+    **kwargs,  # noqa: ANN003
 ) -> dict:
     """A review_ready item with its detected metadata and staged identity (plain SQL)."""
     staged = stage_item(db, uploads_root, state="review_ready", **kwargs)
@@ -192,7 +209,7 @@ def ready_item(
 
 
 def accept(
-    db,
+    db: Database,
     staged: dict,
     *,
     edits: dict | None = None,
@@ -245,7 +262,7 @@ def accept(
     return {**staged, "op": op, "track": track, "work": work}
 
 
-def import_without_review(db, staged: dict) -> dict:
+def import_without_review(db: Database, staged: dict) -> dict:
     """Mark the item's upload as Import without review (batch and item)."""
     sql_exec(
         db,
@@ -260,7 +277,7 @@ def import_without_review(db, staged: dict) -> dict:
     return staged
 
 
-def journal(db, commit: dict) -> dict:
+def journal(db: Database, commit: dict) -> dict:
     [row] = sql(
         db,
         "SELECT * FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
@@ -269,7 +286,7 @@ def journal(db, commit: dict) -> dict:
     return row
 
 
-def reservations(db, owner_id: int) -> list[dict]:
+def reservations(db: Database, owner_id: int) -> list[dict]:
     return sql(
         db,
         "SELECT purpose, subject_ref, bytes, lease_boot_id FROM storage_reservations"
@@ -278,25 +295,38 @@ def reservations(db, owner_id: int) -> list[dict]:
     )
 
 
-def library_root(db, music: Path, owner_id: int) -> Path:
+def library_root(db: Database, music: Path, owner_id: int) -> Path:
     [user] = sql(db, "SELECT library_folder FROM users WHERE id = ?", (owner_id,))
     return music / user["library_folder"]
 
 
+class CommitWorkerOptions(TypedDict, total=False):
+    after_prepared: Callable[..., object] | None
+    idle_poll_s: float
+    seam: Callable[[str], object] | None
+    pool: WorkPool | None
+    instance: int
+    sources: Mapping[str, SourceLevel] | None
+    turns: UserTurns | None
+    waiting_work: object
+    unusable_named: set[int] | None
+
+
 def make_commit_worker(
-    db,
+    db: object,
     music: Path,
     *,
-    probe=None,
-    exact=None,
-    tag_writer=None,
-    art=None,
-    cover_art=None,
-    ledger=None,
-    boot_id=BOOT,
-    registry=None,
-    clock=None,
-    **kwargs,
+    probe: object = None,
+    exact: object = None,
+    tag_writer: object = None,
+    art: object = None,
+    cover_art: object = None,
+    ledger: object = None,
+    boot_id: str = BOOT,
+    registry: object = None,
+    clock: object = None,
+    # Reason: callers splat untyped option dicts that a typed signature rejects
+    **kwargs,  # noqa: ANN003
 ) -> UploadCommitWorker:
     return UploadCommitWorker(
         db,
@@ -321,15 +351,15 @@ class CommitPool(SourcePoolRig):
 
     def __init__(
         self,
-        db,
+        db: Database,
         *,
         hard_maximum: int = 2,
         budget: int | None = None,
         boot_id: str = BOOT,
-        query=None,
-    ):
+        query: Callable[[], WorkLevel | None] | None = None,
+    ) -> None:
 
-        def queue_level(**kw):  # looked up at each call: a test may replace it
+        def queue_level(**kw: str) -> str | None:  # looked up at each call: a test may replace it
             return db.import_queue_level(**kw)
 
         super().__init__(

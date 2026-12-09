@@ -4,11 +4,38 @@
 no resource is held between calls.
 """
 
+from pathlib import Path
+from typing import Literal, TypedDict, Unpack
+
 from app.core.storage_limit import StorageLimitKind
+from app.database.database import Database
+from app.library import Library
 from app.models import Track, TrackMetaData
+from tests.owned_database import OwnedTestDatabase
 
 # The bytes of a stand-in audio file (not real FLAC).
 MARKER = b"not really flac"
+
+
+class TrackKeywords(TypedDict, total=False):
+    artist: str | None
+    album: str | None
+    write: bytes | None
+    album_artist: str | None
+    artist_id: int | None
+    album_id: int | None
+    year: int | None
+    date: str | None
+    genre: str | None
+    track_number: int | None
+    disc_number: int | None
+    codec: str | None
+    duration: float | None
+    bitrate_kbps: float | None
+    sample_rate_hz: int | None
+    channels: int | None
+    has_album_art: bool
+    cover_art_id: int | None
 
 
 def must[T](value: T | None) -> T:
@@ -20,8 +47,15 @@ def must[T](value: T | None) -> T:
 
 
 def track_of(
-    path, title="Airbag", *, artist="Radiohead", album="OK Computer", write=None, **metadata
-):
+    # Reason: one caller passes a str; the body needs a Path, so a union does not fit
+    path,  # noqa: ANN001
+    title: str | None = "Airbag",
+    *,
+    artist: str | None = "Radiohead",
+    album: str | None = "OK Computer",
+    write: bytes | None = None,
+    **metadata: object,
+) -> Track:
     """A ``Track`` at ``path`` with FLAC-shaped tags; ``metadata`` replaces any default.
 
     The file and its parent folders are created only when ``write`` (the bytes
@@ -46,21 +80,30 @@ def track_of(
     return Track(file_path=path, metadata=TrackMetaData(**fields))
 
 
-def library_track(library, path, *, title="Lucky", **metadata):
+def library_track(
+    library: Library, path: Path, *, title: str | None = "Lucky", **metadata: Unpack[TrackKeywords]
+) -> Track:
     """A track added through an owner-bound ``Library`` and read back from its row."""
     track = track_of(path, title, **metadata)
     assert library.add_track(track)
     return library.get_track_by_uuid(track.uuid_id)
 
 
-def running_conversion_job(db, uuid_id, *, codec="aac", container="m4a", bitrate=256) -> int:
+def running_conversion_job(
+    db: OwnedTestDatabase,
+    uuid_id: str,
+    *,
+    codec: str = "aac",
+    container: str = "m4a",
+    bitrate: int = 256,
+) -> int:
     """A conversion job inserted for ``uuid_id`` and moved to running."""
     job_id = db.insert_conversion_job(uuid_id, codec, container, bitrate, base_revision=None)
     assert db.mark_conversion_job_running(job_id)
     return job_id
 
 
-def set_storage_limit(db, owner_id, value):
+def set_storage_limit(db: Database, owner_id: int, value: int | Literal["none"]) -> None:
     """Give ``owner_id`` no limit (``"none"``) or a limit of ``value`` bytes."""
     if value == "none":
         db.set_storage_limit(StorageLimitKind.NONE, owner_id=owner_id)

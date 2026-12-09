@@ -5,6 +5,7 @@ encoder coordinator whose submitted job a test runs itself (synchronously)."""
 from __future__ import annotations
 
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 from app.database.database import DatabaseContext
@@ -15,6 +16,7 @@ from app.services.conversion import ConversionOrchestrator
 from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.storage_ledger import StorageLedger
 from app.services.track_locks import TrackLocks
+from app.services.work_pool import Slot
 from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 
@@ -27,7 +29,7 @@ def _ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", *args], check=True)
 
 
-def _make_audio(path: Path, codec: str = "flac", **tags) -> None:
+def _make_audio(path: Path, codec: str = "flac", **tags: object) -> None:
     """Generate a tiny real audio file with the given codec/tags via ffmpeg."""
     path.parent.mkdir(parents=True, exist_ok=True)
     codec_flags = {
@@ -56,7 +58,7 @@ def _add_track(
     bitrate_kbps: float = 1000.0,
     title: str = "T",
     artist: str = "Art",
-    **meta,
+    **meta: str | float | None,
 ) -> Track:
     fields = {
         "codec": codec,
@@ -95,14 +97,18 @@ class _FakeCoordinator:
     with real or faked internals as each test needs). Each call names no job
     and is recorded with the fake slot it is run with."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.submitted = []
 
-    def submit_conversion(self, fn):
+    def submit_conversion(self, fn: Callable[[Slot], None]) -> None:
         self.submitted.append((fn, (_FakeSlot(),), {}))
 
 
-def _make_orchestrator(tmp_path: Path, available_encoders=None, default_cache=_DEFAULT):
+def _make_orchestrator(
+    tmp_path: Path,
+    available_encoders: frozenset[str] | None = None,
+    default_cache: EncodedCache | object | None = _DEFAULT,
+) -> tuple[OwnedTestDatabase, ConversionOrchestrator, _FakeCoordinator]:
     db = _db(tmp_path)
     _root(tmp_path).mkdir(exist_ok=True)
     cache = EncodedCache(

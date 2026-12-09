@@ -31,7 +31,7 @@ TEST_OWNER_USERNAME = "owner"
 
 def _with_default_owner[R](method: Callable[..., R]) -> Callable[..., R]:
     @functools.wraps(method)
-    def wrapper(self, *args, **kwargs):
+    def wrapper(self: "OwnedTestDatabase", *args: object, **kwargs: object) -> R:
         kwargs.setdefault("owner_id", self.owner_id)
         return method(self, *args, **kwargs)
 
