@@ -1007,7 +1007,7 @@ def test_a_multi_stream_source_skips_rather_than_failing_falsely(tmp_path, tools
     converts the 5.1 stream down to stereo, so a ``0:a:0`` comparison would fail falsely)."""
     caplog.set_level("INFO", logger=LOGGER)
 
-    _db, track, _source, _before, _spy, job = _run_case(tmp_path, tools, "two.m4a", "flac")
+    _db, _, _source, _before, _spy, job = _run_case(tmp_path, tools, "two.m4a", "flac")
 
     assert (job["status"], job["error_text"]) == ("done", None)
     assert _skip_logged(caplog, "multiple audio streams")

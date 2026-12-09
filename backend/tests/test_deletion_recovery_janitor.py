@@ -16,6 +16,7 @@
 
 import logging
 import os
+from pathlib import Path
 
 import pytest
 
@@ -235,7 +236,7 @@ def test_an_uncommitted_journal_is_only_ever_rolled_back_by_the_janitor(world):
     uuid_id, rev, _op = crashed_at(world, "after_rename")
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)
-    quarantined = open(q, "rb").read()
+    quarantined = Path(q).read_bytes()
 
     janitor(world).retry_cleanups()
 

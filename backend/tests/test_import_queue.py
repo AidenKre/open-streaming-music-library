@@ -207,7 +207,8 @@ def _race(db, *, second_reads_after_first_commits: bool):
     def second():
         try:
             results["second"] = claimed(db, level="interactive", turns=second_turns)
-        except BaseException as error:
+        # Reason: a thread's failure is kept for the test thread
+        except BaseException as error:  # noqa: BLE001
             errors.append(error)
 
     other = threading.Thread(target=second)

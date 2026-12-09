@@ -18,7 +18,6 @@ import re
 import shutil
 import signal
 from pathlib import Path
-from typing import Optional
 
 import pytest
 

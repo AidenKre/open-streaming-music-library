@@ -1026,13 +1026,15 @@ def _inline_sentences(source):
         name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", None)
         if name not in ("ConversionFailed", "PendingRecovery"):
             continue
-        for argument in [*node.args, *(k.value for k in node.keywords)]:
+        inline.extend(
+            (name, node.lineno)
+            for argument in [*node.args, *(k.value for k in node.keywords)]
             if any(
                 isinstance(part, ast.JoinedStr)
                 or (isinstance(part, ast.Constant) and isinstance(part.value, str))
                 for part in ast.walk(argument)
-            ):
-                inline.append((name, node.lineno))
+            )
+        )
     return inline
 
 
@@ -1285,9 +1287,8 @@ def _no_jobs(app_client):
 def test_a_track_file_under_a_folder_at_mode_000_is_refused_with_the_permission_sentence(
     app_client, ana, caplog, fresh_names
 ):
-    with _mode_000(ana["root"] / "Album"):
-        with caplog.at_level(logging.WARNING, logger="uvicorn.error"):
-            response = _post_job(app_client, ana)
+    with _mode_000(ana["root"] / "Album"), caplog.at_level(logging.WARNING, logger="uvicorn.error"):
+        response = _post_job(app_client, ana)
 
     assert response.status_code == 503, response.text
     assert response.json()["detail"] == REFUSED_TRACK

@@ -38,7 +38,6 @@ import inspect
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
 
 from app.core.media_types import is_lossless, is_lossy
 from app.services import (

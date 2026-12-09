@@ -21,6 +21,7 @@ may be overwritten during recovery.
 
 import os
 import shutil
+from pathlib import Path
 
 import pytest
 
@@ -62,7 +63,7 @@ def test_a_quarantined_master_is_put_back_with_its_revision_unchanged(world, poi
     uuid_id, rev, op = crashed_at(world, point)
     master = path_of(world, uuid_id)
     q = quarantine_of(world, uuid_id)
-    inode, data = os.lstat(q).st_ino, open(q, "rb").read()
+    inode, data = os.lstat(q).st_ino, Path(q).read_bytes()
     assert not master.exists()
 
     recover(world)
@@ -116,7 +117,7 @@ def test_a_foreign_file_at_the_quarantine_path_is_kept_and_the_journal_cleared(w
 
     recover(world)
 
-    assert open(q, "rb").read() == b"not ours"
+    assert Path(q).read_bytes() == b"not ours"
     assert master.exists() and journal(world, uuid_id) is None and live(world, uuid_id)
 
 

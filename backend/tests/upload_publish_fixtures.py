@@ -2,7 +2,6 @@
 library tracks, all plain SQL (never the code under test)."""
 
 import json
-from typing import Optional, Union
 
 from app.services.audio_identity import AudioIdentity, identity_to_columns
 from tests.identity_worker_fixtures import add_track, sql

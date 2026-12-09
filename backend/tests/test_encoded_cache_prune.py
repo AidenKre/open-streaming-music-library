@@ -46,7 +46,8 @@ def run(target) -> tuple[threading.Thread, dict]:
     def body():
         try:
             out["value"] = target()
-        except BaseException as exc:  # surfaced by the test's asserts
+        # Reason: a thread's failure is surfaced by the test's asserts
+        except BaseException as exc:  # noqa: BLE001
             out["error"] = exc
 
     thread = threading.Thread(target=body, daemon=True)

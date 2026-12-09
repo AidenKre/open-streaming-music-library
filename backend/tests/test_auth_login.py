@@ -136,7 +136,7 @@ _PATHS = {
     "wrong password": ("Sam", PASSWORD + "!"),
     "disabled": ("Sam", PASSWORD),
     "deleting": ("Sam", PASSWORD),
-    "malformed username": ("Kate", PASSWORD),  # Kelvin sign; lower() is "kate"
+    "malformed username": ("\u212aate", PASSWORD),  # Kelvin sign; lower() is "kate"
     "too long a password": ("Sam", "p" * 1025),
     "empty": ("", ""),
 }

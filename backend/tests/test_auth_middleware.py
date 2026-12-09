@@ -14,6 +14,7 @@ The real app's wiring (outermost, every route) is tested in
 import asyncio
 import contextlib
 import hashlib
+from typing import Annotated
 
 import pytest
 from fastapi import Depends, FastAPI, Request
@@ -61,7 +62,7 @@ class _Toy:
             app.add_api_route(path, public, methods=["GET", "POST"])
 
         @app.api_route("/private", methods=["GET", "POST"])
-        def private(request: Request, principal: Principal = Depends(current_principal)):
+        def private(request: Request, principal: Annotated[Principal, Depends(current_principal)]):
             self.reached.append(request.url.path)
             return {
                 "user_id": principal.user_id,
@@ -294,10 +295,12 @@ def test_a_websocket_without_a_valid_token_is_closed_before_accept(db, headers):
     from starlette.websockets import WebSocketDisconnect
 
     reached = []
-    with TestClient(_ws_app(db, reached)) as client:
-        with pytest.raises(WebSocketDisconnect) as caught:
-            with client.websocket_connect("/ws", headers=headers):
-                pass
+    with (
+        TestClient(_ws_app(db, reached)) as client,
+        pytest.raises(WebSocketDisconnect) as caught,
+        client.websocket_connect("/ws", headers=headers),
+    ):
+        pass
 
     assert caught.value.code == 1008
     assert reached == []
@@ -318,9 +321,8 @@ def test_a_websocket_with_a_valid_token_gets_its_principal(db):
 
 def test_a_websocket_on_a_public_path_passes(db):
     reached = []
-    with TestClient(_ws_app(db, reached)) as client:
-        with client.websocket_connect("/app/info") as ws:
-            assert ws.receive_json() == {"public": True}
+    with TestClient(_ws_app(db, reached)) as client, client.websocket_connect("/app/info") as ws:
+        assert ws.receive_json() == {"public": True}
 
 
 def test_a_websocket_never_accepts_the_media_token(db):
@@ -328,9 +330,12 @@ def test_a_websocket_never_accepts_the_media_token(db):
 
     tokens = create_session(db, add_test_user(db, "sam"))
     reached = []
-    with TestClient(_ws_app(db, reached)) as client, pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/ws?access_token={tokens.media_token}"):
-            pass
+    with (
+        TestClient(_ws_app(db, reached)) as client,
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect(f"/ws?access_token={tokens.media_token}"),
+    ):
+        pass
     assert reached == []
 
 

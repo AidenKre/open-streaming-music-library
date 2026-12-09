@@ -526,7 +526,9 @@ def test_a_seen_open_fails_the_test_at_its_end(tmp_path):
     finally:
         database.close()
 
-    with pytest.raises(pytest.fail.Exception, match="opened .*db.sqlite itself while a connection"):
+    with pytest.raises(
+        pytest.fail.Exception, match=r"opened .*db.sqlite itself while a connection"
+    ):
         check_no_raw_database_open()
     check_no_raw_database_open()  # the record was emptied: this test itself ends clean
 

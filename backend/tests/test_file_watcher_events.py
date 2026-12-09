@@ -78,7 +78,8 @@ class _DrivenExecutor:
                 continue
             try:
                 future.set_result(fn(*args, **kwargs))
-            except BaseException as error:  # the real executor keeps it on the future
+            # Reason: the real executor keeps it on the future
+            except BaseException as error:  # noqa: BLE001
                 future.set_exception(error)
 
     def shutdown(self, wait=True, *, cancel_futures=False) -> None:
