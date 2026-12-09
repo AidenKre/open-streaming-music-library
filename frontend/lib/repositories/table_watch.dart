@@ -16,7 +16,7 @@ import 'package:frontend/database/database.dart';
 /// after cancel no read starts and nothing is emitted.
 Stream<T> watchTables<T>(
   AppDatabase db,
-  Iterable<ResultSetImplementation> tables,
+  Iterable<ResultSetImplementation<Object?, Object?>> tables,
   Future<T> Function() read,
 ) {
   late final StreamController<T> controller;

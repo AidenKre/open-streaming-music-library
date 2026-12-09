@@ -36,17 +36,20 @@ class Workbook {
   /// Seeds the catalog and every event (local_id as listed) into [db].
   Future<void> seed(AppDatabase db) async {
     final seed = CatalogSeed(db);
-    for (final a in (_catalog['artists']! as List).cast<Map>()) {
+    for (final a
+        in (_catalog['artists']! as List).cast<Map<dynamic, dynamic>>()) {
       await seed.artist(a['id'] as int, a['name'] as String);
     }
-    for (final a in (_catalog['albums']! as List).cast<Map>()) {
+    for (final a
+        in (_catalog['albums']! as List).cast<Map<dynamic, dynamic>>()) {
       await seed.album(
         a['id'] as int,
         artistId: a['artistId'] as int,
         name: a['name'] as String,
       );
     }
-    for (final t in (_catalog['tracks']! as List).cast<Map>()) {
+    for (final t
+        in (_catalog['tracks']! as List).cast<Map<dynamic, dynamic>>()) {
       await seed.track(
         t['uuid'] as String,
         artistId: t['artistId'] as int?,
@@ -91,7 +94,7 @@ class Workbook {
 
   /// The catalog title of track [uuid].
   String trackTitle(String uuid) =>
-      (_catalog['tracks']! as List).cast<Map>().firstWhere(
+      (_catalog['tracks']! as List).cast<Map<dynamic, dynamic>>().firstWhere(
             (t) => t['uuid'] == uuid,
           )['title']
           as String;
@@ -140,12 +143,13 @@ class WorkbookCase {
 
   /// `(label, seconds)`; label `YYYY-MM-DD` or `YYYY-MM` of the bucket start.
   List<(String, double)> get buckets => [
-    for (final b in (expected['buckets']! as List).cast<Map>())
+    for (final b
+        in (expected['buckets']! as List).cast<Map<dynamic, dynamic>>())
       (b['label'] as String, _num(b['seconds'])!),
   ];
 
   List<(Object, double, int)> ranked(String key) => [
-    for (final r in (expected[key]! as List).cast<Map>())
+    for (final r in (expected[key]! as List).cast<Map<dynamic, dynamic>>())
       (r['id'] as Object, _num(r['seconds'])!, r['qualifiedPlays'] as int),
   ];
 }

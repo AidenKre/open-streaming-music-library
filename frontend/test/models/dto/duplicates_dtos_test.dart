@@ -168,7 +168,7 @@ void main() {
         for (final bad in <Object?>[
           null,
           {'pairs': null, 'next_after': null},
-          {'pairs': [], 'next_after': 1},
+          {'pairs': <dynamic>[], 'next_after': 1},
           {
             'pairs': [
               {..._pair()}..remove('uuid_a'),

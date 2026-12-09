@@ -183,8 +183,11 @@ void main() {
               },
             ),
             'getBatch' => (200, _batchJson()),
-            'listBatches' => (200, {'batches': [], 'next_after': null}),
-            'listItems' => (200, {'items': [], 'next_after': null}),
+            'listBatches' => (
+              200,
+              {'batches': <dynamic>[], 'next_after': null},
+            ),
+            'listItems' => (200, {'items': <dynamic>[], 'next_after': null}),
             'usage' => (200, _usageJson()),
             _ => (200, _itemJson()),
           };

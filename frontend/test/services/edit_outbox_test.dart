@@ -121,7 +121,7 @@ ProviderContainer _container(
           // GET /changes (legacy fallback) → empty page.
           return http.Response(
             jsonEncode({
-              'changes': [],
+              'changes': <dynamic>[],
               'latestRevision': 0,
               'nextCursor': null,
             }),

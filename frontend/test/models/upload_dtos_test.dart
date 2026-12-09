@@ -541,7 +541,7 @@ void main() {
       expect(page.nextAfter, 'eyJrIjpbMV19');
 
       final last = UploadBatchPage.fromJson({
-        'batches': [],
+        'batches': <dynamic>[],
         'next_after': null,
       });
       expect(last.batches, isEmpty);
@@ -567,7 +567,7 @@ void main() {
         throwsFormatException,
       );
       expect(
-        () => UploadItemPage.fromJson({'items': [], 'next_after': 5}),
+        () => UploadItemPage.fromJson({'items': <dynamic>[], 'next_after': 5}),
         throwsFormatException,
       );
     });

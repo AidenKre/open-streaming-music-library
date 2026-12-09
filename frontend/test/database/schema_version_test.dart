@@ -746,8 +746,10 @@ Future<List<String>> _snapshotDifferences(
 
   // 1. The CREATE statements drift generated (`fixed_sql`).
   final fixed = <String, String>{
-    for (final e in (snapshot['fixed_sql'] as List? ?? const []).cast<Map>())
-      for (final s in (e['sql']! as List).cast<Map>())
+    for (final e
+        in (snapshot['fixed_sql'] as List? ?? const [])
+            .cast<Map<dynamic, dynamic>>())
+      for (final s in (e['sql']! as List).cast<Map<dynamic, dynamic>>())
         if (s['dialect'] == 'sqlite')
           e['name']! as String: _normalSql(s['sql']! as String),
   };
@@ -875,9 +877,9 @@ Future<List<String>> _snapshotDifferences(
           );
         }
         final generated = (c['dsl_features'] as List? ?? const [])
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .map((f) => f['generated_as'])
-            .whereType<Map>()
+            .whereType<Map<dynamic, dynamic>>()
             .firstOrNull;
         prop(
           'generated',
@@ -1629,9 +1631,9 @@ void main() {
 
     /// Replaces [from] by [to] in the CREATE statement of [name].
     void sql(Map<String, Object?> snap, String name, String from, String to) {
-      final entry = (snap['fixed_sql']! as List).cast<Map>().singleWhere(
-        (e) => e['name'] == name,
-      );
+      final entry = (snap['fixed_sql']! as List)
+          .cast<Map<dynamic, dynamic>>()
+          .singleWhere((e) => e['name'] == name);
       final statement = ((entry['sql']! as List).single as Map);
       final before = statement['sql']! as String;
       expect(before, contains(from), reason: 'fixture: $name has `$from`');
@@ -1934,9 +1936,9 @@ void main() {
         'an entity table missing from the live database',
         (s) => (s['entities']! as List).add({
           'id': 100000,
-          'references': [],
+          'references': <dynamic>[],
           'type': 'table',
-          'data': {'name': 'ghost_table', 'columns': []},
+          'data': {'name': 'ghost_table', 'columns': <dynamic>[]},
         }),
         'entities: table ghost_table: in the snapshot, not in the '
             'live database',
@@ -1947,7 +1949,7 @@ void main() {
           'name': 'ghost_column',
           'moor_type': 'string',
           'nullable': true,
-          'dsl_features': [],
+          'dsl_features': <dynamic>[],
         }),
         'entities: table sync_cursors, column ghost_column: '
             'in the snapshot, not '

@@ -828,7 +828,10 @@ void main() {
           'base_review_version': 1,
           'edits': <String, Object?>{},
           'write_tags': false,
-          'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+          'acknowledged_duplicates': {
+            'library_tracks': <dynamic>[],
+            'staged_items': <dynamic>[],
+          },
         },
       );
       await h.pump();
@@ -968,7 +971,10 @@ void main() {
           'base_review_version': 1,
           'edits': <String, Object?>{},
           'write_tags': false,
-          'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+          'acknowledged_duplicates': {
+            'library_tracks': <dynamic>[],
+            'staged_items': <dynamic>[],
+          },
         },
       );
       await h.pump();

@@ -365,7 +365,7 @@ void main() {
           {..._job()}..remove('status'),
           {..._job(), 'created_at': '1'},
           {..._job(), 'item_count': null},
-          {..._job(), 'items': {}},
+          {..._job(), 'items': <dynamic, dynamic>{}},
           _job(
             items: [
               {..._item()}..remove('status'),
@@ -438,7 +438,7 @@ void main() {
       expect(page.nextAfter, 'opaque-cursor');
 
       final last = DeletionJobPageDto.fromJson(
-        _wire({'jobs': [], 'next_after': null}),
+        _wire({'jobs': <dynamic>[], 'next_after': null}),
       );
       expect(last.jobs, isEmpty);
       expect(last.nextAfter, isNull);
@@ -454,10 +454,10 @@ void main() {
       };
       for (final bad in <Object?>[
         {'jobs': null, 'next_after': null},
-        {'jobs': [], 'next_after': 3},
+        {'jobs': <dynamic>[], 'next_after': 3},
         {
           'jobs': [
-            {...summary, 'state_counts': []},
+            {...summary, 'state_counts': <dynamic>[]},
           ],
         },
         {
