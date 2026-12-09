@@ -7,6 +7,7 @@ import pytest
 
 from app.services.lastfm_accounts import lastfm_available
 from app.services.lastfm_state import LastfmService
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_routes import (
     BASE,
     install,
@@ -20,7 +21,6 @@ from tests.lastfm_routes import (
     seed_outbox,
     seed_token,
 )
-from tests.lastfm_routes import clean_lastfm_env, lastfm_apps  # noqa: F401
 from tests.lastfm_secrets import assert_no_secret, valid_env
 
 ZERO = {"pending": 0, "sent": 0, "ignored": 0, "failed": 0, "dropped": 0}

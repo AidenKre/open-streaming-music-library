@@ -10,8 +10,12 @@ import pytest
 
 from app.core import storage_purposes
 from tests.schema_fixtures import INIT_SQL
-from tests.schema_fixtures import schema_conn as conn
 from tests.schema_fixtures import schema_template  # noqa: F401  (the fixture conn is built from)
+
+
+@pytest.fixture
+def conn(schema_conn):
+    return schema_conn
 
 
 def _module_purposes() -> set[str]:

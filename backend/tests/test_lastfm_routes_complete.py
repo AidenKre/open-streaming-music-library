@@ -13,6 +13,7 @@ from app.services import ffmpeg_runner
 from app.services.lastfm_crypto import decrypt, encrypt
 from app.services.lastfm_state import LastfmService
 from tests import lastfm_secrets as planted
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
 from tests.lastfm_fake import FakeLastfm, failed, ok_session, xml_reply
 from tests.lastfm_outbox_helpers import OCCURRED_AT, add_catalog_track, listen, outbox, post
 from tests.lastfm_routes import (
@@ -26,7 +27,6 @@ from tests.lastfm_routes import (
     seed_connection,
     seed_token,
 )
-from tests.lastfm_routes import clean_lastfm_env, lastfm_apps  # noqa: F401
 from tests.lastfm_secrets import assert_no_secret, assert_secret_equal, valid_env
 
 COMPLETE = f"{BASE}/complete"

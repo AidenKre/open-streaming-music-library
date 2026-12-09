@@ -11,12 +11,11 @@ import logging
 import pytest
 
 from tests import lastfm_secrets as planted
-from tests.lastfm_routes import (  # noqa: F401
+from tests.lastfm_clean_env import clean_lastfm_env  # noqa: F401
+from tests.lastfm_routes import (
     BASE,
     admin_id,
-    clean_lastfm_env,
     connection_row,
-    lastfm_app_client,
     open_rig,
     rows,
     second_user,

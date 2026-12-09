@@ -81,7 +81,7 @@ import pytest
 
 from app.database.database import Database
 from tests.crash import Crash
-from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixture)
+from tests.replace_matrix_rig import (
     ANY_TEXT,
     DB_READS,
     DB_WRITES,
@@ -98,7 +98,6 @@ from tests.replace_matrix_rig import (  # noqa: F401  (replace_worlds is a fixtu
     each_killed_start,
     master,
     meet_at_runtime,
-    replace_worlds,
 )
 
 # --- the steps of an undisturbed run ------------------------------------------------------------------

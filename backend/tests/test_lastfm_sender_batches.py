@@ -14,7 +14,6 @@ from tests.lastfm_sender_rig import (
     during_the_gate_wait,
     execute,
     queue_row,
-    rig,  # noqa: F401  (the fixture)
     row,
     rows,
     sent,
