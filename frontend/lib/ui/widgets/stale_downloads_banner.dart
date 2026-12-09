@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/app_info.dart' show isDownloadedAudioUnchanged;
@@ -57,12 +59,14 @@ class StaleDownloadsBanner extends ConsumerWidget {
   }
 
   void _openStaleList(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      // Without this the sheet is capped at half the screen and a long list
-      // overflows instead of scrolling.
-      isScrollControlled: true,
-      builder: (ctx) => const _StaleDownloadsList(),
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        // Without this the sheet is capped at half the screen and a long list
+        // overflows instead of scrolling.
+        isScrollControlled: true,
+        builder: (ctx) => const _StaleDownloadsList(),
+      ),
     );
   }
 }
