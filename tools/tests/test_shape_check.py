@@ -24,6 +24,9 @@ class Tree:
         self.ruff: list[dict] = []
         self.dart: dict[str, dict] = {}
         self.dart_exit = 0
+        # lines added since the base, by file, and what `git diff` answers with
+        self.added: dict[str, int] = {}
+        self.diff_exit = 0
         self.calls: list[list[str]] = []
         (self.root / "tools").mkdir()
         monkeypatch.setattr(
@@ -74,7 +77,10 @@ class Tree:
     def _run(self, argv: list[str], cwd: Path, **_: object) -> SimpleNamespace:
         self.calls.append(argv)
         code, out = 0, ""
-        if argv[0] == "git":
+        if argv[:2] == ["git", "diff"]:
+            code = self.diff_exit
+            out = "".join(f"{count}\t1\t{path}\0" for path, count in self.added.items())
+        elif argv[0] == "git":
             names = (p.relative_to(self.root).as_posix() for p in self.root.rglob("*"))
             out = "".join(f"{name}\0" for name in names)
         elif argv[0] == "dart":
@@ -169,8 +175,8 @@ def test_ruff_findings_in_tests(
 
 def test_ruff_gets_the_shape_settings_and_no_noqa(tree: Tree) -> None:
     path = tree.write("backend/app/a.py")
-    tree.write("tools/b.py", "x = 1\n" * 900)
-    assert tree.check(path, "tools/b.py", "backend/app/gone.py") == shape_check.OK
+    tree.write("frontend/b.py", "x = 1\n" * 900)
+    assert tree.check(path, "frontend/b.py", "backend/app/gone.py") == shape_check.OK
     (argv,) = tree.calls
     assert argv[1:5] == ["-m", "ruff", "check", "--config"]
     assert argv[5] == shape_check.RUFF_CONFIG
@@ -187,6 +193,75 @@ def test_a_file_that_does_not_parse_fails(tree: Tree, capsys: pytest.CaptureFixt
     tree.write("backend/app/a.py", "def (:\n")
     assert tree.check() == shape_check.PROBLEMS
     assert capsys.readouterr().out == "backend/app/a.py:1: does not parse\n"
+
+
+# --- tools/, the fixture scripts and SQL --------------------------------------------
+
+
+def test_tools_and_fixture_scripts_are_measured(tree: Tree) -> None:
+    script = "frontend/test/fixtures/make.py"
+    tree.write("tools/a.py", long_function("fits", 80) + long_function("long", 81))
+    tree.write("tools/tests/test_a.py", long_function("fits", 120) + long_function("long", 121))
+    tree.write(script, long_function("fits", 120) + long_function("long", 121))
+    tree.finding("tools/a.py", 1, "C901", 16, 15)
+    assert written(tree) == {
+        script: {"long": {"function-lines": 121}},
+        "tools/a.py": {"fits": {"C901": 16}, "long": {"function-lines": 81}},
+        "tools/tests/test_a.py": {"long": {"function-lines": 121}},
+    }
+
+
+def test_sql_files_are_held_for_their_length_only(tree: Tree) -> None:
+    tree.write("backend/app/init.sql", "x\n" * 801)
+    tree.write("backend/tests/fixtures/old.sql", "x\n" * 1500)
+    tree.write("new/def.sql", "def (:\n")
+    assert written(tree) == {"backend/app/init.sql": {"<file>": {"file-lines": 801}}}
+    assert [argv[0] for argv in tree.calls] == ["git"]
+
+
+# --- the split rule -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("path", "lines", "added", "code"),
+    [
+        ("tools/a.py", 900, 1, 2),
+        ("tools/a.py", 900, 0, 0),
+        ("tools/a.py", 800, 40, 0),
+        ("tools/tests/test_a.py", 1501, 1, 2),
+        ("tools/tests/test_a.py", 1500, 1, 0),
+        ("backend/app/a.py", 900, 1, 0),
+    ],
+)
+def test_an_over_limit_tools_file_must_be_split_to_be_added_to(
+    tree: Tree, path: str, lines: int, added: int, code: int
+) -> None:
+    tree.write(path, "x = 1\n" * lines)
+    tree.baseline({path: {"<file>": {"file-lines": lines}}})
+    tree.added = {path: added}
+    assert tree.check("--base", "main", path) == code
+    (diff,) = [argv for argv in tree.calls if argv[0] == "git"]
+    assert diff[-2:] == ["--merge-base", "main"]
+
+
+def test_the_split_rule_says_what_to_do_and_needs_a_base(
+    tree: Tree, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = tree.write("tools/a.py", "x = 1\n" * 900)
+    tree.baseline({path: {"<file>": {"file-lines": 950}}})
+    tree.added = {path: 3}
+    assert tree.check(path) == shape_check.OK
+    assert tree.check("--base", "main", path) == shape_check.PROBLEMS
+    assert capsys.readouterr().out == (
+        "tools/a.py:1: <file>: file-lines is 900, limit 800, baseline 950; "
+        "this change adds lines to it, so split it\n"
+    )
+
+
+def test_a_base_git_cannot_diff_fails(tree: Tree) -> None:
+    path = tree.write("tools/a.py")
+    tree.diff_exit = 128
+    assert tree.check("--base", "nowhere", path) == shape_check.PROBLEMS
 
 
 # --- Dart ---------------------------------------------------------------------------
@@ -308,7 +383,8 @@ def test_a_missing_tool_is_told_apart(tree: Tree, monkeypatch: pytest.MonkeyPatc
 
 # --- check.py -----------------------------------------------------------------------
 
-SHAPE = ["uv", "run", "--project", "backend", "--frozen", "python", "tools/shape_check.py", "--"]
+SCRIPT = ["uv", "run", "--project", "backend", "--frozen", "python", "tools/shape_check.py"]
+SHAPE = [*SCRIPT, "--base", "HEAD", "--"]
 
 
 def test_check_gives_the_changed_files_to_the_shape_script(checkout: Checkout) -> None:
@@ -338,3 +414,25 @@ def test_without_dart_the_python_files_are_still_measured(checkout: Checkout) ->
     checkout.write("frontend/lib/util.dart")
     assert run("fast", "--base", "HEAD") == check.MISSING
     assert [c.argv for c in checkout.calls] == [[*SHAPE, "backend/app/models.py"]]
+
+
+def test_check_gives_tools_fixture_scripts_and_sql_to_the_shape_script(
+    checkout: Checkout,
+) -> None:
+    checkout.enable("shape")
+    names = ["backend/app/init.sql", "frontend/test/make.py", "tools/helper.py"]
+    for name in names:
+        checkout.write(name)
+    run("fast", "--base", "HEAD")
+    assert [c.argv for c in checkout.calls if "tools/shape_check.py" in c.argv] == [
+        [*SHAPE, *names]
+    ]
+
+
+def test_a_commit_is_measured_from_where_the_branch_left_main(checkout: Checkout) -> None:
+    checkout.enable("shape")
+    checkout.stage("backend/app/models.py")
+    assert run("fast", "--staged") == check.OK
+    assert [c.argv for c in checkout.calls] == [
+        [*SCRIPT, "--base", "HEAD-and-main", "--", "backend/app/models.py"]
+    ]

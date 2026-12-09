@@ -1,12 +1,14 @@
 """Code-shape limits, held by a baseline.
 
-  uv run --project backend python tools/shape_check.py [PATH ...]
+  uv run --project backend python tools/shape_check.py [--base B] [PATH ...]
   uv run --project backend python tools/shape_check.py --write-baseline
 
-Measures the server's Python and the app's Dart: the given files, named from the
-repository root, or all of them. A function or file over a limit fails unless
-tools/shape_baseline.json records it at that size or larger. --write-baseline records
-everything that is over a limit now.
+Measures the Python in backend/, tools/ and frontend/test/, the app's Dart, and the
+length of SQL files: the given files, named from the repository root, or all of them.
+A function or file over a limit fails unless tools/shape_baseline.json records it at
+that size or larger. With --base, a file in tools/ over the file limit also fails,
+recorded or not, when the change since the merge base with B adds a line to it.
+--write-baseline records everything that is over a limit now.
 
 Run it with the server's Python: an older one cannot parse all of backend/. Exits 0
 clean, 2 something to fix or the measuring failed, 69 a tool is missing.
@@ -32,7 +34,8 @@ MISSING = 69
 
 BASELINE = "tools/shape_baseline.json"
 RUFF_CONFIG = "tools/ruff_shape.toml"
-TESTS = ("backend/tests/", "frontend/test/")
+PYTHON = ("backend/", "tools/", "frontend/test/")
+TESTS = ("backend/tests/", "frontend/test/", "tools/tests/")
 
 # (limit, limit in tests); None: not checked there
 FUNCTION_LINES = (80, 120)
@@ -84,21 +87,27 @@ def run(argv: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
         raise Failed(f"missing tool: {argv[0]}", MISSING) from None
 
 
-def source_files(root: Path, paths: Sequence[str]) -> tuple[list[str], list[str]]:
-    """The Python and the Dart files to measure, from the root."""
+def measured_without_dart(path: str) -> bool:
+    return path.endswith(".sql") or (path.endswith(".py") and path.startswith(PYTHON))
+
+
+def source_files(root: Path, paths: Sequence[str]) -> tuple[list[str], list[str], list[str]]:
+    """The Python, the Dart and the SQL files to measure, from the root."""
     if not paths:
         listed = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], root)
         if listed.returncode != 0:
             raise Failed(f"git ls-files failed: {listed.stderr.strip()}")
         paths = listed.stdout.split("\0")
     found = sorted({p for p in paths if p and (root / p).is_file()})
-    python = [p for p in found if p.startswith("backend/") and p.endswith(".py")]
+    plain = [p for p in found if measured_without_dart(p)]
+    python = [p for p in plain if p.endswith(".py")]
+    sql = [p for p in plain if p.endswith(".sql")]
     dart = [
         p
         for p in found
         if p.startswith("frontend/") and p.endswith(".dart") and not p.endswith(".g.dart")
     ]
-    return python, dart
+    return python, dart, sql
 
 
 def file_length(path: str, text: str) -> list[Finding]:
@@ -246,17 +255,30 @@ def read_baseline(root: Path) -> Baseline:
         raise Failed(f"{BASELINE} is not valid JSON: {error}") from None
 
 
-def report_over(found: Sequence[Finding], baseline: Baseline) -> int:
+def added_to(root: Path, base: str) -> set[str]:
+    """The files that gain a line between the merge base with base and the working tree."""
+    # --text: a .gitattributes `-diff` line must not hide the added lines
+    argv = ["git", "diff", "--numstat", "-z", "--text", "--no-renames", "--merge-base", base]
+    done = run(argv, root)
+    if done.returncode != 0:
+        raise Failed(f"git diff failed: {done.stderr.strip()}")
+    counts = (record.split("\t", 2) for record in done.stdout.split("\0") if record)
+    return {path for added, _, path in counts if added != "0"}
+
+
+def report_over(found: Sequence[Finding], baseline: Baseline, added: set[str]) -> int:
     code = OK
     for item in sorted(found, key=lambda f: (f.path, f.line, f.rule)):
         was = baseline.get(item.path, {}).get(item.name, {}).get(item.rule, 0)
-        if item.value <= was:
+        split = item.rule == "file-lines" and item.path.startswith("tools/") and item.path in added
+        if item.value <= was and not split:
             continue
         code = PROBLEMS
         recorded = f", baseline {was}" if was else ""
+        advice = "; this change adds lines to it, so split it" if split else ""
         sys.stdout.write(
             f"{item.path}:{item.line}: {item.name}: {item.rule} is {item.value}, "
-            f"limit {item.limit}{recorded}\n"
+            f"limit {item.limit}{recorded}{advice}\n"
         )
     return code
 
@@ -280,19 +302,23 @@ def write_baseline(root: Path, found: Sequence[Finding]) -> None:
 def main(argv: Sequence[str], root: Path | None = None) -> int:
     parser = argparse.ArgumentParser(prog="shape_check.py")
     parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument("--base")
     parser.add_argument("paths", nargs="*")
     args = parser.parse_args(argv)
     if args.write_baseline and args.paths:
         parser.error("--write-baseline measures everything; give no paths")
     root = root or Path(__file__).resolve().parent.parent
     try:
-        python, dart = source_files(root, args.paths)
+        python, dart, sql = source_files(root, args.paths)
         found = measure_python(root, python)
         found += measure_dart(root, dart, everything=not args.paths)
+        for path in sql:
+            found += file_length(path, (root / path).read_text(encoding="utf-8"))
         if args.write_baseline:
             write_baseline(root, found)
             return OK
-        return report_over(found, read_baseline(root))
+        added = added_to(root, args.base) if args.base else set()
+        return report_over(found, read_baseline(root), added)
     except Failed as failure:
         sys.stdout.write(f"{failure}\n")
         return failure.code
