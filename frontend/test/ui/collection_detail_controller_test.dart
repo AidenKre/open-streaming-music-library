@@ -25,7 +25,7 @@ class _GatedActions extends FakeLibraryActions {
     final pending = gate;
     if (pending != null) await pending.future;
     final thrown = error;
-    if (thrown != null) throw thrown;
+    if (thrown != null) Error.throwWithStackTrace(thrown, StackTrace.current);
     return next;
   }
 

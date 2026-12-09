@@ -1983,7 +1983,7 @@ class _Source {
 }
 
 /// A failed native insert or remove, carried to [_enqueue].
-class _NativeStepError {
+class _NativeStepError implements Exception {
   const _NativeStepError(
     this.command,
     this.target,

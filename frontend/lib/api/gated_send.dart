@@ -146,11 +146,13 @@ Future<T> sendWhenVerified<T>(
     // handled.
     await Future.any<Object?>([
       verified,
-      signal.future.then<Object?>((_) => throw abortError!),
+      signal.future.then<Object?>(
+        (_) => Error.throwWithStackTrace(abortError!, StackTrace.current),
+      ),
     ]);
   }
   final connection = gate.verifiedConnection;
-  if (aborted) throw abortError!;
+  if (aborted) Error.throwWithStackTrace(abortError!, StackTrace.current);
   try {
     return await send();
   } on ServerInstanceChangedException catch (e) {

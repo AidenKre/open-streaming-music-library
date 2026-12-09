@@ -100,6 +100,7 @@ void main() {
       final runs = [for (var r = 0; r < 5; r++) await timed(downloadedOnly)]
         ..sort();
       final median = runs[2];
+      // Reason: the measured median is the evidence this test reports.
       // ignore: avoid_print
       print(
         '6B.1 scale (20k clicked, downloadedOnly: $downloadedOnly): '

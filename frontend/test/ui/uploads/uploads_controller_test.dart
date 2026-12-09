@@ -71,7 +71,7 @@ class _FakePicker implements UploadSourcePicker {
   Future<UploadSelection> pick() async {
     picks++;
     await gate?.future;
-    if (error != null) throw error!;
+    if (error != null) Error.throwWithStackTrace(error!, StackTrace.current);
     return queue.isEmpty
         ? const UploadSelection(sources: [], unavailable: [])
         : queue.removeAt(0);
@@ -2376,7 +2376,9 @@ void main() {
       Object? error;
       api.onListItems = (batch, after) async {
         final failure = error;
-        if (after == 'p1' && failure != null) throw failure;
+        if (after == 'p1' && failure != null) {
+          Error.throwWithStackTrace(failure, StackTrace.current);
+        }
         return ok(batch, after);
       };
       for (final other in <Object>[

@@ -1248,7 +1248,7 @@ class _ThrowingSearchDb extends AppDatabase {
     final e = error;
     if (e != null) {
       error = null;
-      throw e;
+      Error.throwWithStackTrace(e, StackTrace.current);
     }
     return super.applySearchDeltaOfPage(before, parentsPruned: parentsPruned);
   }
