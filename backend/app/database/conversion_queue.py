@@ -62,7 +62,8 @@ class ConversionQueuePart(DatabaseCore):
         suffix, params = _and_owner("owner_id", owner_id)
         with self._connection(commit=True) as conn:
             cursor = conn.execute(
-                "UPDATE conversion_jobs SET status = 'queued', error_text = NULL, retryable = NULL, "
+                "UPDATE conversion_jobs SET status = 'queued', error_text = NULL, "
+                "retryable = NULL, "
                 "updated_at = unixepoch() WHERE id = ? AND status = 'running'" + suffix,
                 (job_id, *params),
             )

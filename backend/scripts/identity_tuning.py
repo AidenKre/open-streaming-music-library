@@ -156,7 +156,8 @@ def main(argv=None, *, fingerprinter=None) -> int:
     if args.synthetic:
         out("SYNTHETIC corpus: synthetic; not a threshold validation")
     out(
-        f"fingerprinter: {fingerprinter.name} {fingerprinter.tool_version} ({fingerprinter.algorithm})"
+        f"fingerprinter: {fingerprinter.name} {fingerprinter.tool_version} "
+        f"({fingerprinter.algorithm})"
     )
     out(f"current FP_STRONG {params.strong}  FP_POSSIBLE {params.possible}")
     out("\ncorpus composition (pairs per label):")
@@ -187,7 +188,8 @@ def main(argv=None, *, fingerprinter=None) -> int:
     positives = [s for label, s in results if label in POSITIVE]
     negatives = [(label, s) for label, s in results if label in NEGATIVE and s is not None]
     out(
-        "\nthreshold  (matched = score >= threshold; the finder's duration window is applied; unscored positives are FN)"
+        "\nthreshold  (matched = score >= threshold; the finder's duration window is applied; "
+        "unscored positives are FN)"
     )
     for t in GRID:
         tp = sum(1 for s in positives if s is not None and s >= t)

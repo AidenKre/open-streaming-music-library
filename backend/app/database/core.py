@@ -853,13 +853,16 @@ class DatabaseCore:
         state = fp["fp_state"]
         conn.execute(
             "UPDATE track_audio_identity SET fp_state = ?, fp_algorithm = ?, "
-            "match_state = CASE WHEN ? = 'current' THEN 'pending' ELSE match_state END WHERE uuid_id = ?",
+            "match_state = CASE WHEN ? = 'current' THEN 'pending' ELSE match_state END "
+            "WHERE uuid_id = ?",
             (state, fp["fp_algorithm"], state, uuid_id),
         )
         if state in ("current", "low_information"):
             conn.execute(
-                "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uuid_id) DO UPDATE SET backend = excluded.backend, "
+                "INSERT INTO track_audio_fingerprint "
+                "(uuid_id, backend, algorithm, duration_s, item_count, data) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uuid_id) DO UPDATE SET "
+                "backend = excluded.backend, "
                 "algorithm = excluded.algorithm, duration_s = excluded.duration_s, "
                 "item_count = excluded.item_count, data = excluded.data",
                 (
@@ -980,7 +983,8 @@ class DatabaseCore:
         )
         trackmetadata_sql_query = (
             "INSERT INTO trackmetadata (track_id, uuid_id, title, artist, album, album_artist, "
-            'artist_id, album_id, "year", "date", genre, track_number, disc_number, codec, duration, '
+            'artist_id, album_id, "year", "date", genre, track_number, disc_number, codec, '
+            "duration, "
             "bitrate_kbps, sample_rate_hz, channels, has_album_art, cover_art_id) "
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
         )
@@ -1083,7 +1087,8 @@ class DatabaseCore:
                 (year, album_name, artist_id, year),
             )
             row = conn.execute(
-                "SELECT id FROM albums WHERE name_lower = LOWER(?) AND artist_id = ? AND is_single_grouping = 0",
+                "SELECT id FROM albums WHERE name_lower = LOWER(?) AND artist_id = ? "
+                "AND is_single_grouping = 0",
                 (album_name, artist_id),
             ).fetchone()
             album_id = row["id"]
@@ -1101,7 +1106,8 @@ class DatabaseCore:
             )
             was_new_album = conn.execute("SELECT changes()").fetchone()[0] > 0
             row = conn.execute(
-                "SELECT id FROM albums WHERE artist_id = ? AND COALESCE(year, -1) = COALESCE(?, -1) AND is_single_grouping = 1",
+                "SELECT id FROM albums WHERE artist_id = ? "
+                "AND COALESCE(year, -1) = COALESCE(?, -1) AND is_single_grouping = 1",
                 (artist_id, year),
             ).fetchone()
             album_id = row["id"]

@@ -90,7 +90,8 @@ RELEASE_REFUSED_LINE = (
     " it is tried again later."
 )
 RELEASE_BUSY_LINE = (
-    "An upload's reserved space was not given back after its transfer ended (the database was busy);"
+    "An upload's reserved space was not given back after its transfer ended "
+    "(the database was busy);"
     " it is tried again later."
 )
 # The same two for any other database error (a failing disk, say).
@@ -926,7 +927,8 @@ async def _claim(receipt: _Receipt, row) -> tuple[Path, job_runtime.CancelToken]
 async def _write_part(
     receipt: _Receipt, item_dir: Path, stream, token, expected_bytes: int
 ) -> tuple[int, str]:
-    """Stream the body into the part file, recording progress; returns the bytes received and their SHA-256."""
+    """Stream the body into the part file, recording progress;
+    returns the bytes received and their SHA-256."""
     runtime, library, item_uuid = receipt.runtime, receipt.library, receipt.item_uuid
     files = runtime.files
     await receipt.file_call("make the folder", files.make_dir, item_dir)
@@ -1137,7 +1139,8 @@ def reconcile_upload_receipts(
     total = advanced + returned + cleared + released
     if total:
         operator_logger.info(
-            "upload receipts reconciled: %d advanced, %d returned, %d cleared, %d reservations released",
+            "upload receipts reconciled: %d advanced, %d returned, %d cleared, "
+            "%d reservations released",
             advanced,
             returned,
             cleared,

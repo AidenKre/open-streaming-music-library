@@ -270,8 +270,8 @@ class LastfmClient:
     ) -> tuple[Answer, T | None]:
         """Send one request and classify the answer.
 
-        ``read`` extracts the call's content from an ok reply; the value is None for any non-ok answer.
-        Every non-ok answer is logged once, through the redaction helper.
+        ``read`` extracts the call's content from an ok reply; the value is None for any non-ok
+        answer. Every non-ok answer is logged once, through the redaction helper.
         """
         method = params["method"]
         if not all(_is_text(name) and _is_text(value) for name, value in params.items()):
@@ -317,7 +317,8 @@ class LastfmClient:
         return fail(later)
 
     def _post(self, body: dict[str, str]) -> tuple[int, bytes | None]:
-        """POST once; the body is None when the reply was abandoned (deadline, size cap or compression)."""
+        """POST once; the body is None when the reply was
+        abandoned (deadline, size cap or compression)."""
         start = self._clock()
         headers = {
             "User-Agent": f"OSML/{OSML_VERSION}",

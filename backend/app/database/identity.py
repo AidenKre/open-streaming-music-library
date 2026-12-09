@@ -157,7 +157,8 @@ class IdentityPart(DatabaseCore):
     _IDENTITY_QUEUE_SQL_TEMPLATE = (
         # Reason: Built at import from module constants only.
         "SELECT uuid_id, generation, priority FROM track_audio_identity i "  # noqa: S608
-        "WHERE ((EXACT_CLAUSE exact_state = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
+        "WHERE ((EXACT_CLAUSE exact_state = 'pending' "
+        "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
         "OR (FP_CLAUSE fp_state = 'pending' AND exact_state IN ('current', 'unsupported') "
         "AND (next_attempt_at IS NULL OR next_attempt_at <= ?1)) "
         "OR (MATCH_CLAUSE match_state = 'pending' AND exact_state <> 'pending')) "
@@ -257,7 +258,9 @@ class IdentityPart(DatabaseCore):
     # print waits for a hash still pending, but never follows one that failed for good.
     _IDENTITY_PENDING_BY_KIND: ClassVar[dict[str, str]] = {
         "exact": "i.exact_state = 'pending'",
-        "fingerprint": "i.fp_state = 'pending' AND i.exact_state IN ('pending', 'current', 'unsupported')",
+        "fingerprint": (
+            "i.fp_state = 'pending' AND i.exact_state IN ('pending', 'current', 'unsupported')"
+        ),
         "match": "i.match_state = 'pending'",
     }
     # The predicate of idx_tai_work (so the index serves it), then per layer the queue's own
@@ -417,7 +420,8 @@ class IdentityPart(DatabaseCore):
         "SELECT c.uuid_a, c.uuid_b, i.exact_kind, i.exact_digest, "
         "i.sample_rate_hz, i.channels, i.bits_per_sample "
         "FROM track_duplicate_candidates c "
-        "JOIN live_tracks lt ON lt.uuid_id = CASE WHEN c.uuid_a = ?1 THEN c.uuid_b ELSE c.uuid_a END "
+        "JOIN live_tracks lt "
+        "ON lt.uuid_id = CASE WHEN c.uuid_a = ?1 THEN c.uuid_b ELSE c.uuid_a END "
         "JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
         "WHERE (c.uuid_a = ?1 OR c.uuid_b = ?1) AND +c.status = 'open' AND c.kind = 'exact' "
         "AND +c.owner_id = ?2 AND lt.owner_id = ?2 AND i.exact_state = 'current'"
@@ -429,7 +433,8 @@ class IdentityPart(DatabaseCore):
     _FINGERPRINT_PARTNERS_SQL = (
         "SELECT c.uuid_a, c.uuid_b, lt.uuid_id "
         "FROM track_duplicate_candidates c "
-        "JOIN live_tracks lt ON lt.uuid_id = CASE WHEN c.uuid_a = ?1 THEN c.uuid_b ELSE c.uuid_a END "
+        "JOIN live_tracks lt "
+        "ON lt.uuid_id = CASE WHEN c.uuid_a = ?1 THEN c.uuid_b ELSE c.uuid_a END "
         "JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
         "JOIN track_audio_fingerprint f ON f.uuid_id = lt.uuid_id "
         "WHERE (c.uuid_a = ?1 OR c.uuid_b = ?1) AND +c.status = 'open' AND c.kind = 'fingerprint' "
@@ -490,7 +495,8 @@ class IdentityPart(DatabaseCore):
 
         with self._connection(commit=True, immediate=True) as conn:
             subject_row = conn.execute(
-                "SELECT i.exact_kind, i.exact_digest, i.sample_rate_hz, i.channels, i.bits_per_sample, "
+                "SELECT i.exact_kind, i.exact_digest, i.sample_rate_hz, i.channels, "
+                "i.bits_per_sample, "
                 "i.fp_algorithm "
                 "FROM track_audio_identity i JOIN live_tracks t ON t.uuid_id = i.uuid_id "
                 "WHERE i.uuid_id = ? AND i.generation = ? AND i.exact_state = ? "
@@ -508,7 +514,8 @@ class IdentityPart(DatabaseCore):
                 score = 1.0 if match.score is None else match.score
                 conn.execute(
                     "INSERT INTO track_duplicate_candidates "
-                    "(owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, matcher_version, detected_at) "
+                    "(owner_id, uuid_a, uuid_b, kind, band_rank, sort_score, matcher_version, "
+                    "detected_at) "
                     "SELECT ?, ?, ?, ?, ?, ?, ?, ? "
                     "WHERE EXISTS (SELECT 1 FROM live_tracks WHERE uuid_id = ? AND owner_id = ?) "
                     "ON CONFLICT(uuid_a, uuid_b) DO UPDATE SET kind = excluded.kind, "
@@ -533,7 +540,8 @@ class IdentityPart(DatabaseCore):
                 for row in rows:
                     if not exact_match(subject, ExactAudioHash(*row[2:])):
                         conn.execute(
-                            "DELETE FROM track_duplicate_candidates WHERE uuid_a = ? AND uuid_b = ?",
+                            "DELETE FROM track_duplicate_candidates "
+                            "WHERE uuid_a = ? AND uuid_b = ?",
                             (row[0], row[1]),
                         )
             if fp_state == "current":
@@ -543,7 +551,8 @@ class IdentityPart(DatabaseCore):
                 ).fetchall():
                     if partner not in matched:
                         conn.execute(
-                            "DELETE FROM track_duplicate_candidates WHERE uuid_a = ? AND uuid_b = ?",
+                            "DELETE FROM track_duplicate_candidates "
+                            "WHERE uuid_a = ? AND uuid_b = ?",
                             (a, b),
                         )
             conn.execute(
@@ -592,7 +601,8 @@ class IdentityPart(DatabaseCore):
                 return False
             if row[0] != status:
                 conn.execute(
-                    "UPDATE track_duplicate_candidates SET status = ?, status_changed_at = unixepoch() "
+                    "UPDATE track_duplicate_candidates "
+                    "SET status = ?, status_changed_at = unixepoch() "
                     "WHERE uuid_a = ? AND uuid_b = ?",
                     (status, a, b),
                 )
@@ -665,7 +675,8 @@ class IdentityPart(DatabaseCore):
 
         def join(p: str) -> str:
             return (
-                f"CROSS JOIN live_tracks l{p} ON l{p}.uuid_id = c.uuid_{p} AND l{p}.owner_id = c.owner_id "
+                f"CROSS JOIN live_tracks l{p} "
+                f"ON l{p}.uuid_id = c.uuid_{p} AND l{p}.owner_id = c.owner_id "
                 f"CROSS JOIN tracks t{p} ON t{p}.id = l{p}.id "
                 f"LEFT JOIN trackmetadata m{p} ON m{p}.uuid_id = c.uuid_{p} "
             )
@@ -769,7 +780,8 @@ class IdentityPart(DatabaseCore):
                 for state, count in conn.execute(
                     # Reason: The column comes from the fixed layers table above; values are bound.
                     f"SELECT COALESCE(i.{column}, 'pending'), COUNT(*) "  # noqa: S608
-                    "FROM live_tracks lt LEFT JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
+                    "FROM live_tracks lt "
+                    "LEFT JOIN track_audio_identity i ON i.uuid_id = lt.uuid_id "
                     "WHERE lt.owner_id = ? GROUP BY 1",
                     (owner,),
                 ):
@@ -855,7 +867,8 @@ class IdentityPart(DatabaseCore):
                     f"UPDATE track_audio_identity SET fp_state = CASE WHEN {self._EXACT_FAILED} "  # noqa: S608
                     "THEN 'failed' ELSE 'pending' END, "
                     f"fp_algorithm = CASE WHEN {self._EXACT_FAILED} THEN ? ELSE fp_algorithm END "
-                    f"WHERE fp_state = 'unavailable' OR (fp_state = 'pending' AND {self._EXACT_FAILED})",
+                    "WHERE fp_state = 'unavailable' "
+                    f"OR (fp_state = 'pending' AND {self._EXACT_FAILED})",
                     (algorithm,),
                 ).rowcount
             return conn.execute(
@@ -901,7 +914,8 @@ class IdentityPart(DatabaseCore):
             if row is not None and row[0] == matcher_version:
                 return 0
             count = conn.execute(
-                "UPDATE track_audio_identity SET match_state = 'pending' WHERE match_state <> 'pending'"
+                "UPDATE track_audio_identity SET match_state = 'pending' "
+                "WHERE match_state <> 'pending'"
             ).rowcount
             conn.execute(
                 "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
@@ -1009,8 +1023,10 @@ class IdentityPart(DatabaseCore):
                 prints = conn.execute(
                     "SELECT i.rowid, i.uuid_id, i.fp_state, f.backend, f.algorithm, f.duration_s, "
                     "f.item_count, f.data "
-                    "FROM track_audio_identity i JOIN track_audio_fingerprint f ON f.uuid_id = i.uuid_id "
-                    "WHERE i.fp_state IN ('current', 'low_information') AND i.fp_algorithm = f.algorithm "
+                    "FROM track_audio_identity i "
+                    "JOIN track_audio_fingerprint f ON f.uuid_id = i.uuid_id "
+                    "WHERE i.fp_state IN ('current', 'low_information') "
+                    "AND i.fp_algorithm = f.algorithm "
                     "AND (? IS NULL OR f.algorithm = ?) AND i.rowid > ? ORDER BY i.rowid LIMIT ?",
                     (algorithm, algorithm, last_rowid, self.RECLASSIFY_BATCH_SIZE),
                 ).fetchall()
@@ -1038,8 +1054,10 @@ class IdentityPart(DatabaseCore):
                             # Reason: The again state is one of two literal SQL values; nothing else
                             # is interpolated.
                             "UPDATE track_audio_identity SET "  # noqa: S608
-                            "match_state = CASE WHEN fp_state = 'current' THEN 'pending' ELSE match_state END, "
-                            f"fp_state = {again_state}, {self._FP_RESET_ATTEMPTS_SQL} WHERE uuid_id = ?",
+                            "match_state = CASE WHEN fp_state = 'current' THEN 'pending' "
+                            "ELSE match_state END, "
+                            f"fp_state = {again_state}, {self._FP_RESET_ATTEMPTS_SQL} "
+                            "WHERE uuid_id = ?",
                             (uuid_id,),
                         )
                         changed += 1
@@ -1078,7 +1096,10 @@ class IdentityPart(DatabaseCore):
     # part (NULL when absent). Exact string comparison, never LIKE.
     _TV_SEP = "instr(tool_versions, '; ')"
 
-    _TV_FFMPEG_SQL = f"CASE WHEN {_TV_SEP} > 0 THEN substr(tool_versions, 1, {_TV_SEP} - 1) ELSE tool_versions END"
+    _TV_FFMPEG_SQL = (
+        f"CASE WHEN {_TV_SEP} > 0 THEN substr(tool_versions, 1, {_TV_SEP} - 1) "
+        "ELSE tool_versions END"
+    )
 
     _TV_FINGERPRINTER_SQL = f"CASE WHEN {_TV_SEP} > 0 THEN substr(tool_versions, {_TV_SEP} + 2) END"
 
@@ -1124,7 +1145,10 @@ class IdentityPart(DatabaseCore):
                 ).rowcount
             return count
 
-    _FP_MASTER_MISSING_SQL = f"failure_reason = 'master_missing' AND {_FP_OWNS_ATTEMPTS} AND fp_state IN ('failed', 'pending')"
+    _FP_MASTER_MISSING_SQL = (
+        f"failure_reason = 'master_missing' AND {_FP_OWNS_ATTEMPTS} "
+        "AND fp_state IN ('failed', 'pending')"
+    )
 
     def list_master_missing_identity(
         self, *, owner_id: Owner, fingerprint: bool = False

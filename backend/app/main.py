@@ -158,7 +158,8 @@ async def lifespan(_app: FastAPI):
         shutdown_event()
 
 
-# The POSIX instance lock (taken in startup_event) lets one process own the data folder; run with --workers 1.
+# The POSIX instance lock (taken in startup_event) lets
+# one process own the data folder; run with --workers 1.
 app = FastAPI(lifespan=lifespan)
 app.include_router(uploads_router)
 app.include_router(deletions_router)
@@ -461,7 +462,8 @@ def _startup_locked():
     default_quality = _build_caches(encoded_cache_dir)
     start_up_janitor = _recover(database, uploads_root, staging_dir)
 
-    # Each goes on app.state before it starts: the teardown of a failed start-up stops what app.state holds.
+    # Each goes on app.state before it starts: the teardown
+    # of a failed start-up stops what app.state holds.
     _start_work_pool(database)
     _start_encoder(database, default_quality)
     _start_conversions(database, staging_dir)
@@ -1052,7 +1054,8 @@ def _start_identity_workers() -> None:
         )
     else:
         operator_logger.warning(
-            "The identity worker is off: copies of tracks that have no audio hash yet cannot be found."
+            "The identity worker is off: copies of tracks that have no audio hash yet cannot be "
+            "found."
         )
 
 

@@ -63,7 +63,8 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO cover_arts (sha256, phash, phash_prefix, file_path) "
+                    "VALUES (?, ?, ?, ?)",
                     (sha256, phash, phash_prefix, file_path),
                 )
                 return cursor.lastrowid  # type: ignore[return-value]
@@ -185,7 +186,8 @@ class CoverArtPart(DatabaseCore):
         try:
             with self._connection(commit=True) as conn:
                 cursor = conn.execute(
-                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 WHERE uuid_id = ? "
+                    "UPDATE trackmetadata SET cover_art_id = ?, cover_art_unusable = 0 "
+                    "WHERE uuid_id = ? "
                     "AND cover_art_id IS NULL AND EXISTS (SELECT 1 FROM cover_arts WHERE id = ?) "
                     "AND uuid_id IN (SELECT uuid_id FROM live_tracks WHERE uuid_id = ?"
                     + suffix

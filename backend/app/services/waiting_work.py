@@ -40,7 +40,8 @@ STOP_JOIN_S = 3.0
 
 
 class RoomNeeded(NamedTuple):
-    """What a wait for room asks: whether ``directory``'s disk keeps ``floor`` bytes free after ``nbytes``."""
+    """What a wait for room asks: whether ``directory``'s
+    disk keeps ``floor`` bytes free after ``nbytes``."""
 
     directory: Path
     nbytes: int

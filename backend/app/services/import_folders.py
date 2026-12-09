@@ -278,7 +278,8 @@ class ImportDispatcher:
             users = self.database.list_user_folders()
         except DatabaseError:
             tell_operator(
-                "A file in a user import folder was not imported now (%s); it is tried again later.",
+                "A file in a user import folder was not imported now (%s); "
+                "it is tried again later.",
                 ImportOutcome.DATABASE_ERROR.value,
                 promise=True,
             )

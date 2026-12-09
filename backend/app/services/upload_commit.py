@@ -241,8 +241,12 @@ def _failure_for(exc: Exception) -> tuple[UploadError, str]:
 
 _MAX_FILE_NAME = 200
 # The operator's one line when a failed import's record waits for the full database.
-_UNRECORDED_FAILURE_LINE = "An upload's failed import could not be recorded now (the disk is full); it is tried again later."
-# The operator's one line when an import's outcome could not be recorded; formatted with the owner's number.
+_UNRECORDED_FAILURE_LINE = (
+    "An upload's failed import could not be recorded now (the disk is full); "
+    "it is tried again later."
+)
+# The operator's one line when an import's outcome could
+# not be recorded; formatted with the owner's number.
 _UNFINISHED_IMPORT_LINE = (
     "An upload's import of user {} could not be finished now; it is tried again later."
 )
@@ -982,7 +986,8 @@ class UploadCommitWorker(PooledPollingWorker):
     def _make_work_copy(
         self, claimed, source: Path, work: Path, edits: dict, job_id, state
     ) -> str | None:
-        """Reserves, then writes the work file; returns the byte copy's SHA-256 (None when tagged)."""
+        """Reserves, then writes the work file; returns
+        the byte copy's SHA-256 (None when tagged)."""
         if os.path.lexists(work) and not remove_verified(ReceiptFiles(), work):
             raise OSError("stale work copy not removable")
         will_tag = bool(claimed["write_tags"] and edits)

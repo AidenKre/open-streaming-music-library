@@ -89,7 +89,10 @@ _UNRECORDED_CHECK_LINE = (
     "An upload's file check could not be recorded now (the disk is full); it is tried again later."
 )
 # The same when a later try met a database still busy.
-_UNRECORDED_CHECK_BUSY_LINE = "An upload's file check could not be recorded now (the database was busy); it is tried again later."
+_UNRECORDED_CHECK_BUSY_LINE = (
+    "An upload's file check could not be recorded now (the database was busy); "
+    "it is tried again later."
+)
 
 PROBE_TIMEOUT_S = 30
 # The library probe's bound for the same file: a large tag block is no reason to refuse it.
