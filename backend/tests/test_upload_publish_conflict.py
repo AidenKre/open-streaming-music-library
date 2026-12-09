@@ -40,7 +40,6 @@ from tests.upload_publish_fixtures import (
     upload_rows,
 )
 from tests.upload_recovery_fixtures import png
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row, new_uuid
 
 KEPT_COLUMNS = ("review_version", "source_path", "detected_metadata", "duplicate_report")

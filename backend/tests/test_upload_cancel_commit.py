@@ -7,7 +7,7 @@ import pytest
 
 from tests.identity_worker_fixtures import add_track, sql
 from tests.upload_commit_fixtures import accept, ready_item, reservations
-from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi
 
 
 class Env(UploadApi):

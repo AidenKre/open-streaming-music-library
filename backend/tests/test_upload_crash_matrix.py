@@ -34,7 +34,6 @@ from tests.owned_database import add_test_user
 from tests.upload_commit_fixtures import journal, reservations
 from tests.upload_publish_fixtures import library_track, track_row
 from tests.upload_recovery_fixtures import art_ids
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row, stage_item
 
 WORKER = list(upload_commit.SEAM_POINTS)
@@ -60,6 +59,11 @@ FALLBACK_POINTS = {
 }
 MODES = list(FALLBACK_POINTS)
 _real_link = os.link
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 class Seam:

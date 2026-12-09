@@ -4,8 +4,14 @@ inspection and for the unpacking together."""
 import sqlite3
 import zipfile
 
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
+import pytest
+
 from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(db, root, tmp_path, monkeypatch):

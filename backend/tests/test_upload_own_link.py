@@ -7,11 +7,17 @@ and in the recovered-failure path."""
 
 import os
 
+import pytest
+
 from app.services import organizer
 from tests.upload_commit_fixtures import journal
 from tests.upload_publish_fixtures import track_row
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 from tests.upload_validation_fixtures import item_row
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def _never_in_use(_path):

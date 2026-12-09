@@ -18,7 +18,7 @@ from app.services.upload_zip import reconcile_expanded_archives
 from app.core.upload_states import CANCELLABLE
 from app.services.uploads import cancel
 from tests.identity_worker_fixtures import make_db, sql
-from tests.upload_test_fixtures import UploadApi, client, second_user  # noqa: F401
+from tests.upload_test_fixtures import UploadApi, second_user
 from tests.upload_zip_fixtures import (
     CallbackFiles,
     Entry,

@@ -16,7 +16,7 @@ from app.services.upload_errors import probe_timeout
 from app.services.upload_validation import ValidationFailed
 from app.services.work_pool import SourceLevel
 from tests.upload_stream import put
-from tests.upload_test_fixtures import Wakes, client  # noqa: F401  (client is a fixture)
+from tests.upload_test_fixtures import Wakes
 from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,

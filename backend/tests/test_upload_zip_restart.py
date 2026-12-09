@@ -15,7 +15,6 @@ from app.services.upload_validation import reconcile_upload_validation
 from app.services.upload_zip import reconcile_expanded_archives
 from tests.crash import Crash
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, FakeProbe, item_row
 from tests.upload_zip_fixtures import (
     BOOT2,
@@ -31,7 +30,6 @@ from tests.upload_zip_fixtures import (
     make_ledger,
     many_entries,
     many_worker,
-    small_chunks,
     stage_zip,
     stop_at,
     wrap,
@@ -40,6 +38,11 @@ from tests.upload_zip_fixtures import (
 
 ONE, TWO = "disc1/one.flac", "disc1/two.flac"
 DATA = {ONE: bytes(range(60)), TWO: bytes(range(60))[::-1]}
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 @pytest.fixture

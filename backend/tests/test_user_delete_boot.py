@@ -18,8 +18,7 @@ from app.services.file_watcher import ImportFolderLook
 from app.services.user_delete import DeletePaths, run_user_delete
 from tests.cli_fixtures import sql
 from tests.crash import Crash
-from tests.observer_stand_in import inert_observer  # noqa: F401  (a fixture)
-from tests.user_delete_world import exists, user_delete_world  # noqa: F401  (world is a fixture)
+from tests.user_delete_world import exists
 
 
 @pytest.fixture(autouse=True)
@@ -50,7 +49,7 @@ class DropChecks:
 
 
 @pytest.fixture
-def watching(monkeypatch, inert_observer, virtual_stability):  # noqa: F811
+def watching(monkeypatch, inert_observer, virtual_stability):
     """Both watchers start for real over an inert observer and a virtual stability
     wait; the startup scans are real; the periodic look waits on its
     stop alone. Returns the fresh record of the quick check."""

@@ -32,7 +32,6 @@ from tests.crash import Crash
 from tests.sqlite_helpers import database_path, trace_connections
 from tests.test_fast_upload_decision import _janitor_pass
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import BOOT, item_row, stage_item
 from tests.upload_zip_fixtures import (
     BOOT2,
@@ -44,7 +43,6 @@ from tests.upload_zip_fixtures import (
     make_expander,
     make_ledger,
     many_worker,
-    small_chunks,
     stage_zip,
     stop_at,
     wrap,
@@ -54,6 +52,11 @@ from tests.upload_zip_fixtures import (
 ENTRIES = 100_000
 LIMITS = ArchiveLimits(max_archive_entries=ENTRIES, max_compression_ratio=100)
 large_archive = pytest.mark.large_archive
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 class _Item:

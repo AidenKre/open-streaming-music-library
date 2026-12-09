@@ -13,7 +13,6 @@ import pytest
 from app.services.upload_publish import SimulatedCrash
 from tests.upload_commit_fixtures import accept, journal, make_commit_worker, ready_item
 from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_row
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import item_row
 
 

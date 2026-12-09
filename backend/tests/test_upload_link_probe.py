@@ -15,7 +15,6 @@ from app.library import library_root
 from app.services import organizer
 from app.services.upload_publish import probe_library_links
 from tests.owned_database import add_test_user
-from tests.upload_test_fixtures import music  # noqa: F401
 
 
 def _roots(db, music):

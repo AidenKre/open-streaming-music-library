@@ -33,7 +33,6 @@ from tests.upload_commit_fixtures import (
     sha,
 )
 from tests.upload_publish_fixtures import art_meta as _art_meta
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import DEAD_BOOT, detected
 
 

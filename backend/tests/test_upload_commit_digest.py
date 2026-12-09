@@ -26,7 +26,6 @@ from app.services.audio_identity import (
     identity_from_columns,
 )
 from app.services.upload_validation import staged_identity_columns
-from tests.upload_test_fixtures import music  # noqa: F401  (the fixture)
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import (
     BOOT,

@@ -16,10 +16,14 @@ from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import FakeCoverArt, journal, library_root
 from tests.upload_publish_fixtures import make_publisher, prepared_commit
 from tests.upload_validation_fixtures import item_row
-from tests.upload_test_fixtures import music, recovery_world as world  # noqa: F401
 
 _real_rename = os.rename
 _real_unlink = os.unlink
+
+
+@pytest.fixture
+def world(recovery_world):
+    return recovery_world
 
 
 def _refuse(monkeypatch, err):

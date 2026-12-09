@@ -9,7 +9,6 @@ import pytest
 
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import make_commit_worker
-from tests.upload_test_fixtures import client  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, item_row
 from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_zip, zip_worker
 

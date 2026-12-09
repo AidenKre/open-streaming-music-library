@@ -33,7 +33,6 @@ from tests.upload_publish_fixtures import (
     meta_row,
     track_row,
 )
-from tests.upload_test_fixtures import music  # noqa: F401
 from tests.upload_validation_fixtures import exact_for, item_row, print_of, stage_item
 
 

@@ -13,7 +13,7 @@ import pytest
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import validation_token_key
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import UploadApi, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,

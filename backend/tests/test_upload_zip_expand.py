@@ -20,7 +20,6 @@ from app.services.upload_validation import ValidationFailed
 from app.services.upload_zip import Member, copy_declared_member
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 from tests.upload_validation_fixtures import FakeProbe, item_row, source_rows
 from tests.upload_zip_fixtures import (
     Entry,
@@ -38,6 +37,11 @@ from tests.upload_zip_fixtures import (
 B, A = b"B" * 30, bytes(range(40))
 NAMES = ("disc1/02.flac", "disc2/01.flac")
 PARTS = {"disc1", "disc2", "01.flac", "02.flac", "cover.jpg", "notes.txt"}
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def album(a=A, b=B):

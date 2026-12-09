@@ -28,10 +28,14 @@ from tests.upload_validation_fixtures import (
     make_worker,
     stage_item,
 )
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 WAIT_S = 10  # an upper bound only; every wait ends on an event
 ON = {"ENABLE_UPLOAD_VALIDATION_WORKER": "true"}
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 @pytest.fixture

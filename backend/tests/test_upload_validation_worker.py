@@ -40,9 +40,13 @@ from tests.upload_validation_fixtures import (
     source_rows,
     stage_item,
 )
-from tests.upload_test_fixtures import music, uploads_root as root  # noqa: F401
 
 EMPTY_COVERAGE = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
+
+
+@pytest.fixture
+def root(uploads_root):
+    return uploads_root
 
 
 def test_an_item_waiting_for_validation_has_no_report_and_no_detected_metadata(db, root):

@@ -13,7 +13,7 @@ import app.database.core as database_core
 from tests.identity_worker_fixtures import make_db, sql
 from tests.upload_validation_fixtures import FakeProbe, item_row, new_uuid, source_rows, stage_item
 from tests.upload_stream import put
-from tests.upload_test_fixtures import UploadApi, Wakes, client  # noqa: F401
+from tests.upload_test_fixtures import UploadApi, Wakes
 from tests.upload_zip_fixtures import (
     CallbackFiles,
     Entry,
