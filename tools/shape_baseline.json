@@ -550,12 +550,12 @@
  },
  "backend/tests/test_upload_importers_pooled.py": {
   "<file>": {
-   "file-lines": 1531
+   "file-lines": 1661
   }
  },
  "backend/tests/test_upload_receipt_api.py": {
   "<file>": {
-   "file-lines": 2522
+   "file-lines": 2710
   }
  },
  "frontend/lib/api/api_client.dart": {
