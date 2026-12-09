@@ -401,8 +401,14 @@ EDIT_ROWS = {
         {"db_at": "O", "o": 0, "n": 1, "t": 1},
         Expect(db="O", present={"O": A_TEMP}, deleted={A_NEW: "b"}, columns="A"),
     ),
-    "6": ({"db_at": "O", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": A_NEW}, columns="A")),
-    "7": ({"db_at": "O", "o": 0, "n": 0, "t": 1}, Expect(db="O", present={"O": A_TEMP}, columns="A")),
+    "6": (
+        {"db_at": "O", "o": 0, "n": 1, "t": 0},
+        Expect(db="N", present={"N": A_NEW}, columns="A"),
+    ),
+    "7": (
+        {"db_at": "O", "o": 0, "n": 0, "t": 1},
+        Expect(db="O", present={"O": A_TEMP}, columns="A"),
+    ),
     "8": ({"db_at": "O", "o": 0, "n": 0, "t": 0}, Expect(db="O")),
     "9": (
         {"db_at": "N", "o": 1, "n": 1, "t": 1},
@@ -416,13 +422,19 @@ EDIT_ROWS = {
         {"db_at": "N", "o": 1, "n": 0, "t": 1},
         Expect(db="N", present={"N": A_TEMP}, deleted={A_OLD: "a"}, columns="A"),
     ),
-    "12": ({"db_at": "N", "o": 1, "n": 0, "t": 0}, Expect(db="O", present={"O": A_OLD}, columns="A")),
+    "12": (
+        {"db_at": "N", "o": 1, "n": 0, "t": 0},
+        Expect(db="O", present={"O": A_OLD}, columns="A"),
+    ),
     "13": (
         {"db_at": "N", "o": 0, "n": 1, "t": 1},
         Expect(db="N", present={"N": A_NEW}, deleted={A_TEMP: "b"}),
     ),
     "14": ({"db_at": "N", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": A_NEW})),
-    "15": ({"db_at": "N", "o": 0, "n": 0, "t": 1}, Expect(db="N", present={"N": A_TEMP}, columns="A")),
+    "15": (
+        {"db_at": "N", "o": 0, "n": 0, "t": 1},
+        Expect(db="N", present={"N": A_TEMP}, columns="A"),
+    ),
     "16": ({"db_at": "N", "o": 0, "n": 0, "t": 0}, Expect(db="N")),
 }
 
@@ -445,8 +457,14 @@ CONVERT_ROWS = {
         {"db_at": "O", "o": 0, "n": 1, "t": 1},
         Expect(db="R", present={"R": C_TEMP}, deleted={C_NEW: "b"}, columns="C"),
     ),
-    "6": ({"db_at": "O", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": C_NEW}, columns="C")),
-    "7": ({"db_at": "O", "o": 0, "n": 0, "t": 1}, Expect(db="N", present={"N": C_TEMP}, columns="C")),
+    "6": (
+        {"db_at": "O", "o": 0, "n": 1, "t": 0},
+        Expect(db="N", present={"N": C_NEW}, columns="C"),
+    ),
+    "7": (
+        {"db_at": "O", "o": 0, "n": 0, "t": 1},
+        Expect(db="N", present={"N": C_TEMP}, columns="C"),
+    ),
     "8": ({"db_at": "O", "o": 0, "n": 0, "t": 0}, Expect(db="O")),
     # The lossless original never matches the lossy result: it becomes a track
     "9": (
@@ -461,13 +479,19 @@ CONVERT_ROWS = {
         {"db_at": "N", "o": 1, "n": 0, "t": 1},
         Expect(db="N", present={"N": C_TEMP}, deleted={F_OLD: "a"}, columns="C"),
     ),
-    "12": ({"db_at": "N", "o": 1, "n": 0, "t": 0}, Expect(db="O", present={"O": F_OLD}, columns="F")),
+    "12": (
+        {"db_at": "N", "o": 1, "n": 0, "t": 0},
+        Expect(db="O", present={"O": F_OLD}, columns="F"),
+    ),
     "13": (
         {"db_at": "N", "o": 0, "n": 1, "t": 1},
         Expect(db="N", present={"N": C_NEW}, deleted={C_TEMP: "b"}),
     ),
     "14": ({"db_at": "N", "o": 0, "n": 1, "t": 0}, Expect(db="N", present={"N": C_NEW})),
-    "15": ({"db_at": "N", "o": 0, "n": 0, "t": 1}, Expect(db="N", present={"N": C_TEMP}, columns="C")),
+    "15": (
+        {"db_at": "N", "o": 0, "n": 0, "t": 1},
+        Expect(db="N", present={"N": C_TEMP}, columns="C"),
+    ),
     "16": ({"db_at": "N", "o": 0, "n": 0, "t": 0}, Expect(db="N")),
 }
 
@@ -515,7 +539,11 @@ MODIFIERS = {
         {"db_at": "O", "o": 1, "n": 0, "t": "dir"},
         Expect(db="O", present={"O": A_OLD}, left=("T",)),
     ),
-    "M3-temp-is-a-symlink-row15": ("relocate", {"db_at": "N", "o": 0, "n": 0, "t": "link"}, Expect(db="N")),
+    "M3-temp-is-a-symlink-row15": (
+        "relocate",
+        {"db_at": "N", "o": 0, "n": 0, "t": "link"},
+        Expect(db="N"),
+    ),
     # M4: a row from an old version without a recorded staged copy
     "M4-no-temp-undo-same-audio": (
         "relocate",
@@ -609,7 +637,11 @@ IN_PLACE = {
         {"db_at": "X", "o": 0, "t": 1, "x": 0},
         Expect(db="X", present={"X": A_TEMP}, columns="A"),
     ),
-    "I6-edit": ("inplace", {"db_at": "X", "o": 0, "t": 0, "x": 1}, Expect(db="X", present={"X": b"A|x"})),
+    "I6-edit": (
+        "inplace",
+        {"db_at": "X", "o": 0, "t": 0, "x": 1},
+        Expect(db="X", present={"X": b"A|x"}),
+    ),
     "I7-edit-temp-symlink": (
         "inplace",
         {"db_at": "O", "o": 1, "t": "link"},

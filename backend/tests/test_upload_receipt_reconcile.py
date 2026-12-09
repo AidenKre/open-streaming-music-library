@@ -193,7 +193,8 @@ def item(server, n):
                 "source_path",
                 "lease_boot_id",
             ),
-            row, strict=False,
+            row,
+            strict=False,
         )
     )
 

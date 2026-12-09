@@ -27,7 +27,7 @@ NOW = 1_700_000_000
 def pair(db, music):
     """Alice (the admin) and Sam each with a review_ready item of the same uuids."""
     sam = add_test_user(db, "sam")
-    return [
+    return [  # alice's, sam's
         ready_item(db, music / ".uploads", owner_id=o, batch_uuid=BATCH, item_uuid=ITEM)
         for o in (db.owner_id, sam)
     ]

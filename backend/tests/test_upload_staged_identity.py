@@ -393,7 +393,11 @@ def test_a_batch_holding_the_newest_identity_row_is_pruned_only_after_a_later_ch
     ended = _old_ended_item(db, music)
     _plant_identity(db, waiting, 50)
     _plant_identity(db, ended, 100)
-    prune = {"owner_id": ended["owner_id"], "batch_uuid": ended["batch_uuid"], "updated_before": OLD}
+    prune = {
+        "owner_id": ended["owner_id"],
+        "batch_uuid": ended["batch_uuid"],
+        "updated_before": OLD,
+    }
 
     assert db.prune_upload_batch(**prune) is False
     assert db.upload_identity_watermark() == 100

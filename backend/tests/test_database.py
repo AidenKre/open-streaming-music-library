@@ -73,7 +73,6 @@ def create_track(path, title, artist, album_artist=None):
     return Track(file_path=path, metadata=metadata)
 
 
-
 def get_artist_id(database, name):
     """Look up an artist_id by name (case-insensitive) from the artists table."""
     artists = database.get_artists(limit=1000)
@@ -379,11 +378,11 @@ class TestDatabaseAddTrack:
         assert len(query_result) == 4
 
         assert set(query_result) == {
-                (str(track_1_path),),
-                (str(track_2_path),),
-                (str(track_3_path),),
-                (str(track_4_path),),
-            }
+            (str(track_1_path),),
+            (str(track_2_path),),
+            (str(track_3_path),),
+            (str(track_4_path),),
+        }
 
         query_result = execute_query("SELECT title FROM trackmetadata;")
         assert len(query_result) == 4

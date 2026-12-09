@@ -18,6 +18,7 @@ Every case also runs on a library that refuses hard links (``no-links``); the
 put-back then renames the file back.
 """
 
+import contextlib
 import errno
 import os
 
@@ -248,8 +249,6 @@ def test_a_crash_after_the_journal_clear_before_the_outcome_converges(world, mon
 # later seam, or at the deletion's durable point), puts the copy back and runs
 # the real startup steps twice. Expected: the master is back at its path with
 # its bytes and inode, the catalog never lost it, and the job then finishes.
-
-import contextlib
 
 from tests.deletion_recovery_helpers import (  # noqa: E402
     DatabaseSnapshot,

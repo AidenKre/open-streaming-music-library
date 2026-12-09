@@ -43,7 +43,13 @@ class Sink:
 
 
 def _run(src, sink=None, **kw):
-    args = {"compressed_bytes": BIG, "member_cap": BIG, "budget_left": BIG, "ratio": 1, "chunk_size": 4}
+    args = {
+        "compressed_bytes": BIG,
+        "member_cap": BIG,
+        "budget_left": BIG,
+        "ratio": 1,
+        "chunk_size": 4,
+    }
     args.update(kw)
     return copy_member(src, sink or Sink(), **args)
 

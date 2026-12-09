@@ -463,9 +463,11 @@ class DeletionExecutor:
         cleared = False
         try:
             state = quarantine_state(deletion.quarantine, deletion.identity)
-            if state in ("free", "other") and is_journaled_file(
-                deletion.original, deletion.identity
-            ) and self._clear_journal(deletion.key):
+            if (
+                state in ("free", "other")
+                and is_journaled_file(deletion.original, deletion.identity)
+                and self._clear_journal(deletion.key)
+            ):
                 cleared = True
                 with contextlib.suppress(OSError):
                     os.rmdir(deletion.quarantine.parent)

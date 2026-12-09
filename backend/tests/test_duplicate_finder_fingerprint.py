@@ -470,7 +470,9 @@ def waiting_identities(db, owner_id=None):
         db,
         "SELECT i.* FROM upload_item_audio_identity i JOIN upload_items u "
         "ON u.owner_id = i.owner_id AND u.item_uuid = i.item_uuid "
-        "WHERE i.owner_id = ? AND u.state IN ({}) ORDER BY i.item_uuid".format(", ".join("?" * len(STAGED_MATCH_STATES))),
+        "WHERE i.owner_id = ? AND u.state IN ({}) ORDER BY i.item_uuid".format(
+            ", ".join("?" * len(STAGED_MATCH_STATES))
+        ),
         (owner_id or db.owner_id, *STAGED_MATCH_STATES),
     )
     return [StagedIdentity(StagedRef(r["item_uuid"]), staged_identity_from_row(r)) for r in rows]

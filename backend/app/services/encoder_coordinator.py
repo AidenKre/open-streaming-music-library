@@ -25,6 +25,7 @@ New encodes always land in the cache that matches the quality:
 (``default_cache`` only ever holds admin entries, so lookups stay owner-free.)
 """
 
+import contextlib
 import enum
 import logging
 import os
@@ -59,8 +60,6 @@ class PrefetchOutcome(enum.Enum):
     SKIPPED_ORIGINAL = "skipped_original"
     INVALID = "invalid"
 
-
-import contextlib
 
 from app.core.operator_log import operator_logger
 from app.core.permission_refusal import read_refusal

@@ -37,7 +37,16 @@ from tests.upload_recovery_fixtures import art_ids
 from tests.upload_validation_fixtures import item_row, stage_item
 
 WORKER = list(upload_commit.SEAM_POINTS)
-IMPORT_POINTS = [*WORKER, "before_link", "after_link", "after_moved_journal", "after_work_unlink", "before_insert_commit", "after_insert_commit", "after_source_removed"]
+IMPORT_POINTS = [
+    *WORKER,
+    "before_link",
+    "after_link",
+    "after_moved_journal",
+    "after_work_unlink",
+    "before_insert_commit",
+    "after_insert_commit",
+    "after_source_removed",
+]
 # after_art_registered: the art adopted at restart (test_upload_recovery_art.py).
 PREFLIGHT_CONFLICT_POINTS = [*WORKER, "after_conflict_journal", "after_conflict_cleanup"]
 TXN_CONFLICT_POINTS = ["after_conflict_journal", "after_conflict_cleanup"]

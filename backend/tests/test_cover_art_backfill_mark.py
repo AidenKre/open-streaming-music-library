@@ -595,7 +595,9 @@ class TestAFailedWriteForLackOfRoom:
             monkeypatch,
             {
                 t.file_path: self._image(color)
-                for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)], strict=False)
+                for t, color in zip(
+                    tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)], strict=False
+                )
             },
         )
         creates = self._full_disk_on(monkeypatch, {2})
@@ -635,7 +637,9 @@ class TestAFailedWriteForLackOfRoom:
                 _track.file_path: _png(),
                 **{
                     t.file_path: self._image(color)
-                    for t, color in zip(tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)], strict=False)
+                    for t, color in zip(
+                        tracks, [(10, 200, 10), (10, 10, 200), (200, 200, 10)], strict=False
+                    )
                 },
             },
         )

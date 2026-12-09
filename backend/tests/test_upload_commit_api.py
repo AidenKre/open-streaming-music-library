@@ -393,6 +393,7 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
     )
 
     assert (a.status_code, b.status_code) == (202, 202), a.text
+
     def strip(item):
         return {
             k: v
@@ -409,6 +410,7 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
                 "duplicate_check",
             )
         }
+
     assert strip(a.json()) == strip(b.json())
 
 

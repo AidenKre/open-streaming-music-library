@@ -70,7 +70,8 @@ def _fmt_stats(scores: list[float]) -> str:
     s = sorted(scores)
     q = statistics.quantiles(s, n=4, method="inclusive") if len(s) > 1 else [s[0]] * 3
     return "  ".join(
-        f"{k} {v:.3f}" for k, v in zip(("min", "p25", "median", "p75", "max"), [s[0], *q, s[-1]], strict=False)
+        f"{k} {v:.3f}"
+        for k, v in zip(("min", "p25", "median", "p75", "max"), [s[0], *q, s[-1]], strict=False)
     )
 
 

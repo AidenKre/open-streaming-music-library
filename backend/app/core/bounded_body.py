@@ -84,7 +84,9 @@ def validation_error_422(error: ValidationError) -> HTTPException:
     return HTTPException(status_code=422, detail=details)
 
 
-def json_body[Model: BaseModel](model: type[Model], max_bytes: int) -> Callable[..., Awaitable[Model]]:
+def json_body[Model: BaseModel](
+    model: type[Model], max_bytes: int
+) -> Callable[..., Awaitable[Model]]:
     """A dependency returning the request body as ``model``: read through
     :func:`bounded_body` with a cap of ``max_bytes`` (413), then validated
     (a 422 through :func:`validation_error_422`)."""

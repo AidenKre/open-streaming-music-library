@@ -1799,7 +1799,9 @@ class TestSamePathJournaling:
     def test_crash_after_commit_before_replace__reconcile_redoes_replace(
         self, tmp_path, monkeypatch
     ):
-        db, _orch, coordinator, track, source, original, _job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, original, _job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         real_replace = os.replace
         failed = []
 
@@ -2673,7 +2675,9 @@ class TestSameFileSwapRefused:
         from app.services.track_edit import WriteMode
         from app.services.track_editor import TrackEditor
 
-        db, orch, coordinator, track, _source, _original, _job_id = self._setup(tmp_path, monkeypatch)
+        db, orch, coordinator, track, _source, _original, _job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         with monkeypatch.context() as m:
             _fail_tagged_replace(m)
             _run_submitted(coordinator)
@@ -2699,7 +2703,9 @@ class TestSameFileSwapRefused:
     def test_a_refused_swap_leaves_the_identity_marked_for_a_new_hash(self, tmp_path, monkeypatch):
         """The undo does not put the old digest back as current (it restores no
         identity): the worker hashes the unchanged file again."""
-        db, orch, coordinator, track, _source, _original, _job_id = self._setup(tmp_path, monkeypatch)
+        db, orch, coordinator, track, _source, _original, _job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         sql_exec(
             db,
             "UPDATE track_audio_identity SET exact_state = 'current', "
@@ -2757,7 +2763,9 @@ class TestSameFileSwapRefused:
     ):
         """ "Nothing was undone" (None) is treated like a refused undo, not like an
         undo."""
-        db, _orch, coordinator, _track, source, original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, _track, source, original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         with monkeypatch.context() as m:
             _fail_tagged_replace(m)
             m.setattr(db, "undo_inplace_conversion", lambda *args, **kwargs: None)
@@ -2841,7 +2849,9 @@ class TestSameFileSwapRefused:
     ):
         """The master could not be examined before the swap nor after it: two
         unknowns are not "the same file". Nothing is taken back."""
-        db, _orch, coordinator, track, _source, _original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, _source, _original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         with monkeypatch.context() as m:
             m.setattr(conversion_module, "_master_identity", lambda path: None)
             failures = _fail_tagged_replace(m)
@@ -2860,7 +2870,9 @@ class TestSameFileSwapRefused:
         """A rename that removes what is at the destination and then fails: the
         staged copy is still there and the original is gone. The catalog keeps
         describing the converted file, and the next start puts it in place."""
-        db, _orch, coordinator, track, source, _original, job_id = self._setup(tmp_path, monkeypatch)
+        db, _orch, coordinator, track, source, _original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         real_replace = os.replace
         failures = []
 
@@ -2967,7 +2979,9 @@ class TestSameFileSwapRefused:
     def test_another_track_at_the_path_ends_the_job_failed_and_keeps_it(
         self, tmp_path, monkeypatch
     ):
-        db, _orch, _track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, _track, source, _original, job_id, entry = self._not_undone(
+            tmp_path, monkeypatch
+        )
         source.unlink()  # A's master vanished outside the app; an import placed B there
         source.write_bytes(b"track B's only copy")
         # Two rows naming one file: the state the unique index now refuses.
@@ -3122,7 +3136,9 @@ class TestSameFileSwapRefused:
         """While the row exists a Retry is refused; after the next start finished the
         swap, a Retry of the same target is refused because the track already has
         that format. The track was transcoded exactly once."""
-        db, orch, coordinator, track, _source, _original, job_id = self._setup(tmp_path, monkeypatch)
+        db, orch, coordinator, track, _source, _original, job_id = self._setup(
+            tmp_path, monkeypatch
+        )
         transcodes = []
         real_transcode = conversion_module.transcode
         monkeypatch.setattr(
@@ -3197,7 +3213,9 @@ class TestSameFileSwapStartupRecheck:
         assert not source.exists() or source.read_bytes() == original
 
     def test_a_lost_staged_file_and_a_missing_master_end_the_job(self, tmp_path, monkeypatch):
-        db, _orch, _track, source, _original, job_id, entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, _track, source, _original, job_id, entry = self._not_undone(
+            tmp_path, monkeypatch
+        )
         Path(entry["temp_path"]).unlink()
         source.unlink()
 
@@ -3218,7 +3236,9 @@ class TestSameFileSwapPhase8:
         return TestSameFileSwapRefused()._not_undone(tmp_path, monkeypatch)
 
     def test_a_deletion_of_the_track_is_busy_while_the_row_is_kept(self, tmp_path, monkeypatch):
-        db, _orch, track, _source, _original, _job_id, _entry = self._not_undone(tmp_path, monkeypatch)
+        db, _orch, track, _source, _original, _job_id, _entry = self._not_undone(
+            tmp_path, monkeypatch
+        )
 
         assert db.read_deletion_target(track.uuid_id, owner_id=db.owner_id)["busy"] is True
 
@@ -3519,7 +3539,11 @@ class TestSwapJobTransitions:
     @staticmethod
     def _undo(db, uuid_id, job_id, journal_id, **owner):
         before = {
-            "codec": "mp3", "bitrate_kbps": 320.0, "sample_rate_hz": 44100, "channels": 2, "file_size": 1
+            "codec": "mp3",
+            "bitrate_kbps": 320.0,
+            "sample_rate_hz": 44100,
+            "channels": 2,
+            "file_size": 1,
         }  # the original's size: b"x"
         if owner:  # another owner's call, past the test adapter's default
             return Database.undo_inplace_conversion(
