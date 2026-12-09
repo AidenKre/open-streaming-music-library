@@ -1122,7 +1122,7 @@
  },
  "frontend/test/playback/queue_player_test.dart": {
   "<file>": {
-   "file-lines": 12516
+   "file-lines": 12518
   },
   "main": {
    "maximum-nesting-level": 6
@@ -1186,7 +1186,7 @@
  },
  "frontend/test/services/download_manager_test.dart": {
   "<file>": {
-   "file-lines": 2571
+   "file-lines": 2574
   }
  },
  "frontend/test/services/edit_outbox_test.dart": {
@@ -1291,7 +1291,7 @@
  },
  "frontend/test/ui/uploads/uploads_controller_test.dart": {
   "<file>": {
-   "file-lines": 2473
+   "file-lines": 2493
   }
  },
  "frontend/test/ui/uploads/uploads_page_test.dart": {
