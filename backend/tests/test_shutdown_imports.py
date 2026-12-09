@@ -165,7 +165,10 @@ def test_an_archive_ingest_stops_at_the_next_member_and_leaves_no_file_without_a
     assert not archive.exists()
     assert not (folder / ".imported").exists() or list((folder / ".imported").iterdir()) == []
     assert [r.getMessage() for r in caplog.records if r.name == "uvicorn.error"] == [
-        f"An archive in an import folder of user {sam} was imported in full (2 audio files) and deleted."
+        (
+            f"An archive in an import folder of user {sam} was imported in full (2 audio "
+            "files) and deleted."
+        )
     ]
 
 

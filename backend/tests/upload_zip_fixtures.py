@@ -42,7 +42,8 @@ def tiny_limits(**overrides) -> ArchiveLimits:
 
 @dataclass
 class Entry:
-    """One archive member: name, data, and optional zip header overrides (is_dir adds a trailing slash)."""
+    """One archive member: name, data, and optional zip header overrides (is_dir
+    adds a trailing slash)."""
 
     name: str
     data: bytes = b""
@@ -64,7 +65,9 @@ def _central_records(raw: bytes, zf: zipfile.ZipFile):
 
 
 def build_zip(path, entries) -> Path:
-    """Write ``entries`` (Entry list) to ``path`` via ZipInfo.writestr, patch encrypted flags into the raw bytes (zipfile resets them), and verify flags/attrs/compression read back as requested."""
+    """Write ``entries`` (Entry list) to ``path`` via ZipInfo.writestr, patch encrypted
+    flags into the raw bytes (zipfile resets them), and verify flags/attrs/compression
+    read back as requested."""
     path = Path(path)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -101,7 +104,8 @@ def build_zip(path, entries) -> Path:
 
 
 def patch_eocd_count(path, count: int) -> None:
-    """Overwrite the end-of-central-directory entry counts with ``count`` (central directory itself untouched)."""
+    """Overwrite the end-of-central-directory entry counts with ``count`` (central
+    directory itself untouched)."""
     path = Path(path)
     raw = bytearray(path.read_bytes())
     pos = raw.rfind(b"PK\x05\x06")
@@ -111,7 +115,8 @@ def patch_eocd_count(path, count: int) -> None:
 
 
 def corrupt_member_data(path, name) -> None:
-    """Flip one byte of ``name``'s stored data in place so reading it fails the CRC check (STORED members only)."""
+    """Flip one byte of ``name``'s stored data in place so reading it fails the CRC check
+    (STORED members only)."""
     path = Path(path)
     raw = bytearray(path.read_bytes())
     with zipfile.ZipFile(path) as zf:
@@ -124,7 +129,8 @@ def corrupt_member_data(path, name) -> None:
 
 
 def stage_zip(db, root, tmp_path, entries, **kw) -> dict:
-    """Build a zip outside ``root`` and stage it as a received ``album.zip`` item (dict: owner_id, item_uuid, batch_uuid, source)."""
+    """Build a zip outside ``root`` and stage it as a received ``album.zip`` item (dict: owner_id,
+    item_uuid, batch_uuid, source)."""
     built = build_zip(Path(tmp_path) / f"src-{next(_zip_counter)}.zip", entries)
     return stage_item(db, root, content=built.read_bytes(), filename="album.zip", **kw)
 
@@ -160,7 +166,8 @@ class LedgerSpy:
 def make_expander(
     db, root, tmp_path, *, archive_limits=None, ledger=None, files=None, boot_id=BOOT, chunk_size=7
 ) -> ZipExpander:
-    """A ZipExpander with tiny archive limits, a free-disk ledger and a small chunk size by default."""
+    """A ZipExpander with tiny archive limits, a free-disk ledger and a small
+    chunk size by default."""
     lim = archive_limits or tiny_limits()
     return ZipExpander(
         db,
@@ -195,13 +202,15 @@ def children_of(db, staged) -> list[dict]:
     """The child upload_items rows of ``staged`` ordered by member_order_key (plain SQL)."""
     return sql(
         db,
-        "SELECT * FROM upload_items WHERE owner_id=? AND parent_item_uuid=? ORDER BY member_order_key",
+        "SELECT * FROM upload_items WHERE owner_id=? AND parent_item_uuid=? ORDER "
+        "BY member_order_key",
         (staged["owner_id"], staged["item_uuid"]),
     )
 
 
 class FailingFiles(ReceiptFiles):
-    """ReceiptFiles that raises ``exc`` from ``op`` ("write_block" or "rename") when it reaches the ``nth`` member (1-based, counted by open_part)."""
+    """ReceiptFiles that raises ``exc`` from ``op`` ("write_block" or "rename") when it reaches the
+    ``nth`` member (1-based, counted by open_part)."""
 
     def __init__(self, op, exc, nth=2):
         self.op, self.exc, self.nth, self.opened, self.renames = op, exc, nth, 0, 0
@@ -223,7 +232,8 @@ class FailingFiles(ReceiptFiles):
 
 
 def corrupt_local_name(path, name) -> None:
-    """Change one byte of ``name`` in its local file header only, so zipfile.open raises BadZipFile (central directory still matches)."""
+    """Change one byte of ``name`` in its local file header only, so zipfile.open raises BadZipFile
+    (central directory still matches)."""
     path = Path(path)
     raw = bytearray(path.read_bytes())
     with zipfile.ZipFile(path) as zf:
@@ -233,7 +243,8 @@ def corrupt_local_name(path, name) -> None:
 
 
 class CallbackFiles(ReceiptFiles):
-    """ReceiptFiles that calls ``callback()`` once, at the first write_block of the ``nth`` member (1-based, counted by open_part), then writes normally."""
+    """ReceiptFiles that calls ``callback()`` once, at the first write_block of the ``nth`` member
+    (1-based, counted by open_part), then writes normally."""
 
     def __init__(self, callback=None, nth=2):
         self.callback, self.nth, self.opened, self.fired = callback, nth, 0, False
@@ -250,7 +261,8 @@ class CallbackFiles(ReceiptFiles):
 
 
 class HookFiles(ReceiptFiles):
-    """ReceiptFiles with hooks: ``write_hook(member_no, first_write)`` runs before each write_block (may raise), ``remove_hook(path)`` before each remove (may raise)."""
+    """ReceiptFiles with hooks: ``write_hook(member_no, first_write)`` runs before each write_block
+    (may raise), ``remove_hook(path)`` before each remove (may raise)."""
 
     def __init__(self, write_hook=None, remove_hook=None):
         self.write_hook, self.remove_hook, self.opened, self._seen = (

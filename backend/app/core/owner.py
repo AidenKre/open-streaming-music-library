@@ -19,10 +19,6 @@ ANY_OWNER = _AnyOwner()
 Owner = int | _AnyOwner
 
 
-def _is_real_owner(owner_id: object) -> bool:
-    return isinstance(owner_id, int) and not isinstance(owner_id, bool)
-
-
 def _require_owner(owner_id: object) -> int:
     """Validate the owner of an insert/write: only a real int is accepted."""
     if isinstance(owner_id, int) and not isinstance(owner_id, bool):

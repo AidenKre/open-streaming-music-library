@@ -50,7 +50,10 @@ def _track(db, owner_id) -> str:
         db,
         [
             (
-                f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES (?, {PATH_MARKS}, ?)",
+                (
+                    f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, owner_id) VALUES "
+                    f"(?, {PATH_MARKS}, ?)"
+                ),
                 (track_uuid, *path_values(f"/m/{owner_id}/{track_uuid}.flac"), owner_id),
             )
         ],
@@ -63,8 +66,8 @@ def _remember(db, owner_id, sha, length, track_uuid):
         db,
         [
             (
-                "INSERT INTO uploaded_files (owner_id, sha256, byte_length, track_uuid, recorded_at)"
-                " VALUES (?, ?, ?, ?, 1)",
+                "INSERT INTO uploaded_files (owner_id, sha256, byte_length, "
+                "track_uuid, recorded_at) VALUES (?, ?, ?, ?, 1)",
                 (owner_id, sha, length, track_uuid),
             )
         ],
@@ -182,7 +185,10 @@ def _end_as_duplicate(db, owner_id, item, track, now):
         db,
         [
             (
-                "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = ? AND item_uuid = ?",
+                (
+                    "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = "
+                    "? AND item_uuid = ?"
+                ),
                 (owner_id, item),
             )
         ],
@@ -458,7 +464,7 @@ def test_an_empty_list_answers_an_empty_list(kdb, owner):
 
 def test_the_owner_is_required_by_keyword(kdb):
     with pytest.raises(TypeError):
-        kdb.known_uploaded_files([(SHA_A, 10)])  # type: ignore[call-arg]
+        kdb.known_uploaded_files([(SHA_A, 10)])
 
 
 # ── plans and equal work (500 digests against 5,000 tracks and items) ──
@@ -485,7 +491,8 @@ def _vm_steps_of_lookup(db, owner_id, pairs):
     return steps[0], answers
 
 
-def test_500_digests_are_looked_up_through_the_indexes_and_cost_the_same_for_a_small_and_a_large_user(
+# Reason: the test name alone is over the line limit
+def test_500_digests_are_looked_up_through_the_indexes_and_cost_the_same_for_a_small_and_a_large_user(  # noqa: E501
     kdb,
 ):
     small, large = add_test_user(kdb, "small"), add_test_user(kdb, "large")
@@ -569,7 +576,10 @@ def test_an_item_ended_as_duplicate_is_known_as_in_library_with_that_track(kdb, 
         kdb,
         [
             (
-                "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = ? AND item_uuid = ?",
+                (
+                    "UPDATE upload_items SET duplicate_report = '{}' WHERE owner_id = "
+                    "? AND item_uuid = ?"
+                ),
                 (owner, item),
             )
         ],

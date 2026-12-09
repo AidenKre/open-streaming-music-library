@@ -257,8 +257,9 @@ def _restore_pairs(db, uuids):
         a, b = min(one, other), max(one, other)
         sql(
             db,
-            "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, band_rank, sort_score,"
-            " matcher_version, detected_at, status) VALUES (?, ?, ?, 'exact', 0, 1.0, 'm0', 0, 'dismissed')",
+            "INSERT INTO track_duplicate_candidates (owner_id, uuid_a, uuid_b, kind, "
+            "band_rank, sort_score, matcher_version, detected_at, status) VALUES (?, ?, ?, "
+            "'exact', 0, 1.0, 'm0', 0, 'dismissed')",
             (db.owner_id, a, b),
         )
         assert db.set_duplicate_candidate_status(a, b, "open", owner_id=db.owner_id)
@@ -268,7 +269,8 @@ def _reclassify(*, fingerprinter: bool, classify):
     def run(db, uuids):
         sql(
             db,
-            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('fingerprint_classifier_version', 'old')",
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES "
+            "('fingerprint_classifier_version', 'old')",
         )
         db.reclassify_fingerprints(
             "new",
@@ -297,7 +299,8 @@ def _reconcile(*, fingerprinter: bool):
     def run(db, uuids):
         sql(
             db,
-            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('fingerprint_classifier_version', 'old')",
+            "INSERT OR REPLACE INTO app_settings (key, value) VALUES "
+            "('fingerprint_classifier_version', 'old')",
         )
         reconcile_audio_identity(
             db,

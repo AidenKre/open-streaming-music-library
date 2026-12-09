@@ -614,7 +614,8 @@ class ApiClient {
         }
         // Method and path only: query strings may carry a token.
         _log(
-          '${response.statusCode} (streamed) ${request.method} ${request.url.path}',
+          '${response.statusCode} (streamed) ${request.method} '
+          '${request.url.path}',
         );
         if (_isSuccess(response.statusCode)) {
           return response;
@@ -680,9 +681,9 @@ class ApiClient {
           },
           onError: (Object error, StackTrace stackTrace) {
             bodyError ??= error;
-            inner?.cancel();
+            unawaited(inner?.cancel());
             wrapper.addError(error, stackTrace);
-            wrapper.close();
+            unawaited(wrapper.close());
           },
           onDone: wrapper.close,
           cancelOnError: true,
@@ -697,12 +698,14 @@ class ApiClient {
     void abort() {
       if (wasAborted) return;
       wasAborted = true;
-      inner?.cancel();
-      if (!wrapper.isClosed) wrapper.close();
+      unawaited(inner?.cancel());
+      if (!wrapper.isClosed) unawaited(wrapper.close());
       aborted.complete();
     }
 
-    abortTrigger?.then((_) => abort(), onError: (Object _) => abort());
+    unawaited(
+      abortTrigger?.then((_) => abort(), onError: (Object _) => abort()),
+    );
 
     final request = _StreamedPut(uri, wrapper.stream, aborted.future, length)
       ..headers.addAll({
@@ -776,7 +779,7 @@ class ApiClient {
         final room = limit - out.length;
         out.add(chunk.length <= room ? chunk : chunk.sublist(0, room));
         if (out.length >= limit && !done.isCompleted) {
-          sub.cancel();
+          unawaited(sub.cancel());
           done.complete(out.takeBytes());
         }
       },
@@ -788,11 +791,13 @@ class ApiClient {
       },
       cancelOnError: true,
     );
-    abort?.then((_) {
-      if (done.isCompleted) return;
-      sub.cancel();
-      done.completeError(const UploadTransferAborted());
-    });
+    unawaited(
+      abort?.then((_) {
+        if (done.isCompleted) return;
+        unawaited(sub.cancel());
+        done.completeError(const UploadTransferAborted());
+      }),
+    );
     return done.future;
   }
 
@@ -1005,9 +1010,9 @@ class ApiClient {
   /// backoff (honoring `Retry-After` up to `policy.maxRetryAfter`).
   ///
   /// Retries on:
-  ///   - HTTP codes in `policy.retryableStatusCodes` (via [_HttpFailureSignal]),
-  ///     except that an answer whose body says `retryable: false` is final at
-  ///     once, for every status of that set
+  ///   - HTTP codes in `policy.retryableStatusCodes` (via
+  ///     [_HttpFailureSignal]), except that an answer whose body says
+  ///     `retryable: false` is final at once, for every status of that set
   ///   - SocketException, OSError, TimeoutException, http.ClientException
   ///   - ArgumentError (treated as a transport failure — typically a
   ///     malformed URL caused by an empty/invalid baseUrl)
@@ -1065,7 +1070,8 @@ class ApiClient {
         }
         final delay = _delayForRetry(attemptNumber, status.headers, policy);
         _log(
-          '$label HTTP ${status.statusCode} — retrying in ${delay.inMilliseconds}ms',
+          '$label HTTP ${status.statusCode} — retrying in '
+          '${delay.inMilliseconds}ms',
         );
         await _delay(delay);
         continue;
@@ -1111,8 +1117,9 @@ class ApiClient {
   }
 
   /// Returns the wait time before the next attempt. If the response carried
-  /// a parseable Retry-After header, that wins (clamped to policy.maxRetryAfter).
-  /// Otherwise: full-jitter exponential backoff anchored on policy.baseDelay.
+  /// a parseable Retry-After header, that wins (clamped to
+  /// policy.maxRetryAfter). Otherwise: full-jitter exponential backoff anchored
+  /// on policy.baseDelay.
   Duration _delayForRetry(
     int attemptNumber,
     Map<String, String> headers,

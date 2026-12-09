@@ -1,6 +1,8 @@
 // Deletion history (jobs and receipts). A view: it renders
 // ManageLibraryControls and forwards input; every word comes
 // from the controller's views (an unknown title: `trackTitleOrUnknown`).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:frontend/models/track_names.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
@@ -20,7 +22,7 @@ class _DeleteJobsPageState extends State<DeleteJobsPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.controls.loadReceipts();
+      if (mounted) unawaited(widget.controls.loadReceipts());
     });
   }
 
@@ -135,7 +137,8 @@ class _JobCard extends StatelessWidget {
                   children: [
                     Text(trackTitleOrUnknown(t.title)),
                     if (t.artist != null) Text(t.artist!),
-                    // A refused job never processed its targets: no per-target outcome.
+                    // A refused job never processed its targets: no per-target
+                    // outcome.
                     if (job.phase != DeleteJobPhase.rejected) Text(t.outcome),
                   ],
                 ),

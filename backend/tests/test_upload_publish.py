@@ -372,7 +372,8 @@ def test_an_imported_zip_member_is_not_remembered(db, music):
     parent = stage_item(db, root, state="validating", content=b"zip-bytes")
     sql(
         db,
-        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = "
+        "? AND item_uuid = ?",
         (parent["owner_id"], parent["item_uuid"]),
     )
     member = ready_item(db, root, batch_uuid=parent["batch_uuid"])

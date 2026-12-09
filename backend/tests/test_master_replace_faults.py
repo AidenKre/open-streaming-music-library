@@ -102,7 +102,7 @@ def warnings_of(world) -> int:
     return sum(level == "WARNING" for level, _ in world.recorder.operator_lines)
 
 
-# --- a step fails in a running server -----------------------------------------------------------------
+# --- a step fails in a running server -------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -844,7 +844,7 @@ def test_the_next_start_killed_at_any_step_over_a_kept_row(tmp_path, monkeypatch
     assert killed >= 3
 
 
-# --- a kill inside a failure branch -------------------------------------------------------------------
+# --- a kill inside a failure branch ---------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -1008,7 +1008,7 @@ def test_a_master_outside_the_owners_root_is_refused_before_the_disk_is_touched(
     check_others_untouched(world)
 
 
-# --- the remembered old file --------------------------------------------------------------------------
+# --- the remembered old file ----------------------------------------------------------------------
 
 
 def _old_file_kept(world):
@@ -1203,7 +1203,7 @@ def test_the_old_file_is_kept_when_the_new_file_is_not_at_its_place(tmp_path, re
     check_others_untouched(world)
 
 
-# --- the staged copy is lost --------------------------------------------------------------------------
+# --- the staged copy is lost ----------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("path", ["start", *RUNTIME_PATHS])
@@ -1293,7 +1293,7 @@ def test_a_moving_writer_killed_before_its_move_whose_staged_copy_was_lost(
         world.recorder.thaw()
 
 
-# --- another track's file at the path -----------------------------------------------------------------
+# --- another track's file at the path -------------------------------------------------------------
 
 
 @pytest.mark.parametrize("path", ["start", "idle", "edit"])
@@ -1474,7 +1474,7 @@ def test_an_edits_kept_row_is_finished_once_the_other_track_left_the_path(tmp_pa
     check_settled(world, E_NEW)
 
 
-# --- a symbolic link where a file is expected ---------------------------------------------------------
+# --- a symbolic link where a file is expected -----------------------------------------------------
 
 
 def _outside(world, audio="Z") -> Path:
@@ -1599,7 +1599,7 @@ def test_a_link_at_the_masters_path_is_never_written_through(tmp_path, replace_w
     check_others_untouched(world)
 
 
-# --- the database lost what was not yet flushed (a power cut) -----------------------------------------
+# --- the database lost what was not yet flushed (a power cut) -------------------------------------
 
 
 def _killed_then_power_cut(world, step, nth=1):
@@ -1813,7 +1813,7 @@ def test_a_power_cut_after_an_edit_in_place_leaves_the_same_audio_with_newer_tag
         world.recorder.thaw()
 
 
-# --- the track is gone, a rename that differs only in case --------------------------------------------
+# --- the track is gone, a rename that differs only in case ----------------------------------------
 
 
 @pytest.mark.parametrize(

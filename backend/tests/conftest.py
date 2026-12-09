@@ -202,7 +202,8 @@ def check_no_refused_network() -> None:
     hosts = take_refused_hosts()
     if hosts:
         pytest.fail(
-            f"a test tried to reach {', '.join(sorted(set(hosts)))} through a real network transport",
+            f"a test tried to reach {', '.join(sorted(set(hosts)))} through a "
+            "real network transport",
             pytrace=False,
         )
 
@@ -391,7 +392,8 @@ def check_no_raw_database_open() -> None:
     del _RAW_DATABASE_OPENS[:]
     if opened:
         pytest.fail(
-            f"product code opened {', '.join(opened)} itself while a connection to that database was held",
+            f"product code opened {', '.join(opened)} itself while a connection to "
+            "that database was held",
             pytrace=False,
         )
 

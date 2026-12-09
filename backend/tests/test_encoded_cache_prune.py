@@ -16,7 +16,8 @@ GATE_TIMEOUT_S = 10  # a safety bound only; every wait below is released by an e
 
 
 def gated_dir(path: Path):
-    """``path`` as a folder whose first ``iterdir`` signals ``entered`` and waits for ``release``."""
+    """``path`` as a folder whose first ``iterdir`` signals ``entered`` and
+    waits for ``release``."""
     entered = threading.Event()
     release = threading.Event()
 

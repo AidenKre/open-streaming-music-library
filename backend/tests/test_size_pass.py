@@ -51,8 +51,8 @@ def _track(db, owner, path, *, size=None):
     uuid_id = str(uuid.uuid4())
     sql_exec(
         db,
-        "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, owner_id, file_size)"
-        " VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, "
+        "owner_id, file_size) VALUES (?, ?, ?, ?, ?, ?)",
         (uuid_id, *track_path_values(str(path)), owner, size),
     )
     return uuid_id
@@ -71,7 +71,8 @@ def _size_of(db, uuid_id):
 def _plant_journal(db, uuid_id, owner):
     sql_exec(
         db,
-        "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES ('inplace', ?, 0, ?)",
+        "INSERT INTO edit_journal (intent, uuid_id, created_at, owner_id) VALUES "
+        "('inplace', ?, 0, ?)",
         (uuid_id, owner),
     )
 
@@ -245,7 +246,8 @@ def test_a_pass_starts_after_the_last_owner_the_pass_before_served(sizes_db, tmp
     worker.run_step()  # owner one's two rows, owner two's first
     assert [_size_of(sizes_db, paths[key]) for key in sorted(paths)] == [7, 7, 7, None, None, None]
 
-    worker.run_step()  # starts after owner two: owner three's rows, then wraps (one is done, two's second)
+    # starts after owner two: owner three's rows, then wraps (one is done, two's second)
+    worker.run_step()
     assert [_size_of(sizes_db, paths[key]) for key in sorted(paths)] == [7, 7, 7, 7, 7, 7]
 
 
@@ -290,7 +292,8 @@ def test_a_path_that_changed_or_a_size_filled_meanwhile_is_not_written(sizes_db,
 
     sql_exec(
         sizes_db,
-        "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? WHERE uuid_id = ?",
+        "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = "
+        "? WHERE uuid_id = ?",
         (*track_path_values(str(tmp_path / "new.flac")), moved),
     )
     sql_exec(sizes_db, "UPDATE tracks SET file_size = 99 WHERE uuid_id = ?", (filled,))
@@ -506,8 +509,9 @@ def test_a_repeating_failure_is_logged_once_an_hour(sizes_db, caplog):
 def _plant_identity(db, uuid_id):
     sql_exec(
         db,
-        "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, exact_kind, exact_digest,"
-        " fp_state, match_state) VALUES (?, 3, 'current', 'pcm_sha256', ?, 'current', 'current')",
+        "INSERT INTO track_audio_identity (uuid_id, generation, exact_state, "
+        "exact_kind, exact_digest, fp_state, match_state) VALUES (?, 3, 'current', 'pcm_sha256', "
+        "?, 'current', 'current')",
         (uuid_id, DIGEST),
     )
 
@@ -556,8 +560,9 @@ def test_a_file_whose_size_changed_is_handed_to_the_settle_check_and_nothing_is_
     assert _size_of(sizes_db, changed) == 5
     assert _identity_of(sizes_db, changed) == CURRENT
     assert _check_lines(caplog) == [
-        "Size check after start: 1 file is no longer the size recorded for it; it is read again (size,"
-        " duration, bitrate and codec) and its audio identity is checked again."
+        "Size check after start: 1 file is no longer the size recorded for it; it "
+        "is read again (size, duration, bitrate and codec) and its audio "
+        "identity is checked again."
     ]
 
 
@@ -607,8 +612,9 @@ def test_the_check_goes_in_batches_a_second_apart_and_writes_one_line_at_its_end
     assert [_size_of(sizes_db, t) for t in (first, gone, second)] == [1, 3, 4]
     assert check.pending() == [first, second]
     assert _check_lines(caplog) == [
-        "Size check after start: 2 files are no longer the size recorded for them; each is read again"
-        " (size, duration, bitrate and codec) and its audio identity is checked again.",
+        "Size check after start: 2 files are no longer the size recorded for them; "
+        "each is read again (size, duration, bitrate and codec) and its audio "
+        "identity is checked again.",
         "Size check after start: 1 file could not be read and keeps the size recorded for it.",
     ]
 
@@ -698,7 +704,8 @@ def test_a_track_changed_meanwhile_is_not_handed_on(sizes_db, tmp_path):
         rows = read(**kwargs)
         sql_exec(
             sizes_db,
-            "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = ? WHERE uuid_id = ?",
+            "UPDATE tracks SET file_path = ?, file_path_fold = ?, file_folder_fold = "
+            "? WHERE uuid_id = ?",
             (*track_path_values(str(tmp_path / "new.flac")), moved),
         )
         return rows
@@ -1008,8 +1015,9 @@ def test_with_a_settle_check_one_changed_and_one_unreadable_file_give_one_line_e
         SizePass(sizes_db, settle_check=check).run_step()
 
     assert _check_lines(caplog) == [
-        "Size check after start: 1 file is no longer the size recorded for it; it is read again (size,"
-        " duration, bitrate and codec) and its audio identity is checked again.",
+        "Size check after start: 1 file is no longer the size recorded for it; it "
+        "is read again (size, duration, bitrate and codec) and its audio "
+        "identity is checked again.",
         "Size check after start: 1 file could not be read and keeps the size recorded for it.",
     ]
 

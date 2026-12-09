@@ -545,7 +545,8 @@ def test_a_busy_database_in_the_prepare_or_the_publish_gives_the_claim_back_and_
 
 
 def with_unrecorded(pools, db):
-    """The app's import source: the highest of the database's level and the levels the importers hold."""
+    """The app's import source: the highest of the database's level and the
+    levels the importers hold."""
     return held_level(pools, db)
 
 
@@ -813,7 +814,8 @@ def test_the_import_source_answers_the_level_of_a_kept_server_made_import(config
 
 
 def held_level(pools, db, **kwargs):
-    """The app's import source: the highest of the database's level and the levels the importers hold."""
+    """The app's import source: the highest of the database's level and the
+    levels the importers hold."""
 
     def query():
         levels = [setup.database_level()] + [w.held_work_level() for w in setup.workers]
@@ -861,7 +863,8 @@ def failed_messages(db) -> list:
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("point", ["publish_upload_commit", "mark_upload_commit_moved"])
-def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_time_ahead_of_a_long_queue(
+# Reason: the test name alone is over the line limit
+def test_a_confirmed_import_that_met_a_busy_publish_is_imported_after_the_retry_time_ahead_of_a_long_queue(  # noqa: E501
     db, music, pools, short_busy_wait, point, hard_maximum
 ):
     setup = held_level(pools, db, hard_maximum=hard_maximum)
@@ -1009,7 +1012,8 @@ def test_a_handed_back_import_raises_the_import_source_to_its_level(db, music, p
 
 
 def failing_lookups(db) -> list:
-    """The kept import's lookup raises an error that is not a busy database; each call is counted."""
+    """The kept import's lookup raises an error that is not a busy database;
+    each call is counted."""
     calls: list = []
 
     def lookup(*args, **kwargs):
@@ -1122,7 +1126,8 @@ def grants_of(pool) -> list:
 
 
 def generic_retries_of(worker) -> list:
-    """The slot each retry of unrecorded outcomes (not a continued import) ran under, then the retry."""
+    """The slot each retry of unrecorded outcomes (not a continued import) ran
+    under, then the retry."""
     real = worker._retry_unrecorded
     slots: list = []
 
@@ -1265,7 +1270,8 @@ def attempts_of(db, *names) -> dict:
     return counted
 
 
-def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the_lease_after_the_retry_time(
+# Reason: the test name alone is over the line limit
+def test_a_failed_prepare_with_a_busy_failure_write_and_a_busy_release_frees_the_lease_after_the_retry_time(  # noqa: E501
     db, music, pools, short_busy_wait
 ):
     setup = pools(db)

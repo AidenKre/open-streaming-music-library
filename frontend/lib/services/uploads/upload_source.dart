@@ -170,8 +170,8 @@ class _DigestSink implements Sink<Digest> {
 ///
 /// The path and the modification time go into `upload_intents.source_path`
 /// and `source_mtime_ms`; the length and digest go into `expected_length` /
-/// `expected_sha256`. The display name is stored separately (`display_name`). The path is local
-/// only: never sent to the server, never logged.
+/// `expected_sha256`. The display name is stored separately (`display_name`).
+/// The path is local only: never sent to the server, never logged.
 class UploadSourceDescriptor {
   const UploadSourceDescriptor({
     required this.path,
@@ -218,7 +218,8 @@ class UploadSourceDescriptor {
   final String sha256;
 
   /// The file's modification time in UTC milliseconds; null = unknown (a
-  /// source that did not report one). A descriptor without it never matches the preparation's shortcut.
+  /// source that did not report one). A descriptor without it never matches the
+  /// preparation's shortcut.
   final int? mtimeMs;
 
   @override

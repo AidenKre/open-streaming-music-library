@@ -159,9 +159,10 @@ def test_a_name_that_appears_at_the_original_just_before_the_rename_is_never_rep
 def test_a_rename_whose_identity_changes_keeps_the_journal_and_removes_nothing(world, monkeypatch):
     """A restored file whose inode number differs from the quarantine's (exFAT
     on macOS keeps numbers across a rename except an empty file's made-up one;
-    other filesystems were not measured) cannot be proven. The put-back answers False: the file stays at its original path, the
-    journal stays, the track stays hidden as recovery_required, and a later
-    pass still keeps it (never a deletion on a failed proof)."""
+    other filesystems were not measured) cannot be proven. The put-back answers
+    False: the file stays at its original path, the journal stays, the track
+    stays hidden as recovery_required, and a later pass still keeps it (never a
+    deletion on a failed proof)."""
     uuid_id, _rev, op = crashed_at(world, "after_rename", data=b"")
     master = path_of(world, uuid_id)
     q = _quarantine(world, uuid_id)

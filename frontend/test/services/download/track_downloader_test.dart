@@ -78,7 +78,7 @@ class _RebindDuringSweepDb extends AppDatabase {
   Selectable<QueryRow> customSelect(
     String query, {
     List<Variable> variables = const [],
-    Set<ResultSetImplementation> readsFrom = const {},
+    Set<ResultSetImplementation<Object?, Object?>> readsFrom = const {},
   }) {
     if (armed &&
         query.startsWith('SELECT file_path, damaged_file_path FROM tracks')) {

@@ -173,7 +173,7 @@ void main() {
             'codec': 'mp3',
             'bitrate_kbps': 320.0,
             'duration_s': 287.0,
-            'tags': {},
+            'tags': <dynamic, dynamic>{},
           },
         ),
       );

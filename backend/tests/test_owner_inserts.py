@@ -2,7 +2,8 @@
 
 Owned inserts take a required keyword-only ``owner_id`` with no default
 (omitting it is a ``TypeError``). Rows derived from an existing owned row
-(a tombstone, an edit's artist and album) take that row's owner. These tests only check what is stored.
+(a tombstone, an edit's artist and album) take that row's owner. These tests
+only check what is stored.
 """
 
 import sqlite3

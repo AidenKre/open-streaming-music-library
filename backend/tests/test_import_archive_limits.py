@@ -184,7 +184,10 @@ def test_a_refused_archive_stays_with_one_operator_line(db, tmp_path, owner, cap
     assert not (tmp_path / "import-users" / "evil.mp3").exists()
     assert _rows(db) == []
     assert _operator_lines(caplog) == [
-        f"An archive in an import folder of user {owner} was not unpacked ({code}); it stays in the folder."
+        (
+            f"An archive in an import folder of user {owner} was not unpacked ({code}); it "
+            "stays in the folder."
+        )
     ]
 
 
@@ -237,8 +240,8 @@ def test_without_space_the_archive_stays_and_is_tried_again(db, tmp_path, owner,
     assert (
         _operator_lines(caplog)
         == [
-            f"An archive in an import folder of user {owner} was not unpacked now (insufficient_storage);"
-            " it is tried again later."
+            f"An archive in an import folder of user {owner} was not unpacked now "
+            "(insufficient_storage); it is tried again later."
         ]
         * 2
     )

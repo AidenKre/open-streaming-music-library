@@ -50,7 +50,8 @@ def fill_user(
                 )
                 conn.executemany(
                     "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, "
-                    "duration_s, item_count, data) VALUES (?, 'generated', 'generated', 180.0, 4, ?)",
+                    "duration_s, item_count, data) VALUES (?, 'generated', "
+                    "'generated', 180.0, 4, ?)",
                     [(u, bytes(16)) for u in track_uuids],
                 )
             if items:
@@ -101,15 +102,15 @@ def upload_page_items(db, *, owner_id: int, batch_uuid: str, items: list[dict]) 
     try:
         with conn:
             conn.execute(
-                "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, created_at, updated_at) "
-                "VALUES (?, ?, 100, 100)",
+                "INSERT OR IGNORE INTO upload_batches (owner_id, batch_uuid, "
+                "created_at, updated_at) VALUES (?, ?, 100, 100)",
                 (owner_id, batch_uuid),
             )
             conn.executemany(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index, "
-                "expected_bytes, expected_sha256, received_bytes, received_sha256, source_path, state, "
-                "lease_boot_id, created_at, progress_at, updated_at, duplicate_report, "
-                "conflict_track_uuids) "
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "filename, selection_index, expected_bytes, expected_sha256, received_bytes, "
+                "received_sha256, source_path, state, lease_boot_id, created_at, progress_at, "
+                "updated_at, duplicate_report, conflict_track_uuids) "
                 "VALUES (?, ?, ?, 'a.flac', ?, ?, ?, ?, ?, ?, ?, NULL, 100, ?, 100, ?, ?)",
                 [
                     (
@@ -133,8 +134,8 @@ def upload_page_items(db, *, owner_id: int, batch_uuid: str, items: list[dict]) 
                 ],
             )
             conn.executemany(
-                "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id, "
-                "created_at) VALUES (?, ?, ?, ?, NULL, 0)",
+                "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, "
+                "bytes, lease_boot_id, created_at) VALUES (?, ?, ?, ?, NULL, 0)",
                 [(owner_id, UPLOAD_SOURCE, item_uuid, len(content)) for item_uuid in item_uuids],
             )
     finally:

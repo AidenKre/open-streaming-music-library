@@ -136,81 +136,83 @@ class _StreamQualityRow extends StatelessWidget {
     WidgetRef ref,
     String newQuality,
   ) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Set stream quality to ${qualityLabel(newQuality)}?',
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Set as default:',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Persists across restarts and tells the server to pre-transcode '
-                'all tracks. Playback may experience brief startup delays until '
-                'the server finishes.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'This session only:',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 4),
-              const Text(
-                'Reverts when the app is restarted. No server-side transcoding '
-                'is triggered.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              Wrap(
-                alignment: WrapAlignment.end,
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  TextButton(
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      ref
-                          .read(settingsControlsProvider)
-                          .setStreamQualityForSession(newQuality);
-                    },
-                    child: const Text('This session only'),
-                  ),
-                  Consumer(
-                    builder: (ctx, sheetRef, _) {
-                      final canChange = sheetRef
-                          .watch(settingsControlsProvider)
-                          .canChangeServerQuality;
-                      return _offlineTooltip(
-                        canChange: canChange,
-                        child: FilledButton(
-                          onPressed: !canChange
-                              ? null
-                              : () => _setDefault(ctx, sheetRef, newQuality),
-                          child: const Text('Set as default'),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-            ],
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Set stream quality to ${qualityLabel(newQuality)}?',
+                  style: Theme.of(ctx).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Set as default:',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Persists across restarts and tells the server to '
+                  'pre-transcode all tracks. Playback may experience brief '
+                  'startup delays until the server finishes.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'This session only:',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Reverts when the app is restarted. No server-side '
+                  'transcoding is triggered.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        ref
+                            .read(settingsControlsProvider)
+                            .setStreamQualityForSession(newQuality);
+                      },
+                      child: const Text('This session only'),
+                    ),
+                    Consumer(
+                      builder: (ctx, sheetRef, _) {
+                        final canChange = sheetRef
+                            .watch(settingsControlsProvider)
+                            .canChangeServerQuality;
+                        return _offlineTooltip(
+                          canChange: canChange,
+                          child: FilledButton(
+                            onPressed: !canChange
+                                ? null
+                                : () => _setDefault(ctx, sheetRef, newQuality),
+                            child: const Text('Set as default'),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -258,9 +260,11 @@ class _DownloadQualityRow extends StatelessWidget {
                 ],
                 onChanged: (value) {
                   if (value != null) {
-                    ref
-                        .read(settingsControlsProvider)
-                        .setDownloadQuality(value);
+                    unawaited(
+                      ref
+                          .read(settingsControlsProvider)
+                          .setDownloadQuality(value),
+                    );
                   }
                 },
               ),

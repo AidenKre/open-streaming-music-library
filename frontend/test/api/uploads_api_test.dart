@@ -36,7 +36,8 @@ const _abcdefSha256 =
 const _item = '11111111-1111-4111-8111-111111111111';
 const _batch = '22222222-2222-4222-8222-222222222222';
 const _frozenForAbort =
-    '{"batch_uuid":"$_batch","items":[{"item_uuid":"$_item","filename":"a","byte_length":6,"sha256":"$_abcdefSha256"}]}';
+    '{"batch_uuid":"$_batch","items":[{"item_uuid":"$_item","filename":"a",'
+    '"byte_length":6,"sha256":"$_abcdefSha256"}]}';
 
 Map<String, dynamic> _itemJson({String state = 'allocated'}) => {
   ...itemJson(
@@ -182,8 +183,11 @@ void main() {
               },
             ),
             'getBatch' => (200, _batchJson()),
-            'listBatches' => (200, {'batches': [], 'next_after': null}),
-            'listItems' => (200, {'items': [], 'next_after': null}),
+            'listBatches' => (
+              200,
+              {'batches': <dynamic>[], 'next_after': null},
+            ),
+            'listItems' => (200, {'items': <dynamic>[], 'next_after': null}),
             'usage' => (200, _usageJson()),
             _ => (200, _itemJson()),
           };

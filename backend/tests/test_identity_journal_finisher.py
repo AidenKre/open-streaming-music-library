@@ -87,7 +87,7 @@ def test_an_in_place_row_whose_temp_still_exists_is_replayed_onto_the_master(tmp
     assert _tag_write_marked(_identity(db, track.uuid_id))
 
 
-# --- the worker runs it when idle -------------------------------------------------------------------
+# --- the worker runs it when idle -----------------------------------------------------------------
 
 
 def test_the_idle_worker_runs_the_finisher(tmp_path):

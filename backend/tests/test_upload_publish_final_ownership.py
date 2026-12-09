@@ -613,7 +613,8 @@ def test_a_busy_owner_read_while_a_refusal_is_judged_is_a_retry(db, music, monke
     commit, _work, final = _linked_prepared(db, music)
     sql(
         db,
-        "UPDATE upload_commit_journal SET state = 'moved' WHERE owner_id = ? AND operation_uuid = ?",
+        "UPDATE upload_commit_journal SET state = 'moved' WHERE owner_id = ? AND "
+        "operation_uuid = ?",
         (commit["owner_id"], commit["op"]),
     )
 

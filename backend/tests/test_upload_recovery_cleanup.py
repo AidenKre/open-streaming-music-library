@@ -215,7 +215,8 @@ def test_an_import_journal_pointing_outside_the_owners_stage_removes_nothing(wor
     for column in ("source_path", "work_path"):
         sql(
             world.db,
-            f"UPDATE upload_commit_journal SET {column} = ? WHERE owner_id = ? AND operation_uuid = ?",
+            f"UPDATE upload_commit_journal SET {column} = ? WHERE owner_id = ? AND "
+            "operation_uuid = ?",
             (str(staged["source"]), commit["owner_id"], commit["op"]),
         )
     sql(
@@ -236,7 +237,8 @@ def test_an_imported_source_recorded_outside_the_owners_stage_is_never_removed(w
     commit = world.crash_at("after_insert_commit")
     sql(
         world.db,
-        "UPDATE upload_commit_journal SET source_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+        "UPDATE upload_commit_journal SET source_path = ? WHERE owner_id = ? AND "
+        "operation_uuid = ?",
         (str(staged["source"]), commit["owner_id"], commit["op"]),
     )
     sql(
@@ -287,7 +289,8 @@ def test_a_crash_inside_the_preflight_conflict_clean_up_is_finished(world, bysta
 
 
 def _placed_conflict(world, commit):
-    """A duplicate_conflict journal from the insert transaction: final file placed, kept in the journal."""
+    """A duplicate_conflict journal from the insert transaction: final file
+    placed, kept in the journal."""
     world.crash_at("after_work_unlink", commit)
     row = journal(world.db, commit)
     sql(

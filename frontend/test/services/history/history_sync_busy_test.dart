@@ -103,7 +103,8 @@ void main() {
   Future<int> pendingCount() async =>
       (await db
               .customSelect(
-                'SELECT COUNT(*) AS n FROM history_events WHERE pending_upload = 1',
+                'SELECT COUNT(*) AS n FROM history_events '
+                'WHERE pending_upload = 1',
               )
               .getSingle())
           .read<int>('n');

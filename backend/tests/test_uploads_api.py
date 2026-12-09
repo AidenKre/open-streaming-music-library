@@ -103,9 +103,10 @@ def test_an_allocation_persists_the_caller_s_rows_and_a_receipt(client):
     ) == [(admin, body["batch_uuid"], None, NOW, NOW)]
     assert sql_rows(
         client,
-        "SELECT owner_id, item_uuid, batch_uuid, parent_item_uuid, kind, filename, selection_index, "
-        "member_order_key, expected_bytes, expected_sha256, received_bytes, state, review_version, "
-        "cancel_requested, created_at, updated_at, progress_at FROM upload_items ORDER BY selection_index",
+        "SELECT owner_id, item_uuid, batch_uuid, parent_item_uuid, kind, "
+        "filename, selection_index, member_order_key, expected_bytes, expected_sha256, "
+        "received_bytes, state, review_version, cancel_requested, created_at, updated_at, "
+        "progress_at FROM upload_items ORDER BY selection_index",
     ) == [
         (
             admin,
@@ -487,8 +488,8 @@ def test_a_batch_id_used_by_another_kind_of_operation_is_a_409(client):
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
         conn.execute(
-            "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at) "
-            "VALUES (?, ?, 'upload_commit', ?, 1)",
+            "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, "
+            "request_hash, created_at) VALUES (?, ?, 'upload_commit', ?, 1)",
             (admin, uid(0, space=2), "0" * 64),
         )
         conn.commit()
@@ -513,8 +514,8 @@ def test_another_users_batch_item_and_operation_ids_allocate_fresh_for_me(client
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
         conn.execute(
-            "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at) "
-            "VALUES (?, ?, 'upload_commit', ?, 1)",
+            "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, "
+            "request_hash, created_at) VALUES (?, ?, 'upload_commit', ?, 1)",
             (sam, uid(9, space=2), "0" * 64),
         )
         conn.commit()
@@ -606,8 +607,8 @@ def test_an_expanded_archive_is_not_counted_but_its_children_are(client):
     )
     sql_exec(
         client,
-        "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = filename, state = 'validating'"
-        " WHERE item_uuid IN (?, ?)",
+        "UPDATE upload_items SET parent_item_uuid = ?, member_order_key = filename, "
+        "state = 'validating' WHERE item_uuid IN (?, ?)",
         (uid(1), uid(2), uid(3)),
     )
 
@@ -1057,9 +1058,9 @@ def add_zip_children(client, parent_uuid, children):
         ).fetchone()
         conn.execute("UPDATE upload_items SET kind = 'zip' WHERE item_uuid = ?", (parent_uuid,))
         conn.executemany(
-            "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, parent_item_uuid, filename, "
-            "selection_index, member_order_key, state, created_at, updated_at, progress_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, 'allocated', ?, ?, ?)",
+            "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+            "parent_item_uuid, filename, selection_index, member_order_key, state, created_at, "
+            "updated_at, progress_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'allocated', ?, ?, ?)",
             [
                 (
                     owner,
@@ -1234,7 +1235,8 @@ def test_the_items_of_an_unknown_or_foreign_batch_answer_the_same_404(client):
 def item_row(client, item_uuid):
     [row] = sql_rows(
         client,
-        "SELECT state, updated_at, progress_at, cancel_requested FROM upload_items WHERE item_uuid = ?",
+        "SELECT state, updated_at, progress_at, cancel_requested FROM upload_items "
+        "WHERE item_uuid = ?",
         (item_uuid,),
     )
     return row
@@ -1298,7 +1300,9 @@ OTHER_STATES = {
     "committing": "",
     "expired": "",
     "imported": ", result_track_uuid = 'feedface-0000-4000-8000-000000000001', result_revision = 3",
-    "duplicate": ", result_track_uuid = 'feedface-0000-4000-8000-000000000001', duplicate_kind = 'exact'",
+    "duplicate": (
+        ", result_track_uuid = 'feedface-0000-4000-8000-000000000001', duplicate_kind = 'exact'"
+    ),
 }
 
 

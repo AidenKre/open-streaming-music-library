@@ -459,7 +459,8 @@ def ionice_home(tmp_path_factory):
         '  echo "ionice: ioprio_set failed: Operation not permitted" >&2\n'
         "  exit 1\n"
         "fi\n"
-        f'if [ "$mode" = answer-check ] && [ "$2" = {shlex.quote(sys.executable)} ]; then exit 0; fi\n'
+        f'if [ "$mode" = answer-check ] && [ "$2" = {shlex.quote(sys.executable)} '
+        "]; then exit 0; fi\n"
         "shift\n"
         'exec "$@"\n'
     )

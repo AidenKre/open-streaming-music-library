@@ -210,7 +210,7 @@ def test_another_constraint_is_not_reported_as_a_taken_path(db):
         _edit_moves_it(db, track.uuid_id, NFC)
 
 
-# --- the two questions answer as the per-row comparison did -------------------------------------------
+# --- the two questions answer as the per-row comparison did ---------------------------------------
 
 
 def _per_row_fold(text: str) -> str:
@@ -439,7 +439,7 @@ def test_a_folders_tracks_come_with_their_stored_audio_hash(db):
     ]
 
 
-# --- no statement writes the path without its fold ----------------------------------------------------
+# --- no statement writes the path without its fold ------------------------------------------------
 
 TABLE = r"(?:main\.)?\"?tracks\"?"
 UPDATES = re.compile(rf"\bupdate\s+(?:or\s+\w+\s+)?{TABLE}\s+set\b", re.I)
@@ -581,7 +581,8 @@ def test_the_inventory_sees_a_statement_that_forgets_the_fold():
     )
     assert _writes_path(forgetful) and not _writes_column(forgetful, SIZE_COLUMN)
     assert not _writes_column(
-        '"INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold) VALUES (?, ?, ?, ?)"',
+        '"INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold) '
+        'VALUES (?, ?, ?, ?)"',
         SIZE_COLUMN,
     )
     assert _writes_column(

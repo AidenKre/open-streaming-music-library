@@ -179,7 +179,7 @@ void main() {
       ('uuid_id missing', _without(_track(), 'uuid_id')),
       ('uuid_id not a string', _track({'uuid_id': 1})),
       ('metadata missing', _without(_track(), 'metadata')),
-      ('metadata not an object', _track({'metadata': []})),
+      ('metadata not an object', _track({'metadata': <dynamic>[]})),
       ('created_at missing', _without(_track(), 'created_at')),
       ('last_updated a string', _track({'last_updated': '2000'})),
       ('revision missing', _without(_track(), 'revision')),
@@ -257,7 +257,7 @@ void main() {
 
     for (final (label, json) in <(String, Map<String, dynamic>)>[
       ('changes missing', _without(page(), 'changes')),
-      ('changes not a list', page({'changes': {}})),
+      ('changes not a list', page({'changes': <dynamic, dynamic>{}})),
       (
         'a change not an object',
         page({

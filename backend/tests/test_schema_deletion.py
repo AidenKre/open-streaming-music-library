@@ -56,7 +56,8 @@ def _seed_upload_rows(conn: sqlite3.Connection) -> None:
     a receipt, a reservation and a finished commit journal."""
     for owner, track in ((1, "u-sam-2"), (2, "u-alex-2")):
         conn.execute(
-            "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at) VALUES (?, ?, 'upload', 800, 810)",
+            "INSERT INTO upload_batches (owner_id, batch_uuid, label, created_at, updated_at) "
+            "VALUES (?, ?, 'upload', 800, 810)",
             (owner, SHARED_BATCH),
         )
         conn.execute(
@@ -266,13 +267,13 @@ def job(fresh):
 
 def test_a_new_item_is_pending_not_cancelled_and_unleased(job):
     job.execute(
-        "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, position, base_revision) "
-        "VALUES (1, ?, ?, 0, 5)",
+        "INSERT INTO deletion_job_items (owner_id, operation_uuid, uuid_id, "
+        "position, base_revision) VALUES (1, ?, ?, 0, 5)",
         (DELETION_OP, TRACK),
     )
     row = job.execute(
-        "SELECT status, cancel_requested, lease_boot_id, error_code, tombstone_revision, detail_json "
-        "FROM deletion_job_items"
+        "SELECT status, cancel_requested, lease_boot_id, error_code, "
+        "tombstone_revision, detail_json FROM deletion_job_items"
     ).fetchone()
     assert row == ("pending", 0, None, None, None, None)
 

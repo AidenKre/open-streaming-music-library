@@ -157,7 +157,11 @@ void main() {
         );
       case 'GET /history/changes':
         return http.Response(
-          jsonEncode({'events': [], 'nextCursor': null, 'latestRevision': 0}),
+          jsonEncode({
+            'events': <dynamic>[],
+            'nextCursor': null,
+            'latestRevision': 0,
+          }),
           200,
           headers: json,
         );

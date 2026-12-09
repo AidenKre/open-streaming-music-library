@@ -56,7 +56,10 @@ Map<String, dynamic> _body({bool writeTags = false, int version = 1}) => {
   'base_review_version': version,
   'edits': <String, Object?>{},
   'write_tags': writeTags,
-  'acknowledged_duplicates': {'library_tracks': [], 'staged_items': []},
+  'acknowledged_duplicates': {
+    'library_tracks': <dynamic>[],
+    'staged_items': <dynamic>[],
+  },
 };
 
 void main() {

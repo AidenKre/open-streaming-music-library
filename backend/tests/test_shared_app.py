@@ -104,7 +104,8 @@ def test_a_lock_left_held_fails_the_put_back_with_a_clear_message(shared, monkey
         holder.join()
 
     assert str(failed.value) == (
-        "the shared app's database is still locked by the test that just ran: it left a transaction open"
+        "the shared app's database is still locked by the test that just ran: it left "
+        "a transaction open"
     )
     with restored_after(shared) as client:
         assert client.get("/settings/integrations/lastfm").status_code == 200

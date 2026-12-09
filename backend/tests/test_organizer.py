@@ -478,9 +478,9 @@ class TestOrganizer:
         assert len(warnings) == 1
         assert warnings[0].startswith('Cover art of "file.mp3" of user ')
         assert (
-            "(OperationalError); the track is imported without it and its art is read again at the next start"
-            in warnings[0]
-        )
+            "(OperationalError); the track is imported without it and its art is read "
+            "again at the next start"
+        ) in warnings[0]
 
     @pytest.mark.parametrize(
         "error, file_name, shown_name, reason",
@@ -545,7 +545,8 @@ class TestOrganizer:
         assert len(warnings) == 1
         assert warnings[0].startswith(f'Art of "{shown_name}" of user ')
         assert warnings[0].endswith(
-            f"{reason}; the track is imported without it and its art is read again at the next start"
+            f"{reason}; the track is imported without it and its art is read "
+            "again at the next start"
         )
         assert "BytesIO" not in "".join(r.getMessage() for r in caplog.records)
 
@@ -595,7 +596,10 @@ class TestOrganizer:
         assert identity_calls == []
         assert file_path.exists()
         assert [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING] == [
-            "could not move a file: the import folder and the music library are on different filesystems"
+            (
+                "could not move a file: the import folder and the music library are on "
+                "different filesystems"
+            )
         ]
 
     def test_organize__archive_member_on_another_device_than_the_library__names_the_unpack_folder(
@@ -1777,8 +1781,9 @@ class TestAHashFailureOnATakenNameIsRetried:
     now (the decoder cannot run, a time-out, a kill, an unexpected error, an
     I/O error), the import is an environmental failure retried later: nothing
     is placed, no numbered name is taken, the source stays. Only a file the
-    identity code classes as unreadable for good (identity_reasons.is_content_failure, an unsupported
-    codec, ffprobe refusing it) still lets the bytes decide."""
+    identity code classes as unreadable for good
+    (identity_reasons.is_content_failure, an unsupported codec, ffprobe
+    refusing it) still lets the bytes decide."""
 
     OUTSIDE: ClassVar = ["tool_missing", "timeout", "killed", "internal_error", None]
 

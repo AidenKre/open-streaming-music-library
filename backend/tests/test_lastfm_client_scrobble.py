@@ -129,8 +129,9 @@ def test_names_and_counts_are_read_case_insensitively():
     rows = _rows(100, 200)
     reply = xml_reply(
         '<LFM STATUS="ok"><Scrobbles Accepted="1" Ignored="1">'
-        '<Scrobble><Timestamp> 200 </Timestamp><IgnoredMessage Code="2"></IgnoredMessage></Scrobble>'
-        '<SCROBBLE><TIMESTAMP>100</TIMESTAMP><IGNOREDMESSAGE CODE="0"></IGNOREDMESSAGE></SCROBBLE>'
+        "<Scrobble><Timestamp> 200 </Timestamp><IgnoredMessage "
+        'Code="2"></IgnoredMessage></Scrobble><SCROBBLE><TIMESTAMP>100</TIMESTAMP><IGNOREDMESSAGE '
+        'CODE="0"></IGNOREDMESSAGE></SCROBBLE>'
         "</Scrobbles></LFM>"
     )
 

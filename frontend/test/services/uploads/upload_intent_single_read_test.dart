@@ -112,27 +112,25 @@ void main() {
   Future<void> verify() =>
       verifyGate(h.gate, url: 'http://test', instanceId: h.instanceId);
 
-  test(
-    "Cancel on one item of 100 reads that item's row twice (before and after its write) and no other row",
-    () async {
-      await harness();
-      h.offline = true; // no pass reads anything
-      await insertHundred();
-      // The pruning pass at start reads the ids the intents reference; it
-      // has ended before the Cancel is counted (the harness waits for it).
-      counter.counting = true;
-      try {
-        await h.manager.cancel('i-50');
-      } finally {
-        counter.counting = false;
-      }
-      // The read before the write and the read-back after it (the read-back
-      // decides whether the file stays marked as cancel-requested).
-      expect(counter.rows, 2);
-      expect((await h.states())['i-50'], 'cancelling');
-      expect((await h.states())['i-49'], 'allocated');
-    },
-  );
+  test("Cancel on one item of 100 reads that item's row twice (before "
+      "and after its write) and no other row", () async {
+    await harness();
+    h.offline = true; // no pass reads anything
+    await insertHundred();
+    // The pruning pass at start reads the ids the intents reference; it
+    // has ended before the Cancel is counted (the harness waits for it).
+    counter.counting = true;
+    try {
+      await h.manager.cancel('i-50');
+    } finally {
+      counter.counting = false;
+    }
+    // The read before the write and the read-back after it (the read-back
+    // decides whether the file stays marked as cancel-requested).
+    expect(counter.rows, 2);
+    expect((await h.states())['i-50'], 'cancelling');
+    expect((await h.states())['i-49'], 'allocated');
+  });
 
   test("the review's draft of one item of 100 reads one intent row", () async {
     await harness();
@@ -304,7 +302,10 @@ void main() {
       if (counter.recording) {
         counter.readsAtFirstItemPage ??= counter.reads.length;
       }
-      return UploadItemPage.fromJson({'items': [], 'next_after': null});
+      return UploadItemPage.fromJson({
+        'items': <dynamic>[],
+        'next_after': null,
+      });
     };
     await verify();
     // Entering the page lists the server's work once: not what is measured.
@@ -348,7 +349,10 @@ void main() {
         if (counter.recording) {
           counter.readsAtFirstItemPage ??= counter.reads.length;
         }
-        return UploadItemPage.fromJson({'items': [], 'next_after': null});
+        return UploadItemPage.fromJson({
+          'items': <dynamic>[],
+          'next_after': null,
+        });
       };
       await verify();
 
@@ -455,7 +459,7 @@ void main() {
       runId: run.runId,
     );
     h.api.onListItems = (batch, after) async =>
-        UploadItemPage.fromJson({'items': [], 'next_after': null});
+        UploadItemPage.fromJson({'items': <dynamic>[], 'next_after': null});
     Future<String> runState() async =>
         (await h.runs.forBinding(h.token)).single.state;
     await verify();
@@ -496,7 +500,7 @@ void main() {
     await insertMany(300, prefix: 'done', batch: 'b-done', state: 'imported');
     await insertMany(3, prefix: 'f', batch: 'b-gone', state: 'failed');
     h.api.onListItems = (batch, after) async =>
-        UploadItemPage.fromJson({'items': [], 'next_after': null});
+        UploadItemPage.fromJson({'items': <dynamic>[], 'next_after': null});
     await verify();
 
     counter.recording = true;

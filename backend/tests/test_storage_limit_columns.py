@@ -159,7 +159,8 @@ def test_the_owners_usage_gives_the_default_after_the_default_is_set_again(db):
 def test_the_owners_usage_ignores_a_limit_left_in_the_user_settings(db):
     with db._connection(commit=True) as c:
         c.execute(
-            "INSERT INTO user_settings (user_id, key, value) VALUES (?, 'storage_limit_bytes', '5')",
+            "INSERT INTO user_settings (user_id, key, value) VALUES (?, "
+            "'storage_limit_bytes', '5')",
             (db.owner_id,),
         )
     usage = db.owner_usage(owner_id=db.owner_id, default_limit_bytes=99)

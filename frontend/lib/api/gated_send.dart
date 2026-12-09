@@ -64,9 +64,9 @@ bool _allowedNow(ServerBindingGate gate, Uri? url) =>
     gate.isVerifiedNow && (url == null || gate.allowsTokenTo(url));
 
 /// Waits, within the gate's one bound ([ServerBindingGate.waitWithinBound],
-/// [ServerBindingGate.tokenWaitBound]), until the gate is verified now (and allowed for
-/// the url), publishes a settled negative state (different server, no
-/// session, signed out) or closes. A failed probe that is retried
+/// [ServerBindingGate.tokenWaitBound]), until the gate is verified now (and
+/// allowed for the url), publishes a settled negative state (different server,
+/// no session, signed out) or closes. A failed probe that is retried
 /// ([BindingUnverified]) keeps the wait going, inside the same bound.
 Future<void> _awaitPendingVerdict(ServerBindingGate gate, Uri? url) =>
     gate.waitWithinBound(
@@ -137,7 +137,7 @@ Future<T> sendWhenVerified<T>(
     if (!signal.isCompleted) signal.complete();
   }
 
-  abortTrigger?.then((_) => fire(), onError: (Object _) => fire());
+  unawaited(abortTrigger?.then((_) => fire(), onError: (Object _) => fire()));
   final verified = gate.awaitVerified();
   if (abortTrigger == null) {
     await verified;

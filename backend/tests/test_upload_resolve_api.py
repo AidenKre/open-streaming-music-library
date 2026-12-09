@@ -306,7 +306,8 @@ def test_a_zip_member_ended_as_duplicate_writes_no_row(env):
     )
     sql(
         env.db,
-        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = ? AND item_uuid = ?",
+        "UPDATE upload_items SET kind = 'zip', state = 'expanded' WHERE owner_id = "
+        "? AND item_uuid = ?",
         (env.admin, parent["item_uuid"]),
     )
     member = stage_item(

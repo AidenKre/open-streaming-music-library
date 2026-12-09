@@ -120,8 +120,8 @@ def test_a_finally_failed_exact_layer_fails_the_print_too(db, music, fp_state):
     )
     sql(
         db,
-        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, item_count, data) "
-        "VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
+        "INSERT INTO track_audio_fingerprint (uuid_id, backend, algorithm, duration_s, "
+        "item_count, data) VALUES (?, 'fpcalc', 'chromaprint-1', 9.0, 1, x'00000000')",
         (uuid_id,),
     )
     compute = FakeCompute()

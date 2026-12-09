@@ -156,7 +156,8 @@ def committing(db, music, pair):
         final = library_root(db, music, c["owner_id"]) / f"{c['track']}.flac"
         sql(
             db,
-            "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND operation_uuid = ?",
+            "UPDATE upload_commit_journal SET final_path = ? WHERE owner_id = ? AND "
+            "operation_uuid = ?",
             (str(final), c["owner_id"], c["op"]),
         )
     return commits

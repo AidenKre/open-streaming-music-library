@@ -212,7 +212,10 @@ def test_the_status_summary_reads_only_the_owners_rows_from_the_owner_index(db):
         # The newest problems: the sort is over this user's problem rows done
         # since done_since, which retention keeps short.
         [
-            "SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner (owner_id=? AND status=?)",
+            (
+                "SEARCH scrobble_outbox USING INDEX idx_scrobble_outbox_owner "
+                "(owner_id=? AND status=?)"
+            ),
             "USE TEMP B-TREE FOR ORDER BY",
         ],
         # The newest sent time.

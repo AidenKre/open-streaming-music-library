@@ -36,9 +36,10 @@ def _seed_idle_item(db_path, owner, item="7a1f0d2e-1b2c-4d3e-8f4a-5b6c7d8e9f01")
                 (owner, batch),
             )
             conn.execute(
-                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, filename, selection_index,"
-                " expected_bytes, expected_sha256, state, created_at, updated_at, progress_at)"
-                " VALUES (?, ?, ?, 'a.flac', 0, 1, ?, 'allocated', 1, 1, 1)",
+                "INSERT INTO upload_items (owner_id, item_uuid, batch_uuid, "
+                "filename, selection_index, expected_bytes, expected_sha256, state, created_at, "
+                "updated_at, progress_at) VALUES (?, ?, ?, 'a.flac', 0, 1, ?, "
+                "'allocated', 1, 1, 1)",
                 (owner, item, batch, "0" * 64),
             )
     finally:

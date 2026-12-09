@@ -44,7 +44,7 @@ from tests.track_editor_fixtures import _db
 
 OPERATOR = "uvicorn.error"
 
-# --- the fake reader --------------------------------------------------------------------------------
+# --- the fake reader ------------------------------------------------------------------------------
 
 _COLUMNS = {  # audio id -> (codec, bitrate, sample rate): distinct, so a refresh is visible
     "A": ("aac", 200.0, 48000),
@@ -85,7 +85,7 @@ def fake_read(path):
     return AudioReading(PROBE_OK, meta, exact)
 
 
-# --- the world --------------------------------------------------------------------------------------
+# --- the world ------------------------------------------------------------------------------------
 
 
 @dataclass
@@ -300,7 +300,7 @@ def _regular_files(tmp):
     }
 
 
-# --- the expectation of one state ------------------------------------------------------------------
+# --- the expectation of one state -----------------------------------------------------------------
 
 
 @dataclass
@@ -382,7 +382,7 @@ def settle(tmp_path, kwargs, expect, caplog=None):
     return w
 
 
-# --- the state table: relocate edit (rows 1-16) -----------------------------------------------------
+# --- the state table: relocate edit (rows 1-16) ---------------------------------------------------
 
 A_OLD, A_NEW, A_TEMP = b"A|old", b"A|new", b"A|temp"
 F_OLD, C_NEW, C_TEMP = b"F|old", b"C|new", b"C|temp"
@@ -703,7 +703,7 @@ def test_a_second_owners_leftover_becomes_their_track_under_their_root(tmp_path)
     )
 
 
-# --- the content rule ------------------------------------------------------------------------------
+# --- the content rule -----------------------------------------------------------------------------
 
 
 def test_other_audio_at_the_other_path_becomes_a_track_with_its_own_metadata(tmp_path):
@@ -842,7 +842,7 @@ def test_row_is_kept_when_the_root_is_a_link_to_nothing(tmp_path, caplog):
     assert any(f"journal entry {w.entry_id} for track {w.uuid} kept" in line for line in lines)
 
 
-# --- the recovered name -----------------------------------------------------------------------------
+# --- the recovered name ---------------------------------------------------------------------------
 
 
 def test_d7_a_copy_placed_under_the_recovered_name_is_the_tracks_file(tmp_path):
@@ -873,7 +873,7 @@ def test_k2_when_the_recovered_name_is_taken_too_the_row_is_kept_and_the_next_st
     assert w.paths["R"].read_bytes() == C_TEMP
 
 
-# --- the startup durable point ----------------------------------------------------------------------
+# --- the startup durable point --------------------------------------------------------------------
 
 
 def test_startup_deletes_only_after_a_durable_point(tmp_path, monkeypatch):
@@ -922,7 +922,7 @@ def test_k1_a_failed_startup_durable_point_keeps_the_row_and_deletes_nothing(
     assert not w.paths["O"].exists() and _rows(w) == []
 
 
-# --- rows are independent; logs carry no path -------------------------------------------------------
+# --- rows are independent; logs carry no path -----------------------------------------------------
 
 
 def test_one_row_whose_reading_fails_never_blocks_the_others(tmp_path):

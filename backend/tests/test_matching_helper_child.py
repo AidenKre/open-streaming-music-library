@@ -278,7 +278,8 @@ def test_a_child_killed_during_a_request_ends_its_exchange_and_the_reply_is_lost
     assert not child._exchange.is_alive()
 
 
-def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound():
+# Reason: the test name alone is over the line limit
+def test_a_child_that_never_answers_times_out_and_its_kill_ends_the_exchange_within_the_join_bound():  # noqa: E501
     _ctx, child, _initializer, here, _there, process = _start_child()
 
     reply = child.apply_async(_double, (1,))

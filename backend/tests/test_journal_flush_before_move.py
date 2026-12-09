@@ -68,7 +68,7 @@ def _row_ids(db):
     return [e["id"] for e in db.list_journal_entries()]
 
 
-# --- the moving tag edit ---------------------------------------------------------------------------
+# --- the moving tag edit --------------------------------------------------------------------------
 
 
 @pytest.mark.requires_ffmpeg
@@ -122,7 +122,7 @@ def test_a_moving_edit_whose_first_flush_failed_goes_ahead_and_logs_one_line(
     assert str(tmp_path) not in line and audio.name not in line and "Art" not in line
 
 
-# --- the path-changing conversion ------------------------------------------------------------------
+# --- the path-changing conversion -----------------------------------------------------------------
 
 
 def _flac_track(tmp_path):
@@ -187,7 +187,7 @@ def test_a_conversion_whose_first_flush_failed_goes_ahead_and_logs_one_line(
     assert str(tmp_path) not in line and "song" not in line
 
 
-# --- startup recovery ------------------------------------------------------------------------------
+# --- startup recovery -----------------------------------------------------------------------------
 
 
 def _two_rows_that_need_no_point_of_their_own(tmp_path):

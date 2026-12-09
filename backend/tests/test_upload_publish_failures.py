@@ -367,7 +367,8 @@ def test_a_server_made_commit_that_ends_in_a_conflict_has_no_hold_reason(db, mus
     sql(db, "UPDATE trackmetadata SET title = 'Another song' WHERE uuid_id = ?", (other,))
     sql(
         db,
-        "UPDATE upload_commit_journal SET state = 'prepared' WHERE owner_id = ? AND operation_uuid = ?",
+        "UPDATE upload_commit_journal SET state = 'prepared' WHERE owner_id = ? AND "
+        "operation_uuid = ?",
         (commit["owner_id"], commit["op"]),
     )
 

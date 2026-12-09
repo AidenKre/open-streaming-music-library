@@ -477,7 +477,8 @@ class TestGetChanges:
         with db._connection(commit=True) as conn:
             conn.execute(
                 f"INSERT INTO tracks (uuid_id, {PATH_COLUMNS}, created_at, "
-                f"last_updated, revision, owner_id) VALUES ('final-orphan', {PATH_MARKS}, 0, 0, 2, ?)",
+                "last_updated, revision, owner_id) VALUES ('final-orphan', "
+                f"{PATH_MARKS}, 0, 0, 2, ?)",
                 (*path_values("/o"), client.app.state.admin_user_id),
             )
             conn.execute("UPDATE revision_counter SET value = 2 WHERE id = 0")

@@ -215,9 +215,9 @@ def test_figures_older_than_three_intervals_add_the_stale_line(db, settings, tmp
         f"The figures are {age} s old: the server may not be running, or its work monitor "
         "could not measure (see the server's log)."
     )
-    assert (
-        result.out.splitlines()[-2]
-        == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={age}"
+    assert result.out.splitlines()[-2] == (
+        "budget=2 base=unknown playback=unknown other_load=unknown "
+        f"hard_maximum=4 taken_s_ago={age}"
     )
 
 
@@ -227,9 +227,9 @@ def test_figures_of_exactly_three_intervals_or_less_add_no_stale_line(db, settin
     result = run_cli(settings, tmp_path, "work", "status")
 
     assert "may not be running" not in result.out
-    assert (
-        result.out.splitlines()[-1]
-        == f"budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 taken_s_ago={3 * MONITOR_INTERVAL_S}"
+    assert result.out.splitlines()[-1] == (
+        "budget=2 base=unknown playback=unknown other_load=unknown hard_maximum=4 "
+        f"taken_s_ago={3 * MONITOR_INTERVAL_S}"
     )
 
 
