@@ -16,8 +16,6 @@ jobs:
   guard:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Reports without blocking until branch protection requires it.
-    continue-on-error: true
     defaults:
       run:
         shell: bash

@@ -37,7 +37,6 @@ jobs:
         working-directory: .
         run: make full-tools
       - run: uv run --locked ruff format --check .
-        continue-on-error: true
       - run: uv run --locked ruff check --output-format=github .
         continue-on-error: true
       - run: uv run --locked pyright
@@ -67,7 +66,6 @@ jobs:
       # Tracked files only, before build_runner: the generated files follow the
       # generator's own formatter.
       - run: git ls-files -z '*.dart' | xargs -0 dart format --output=none --set-exit-if-changed
-        continue-on-error: true
       - run: dart run build_runner build --delete-conflicting-outputs
       - run: flutter analyze --fatal-infos
         continue-on-error: true

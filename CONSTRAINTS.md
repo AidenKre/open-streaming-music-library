@@ -30,6 +30,8 @@ the full rules.
 - Tests, lint, format and types for `tools/`
 - Lock files match
 - No secrets (gitleaks)
+- Formatting of the server and app code
+- The floor guard
 
 ## Changing the bar
 A change to a bar file (listed in `tools/floor_guard.py`; this file is one), a
