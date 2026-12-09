@@ -42,9 +42,7 @@ select = [
     "E", "W", "F", "I", "UP", "B", "BLE", "S", "C4", "SIM", "RET", "PIE", "PERF", "RUF",
     "ERA001", "PGH003", "PGH004", "PLE", "PLW", "EXE", "T20",
 ]
-ignore = [
-    "E501", # ruff format wraps code; this would mostly flag long comments and strings
-]
+ignore = []
 
 [tool.ruff.format]
 quote-style = "double"
