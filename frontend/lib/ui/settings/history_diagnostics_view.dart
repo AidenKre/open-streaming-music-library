@@ -79,11 +79,20 @@ String _seconds(double? value) {
 
 /// Never the track's reference: its name from
 /// [names], else [unknownTrackName].
-String _describe(HistoryEventPayload p, Map<String, String> names) =>
-    '${p.kind} · ${p.entityType} · ${names[p.entityRef] ?? unknownTrackName}\n'
-    'Occurred: ${DateTime.fromMillisecondsSinceEpoch(p.occurredAt, isUtc: true).toIso8601String()}\n'
-    '${_seconds(p.secondsPlayed)} · track length: '
-    '${p.trackLength == null ? 'unknown' : '${_secondsText(p.trackLength!)} s'}';
+String _describe(HistoryEventPayload p, Map<String, String> names) {
+  final occurred = DateTime.fromMillisecondsSinceEpoch(
+    p.occurredAt,
+    isUtc: true,
+  );
+  final length = p.trackLength == null
+      ? 'unknown'
+      : '${_secondsText(p.trackLength!)} s';
+  return '${p.kind} · ${p.entityType} · '
+      '${names[p.entityRef] ?? unknownTrackName}\n'
+      'Occurred: ${occurred.toIso8601String()}\n'
+      '${_seconds(p.secondsPlayed)} · track length: '
+      '$length';
+}
 
 class _HistorySyncDetail extends ConsumerWidget {
   const _HistorySyncDetail();

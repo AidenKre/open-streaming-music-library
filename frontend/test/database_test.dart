@@ -80,7 +80,7 @@ void main() {
 
       final companion = tracksCompanionFromDto(dto);
 
-      expect(companion.filePath, const Value.absent());
+      expect(companion.filePath, const Value<String?>.absent());
     });
   });
 
@@ -1610,17 +1610,21 @@ void main() {
           "VALUES ('t1', 'Song', 1, 1)",
       "INSERT INTO queue_sessions (id, created_at, updated_at, source_type) "
           "VALUES (1, 1, 1, 'library')",
-      "INSERT INTO queue_session_items (item_id, session_id, position, uuid_id) "
+      "INSERT INTO queue_session_items (item_id, session_id, "
+          "position, uuid_id) "
           "VALUES (1, 1, 0, 't1')",
-      "INSERT INTO queue_session_play_order (session_id, play_position, item_id) "
+      "INSERT INTO queue_session_play_order (session_id, "
+          "play_position, item_id) "
           "VALUES (1, 0, 1)",
-      "INSERT INTO pending_edits (uuid_id, values_json, write_mode, updated_at) "
+      "INSERT INTO pending_edits (uuid_id, values_json, "
+          "write_mode, updated_at) "
           "VALUES ('t1', '{}', 'db_only', 1)",
       "INSERT INTO server_binding (local_binding_id, last_base_url, bound_at) "
           "VALUES ('b1', 'http://test:8080', 1)",
       "INSERT INTO sync_cursors (stream, value) VALUES ('catalog', 5)",
       "INSERT INTO history_events (event_uuid, kind, entity_type, entity_ref, "
-          "occurred_at, pending_upload) VALUES ('e1', 'play', 'track', 't1', 1, 1)",
+          "occurred_at, pending_upload) VALUES ('e1', 'play', "
+          "'track', 't1', 1, 1)",
       "INSERT INTO local_counters (key, value) VALUES ('other', 3)",
       "INSERT INTO history_sync_failures (event_uuid, reason, failed_at) "
           "VALUES ('e1', 'invalid', 1)",
@@ -1630,7 +1634,8 @@ void main() {
           "queue_item_id, track_uuid, started_at, accumulated_micros, "
           "last_checkpoint_at, state) "
           "VALUES ('l1', 1, 1, 't1', 1, 0, 1, 'accumulating')",
-      "INSERT INTO durable_submissions (operation_uuid, kind, local_binding_id, "
+      "INSERT INTO durable_submissions (operation_uuid, kind, "
+          "local_binding_id, "
           "state, created_at, updated_at) "
           "VALUES ('o1', 'k', 'b1', 'prepared', 1, 1)",
       "INSERT INTO upload_intents (item_uuid, batch_uuid, selection_index, "
@@ -1735,33 +1740,29 @@ void main() {
     // A fresh install lands directly on the latest schema version with the
     // newest columns present (the version rules are in
     // test/database/schema_version_test.dart).
-    test(
-      'fresh database is created at the latest version with the full current shape',
-      () async {
-        final version = await db
-            .customSelect('PRAGMA user_version')
-            .getSingle();
-        expect(version.read<int>('user_version'), db.schemaVersion);
+    test('fresh database is created at the latest version with the full '
+        'current shape', () async {
+      final version = await db.customSelect('PRAGMA user_version').getSingle();
+      expect(version.read<int>('user_version'), db.schemaVersion);
 
-        for (final col in ['original_values_json', 'rejection_reason']) {
-          final hit = await db
-              .customSelect(
-                "SELECT name FROM pragma_table_info('pending_edits') "
-                'WHERE name = ?',
-                variables: [Variable.withString(col)],
-              )
-              .get();
-          expect(hit, hasLength(1), reason: 'pending_edits is missing $col');
-        }
-        final revision = await db
+      for (final col in ['original_values_json', 'rejection_reason']) {
+        final hit = await db
             .customSelect(
-              "SELECT name FROM pragma_table_info('tracks') "
-              "WHERE name = 'revision'",
+              "SELECT name FROM pragma_table_info('pending_edits') "
+              'WHERE name = ?',
+              variables: [Variable.withString(col)],
             )
             .get();
-        expect(revision, hasLength(1));
-      },
-    );
+        expect(hit, hasLength(1), reason: 'pending_edits is missing $col');
+      }
+      final revision = await db
+          .customSelect(
+            "SELECT name FROM pragma_table_info('tracks') "
+            "WHERE name = 'revision'",
+          )
+          .get();
+      expect(revision, hasLength(1));
+    });
   });
 
   group('watchPendingEditCounts', () {
@@ -1773,7 +1774,8 @@ void main() {
         // outstanding edit — it must not surface in any banner bucket.
         await db.customStatement(
           'INSERT INTO pending_edits '
-          '(uuid_id, values_json, write_mode, base_revision, status, updated_at) '
+          '(uuid_id, values_json, write_mode, '
+          'base_revision, status, updated_at) '
           "VALUES "
           "('u1', '{\"title\":\"a\"}', 'db_only', 5, 'pending', 0), "
           "('u2', '{\"title\":\"b\"}', 'db_only', 5, 'conflicted', 0), "
@@ -1796,7 +1798,8 @@ void main() {
   });
 
   group('pendingWriteMode', () {
-    test('take_server and rejected rows do not leak their write mode', () async {
+    test('take_server and rejected rows do not leak their '
+        'write mode', () async {
       // A take_server marker's write_mode is a leftover from the batch it's
       // discarding; a rejected row's edit was already reverted. Neither
       // should inform what a NEW edit's write-to-file toggle defaults to.

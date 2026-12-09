@@ -251,7 +251,7 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
       if (!running) {
         // Local work that was in progress just ended: read the figures once,
         // whatever the batch list saw.
-        if (_timer != null) refresh();
+        if (_timer != null) unawaited(refresh());
         _timer?.cancel();
         _timer = null;
       } else {
@@ -269,7 +269,7 @@ class UploadUsageNotifier extends Notifier<UploadUsage?> {
         return old != null && _inProgress(old) && !_inProgress(b);
       });
       before = now;
-      if (ended) refresh();
+      if (ended) unawaited(refresh());
     }
 
     batches.addListener(onBatches);

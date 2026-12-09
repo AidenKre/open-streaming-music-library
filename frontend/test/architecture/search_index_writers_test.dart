@@ -96,7 +96,8 @@ void main() {
     for (final sample in [
       "customStatement('UPDATE trackmetadata SET title = ?')",
       "customUpdate('insert or replace into artists (id) values (1)')",
-      'await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals(u))).write(c);',
+      'await (db.update(db.trackmetadata)..where((t) => t.uuidId.equals(u)))'
+          '.write(c);',
       'await db.into(db.albums).insert(row);',
       'batch.deleteWhere(_db.artists, (a) => a.id.equals(1));',
       'await database.into(database.trackmetadata).insert(row);',

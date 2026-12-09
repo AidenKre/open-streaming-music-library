@@ -40,7 +40,7 @@ Map<String, dynamic> _jobJson({String status = 'pending'}) => {
       'status': 'pending',
       'error': null,
       'tombstone_revision': null,
-      'details': [],
+      'details': <dynamic>[],
     },
   ],
 };
@@ -197,8 +197,8 @@ void main() {
   (int, Object?) answerFor(String name) => switch (name) {
     'preview' => (200, _previewJson()),
     'createJob' => (202, _jobJson()),
-    'listJobs' => (200, {'jobs': [], 'next_after': null}),
-    'listDuplicates' => (200, {'pairs': [], 'next_after': null}),
+    'listJobs' => (200, {'jobs': <dynamic>[], 'next_after': null}),
+    'listDuplicates' => (200, {'pairs': <dynamic>[], 'next_after': null}),
     'duplicateSummary' => (200, _summaryJson()),
     'dismissPair' ||
     'restorePair' => (200, {'uuid_a': _a, 'uuid_b': _b, 'status': 'dismissed'}),
@@ -410,8 +410,8 @@ void main() {
 
     test('the lists send after, limit and status only when given', () async {
       server.answer = (_, url) => url.path == '/tracks/deletions'
-          ? (200, {'jobs': [], 'next_after': 'c2'})
-          : (200, {'pairs': [], 'next_after': null});
+          ? (200, {'jobs': <dynamic>[], 'next_after': 'c2'})
+          : (200, {'pairs': <dynamic>[], 'next_after': null});
 
       await api.listJobs();
       final jobs = await api.listJobs(after: 'c1', limit: 100);
@@ -433,7 +433,8 @@ void main() {
     });
 
     test('listJobs sends unfinished=true only when asked for it', () async {
-      server.answer = (_, _) => (200, {'jobs': [], 'next_after': null});
+      server.answer = (_, _) =>
+          (200, {'jobs': <dynamic>[], 'next_after': null});
 
       await api.listJobs(unfinished: true);
       await api.listJobs(after: 'c1', limit: 100, unfinished: true);

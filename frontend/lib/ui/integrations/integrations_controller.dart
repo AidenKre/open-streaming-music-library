@@ -126,7 +126,8 @@ const _browserMessage = "Couldn't open your browser.";
 /// An action the binding refused: nothing was sent. The load error
 /// says why; these words only say the tap changed nothing.
 const _notConnectedYetMessage =
-    "Nothing was changed: the app wasn't connected to your server yet. Try again.";
+    "Nothing was changed: the app wasn't connected "
+    "to your server yet. Try again.";
 const _nothingChangedMessage = 'Nothing was changed.';
 
 class IntegrationsController extends ChangeNotifier

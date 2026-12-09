@@ -148,36 +148,40 @@ abstract class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   void _capture(int generation) {
     _inFlight = true;
-    captureSnapshot().then(
-      (captured) {
-        if (isStale(generation)) return;
-        final (token, first) = captured;
-        _token = token;
-        _startFreshness(generation, token);
-        if (first == null) {
-          _loadPage(generation, token, null);
-        } else {
-          _show(generation, token, first);
-        }
-      },
-      onError: (Object _) {
-        if (isStale(generation)) return;
-        _fail(() => _capture(generation));
-      },
+    unawaited(
+      captureSnapshot().then(
+        (captured) {
+          if (isStale(generation)) return;
+          final (token, first) = captured;
+          _token = token;
+          _startFreshness(generation, token);
+          if (first == null) {
+            _loadPage(generation, token, null);
+          } else {
+            _show(generation, token, first);
+          }
+        },
+        onError: (Object _) {
+          if (isStale(generation)) return;
+          _fail(() => _capture(generation));
+        },
+      ),
     );
   }
 
   void _loadPage(int generation, HistorySnapshotToken token, K? after) {
     _inFlight = true;
-    fetchPage(token, after).then(
-      (result) {
-        if (isStale(generation)) return;
-        _show(generation, token, result);
-      },
-      onError: (Object _) {
-        if (isStale(generation)) return;
-        _fail(() => _loadPage(generation, token, after));
-      },
+    unawaited(
+      fetchPage(token, after).then(
+        (result) {
+          if (isStale(generation)) return;
+          _show(generation, token, result);
+        },
+        onError: (Object _) {
+          if (isStale(generation)) return;
+          _fail(() => _loadPage(generation, token, after));
+        },
+      ),
     );
   }
 
@@ -223,7 +227,7 @@ abstract class SnapshotPagingController<R, K> extends ChangeNotifier {
 
   void _cancelLive() {
     cancelLoaded();
-    _freshness?.cancel();
+    unawaited(_freshness?.cancel());
     _freshness = null;
   }
 

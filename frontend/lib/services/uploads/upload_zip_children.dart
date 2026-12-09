@@ -76,7 +76,8 @@ class ZipChildren {
     '${formatCount(valid)} valid',
     '${formatCount(failed)} failed',
     if (skipped != null)
-      '${formatCount(skipped!)} ${skipped == 1 ? 'other file' : 'other files'} ignored',
+      '${formatCount(skipped!)} '
+          '${skipped == 1 ? 'other file' : 'other files'} ignored',
     if (checking > 0) '${formatCount(checking)} still checking',
     if (cancelled > 0) '${formatCount(cancelled)} cancelled',
   ].join(' · ');
@@ -313,10 +314,10 @@ class UploadZipChildren {
 
   /// Reads again only the pages that hold a file still being checked or
   /// imported, each from the cursor it started from, and shows the list with
-  /// those pages' rows swapped in once all answered. A page that now starts with another
-  /// item, or ends at another cursor, means the pages moved: then every page
-  /// read so far is read again. A failure keeps the list as it was and the
-  /// next tick tries again.
+  /// those pages' rows swapped in once all answered. A page that now starts
+  /// with another item, or ends at another cursor, means the pages moved: then
+  /// every page read so far is read again. A failure keeps the list as it was
+  /// and the next tick tries again.
   Future<void> _refresh(int generation) async {
     final old = _list;
     final _ReadSoFar fresh;

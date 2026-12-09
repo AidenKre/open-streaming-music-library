@@ -163,7 +163,8 @@ void main() {
         Future<int> timeOfA() async =>
             (await db
                     .customSelect(
-                      "SELECT occurred_at FROM history_events WHERE event_uuid = 'a'",
+                      "SELECT occurred_at FROM history_events "
+                      "WHERE event_uuid = 'a'",
                     )
                     .getSingle())
                 .read<int>('occurred_at');
@@ -276,7 +277,8 @@ void main() {
       // The token carries no catalog_attribution version: its counter is
       // not one of this snapshot's counters.
       await db.customStatement(
-        "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 9)",
+        "INSERT INTO local_counters (key, value) "
+        "VALUES ('catalog_attribution', 9)",
       );
       final p = pageOf(await pager.page(t, null, 5));
       expect(uuids(p), ['a', 'b']);
@@ -285,7 +287,8 @@ void main() {
     test('a carried catalogAttributionVersion is validated too', () async {
       await seed({'a': 50});
       await db.customStatement(
-        "INSERT INTO local_counters (key, value) VALUES ('catalog_attribution', 3)",
+        "INSERT INTO local_counters (key, value) "
+        "VALUES ('catalog_attribution', 3)",
       );
       final captured = await service.capture('play');
       final t = HistorySnapshotToken(
