@@ -1,4 +1,5 @@
-// Once a snapshot is shown the controller watches it with `SnapshotFreshness.watch(token, kinds:
+// Once a snapshot is shown the controller watches it with
+// `SnapshotFreshness.watch(token, kinds:
 // {'play'})`. New play events raise "new listening activity", a changed
 // counter raises "history changed"; neither replaces, reloads or reorders
 // what is shown: only Refresh does. A replaced snapshot's watch is

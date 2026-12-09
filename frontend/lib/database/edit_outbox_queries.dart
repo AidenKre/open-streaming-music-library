@@ -3,8 +3,9 @@ part of 'database.dart';
 mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
   /// A tombstoned track can never accept its unsent edits: resolve the
   /// `pending`/`conflicted` ones as rejected (visible in the banner), without
-  /// sending anything. Rows already rejected keep their own reason; `take_server`
-  /// rows are untouched. Run inside the transaction that deletes the tracks.
+  /// sending anything. Rows already rejected keep their own reason;
+  /// `take_server` rows are untouched. Run inside the transaction that deletes
+  /// the tracks.
   Future<void> rejectUnsentEditsOfDeletedTracks(List<String> uuids) =>
       (update(pendingEdits)..where(
             (t) =>
@@ -27,8 +28,8 @@ mixin _EditOutboxQueries on _$AppDatabase, _SearchIndex {
   /// Applies the touched fields of a pending edit to the local denormalized
   /// `trackmetadata` text + a targeted single-row FTS update, so the edit shows
   /// immediately. Deliberately does NOT repoint `artist_id`/`album_id` (that is
-  /// the server helper's job) — so after an artist rename the tile shows the new
-  /// text but the track stays under the old artist node until flush+sync.
+  /// the server helper's job) — so after an artist rename the tile shows the
+  /// new text but the track stays under the old artist node until flush+sync.
   Future<void> applyOptimisticTrackEdit(
     String uuidId,
     Map<String, Object?> values,

@@ -45,7 +45,8 @@ class ToyListenPager implements SnapshotPager<ListenItem, ListenKey> {
           .customSelect(
             'SELECT event_uuid, occurred_at FROM history_events '
             'WHERE kind = ? AND local_id <= ? '
-            '${after == null ? '' : 'AND (occurred_at < ? OR (occurred_at = ? AND event_uuid < ?)) '}'
+            '${after == null ? '' : 'AND (occurred_at < ? OR (occurred_at = ? '
+                      'AND event_uuid < ?)) '}'
             'ORDER BY occurred_at DESC, event_uuid DESC LIMIT ?',
             variables: [
               Variable.withString(token.filterKey as String),

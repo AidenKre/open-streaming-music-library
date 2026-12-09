@@ -29,7 +29,8 @@ class HistoryPayloadConflict implements Exception {
   final List<HistoryServerEvent> events;
   @override
   String toString() =>
-      'HistoryPayloadConflict(${events.map((e) => e.payload.eventUuid).toList()})';
+      'HistoryPayloadConflict('
+      '${events.map((e) => e.payload.eventUuid).toList()})';
 }
 
 /// Diagnostics counts.
@@ -471,7 +472,8 @@ class HistoryRepository {
   Selectable<QueryRow> _countsQuery() => _db.customSelect(
     'SELECT (SELECT COUNT(*) FROM history_events h '
     'WHERE pending_upload = 1 AND NOT EXISTS '
-    '(SELECT 1 FROM history_sync_failures f WHERE f.event_uuid = h.event_uuid)) '
+    '(SELECT 1 FROM history_sync_failures f '
+    'WHERE f.event_uuid = h.event_uuid)) '
     // Held back = a failure of an event still pending (a failure left on a
     // resolved event is not unsent history).
     'AS pending, (SELECT COUNT(*) FROM history_sync_failures f WHERE EXISTS '

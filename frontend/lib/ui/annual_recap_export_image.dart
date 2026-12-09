@@ -227,7 +227,8 @@ class RecapExportImage extends StatelessWidget {
                             SizedBox(
                               height: 22,
                               child: _text(
-                                'Generated ${formatUtcInstant(recap.generatedAtUtcMs)}. '
+                                'Generated '
+                                '${formatUtcInstant(recap.generatedAtUtcMs)}. '
                                 'All times UTC.',
                                 size: 12,
                                 color: _muted,
@@ -236,7 +237,8 @@ class RecapExportImage extends StatelessWidget {
                             SizedBox(
                               height: 22,
                               child: _text(
-                                'From your listening history on all your devices, '
+                                'From your listening history on '
+                                'all your devices, '
                                 'as synced to this one.',
                                 size: 12,
                                 color: _muted,

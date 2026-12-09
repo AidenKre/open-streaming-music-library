@@ -74,7 +74,8 @@ class PreviewUriResolution {
 /// Builds the media-token URI of a preview source, only when the binding
 /// gate allows the token to go to this server. Never logs it.
 /// A library preview prefers original but follows the device codec rule
-/// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a codec.
+/// (`LocalSourcePolicy.streamQualityForCodec`); a staged one never looks up a
+/// codec.
 class PreviewSourceUris {
   PreviewSourceUris({
     required String baseUrl,

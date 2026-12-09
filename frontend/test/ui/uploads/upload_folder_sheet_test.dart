@@ -116,7 +116,8 @@ void main() {
     await _show(tester, _walk(2, unreadableFolders: 2));
     expect(
       find.text(
-        "2 folders couldn't be read in full, so not all of their files are included.",
+        "2 folders couldn't be read in full, so not all of their "
+        "files are included.",
       ),
       findsOneWidget,
     );
@@ -124,7 +125,8 @@ void main() {
     await _show(tester, _walk(2, unreadableFolders: 1));
     expect(
       find.text(
-        "1 folder couldn't be read in full, so not all of its files are included.",
+        "1 folder couldn't be read in full, so not all of its files "
+        "are included.",
       ),
       findsOneWidget,
     );
