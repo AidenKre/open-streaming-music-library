@@ -3,7 +3,7 @@
 // local_binding_id. Every write asserts the binding inside its transaction
 // (a late write after a reset is a no-op), and every read is for one
 // binding, so rows left by an earlier sign-in are never sent.
-import 'dart:async' show Timer;
+import 'dart:async';
 import 'dart:math' show min;
 
 import 'package:drift/drift.dart'
@@ -1025,19 +1025,21 @@ class UploadIntentStore {
         gap = null;
         if (dirty && !running) start();
       });
-      select.get().then(
-        (rows) {
-          if (closed) return;
-          running = false;
-          controller.add(rows);
-          if (dirty && gap == null) start();
-        },
-        onError: (Object error, StackTrace stack) {
-          if (closed) return;
-          running = false;
-          controller.addError(error, stack);
-          if (dirty && gap == null) start();
-        },
+      unawaited(
+        select.get().then(
+          (rows) {
+            if (closed) return;
+            running = false;
+            controller.add(rows);
+            if (dirty && gap == null) start();
+          },
+          onError: (Object error, StackTrace stack) {
+            if (closed) return;
+            running = false;
+            controller.addError(error, stack);
+            if (dirty && gap == null) start();
+          },
+        ),
       );
     }
 

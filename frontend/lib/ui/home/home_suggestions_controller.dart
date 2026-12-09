@@ -107,6 +107,11 @@ class _Rail {
   /// lands (downloads have no snapshot boundary to catch it later).
   bool downloadsChanged = false;
   StreamSubscription<SnapshotStaleness>? subscription;
+
+  void cancelSubscription() {
+    unawaited(subscription?.cancel());
+    subscription = null;
+  }
 }
 
 /// Holds one frozen snapshot per rail and decides, from what each rail
@@ -189,10 +194,12 @@ class HomeSuggestionsController extends ChangeNotifier
     if (visible == _homeVisible) return;
     _homeVisible = visible;
     if (!visible) return;
-    _refresh([
-      for (final r in _visibleRails)
-        if (_rails[r]!.state is! SuggestionRailLoading) r,
-    ], _Cause.homeVisible);
+    unawaited(
+      _refresh([
+        for (final r in _visibleRails)
+          if (_rails[r]!.state is! SuggestionRailLoading) r,
+      ], _Cause.homeVisible),
+    );
   }
 
   @override
@@ -205,7 +212,7 @@ class HomeSuggestionsController extends ChangeNotifier
         _atRest(st) &&
         st.state is SuggestionRailReady &&
         !_isHidden(rail)) {
-      _refresh([rail], _Cause.ambient);
+      unawaited(_refresh([rail], _Cause.ambient));
     }
     _syncNotice(rail);
   }
@@ -224,7 +231,7 @@ class HomeSuggestionsController extends ChangeNotifier
   void _onHomeChanged() {
     if (_home.filters.downloaded == _downloadedFilter) return;
     _downloadedFilter = _home.filters.downloaded;
-    _refresh(_visibleRails.toList(), _Cause.filter);
+    unawaited(_refresh(_visibleRails.toList(), _Cause.filter));
   }
 
   void _onPreferences(AsyncValue<HomeLayoutPreferences> next) {
@@ -235,7 +242,7 @@ class HomeSuggestionsController extends ChangeNotifier
     final before = _hidden;
     _hidden = {...now};
     if (before == null) {
-      _refresh(_visibleRails.toList(), _Cause.first);
+      unawaited(_refresh(_visibleRails.toList(), _Cause.first));
       return;
     }
     final unhidden = <SuggestionRail>[];
@@ -244,8 +251,7 @@ class HomeSuggestionsController extends ChangeNotifier
       if (now.contains(id) && !before.contains(id)) {
         final st = _rails[r]!;
         st.generation++;
-        st.subscription?.cancel();
-        st.subscription = null;
+        st.cancelSubscription();
         st.snapshot = null;
         st.pending = false;
         st.state = const SuggestionRailLoading();
@@ -254,7 +260,7 @@ class HomeSuggestionsController extends ChangeNotifier
         unhidden.add(r);
       }
     }
-    _refresh(unhidden, _Cause.unhide);
+    unawaited(_refresh(unhidden, _Cause.unhide));
   }
 
   // --- New history --------------------------------------------------------
@@ -291,7 +297,7 @@ class HomeSuggestionsController extends ChangeNotifier
         _syncNotice(r);
       }
     }
-    _refresh(atRest, _Cause.ambient);
+    unawaited(_refresh(atRest, _Cause.ambient));
   }
 
   void _syncNotice(SuggestionRail rail) {
@@ -333,7 +339,7 @@ class HomeSuggestionsController extends ChangeNotifier
       currentUuid: _currentUuid,
       filter: _filters,
     );
-    if (!now.complete) _repick(rail);
+    if (!now.complete) unawaited(_repick(rail));
   }
 
   // --- Snapshots ----------------------------------------------------------
@@ -405,12 +411,12 @@ class HomeSuggestionsController extends ChangeNotifier
       st.snapshot = snapshot;
       st.pending = false;
       st.state = _ready(st, view.of(r), Object());
-      st.subscription?.cancel();
+      st.cancelSubscription();
       st.subscription = _service
           .watch(snapshot)
           .listen((s) => _onFreshness(r, s), onError: (_) {});
       _notify();
-      if (uuid != _currentUuid) _repick(r);
+      if (uuid != _currentUuid) unawaited(_repick(r));
     }
     final changed = [
       for (final r in rails)
@@ -434,7 +440,7 @@ class HomeSuggestionsController extends ChangeNotifier
   void _onCurrentTrack() {
     if (_disposed) return;
     for (final r in _visibleRails) {
-      if (_rails[r]!.snapshot != null) _repick(r);
+      if (_rails[r]!.snapshot != null) unawaited(_repick(r));
     }
   }
 
@@ -479,7 +485,7 @@ class HomeSuggestionsController extends ChangeNotifier
       sub.close();
     }
     for (final st in _rails.values) {
-      st.subscription?.cancel();
+      st.cancelSubscription();
     }
     super.dispose();
   }
