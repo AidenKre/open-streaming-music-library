@@ -4,7 +4,6 @@ child never receives content, and a child without its source is not
 retryable."""
 
 import sqlite3
-import uuid
 from pathlib import Path
 
 import pytest

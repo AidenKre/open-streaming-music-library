@@ -177,9 +177,8 @@ def no_tool_at_start(monkeypatch):
     """No app start of this module runs ffmpeg: the encoder probe answers no
     encoder at both names start-up reads it from, and the tool versions are
     already known."""
-    no_encoders = lambda: frozenset()  # noqa: E731
-    monkeypatch.setattr("app.services.probe_available_encoders", no_encoders)
-    monkeypatch.setattr("app.services.transcoder.probe_available_encoders", no_encoders)
+    monkeypatch.setattr("app.services.probe_available_encoders", frozenset)
+    monkeypatch.setattr("app.services.transcoder.probe_available_encoders", frozenset)
     monkeypatch.setattr(audio_identity, "_tool_versions_cache", "ffmpeg 7.1")
 
 
@@ -919,9 +918,12 @@ def test_a_watcher_that_cannot_start_fails_the_startup_and_the_teardown_complete
     monkeypatch.setattr(file_watcher_mod, "Observer", SecondCannotStart)
     main = configure_app(env=ALL_ON)
 
-    with caplog.at_level(logging.WARNING), pytest.raises(OSError, match="watch limit"):
-        with TestClient(main.app):
-            pass
+    with (
+        caplog.at_level(logging.WARNING),
+        pytest.raises(OSError, match="watch limit"),
+        TestClient(main.app),
+    ):
+        pass
 
     state = main.app.state
     for thread in state.encoder_coordinator._executor._threads:

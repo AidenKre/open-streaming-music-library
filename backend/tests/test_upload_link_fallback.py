@@ -371,7 +371,7 @@ def test_a_final_with_other_bytes_of_the_same_size_is_not_ours(db, music):
 
 
 def test_without_a_record_even_identical_bytes_are_not_proof(db, music):
-    _commit, row, root, work, final = _placed_row(db, music)
+    _commit, row, root, work, _ = _placed_row(db, music)
     Path(str(work) + ".place").unlink()
 
     assert _placed(music, row, root) is False
@@ -565,7 +565,7 @@ def test_the_temp_of_a_journal_whose_final_path_was_cleared_is_still_found(db, m
 
 
 def test_a_tampered_work_path_outside_the_owners_stage_is_never_trusted(db, music, tmp_path):
-    _commit, row, root, work, final = _placed_row(db, music)
+    _commit, row, root, work, _ = _placed_row(db, music)
     elsewhere = tmp_path / "elsewhere" / work.name
     elsewhere.parent.mkdir()
     os.rename(str(work) + ".place", str(elsewhere) + ".place")

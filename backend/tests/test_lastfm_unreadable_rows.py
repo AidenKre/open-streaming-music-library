@@ -30,7 +30,7 @@ LISTENED_S = 1_799_000_000
 # (stored payload, expected artist, expected track). Bytes are stored as TEXT as-is.
 UNREADABLE = {
     "lone surrogate": (
-        '{"artist": "Some Artist", "track": "\\udcff", "timestamp": %d}' % LISTENED_S,
+        f'{{"artist": "Some Artist", "track": "\\udcff", "timestamp": {LISTENED_S}}}',
         "Some Artist",
         None,
     ),
@@ -42,7 +42,7 @@ UNREADABLE = {
     "not JSON": ("this is not JSON", None, None),
     "not an object": ('["Some Artist", "Some Track"]', None, None),
     "a field that is not text": (
-        '{"artist": 5, "track": "Some Track", "timestamp": %d}' % LISTENED_S,
+        f'{{"artist": 5, "track": "Some Track", "timestamp": {LISTENED_S}}}',
         None,
         "Some Track",
     ),
@@ -189,7 +189,7 @@ def test_the_sender_fails_an_unreadable_pending_row_and_sends_the_rest(tmp_path,
         rig.db.context.database_path,
         good,
         ana,
-        '{"artist": "A", "track": "T", "timestamp": %d}' % t_good,
+        f'{{"artist": "A", "track": "T", "timestamp": {t_good}}}',
         listened_at_s=t_good,
         created_at=WALL_MS - 61_000,
     )
@@ -247,7 +247,7 @@ def test_the_sender_fails_a_row_whose_value_has_the_wrong_type(tmp_path, fields)
         rig.db.context.database_path,
         good,
         ana,
-        '{"artist": "A", "track": "T", "timestamp": %d, "duration": 200}' % t_good,
+        f'{{"artist": "A", "track": "T", "timestamp": {t_good}, "duration": 200}}',
         listened_at_s=t_good,
         created_at=WALL_MS - 61_000,
     )

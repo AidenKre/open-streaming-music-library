@@ -13,6 +13,7 @@
   pass; nothing outside the operation's own paths is ever removed."""
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -86,7 +87,7 @@ def assert_imported_and_clean(world, commit, final):
     db = world.db
     assert item_row(db, commit)["state"] == "imported"
     assert track_row(db, commit["track"])["file_path"] == final
-    assert open(final, "rb").read() == commit["content"]
+    assert Path(final).read_bytes() == commit["content"]
     assert not commit["source"].exists()
     assert not commit["work"].exists()
     assert item_row(db, commit)["source_path"] is None
@@ -365,7 +366,7 @@ def test_a_crash_after_a_failure_journal_is_cleaned_and_the_unrelated_file_kept(
     world.recover()
     world.recover()
 
-    assert open(final, "rb").read() == b"someone else's file"
+    assert Path(final).read_bytes() == b"someone else's file"
     assert not commit["work"].exists()
     assert purposes(world.db, commit) == ["upload_source"]
     assert art_ids(world.db) == []

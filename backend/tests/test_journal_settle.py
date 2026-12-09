@@ -177,11 +177,11 @@ def world(
     staging.mkdir()
     edit = intent in ("relocate", "inplace")
     if intent == "relocate":
-        O, N = root / "Old" / "song.m4a", root / "New" / "song.m4a"
+        path_o, path_n = root / "Old" / "song.m4a", root / "New" / "song.m4a"
     elif intent == "convert":
-        O, N = root / "Art" / "song.flac", root / "Art" / "song.m4a"
+        path_o, path_n = root / "Art" / "song.flac", root / "Art" / "song.m4a"
     else:  # in place: one path
-        O, N = root / "Art" / "song.m4a", None
+        path_o, path_n = root / "Art" / "song.m4a", None
     X = root / "Later" / "song.m4a"
     if db_at == "outside":  # a database path outside the owner's root (old data)
         X, db_at = tmp_path / "elsewhere" / "song.m4a", "X"
@@ -193,15 +193,14 @@ def world(
         base = {"O": b"F|old", "T": b"C|temp", "X": b"C|x"}
     base.update(contents or {})
     track_uuid = str(uuid.uuid4())
-    paths = {"O": O, "X": X}
-    if N is not None:
-        paths["N"] = N
+    paths = {"O": path_o, "X": X}
+    if path_n is not None:
+        paths["N"] = path_n
     planted = {}
-    for label, state in (("O", o), ("N", n), ("X", x)):
+    for label, wanted in (("O", o), ("N", n), ("X", x)):
         if label not in paths:
             continue
-        if isinstance(state, str) and state in paths:
-            state = paths[state]
+        state = paths[wanted] if isinstance(wanted, str) and wanted in paths else wanted
         if _plant(paths[label], state, base[label], tmp_path):
             planted[label] = base[label]
     ext = ".m4a"
@@ -237,12 +236,17 @@ def world(
         else:
             assert db.add_track(track, owner_id=owner_id)
     journal_intent = "convert" if intent.startswith("convert") else intent
-    new_path = None if N is None else str(N)
+    new_path = None if path_n is None else str(path_n)
     kwargs = {} if owner == "first" else {"owner_id": owner_id}
     entry_id = db.insert_journal_entry(
-        journal_intent, track_uuid, str(O), new_path, str(temp) if temp_recorded else None, **kwargs
+        journal_intent,
+        track_uuid,
+        str(path_o),
+        new_path,
+        str(temp) if temp_recorded else None,
+        **kwargs,
     )
-    paths["R"] = (N or O).with_name(f"song (recovered {entry_id}){ext}")
+    paths["R"] = (path_n or path_o).with_name(f"song (recovered {entry_id}){ext}")
     return World(db, tmp_path, root, paths, planted, track_uuid, entry_id, owner_id, claimed)
 
 

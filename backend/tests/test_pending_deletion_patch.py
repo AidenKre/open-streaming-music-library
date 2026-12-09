@@ -12,7 +12,6 @@ the edit waits for the lock still stops it. Nothing is written: not the row,
 not the file, not the edit journal, not the staging area.
 """
 
-import os
 import threading
 from pathlib import Path
 

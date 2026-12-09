@@ -10,8 +10,6 @@ error SQLite raises then, so nothing waits in real time."""
 import logging
 import sqlite3
 
-import pytest
-
 from app.services.lastfm_sender import MAX_AGE_S
 from tests.lastfm_fake import failed, ok_scrobbles, scrobble_result
 from tests.lastfm_sender_rig import (
@@ -167,7 +165,7 @@ def test_a_row_that_is_not_valid_text_is_failed_and_does_not_block_the_queue(rig
         (
             refused,
             ana,
-            '{"artist": "A", "track": "\\ud800", "timestamp": %d}' % T1,
+            f'{{"artist": "A", "track": "\\ud800", "timestamp": {T1}}}',
             T1,
             WALL_MS - 61_000,
         ),

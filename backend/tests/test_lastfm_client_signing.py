@@ -22,12 +22,12 @@ from tests.lastfm_fake import (
 )
 
 # A made-up shared secret with characters a sloppy signer would mangle.
-SECRET = "made-up secret & + % = [x] ’é漢🎵"
+SECRET = "made-up secret & + % = [x] \u2019é漢🎵"
 
 # Awkward characters: curly apostrophe, ampersand, plus, percent, '=', brackets,
 # a space, accented and non-Latin text and an emoji.
 NASTY = [
-    ("Guns N’ Roses", "Sweet Child O’ Mine"),
+    ("Guns N\u2019 Roses", "Sweet Child O\u2019 Mine"),
     ("Simon & Garfunkel", "The Sound of Silence"),
     ("C+C Music Factory", "Gonna Make You Sweat (Everybody Dance Now)"),
     ("100% Pure", "50% = half"),
@@ -60,7 +60,7 @@ def _rows():
     for index, (artist, track) in enumerate(NASTY):
         row = {"artist": artist, "track": track, "timestamp": 1700000000 + index}
         if index == 3:
-            row["album"] = "Album & Co ’25"
+            row["album"] = "Album & Co \u201925"
             row["albumArtist"] = "Various Artists"
         if index == 7:
             row["duration"] = 241
@@ -94,7 +94,7 @@ def test_rows_are_indexed_from_zero_with_every_index_written():
         assert sent[f"artist[{index}]"] == row["artist"]
         assert sent[f"track[{index}]"] == row["track"]
         assert sent[f"timestamp[{index}]"] == str(row["timestamp"])
-    assert sent["album[3]"] == "Album & Co ’25"
+    assert sent["album[3]"] == "Album & Co \u201925"
     assert sent["albumArtist[3]"] == "Various Artists"
     assert sent["duration[7]"] == "241"
     # Only the fields the rows carry: nothing empty, nothing invented.
@@ -132,7 +132,7 @@ def test_byte_order_puts_index_ten_before_index_one_and_album_artist_before_albu
 def test_now_playing_is_signed_and_carries_no_timestamp_or_index():
     fake = FakeLastfm(ok_now_playing())
     track = {
-        "artist": "Guns N’ Roses",
+        "artist": "Guns N\u2019 Roses",
         "track": "a=b&c=d [live] 100% 🎵",
         "album": "坂本 & Co",
         "albumArtist": "Various Artists",
@@ -164,7 +164,7 @@ def test_get_session_sends_the_token_and_is_signed():
 
 
 def test_sign_matches_the_written_out_algorithm():
-    params = {"b": "2", "a": "1 & ’", "B": "Ω", "a[10]": "x", "a[1]": "y"}
+    params = {"b": "2", "a": "1 & \u2019", "B": "Ω", "a[10]": "x", "a[1]": "y"}
     assert sign(params, SECRET) == _expected_signature(list(params.items()), SECRET)
     # api_sig itself is never part of what is signed.
     assert sign({**params, "api_sig": "zzz"}, SECRET) == sign(params, SECRET)

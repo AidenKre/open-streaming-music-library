@@ -417,7 +417,8 @@ class _ReadFailsOnce:
     """An open archive whose first read fails with ``err``."""
 
     def __init__(self, path, err):
-        self._f = open(path, "rb")
+        # Reason: the wrapper stays open for the call under test
+        self._f = open(path, "rb")  # noqa: SIM115
         self._err = err
 
     def read(self, *args):

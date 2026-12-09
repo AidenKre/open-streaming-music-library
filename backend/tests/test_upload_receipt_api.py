@@ -2209,7 +2209,7 @@ def test_a_closing_write_refused_full_or_busy_is_done_later_with_its_own_line(
     asked = []
     _batch, [it] = allocate(client, DATA)
     full, clock, waiting, calls = _closing_write_refused(
-        client, monkeypatch, error=error, reader=lambda path: asked.append(path)
+        client, monkeypatch, error=error, reader=asked.append
     )
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         sent = put(client, it, [DATA[:-1]], content_length=len(DATA))

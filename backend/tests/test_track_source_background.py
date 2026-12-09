@@ -9,7 +9,6 @@ import pytest
 
 from app.models import Track, TrackMetaData
 from app.services import track_source
-from app.services.encoded_cache import EncodedCache, EncodedCacheContext
 from app.services.encoder_coordinator import EncoderCoordinator
 from app.services.work_pool import WorkLevel
 from tests.pending_deletion import mark_pending_deletion

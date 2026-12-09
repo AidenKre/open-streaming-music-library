@@ -1,14 +1,15 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import sqlite3
-import subprocess
 import tarfile
 import threading
 import zipfile
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -63,9 +64,11 @@ class TestDoesMusicPassQuickCheck:
 
     def test_does_music_pass_quick_check__ffprobe_missing__raises_probe_unavailable(self):
         # ffprobe that cannot run is environmental, not a verdict on the file.
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError):
-            with pytest.raises(ingestion.ProbeUnavailable):
-                ingestion.does_music_pass_quick_check(Path("song.mp3"))
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError),
+            pytest.raises(ingestion.ProbeUnavailable),
+        ):
+            ingestion.does_music_pass_quick_check(Path("song.mp3"))
 
     def test_does_music_pass_quick_check__invalid_json__returns_false(self):
         with patch("app.services.ingestion.run_capture", autospec=True) as run:
@@ -238,9 +241,11 @@ class TestIngestionServiceIngestFile:
             )
         )
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
 
         assert outcome is ImportOutcome.MOVE_FAILED
         warnings = [
@@ -268,9 +273,11 @@ class TestIngestionServiceIngestFile:
         note = AttemptNote()
         token = attempt_note.set(note)
         try:
-            with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-                with caplog.at_level(logging.INFO):
-                    outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
+            with (
+                patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+                caplog.at_level(logging.INFO),
+            ):
+                outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
         finally:
             attempt_note.reset(token)
 
@@ -300,9 +307,11 @@ class TestIngestionServiceIngestFile:
             )
         )
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
 
         assert outcome is ImportOutcome.MOVE_FAILED
         assert any(
@@ -331,9 +340,11 @@ class TestIngestionServiceIngestFile:
             )
         )
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = svc.ingest(music_path, imported_dir=folder / ".imported")
 
         assert outcome is expected
         warnings = [
@@ -563,9 +574,11 @@ class TestTheImportFolderIsAlwaysNamed:
             )
         )
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with pytest.raises(TypeError):
-                svc.ingest(archive)
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            pytest.raises(TypeError),
+        ):
+            svc.ingest(archive)
 
         organize.assert_not_called()
         assert archive.exists() and not (tmp_path / "workspace").exists()
@@ -799,11 +812,13 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         workspace = tmp_path / "workspace"
         organize = self._organize_by_name({"a.mp3": ImportOutcome.IMPORTED, "b.mp3": failure})
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                handled = self._ingestor(workspace, organize).ingest(
-                    archive, imported_dir=folder / ".imported"
-                )
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            handled = self._ingestor(workspace, organize).ingest(
+                archive, imported_dir=folder / ".imported"
+            )
 
         assert handled is not ImportOutcome.IMPORTED
         assert archive.read_bytes() == before
@@ -827,11 +842,13 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
                 raise OSError("disk full")
             return ImportOutcome.IMPORTED
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                outcome = self._ingestor(workspace, MagicMock(side_effect=organize)).ingest(
-                    archive, imported_dir=folder / ".imported"
-                )
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = self._ingestor(workspace, MagicMock(side_effect=organize)).ingest(
+                archive, imported_dir=folder / ".imported"
+            )
 
         assert organized == ["a.mp3", "b.mp3", "c.mp3"]
         assert not outcome.belongs_to_file and outcome is not ImportOutcome.IMPORTED
@@ -862,11 +879,13 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
                 raise ingestion.ProbeUnavailable("ffprobe timed out")
             return True
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", quick_check):
-            with caplog.at_level(logging.INFO):
-                outcome = self._ingestor(tmp_path / "workspace", organize).ingest(
-                    archive, imported_dir=folder / ".imported"
-                )
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", quick_check),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = self._ingestor(tmp_path / "workspace", organize).ingest(
+                archive, imported_dir=folder / ".imported"
+            )
 
         assert outcome is ImportOutcome.TOOL_UNAVAILABLE
         assert [Path(c.args[0]).name for c in organize.call_args_list] == ["b.mp3"]
@@ -903,11 +922,13 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         archive = self._zip(folder / "album.zip", **{"a.mp3": "a"})
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
 
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=error):
-            with caplog.at_level(logging.INFO):
-                handled = self._ingestor(tmp_path / "ws", organize).ingest(
-                    archive, imported_dir=folder / ".imported"
-                )
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=error),
+            caplog.at_level(logging.INFO),
+        ):
+            handled = self._ingestor(tmp_path / "ws", organize).ingest(
+                archive, imported_dir=folder / ".imported"
+            )
 
         assert handled is not ImportOutcome.IMPORTED
         organize.assert_not_called()
@@ -922,14 +943,16 @@ class TestAnEnvironmentalFailureKeepsTheArchive:
         song.write_bytes(b"audio")
         organize = MagicMock(return_value=ImportOutcome.IMPORTED)
 
-        with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError):
-            with caplog.at_level(logging.INFO):
-                assert (
-                    self._ingestor(tmp_path / "ws", organize).ingest(
-                        song, imported_dir=song.parent / ".imported"
-                    )
-                    is not ImportOutcome.IMPORTED
+        with (
+            patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=FileNotFoundError),
+            caplog.at_level(logging.INFO),
+        ):
+            assert (
+                self._ingestor(tmp_path / "ws", organize).ingest(
+                    song, imported_dir=song.parent / ".imported"
                 )
+                is not ImportOutcome.IMPORTED
+            )
 
         organize.assert_not_called()
         assert song.read_bytes() == b"audio"
@@ -1054,10 +1077,9 @@ def test_two_same_named_archives_set_aside_at_once_are_both_kept(tmp_path: Path)
             real_lock.release()
 
     def move_after_both_probed(src, dst, **kwargs):
-        try:
+        # Broken when serialized: the other set-aside waits for this one.
+        with contextlib.suppress(threading.BrokenBarrierError):
             both_probed.wait()
-        except threading.BrokenBarrierError:
-            pass  # serialized: the other set-aside waits for this one
         return real_rename(src, dst, **kwargs)
 
     with (
@@ -1138,11 +1160,13 @@ class TestAnIncompleteArchiveIsKept:
         return sorted(Path(c.args[0]).name for c in organize.call_args_list)
 
     def _attempt(self, archive: Path, workspace: Path, organize, caplog):
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                return self._ingestor(workspace, organize).ingest(
-                    archive, imported_dir=archive.parent / ".imported"
-                )
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            return self._ingestor(workspace, organize).ingest(
+                archive, imported_dir=archive.parent / ".imported"
+            )
 
     @pytest.mark.parametrize(
         "cut",
@@ -1281,7 +1305,7 @@ class TestAnIncompleteRarIsKept:
     _members_seen = staticmethod(TestAnIncompleteArchiveIsKept._members_seen)
     _ingestor = staticmethod(TestHandledArchiveIsSetAside._ingestor)
 
-    _MEMBERS = [("a.mp3", b"a" * 3000), ("b.mp3", b"b" * 3000)]
+    _MEMBERS: ClassVar = [("a.mp3", b"a" * 3000), ("b.mp3", b"b" * 3000)]
 
     @pytest.mark.parametrize("build", [_rar5, _rar4], ids=["rar5", "rar4"])
     @pytest.mark.parametrize("cut", ["at_member_boundary", "without_end_header", "mid_member"])
@@ -1513,12 +1537,14 @@ class TestMetadataProbeThatCannotStart:
         before = archive.read_bytes()
         org, add = self._organizer(tmp_path / "library")
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=BlockingIOError):
-                with caplog.at_level(logging.INFO):
-                    outcome = self._ingestor(tmp_path / "ws", org.organize).ingest(
-                        archive, imported_dir=folder / ".imported"
-                    )
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            patch("app.services.ffmpeg_runner.subprocess.Popen", side_effect=BlockingIOError),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = self._ingestor(tmp_path / "ws", org.organize).ingest(
+                archive, imported_dir=folder / ".imported"
+            )
 
         assert outcome is ImportOutcome.TOOL_UNAVAILABLE
         assert archive.read_bytes() == before
@@ -1832,7 +1858,6 @@ class TestTheCompletenessCheckIsBounded:
 
     @staticmethod
     def _tar_of_zeros(size: int, *, end_marker: bool) -> bytes:
-        import io
 
         info = tarfile.TarInfo("zeros.txt")
         info.size = size
@@ -1877,7 +1902,7 @@ class TestTheCompletenessCheckIsBounded:
             ingestion.IngestorContext(
                 workspace_dir=workspace,
                 organize_function=organize or MagicMock(),
-                archives=ArchiveUnpacker(owner_id=1, ledger=None, limits=lambda: tiny_limits()),
+                archives=ArchiveUnpacker(owner_id=1, ledger=None, limits=tiny_limits),
             )
         )
 
@@ -2111,7 +2136,7 @@ class TestAnArchiveTakesAnUnpackSlotThenOnePoolSlot:
                 organize_function=organize,
                 should_stop=should_stop,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=owner, ledger=self.ledger, limits=lambda: tiny_limits()
+                    owner_id=owner, ledger=self.ledger, limits=tiny_limits
                 ),
                 pool=pool,
             )
@@ -2571,7 +2596,7 @@ class TestALeftBehindFileSaysItIsTriedAgain:
                 workspace_dir=tmp_path / "workspace",
                 organize_function=organize,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=cls.OWNER, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=cls.OWNER, ledger=None, limits=tiny_limits
                 ),
             )
         )
@@ -2607,9 +2632,11 @@ class TestALeftBehindFileSaysItIsTriedAgain:
         music_path.write_bytes(b"fake")
         svc = self._ingestor(tmp_path, MagicMock(side_effect=error))
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                outcome, note = self._under_a_note(svc, music_path, folder / ".imported")
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome, note = self._under_a_note(svc, music_path, folder / ".imported")
 
         assert outcome is expected
         assert note.lines == [
@@ -2775,9 +2802,11 @@ class TestALeftBehindFileSaysItIsTriedAgain:
                 owner_id=self.OWNER,
             )
         )
-        with patch("app.services.organizer.get_track_metadata", return_value=None):
-            with caplog.at_level(logging.INFO):
-                outcome = organizer.organize(music_path)
+        with (
+            patch("app.services.organizer.get_track_metadata", return_value=None),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = organizer.organize(music_path)
 
         assert outcome is ImportOutcome.FAILS_CHECK
         lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
@@ -3199,7 +3228,7 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
                 workspace_dir=tmp_path / "workspace",
                 organize_function=organize,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=None, ledger=None, limits=tiny_limits
                 ),
             )
         )
@@ -3233,7 +3262,7 @@ class TestALinkedFolderThatIsNotFollowedIsNamedOnce:
                 workspace_dir=tmp_path / "workspace",
                 organize_function=organize,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=None, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=None, ledger=None, limits=tiny_limits
                 ),
             )
         )
@@ -3261,7 +3290,7 @@ class TestARefusedLooseFileIsSetAside:
                 workspace_dir=tmp_path / "workspace",
                 organize_function=organize,
                 archives=import_archive.ArchiveUnpacker(
-                    owner_id=cls.OWNER, ledger=None, limits=lambda: tiny_limits()
+                    owner_id=cls.OWNER, ledger=None, limits=tiny_limits
                 ),
             )
         )
@@ -3289,9 +3318,11 @@ class TestARefusedLooseFileIsSetAside:
         imported_dir = folder / ".imported"
         svc = self._ingestor(tmp_path, MagicMock(return_value=organized))
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=passes_check):
-            with caplog.at_level(logging.INFO):
-                outcome = svc.ingest(song, imported_dir=imported_dir)
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=passes_check),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = svc.ingest(song, imported_dir=imported_dir)
 
         assert outcome is expected
         assert (imported_dir / "a.flac").read_bytes() == b"a song"
@@ -3371,9 +3402,11 @@ class TestARefusedLooseFileIsSetAside:
         (folder / ".imported").symlink_to(tmp_path, target_is_directory=True)
         svc = self._ingestor(tmp_path, MagicMock(return_value=ImportOutcome.DUPLICATE))
 
-        with patch("app.services.ingestion.does_music_pass_quick_check", return_value=True):
-            with caplog.at_level(logging.INFO):
-                outcome = svc.ingest(song, imported_dir=folder / ".imported")
+        with (
+            patch("app.services.ingestion.does_music_pass_quick_check", return_value=True),
+            caplog.at_level(logging.INFO),
+        ):
+            outcome = svc.ingest(song, imported_dir=folder / ".imported")
 
         assert outcome is ImportOutcome.DUPLICATE
         assert song.read_bytes() == b"a song"

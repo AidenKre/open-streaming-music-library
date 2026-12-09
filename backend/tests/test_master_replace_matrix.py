@@ -75,7 +75,6 @@ in this matrix; these run real ffmpeg where marked):
 
 from contextlib import ExitStack
 from dataclasses import dataclass, replace
-from typing import Optional
 
 import pytest
 
