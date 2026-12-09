@@ -496,11 +496,6 @@
    "file-lines": 3667
   }
  },
- "backend/tests/test_encoder_coordinator.py": {
-  "<file>": {
-   "file-lines": 1548
-  }
- },
  "backend/tests/test_file_watcher.py": {
   "<file>": {
    "file-lines": 2919
@@ -555,7 +550,7 @@
  },
  "backend/tests/test_upload_importers_pooled.py": {
   "<file>": {
-   "file-lines": 1532
+   "file-lines": 1531
   }
  },
  "backend/tests/test_upload_receipt_api.py": {
