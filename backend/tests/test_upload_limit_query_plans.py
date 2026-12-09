@@ -4,7 +4,7 @@ indexed sum into a scan of ``upload_items`` or ``tracks`` fails here."""
 
 import re
 import uuid
-from typing import Any
+from collections.abc import Callable
 
 from app.library import Library
 from app.models.uploads import AllocationRequest
@@ -14,7 +14,7 @@ from tests.owned_database import add_test_user
 from tests.test_query_plans import _real_connect, _traced
 
 
-def _allocation_reads(db, owner_id) -> list[tuple[str, list[Any]]]:
+def _allocation_reads(db: OwnedTestDatabase, owner_id: int) -> list[tuple[str, list[str]]]:
     """The SELECT statements one new allocation runs (values bound in), and the plan of
     each, taken from the statements the product code really sent."""
     request = AllocationRequest.model_validate(
@@ -48,7 +48,7 @@ def _allocation_reads(db, owner_id) -> list[tuple[str, list[Any]]]:
         conn.close()
 
 
-def _plan_of(reads, *fragments) -> str:
+def _plan_of(reads: list[tuple[str, list[str]]], *fragments: str) -> str:
     (plan,) = [
         "\n".join(plan)
         for read, plan in reads
@@ -86,7 +86,7 @@ def test_the_limit_check_at_allocation_reads_through_indexes_and_scans_no_table(
 
 
 # The janitor's hourly reads: each plan is read from the statement the product sent.
-def _janitor_read(db, call) -> list[tuple[str, str]]:
+def _janitor_read(db: OwnedTestDatabase, call: Callable[[], object]) -> list[tuple[str, str]]:
     statements, tracing = _traced(db)
     with tracing:
         call()

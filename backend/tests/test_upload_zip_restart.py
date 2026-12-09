@@ -47,7 +47,7 @@ def root(uploads_root: Path) -> Path:
 
 
 @pytest.fixture
-def stopped(db: OwnedTestDatabase, root: Path, tmp_path: Path):
+def stopped(db: OwnedTestDatabase, root: Path, tmp_path: Path) -> tuple[dict, dict[str, dict]]:
     """(staged, children-by-name before restart) after a stop during the 2nd
     member's first write."""
     staged = stage_zip(db, root, tmp_path, [Entry(n, d) for n, d in DATA.items()])
@@ -58,7 +58,9 @@ def stopped(db: OwnedTestDatabase, root: Path, tmp_path: Path):
     return staged, {c["member_order_key"]: c for c in children_of(db, staged)}
 
 
-def second_worker(db, root, tmp_path, probe=None) -> UploadValidationWorker:
+def second_worker(
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, probe: FakeProbe | None = None
+) -> UploadValidationWorker:
     expander = make_expander(
         db, root, tmp_path, ledger=make_ledger(db, tmp_path, boot_id=BOOT2), boot_id=BOOT2
     )
@@ -66,7 +68,7 @@ def second_worker(db, root, tmp_path, probe=None) -> UploadValidationWorker:
 
 
 def test_stop_mid_expansion_leaves_manifest_and_releases_parent(
-    db: OwnedTestDatabase, root: Path, stopped
+    db: OwnedTestDatabase, root: Path, stopped: tuple[dict, dict[str, dict]]
 ) -> None:
     staged, kids = stopped
     row = item_row(db, staged)
@@ -78,7 +80,7 @@ def test_stop_mid_expansion_leaves_manifest_and_releases_parent(
 
 
 def test_restart_reuses_child_uuids(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped: tuple[dict, dict[str, dict]]
 ) -> None:
     staged, kids = stopped
     assert second_worker(db, root, tmp_path).process_one() == "expanded"
@@ -94,7 +96,7 @@ def test_restart_reuses_child_uuids(
 
 
 def test_leftover_parts_and_stale_source_are_overwritten(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped: tuple[dict, dict[str, dict]]
 ) -> None:
     staged, kids = stopped
     folders = {
@@ -113,7 +115,7 @@ def test_leftover_parts_and_stale_source_are_overwritten(
 
 
 def test_children_are_never_claimed_before_the_parent_expands(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped: tuple[dict, dict[str, dict]]
 ) -> None:
     staged, _kids = stopped
     sql(
@@ -129,7 +131,7 @@ def test_children_are_never_claimed_before_the_parent_expands(
 
 
 def test_dead_lease_is_reconciled_then_expanded_with_same_ids(
-    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped
+    db: OwnedTestDatabase, root: Path, tmp_path: Path, stopped: tuple[dict, dict[str, dict]]
 ) -> None:
     staged, kids = stopped
     sql(
@@ -148,7 +150,7 @@ def test_dead_lease_is_reconciled_then_expanded_with_same_ids(
 # entries, in the chunks the ``small_chunks`` fixture sets.
 
 
-def expand_cost(root, staged) -> int:
+def expand_cost(root: Path, staged: dict) -> int:
     return disk_cost(1, block_size(owner_dir(root, staged["owner_id"])))
 
 

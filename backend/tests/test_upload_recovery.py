@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from app.database.database import Database
 from tests.conftest import ConfigureApp
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
@@ -36,13 +37,13 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def tracks_named(db, track_uuid: str, path: str) -> list:
+def tracks_named(db: Database, track_uuid: str, path: str) -> list:
     return sql(
         db, "SELECT uuid_id FROM tracks WHERE uuid_id = ? OR file_path = ?", (track_uuid, path)
     )
 
 
-def assert_imported_once(world, commit, final: str) -> None:
+def assert_imported_once(world: World, commit: dict, final: str) -> None:
     db = world.db
     assert item_row(db, commit)["state"] == "imported"
     assert item_row(db, commit)["result_track_uuid"] == commit["track"]

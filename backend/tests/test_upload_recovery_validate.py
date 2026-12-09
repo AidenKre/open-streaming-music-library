@@ -9,6 +9,7 @@ import builtins
 import errno
 import os
 import sqlite3
+from collections.abc import Callable
 from os import stat_result
 from pathlib import Path
 from typing import NoReturn
@@ -30,7 +31,9 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def assert_safe_failure(world, commit, *, version_before: int, final_kept: bool) -> None:
+def assert_safe_failure(
+    world: World, commit: dict, *, version_before: int, final_kept: bool
+) -> None:
     db = world.db
     row = journal(db, commit)
     assert row["state"] == "failed"
@@ -49,7 +52,7 @@ def assert_safe_failure(world, commit, *, version_before: int, final_kept: bool)
     assert sql(db, "SELECT count(*) AS n FROM tracks")[0]["n"] == 0
 
 
-def _version(world, commit) -> int:
+def _version(world: World, commit: dict) -> int:
     return item_row(world.db, commit)["review_version"]
 
 
@@ -145,7 +148,7 @@ POINTS = ("before_link", "after_link", "after_work_unlink")
     ],
 )
 def test_a_file_that_no_longer_decodes_is_a_mismatch_and_keeps_the_source(
-    world: World, point, reason
+    world: World, point: str, reason: str
 ) -> None:
     commit = world.crash_at(point)
     before = _version(world, commit)
@@ -169,7 +172,7 @@ def test_a_file_that_no_longer_decodes_is_a_mismatch_and_keeps_the_source(
     assert sql(world.db, "SELECT count(*) AS n FROM tracks")[0]["n"] == 0
 
 
-def _snapshot(world, commit) -> dict:
+def _snapshot(world: World, commit: dict) -> dict:
     final = journal(world.db, commit)["final_path"]
     files = {}
     for name, path in (("work", commit["work"]), ("final", final), ("source", commit["source"])):
@@ -212,7 +215,7 @@ def _snapshot(world, commit) -> dict:
     ],
 )
 def test_a_digest_the_tool_could_not_give_leaves_everything_for_the_next_start(
-    world: World, point, reason, caplog: pytest.LogCaptureFixture
+    world: World, point: str, reason: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Unknown is never "different" and never a reason to publish unchecked: the
     journal, the item and every file stay as they are (only a link already
@@ -339,10 +342,10 @@ def test_the_identity_code_classifies_its_own_failure_reasons() -> None:
 
 # An exception while checking is unknown, not "invalid";
 # only a completed check (missing, not regular, empty, different) may remove.
-def _failing_lstat(target: Path, err: int):
+def _failing_lstat(target: Path, err: int) -> Callable[..., stat_result]:
     real = os.lstat
 
-    def lstat(path, *args, **kwargs) -> stat_result:
+    def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> stat_result:
         if Path(path) == target:
             raise OSError(err, os.strerror(err))
         return real(path, *args, **kwargs)
@@ -353,7 +356,11 @@ def _failing_lstat(target: Path, err: int):
 @pytest.mark.parametrize("err", [errno.EIO, errno.EACCES])
 @pytest.mark.parametrize("point", ["before_link", "after_work_unlink"])
 def test_a_file_that_cannot_be_examined_is_left_for_the_next_start(
-    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, point: str, err
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    point: str,
+    err: int,
 ) -> None:
     commit = world.crash_at(point)
     row = journal(world.db, commit)
@@ -380,7 +387,7 @@ def test_a_database_error_while_checking_is_left_for_the_next_start(
     commit = world.crash_at("after_work_unlink")
     before = _snapshot(world, commit)
 
-    def busy(*args, **kwargs) -> NoReturn:
+    def busy(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(world.db, "get_upload_item", busy)
@@ -397,13 +404,13 @@ def test_a_database_error_while_checking_is_left_for_the_next_start(
     assert "the check did not finish" in line and f"user {commit['owner_id']}" in line
 
 
-def _denied_open(target: Path):
+def _denied_open(target: Path) -> Callable[..., object]:
     real = builtins.open
 
-    def denied(path, *args, **kwargs):
+    def denied(path: str | os.PathLike[str], mode: str = "r") -> object:
         if Path(path) == target:
             raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
-        return real(path, *args, **kwargs)
+        return real(path, mode)
 
     return denied
 
@@ -463,7 +470,7 @@ def test_the_operator_line_names_the_user_and_the_reason(
 # record "nothing placed" and leave the placed file in the library).
 @pytest.mark.parametrize("err", [errno.EACCES, errno.EIO])
 def test_a_link_that_cannot_be_examined_is_left_for_the_next_start(
-    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, err
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, err: int
 ) -> None:
     commit = world.crash_at("after_link")
     row = journal(world.db, commit)
@@ -565,14 +572,14 @@ def test_unreadable_metadata_without_a_reference_digest_also_fails_safely(world:
 
 @pytest.mark.parametrize("error", [ValueError("x"), KeyError("x"), TypeError("x")])
 def test_a_data_error_raised_by_the_tool_side_is_still_unknown(
-    world: World, error, caplog: pytest.LogCaptureFixture
+    world: World, error: Exception, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Only the journal's own data is classified deterministic: the same
     exception kinds raised while computing the digest say nothing about the row."""
     commit = world.crash_at("before_link")
     before = _snapshot(world, commit)
 
-    def raising(*args, **kwargs) -> NoReturn:
+    def raising(*args: object, **kwargs: object) -> NoReturn:
         raise error
 
     with caplog.at_level("WARNING", logger="uvicorn.error"):

@@ -18,6 +18,7 @@ from typing import NoReturn
 
 import pytest
 
+from app.database.database import Database
 from app.services.upload_publish import SimulatedCrash
 from app.services.upload_receipt import ReceiptFiles
 from tests.database_fixtures import OwnedTestDatabase
@@ -35,7 +36,7 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def journal_rows(db, commit) -> list:
+def journal_rows(db: Database, commit: dict) -> list:
     return sql(
         db,
         "SELECT state FROM upload_commit_journal WHERE owner_id = ? AND operation_uuid = ?",
@@ -43,11 +44,11 @@ def journal_rows(db, commit) -> list:
     )
 
 
-def purposes(db, commit) -> list[str]:
+def purposes(db: Database, commit: dict) -> list[str]:
     return [r["purpose"] for r in reservations(db, commit["owner_id"])]
 
 
-def receipt_rows(db, commit) -> list:
+def receipt_rows(db: Database, commit: dict) -> list:
     return sql(
         db,
         "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",
@@ -55,7 +56,7 @@ def receipt_rows(db, commit) -> list:
     )
 
 
-def add_work_row(db, commit, nbytes=7) -> None:
+def add_work_row(db: Database, commit: dict, nbytes: int = 7) -> None:
     sql(
         db,
         "INSERT INTO storage_reservations (owner_id, purpose, subject_ref, bytes, lease_boot_id,"
@@ -65,7 +66,7 @@ def add_work_row(db, commit, nbytes=7) -> None:
 
 
 @pytest.fixture
-def bystanders(db: OwnedTestDatabase, music: Path):
+def bystanders(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path]:
     """Things recovery must never touch: another user's staged item and an
     unrelated file in the library."""
     other = add_test_user(db, "bystander")
@@ -77,7 +78,7 @@ def bystanders(db: OwnedTestDatabase, music: Path):
     return staged, loose
 
 
-def assert_bystanders_untouched(bystanders) -> None:
+def assert_bystanders_untouched(bystanders: tuple[dict, Path]) -> None:
     staged, loose = bystanders
     assert staged["source"].read_bytes() == b"theirs"
     assert loose.read_bytes() == b"not ours"
@@ -86,7 +87,7 @@ def assert_bystanders_untouched(bystanders) -> None:
 # ── imported: clean-up only ────────────────────────────────────────────────
 
 
-def assert_imported_and_clean(world, commit, final) -> None:
+def assert_imported_and_clean(world: World, commit: dict, final: str) -> None:
     db = world.db
     assert item_row(db, commit)["state"] == "imported"
     assert must(track_row(db, commit["track"]))["file_path"] == final
@@ -100,7 +101,9 @@ def assert_imported_and_clean(world, commit, final) -> None:
 
 
 @pytest.mark.parametrize("point", ["after_insert_commit", "after_source_removed"])
-def test_a_crash_after_the_insert_is_cleaned_up_only(world: World, bystanders, point: str) -> None:
+def test_a_crash_after_the_insert_is_cleaned_up_only(
+    world: World, bystanders: tuple[dict, Path], point: str
+) -> None:
     commit = world.crash_at(point)
     final = journal(world.db, commit)["final_path"]
 
@@ -140,7 +143,7 @@ def test_an_import_whose_source_cannot_be_removed_keeps_its_row_until_a_later_pa
     final = journal(world.db, commit)["final_path"]
     real = ReceiptFiles.remove
 
-    def refuse(self, path) -> NoReturn:
+    def refuse(self: ReceiptFiles, path: object) -> NoReturn:
         raise PermissionError("busy")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)
@@ -213,7 +216,7 @@ def test_an_import_never_removes_a_source_its_item_no_longer_records(world: Worl
 
 
 def test_an_import_journal_pointing_outside_the_owners_stage_removes_nothing(
-    world: World, bystanders
+    world: World, bystanders: tuple[dict, Path]
 ) -> None:
     staged, _ = bystanders
     commit = world.crash_at("after_insert_commit")
@@ -236,7 +239,7 @@ def test_an_import_journal_pointing_outside_the_owners_stage_removes_nothing(
 
 
 def test_an_imported_source_recorded_outside_the_owners_stage_is_never_removed(
-    world: World, bystanders
+    world: World, bystanders: tuple[dict, Path]
 ) -> None:
     """The source release's own path check: the work path is the operation's,
     but the item and the journal both record another owner's staged file."""
@@ -263,13 +266,13 @@ def test_an_imported_source_recorded_outside_the_owners_stage_is_never_removed(
 # ── duplicate_conflict ─────────────────────────────────────────────────────
 
 
-def _conflict_commit(world):
+def _conflict_commit(world: World) -> tuple[dict, str]:
     """A commit whose preflight finds an unacknowledged exact match."""
     winner = library_track(world.db, world.music, b"audio-A")
     return world.commit(), winner
 
 
-def assert_conflict_clean(world, commit) -> None:
+def assert_conflict_clean(world: World, commit: dict) -> None:
     db = world.db
     item = item_row(db, commit)
     assert item["state"] == "duplicate_conflict"
@@ -283,7 +286,7 @@ def assert_conflict_clean(world, commit) -> None:
 
 @pytest.mark.parametrize("point", ["after_conflict_journal", "after_conflict_cleanup"])
 def test_a_crash_inside_the_preflight_conflict_clean_up_is_finished(
-    world: World, bystanders, point: str
+    world: World, bystanders: tuple[dict, Path], point: str
 ) -> None:
     commit, _ = _conflict_commit(world)
     world.crash_at(point, commit)
@@ -297,7 +300,7 @@ def test_a_crash_inside_the_preflight_conflict_clean_up_is_finished(
     assert_bystanders_untouched(bystanders)
 
 
-def _placed_conflict(world, commit):
+def _placed_conflict(world: World, commit: dict) -> str:
     """A duplicate_conflict journal from the insert transaction: final file
     placed, kept in the journal."""
     world.crash_at("after_work_unlink", commit)
@@ -358,7 +361,7 @@ def test_shared_art_survives_the_conflict_clean_up(world: World) -> None:
 # ── failed ─────────────────────────────────────────────────────────────────
 
 
-def _collision(world, commit):
+def _collision(world: World, commit: dict) -> str:
     """A crash right after the failure journal of a final-path collision."""
     world.crash_at("before_link", commit)
     final = journal(world.db, commit)["final_path"]
@@ -372,7 +375,7 @@ def _collision(world, commit):
 
 
 def test_a_crash_after_a_failure_journal_is_cleaned_and_the_unrelated_file_kept(
-    world: World, bystanders
+    world: World, bystanders: tuple[dict, Path]
 ) -> None:
     commit = world.commit()
     final = _collision(world, commit)

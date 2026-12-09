@@ -12,6 +12,7 @@ import json
 import os
 import shutil
 from collections import namedtuple
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -36,15 +37,17 @@ _real_link = os.link
 _Usage = namedtuple("_Usage", "total used free")
 
 
-def _accepted(db, music, content=b"audio-A"):
+def _accepted(db: OwnedTestDatabase, music: Path, content: bytes = b"audio-A") -> dict:
     return accept(db, ready_item(db, music / ".uploads", content=content))
 
 
-def _refuse(monkeypatch, err, *, only_uploads=None) -> None:
+def _refuse(monkeypatch: pytest.MonkeyPatch, err: int, *, only_uploads: Path | None = None) -> None:
     """``os.link`` refuses with ``err``; with ``only_uploads`` only links whose
     source is under that folder (the temp -> final link then really happens)."""
 
-    def link(src, dst, *args, **kwargs) -> None:
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if only_uploads is None or Path(src).is_relative_to(only_uploads):
             raise OSError(err, os.strerror(err))
         return _real_link(src, dst, *args, **kwargs)
@@ -61,7 +64,7 @@ MODES = {
 }
 
 
-def _mode(monkeypatch, music, name) -> None:
+def _mode(monkeypatch: pytest.MonkeyPatch, music: Path, name: str) -> None:
     spec = MODES[name]
     _refuse(monkeypatch, spec["err"], only_uploads=music / ".uploads" if spec["cross"] else None)
 
@@ -70,11 +73,11 @@ def _tree(root: Path) -> set:
     return {p.relative_to(root) for p in root.rglob("*")} if root.exists() else set()
 
 
-def _record(commit) -> Path:
+def _record(commit: dict) -> Path:
     return Path(str(commit["work"]) + ".place")
 
 
-def _final(db, commit) -> Path:
+def _final(db: OwnedTestDatabase, commit: dict) -> Path:
     return Path(journal(db, commit)["final_path"])
 
 
@@ -87,7 +90,7 @@ def test_a_library_without_hard_links_still_imports(
     music: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    mode,
+    mode: str,
 ) -> None:
     commit = _accepted(db, music)
     _mode(monkeypatch, music, mode)
@@ -126,7 +129,7 @@ def test_a_byte_copy_import_measures_its_record_from_the_work_file(
     measured = []
     real_measure = upload_placement.measure
 
-    def spy_measure(row) -> tuple[int, str]:
+    def spy_measure(row: dict) -> tuple[int, str]:
         measured.append(Path(row["work_path"]))
         return real_measure(row)
 
@@ -192,7 +195,9 @@ def test_the_record_is_on_disk_before_the_file_moves(
         upload_placement, "fsync_dir", lambda p: events.append(("fsync_dir", Path(p)))
     )
 
-    def rename(src, dst, *args, **kwargs) -> None:
+    def rename(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         events.append(("rename", Path(src).name))
         return real_rename(src, dst, *args, **kwargs)
 
@@ -219,7 +224,7 @@ def test_a_real_permission_refusal_behind_eperm_places_nothing(
     before = _tree(library)
     _refuse(monkeypatch, errno.EPERM)
 
-    def rename(src, dst, *args, **kwargs) -> NoReturn:
+    def rename(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
 
     monkeypatch.setattr(organizer.os, "rename", rename)
@@ -238,7 +243,7 @@ def test_a_real_permission_refusal_behind_eperm_places_nothing(
     assert commit["source"].exists()
 
 
-def _full_disk(*_args, **_kwargs) -> NoReturn:
+def _full_disk(*_args: object, **_kwargs: object) -> NoReturn:
     raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
 
 
@@ -259,7 +264,7 @@ def test_a_full_disk_while_placing_answers_insufficient_storage(
     else:
         _refuse(monkeypatch, errno.EXDEV)
 
-        def seam(name) -> None:
+        def seam(name: object) -> None:
             if name == "mid_copy":
                 _full_disk()
 
@@ -340,7 +345,7 @@ def test_the_floor_is_not_consulted_when_nothing_is_copied(
     asked = []
     real_usage = shutil.disk_usage
 
-    def usage(p):
+    def usage(p: str | os.PathLike[str]) -> object:
         asked.append(Path(p))
         return real_usage(p)
 
@@ -357,7 +362,13 @@ def test_the_floor_is_not_consulted_when_nothing_is_copied(
 # ── the proof: size + sha256 of the final against the record ────────────────
 
 
-def _placed_row(db, music, *, content=b"audio-A", final_bytes=None):
+def _placed_row(
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    content: bytes = b"audio-A",
+    final_bytes: bytes | None = None,
+) -> tuple[dict, dict, Path, Path, Path]:
     """A prepared journal in the owner's library whose record was written and
     whose work file was then moved (or replaced) at the final name."""
     commit = prepared_commit(db, music, content=content)
@@ -383,7 +394,7 @@ def _placed_row(db, music, *, content=b"audio-A", final_bytes=None):
     return commit, row, root, work, final
 
 
-def _placed(music, row, root) -> bool:
+def _placed(music: Path, row: dict, root: Path) -> bool:
     return upload_placement.final_is_placed(row, uploads_root=music / ".uploads", library_root=root)
 
 
@@ -433,9 +444,9 @@ def test_a_final_that_cannot_be_read_is_unknown(
     db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _commit, row, root, _work, final = _placed_row(db, music)
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def deny(path, *args, **kwargs) -> int:
+    def deny(path: str | os.PathLike[str], *args: object, **kwargs: object) -> int:
         if Path(path) == final:
             raise PermissionError(errno.EACCES, "denied")
         return real_open(path, *args, **kwargs)
@@ -453,16 +464,17 @@ def test_the_final_is_hashed_in_bounded_blocks_without_following_links(
     _commit, row, root, _work, final = _placed_row(db, music, content=content)
     monkeypatch.setattr(upload_placement, "HASH_BLOCK_BYTES", 64)
     opened, sizes, final_fds = [], [], set()
-    real_open, real_read = os.open, os.read
+    real_open: Callable[..., int] = os.open
+    real_read = os.read
 
-    def spy_open(path, flags, *args, **kwargs) -> int:
+    def spy_open(path: str | os.PathLike[str], flags: int, *args: object, **kwargs: object) -> int:
         opened.append((Path(path), flags))
         fd = real_open(path, flags, *args, **kwargs)
         if Path(path) == final:
             final_fds.add(fd)
         return fd
 
-    def spy_read(fd, n) -> bytes:
+    def spy_read(fd: int, n: int) -> bytes:
         if fd in final_fds:
             sizes.append(n)
         return real_read(fd, n)
@@ -490,9 +502,9 @@ def test_a_tampered_final_outside_the_owners_root_is_never_hashed(
     )  # the record names it too: only the root guard is left
     record.write_text(json.dumps({**json.loads(record.read_text()), "final": str(outside)}))
     opened = []
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def spy_open(path, *args, **kwargs) -> int:
+    def spy_open(path: str | os.PathLike[str], *args: object, **kwargs: object) -> int:
         opened.append(Path(path))
         return real_open(path, *args, **kwargs)
 
@@ -505,7 +517,7 @@ def test_a_tampered_final_outside_the_owners_root_is_never_hashed(
 # ── leftovers: the temp and the record ─────────────────────────────────────
 
 
-def _leftovers(music, row, root) -> bool:
+def _leftovers(music: Path, row: dict, root: Path) -> bool:
     return upload_placement.clear_leftovers(row, uploads_root=music / ".uploads", library_root=root)
 
 
@@ -540,7 +552,7 @@ def test_the_record_stays_while_the_temp_cannot_be_removed(
     temp.write_bytes(b"half a cop")
     real_unlink = os.unlink
 
-    def unlink(path, *args, **kwargs) -> None:
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         if Path(path) == temp:
             raise PermissionError(errno.EACCES, "denied")
         return real_unlink(path, *args, **kwargs)
@@ -636,7 +648,7 @@ def test_a_retry_removes_its_own_half_copy_and_imports(
     commit = _accepted(db, music)
     _refuse(monkeypatch, errno.EXDEV)
 
-    def seam(name) -> None:
+    def seam(name: object) -> None:
         if name == "mid_copy":
             raise Crash()
 

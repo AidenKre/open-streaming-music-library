@@ -16,6 +16,7 @@ from app.services.storage_ledger import (
     UPLOAD_SOURCE,
     UPLOAD_WORK_RESERVE,
     InsufficientStorage,
+    StorageLedger,
 )
 from app.services.upload_commit import IMPORT_TAG_WRITE_HEADROOM_BYTES, UploadCommitWorker
 from tests.database_fixtures import OwnedTestDatabase
@@ -33,12 +34,14 @@ from tests.upload_validation_fixtures import item_row
 SIZE = 100
 
 
-def _limit(db, owner_id, nbytes) -> None:
+def _limit(db: OwnedTestDatabase, owner_id: int, nbytes: int) -> None:
     """The user's own storage limit."""
     db.set_storage_limit(StorageLimitKind.BYTES, nbytes, owner_id=owner_id)
 
 
-def _received(db, music, n, *, owner_id=None, first=0) -> list[dict]:
+def _received(
+    db: OwnedTestDatabase, music: Path, n: int, *, owner_id: int | None = None, first: int = 0
+) -> list[dict]:
     """``n`` received files of SIZE bytes each (distinct content), counted as upload_source."""
     return [
         ready_item(
@@ -48,19 +51,19 @@ def _received(db, music, n, *, owner_id=None, first=0) -> list[dict]:
     ]
 
 
-def _next_receipt_refused(ledger, owner_id) -> str:
+def _next_receipt_refused(ledger: StorageLedger, owner_id: int) -> str:
     with pytest.raises(InsufficientStorage) as refused:
         ledger.check(owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=SIZE)
     return refused.value.code
 
 
-def _next_receipt_refused_by(ledger, owner_id, nbytes) -> str:
+def _next_receipt_refused_by(ledger: StorageLedger, owner_id: int, nbytes: int) -> str:
     with pytest.raises(InsufficientStorage) as refused:
         ledger.check(owner_id=owner_id, purpose=UPLOAD_RECEIVE, nbytes=nbytes)
     return refused.value.code
 
 
-def _worker(db, music, ledger) -> UploadCommitWorker:
+def _worker(db: OwnedTestDatabase, music: Path, ledger: StorageLedger) -> UploadCommitWorker:
     return make_commit_worker(db, music, ledger=ledger, after_prepared=make_publisher(db, music))
 
 

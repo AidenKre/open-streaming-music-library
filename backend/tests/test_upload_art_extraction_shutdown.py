@@ -22,7 +22,7 @@ import pytest
 from app.database import ANY_OWNER
 from app.services import metadata
 from app.services.cover_art_manager import CoverArtContext, CoverArtManager
-from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry
+from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry, ToolOptions
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.rows import must
@@ -47,7 +47,9 @@ class _ToolRecorder:
     def __init__(self) -> None:
         self.calls = []
 
-    def __call__(self, cmd, *, timeout_s, max_stdout_bytes, options) -> CaptureResult:
+    def __call__(
+        self, cmd: object, *, timeout_s: object, max_stdout_bytes: object, options: ToolOptions
+    ) -> CaptureResult:
         self.calls.append({"cmd": cmd, "options": options})
         if options.registry is not None and options.registry.closed:
             return CaptureResult(returncode=-signal.SIGKILL, stdout=b"", stderr="")
@@ -61,7 +63,9 @@ def tool(monkeypatch: pytest.MonkeyPatch) -> _ToolRecorder:
     return recorder
 
 
-def _assert_one_request(tool, path, registry) -> None:
+def _assert_one_request(
+    tool: _ToolRecorder, path: Path | str, registry: FfmpegProcessRegistry
+) -> None:
     [call] = tool.calls
     cmd = call["cmd"]
     assert cmd[cmd.index("-i") + 1] == str(path)
@@ -70,7 +74,7 @@ def _assert_one_request(tool, path, registry) -> None:
     assert call["options"].job_id is not None  # registered, so the close reaches it
 
 
-def _extract(path, **kwargs) -> bytes | None:
+def _extract(path: Path, **kwargs: object) -> bytes | None:
     return metadata.extract_cover_art_bytes(path, input_format="mov")
 
 
@@ -80,19 +84,21 @@ def _with_art() -> FakeProbe:
     return FakeProbe(meta)
 
 
-def _commit(db, music):
+def _commit(db: OwnedTestDatabase, music: Path) -> dict:
     return accept(db, ready_item(db, music / ".uploads"))
 
 
 # --- the commit worker's art step ----------------------------------------------------------------
 
 
-def _commit_run(db, music, *, shutdown) -> tuple[object, FakeCoverArt, FfmpegProcessRegistry]:
+def _commit_run(
+    db: OwnedTestDatabase, music: Path, *, shutdown: bool
+) -> tuple[object, FakeCoverArt, FfmpegProcessRegistry]:
     registry = FfmpegProcessRegistry()
     covers = FakeCoverArt()
     worker = None
 
-    def extract(path, **kwargs) -> bytes | None:
+    def extract(path: Path, **kwargs: object) -> bytes | None:
         if shutdown:  # the shutdown arrives while the art is being read
             must(worker).request_stop()
             registry.close()
@@ -133,14 +139,16 @@ def test_a_shutdown_ends_the_commits_cover_extraction(
 # --- the publisher's re-registration of art that vanished ----------------------------------------
 
 
-def _publish_run(db, music, tmp_path, *, shutdown):
+def _publish_run(
+    db: OwnedTestDatabase, music: Path, tmp_path: Path, *, shutdown: bool
+) -> tuple[object, dict, dict, FfmpegProcessRegistry]:
     manager = CoverArtManager(CoverArtContext(cover_art_dir=tmp_path / "art", database=db))
     commit = _commit(db, music)
     registry = FfmpegProcessRegistry()
     worker = None
     publisher = make_publisher(db, music, cover_art=manager, extract_art=_extract)
 
-    def after_prepared(prepared) -> str:
+    def after_prepared(prepared: dict) -> str:
         sql(db, "DELETE FROM cover_arts WHERE id = ?", (journal(db, commit)["cover_art_id"],))
         if shutdown:  # the shutdown arrives before the publisher reads the art again
             must(worker).request_stop()

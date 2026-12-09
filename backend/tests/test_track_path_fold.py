@@ -15,6 +15,7 @@ import random
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,7 @@ FOLDED_FOLDER = "/music/owner/e\u0301lan"
 SPELLINGS = [NFC, NFD, UPPER, LOWER]
 
 
-def _stored(db, uuid_id) -> dict:
+def _stored(db: OwnedTestDatabase, uuid_id: str) -> dict:
     [row] = sql_dicts(
         db,
         "SELECT file_path, file_path_fold, file_folder_fold, revision FROM tracks"
@@ -54,7 +55,7 @@ def _stored(db, uuid_id) -> dict:
 
 # How each statement that changes a track's path is reached (see
 # ``test_every_statement_that_writes_a_tracks_path_writes_its_fold``).
-def _edit_moves_it(db, uuid_id, path) -> None:
+def _edit_moves_it(db: OwnedTestDatabase, uuid_id: str, path: str) -> None:
     db.apply_track_metadata_edit(
         uuid_id,
         {"artist": "Moved"},
@@ -64,7 +65,7 @@ def _edit_moves_it(db, uuid_id, path) -> None:
     )
 
 
-def _conversion_moves_it(db, uuid_id, path) -> None:
+def _conversion_moves_it(db: OwnedTestDatabase, uuid_id: str, path: str) -> None:
     db.complete_conversion_job(
         running_conversion_job(db, uuid_id),
         uuid_id,
@@ -77,7 +78,7 @@ def _conversion_moves_it(db, uuid_id, path) -> None:
     )
 
 
-def _recovery_adopts_it(db, uuid_id, path) -> None:
+def _recovery_adopts_it(db: OwnedTestDatabase, uuid_id: str, path: str) -> None:
     db.refresh_track_audio_properties(
         uuid_id,
         codec="aac",
@@ -91,6 +92,7 @@ def _recovery_adopts_it(db, uuid_id, path) -> None:
     )
 
 
+_Move = Callable[[OwnedTestDatabase, str, str], None]
 MOVES = {
     "a tag edit's move": _edit_moves_it,
     "a conversion to another file type": _conversion_moves_it,
@@ -99,8 +101,8 @@ MOVES = {
 
 
 @pytest.mark.parametrize("path", SPELLINGS)
-def test_a_new_track_stores_the_folded_form_of_its_path(db: OwnedTestDatabase, path) -> None:
-    track = _add_track(db, path, "Song", "Élan")
+def test_a_new_track_stores_the_folded_form_of_its_path(db: OwnedTestDatabase, path: str) -> None:
+    track = _add_track(db, Path(path), "Song", "Élan")
 
     assert _stored(db, track.uuid_id)["file_path"] == path
     assert _stored(db, track.uuid_id)["file_path_fold"] == FOLDED
@@ -110,7 +112,7 @@ def test_a_new_track_stores_the_folded_form_of_its_path(db: OwnedTestDatabase, p
 
 @pytest.mark.parametrize("move", MOVES.values(), ids=MOVES.keys())
 def test_a_changed_path_stores_its_folded_form_in_the_same_statement(
-    db: OwnedTestDatabase, move
+    db: OwnedTestDatabase, move: _Move
 ) -> None:
     track = _add_track(db, "/music/owner/Art/song.flac", "Song", "Art")
     bystander = _add_track(db, "/music/owner/Art/other.flac", "Other", "Art")
@@ -127,7 +129,7 @@ def test_a_changed_path_stores_its_folded_form_in_the_same_statement(
 
 @pytest.mark.parametrize("move", MOVES.values(), ids=MOVES.keys())
 def test_a_rename_that_changes_only_the_spelling_is_not_refused(
-    db: OwnedTestDatabase, move
+    db: OwnedTestDatabase, move: _Move
 ) -> None:
     """A case-only rename (a disk that tells letter case apart) changes the
     path and not its folded form: the track's own row is no clash."""
@@ -143,11 +145,11 @@ def test_a_rename_that_changes_only_the_spelling_is_not_refused(
 @pytest.mark.parametrize("taken", SPELLINGS)
 @pytest.mark.parametrize("move", MOVES.values(), ids=MOVES.keys())
 def test_a_path_another_tracks_row_names_is_refused_by_the_database(
-    db: OwnedTestDatabase, move, taken
+    db: OwnedTestDatabase, move: _Move, taken: str
 ) -> None:
     """The backstop: whatever spelling the other row uses, the statement is
     refused with ``TrackPathTaken`` and its transaction writes nothing."""
-    other = _add_track(db, taken, "Other", "Élan")
+    other = _add_track(db, Path(taken), "Other", "Élan")
     track = _add_track(db, "/music/owner/Art/song.flac", "Song", "Art")
     before = sql_rows(db, "SELECT * FROM tracks ORDER BY id")
     jobs_before = sql_rows(db, "SELECT COUNT(*) FROM conversion_jobs WHERE status = 'done'")
@@ -162,8 +164,10 @@ def test_a_path_another_tracks_row_names_is_refused_by_the_database(
 
 
 @pytest.mark.parametrize("taken", SPELLINGS)
-def test_a_second_new_track_naming_the_same_file_is_not_added(db: OwnedTestDatabase, taken) -> None:
-    first = _add_track(db, taken, "First", "Élan")
+def test_a_second_new_track_naming_the_same_file_is_not_added(
+    db: OwnedTestDatabase, taken: str
+) -> None:
+    first = _add_track(db, Path(taken), "First", "Élan")
     rows = sql_rows(db, "SELECT COUNT(*) FROM tracks")
 
     with pytest.raises(
@@ -290,7 +294,7 @@ def _hostile_library(seed: int, count: int) -> list[str]:
     return paths
 
 
-def _respelled(rng, text: str) -> str:
+def _respelled(rng: random.Random, text: str) -> str:
     """Another spelling of ``text`` (it may or may not fold alike), or ``text`` itself."""
     return rng.choice(
         [
@@ -304,7 +308,13 @@ def _respelled(rng, text: str) -> str:
     )
 
 
-def _covering(rng, items, wanted, covers, limit):
+def _covering(
+    rng: random.Random,
+    items: list[str],
+    wanted: list[str],
+    covers: Callable[[str], set[str]],
+    limit: int,
+) -> list[str]:
     """Up to ``limit`` of ``items`` (sorted first, so the choice is the same on
     every run): the first item for every name of ``wanted`` that some item
     ``covers``, then a random fill."""
@@ -329,7 +339,9 @@ def _names_in(path: str) -> set[str]:
     }
 
 
-def _sampled_questions(rng, paths, owner_of, owner, sam):
+def _sampled_questions(
+    rng: random.Random, paths: list[str], owner_of: dict[str, int], owner: int, sam: int
+) -> tuple[list[str], list[str]]:
     """Up to 60 folders and 30 paths to ask about, from a sorted input: every
     hostile name is in a folder asked, both owners' folders and paths are, the
     two explicitly absent folders and paths 0 and 7 (spelled as stored, so a
@@ -494,7 +506,7 @@ def _writes_path(statement: str) -> bool:
     return _writes_column(statement, "file_path")
 
 
-def _text(node) -> str | None:
+def _text(node: ast.AST) -> str | None:
     """The text of a string expression: a literal (adjacent literals joined),
     the fixed parts of an f-string, strings joined with ``+`` (a part that is
     not a literal reads ``{}``); None for any other node."""
@@ -524,7 +536,7 @@ def _track_writes() -> list[tuple[str, str, str]]:
                 continue
             rel = str(path.relative_to(BACKEND))
 
-            def visit(node, function, rel=rel) -> None:
+            def visit(node: ast.AST, function: str | None, rel: str = rel) -> None:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     function = node.name
                 text = _text(node)

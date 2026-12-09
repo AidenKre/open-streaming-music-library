@@ -7,19 +7,22 @@ commit. Prepared state comes from the real commit worker."""
 import errno
 import json
 import os
+import sqlite3
+from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypedDict
 
 import pytest
 
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
-from app.services.upload_publish import SEAM_POINTS, SimulatedCrash
+from app.services.upload_publish import SEAM_POINTS, SimulatedCrash, UploadPublisher
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.rows import must
 from tests.upload_commit_fixtures import (
     FakeExact,
+    FakeTagWriter,
     accept,
     journal,
     library_root,
@@ -40,17 +43,22 @@ from tests.upload_publish_fixtures import (
 from tests.upload_validation_fixtures import exact_for, item_row, print_of, stage_item
 
 
+class _WorkerOptions(TypedDict, total=False):
+    exact: FakeExact
+    tag_writer: FakeTagWriter
+
+
 def _publish(
-    db,
-    music,
+    db: OwnedTestDatabase,
+    music: Path,
     *,
-    edits=None,
-    write_tags=False,
-    ready=None,
-    publisher=None,
-    worker=None,
-    **publisher_kwargs,
-):
+    edits: dict[str, str] | None = None,
+    write_tags: bool = False,
+    ready: dict[str, AudioIdentity] | None = None,
+    publisher: UploadPublisher | None = None,
+    worker: _WorkerOptions | None = None,
+    **publisher_kwargs: object,
+) -> tuple[dict, object]:
     """Accept an item and run the real commit worker with the publisher."""
     staged = ready_item(db, music / ".uploads", **(ready or {}))
     commit = accept(db, staged, edits=edits, write_tags=write_tags)
@@ -61,7 +69,7 @@ def _publish(
     return commit, outcome
 
 
-def _final_path(db, commit):
+def _final_path(db: OwnedTestDatabase, commit: dict) -> str:
     return journal(db, commit)["final_path"]
 
 
@@ -217,7 +225,7 @@ def test_the_seams_fire_in_order(db: OwnedTestDatabase, music: Path) -> None:
     assert set(seam.points) <= set(SEAM_POINTS)
 
 
-def _crash(db, music, point):
+def _crash(db: OwnedTestDatabase, music: Path, point: str) -> dict:
     seam = RecordingSeam(crash_at=point)
     staged = ready_item(db, music / ".uploads")
     commit = accept(db, staged, edits={"title": "New"})
@@ -314,13 +322,13 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(
 
     events = []
     real_sync = ReceiptFiles.sync_dir
-    real_moved = db.mark_upload_commit_moved
+    real_moved: Callable[..., bool] = db.mark_upload_commit_moved
 
-    def sync_dir(self, path) -> None:
+    def sync_dir(self: ReceiptFiles, path: Path) -> None:
         events.append(("sync", os.fspath(path)))
         return real_sync(self, path)
 
-    def moved(**kwargs) -> bool:
+    def moved(**kwargs: object) -> bool:
         events.append(("moved",))
         return real_moved(**kwargs)
 
@@ -328,7 +336,7 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(
     monkeypatch.setattr(db, "mark_upload_commit_moved", moved)
     seam = RecordingSeam()
 
-    def recording_seam(name) -> None:
+    def recording_seam(name: str) -> None:
         events.append(("seam", name))
         seam(name)
 
@@ -343,7 +351,7 @@ def test_the_final_name_is_made_durable_before_the_journal_says_moved(
     assert synced[0] < events.index(("moved",)), events
 
 
-def _remembered_files(db):
+def _remembered_files(db: OwnedTestDatabase) -> list[dict]:
     return sql(db, "SELECT owner_id, sha256, byte_length, track_uuid FROM uploaded_files")
 
 
@@ -369,9 +377,9 @@ def test_the_remembered_file_is_written_in_the_transaction_of_the_track(
 ) -> None:
     from app.database.core import DatabaseCore
 
-    original = DatabaseCore._record_uploaded_file_in
+    original: Callable[..., None] = DatabaseCore._record_uploaded_file_in
 
-    def record_then_fail(conn, **values) -> NoReturn:
+    def record_then_fail(conn: sqlite3.Connection, **values: object) -> NoReturn:
         original(conn, **values)
         raise RuntimeError("injected after the track insert")
 
@@ -423,7 +431,13 @@ def test_an_imported_zip_member_is_not_remembered(db: OwnedTestDatabase, music: 
     assert _remembered_files(db) == []
 
 
-def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse) -> object:
+def _art_gone_then_journal_refused(
+    db: OwnedTestDatabase,
+    music: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    refuse: Callable[..., bool],
+) -> object:
     """A moved journal whose art row vanished; the image is made again from the
     file and the journal write for it is refused by ``refuse``."""
     from app.services.cover_art_manager import CoverArtContext, CoverArtManager
@@ -439,7 +453,7 @@ def _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse) -> 
     commit = accept(db, ready_item(db, music / ".uploads"))
     monkeypatch.setattr(db, "record_upload_publish_art", refuse)
 
-    def after_prepared(prepared) -> str:
+    def after_prepared(prepared: dict) -> str:
         sql(db, "DELETE FROM cover_arts WHERE id = ?", (journal(db, commit)["cover_art_id"],))
         return publisher(prepared)
 
@@ -468,7 +482,7 @@ def test_art_made_again_is_released_when_the_journal_refuses_to_name_it(
 def test_art_made_again_is_released_when_the_journal_write_raises(
     db: OwnedTestDatabase, music: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def refuse(**kwargs) -> NoReturn:
+    def refuse(**kwargs: object) -> NoReturn:
         raise OSError(errno.ENOSPC, "No space left on device")
 
     outcome = _art_gone_then_journal_refused(db, music, tmp_path, monkeypatch, refuse)

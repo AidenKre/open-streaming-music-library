@@ -45,7 +45,7 @@ def test_a_received_zip_is_expanded_by_the_apps_worker(
         snapshot, done = {}, threading.Event()
         real = db.finish_upload_expansion
 
-        def finish(**kwargs):
+        def finish(**kwargs: object) -> object:
             result = real(**kwargs)
             snapshot["rows"] = sql(
                 db,

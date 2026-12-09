@@ -5,8 +5,11 @@ touches only this operation's moved unreferenced file."""
 import errno
 import os
 import sqlite3
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from os import stat_result
 from pathlib import Path
+from types import TracebackType
 from typing import NoReturn
 
 import pytest
@@ -42,7 +45,7 @@ def music(tmp_path: Path) -> Path:
     return path
 
 
-def _linked_prepared(db, music):
+def _linked_prepared(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path, Path]:
     """A ``prepared`` journal whose final name is already the work file's own
     link: a crash after the link whose startup ``moved`` mark did not happen."""
     commit = prepared_commit(db, music)
@@ -54,7 +57,7 @@ def _linked_prepared(db, music):
     return commit, work, final
 
 
-def _in_own_library(db, music, commit) -> Path:
+def _in_own_library(db: OwnedTestDatabase, music: Path, commit: dict) -> Path:
     """Journal a final path inside the owner's library root (the fixture's is not)."""
     final = library_root(db, music, commit["owner_id"]) / "Artist" / f"{commit['track']}.flac"
     sql(
@@ -139,19 +142,19 @@ def test_a_preflight_conflict_keeps_its_own_final_when_a_track_names_it(
 class _FailsFirst:
     """Wrap a database method so its first ``times`` calls raise an error that is not busy."""
 
-    def __init__(self, real, times=1) -> None:
+    def __init__(self, real: Callable[..., object], times: int = 1) -> None:
         self.real = real
         self.times = times
         self.calls = 0
 
-    def __call__(self, **kwargs):
+    def __call__(self, **kwargs: object) -> object:
         self.calls += 1
         if self.calls <= self.times:
             raise sqlite3.OperationalError("disk I/O error")
         return self.real(**kwargs)
 
 
-def _accepted(db, music, content=b"audio-A"):
+def _accepted(db: OwnedTestDatabase, music: Path, content: bytes = b"audio-A") -> dict:
     staged = ready_item(db, music / ".uploads", content=content)
     return accept(db, staged)
 
@@ -186,7 +189,7 @@ def test_a_failure_that_cannot_be_recorded_is_retried_once_per_interval_and_neve
     publisher = make_publisher(db, music)
     calls = []
 
-    def counting(prepared) -> str:
+    def counting(prepared: dict) -> str:
         calls.append(prepared["operation_uuid"])
         return publisher(prepared)
 
@@ -223,11 +226,11 @@ def test_a_hand_over_that_cannot_be_recorded_is_retried_once_per_interval_and_ne
     publisher = make_publisher(db, music)
     calls = []
 
-    def counting(prepared) -> str:
+    def counting(prepared: dict) -> str:
         calls.append(prepared["operation_uuid"])
         return publisher(prepared)
 
-    def busy(**kwargs) -> NoReturn:
+    def busy(**kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(db, "upload_commit_preflight", busy)
@@ -258,14 +261,14 @@ def test_a_busy_database_while_recording_a_publish_failure_is_recorded_once_it_a
     commit = _accepted(db, music)
     publisher = make_publisher(db, music)
 
-    def move_fails(prepared, progress) -> NoReturn:
+    def move_fails(prepared: object, progress: object) -> NoReturn:
         raise _MoveFailed()
 
     monkeypatch.setattr(publisher, "_move", move_fails)
-    real_fail = db.fail_upload_publish
+    real_fail: Callable[..., bool] = db.fail_upload_publish
     busy_calls = []
 
-    def busy_twice(**kwargs) -> bool:
+    def busy_twice(**kwargs: object) -> bool:
         if len(busy_calls) < 2:
             busy_calls.append(kwargs["operation_uuid"])
             raise sqlite3.OperationalError("database is locked")
@@ -299,10 +302,12 @@ def test_the_retry_first_records_a_link_that_is_already_its_own(
     commit = _accepted(db, music)
     monkeypatch.setattr(db, "mark_upload_commit_moved", _FailsFirst(db.mark_upload_commit_moved))
     monkeypatch.setattr(db, "fail_upload_publish", _FailsFirst(db.fail_upload_publish))
-    real_preflight = db.upload_commit_preflight
+    real_preflight: Callable[..., list[str] | None] = db.upload_commit_preflight
     preflights = []
 
-    def preflight(**kwargs) -> list[str] | None:  # passes on the first run, busy on any later one
+    def preflight(
+        **kwargs: object,
+    ) -> list[str] | None:  # passes on the first run, busy on any later one
         preflights.append(kwargs)
         if len(preflights) > 1:
             raise sqlite3.OperationalError("database is locked")
@@ -328,7 +333,7 @@ def test_the_retry_first_records_a_link_that_is_already_its_own(
 
 @pytest.mark.parametrize("err", [errno.EACCES, errno.EIO])
 def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(
-    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
     """A final name that cannot be examined proves nothing;
     the retry neither records it as moved nor hands over (which would record
@@ -344,9 +349,9 @@ def test_a_retry_that_cannot_examine_its_own_link_hands_nothing_over(
     assert worker.process_one() == "error"  # linked, then two errors: nothing recorded
     final = Path(journal(db, commit)["final_path"])
     assert organizer.is_own_hard_link(commit["work"], final)
-    real_lstat = os.lstat
+    real_lstat: Callable[..., stat_result] = os.lstat
 
-    def lstat(path, *args, **kwargs) -> stat_result:
+    def lstat(path: str | os.PathLike[str], *args: object, **kwargs: object) -> stat_result:
         if Path(path) == final:
             raise OSError(err, os.strerror(err))
         return real_lstat(path, *args, **kwargs)
@@ -380,8 +385,8 @@ def test_a_journal_another_worker_left_is_not_taken_at_runtime(
 # ── a library where hard links cannot be made ───────────────────────────────
 
 
-def _no_links(monkeypatch, err) -> None:
-    def refuse(src, dst, *args, **kwargs) -> NoReturn:
+def _no_links(monkeypatch: pytest.MonkeyPatch, err: int) -> None:
+    def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", refuse)
@@ -457,9 +462,9 @@ def test_only_a_link_error_means_links_are_unsupported(
     """A folder that cannot be made (EPERM on mkdir) is not "no hard links":
     it stays the retryable failure and writes no operator line."""
     commit = _accepted(db, music)
-    real_mkdir = Path.mkdir
+    real_mkdir: Callable[..., None] = Path.mkdir
 
-    def mkdir(self, *args, **kwargs) -> None:
+    def mkdir(self: Path, *args: object, **kwargs: object) -> None:
         if self.is_relative_to(library_root(db, music, commit["owner_id"])):
             raise OSError(errno.EPERM, os.strerror(errno.EPERM))
         return real_mkdir(self, *args, **kwargs)
@@ -477,7 +482,7 @@ def test_only_a_link_error_means_links_are_unsupported(
 
 @pytest.mark.parametrize("err", [errno.EIO, errno.ENOTSUP])
 def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(
-    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err
+    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
     """The folders a failed link made are removed one at a time, each under its
     own directory lock (as prune_empty_dirs does), so a concurrent organizer
@@ -489,7 +494,7 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(
     _no_links(monkeypatch, err)
     if err == errno.ENOTSUP:
 
-        def refuse_rename(src, dst, *args, **kwargs) -> NoReturn:
+        def refuse_rename(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
             raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
 
         monkeypatch.setattr(organizer.os, "rename", refuse_rename)
@@ -497,7 +502,7 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(
     real_lock = file_ops._directory_locks.lock
     real_rmdir = Path.rmdir
 
-    def lock(key):
+    def lock(key: Path) -> AbstractContextManager[None]:
         held.append(Path(key))
         cm = real_lock(key)
 
@@ -505,7 +510,12 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(
             def __enter__(self) -> None:
                 cm.__enter__()
 
-            def __exit__(self, *exc) -> bool | None:
+            def __exit__(
+                self,
+                *exc: *tuple[
+                    type[BaseException] | None, BaseException | None, TracebackType | None
+                ],
+            ) -> bool | None:
                 held.remove(Path(key))
                 return cm.__exit__(*exc)
 
@@ -513,7 +523,7 @@ def test_each_folder_removed_after_a_failed_link_is_removed_under_its_own_lock(
 
     removed_unlocked = []
 
-    def rmdir(self) -> None:
+    def rmdir(self: Path) -> None:
         # The lock key is the folded resolved folder.
         if file_ops.directory_lock_key(self) not in held:
             removed_unlocked.append(self)
@@ -540,13 +550,13 @@ def test_every_folder_made_for_the_final_name_is_durable_before_moved(
     library = library_root(db, music, commit["owner_id"])
     events = []
     real_sync = ReceiptFiles.sync_dir
-    real_moved = db.mark_upload_commit_moved
+    real_moved: Callable[..., bool] = db.mark_upload_commit_moved
 
-    def sync_dir(self, path) -> None:
+    def sync_dir(self: ReceiptFiles, path: Path) -> None:
         events.append(("sync", Path(path).resolve()))
         return real_sync(self, path)
 
-    def moved(**kwargs) -> bool:
+    def moved(**kwargs: object) -> bool:
         events.append(("moved",))
         return real_moved(**kwargs)
 
@@ -571,10 +581,10 @@ def test_every_folder_made_for_the_final_name_is_durable_before_moved(
 # removed.
 
 
-def _unexaminable(monkeypatch, path: Path, err=errno.EACCES) -> None:
-    real_lstat = os.lstat
+def _unexaminable(monkeypatch: pytest.MonkeyPatch, path: Path, err: int = errno.EACCES) -> None:
+    real_lstat: Callable[..., stat_result] = os.lstat
 
-    def lstat(p, *args, **kwargs) -> stat_result:
+    def lstat(p: str | os.PathLike[str], *args: object, **kwargs: object) -> stat_result:
         if Path(p) == path:
             raise OSError(err, os.strerror(err))
         return real_lstat(p, *args, **kwargs)
@@ -582,7 +592,7 @@ def _unexaminable(monkeypatch, path: Path, err=errno.EACCES) -> None:
     monkeypatch.setattr(os, "lstat", lstat)
 
 
-def _untouched(db, commit, work, final) -> None:
+def _untouched(db: OwnedTestDatabase, commit: dict, work: Path, final: Path) -> None:
     row = journal(db, commit)
     assert (row["state"], row["final_path"]) == ("prepared", str(final))
     assert final.is_file() and work.is_file()
@@ -620,11 +630,13 @@ def test_a_recovered_failure_on_a_final_that_cannot_be_examined_records_nothing(
     assert not final.exists()
 
 
-def _busy_user_reads_after(db, monkeypatch, real_reads) -> None:
-    real_get_user = db.get_user
+def _busy_user_reads_after(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, real_reads: int
+) -> None:
+    real_get_user: Callable[..., dict | None] = db.get_user
     reads = []
 
-    def get_user(*args, **kwargs):
+    def get_user(*args: object, **kwargs: object) -> dict | None:
         reads.append(args)
         if len(reads) > real_reads:
             raise sqlite3.OperationalError("database is locked")
@@ -633,7 +645,7 @@ def _busy_user_reads_after(db, monkeypatch, real_reads) -> None:
     monkeypatch.setattr(db, "get_user", get_user)
 
 
-def _unrecorded(db, commit, state) -> None:
+def _unrecorded(db: OwnedTestDatabase, commit: dict, state: str) -> None:
     assert journal(db, commit)["state"] == state
     item = item_row(db, commit)
     assert (item["state"], item["error_code"]) == ("committing", None)
@@ -651,7 +663,7 @@ def test_a_busy_owner_read_while_a_refusal_is_judged_is_a_retry(
         (commit["owner_id"], commit["op"]),
     )
 
-    def refused(**kwargs) -> NoReturn:
+    def refused(**kwargs: object) -> NoReturn:
         _busy_user_reads_after(db, monkeypatch, 0)
         raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(final))
 

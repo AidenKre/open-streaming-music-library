@@ -16,10 +16,12 @@ in ``tests/test_journal_settle.py``.
 """
 
 from pathlib import Path
+from typing import TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
 
+from app.core.owner import Owner
 from app.models import Track
 from app.services.cover_art_manager import CoverArtAddResult
 from app.services.file_ops import MoveResult
@@ -34,14 +36,20 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Rig:
     return Rig(tmp_path, monkeypatch)
 
 
-def _another_writer_commits_after_the_read(rig, monkeypatch, path: Path) -> list[Track]:
+class _Folder(TypedDict):
+    owner_id: Owner
+
+
+def _another_writer_commits_after_the_read(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, path: Path
+) -> list[Track]:
     """The import reads the folder's tracks; right after that read another
     writer's row comes to name ``path`` (its file is not there: on a disk that
     tells letter case apart it lies under the other spelling)."""
     read = rig.db.track_identities_in_folder
     planted: list[Track] = []
 
-    def read_then_commit(folder, **kwargs):
+    def read_then_commit(folder: str, **kwargs: Unpack[_Folder]) -> list[dict]:
         rows = read(folder, **kwargs)
         if not planted:
             planted.append(Track(file_path=path, metadata=META))
@@ -52,7 +60,7 @@ def _another_writer_commits_after_the_read(rig, monkeypatch, path: Path) -> list
     return planted
 
 
-def _import(rig, source: Path, how: str):
+def _import(rig: Rig, source: Path, how: str) -> ImportOutcome:
     if how == "a loose file":
         return rig.organize(source)
     with (  # an archive's member reaches the same organizer through the ingestor
@@ -98,7 +106,7 @@ def test_an_import_that_cannot_take_its_file_back_fails_like_any_failed_row_writ
     source = rig.source("b", "song.flac", b"two|t")
     moved = []
 
-    def move_then_block_the_way_back(file_path, destination_path) -> MoveResult:
+    def move_then_block_the_way_back(file_path: Path, destination_path: Path) -> MoveResult:
         from app.services.file_ops import move_file
 
         done = move_file(file_path=file_path, destination_path=destination_path)

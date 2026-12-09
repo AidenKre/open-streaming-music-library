@@ -7,6 +7,8 @@ pruned. Replaying the allocation of a pruned batch answers 410
 ``upload_batch_expired`` and never re-creates it."""
 
 import sqlite3
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 import pytest
@@ -36,7 +38,7 @@ ENDED = {
 }
 
 
-def janitor(db, music, now=NOW) -> UploadJanitor:
+def janitor(db: OwnedTestDatabase, music: Path, now: int = NOW) -> UploadJanitor:
     return UploadJanitor(
         db,
         uploads_root=music / ".uploads",
@@ -46,7 +48,15 @@ def janitor(db, music, now=NOW) -> UploadJanitor:
     )
 
 
-def ended_item(db, music, state="imported", *, updated_at=OLD, owner_id=None, batch_uuid=None):
+def ended_item(
+    db: OwnedTestDatabase,
+    music: Path,
+    state: str = "imported",
+    *,
+    updated_at: int = OLD,
+    owner_id: int | None = None,
+    batch_uuid: str | None = None,
+) -> dict:
     """An ended item whose files and quota row are already gone."""
     staged = stage_item(
         db,
@@ -76,7 +86,7 @@ def ended_item(db, music, state="imported", *, updated_at=OLD, owner_id=None, ba
     return staged
 
 
-def batch_rows(db, staged) -> list:
+def batch_rows(db: OwnedTestDatabase, staged: dict) -> list:
     return sql(
         db,
         "SELECT batch_uuid FROM upload_batches WHERE owner_id = ? AND batch_uuid = ?",
@@ -84,7 +94,7 @@ def batch_rows(db, staged) -> list:
     )
 
 
-def item_rows(db, staged) -> list:
+def item_rows(db: OwnedTestDatabase, staged: dict) -> list:
     return sql(
         db,
         "SELECT item_uuid FROM upload_items WHERE owner_id = ? AND batch_uuid = ?",
@@ -92,7 +102,7 @@ def item_rows(db, staged) -> list:
     )
 
 
-def add_receipt(db, staged, op) -> None:
+def add_receipt(db: OwnedTestDatabase, staged: dict, op: str) -> None:
     sql(
         db,
         "INSERT INTO operation_receipts (owner_id, operation_uuid, kind, request_hash, created_at,"
@@ -103,7 +113,7 @@ def add_receipt(db, staged, op) -> None:
 
 @pytest.mark.parametrize("state", sorted(ENDED))
 def test_an_ended_batch_older_than_thirty_days_is_pruned_with_its_items(
-    db: OwnedTestDatabase, music: Path, state
+    db: OwnedTestDatabase, music: Path, state: str
 ) -> None:
     staged = ended_item(db, music, state)
     op = "11111111-0000-4000-8000-000000000001"
@@ -219,7 +229,7 @@ def _every_purpose() -> list[str]:
 
 @pytest.mark.parametrize("purpose", _every_purpose())
 def test_a_batch_whose_item_is_the_subject_of_a_reservation_of_any_purpose_is_kept(
-    db: OwnedTestDatabase, music: Path, purpose
+    db: OwnedTestDatabase, music: Path, purpose: str
 ) -> None:
     staged = ended_item(db, music, "cancelled")
     sql(
@@ -367,7 +377,7 @@ def test_the_retention_list_runs_one_statement_whatever_the_number_of_batches(
 
 # A finished item's identity row is read by nothing: the staged match reads only the
 # states that wait, and a retry writes a new row. It goes when the item ends.
-def _identity_row(db, staged) -> None:
+def _identity_row(db: OwnedTestDatabase, staged: dict) -> None:
     sql(
         db,
         "INSERT INTO upload_item_audio_identity (owner_id, item_uuid, exact_state, computed_at,"
@@ -376,7 +386,7 @@ def _identity_row(db, staged) -> None:
     )
 
 
-def _identity_rows(db, staged) -> list:
+def _identity_rows(db: OwnedTestDatabase, staged: dict) -> list:
     return sql(
         db,
         "SELECT item_uuid FROM upload_item_audio_identity WHERE owner_id = ? AND item_uuid = ?",
@@ -384,7 +394,7 @@ def _identity_rows(db, staged) -> list:
     )
 
 
-def _review_item(db, music):
+def _review_item(db: OwnedTestDatabase, music: Path) -> dict:
     staged = stage_item(db, music / ".uploads", state="review_ready", progress_at=0)
     # No length: the end of an item remembers the file of a selected item by its digest and
     # length, which needs a library track this test does not make.
@@ -395,7 +405,9 @@ def _review_item(db, music):
     return staged
 
 
-def _end_through_the_transition(db, staged, state, fields) -> None:
+def _end_through_the_transition(
+    db: OwnedTestDatabase, staged: dict, state: str, fields: dict
+) -> None:
     with db._connection(commit=True, immediate=True) as conn:
         assert db._transition_upload_item_in(
             conn,
@@ -543,8 +555,8 @@ def test_a_traced_connector_records_what_the_connection_runs_and_hands_back_the_
 ) -> None:
     opened = []
 
-    def connect(*args, **kwargs) -> sqlite3.Connection:
-        conn = sqlite3.connect(*args, **kwargs)
+    def connect(database: Path) -> sqlite3.Connection:
+        conn = sqlite3.connect(database)
         opened.append(conn)
         return conn
 
@@ -575,7 +587,7 @@ def test_the_identity_helpers_see_what_a_fresh_connection_committed(
     assert fixtures.identity(db, "no-such-track") is None
 
 
-def _old_archive_batch(db, music, children=5):
+def _old_archive_batch(db: OwnedTestDatabase, music: Path, children: int = 5) -> dict:
     """An old batch of one ended archive parent and ended children: no path, no reservation."""
     parent = ended_item(db, music, "expanded")
     kids = [
@@ -591,11 +603,19 @@ def _old_archive_batch(db, music, children=5):
     return parent
 
 
-def _count_write_transactions(db, monkeypatch, *, fail_on=None, before=None) -> list[int]:
+def _count_write_transactions(
+    db: OwnedTestDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    fail_on: int | None = None,
+    before: Callable[[int], object] | None = None,
+) -> list[int]:
     writes: list[int] = []
     real = type(db)._connection
 
-    def counting(self, *args, **kwargs):
+    def counting(
+        self: OwnedTestDatabase, *args: object, **kwargs: object
+    ) -> AbstractContextManager[sqlite3.Connection]:
         if kwargs.get("immediate"):
             writes.append(len(writes) + 1)
             if before is not None:

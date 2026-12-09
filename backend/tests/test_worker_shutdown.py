@@ -45,16 +45,16 @@ class Watchers:
     """``stop_watchers`` stand-in: an import that outlives its bound."""
 
     def __init__(self) -> None:
-        self.import_done = Future()
+        self.import_done: Future[None] = Future()
 
-    def __call__(self, watchers, timeout):
+    def __call__(self, watchers: object, timeout: object) -> list[Future[None]]:
         return [self.import_done]
 
     def finish(self) -> None:
         self.import_done.set_result(None)
 
 
-def _slow_workers():
+def _slow_workers() -> dict[str, FakeCommit | FakeValidation | FakeWorker]:
     commit = FakeCommit.instances[0]  # its siblings end at their join
     validation = FakeValidation.instances[0]  # its siblings end at their join
     identity = FakeWorker.instances[0]
@@ -80,7 +80,9 @@ def test_the_lock_is_kept_until_the_last_worker_or_import_ends(
     data_dir = tmp_path / "data"
 
     with TestClient(main.app):
-        running = _slow_workers()
+        running: dict[str, FakeCommit | FakeValidation | FakeWorker | Watchers] = dict(
+            _slow_workers()
+        )
 
     running["import"] = watchers
     for name, task in running.items():
@@ -119,7 +121,7 @@ def test_a_failing_startup_keeps_the_lock_until_the_last_started_worker_ends(
 ) -> None:
     """Startup's failure path stops the same list and keeps the lock the same way."""
 
-    def failing_start(self) -> NoReturn:
+    def failing_start(self: FakeWorker) -> NoReturn:
         # The upload workers started first; neither ends at its join.
         for worker in (FakeCommit.instances[0], FakeValidation.instances[0]):
             worker.join_ends_thread = False
@@ -157,7 +159,7 @@ def test_a_worker_whose_stop_request_raises_does_not_keep_the_others_running(
     """One worker failing to take its stop
     request is logged; every other worker is still asked to stop and joined."""
 
-    def broken_request_stop(self) -> NoReturn:
+    def broken_request_stop(self: FakeCommit) -> NoReturn:
         FakeCommit.events.append("commit request_stop")
         raise RuntimeError("could not signal")
 
@@ -183,11 +185,11 @@ def test_a_failing_startup_asks_a_worker_to_stop_before_closing_its_registry(
 
     real_close = FfmpegProcessRegistry.close
 
-    def close(self) -> None:
+    def close(self: FfmpegProcessRegistry) -> None:
         FakeCommit.events.append("registry close")
         return real_close(self)
 
-    def failing_start(self) -> NoReturn:
+    def failing_start(self: FakeWorker) -> NoReturn:
         raise RuntimeError("identity worker could not start")
 
     monkeypatch.setattr(FfmpegProcessRegistry, "close", close)
@@ -215,7 +217,7 @@ def test_a_worker_whose_join_raises_does_not_cut_the_shutdown_short(
     joined, conversions are still shut down (the encoder pool was asked to stop
     first), and the lock is kept until the worker whose join failed has ended."""
 
-    def broken_join(self, timeout=None) -> NoReturn:
+    def broken_join(self: FakeCommit, timeout: object | None = None) -> NoReturn:
         FakeCommit.events.append("commit join")
         raise RuntimeError("join failed")
 
@@ -257,7 +259,7 @@ def test_no_queued_encode_starts_while_the_watchers_stop(
     started_late = []
     helpers = []
 
-    def slow_watcher_stop(watchers, timeout):
+    def slow_watcher_stop(watchers: object, timeout: object) -> list[Future[None]]:
         # The running encode ends while the server waits for the watchers;
         # then the pool thread either exits or takes the next queued task.
         [thread] = main.app.state.encoder_coordinator._executor._threads
@@ -274,7 +276,7 @@ def test_no_queued_encode_starts_while_the_watchers_stop(
         running.set()
         release.wait(10)
 
-    def queued_encode(name) -> None:
+    def queued_encode(name: str) -> None:
         started_late.append(name)
         settled.set()
 

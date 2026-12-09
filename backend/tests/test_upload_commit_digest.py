@@ -12,8 +12,9 @@ never modified. A staged row with a malformed print never reaches the
 insert."""
 
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -45,14 +46,25 @@ from tests.upload_publish_fixtures import RecordingSeam
 from tests.upload_validation_fixtures import exact_for, item_row, print_of
 
 
-def _ready(db, music, **kwargs):
+class _AcceptOptions(TypedDict, total=False):
+    edits: dict | None
+    write_tags: bool
+    acks: str
+    op: str | None
+    track: str | None
+    ext: str
+    created_at: int
+    lease: str | None
+
+
+def _ready(db: OwnedTestDatabase, music: Path, **kwargs: object) -> dict:
     return ready_item(db, music / ".uploads", **kwargs)
 
 
 # ── exact digest re-verification ────────────────────────────────────────────
 
 
-def _journal_identity(row) -> AudioIdentity:
+def _journal_identity(row: dict) -> AudioIdentity:
     return identity_from_columns(row)
 
 
@@ -292,7 +304,7 @@ def test_a_failed_staged_print_is_journaled_as_not_computed(
 # ── a copy whose SHA-256 differs from the received bytes ────────────────────
 
 
-def _mismatched(db, music, **kwargs):
+def _mismatched(db: OwnedTestDatabase, music: Path, **kwargs: Unpack[_AcceptOptions]) -> dict:
     """An untagged import with a current staged hash whose received SHA-256 is
     not the staged file's: the copy cannot match it."""
     commit = accept(db, _ready(db, music, content=b"audio-A"), **kwargs)
@@ -304,7 +316,7 @@ def _mismatched(db, music, **kwargs):
     return commit
 
 
-def _assert_failed_as_mismatch(db, commit) -> None:
+def _assert_failed_as_mismatch(db: OwnedTestDatabase, commit: dict) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_retryable"]) == (
         "failed",
@@ -414,7 +426,7 @@ def test_a_crash_after_the_copy_is_removed_and_before_the_failure_commits_fails_
 ) -> None:
     commit = _mismatched(db, music)
 
-    def dies_before_writing(**kwargs) -> NoReturn:
+    def dies_before_writing(**kwargs: object) -> NoReturn:
         raise SimulatedCrash("before fail_upload_commit")
 
     monkeypatch.setattr(db, "fail_upload_commit", dies_before_writing)
@@ -457,9 +469,9 @@ def test_a_crash_after_the_failure_commits_leaves_the_item_failed_and_nothing_to
     db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     commit = _mismatched(db, music)
-    real = db.fail_upload_commit
+    real: Callable[..., bool] = db.fail_upload_commit
 
-    def dies_after_writing(**kwargs) -> NoReturn:
+    def dies_after_writing(**kwargs: object) -> NoReturn:
         real(**kwargs)
         raise SimulatedCrash("after fail_upload_commit")
 

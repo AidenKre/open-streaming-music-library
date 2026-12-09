@@ -21,6 +21,8 @@ def test_an_unknown_storage_refusal_code_raises_instead_of_answering() -> None:
     ],
     ids=["with_limit", "no_limit"],
 )
-def test_an_unknown_code_never_answers_with_the_ledgers_raw_message(exc) -> None:
+def test_an_unknown_code_never_answers_with_the_ledgers_raw_message(
+    exc: InsufficientStorage,
+) -> None:
     with pytest.raises(ValueError, match=f"unknown storage refusal {exc.code}"):
         upload_storage_refused(exc)

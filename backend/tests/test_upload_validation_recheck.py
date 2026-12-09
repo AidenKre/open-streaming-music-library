@@ -92,7 +92,7 @@ def test_after_an_error_the_loop_waits_its_poll_before_the_next_step(
     waits = []
 
     class Wake:
-        def wait(self, timeout=None) -> bool:
+        def wait(self, timeout: float | None = None) -> bool:
             waits.append(timeout)
             worker.request_stop()
             return False
@@ -105,7 +105,7 @@ def test_after_an_error_the_loop_waits_its_poll_before_the_next_step(
 
     steps = []
 
-    def failing_step(**kwargs) -> str:
+    def failing_step(**kwargs: object) -> str:
         steps.append(1)
         if len(steps) > 3:  # bounded: a loop that never waits fails, never hangs
             worker.request_stop()
@@ -125,7 +125,7 @@ def test_an_item_whose_failure_could_not_be_recorded_is_requeued(
     db, root, alice = db_env
     staged = stage_item(db, root, owner_id=alice)
 
-    def broken(**kwargs) -> NoReturn:
+    def broken(**kwargs: object) -> NoReturn:
         raise OSError("disk I/O error")
 
     monkeypatch.setattr(db, "fail_upload_validation", broken)
@@ -151,7 +151,7 @@ def test_a_cancelled_items_file_that_cannot_be_inspected_keeps_its_quota_row(
     real = os.lstat
     target = str(staged["source"])
 
-    def denied(path, *args, **kwargs) -> stat_result:
+    def denied(path: str | os.PathLike[str], *args: object, **kwargs: object) -> stat_result:
         if os.fspath(path) == target:
             raise PermissionError(13, "denied")
         return real(path, *args, **kwargs)
@@ -164,7 +164,7 @@ def test_a_cancelled_items_file_that_cannot_be_inspected_keeps_its_quota_row(
 
 
 # A recorded path is used only inside its own owner's folder.
-def _point_at_other_owners_file(db, root, alice):
+def _point_at_other_owners_file(db: Database, root: Path, alice: int) -> tuple[int, dict, dict]:
     sam = add_test_user(db, "sam")
     theirs = stage_item(db, root, owner_id=sam, content=b"sams bytes")
     mine = stage_item(db, root, owner_id=alice)

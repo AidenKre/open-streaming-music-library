@@ -11,6 +11,8 @@ item reads as unknown."""
 
 import json
 import uuid
+from collections.abc import Callable, Sequence
+from typing import TypedDict
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,8 +21,9 @@ from httpx import Response
 from tests.conftest import AppClient
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
+from tests.rows import must
 from tests.upload_commit_fixtures import accept, ready_item, reservations
-from tests.upload_test_fixtures import UploadApi
+from tests.upload_test_fixtures import ApiClient, UploadApi
 from tests.upload_validation_fixtures import stage_item
 
 NOW = 1_700_000_000
@@ -33,7 +36,7 @@ LAYER = {
 }
 
 
-def report(*matches) -> str:
+def report(*matches: tuple[str, str, str]) -> str:
     """matches: (ref, id, kind) triples."""
     return json.dumps(
         {
@@ -56,17 +59,24 @@ def report(*matches) -> str:
 
 
 class Env(UploadApi):
-    def __init__(self, client) -> None:
+    def __init__(self, client: ApiClient) -> None:
         super().__init__(client)
         self.n = 0
 
-    def track(self, owner_id=None) -> str:
+    def track(self, owner_id: int | None = None) -> str:
         self.n += 1
         return add_track(
             self.db, self.root.parent / f"lib-{self.n}.flac", owner_id=owner_id or self.admin
         )
 
-    def item(self, matches=(), state="review_ready", *, owner_id=None, **columns):
+    def item(
+        self,
+        matches: Sequence[tuple[str, str, str]] = (),
+        state: str = "review_ready",
+        *,
+        owner_id: int | None = None,
+        **columns: object,
+    ) -> dict:
         staged = stage_item(
             self.db, self.root, owner_id=owner_id or self.admin, state="review_ready"
         )
@@ -81,7 +91,16 @@ class Env(UploadApi):
         )
         return staged
 
-    def resolve(self, staged_or_uuid, track, *, op=None, version=0, raw=None, **extra) -> Response:
+    def resolve(
+        self,
+        staged_or_uuid: str | dict,
+        track: object,
+        *,
+        op: str | None = None,
+        version: int = 0,
+        raw: bytes | None = None,
+        **extra: object,
+    ) -> Response:
         item = staged_or_uuid if isinstance(staged_or_uuid, str) else staged_or_uuid["item_uuid"]
         url = f"/tracks/uploads/items/{item}/resolve-duplicate"
         if raw is not None:
@@ -96,13 +115,13 @@ class Env(UploadApi):
             },
         )
 
-    def library(self):
+    def library(self) -> dict[str, list[dict]]:
         return {
             t: sql(self.db, f"SELECT * FROM {t} ORDER BY 1")
             for t in ("tracks", "trackmetadata", "track_audio_identity")
         }
 
-    def state(self):
+    def state(self) -> dict[str, object]:
         return {
             "items": sql(self.db, "SELECT * FROM upload_items ORDER BY item_uuid"),
             "receipts": sql(self.db, "SELECT * FROM operation_receipts ORDER BY operation_uuid"),
@@ -111,7 +130,7 @@ class Env(UploadApi):
             "library": self.library(),
         }
 
-    def source_rows(self, staged):
+    def source_rows(self, staged: dict) -> list[dict]:
         return [
             r
             for r in reservations(self.db, staged["owner_id"])
@@ -124,14 +143,20 @@ def env(client: TestClient) -> Env:
     return Env(client)
 
 
+class _Seeded(TypedDict, total=False):
+    env: Env
+    track: str
+    staged: dict
+
+
 @pytest.fixture(scope="module")
-def seeded():
+def seeded() -> _Seeded:
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(seeded):
-    def seed(client) -> None:
+def module_app_seed(seeded: _Seeded) -> Callable[[ApiClient], None]:
+    def seed(client: ApiClient) -> None:
         env = Env(client)
         track = env.track()
         seeded.update(env=env, track=track, staged=env.item([("library_track", track, "exact")]))
@@ -139,7 +164,7 @@ def module_app_seed(seeded):
     return seed
 
 
-def _error(response):
+def _error(response: Response) -> str:
     return response.json()["detail"]["error"]
 
 
@@ -211,7 +236,9 @@ def test_use_existing_track_ends_the_item_through_the_one_duplicate_function(env
     )
 
 
-def _end_directly(env, staged, track, *, from_states):
+def _end_directly(
+    env: Env, staged: dict, track: str, *, from_states: tuple[str, str] | tuple[str]
+) -> bool:
     with env.db._connection(commit=True, immediate=True) as conn:
         return env.db._end_item_as_duplicate_in(
             conn,
@@ -266,7 +293,7 @@ def test_the_duplicate_function_ends_a_review_ready_item_and_leaves_no_hold_reas
     ]
 
 
-def _remembered(env):
+def _remembered(env: Env) -> list[dict]:
     return sql(
         env.db,
         "SELECT owner_id, sha256, byte_length, track_uuid FROM uploaded_files "
@@ -274,7 +301,7 @@ def _remembered(env):
     )
 
 
-def _digest_of(env, staged):
+def _digest_of(env: Env, staged: dict) -> tuple[str, int]:
     [row] = sql(
         env.db,
         "SELECT expected_sha256, expected_bytes FROM upload_items "
@@ -379,7 +406,7 @@ def test_a_match_retained_only_by_the_conflict_is_accepted_as_exact(env: Env) ->
 
 @pytest.mark.parametrize("stored", [lambda track: "5", lambda track: json.dumps({track: 1})])
 def test_a_conflict_list_that_is_not_a_list_of_track_uuids_leaves_no_match_to_use(
-    env: Env, stored
+    env: Env, stored: Callable[[str], str]
 ) -> None:
     track = env.track()
     staged = env.item([], "duplicate_conflict", conflict_track_uuids=stored(track))
@@ -513,7 +540,9 @@ NOT_RESOLVABLE = {
 
 
 @pytest.mark.parametrize("state", sorted(NOT_RESOLVABLE))
-def test_only_review_ready_and_duplicate_conflict_items_can_be_resolved(env: Env, state) -> None:
+def test_only_review_ready_and_duplicate_conflict_items_can_be_resolved(
+    env: Env, state: str
+) -> None:
     track = env.track()
     staged = env.item([("library_track", track, "exact")], state, **NOT_RESOLVABLE[state])
     before = env.state()
@@ -558,16 +587,20 @@ def test_a_track_that_is_not_a_live_reported_match_is_unavailable_with_one_body(
 # ── body handling ───────────────────────────────────────────────────────────
 
 
-def test_a_body_over_the_bound_is_413(module_app_client: AppClient, seeded) -> None:
-    env, staged = seeded["env"], seeded["staged"]
+def test_a_body_over_the_bound_is_413(module_app_client: AppClient, seeded: _Seeded) -> None:
+    env, staged = must(seeded.get("env")), must(seeded.get("staged"))
     r = env.resolve(staged, None, raw=b" " * (256 * 1024 + 1))
     assert r.status_code == 413
 
 
 def test_unknown_fields_are_422_without_echoing_the_input(
-    module_app_client: AppClient, seeded
+    module_app_client: AppClient, seeded: _Seeded
 ) -> None:
-    env, track, staged = seeded["env"], seeded["track"], seeded["staged"]
+    env, track, staged = (
+        must(seeded.get("env")),
+        must(seeded.get("track")),
+        must(seeded.get("staged")),
+    )
     before = env.state()
 
     r = env.resolve(staged, track, secret_field="hunter2-value")
@@ -596,7 +629,7 @@ def test_a_retained_exact_conflict_match_stays_exact_when_the_report_says_finger
     assert r.json()["duplicate_kind"] == "exact"
 
 
-def _imported(env, staged, track) -> None:
+def _imported(env: Env, staged: dict, track: str) -> None:
     sql(
         env.db,
         "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"

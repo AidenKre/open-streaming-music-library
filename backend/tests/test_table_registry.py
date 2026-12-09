@@ -7,6 +7,7 @@ hard delete follows.
 """
 
 import sqlite3
+from typing import Any
 
 import pytest
 
@@ -20,7 +21,7 @@ def conn(schema_conn: sqlite3.Connection) -> sqlite3.Connection:
     return schema_conn
 
 
-def _tables(conn):
+def _tables(conn: sqlite3.Connection) -> set[Any]:
     return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
 
 
@@ -87,7 +88,7 @@ def test_every_table_in_the_schema_has_a_class(conn: sqlite3.Connection) -> None
         ("cover_arts", registry.SERVER_WIDE),
     ],
 )
-def test_the_spec_classification(table: str, kind) -> None:
+def test_the_spec_classification(table: str, kind: str) -> None:
     assert must(registry.classify(table)).kind == kind
 
 
@@ -210,7 +211,7 @@ def test_a_server_wide_table_with_a_foreign_key_to_a_per_user_table_fails(
 # ── delete order ────────────────────────────────────────────────────────────
 
 
-def _fk_edges(conn):
+def _fk_edges(conn: sqlite3.Connection) -> set[tuple[str, str]]:
     """(child, parent) for every foreign key between tables in the delete order."""
     edges = set()
     for table in _tables(conn):

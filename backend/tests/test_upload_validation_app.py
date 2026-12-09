@@ -8,10 +8,10 @@ No sleeps: a thread test waits on an event the fake probe sets (bounded)."""
 
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import Future
 from pathlib import Path
-from typing import ClassVar, NoReturn
+from typing import ClassVar, NoReturn, Unpack
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from app.core.fast_upload import FastDecision
 from app.services import identity_worker as identity_worker_mod
 from app.services import upload_validation as upload_validation_mod
+from app.services.startup_recovery import StartupStep
 from app.services.upload_validation import UploadValidationWorker, reconcile_upload_validation
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
@@ -29,6 +30,7 @@ from tests.upload_validation_fixtures import (
     CheckPool,
     FakeProbe,
     FakeRegistry,
+    ProbeKwargs,
     item_row,
     make_worker,
     stage_item,
@@ -56,7 +58,7 @@ class SignalProbe(FakeProbe):
         super().__init__()
         self.called = threading.Event()
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         try:
             return super().__call__(path, **kwargs)
         finally:
@@ -71,9 +73,9 @@ def test_the_thread_validates_what_is_queued_and_stops_on_request(
 ) -> None:
     staged = stage_item(db, root)
     finished = threading.Event()
-    real_finish = db.finish_upload_validation
+    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
 
-    def finish(**kwargs) -> bool | FastDecision | None:
+    def finish(**kwargs: object) -> bool | FastDecision | None:
         try:
             return real_finish(**kwargs)
         finally:
@@ -210,7 +212,7 @@ class FakeValidation:
     instances: ClassVar[list["FakeValidation"]] = []
     events: ClassVar[list[str]] = []
 
-    def __init__(self, database, **kwargs) -> None:
+    def __init__(self, database: object, **kwargs: object) -> None:
         self.kwargs = kwargs
         self.done: Future = Future()
         self.alive = False
@@ -228,7 +230,7 @@ class FakeValidation:
     def wake(self) -> None:
         self.wakes += 1
 
-    def join(self, timeout=None) -> bool:
+    def join(self, timeout: object | None = None) -> bool:
         FakeValidation.events.append("validation join")
         if self.join_ends_thread:
             self.finish()
@@ -239,7 +241,7 @@ class FakeValidation:
         if not self.done.done():
             self.done.set_result(None)
 
-    def stop(self, timeout=None) -> bool:
+    def stop(self, timeout: object | None = None) -> bool:
         self.request_stop()
         return self.join(timeout)
 
@@ -266,12 +268,12 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         for name in ("start", "request_stop", "join")
     }
 
-    def recovery(steps):
+    def recovery(steps: Sequence[StartupStep]) -> None:
         fake_validation.events.append("recovery")
         return real_recovery(steps)
 
-    def spy(name):
-        def wrapper(self, *args, **kwargs):
+    def spy(name: str) -> Callable[..., object]:
+        def wrapper(self: object, *args: object, **kwargs: object) -> object:
             fake_validation.events.append(f"identity {name}")
             return real[name](self, *args, **kwargs)
 
@@ -316,7 +318,7 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    def failing_start(self) -> NoReturn:
+    def failing_start(self: identity_worker_mod.AudioIdentityWorker) -> NoReturn:
         raise RuntimeError("identity worker could not start")
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)
@@ -372,7 +374,7 @@ IDENTITY_OFF_WARNING = (
 )
 
 
-def _identity_off_lines(caplog):
+def _identity_off_lines(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.getMessage() == IDENTITY_OFF_WARNING]
 
 

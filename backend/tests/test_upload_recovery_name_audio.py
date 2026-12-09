@@ -41,7 +41,14 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _hp(db, music, *, final_bytes=b"audio-A", digest_check="verified", final=None):
+def _hp(
+    db: OwnedTestDatabase,
+    music: Path,
+    *,
+    final_bytes: bytes | None = b"audio-A",
+    digest_check: str = "verified",
+    final: Path | None = None,
+) -> tuple[dict, Path]:
     """A prepared journal (digest of b"audio-A", the prepared work file's), its
     work file gone, ``final_bytes`` at its final name in the owner's library
     root (or at ``final``), no placement record."""
@@ -63,18 +70,20 @@ def _hp(db, music, *, final_bytes=b"audio-A", digest_check="verified", final=Non
     return commit, final
 
 
-def _recover(world, exact, caplog) -> list[str]:
+def _recover(world: World, exact: FakeExact, caplog: pytest.LogCaptureFixture) -> list[str]:
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger=OPERATOR):
         world.recover(compute_exact=exact)
     return [r.getMessage() for r in caplog.records if r.name == OPERATOR]
 
 
-def _decoded(exact) -> list[Path]:
+def _decoded(exact: FakeExact) -> list[Path]:
     return [call["path"] for call in exact.calls]
 
 
-def assert_back_in_review(db, commit, final, final_bytes) -> None:
+def assert_back_in_review(
+    db: OwnedTestDatabase, commit: dict, final: Path, final_bytes: bytes | None
+) -> None:
     """The item back at review, nothing of ours placed, the file at the final
     name left exactly as it was."""
     row = journal(db, commit)
@@ -88,7 +97,7 @@ def assert_back_in_review(db, commit, final, final_bytes) -> None:
     assert commit["source"].read_bytes() == commit["content"]
 
 
-def assert_untouched(db, commit, final, final_bytes) -> None:
+def assert_untouched(db: OwnedTestDatabase, commit: dict, final: Path, final_bytes: bytes) -> None:
     row = journal(db, commit)
     assert (row["state"], row["final_path"]) == ("prepared", str(final))
     assert item_row(db, commit)["state"] == "committing"
@@ -200,7 +209,9 @@ def test_a_final_that_changes_while_it_is_checked_is_unknown(
     commit, final = _hp(db, music)
 
     class Swaps(FakeExact):
-        def __call__(self, path, codec_hint, **kwargs) -> ExactAudioHash | ExactUnavailable:
+        def __call__(
+            self, path: Path, codec_hint: str | None, **kwargs: object
+        ) -> ExactAudioHash | ExactUnavailable:
             answer = super().__call__(path, codec_hint, **kwargs)
             other = final.with_name(".swap")
             other.write_bytes(b"audio-A")
@@ -429,7 +440,7 @@ def test_a_database_error_while_preparing_the_check_is_unknown(
 
     commit, final = _hp(db, music)
 
-    def broken(*args, **kwargs) -> NoReturn:
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "get_upload_item", broken)
@@ -508,7 +519,9 @@ def test_a_final_rewritten_in_place_while_it_is_checked_is_unknown(
     commit, final = _hp(db, music)
 
     class Appends(FakeExact):
-        def __call__(self, path, codec_hint, **kwargs) -> ExactAudioHash | ExactUnavailable:
+        def __call__(
+            self, path: Path, codec_hint: str | None, **kwargs: object
+        ) -> ExactAudioHash | ExactUnavailable:
             answer = super().__call__(path, codec_hint, **kwargs)
             with open(final, "ab") as f:
                 f.write(b"!")

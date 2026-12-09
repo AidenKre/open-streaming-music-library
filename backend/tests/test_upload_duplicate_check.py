@@ -47,7 +47,13 @@ def _explicit_matcher_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     pin_matcher_settings(monkeypatch)
 
 
-def _library_track(db, *, owner_id=None, digest=DIGEST, state="current") -> str:
+def _library_track(
+    db: OwnedTestDatabase,
+    *,
+    owner_id: int | None = None,
+    digest: str = DIGEST,
+    state: str = "current",
+) -> str:
     return add_track(
         db,
         f"/m/{digest[:6]}-{state}.flac",
@@ -65,8 +71,8 @@ def _library_track(db, *, owner_id=None, digest=DIGEST, state="current") -> str:
     )
 
 
-def _refs(report):
-    return [(m["ref"], m["id"], m["kind"], m["band"]) for m in report["matches"]]
+def _refs(report: dict | None) -> list[tuple[object, object, object, object]]:
+    return [(m["ref"], m["id"], m["kind"], m["band"]) for m in must(report)["matches"]]
 
 
 def test_the_same_audio_retagged_is_an_exact_match_with_a_library_track(

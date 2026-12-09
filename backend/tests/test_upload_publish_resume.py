@@ -7,6 +7,7 @@ instead of reading its own link as a collision."""
 
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -20,7 +21,7 @@ from tests.upload_publish_fixtures import RecordingSeam, make_publisher, track_r
 from tests.upload_validation_fixtures import item_row
 
 
-def _crash_at(db, music, point):
+def _crash_at(db: OwnedTestDatabase, music: Path, point: str) -> dict:
     commit = accept(db, ready_item(db, music / ".uploads"))
     worker = make_commit_worker(
         db, music, after_prepared=make_publisher(db, music, seam=RecordingSeam(crash_at=point))
@@ -70,7 +71,7 @@ def test_an_unexpected_error_before_the_insert_is_recorded_as_a_failure(
     real = getattr(db, method)
     calls = []
 
-    def flaky(**kwargs):
+    def flaky(**kwargs: object) -> object:
         if not calls:
             calls.append(1)
             raise sqlite3.OperationalError("disk I/O error")
@@ -103,7 +104,7 @@ def test_a_failure_after_the_link_keeps_the_final_path_in_the_journal(
     the clean-up)."""
     commit = accept(db, ready_item(db, music / ".uploads"))
 
-    def broken(**kwargs) -> NoReturn:
+    def broken(**kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")
 
     monkeypatch.setattr(db, "mark_upload_commit_moved", broken)
@@ -132,13 +133,14 @@ def test_a_resumed_publish_syncs_the_folders_an_earlier_attempt_made(
     commit = _crash_at(db, music, "after_link")
     final = Path(journal(db, commit)["final_path"])
     events = []
-    real_sync, real_moved = ReceiptFiles.sync_dir, db.mark_upload_commit_moved
+    real_sync = ReceiptFiles.sync_dir
+    real_moved: Callable[..., bool] = db.mark_upload_commit_moved
 
-    def sync_dir(self, path) -> None:
+    def sync_dir(self: ReceiptFiles, path: Path) -> None:
         events.append(("sync", Path(path).resolve()))
         return real_sync(self, path)
 
-    def moved(**kwargs) -> bool:
+    def moved(**kwargs: object) -> bool:
         events.append(("moved",))
         return real_moved(**kwargs)
 

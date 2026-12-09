@@ -24,11 +24,11 @@ SPEC_DEFAULTS = {
 }
 
 
-def _settings(**overrides) -> Settings:
+def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)
 
 
-def _effective(**overrides) -> dict:
+def _effective(**overrides: object) -> dict:
     return effective_upload_limits(_settings(**overrides)).model_dump()
 
 
@@ -70,7 +70,7 @@ def test_the_per_file_limit_when_set_must_be_positive(value: int) -> None:
 
 @pytest.mark.parametrize("name", sorted(SPEC_DEFAULTS))
 def test_each_setting_is_read_from_its_environment_variable(
-    monkeypatch: pytest.MonkeyPatch, name
+    monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     monkeypatch.setenv(name.upper(), "7")
 
@@ -79,7 +79,7 @@ def test_each_setting_is_read_from_its_environment_variable(
 
 @pytest.mark.parametrize("name", sorted(set(SPEC_DEFAULTS) - {"storage_free_space_floor_bytes"}))
 @pytest.mark.parametrize("value", [0, -1])
-def test_a_limit_must_be_positive(name, value: int) -> None:
+def test_a_limit_must_be_positive(name: str, value: int) -> None:
     with pytest.raises(ValidationError) as caught:
         _settings(**{name: value})
 
@@ -241,7 +241,7 @@ def test_the_file_and_batch_limit_messages_use_units() -> None:
         _settings(upload_max_file_bytes=3 * MiB, upload_max_batch_bytes=5 * MiB)
     )
 
-    def refusal(sizes) -> UploadError:
+    def refusal(sizes: list[int]) -> UploadError:
         request = type(
             "Request",
             (),
@@ -287,7 +287,7 @@ def test_the_largest_signed_64_bit_byte_length_passes_the_model() -> None:
     assert KnownFileIn(sha256="a" * 64, byte_length=2**63 - 1).byte_length == 2**63 - 1
 
 
-def _batch_refusal(limits, sizes) -> UploadError:
+def _batch_refusal(limits: UploadLimitsInfo, sizes: list[int]) -> UploadError:
     from app.services.upload_errors import UploadError
     from app.services.uploads import _check_limits
 
@@ -302,7 +302,9 @@ def _batch_refusal(limits, sizes) -> UploadError:
 
 
 @pytest.mark.parametrize("excess, shown", [(1, "1 byte"), (MiB, "1.0 MB")])
-def test_a_batch_message_shows_an_excess_that_the_rounded_figures_hide(excess, shown: str) -> None:
+def test_a_batch_message_shows_an_excess_that_the_rounded_figures_hide(
+    excess: int, shown: str
+) -> None:
     limit = 3 * GiB
     limits = effective_upload_limits(
         _settings(upload_max_batch_bytes=limit, upload_max_file_bytes=limit)

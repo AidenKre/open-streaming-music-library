@@ -2,8 +2,6 @@
 server-wide counterpart and advertised in ``uploads.limits``; a busy transfer
 slot answers 503 ``upload_slots_busy`` (retryable, with ``Retry-After``)."""
 
-from typing import NoReturn
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -17,11 +15,11 @@ from tests.conftest import OpenAppClient
 GiB = 1024**3
 
 
-def _settings(**overrides) -> Settings:
+def _settings(**overrides: object) -> Settings:
     return Settings(_env_file=None, **overrides)
 
 
-def _effective(**overrides) -> dict:
+def _effective(**overrides: object) -> dict:
     return effective_upload_limits(_settings(**overrides)).model_dump()
 
 
@@ -134,7 +132,7 @@ def test_slots_busy_reaches_the_client_as_an_sc22_envelope_with_the_header() -> 
     app = FastAPI()
 
     @app.put("/probe")
-    def probe() -> NoReturn:
+    def probe() -> None:
         raise upload_slots_busy(retry_after_s=3).to_http()
 
     response = TestClient(app).put("/probe")

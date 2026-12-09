@@ -17,13 +17,19 @@ may not wait run beside them; then the finishes go through one at a time."""
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
+from app.core.fast_upload import FastDecision
 from app.models.history import HistoryEvent
 from app.services import upload_validation
 from app.services.audio_identity import FingerprintIdentity
-from app.services.duplicate_detection import MatcherParams
+from app.services.duplicate_detection import DuplicateMatch, MatcherParams
+from app.services.upload_validation import UploadValidationWorker
+from app.services.work_pool import MatcherToken
+from tests.database_fixtures import OwnedTestDatabase
 from tests.fingerprint_fixtures import pin_matcher_settings, random_print
 from tests.generated_rows import fill_user
 from tests.rows import must
@@ -58,29 +64,29 @@ WIDEST = MatcherParams(
 
 
 @pytest.fixture
-def root(uploads_root):
+def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
 @pytest.fixture(autouse=True)
-def _widest_window(monkeypatch):
+def _widest_window(monkeypatch: pytest.MonkeyPatch) -> None:
     pin_matcher_settings(monkeypatch, WIDEST)
 
 
 class CountingToken:
     """The pool's matcher token, counting how many fingerprint loops took it."""
 
-    def __init__(self, real):
+    def __init__(self, real: MatcherToken) -> None:
         self._real = real
         self.takes = 0
 
-    def take(self, should_stop):
+    def take(self, should_stop: Callable[[], bool]) -> bool:
         taken = self._real.take(should_stop)
         if taken:
             self.takes += 1
         return taken
 
-    def release(self):
+    def release(self) -> None:
         self._real.release()
 
 
@@ -89,19 +95,19 @@ class Finish:
     sets ``returned`` once the real call has returned (its transaction
     committed and its connection closed), then waits for ``back``."""
 
-    def __init__(self, item_uuid):
+    def __init__(self, item_uuid: str) -> None:
         self.item_uuid = item_uuid
         self.go, self.returned, self.back = threading.Event(), threading.Event(), threading.Event()
-        self.result = None
+        self.result: bool | FastDecision | None = None
 
-    def open(self):
+    def open(self) -> None:
         self.back.set()
         self.go.set()
 
 
 def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checkers(
-    db, root, monkeypatch
-):
+    db: OwnedTestDatabase, root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     setup = CheckPool(db, hard_maximum=SLOTS, budget=SLOTS)
     token = CountingToken(setup.pool.matcher_token)
     setup.pool.matcher_token = token
@@ -132,18 +138,18 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
 
     expired: list[str] = []  # the gates a checker gave up waiting at
 
-    def wait(event, gate):
+    def wait(event: threading.Event, gate: str) -> None:
         if not event.wait(WAIT_S):
             expired.append(gate)
 
     # One claim at a time; each checker then waits, holding its slot and its
     # item, until all of them have claimed.
-    real_claim = db.claim_upload_validation
+    real_claim: Callable[..., dict | None] = db.claim_upload_validation
     claim_lock = threading.Lock()
     claimed: list = []
     all_claimed = threading.Event()
 
-    def claim(**kwargs):
+    def claim(**kwargs: object) -> dict | None:
         with claim_lock:
             row = real_claim(**kwargs)
             claimed.append(row)
@@ -155,11 +161,11 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
     db.claim_upload_validation = claim
 
     # The first fingerprint comparison is held open until the test lets it go.
-    real_matches = upload_validation._fingerprint_matches
+    real_matches: Callable[..., list[DuplicateMatch]] = upload_validation._fingerprint_matches
     comparing, compared = threading.Event(), threading.Event()
     comparison_lock = threading.Lock()
 
-    def matches(*args, **kwargs):
+    def matches(*args: object, **kwargs: object) -> list[DuplicateMatch]:
         with comparison_lock:
             first = not comparing.is_set()
             comparing.set()
@@ -169,14 +175,14 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
 
     monkeypatch.setattr(upload_validation, "_fingerprint_matches", matches)
 
-    real_finish = db.finish_upload_validation
+    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
     finish_lock = threading.Lock()
     finishes: list[Finish] = []
     all_entered = threading.Event()
     releasing = threading.Event()  # set at the end: every gate opens
 
-    def finish(**kwargs):
-        call = Finish(kwargs["item_uuid"])
+    def finish(**kwargs: object) -> bool | FastDecision | None:
+        call = Finish(str(kwargs["item_uuid"]))
         with finish_lock:
             finishes.append(call)
             if len(finishes) == SLOTS:
@@ -202,7 +208,7 @@ def test_history_progress_and_durable_writes_finish_beside_a_full_set_of_checker
     failures: list[BaseException] = []
     steps: list = []
 
-    def one_step(worker):
+    def one_step(worker: UploadValidationWorker) -> None:
         try:
             steps.append(worker.run_step())
         # Reason: a thread's failure is reported by the test thread

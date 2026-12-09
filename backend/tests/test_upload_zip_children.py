@@ -4,11 +4,15 @@ child never receives content, and a child without its source is not
 retryable."""
 
 import sqlite3
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING, Literal, NoReturn
 
 import pytest
 
 import app.database.core as database_core
+from tests.conftest import AppClient
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
 from tests.upload_stream import put
 from tests.upload_test_fixtures import UploadApi, Wakes
@@ -25,10 +29,13 @@ from tests.upload_zip_fixtures import (
     zip_worker,
 )
 
+if TYPE_CHECKING:
+    from app.services.upload_zip import _KeptKey
+
 NOW = 1_700_000_000
 
 
-def test_a_zip_shaped_child_fails_as_nested_and_its_sibling_is_unaffected(tmp_path):
+def test_a_zip_shaped_child_fails_as_nested_and_its_sibling_is_unaffected(tmp_path: Path) -> None:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
@@ -64,7 +71,7 @@ def test_a_zip_shaped_child_fails_as_nested_and_its_sibling_is_unaffected(tmp_pa
 
 
 @pytest.mark.parametrize("flag", [0, 1])
-def test_a_zip_s_children_carry_the_flag_of_the_archive(tmp_path, flag):
+def test_a_zip_s_children_carry_the_flag_of_the_archive(tmp_path: Path, flag: int) -> None:
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
@@ -85,7 +92,9 @@ def test_a_zip_s_children_carry_the_flag_of_the_archive(tmp_path, flag):
     assert [kid["auto_import"] for kid in kids] == [flag, flag]
 
 
-def test_a_child_whose_file_is_gone_is_stored_not_retryable_and_names_the_archive(tmp_path):
+def test_a_child_whose_file_is_gone_is_stored_not_retryable_and_names_the_archive(
+    tmp_path: Path,
+) -> None:
     """A child cannot be sent again: its missing file is not a retryable failure."""
     db = make_db(tmp_path)
     root = tmp_path / "music" / ".uploads"
@@ -118,8 +127,8 @@ def test_a_child_whose_file_is_gone_is_stored_not_retryable_and_names_the_archiv
 
 
 def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_retry(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """One busy moment while publishing must not cost a second copy of the whole archive."""
     import sqlite3
 
@@ -131,9 +140,10 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     )
     files = CallbackFiles()
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, files=files))
-    publish, calls = db.finish_upload_expansion, []
+    publish: Callable[..., set[str] | Literal[False]] = db.finish_upload_expansion
+    calls: list[dict] = []
 
-    def busy_once(**kw):
+    def busy_once(**kw: object) -> set[str] | bool:
         calls.append(kw)
         if len(calls) == 1:
             raise sqlite3.OperationalError("database is locked")
@@ -150,16 +160,17 @@ def test_a_busy_database_at_the_first_publish_keeps_the_staged_members_for_the_r
     assert {Path(c["source_path"]) for c in children_of(db, staged)} == kept
 
 
-def _locked():
+def _locked() -> sqlite3.OperationalError:
     import sqlite3
 
     return sqlite3.OperationalError("database is locked")
 
 
-def _busy_at_first_publish(db, monkeypatch):
-    publish, calls = db.finish_upload_expansion, []
+def _busy_at_first_publish(db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    publish: Callable[..., set[str] | Literal[False]] = db.finish_upload_expansion
+    calls: list[dict] = []
 
-    def busy_once(**kw):
+    def busy_once(**kw: object) -> set[str] | bool:
         calls.append(kw)
         if len(calls) == 1:
             raise _locked()
@@ -169,7 +180,7 @@ def _busy_at_first_publish(db, monkeypatch):
     return calls
 
 
-def _kept_for(staged):
+def _kept_for(staged: dict) -> list["_KeptKey"]:
     from app.services import upload_zip
 
     return [
@@ -180,8 +191,8 @@ def _kept_for(staged):
 
 
 def test_a_retry_after_busy_is_admitted_with_headroom_one_and_a_half_times_and_copies_nothing_again(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The kept members already took their disk space: the retry does not ask
     for it a second time."""
     from app.core.disk_blocks import block_size, disk_cost
@@ -197,7 +208,7 @@ def test_a_retry_after_busy_is_admitted_with_headroom_one_and_a_half_times_and_c
     block = block_size(owner_dir(root, staged["owner_id"]))
     cost = sum(disk_cost(len(m.data), block) for m in members)
 
-    def free():  # the files staged under the root take their space from the disk
+    def free() -> int:  # the files staged under the root take their space from the disk
         taken = sum(
             disk_cost(p.stat().st_size, block) for p in files_under(root) - {staged["source"]}
         )
@@ -219,7 +230,9 @@ def test_a_retry_after_busy_is_admitted_with_headroom_one_and_a_half_times_and_c
     assert all(c["source_path"] is not None for c in children_of(db, staged))
 
 
-def test_busy_then_cancel_leaves_no_file_under_the_root_except_the_source(tmp_path, monkeypatch):
+def test_busy_then_cancel_leaves_no_file_under_the_root_except_the_source(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A cancelled archive's kept members are removed at the cancel, not at the next start."""
     from app.library import Library
     from app.services import upload_zip
@@ -243,7 +256,9 @@ def test_busy_then_cancel_leaves_no_file_under_the_root_except_the_source(tmp_pa
     assert _kept_for(staged) == []
 
 
-def test_a_retry_ending_stale_at_the_manifest_removes_the_kept_files(tmp_path, monkeypatch):
+def test_a_retry_ending_stale_at_the_manifest_removes_the_kept_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A run that gives the archive up takes the kept members with it."""
     from app.services import upload_zip
     from app.services.upload_validation import CheckOutcome
@@ -267,7 +282,9 @@ def test_a_retry_ending_stale_at_the_manifest_removes_the_kept_files(tmp_path, m
     assert _kept_for(staged) == []
 
 
-def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
+def test_an_empty_keep_entry_evicts_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An archive that met busy before staging anything must not push out another
     archive's kept members."""
     from app.core.job_runtime import CancelToken
@@ -282,14 +299,14 @@ def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
         stage_zip(db, root, tmp_path, [Entry("a.flac", bytes(range(40)))], lease=BOOT)
         for _ in range(3)
     )
-    manifest = db.ensure_upload_manifest
+    manifest: Callable[..., list[dict] | None] = db.ensure_upload_manifest
 
-    def busy_for_the_third(**kw):
+    def busy_for_the_third(**kw: object) -> list[dict] | None:
         if kw["item_uuid"] == third["item_uuid"]:
             raise _locked()
         return manifest(**kw)
 
-    def always_busy(**kw):
+    def always_busy(**kw: object) -> NoReturn:
         raise _locked()
 
     monkeypatch.setattr(db, "ensure_upload_manifest", busy_for_the_third)
@@ -307,8 +324,8 @@ def test_an_empty_keep_entry_evicts_nothing(tmp_path, monkeypatch):
 
 
 def test_busy_at_the_second_chunk_keeps_and_republishes_only_the_second_member(
-    tmp_path, monkeypatch
-):
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """With one row per transaction the first member is published before the busy moment;
     only the second waits."""
     from app.services import upload_zip
@@ -323,9 +340,10 @@ def test_busy_at_the_second_chunk_keeps_and_republishes_only_the_second_member(
     )
     files = CallbackFiles()
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path, files=files))
-    publish, calls = db.finish_upload_expansion, []
+    publish: Callable[..., set[str] | Literal[False]] = db.finish_upload_expansion
+    calls: list[dict] = []
 
-    def busy_at_the_second(**kw):
+    def busy_at_the_second(**kw: object) -> set[str] | bool:
         calls.append(kw)
         if len(calls) == 2:
             raise _locked()
@@ -354,7 +372,9 @@ def test_busy_at_the_second_chunk_keeps_and_republishes_only_the_second_member(
 
 
 class Env(UploadApi):
-    def __init__(self, client):
+    client: AppClient
+
+    def __init__(self, client: AppClient) -> None:
         super().__init__(client)
         self.owner = self.admin
         client.app.state.upload_validation_worker = [Wakes()]
@@ -366,7 +386,14 @@ class Env(UploadApi):
             (self.parent["item_uuid"],),
         )
 
-    def child(self, state, *, source=False, error=None, retryable=None):
+    def child(
+        self,
+        state: object,
+        *,
+        source: bool = False,
+        error: object | None = None,
+        retryable: object | None = None,
+    ) -> str:
         uid = new_uuid()
         path = None
         if source:
@@ -401,18 +428,18 @@ class Env(UploadApi):
             )
         return uid
 
-    def row(self, uid):
+    def row(self, uid: object) -> dict:
         return item_row(self.db, {"owner_id": self.owner, "item_uuid": uid})
 
 
 @pytest.fixture
-def env(client):
+def env(client: AppClient) -> Iterator[Env]:
     yield Env(client)
     client.app.state.upload_validation_worker = None
 
 
 @pytest.mark.parametrize("state", ["validating", "review_ready", "allocated"])
-def test_a_child_is_never_receivable(env, state):
+def test_a_child_is_never_receivable(env: Env, state: str) -> None:
     uid = env.child(state)
     before = env.row(uid)
     sent = put(env.client, uid, [b"x" * 11])
@@ -422,7 +449,7 @@ def test_a_child_is_never_receivable(env, state):
     assert sql(env.db, "SELECT * FROM storage_reservations WHERE purpose = 'upload_receive'") == []
 
 
-def test_a_failed_child_without_its_source_is_not_retryable(env):
+def test_a_failed_child_without_its_source_is_not_retryable(env: Env) -> None:
     uid = env.child("failed", error="upload_source_missing", retryable=1)
     before = env.row(uid)
     response = env.client.post(
@@ -433,7 +460,7 @@ def test_a_failed_child_without_its_source_is_not_retryable(env):
     assert env.row(uid) == before and before["state"] == "failed" and before["review_version"] == 0
 
 
-def test_a_failed_child_with_its_source_is_retryable(env):
+def test_a_failed_child_with_its_source_is_retryable(env: Env) -> None:
     uid = env.child("failed", source=True, error="upload_validation_failed", retryable=1)
     response = env.client.post(
         f"/tracks/uploads/items/{uid}/retry", json={"expected_review_version": 0}
@@ -448,7 +475,7 @@ HELD_CHILDREN_TEXT = (
 )
 
 
-def _fail_parent(env):
+def _fail_parent(env: Env) -> None:
     sql(
         env.db,
         "UPDATE upload_items SET state='failed', error_code='upload_validation_failed',"
@@ -458,7 +485,9 @@ def _fail_parent(env):
 
 
 @pytest.mark.parametrize("state", ["validating", "review_ready", "duplicate_conflict"])
-def test_retry_of_a_failed_archive_with_a_held_child_is_refused_in_words(env, state):
+def test_retry_of_a_failed_archive_with_a_held_child_is_refused_in_words(
+    env: Env, state: str
+) -> None:
     """Retrying would only fail again while a live child holds a file; the
     person is told what works."""
     _fail_parent(env)
@@ -476,7 +505,9 @@ def test_retry_of_a_failed_archive_with_a_held_child_is_refused_in_words(env, st
     assert env.row(env.parent["item_uuid"]) == before and before["state"] == "failed"
 
 
-def test_retry_of_a_failed_archive_whose_failed_children_hold_files_checks_it_again(env):
+def test_retry_of_a_failed_archive_whose_failed_children_hold_files_checks_it_again(
+    env: Env,
+) -> None:
     """The Retry gives a failed child's file back before the new run, so it is accepted."""
     _fail_parent(env)
     env.child("failed", source=True, error="upload_validation_failed", retryable=0)
@@ -490,11 +521,13 @@ def test_retry_of_a_failed_archive_whose_failed_children_hold_files_checks_it_ag
     assert env.row(env.parent["item_uuid"])["state"] == "validating"
 
 
-def test_a_busy_database_while_a_retry_gives_a_child_s_file_back_answers_503(env, monkeypatch):
+def test_a_busy_database_while_a_retry_gives_a_child_s_file_back_answers_503(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A busy write is a moment to wait, not a held file that refuses the Retry."""
     from app.services import uploads as upload_service
 
-    def busy(*args, **kwargs):
+    def busy(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(upload_service, "release_staged_source", busy)
@@ -510,7 +543,7 @@ def test_a_busy_database_while_a_retry_gives_a_child_s_file_back_answers_503(env
     assert env.row(env.parent["item_uuid"]) == before and env.row(uid) == child
 
 
-def _manifest_again(env):
+def _manifest_again(env: Env) -> list[dict] | None:
     """The new run's first manifest write for the retried archive (its lease taken by hand)."""
     sql(
         env.db,
@@ -529,7 +562,9 @@ def _manifest_again(env):
     )
 
 
-def test_retry_of_a_failed_archive_gives_a_failed_child_s_file_back_so_the_new_run_can_unpack(env):
+def test_retry_of_a_failed_archive_gives_a_failed_child_s_file_back_so_the_new_run_can_unpack(
+    env: Env,
+) -> None:
     """A failed child whose file the failure could not remove would make every new run fail."""
     _fail_parent(env)
     uid = env.child("failed", source=True, error="upload_validation_failed", retryable=0)
@@ -544,18 +579,18 @@ def test_retry_of_a_failed_archive_gives_a_failed_child_s_file_back_so_the_new_r
     _manifest_again(env)
 
 
-def _leave_the_file(files, path):
+def _leave_the_file(files: object, path: object) -> bool:
     return False
 
 
-def _refuse_the_removal(files, path):
+def _refuse_the_removal(files: object, path: object) -> NoReturn:
     raise PermissionError("not allowed")
 
 
 @pytest.mark.parametrize("removal", [_leave_the_file, _refuse_the_removal])
 def test_retry_of_a_failed_archive_whose_failed_child_s_file_cannot_be_removed_is_refused_in_words(
-    env, monkeypatch, removal
-):
+    env: Env, monkeypatch: pytest.MonkeyPatch, removal: Callable[[object, object], bool]
+) -> None:
     """A Retry that could only fail again is refused with the sentence that says what works."""
     from app.services import uploads as upload_service
 
@@ -576,16 +611,18 @@ def test_retry_of_a_failed_archive_whose_failed_child_s_file_cannot_be_removed_i
     assert env.row(uid)["source_path"] == str(held) and held.exists()
 
 
-def _refuse_to_list_every_child(monkeypatch):
+def _refuse_to_list_every_child(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.database import Database
 
-    def every_child(self, *, owner_id, item_uuid):
+    def every_child(self: Database, *, owner_id: object, item_uuid: object) -> NoReturn:
         raise AssertionError("a Retry must not read every child of the archive")
 
     monkeypatch.setattr(Database, "list_upload_children", every_child)
 
 
-def test_retry_of_a_failed_archive_reads_only_the_children_still_holding_a_file(env, monkeypatch):
+def test_retry_of_a_failed_archive_reads_only_the_children_still_holding_a_file(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A failed archive keeps its published children as rows; a Retry looks only at
     those holding a file."""
     _fail_parent(env)

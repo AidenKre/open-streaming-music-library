@@ -20,7 +20,14 @@ from tests.upload_validation_fixtures import item_row, new_uuid, stage_item
 NOW = 1_700_000_000
 
 
-def move(db, staged, *, from_state, to_state, fields=None):
+def move(
+    db: OwnedTestDatabase,
+    staged: dict,
+    *,
+    from_state: str,
+    to_state: str,
+    fields: dict[str, str] | None = None,
+) -> bool:
     with db._connection(commit=True, immediate=True) as conn:
         return db._transition_upload_item_in(
             conn,
@@ -33,7 +40,7 @@ def move(db, staged, *, from_state, to_state, fields=None):
         )
 
 
-def held(db, tmp_path):
+def held(db: OwnedTestDatabase, tmp_path: Path) -> dict:
     staged = ready_item(db, tmp_path)
     sql(
         db,
@@ -43,7 +50,7 @@ def held(db, tmp_path):
     return staged
 
 
-def conflicting(db, tmp_path):
+def conflicting(db: OwnedTestDatabase, tmp_path: Path) -> dict:
     staged = stage_item(db, tmp_path, state="duplicate_conflict")
     sql(
         db,
@@ -69,7 +76,7 @@ def conflicting(db, tmp_path):
     ],
 )
 def test_leaving_review_clears_the_hold_reason(
-    db: OwnedTestDatabase, tmp_path: Path, to_state: str, fields
+    db: OwnedTestDatabase, tmp_path: Path, to_state: str, fields: dict[str, str] | None
 ) -> None:
     staged = held(db, tmp_path)
 
@@ -94,7 +101,7 @@ def test_leaving_review_clears_the_hold_reason(
     ],
 )
 def test_leaving_a_conflict_clears_the_conflict_list(
-    db: OwnedTestDatabase, tmp_path: Path, to_state: str, fields
+    db: OwnedTestDatabase, tmp_path: Path, to_state: str, fields: dict[str, str] | None
 ) -> None:
     staged = conflicting(db, tmp_path)
 
@@ -204,7 +211,7 @@ def schema_conn() -> Iterator[sqlite3.Connection]:
         connection.close()
 
 
-def put_item(conn, state, **extra):
+def put_item(conn: sqlite3.Connection, state: str, **extra: object) -> object:
     values = {
         "owner_id": 1,
         "item_uuid": new_uuid(),
@@ -234,13 +241,17 @@ def test_the_item_state_list_is_the_one_the_tests_walk(schema_conn: sqlite3.Conn
 
 
 @pytest.mark.parametrize("state", [s for s in ITEM_STATES if s != "review_ready"])
-def test_a_hold_reason_outside_review_is_refused(schema_conn: sqlite3.Connection, state) -> None:
+def test_a_hold_reason_outside_review_is_refused(
+    schema_conn: sqlite3.Connection, state: str
+) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         put_item(schema_conn, state, hold_reason="needs_tags")
 
 
 @pytest.mark.parametrize("reason", list(HoldReason))
-def test_a_hold_reason_in_review_is_stored(schema_conn: sqlite3.Connection, reason) -> None:
+def test_a_hold_reason_in_review_is_stored(
+    schema_conn: sqlite3.Connection, reason: HoldReason
+) -> None:
     item = put_item(schema_conn, "review_ready", hold_reason=reason.value)
 
     [(stored,)] = schema_conn.execute(
@@ -251,7 +262,7 @@ def test_a_hold_reason_in_review_is_stored(schema_conn: sqlite3.Connection, reas
 
 @pytest.mark.parametrize("state", [s for s in ITEM_STATES if s != "duplicate_conflict"])
 def test_a_conflict_list_outside_a_conflict_is_refused(
-    schema_conn: sqlite3.Connection, state
+    schema_conn: sqlite3.Connection, state: str
 ) -> None:
     with pytest.raises(sqlite3.IntegrityError):
         put_item(schema_conn, state, conflict_track_uuids='["t"]')

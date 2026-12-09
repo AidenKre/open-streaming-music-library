@@ -2,6 +2,8 @@
 ``uploads: {version: 1, limits: {...}}`` feature block whose limits are the
 effective values the server enforces, never the raw settings."""
 
+from typing import TypedDict
+
 import pytest
 from pydantic import ValidationError
 
@@ -14,7 +16,13 @@ from tests.upload_limit_values import EFFECTIVE_DEFAULTS
 AUDIO_EXTENSION_LIST = sorted(extension.lstrip(".").lower() for extension in AUDIO_EXTENSIONS)
 
 
-def _uploads(open_app_client, **env):
+class _Uploads(TypedDict):
+    version: int
+    limits: dict[str, int | None]
+    audio_extensions: list[str]
+
+
+def _uploads(open_app_client: OpenAppClient, **env: object) -> _Uploads:
     with open_app_client(env={k.upper(): str(v) for k, v in env.items()}) as client:
         response = client.get("/app/info")
     assert response.status_code == 200, response.text

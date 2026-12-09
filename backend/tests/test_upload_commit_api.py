@@ -14,14 +14,23 @@ import json
 import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import Unpack
 
 import pytest
+from httpx import Response
 
 from tests.conftest import AppClient
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
 from tests.upload_test_fixtures import NOW, UploadApi, Wakes
-from tests.upload_validation_fixtures import FakeProbe, detected, item_row, make_worker, stage_item
+from tests.upload_validation_fixtures import (
+    FakeProbe,
+    StageOptions,
+    detected,
+    item_row,
+    make_worker,
+    stage_item,
+)
 
 UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 T1 = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -31,12 +40,12 @@ WAV = detected(codec="pcm_s16le", container="wav", mime="audio/wav")
 
 
 class Env(UploadApi):
-    def __init__(self, client) -> None:
+    def __init__(self, client: AppClient) -> None:
         super().__init__(client)
         self.wakes = Wakes()
         client.app.state.upload_sources["upload_import"] = SimpleNamespace(refresh=self.wakes.wake)
 
-    def ready(self, meta=None, **kwargs):
+    def ready(self, meta: dict | None = None, **kwargs: Unpack[StageOptions]) -> dict:
         """A review_ready item of the admin (or ``owner_id``)."""
         kwargs.setdefault("owner_id", self.admin)
         staged = stage_item(self.db, self.root, **kwargs)
@@ -44,7 +53,9 @@ class Env(UploadApi):
         assert worker.process_one() == "review_ready"
         return staged
 
-    def commit(self, staged_or_uuid, **overrides):
+    def commit(
+        self, staged_or_uuid: str | dict, **overrides: object
+    ) -> tuple[Response, dict[str, object]]:
         item = staged_or_uuid if isinstance(staged_or_uuid, str) else staged_or_uuid["item_uuid"]
         data = {
             "operation_uuid": str(uuid.uuid4()),
@@ -63,14 +74,14 @@ class Env(UploadApi):
             ), data
         return self.client.post(f"/tracks/uploads/items/{item}/commit", json=data), data
 
-    def journals(self, owner=None):
+    def journals(self, owner: object | None = None) -> list[dict]:
         if owner is None:
             return sql(
                 self.db, "SELECT * FROM upload_commit_journal ORDER BY created_at, operation_uuid"
             )
         return sql(self.db, "SELECT * FROM upload_commit_journal WHERE owner_id = ?", (owner,))
 
-    def receipts(self, kind="upload_commit"):
+    def receipts(self, kind: str = "upload_commit") -> list[dict]:
         return sql(self.db, "SELECT * FROM operation_receipts WHERE kind = ?", (kind,))
 
 
@@ -80,7 +91,7 @@ def env(client: AppClient) -> Iterator[Env]:
     client.app.state.upload_sources.pop("upload_import", None)
 
 
-def _error(response):
+def _error(response: Response) -> str:
     return response.json()["detail"]["error"]
 
 
@@ -260,7 +271,9 @@ def test_a_replay_after_the_finished_journal_was_cleaned_answers_200(env: Env) -
         {"acknowledged_duplicates": {"library_tracks": [T1], "staged_items": []}},
     ],
 )
-def test_the_same_operation_with_another_body_is_a_conflict(env: Env, change) -> None:
+def test_the_same_operation_with_another_body_is_a_conflict(
+    env: Env, change: dict[str, object]
+) -> None:
     staged = env.ready()
     _, data = env.commit(staged)
     [journal] = env.journals()
@@ -396,7 +409,7 @@ def test_a_foreign_track_in_the_acknowledgements_answers_like_an_unknown_one(env
 
     assert (a.status_code, b.status_code) == (202, 202), a.text
 
-    def strip(item):
+    def strip(item: dict) -> dict:
         return {
             k: v
             for k, v in item.items()

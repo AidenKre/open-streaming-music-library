@@ -1,4 +1,5 @@
 import threading
+from collections.abc import Callable
 
 from app.services.work_pool import MatcherToken, WorkPool
 
@@ -15,7 +16,7 @@ def _token() -> MatcherToken:
 class _Call:
     """Runs one token call on its own thread and keeps its answer."""
 
-    def __init__(self, fn, **kwargs) -> None:
+    def __init__(self, fn: Callable[..., object], **kwargs: object) -> None:
         self.result = None
         self.answered = threading.Event()
 

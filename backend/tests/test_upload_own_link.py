@@ -22,7 +22,7 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _never_in_use(_path) -> bool:
+def _never_in_use(_path: object) -> bool:
     return False
 
 
@@ -65,7 +65,7 @@ def test_a_symlinked_source_is_not_proof_either(tmp_path: Path) -> None:
 # ── startup recovery ───────────────────────────────────────────────────────
 
 
-def _symlink_final_to_work(world, commit):
+def _symlink_final_to_work(world: World, commit: dict) -> str:
     final = journal(world.db, commit)["final_path"]
     os.makedirs(os.path.dirname(final), exist_ok=True)
     os.symlink(commit["work"], final)

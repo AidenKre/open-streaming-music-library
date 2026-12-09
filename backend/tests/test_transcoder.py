@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import logging
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypedDict, Unpack
 from unittest.mock import patch
 
 import pytest
@@ -25,14 +26,21 @@ from app.services.transcoder import (
 from tests.tool_call_capture import tool_call
 
 
+class _TranscodeOptions(TypedDict, total=False):
+    source_params: SourceAudioParams
+    strip_video: bool
+
+
 class _FakeProc:
-    def __init__(self, returncode, stderr=b"", output_path=None) -> None:
+    def __init__(
+        self, returncode: int, stderr: bytes = b"", output_path: Path | None = None
+    ) -> None:
         self.returncode = returncode
         self._stderr = stderr
         self._output_path = output_path
         self.pid = 4242
 
-    def communicate(self, timeout=None) -> tuple[bytes, bytes]:
+    def communicate(self, timeout: object | None = None) -> tuple[bytes, bytes]:
         if self._output_path is not None:
             self._output_path.write_bytes(b"fake-audio")
         return (b"", self._stderr)
@@ -41,11 +49,11 @@ class _FakeProc:
         pass
 
 
-def _fake_ffmpeg_success(cmd, **kwargs) -> _FakeProc:
+def _fake_ffmpeg_success(cmd: list[str], **kwargs: object) -> _FakeProc:
     return _FakeProc(returncode=0, output_path=Path(cmd[-1]))
 
 
-def _fake_ffmpeg_failure(cmd, **kwargs) -> _FakeProc:
+def _fake_ffmpeg_failure(cmd: object, **kwargs: object) -> _FakeProc:
     return _FakeProc(returncode=1, stderr=b"boom")
 
 
@@ -111,7 +119,12 @@ class TestTranscode:
         assert "-vn" not in cmd
 
     @staticmethod
-    def _cmd_for(tmp_path, codec, bitrate=None, **kwargs):
+    def _cmd_for(
+        tmp_path: Path,
+        codec: str,
+        bitrate: int | None = None,
+        **kwargs: Unpack[_TranscodeOptions],
+    ) -> list[str]:
         source = tmp_path / "src.flac"
         source.write_bytes(b"x")
         dest = tmp_path / f"dst.{ {'aac': 'm4a', 'alac': 'm4a'}.get(codec, codec) }"
@@ -122,7 +135,7 @@ class TestTranscode:
         return run.call_args[0][0]
 
     @staticmethod
-    def _flag_value(cmd, flag):
+    def _flag_value(cmd: list[str], flag: str) -> str:
         assert cmd.count(flag) == 1, cmd
         return cmd[cmd.index(flag) + 1]
 
@@ -183,7 +196,7 @@ class TestTranscode:
         ],
     )
     def test_transcode__conversion_keeps_art__per_codec_art_flags(
-        self, tmp_path: Path, codec: str, bitrate: int | None, art_flags
+        self, tmp_path: Path, codec: str, bitrate: int | None, art_flags: list[str]
     ) -> None:
         cmd = self._cmd_for(tmp_path, codec, bitrate, strip_video=False)
         assert "-vn" not in cmd
@@ -322,7 +335,7 @@ class TestProbeAvailableEncoders:
         "another format is off until ffmpeg works and the server is restarted."
     )
 
-    def _operator_warnings(self, caplog):
+    def _operator_warnings(self, caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
         return [r for r in caplog.records if r.name == "uvicorn.error" and r.levelname == "WARNING"]
 
     @pytest.mark.parametrize(
@@ -340,7 +353,7 @@ class TestProbeAvailableEncoders:
         ids=["ffmpeg_error", "os_error", "exit_1", "listing_without_the_four"],
     )
     def test_a_failed_probe_writes_one_operator_warning(
-        self, outcome, caplog: pytest.LogCaptureFixture
+        self, outcome: FfmpegError | OSError | CaptureResult, caplog: pytest.LogCaptureFixture
     ) -> None:
         with patch("app.services.transcoder.run_capture") as run:
             if isinstance(outcome, Exception):
@@ -380,29 +393,29 @@ class TestTranscodeFailureLog:
 
         monkeypatch.setattr(transcoder, "_failures_warned", set())
 
-    def _fail(self, monkeypatch, source) -> str:
+    def _fail(self, monkeypatch: pytest.MonkeyPatch, source: object) -> str:
         import app.services.transcoder as transcoder
         from app.services.ffmpeg_runner import FfmpegError
 
         stderr = f"{source}: Invalid data; TITLE=Secret Song"
 
-        def failing_run(cmd, out, **kwargs) -> NoReturn:
+        def failing_run(cmd: list[str], out: Path, **kwargs: object) -> NoReturn:
             tool_call(run_ffmpeg, cmd, out, **kwargs)
             raise FfmpegError(f"ffmpeg exited 1: {stderr}", stderr)
 
         monkeypatch.setattr(transcoder, "run_ffmpeg", failing_run)
         return stderr
 
-    def _succeed(self, monkeypatch) -> None:
+    def _succeed(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import app.services.transcoder as transcoder
 
-        def succeeding_run(cmd, out, **kwargs) -> None:
+        def succeeding_run(cmd: list[str], out: Path, **kwargs: object) -> None:
             tool_call(run_ffmpeg, cmd, out, **kwargs)
             Path(out).write_bytes(b"x")
 
         monkeypatch.setattr(transcoder, "run_ffmpeg", succeeding_run)
 
-    def _lines(self, caplog):
+    def _lines(self, caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
         return [(r.levelname, r.getMessage()) for r in caplog.records if r.name == self.LOGGER]
 
     def test_a_failed_transcode_logs_its_codec_and_error_type_only(

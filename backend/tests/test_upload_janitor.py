@@ -20,8 +20,9 @@ import hashlib
 import json
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -36,13 +37,23 @@ from tests.owned_database import add_test_user
 from tests.sqlite_helpers import database_path
 from tests.upload_commit_fixtures import reservations
 from tests.upload_recovery_fixtures import World
-from tests.upload_validation_fixtures import BOOT, item_row, new_uuid, stage_item
+from tests.upload_validation_fixtures import BOOT, ReadyFields, item_row, new_uuid, stage_item
 
 DAY = 86_400
 NOW = 2_000_000_000  # after the wall clock: a janitor reading time.time() fails these tests
 EXPIRY = 7 * DAY
 OLD = NOW - EXPIRY  # exactly seven days: expired
 YOUNG = NOW - EXPIRY + 1
+
+
+class _JanitorOptions(TypedDict, total=False):
+    expiry_s: int
+    retention_s: int
+    journal_grace_s: int
+    interval_s: int
+    continue_from: UploadJanitor | None
+    expire: bool
+    expiry_grace_s: int
 
 
 _REQUIRED = {
@@ -53,7 +64,9 @@ _REQUIRED = {
 }
 
 
-def staged_in(db, music, state, **kwargs):
+def staged_in(
+    db: OwnedTestDatabase, music: Path, state: str, **kwargs: Unpack[ReadyFields]
+) -> dict:
     """A staged item put into ``state`` with the columns that state requires."""
     staged = stage_item(db, music / ".uploads", state="review_ready", **kwargs)
     sql(
@@ -65,8 +78,14 @@ def staged_in(db, music, state, **kwargs):
     return staged
 
 
-def janitor(db, music, now=NOW, **kwargs) -> UploadJanitor:
-    world = kwargs.pop("world", None)
+def janitor(
+    db: OwnedTestDatabase,
+    music: Path,
+    now: float = NOW,
+    *,
+    world: World | None = None,
+    **kwargs: Unpack[_JanitorOptions],
+) -> UploadJanitor:
     cover_art = world.cover_art if world is not None else None
     return UploadJanitor(
         db,
@@ -78,7 +97,7 @@ def janitor(db, music, now=NOW, **kwargs) -> UploadJanitor:
     )
 
 
-def sources(db, staged) -> list[str]:
+def sources(db: OwnedTestDatabase, staged: dict) -> list[str]:
     return [
         r["purpose"]
         for r in reservations(db, staged["owner_id"])
@@ -86,7 +105,7 @@ def sources(db, staged) -> list[str]:
     ]
 
 
-def assert_expired_and_gone(db, staged) -> None:
+def assert_expired_and_gone(db: OwnedTestDatabase, staged: dict) -> None:
     row = item_row(db, staged)
     assert row["state"] == "expired"
     assert row["source_path"] is None
@@ -145,7 +164,7 @@ def test_an_item_with_recent_progress_is_kept(
     ],
 )
 def test_an_item_a_worker_or_transfer_may_hold_is_never_expired(
-    db: OwnedTestDatabase, music: Path, state: str, lease
+    db: OwnedTestDatabase, music: Path, state: str, lease: str | None
 ) -> None:
     staged = stage_item(db, music / ".uploads", state=state, lease=lease, progress_at=0)
 
@@ -233,7 +252,7 @@ def test_a_part_that_cannot_be_removed_stays_recorded_while_the_source_still_goe
     )
     real = ReceiptFiles.remove
 
-    def refuse_part(self, path) -> None:
+    def refuse_part(self: ReceiptFiles, path: Path) -> None:
         if Path(path) == part:
             raise OSError("busy")
         return real(self, path)
@@ -267,7 +286,7 @@ def test_a_leftover_part_the_janitor_cannot_remove_keeps_its_reservation(
     )
     real = ReceiptFiles.remove
 
-    def refuse_part(self, path) -> None:
+    def refuse_part(self: ReceiptFiles, path: Path) -> None:
         if Path(path) == part:
             raise OSError("busy")
         return real(self, path)
@@ -365,13 +384,13 @@ def test_running_twice_changes_nothing_more(db: OwnedTestDatabase, music: Path) 
 # ── the folder pass follows new work, not every retained item ─────────────
 
 
-def janitor_on(db, music, clock) -> UploadJanitor:
+def janitor_on(db: OwnedTestDatabase, music: Path, clock: ManualClock) -> UploadJanitor:
     return UploadJanitor(
         db, uploads_root=music / ".uploads", music_library_dir=music, cover_art=None, clock=clock
     )
 
 
-def ended_without_source(db, music, batch_uuid=None):
+def ended_without_source(db: OwnedTestDatabase, music: Path, batch_uuid: str | None = None) -> dict:
     """An imported item whose source is gone (its folder is empty), last updated long
     ago, in a batch young enough that retention leaves it alone."""
     staged = staged_in(db, music, "imported", batch_uuid=batch_uuid, batch_created_at=NOW - DAY)
@@ -384,7 +403,9 @@ def ended_without_source(db, music, batch_uuid=None):
     return staged
 
 
-def ended_without_sources(db, music, batch_sizes):
+def ended_without_sources(
+    db: OwnedTestDatabase, music: Path, batch_sizes: tuple[int, int] | tuple[int]
+) -> list[dict]:
     """``sum(batch_sizes)`` items shaped like ``ended_without_source`` makes them (imported,
     no recorded source or part, an empty item folder, old row stamps, the upload-source
     reservation), one batch per size, written in one transaction."""
@@ -460,12 +481,12 @@ def counted(monkeypatch: pytest.MonkeyPatch) -> tuple[list[str], list[Path]]:
     removals: list[Path] = []
     real_open, real_rmdir = core.open_connection, os.rmdir
 
-    def open_traced(*args, **kw) -> sqlite3.Connection:
+    def open_traced(*args: object, **kw: object) -> sqlite3.Connection:
         conn = real_open(*args, **kw)
         conn.set_trace_callback(statements.append)
         return conn
 
-    def rmdir(path, *args, **kw) -> None:
+    def rmdir(path: str | os.PathLike[str], *args: object, **kw: object) -> None:
         removals.append(Path(path))
         return real_rmdir(path, *args, **kw)
 
@@ -521,7 +542,9 @@ def test_an_item_that_ends_between_two_passes_is_visited_by_the_second(
     assert not staged["source"].parent.parent.exists()
 
 
-def _ended_between_passes(db, music, stamp):
+def _ended_between_passes(
+    db: OwnedTestDatabase, music: Path, stamp: int
+) -> tuple[dict, UploadJanitor]:
     """A live item, a first pass at NOW that leaves its folder, then the item ends
     with ``stamp`` as its update time; returns the item and the janitor."""
     staged = stage_item(db, music / ".uploads", state="validating", batch_created_at=NOW - DAY)
@@ -576,7 +599,7 @@ def test_a_folder_whose_removal_failed_is_tried_again_until_it_goes(
     refused: list[Path] = []
     real_rmdir = os.rmdir
 
-    def rmdir(path, *args, **kw) -> None:
+    def rmdir(path: str | os.PathLike[str], *args: object, **kw: object) -> None:
         tried.append(Path(path))
         if Path(path) == folder and not refused:
             refused.append(folder)
@@ -631,7 +654,7 @@ def test_a_janitor_that_continues_a_start_up_pass_visits_only_what_it_left(
     real_rmdir = os.rmdir
     fail = [True]
 
-    def rmdir(path, *args, **kw) -> None:
+    def rmdir(path: str | os.PathLike[str], *args: object, **kw: object) -> None:
         tried.append(Path(path))
         if Path(path) == refused and fail[0]:
             raise PermissionError("refused")
@@ -710,13 +733,17 @@ def test_an_unfinished_journal_is_never_touched(db: OwnedTestDatabase, music: Pa
     assert item_row(db, commit)["state"] == "committing"
 
 
-def _rows_the_stage_pass_reads(db, monkeypatch):
+def _rows_the_stage_pass_reads(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch
+) -> list[dict]:
     """Every row a ``list_`` read of the database returns while the stage pass runs."""
     returned: list[dict] = []
     for name in [n for n in dir(db) if n.startswith("list_")]:
         real = getattr(db, name)
 
-        def counting(*args, _real=real, **kw):
+        def counting(
+            *args: object, _real: Callable[..., list[dict]] = real, **kw: object
+        ) -> list[dict]:
             rows = _real(*args, **kw)
             returned.extend(rows)
             return rows
@@ -741,7 +768,7 @@ def test_the_stage_pass_reads_only_ended_items_that_still_record_a_staged_file(
     refused = staged_in(db, music, "expired", progress_at=NOW)
     real = ReceiptFiles.remove
 
-    def refuse_one(self, path) -> None:
+    def refuse_one(self: ReceiptFiles, path: Path) -> None:
         if Path(path) == refused["source"]:
             raise OSError("busy")
         return real(self, path)
@@ -774,7 +801,7 @@ def test_the_stage_pass_reads_only_ended_items_that_still_record_a_staged_file(
 # ── the receipt of a commit the server made goes with its journal ───────────
 
 
-def _finished_commit(db, music, *, kind, decided_by):
+def _finished_commit(db: OwnedTestDatabase, music: Path, *, kind: str, decided_by: str) -> dict:
     commit = World(db, music).commit()
     sql(
         db,
@@ -790,7 +817,7 @@ def _finished_commit(db, music, *, kind, decided_by):
     return commit
 
 
-def _receipts(db, commit):
+def _receipts(db: OwnedTestDatabase, commit: dict) -> list[dict]:
     return sql(
         db,
         "SELECT kind FROM operation_receipts WHERE owner_id = ? AND operation_uuid = ?",
@@ -894,12 +921,12 @@ GRACE_KEY = "upload_expiry_grace"
 HOUR = 3_600
 
 
-def _grace_row(db):
+def _grace_row(db: OwnedTestDatabase) -> dict | None:
     raw = db.read_setting(GRACE_KEY)
     return None if raw is None else json.loads(raw)
 
 
-def _graced(db, music, clock) -> UploadJanitor:
+def _graced(db: OwnedTestDatabase, music: Path, clock: ManualClock) -> UploadJanitor:
     return UploadJanitor(
         db,
         uploads_root=music / ".uploads",
@@ -956,7 +983,7 @@ def test_a_restart_after_a_long_stop_starts_a_new_grace(db: OwnedTestDatabase, m
     ids=["seen_after_now", "unreadable"],
 )
 def test_a_row_that_cannot_be_trusted_starts_a_new_grace(
-    db: OwnedTestDatabase, music: Path, stored
+    db: OwnedTestDatabase, music: Path, stored: str
 ) -> None:
     staged = staged_in(db, music, "review_ready", progress_at=NOW - 8 * DAY)
     db.set_setting(GRACE_KEY, stored)
@@ -976,7 +1003,7 @@ def test_a_pass_that_cannot_read_the_grace_expires_nothing_and_does_the_rest(
     db.set_setting(GRACE_KEY, json.dumps({"seen_at": NOW - HOUR, "grace_from": NOW - 2 * DAY}))
     expiring = _graced(db, music, clock)
 
-    def busy(key) -> NoReturn:
+    def busy(key: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "read_setting", busy)

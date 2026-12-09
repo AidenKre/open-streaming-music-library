@@ -5,16 +5,18 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any, Unpack
 
 import pytest
+from httpx import Response
 
 from app.core.byte_sizes import format_bytes
 from tests.conftest import AppClient, OpenAppClient
 from tests.sqlite_helpers import sql_exec, sql_rows
 from tests.upload_limit_values import EFFECTIVE_DEFAULTS
-from tests.upload_test_fixtures import NOW, pin_upload_clock, second_user
+from tests.upload_test_fixtures import NOW, BatchFlags, PostOptions, pin_upload_clock, second_user
 
 
 def uid(n: int, space: int = 1) -> str:
@@ -22,7 +24,7 @@ def uid(n: int, space: int = 1) -> str:
     return str(uuid.UUID(int=(0xABCDEF << 96) + (space << 64) + n, version=4))
 
 
-def item(n: int, size: int = 10, **overrides) -> dict:
+def item(n: int, size: int = 10, **overrides: object) -> dict:
     body = {
         "item_uuid": uid(n),
         "filename": f"Track {n}.flac",
@@ -33,11 +35,11 @@ def item(n: int, size: int = 10, **overrides) -> dict:
     return body
 
 
-def batch(items, batch_uuid=None, **extra) -> dict:
+def batch(items: object, batch_uuid: str | None = None, **extra: object) -> dict:
     return {"batch_uuid": batch_uuid or uid(0, space=2), "items": items, **extra}
 
 
-def allocate(client, body, **kwargs):
+def allocate(client: AppClient, body: dict, **kwargs: Unpack[PostOptions]) -> Response:
     return client.post("/tracks/uploads", json=body, **kwargs)
 
 
@@ -178,7 +180,9 @@ def test_every_uuid_and_digest_spelling_is_stored_canonically(client: AppClient)
         pytest.param({"items": [item(1)]}, id="no-batch-uuid"),
     ],
 )
-def test_an_invalid_body_is_a_422_and_allocates_nothing(module_app_client: AppClient, body) -> None:
+def test_an_invalid_body_is_a_422_and_allocates_nothing(
+    module_app_client: AppClient, body: dict
+) -> None:
     client = module_app_client
     response = allocate(client, body)
 
@@ -232,7 +236,7 @@ def batch_only(open_app_client: OpenAppClient) -> Iterator[AppClient]:
         yield c
 
 
-def assert_refused(client, response, limit, value) -> None:
+def assert_refused(client: AppClient, response: Response, limit: str, value: int) -> None:
     assert response.status_code == 413, response.text
     detail = response.json()["detail"]
     assert detail["error"] == "upload_limit_exceeded"
@@ -276,7 +280,9 @@ def test_a_file_above_the_file_limit_is_refused(small: AppClient) -> None:
 
 
 @pytest.mark.parametrize("sizes", [[100, 100, 49], [100, 100, 50]], ids=["below", "at"])
-def test_a_batch_at_or_below_the_batch_limit_is_allocated(small: AppClient, sizes) -> None:
+def test_a_batch_at_or_below_the_batch_limit_is_allocated(
+    small: AppClient, sizes: list[int]
+) -> None:
     response = allocate(small, batch([item(n, s) for n, s in enumerate(sizes)]))
 
     assert response.status_code == 201, response.text
@@ -333,7 +339,7 @@ def test_a_refused_batch_id_can_still_be_allocated(small: AppClient) -> None:
 # ── allocation idempotency (receipt) and owner-scoped ids ───────────────────
 
 
-def snapshot(client):
+def snapshot(client: AppClient) -> tuple[list[tuple], list[tuple], list[tuple]]:
     return (
         sql_rows(client, "SELECT * FROM upload_batches ORDER BY owner_id, batch_uuid"),
         sql_rows(client, "SELECT * FROM upload_items ORDER BY owner_id, item_uuid"),
@@ -353,7 +359,9 @@ def test_an_allocation_with_the_fast_upload_flag_stores_it_on_the_batch_and_ever
 
 
 @pytest.mark.parametrize("extra", [{}, {"auto_import": False}], ids=["absent", "false"])
-def test_an_allocation_without_the_fast_upload_flag_stores_zero(client: AppClient, extra) -> None:
+def test_an_allocation_without_the_fast_upload_flag_stores_zero(
+    client: AppClient, extra: BatchFlags
+) -> None:
     assert allocate(client, batch([item(1), item(2)], **extra)).status_code == 201
 
     assert sql_rows(client, "SELECT auto_import FROM upload_batches") == [(0,)]
@@ -370,7 +378,7 @@ def test_an_allocation_without_the_fast_upload_flag_stores_zero(client: AppClien
     ids=["absent-then-false", "false-then-absent", "true-twice"],
 )
 def test_a_retry_with_the_same_fast_upload_flag_answers_the_stored_batch(
-    client: AppClient, first, again
+    client: AppClient, first: BatchFlags, again: BatchFlags
 ) -> None:
     created = allocate(client, batch([item(1)], **first))
     stored = snapshot(client)
@@ -392,7 +400,7 @@ def test_a_retry_with_the_same_fast_upload_flag_answers_the_stored_batch(
     ids=["absent-then-true", "true-then-absent", "true-then-false"],
 )
 def test_a_different_fast_upload_flag_for_the_same_batch_is_a_409(
-    client: AppClient, first, again
+    client: AppClient, first: BatchFlags, again: BatchFlags
 ) -> None:
     assert allocate(client, batch([item(1)], **first)).status_code == 201
     stored = snapshot(client)
@@ -472,7 +480,9 @@ def test_an_exact_retry_after_a_restart_returns_the_same_allocation(
         ),
     ],
 )
-def test_a_different_body_for_the_same_batch_is_a_409(client: AppClient, change) -> None:
+def test_a_different_body_for_the_same_batch_is_a_409(
+    client: AppClient, change: Callable[[dict], dict]
+) -> None:
     body = batch([item(1, 11), item(2, 22)])
     assert allocate(client, body).status_code == 201
     stored = snapshot(client)
@@ -675,9 +685,9 @@ def test_the_batch_list_runs_no_more_statements_for_more_batches(client: AppClie
 
     def statements_of_the_list() -> int:
         seen: list[str] = []
-        real = sqlite3.connect
+        real: Callable[..., sqlite3.Connection] = sqlite3.connect
 
-        def tracing(*args, **kwargs) -> sqlite3.Connection:
+        def tracing(*args: object, **kwargs: object) -> sqlite3.Connection:
             conn = real(*args, **kwargs)
             conn.set_trace_callback(seen.append)
             return conn
@@ -709,7 +719,9 @@ FAILED_CHECK = {
 }
 
 
-def _plant_report(client, item_uuid, matches, *, conflicts=None) -> None:
+def _plant_report(
+    client: AppClient, item_uuid: str, matches: object, *, conflicts: list[str] | None = None
+) -> None:
     report = json.dumps(
         {
             "v": 1,
@@ -732,17 +744,17 @@ def _plant_report(client, item_uuid, matches, *, conflicts=None) -> None:
     )
 
 
-def _staged(ref):
+def _staged(ref: str) -> dict[str, object]:
     return {"ref": "staged_item", "id": ref, "kind": "exact", "band": "exact", "score": None}
 
 
-def _page_and_statements(client, batch_uuid):
+def _page_and_statements(client: AppClient, batch_uuid: str) -> tuple[dict[Any, Any], int]:
     from unittest.mock import patch
 
     seen: list[str] = []
-    real = sqlite3.connect
+    real: Callable[..., sqlite3.Connection] = sqlite3.connect
 
-    def tracing(*args, **kwargs) -> sqlite3.Connection:
+    def tracing(*args: object, **kwargs: object) -> sqlite3.Connection:
         conn = real(*args, **kwargs)
         conn.set_trace_callback(seen.append)
         return conn
@@ -830,7 +842,9 @@ def test_an_item_reads_as_in_the_allocation(client: AppClient) -> None:
 @pytest.mark.parametrize(
     "spell", [str.upper, lambda u: uuid.UUID(u).hex, lambda u: uuid.UUID(u).hex.upper()]
 )
-def test_any_uuid_spelling_reaches_the_same_batch_and_item(client: AppClient, spell) -> None:
+def test_any_uuid_spelling_reaches_the_same_batch_and_item(
+    client: AppClient, spell: Callable[[str], str]
+) -> None:
     body = batch([item(1)])
     allocate(client, body)
 
@@ -866,7 +880,7 @@ def test_the_item_error_is_reported_without_internal_fields(client: AppClient) -
     assert "/secret" not in response.text
 
 
-def _not_found(response, code):
+def _not_found(response: Response, code: str) -> dict:
     assert response.status_code == 404, response.text
     detail = response.json()["detail"]
     assert (detail["error"], detail["retryable"]) == (code, False)
@@ -899,7 +913,7 @@ def test_an_unknown_and_a_foreign_item_answer_the_same_404(client: AppClient) ->
 
 
 @pytest.mark.parametrize("segment", ["nope", "123", uid(1) + "x"])
-def test_a_non_uuid_id_answers_404(module_app_client: AppClient, segment) -> None:
+def test_a_non_uuid_id_answers_404(module_app_client: AppClient, segment: str) -> None:
     client = module_app_client
     assert client.get(f"/tracks/uploads/{segment}").status_code == 404
     assert client.get(f"/tracks/uploads/items/{segment}").status_code == 404
@@ -908,13 +922,13 @@ def test_a_non_uuid_id_answers_404(module_app_client: AppClient, segment) -> Non
 # ── the batch list, keyset pages ordered (created_at, batch_uuid) ──────
 
 
-def cursor(*key) -> str:
+def cursor(*key: object) -> str:
     """The wire cursor: base64url (no padding) of the compact JSON key."""
     raw = json.dumps(list(key), separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def make_batches(client, keys):
+def make_batches(client: AppClient, keys: list[tuple[int, int]]) -> dict[tuple[int, int], str]:
     """One empty batch row per (created_at, batch_number), written by
     SQL in the given order (out of key order); returns the batch uuids by key."""
     owner = client.app.state.admin_user_id
@@ -928,7 +942,7 @@ def make_batches(client, keys):
     return {(at, b): uid(b, space=3) for at, b in keys}
 
 
-def walk(client, path, key, limit=None):
+def walk(client: AppClient, path: str, key: str, limit: int | None = None) -> list[list[dict]]:
     pages, after = [], None
     while True:
         # A keyset that repeats rows must fail, never loop forever.
@@ -964,7 +978,7 @@ def test_every_page_size_walks_the_same_complete_order(client: AppClient, limit:
     assert 0 < len(pages[-1]) <= limit
 
 
-def seed_batches(client, n) -> None:
+def seed_batches(client: AppClient, n: int) -> None:
     """``n`` empty batches of the caller, written directly (allocating each over
     HTTP made the default-page test slow)."""
     owner = client.app.state.admin_user_id
@@ -1037,7 +1051,7 @@ def test_a_limit_outside_1_to_100_is_a_422(module_app_client: AppClient, limit: 
     ],
     ids=lambda v: v[:20],
 )
-def test_a_malformed_cursor_is_a_422(module_app_client: AppClient, after) -> None:
+def test_a_malformed_cursor_is_a_422(module_app_client: AppClient, after: str) -> None:
     client = module_app_client
     response = client.get("/tracks/uploads", params={"after": after})
 
@@ -1075,7 +1089,7 @@ def roomy(open_app_client: OpenAppClient) -> Iterator[AppClient]:
         yield c
 
 
-def add_zip_children(client, parent_uuid, children) -> None:
+def add_zip_children(client: AppClient, parent_uuid: str, children: list[tuple[str, str]]) -> None:
     """Insert ZIP children (member key, uuid) under ``parent_uuid``, as expansion does."""
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
@@ -1109,7 +1123,7 @@ def add_zip_children(client, parent_uuid, children) -> None:
         conn.close()
 
 
-def items_path(batch_uuid) -> str:
+def items_path(batch_uuid: str) -> str:
     return f"/tracks/uploads/{batch_uuid}/items"
 
 
@@ -1233,7 +1247,7 @@ def test_an_items_limit_outside_1_to_100_is_a_422(client: AppClient, limit: int)
     ],
     ids=lambda v: v[:20],
 )
-def test_a_malformed_items_cursor_is_a_422(client: AppClient, after) -> None:
+def test_a_malformed_items_cursor_is_a_422(client: AppClient, after: str) -> None:
     body = batch([item(1)])
     allocate(client, body)
 
@@ -1259,7 +1273,7 @@ def test_the_items_of_an_unknown_or_foreign_batch_answer_the_same_404(client: Ap
 # ── cancel an unpublished item ────────────────────────────────────────
 
 
-def item_row(client, item_uuid):
+def item_row(client: AppClient, item_uuid: str) -> tuple:
     [row] = sql_rows(
         client,
         "SELECT state, updated_at, progress_at, cancel_requested FROM upload_items "
@@ -1334,7 +1348,7 @@ OTHER_STATES = {
 
 
 @pytest.mark.parametrize("state", sorted(OTHER_STATES))
-def test_an_item_in_another_state_is_not_cancelled(client: AppClient, state) -> None:
+def test_an_item_in_another_state_is_not_cancelled(client: AppClient, state: str) -> None:
     allocate(client, batch([item(1)]))
     conn = sqlite3.connect(client.app.state.database.context.database_path)
     try:
@@ -1441,7 +1455,7 @@ def test_an_absent_and_a_null_label_are_the_same_request(
     client: AppClient, first: str | None, again: str | None
 ) -> None:
     # The label has no "clear" meaning, so absent and null retry alike.
-    def body(label):
+    def body(label: str | None) -> dict:
         b = batch([item(1)])
         if label != "absent":
             b["label"] = label

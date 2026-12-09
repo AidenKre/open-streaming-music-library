@@ -6,14 +6,16 @@ No sleeps: a thread test waits on an event (bounded)."""
 
 import sqlite3
 import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, Protocol, TypedDict, Unpack
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.fast_upload import FastDecision
 from app.core.job_runtime import CancelTokens
+from app.database.database import Database
 from app.services import upload_validation
 from app.services.audio_identity import AudioIdentity
 from app.services.duplicate_detection import DuplicateMatch
@@ -22,9 +24,12 @@ from app.services.upload_validation import UploadValidationWorker, validation_to
 from app.services.work_pool import (
     BUSY_RETRY_S,
     WIDE_DECODE_SLOTS,
+    MatcherToken,
+    Slot,
     SourceLevel,
     UserTurns,
     WorkLevel,
+    WorkPool,
 )
 from tests.conftest import ConfigureApp, acquire_on_own_thread, on_own_thread
 from tests.database_fixtures import OwnedTestDatabase
@@ -37,6 +42,8 @@ from tests.upload_validation_fixtures import (
     CheckPool,
     FakeCompute,
     FakeProbe,
+    ProbeKwargs,
+    StageOptions,
     detected,
     item_row,
     make_worker,
@@ -51,11 +58,29 @@ def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-@pytest.fixture
-def pools():
-    made = []
+class _PoolOptions(TypedDict, total=False):
+    hard_maximum: int
+    budget: int | None
+    boot_id: str
+    query: Callable[[], WorkLevel | None] | None
 
-    def build(db, **kwargs) -> CheckPool:
+
+class _WorkerRig(Protocol):
+    _wait: Callable[[float | None], None]
+    _probe: FakeProbe
+    _tokens: CancelTokens
+    _stop_hit_step: bool
+
+
+class _MakePool(Protocol):
+    def __call__(self, db: Database, **kwargs: Unpack[_PoolOptions]) -> CheckPool: ...
+
+
+@pytest.fixture
+def pools() -> Iterator[_MakePool]:
+    made: list[CheckPool] = []
+
+    def build(db: Database, **kwargs: Unpack[_PoolOptions]) -> CheckPool:
         setup = CheckPool(db, **kwargs)
         made.append(setup)
         return setup
@@ -65,7 +90,7 @@ def pools():
         setup.close()
 
 
-def stage_bulk(db, root, **kwargs) -> dict:
+def stage_bulk(db: OwnedTestDatabase, root: Path, **kwargs: Unpack[StageOptions]) -> dict:
     staged = stage_item(db, root, **kwargs)
     sql(
         db,
@@ -83,15 +108,15 @@ def stage_bulk(db, root, **kwargs) -> dict:
 class Finished:
     """Wraps ``finish_upload_validation``: sets ``all_done`` once ``count`` checks finished."""
 
-    def __init__(self, db, count: int) -> None:
-        self._real = db.finish_upload_validation
+    def __init__(self, db: OwnedTestDatabase, count: int) -> None:
+        self._real: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
         self._count = count
         self._lock = threading.Lock()
         self.done = 0
         self.all_done = threading.Event()
         db.finish_upload_validation = self
 
-    def __call__(self, **kwargs):
+    def __call__(self, **kwargs: object) -> bool | FastDecision | None:
         try:
             return self._real(**kwargs)
         finally:
@@ -104,8 +129,15 @@ class Finished:
 class RecordingLevel(SourceLevel):
     """A source level that records the slots held at every refresh."""
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(
+        self,
+        source: str,
+        query: Callable[[], WorkLevel | None],
+        *,
+        pool: WorkPool,
+        wake: Callable[[], object],
+    ) -> None:
+        super().__init__(source, query, pool=pool, wake=wake)
         self.running_at_refresh: list[int] = []
 
     def refresh(self) -> None:
@@ -113,12 +145,12 @@ class RecordingLevel(SourceLevel):
         super().refresh()
 
 
-def claims_of(db) -> list:
+def claims_of(db: OwnedTestDatabase) -> list:
     """Records the level of every claim, then claims for real."""
-    real = db.claim_upload_validation
+    real: Callable[..., dict | None] = db.claim_upload_validation
     levels: list = []
 
-    def claim(**kwargs):
+    def claim(**kwargs: object) -> dict | None:
         levels.append(kwargs.get("level"))
         return real(**kwargs)
 
@@ -130,7 +162,7 @@ def claims_of(db) -> list:
 
 
 def test_a_pooled_checker_needs_the_shared_sources_and_turns(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
 
@@ -140,7 +172,9 @@ def test_a_pooled_checker_needs_the_shared_sources_and_turns(
         make_worker(db, root, pool=setup.pool, sources=setup.sources)
 
 
-def test_two_instances_have_distinct_job_ids(db: OwnedTestDatabase, root: Path, pools) -> None:
+def test_two_instances_have_distinct_job_ids(
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
+) -> None:
     setup = pools(db)
     probe = FakeProbe()
     first, second = (setup.worker(db, root, probe=probe) for _ in range(2))
@@ -159,7 +193,7 @@ def test_two_instances_have_distinct_job_ids(db: OwnedTestDatabase, root: Path, 
 
 
 def test_a_stopping_worker_releases_its_slot_without_claiming(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
@@ -177,7 +211,7 @@ def test_a_stopping_worker_releases_its_slot_without_claiming(
 
 
 def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_item(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     answers = iter([WorkLevel.INTERACTIVE])
     setup = pools(db, query=lambda: next(answers, None) or setup.database_level())
@@ -202,7 +236,7 @@ def test_an_interactive_slot_whose_claim_finds_nothing_is_never_used_for_a_bulk_
 
 
 def test_a_finish_releases_the_slot_as_finished_then_refreshes_the_source(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     level = RecordingLevel(
@@ -237,7 +271,7 @@ class GatedProbe(FakeProbe):
         self.most = 0
         self.barrier = threading.Barrier(parties, timeout=WAIT_S)
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         with self._lock:
             self.active += 1
             self.most = max(self.most, self.active)
@@ -250,7 +284,7 @@ class GatedProbe(FakeProbe):
 
 
 def test_never_more_slots_held_than_the_budget_across_instances(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db, hard_maximum=4, budget=2)
     staged = [stage_bulk(db, root, content=f"audio-{n}".encode()) for n in range(6)]
@@ -279,7 +313,7 @@ class OneCoreProbe(FakeProbe):
         self.background = 0
         self.most_background = 0
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         if Path(path) not in self._bulk:
             return self._lossy
         with self._lock:
@@ -297,14 +331,14 @@ class OneCoreCompute(FakeCompute):
     interactive item has been checked; the interactive decode records the slots
     the pool held beside it."""
 
-    def __init__(self, pool, bulk: set[Path], first: Path, probe: OneCoreProbe) -> None:
+    def __init__(self, pool: WorkPool, bulk: set[Path], first: Path, probe: OneCoreProbe) -> None:
         super().__init__()
         self._pool, self._bulk, self._first, self._probe = pool, bulk, first, probe
         self.interactive_done = threading.Event()
-        self.on_first = None
+        self.on_first: Callable[[], object] | None = None
         self.held_beside_interactive: list[int] = []
 
-    def __call__(self, path, codec_hint, **kwargs) -> AudioIdentity:
+    def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
         if Path(path) not in self._bulk:
             self.held_beside_interactive.append(self._pool.running)
             return super().__call__(path, codec_hint, **kwargs)
@@ -323,7 +357,7 @@ class OneCoreCompute(FakeCompute):
 
 
 def test_at_one_core_an_interactive_item_is_checked_beside_a_lone_bulk_flac_check(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db, hard_maximum=1)
     assert (setup.pool.hard_maximum, setup.pool.budget) == (1, 1)
@@ -385,7 +419,7 @@ def test_the_app_runs_its_checkers_on_one_shared_source_and_turns(
 # ── a busy database ──────────────────────────────────────────────────────
 
 
-def recorded_waits(worker) -> list:
+def recorded_waits(worker: _WorkerRig) -> list:
     """The worker's waits, recorded instead of waited."""
     waits: list = []
     worker._wait = waits.append
@@ -397,17 +431,18 @@ def busy() -> sqlite3.OperationalError:
 
 
 def test_a_held_write_lock_during_the_finish_leaves_the_item_validating_and_it_is_checked_again(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
     worker = setup.worker(db, root)
     waits = recorded_waits(worker)
-    real_finish, real_connection = db.finish_upload_validation, db._connection
+    real_finish: Callable[..., bool | FastDecision | None] = db.finish_upload_validation
+    real_connection = db._connection
     held = []
 
-    def finish_under_a_held_lock(**kwargs) -> bool | FastDecision | None:
+    def finish_under_a_held_lock(**kwargs: object) -> bool | FastDecision | None:
         if held:
             return real_finish(**kwargs)
         holder = sqlite3.connect(db.context.database_path)
@@ -439,20 +474,20 @@ def test_a_held_write_lock_during_the_finish_leaves_the_item_validating_and_it_i
 
 
 def test_a_busy_give_back_is_tried_again_until_it_lands(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
     worker = setup.worker(db, root)
     waits = recorded_waits(worker)
-    real_release = db.release_upload_validation_lease
+    real_release: Callable[..., bool] = db.release_upload_validation_lease
     releases = []
 
-    def finish(**kwargs) -> NoReturn:
+    def finish(**kwargs: object) -> NoReturn:
         raise busy()
 
-    def release(**kwargs) -> bool:
+    def release(**kwargs: object) -> bool:
         releases.append(kwargs)
         if len(releases) < 3:
             raise busy()
@@ -471,7 +506,7 @@ def test_a_busy_give_back_is_tried_again_until_it_lands(
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_a_failed_check_whose_failure_write_and_release_are_busy_is_given_back_not_failed(
-    db: OwnedTestDatabase, root: Path, pools, hard_maximum: int
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, hard_maximum: int
 ) -> None:
     setup = pools(db, hard_maximum=hard_maximum)
     staged = stage_item(db, root)
@@ -479,16 +514,17 @@ def test_a_failed_check_whose_failure_write_and_release_are_busy_is_given_back_n
     probe = FakeProbe(upload_validation.ValidationFailed(probe_timeout()))
     worker = setup.worker(db, root, probe=probe)
     waits = recorded_waits(worker)
-    real_fail, real_release = db.fail_upload_validation, db.release_upload_validation_lease
+    real_fail: Callable[..., list[dict] | None] = db.fail_upload_validation
+    real_release: Callable[..., bool] = db.release_upload_validation_lease
     fails, releases = [], []
 
-    def fail(**kwargs):
+    def fail(**kwargs: object) -> list[dict] | None:
         fails.append(kwargs)
         if len(fails) <= 2:
             raise busy()
         return real_fail(**kwargs)
 
-    def release(**kwargs) -> bool:
+    def release(**kwargs: object) -> bool:
         releases.append(kwargs)
         if len(releases) <= 2:
             raise busy()
@@ -517,7 +553,7 @@ def test_a_failed_check_whose_failure_write_and_release_are_busy_is_given_back_n
     assert len(fails) == 2
 
 
-def release_outcome(db, worker, staged, outcome: str) -> None:
+def release_outcome(db: OwnedTestDatabase, worker: _WorkerRig, staged: dict, outcome: str) -> None:
     """Makes the next step end with ``outcome``: one that writes no result and
     gives the lease back."""
     if outcome == "stale":
@@ -535,7 +571,7 @@ def release_outcome(db, worker, staged, outcome: str) -> None:
     else:
         worker._probe.result = upload_validation.ValidationFailed(probe_timeout())
 
-        def fail(**kwargs) -> NoReturn:
+        def fail(**kwargs: object) -> NoReturn:
             raise RuntimeError("not recorded")
 
         db.fail_upload_validation = fail
@@ -544,7 +580,7 @@ def release_outcome(db, worker, staged, outcome: str) -> None:
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 @pytest.mark.parametrize("outcome", ["stale", "cancelled", "interrupted", "error"])
 def test_a_release_after_an_unwritten_outcome_is_tried_again_through_a_busy_database(
-    db: OwnedTestDatabase, root: Path, pools, hard_maximum: int, outcome: str
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, hard_maximum: int, outcome: str
 ) -> None:
     setup = pools(db, hard_maximum=hard_maximum)
     staged = stage_item(db, root)
@@ -561,7 +597,7 @@ def test_a_release_after_an_unwritten_outcome_is_tried_again_through_a_busy_data
     }
     releases = []
 
-    def release(**kwargs):
+    def release(**kwargs: object) -> bool:
         releases.append(kwargs)
         if len(releases) <= 2:
             raise busy()
@@ -586,7 +622,7 @@ def test_a_release_after_an_unwritten_outcome_is_tried_again_through_a_busy_data
     assert item_row(db, staged)["state"] == "review_ready"
 
 
-def test_a_busy_claim_writes_nothing(db: OwnedTestDatabase, root: Path, pools) -> None:
+def test_a_busy_claim_writes_nothing(db: OwnedTestDatabase, root: Path, pools: _MakePool) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
@@ -594,7 +630,7 @@ def test_a_busy_claim_writes_nothing(db: OwnedTestDatabase, root: Path, pools) -
     waits = recorded_waits(worker)
     before = item_row(db, staged)
 
-    def claim(**kwargs) -> NoReturn:
+    def claim(**kwargs: object) -> NoReturn:
         raise busy()
 
     db.claim_upload_validation = claim
@@ -608,7 +644,7 @@ def test_a_busy_claim_writes_nothing(db: OwnedTestDatabase, root: Path, pools) -
 
 
 def test_a_checkers_own_refresh_after_a_step_does_not_end_its_next_wait(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     stage_item(db, root)
@@ -617,14 +653,14 @@ def test_a_checkers_own_refresh_after_a_step_does_not_end_its_next_wait(
     waits = []
 
     def wait(
-        timeout,
+        timeout: object,
     ) -> None:  # what the real wait would see at its start; then taken out, as it does
         waits.append((timeout, worker._wake.is_set()))
         worker._wake.clear()
 
     worker._wait = wait
 
-    def claim(**kwargs) -> NoReturn:  # an error that is not a busy database: the step ran
+    def claim(**kwargs: object) -> NoReturn:  # an error that is not a busy database: the step ran
         raise RuntimeError("the claim broke")
 
     db.claim_upload_validation = claim
@@ -639,16 +675,22 @@ def test_a_checkers_own_refresh_after_a_step_does_not_end_its_next_wait(
 # ── a wide decode re-weighs after the probe ──────────────────────────────
 
 
-def watch_reweigh(pool, on_wait=None) -> dict:
+def watch_reweigh(pool: WorkPool, on_wait: Callable[[], object] | None = None) -> dict:
     """Records every re-weigh (the slots held, the slots asked) and the slots
     the pool holds the first time the re-weigh waits; ``on_wait`` runs then."""
     real = pool._reweigh
     seen = {"weights": [], "running_while_waiting": []}
 
-    def reweigh(slot, slots, should_stop, between, level):
+    def reweigh(
+        slot: Slot,
+        slots: int,
+        should_stop: Callable[[], bool],
+        between: Callable[[Callable[[], bool]], bool] | None,
+        level: WorkLevel | None,
+    ) -> bool:
         seen["weights"].append((slot.count, slots))
 
-        def watched():
+        def watched() -> bool:
             if not seen["running_while_waiting"]:
                 seen["running_while_waiting"].append(pool.running)
                 if on_wait is not None:
@@ -661,12 +703,12 @@ def watch_reweigh(pool, on_wait=None) -> dict:
     return seen
 
 
-def claimed_items(db) -> list:
+def claimed_items(db: OwnedTestDatabase) -> list:
     """Records the item every claim returned, then hands it on."""
-    real = db.claim_upload_validation
+    real: Callable[..., dict | None] = db.claim_upload_validation
     items: list = []
 
-    def claim(**kwargs):
+    def claim(**kwargs: object) -> dict | None:
         found = real(**kwargs)
         items.append(None if found is None else found["item_uuid"])
         return found
@@ -676,7 +718,7 @@ def claimed_items(db) -> list:
 
 
 def test_a_flac_check_keeps_its_claim_through_the_reweigh(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
@@ -699,7 +741,9 @@ def test_a_flac_check_keeps_its_claim_through_the_reweigh(
     assert setup.pool.running == 0
 
 
-def test_a_lossy_check_keeps_its_one_slot(db: OwnedTestDatabase, root: Path, pools) -> None:
+def test_a_lossy_check_keeps_its_one_slot(
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
+) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
@@ -715,7 +759,7 @@ def test_a_lossy_check_keeps_its_one_slot(db: OwnedTestDatabase, root: Path, poo
 
 
 def test_the_tools_of_a_check_carry_the_checkers_slot(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup = pools(db)
     stage_item(db, root)
@@ -733,7 +777,9 @@ def test_the_tools_of_a_check_carry_the_checkers_slot(
     assert [call["held"] for call in compute.calls] == [held[1]]
 
 
-def test_the_reweigh_waits_with_no_slot_held(db: OwnedTestDatabase, root: Path, pools) -> None:
+def test_the_reweigh_waits_with_no_slot_held(
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
+) -> None:
     setup = pools(db, budget=2)
     other = acquire_on_own_thread(
         setup.pool, WorkLevel.BULK, source="identity", should_stop=lambda: False
@@ -751,7 +797,9 @@ def test_the_reweigh_waits_with_no_slot_held(db: OwnedTestDatabase, root: Path, 
     assert setup.pool.running == 0
 
 
-def waiting_reweigh(db, root, pools, *, boot_id=BOOT):
+def waiting_reweigh(
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, *, boot_id: str = BOOT
+) -> tuple[CheckPool, Slot, dict, CancelTokens, FakeCompute, UploadValidationWorker]:
     """A bulk FLAC check whose re-weigh waits behind another job's slot."""
     setup = pools(db, budget=2)
     other = acquire_on_own_thread(
@@ -766,7 +814,7 @@ def waiting_reweigh(db, root, pools, *, boot_id=BOOT):
 
 
 def test_a_cancel_during_the_reweigh_releases_the_lease_and_writes_nothing(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup, other, staged, tokens, compute, worker = waiting_reweigh(db, root, pools)
     before = item_row(db, staged)
@@ -787,7 +835,7 @@ def test_a_cancel_during_the_reweigh_releases_the_lease_and_writes_nothing(
 
 
 def test_a_stop_while_the_reweigh_waits_releases_the_lease_and_writes_nothing(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup, other, staged, _tokens, compute, worker = waiting_reweigh(db, root, pools)
     before = item_row(db, staged)
@@ -803,7 +851,7 @@ def test_a_stop_while_the_reweigh_waits_releases_the_lease_and_writes_nothing(
 
 
 def test_a_kill_between_release_and_grant_is_recovered_by_the_lease_rule(
-    db: OwnedTestDatabase, root: Path, pools
+    db: OwnedTestDatabase, root: Path, pools: _MakePool
 ) -> None:
     setup, other, staged, _tokens, compute, worker = waiting_reweigh(
         db, root, pools, boot_id=DEAD_BOOT
@@ -847,12 +895,14 @@ class RecordingToken:
     """The pool's matcher token, recording every take and release, and the
     slot the taking worker held; ``on_take`` runs before the take waits."""
 
-    def __init__(self, real, events: list, worker_of) -> None:
+    def __init__(
+        self, real: MatcherToken, events: list, worker_of: Callable[[], UploadValidationWorker]
+    ) -> None:
         self._real, self.events, self._worker_of = real, events, worker_of
         self.held_at_take: list = []
-        self.on_take = None
+        self.on_take: Callable[[], object] | None = None
 
-    def take(self, should_stop):
+    def take(self, should_stop: Callable[[], bool]) -> bool:
         slot = self._worker_of().slot
         self.held_at_take.append(None if slot is None or slot.released else slot.count)
         if self.on_take is not None:
@@ -866,11 +916,15 @@ class RecordingToken:
         self._real.release()
 
 
-def recorded_token(setup, monkeypatch, worker_of) -> RecordingToken:
+def recorded_token(
+    setup: CheckPool,
+    monkeypatch: pytest.MonkeyPatch,
+    worker_of: Callable[[], UploadValidationWorker],
+) -> RecordingToken:
     events: list = []
-    real_matches = upload_validation._fingerprint_matches
+    real_matches: Callable[..., list[DuplicateMatch]] = upload_validation._fingerprint_matches
 
-    def fingerprint_layer(*args, **kwargs) -> list[DuplicateMatch]:
+    def fingerprint_layer(*args: object, **kwargs: object) -> list[DuplicateMatch]:
         events.append("fingerprint")
         return real_matches(*args, **kwargs)
 
@@ -881,7 +935,7 @@ def recorded_token(setup, monkeypatch, worker_of) -> RecordingToken:
 
 
 def test_the_fingerprint_layer_runs_under_the_matcher_token_taken_under_the_slot(
-    db: OwnedTestDatabase, root: Path, pools, monkeypatch: pytest.MonkeyPatch
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
@@ -898,14 +952,14 @@ def test_the_fingerprint_layer_runs_under_the_matcher_token_taken_under_the_slot
 
 
 def test_a_stop_while_waiting_for_the_token_gives_the_lease_back(
-    db: OwnedTestDatabase, root: Path, pools, monkeypatch: pytest.MonkeyPatch
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
     setup.level.refresh()
     worker = setup.worker(db, root, fingerprinter=FINGERPRINTER)
     token = recorded_token(setup, monkeypatch, lambda: worker)
-    real = setup.pool.matcher_token._real
+    real = token._real
     assert on_own_thread(real.try_take)  # another lookup holds the token
     token.on_take = worker.request_stop
     before = item_row(db, staged)
@@ -923,7 +977,7 @@ def test_a_stop_while_waiting_for_the_token_gives_the_lease_back(
 
 
 def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerprint_loop(
-    db: OwnedTestDatabase, root: Path, pools, monkeypatch: pytest.MonkeyPatch
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     setup = pools(db)
     staged = stage_item(db, root)
@@ -931,7 +985,7 @@ def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerp
     tokens = CancelTokens()
     worker = setup.worker(db, root, fingerprinter=FINGERPRINTER, tokens=tokens)
     token = recorded_token(setup, monkeypatch, lambda: worker)
-    real = setup.pool.matcher_token._real
+    real = token._real
     assert on_own_thread(real.try_take)  # another lookup holds the token
     token.on_take = lambda: tokens.cancel(
         validation_token_key(staged["owner_id"], staged["item_uuid"])
@@ -957,7 +1011,7 @@ def test_an_item_cancelled_while_its_checker_waits_for_the_token_runs_no_fingerp
 
 @pytest.mark.parametrize("hard_maximum", [1, 12])
 def test_only_a_finished_or_failed_check_counts_in_the_pool_finished_jobs(
-    db: OwnedTestDatabase, root: Path, pools, hard_maximum: int
+    db: OwnedTestDatabase, root: Path, pools: _MakePool, hard_maximum: int
 ) -> None:
     setup = pools(db, hard_maximum=hard_maximum)
     real_finish = db.finish_upload_validation

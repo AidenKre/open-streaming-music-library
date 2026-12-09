@@ -14,11 +14,11 @@ from tests.upload_commit_fixtures import FakeTagWriter, accept, make_commit_work
 
 
 @pytest.fixture
-def flushed(monkeypatch: pytest.MonkeyPatch):
+def flushed(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Path, bytes]]:
     """Each full flush of the commit: (path, the file's bytes at that moment)."""
-    calls = []
+    calls: list[tuple[Path, bytes]] = []
 
-    def spy(path) -> None:
+    def spy(path: Path) -> None:
         calls.append((Path(path), Path(path).read_bytes()))
         durable_fs.fsync_file(path)
 
@@ -27,7 +27,7 @@ def flushed(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_the_copied_work_file_gets_the_full_flush(
-    db: OwnedTestDatabase, music: Path, flushed
+    db: OwnedTestDatabase, music: Path, flushed: list[tuple[Path, bytes]]
 ) -> None:
     commit = accept(db, ready_item(db, music / ".uploads", content=b"audio-A"), write_tags=False)
 
@@ -37,7 +37,7 @@ def test_the_copied_work_file_gets_the_full_flush(
 
 
 def test_the_tag_written_work_file_gets_the_full_flush(
-    db: OwnedTestDatabase, music: Path, flushed
+    db: OwnedTestDatabase, music: Path, flushed: list[tuple[Path, bytes]]
 ) -> None:
     commit = accept(
         db,

@@ -10,6 +10,7 @@ from typing import Any, NoReturn
 
 import pytest
 
+from app.database.database import Database
 from app.services import upload_janitor
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_janitor import UploadJanitor
@@ -49,7 +50,7 @@ def env(app_client: AppClient, clock: ManualClock) -> tuple[AppClient, Any, Any,
     return app_client, db, root, app_client.app.state.admin_user_id
 
 
-def ready(db, root, owner):
+def ready(db: Database, root: Path, owner: int) -> dict:
     staged = stage_item(db, root, owner_id=owner, progress_at=T0)
     assert make_worker(db, root, probe=FakeProbe(detected())).process_one() == "review_ready"
     sql(
@@ -58,7 +59,7 @@ def ready(db, root, owner):
     return staged
 
 
-def janitor(client, root, now) -> UploadJanitor:
+def janitor(client: AppClient, root: Path, now: int) -> UploadJanitor:
     return UploadJanitor(
         client.app.state.database,
         uploads_root=root,
@@ -151,11 +152,11 @@ HOUR = 3_600
 LOGGER = "uvicorn.error"
 
 
-def ended_with_stage(db, root, owner):
+def ended_with_stage(db: Database, root: Path, owner: int) -> dict:
     return stage_item(db, root, owner_id=owner, progress_at=T0, state="cancelled")
 
 
-def ended_without_stage(db, root, owner):
+def ended_without_stage(db: Database, root: Path, owner: int) -> dict:
     """An ended item that records no file, in a batch that aged out of retention."""
     return stage_item(
         db, root, owner_id=owner, progress_at=T0, state="cancelled", record_source=False
@@ -190,7 +191,7 @@ def test_a_staged_row_takes_the_given_columns_and_may_record_no_source(
         stage_item(db, root, review_version=3)
 
 
-def operator_lines(caplog):
+def operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     """The janitor's lines that are about files and batches left behind, not one row's failure."""
     return [
         r.getMessage()
@@ -215,12 +216,12 @@ def test_the_janitor_tells_the_operator_once_a_day_what_it_could_not_give_back(
         db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=clock
     )
 
-    def refuse(self, path) -> NoReturn:
+    def refuse(self: ReceiptFiles, path: object) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)
 
-    def refuse_rmtree(path) -> NoReturn:
+    def refuse_rmtree(path: object) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(upload_janitor, "shutil", types.SimpleNamespace(rmtree=refuse_rmtree))
@@ -265,7 +266,7 @@ def test_the_janitor_line_names_only_the_part_that_is_stuck(
     ended_with_stage(db, root, owner)
     janitor_ = janitor(client, root, T0 + 40 * DAY)
 
-    def refuse(self, path) -> NoReturn:
+    def refuse(self: ReceiptFiles, path: object) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)
@@ -295,7 +296,7 @@ def test_the_janitor_line_states_the_configured_interval(
         interval_s=6 * HOUR,
     )
 
-    def refuse(self, path) -> NoReturn:
+    def refuse(self: ReceiptFiles, path: object) -> NoReturn:
         raise OSError("refused")
 
     monkeypatch.setattr(ReceiptFiles, "remove", refuse)

@@ -35,11 +35,11 @@ from app.services.ffmpeg_runner import (
 pytestmark = pytest.mark.integration
 
 
-def _category(error):
+def _category(error: FfmpegError | CaptureTimeout | CaptureOverflow) -> str | None:
     return getattr(error, "category", None)
 
 
-def _no_exec(tmp_path) -> str:
+def _no_exec(tmp_path: Path) -> str:
     tool = tmp_path / "tool"
     tool.write_text("#!/bin/sh\n")
     tool.chmod(0o644)  # exists, cannot be executed: Popen raises PermissionError
@@ -78,10 +78,12 @@ def test_run_ffmpeg_exit_zero_without_output(tmp_path: Path) -> None:
 
 def test_run_ffmpeg_time_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     class TimingOut(subprocess.Popen):
-        def communicate(self, *args, timeout=None, **kwargs):
+        def communicate(
+            self, input: bytes | None = None, timeout: float | None = None
+        ) -> tuple[object, object]:
             if timeout is not None:
                 raise subprocess.TimeoutExpired(self.args, timeout)
-            return super().communicate(*args, **kwargs)
+            return super().communicate(input, timeout)
 
     monkeypatch.setattr("app.services.ffmpeg_runner.subprocess.Popen", TimingOut)
     with pytest.raises(FfmpegError) as caught:
@@ -171,7 +173,7 @@ def failing_ffmpeg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNam
     text = f"{source}: Invalid data found when processing input (title=Secret Title)"
     calls = []
 
-    def run_ffmpeg_failing(cmd, output_path, **kwargs) -> NoReturn:
+    def run_ffmpeg_failing(cmd: list[str], output_path: object, **kwargs: object) -> NoReturn:
         calls.append(list(cmd))
         raise FfmpegError(text, text, category="exit 1")
 

@@ -37,7 +37,7 @@ def test_the_schema_list_is_read() -> None:
 
 
 @pytest.mark.parametrize("name", sorted(SETS))
-def test_each_set_names_only_states_the_schema_allows(name) -> None:
+def test_each_set_names_only_states_the_schema_allows(name: str) -> None:
     states = SETS[name]
     assert states, name
     assert len(set(states)) == len(states), f"{name} repeats a state"

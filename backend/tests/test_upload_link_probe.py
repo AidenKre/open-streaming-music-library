@@ -7,6 +7,7 @@ It never refuses the start and never changes ``/app/info``."""
 import errno
 import os
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -20,7 +21,7 @@ from tests.database_fixtures import OwnedTestDatabase
 from tests.owned_database import add_test_user
 
 
-def _roots(db, music):
+def _roots(db: OwnedTestDatabase, music: Path) -> dict[int, Path]:
     return {u["id"]: library_root(music, u) for u in db.list_users()}
 
 
@@ -55,9 +56,11 @@ def test_a_root_that_refuses_links_is_named_once_and_left_clean(
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
-    real_link = os.link
+    real_link: Callable[..., None] = os.link
 
-    def link(src, dst, *args, **kwargs) -> None:
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if Path(dst).is_relative_to(roots[sam]):
             raise OSError(errno.EXDEV, os.strerror(errno.EXDEV))
         return real_link(src, dst, *args, **kwargs)
@@ -87,9 +90,11 @@ def test_a_root_that_does_not_exist_yet_is_probed_at_the_music_library_and_left_
     """The root is not made; the probe links at the top of the music library
     instead and leaves nothing there or in ``.uploads``."""
     made = []
-    real_link = os.link
+    real_link: Callable[..., None] = os.link
 
-    def link(src, dst, *args, **kwargs) -> None:
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         made.append(Path(dst))
         return real_link(src, dst, *args, **kwargs)
 
@@ -110,7 +115,7 @@ def test_the_server_starts_and_warns_when_the_library_takes_no_links(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    def refuse(src, dst, *args, **kwargs) -> NoReturn:
+    def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(errno.EPERM, os.strerror(errno.EPERM))
 
     with caplog.at_level("WARNING", logger="uvicorn.error"):
@@ -125,13 +130,13 @@ def test_the_server_starts_and_warns_when_the_library_takes_no_links(
 # ── leftovers, the walk above the library, errno wording ─────────────────────
 
 
-def _probe(db, music, uploads=None) -> list[int]:
+def _probe(db: OwnedTestDatabase, music: Path, uploads: Path | None = None) -> list[int]:
     return probe_library_links(
         db, uploads_root=uploads or music / ".uploads", music_library_dir=music
     )
 
 
-def _leftover(music, root, name=None):
+def _leftover(music: Path, root: Path, name: str | None = None) -> tuple[Path, Path]:
     """What a kill between the probe's link and its unlink leaves: the scratch in
     ``.uploads`` and its own hard link, under one name, in the probed folder."""
     name = name or f".link-probe-{uuid.uuid4().hex}"
@@ -194,9 +199,9 @@ def test_a_library_name_that_could_not_be_removed_keeps_its_proof(
     roots = _roots(db, music)
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
-    real_unlink = os.unlink  # Path.unlink goes through os.unlink too
+    real_unlink: Callable[..., None] = os.unlink  # Path.unlink goes through os.unlink too
 
-    def unlink(path, *args, **kwargs) -> None:
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         path = Path(path)
         if path.parent != music / ".uploads" and path.name.startswith(".link-probe-"):
             raise PermissionError(errno.EACCES, "denied")
@@ -224,9 +229,11 @@ def test_the_probe_never_writes_above_the_music_library(
     uploads = tmp_path / "uploads"
     uploads.mkdir()
     made = []
-    real_link = os.link
+    real_link: Callable[..., None] = os.link
 
-    def link(src, dst, *args, **kwargs) -> None:
+    def link(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         made.append(Path(dst))
         return real_link(src, dst, *args, **kwargs)
 
@@ -248,7 +255,7 @@ def test_a_link_refused_for_another_reason_is_not_called_unsupported(
     for root in roots.values():
         root.mkdir(parents=True, exist_ok=True)
 
-    def refuse(src, dst, *args, **kwargs) -> NoReturn:
+    def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(errno.EACCES, os.strerror(errno.EACCES))
 
     monkeypatch.setattr(organizer.os, "link", refuse)

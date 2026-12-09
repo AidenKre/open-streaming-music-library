@@ -10,7 +10,7 @@ from tests.owned_database import add_test_user
 from tests.pending_deletion import clear_pending_deletion, mark_pending_deletion
 
 
-def _add(db, title, *, owner_id=None) -> str:
+def _add(db: OwnedTestDatabase, title: str, *, owner_id: int | None = None) -> str:
     track = Track(
         file_path=f"/music/{title}.flac",
         metadata=TrackMetaData(title=title, artist="A", album="B", codec="flac", duration=1.0),

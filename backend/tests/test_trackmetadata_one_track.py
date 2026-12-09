@@ -16,7 +16,7 @@ from app.models.track_meta_data import TrackMetaData
 from tests.owned_database import OwnedTestDatabase
 
 
-def _setup(tmp_path: Path):
+def _setup(tmp_path: Path) -> tuple[sqlite3.Connection, list[tuple[int, str]]]:
     db = OwnedTestDatabase(
         context=DatabaseContext(
             database_path=tmp_path / "database.db",
@@ -40,7 +40,7 @@ def _setup(tmp_path: Path):
     return conn, [(ids[t.uuid_id], t.uuid_id) for t in tracks]
 
 
-def _bare_track(conn, owner_id: int, name: str):
+def _bare_track(conn: sqlite3.Connection, owner_id: int, name: str) -> tuple[int | None, str]:
     cursor = conn.execute(
         "INSERT INTO tracks (uuid_id, file_path, file_path_fold, file_folder_fold, owner_id) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -49,7 +49,7 @@ def _bare_track(conn, owner_id: int, name: str):
     return cursor.lastrowid, f"uuid-{name}"
 
 
-def _insert_meta(conn, track_id: int, uuid_id: str) -> None:
+def _insert_meta(conn: sqlite3.Connection, track_id: int, uuid_id: str) -> None:
     conn.execute(
         "INSERT INTO trackmetadata (track_id, uuid_id, has_album_art) VALUES (?, ?, 0)",
         (track_id, uuid_id),

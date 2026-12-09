@@ -16,6 +16,7 @@ import unicodedata
 import zipfile
 import zlib
 from pathlib import Path
+from typing import IO, BinaryIO
 
 import pytest
 
@@ -23,7 +24,7 @@ from app.core import disk_blocks
 from app.services.upload_errors import UploadError
 from app.services.upload_receipt import ReceiptFiles
 from app.services.upload_validation import ValidationFailed
-from app.services.upload_zip import ArchivePlan, Member, inspect_archive
+from app.services.upload_zip import ArchiveLimits, ArchivePlan, Member, inspect_archive
 from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_validation_fixtures import FakeProbe, item_row
 from tests.upload_zip_fixtures import (
@@ -43,7 +44,13 @@ from tests.upload_zip_fixtures import (
 AUDIO = b"A" * 50
 
 
-def _fail(path, code, tmp_path, *names, **kw) -> UploadError:
+def _fail(
+    path: "Path | _ReadFailsOnce",
+    code: str,
+    tmp_path: Path,
+    *names: object,
+    **kw: ArchiveLimits,
+) -> UploadError:
     limits = kw.pop("limits", None) or tiny_limits()
     with pytest.raises(ValidationFailed) as ei:
         inspect_archive(path, limits, **kw)
@@ -57,7 +64,7 @@ def _fail(path, code, tmp_path, *names, **kw) -> UploadError:
     return err
 
 
-def _zip(tmp_path, entries) -> Path:
+def _zip(tmp_path: Path, entries: list[Entry]) -> Path:
     return build_zip(tmp_path / "a.zip", entries)
 
 
@@ -65,7 +72,7 @@ def _zip(tmp_path, entries) -> Path:
 
 
 @pytest.mark.parametrize("data", [b"", b"not a zip at all", b"PK\x03\x04" + b"\x00" * 10])
-def test_garbage_is_invalid(tmp_path: Path, data) -> None:
+def test_garbage_is_invalid(tmp_path: Path, data: bytes) -> None:
     p = tmp_path / "g.zip"
     p.write_bytes(data)
     _fail(p, "upload_archive_invalid", tmp_path, "g.zip")
@@ -183,7 +190,7 @@ def test_normalization_drops_empty_and_dot_and_nfc(tmp_path: Path) -> None:
     ],
     ids=["exact", "case", "dot", "nfd-nfc", "file-vs-dir"],
 )
-def test_duplicates(tmp_path: Path, entries) -> None:
+def test_duplicates(tmp_path: Path, entries: list[Entry]) -> None:
     _fail(_zip(tmp_path, entries), "upload_archive_duplicate_names", tmp_path, "flac")
 
 
@@ -200,7 +207,7 @@ def test_duplicates(tmp_path: Path, entries) -> None:
         stat.S_IFSOCK | 0o644,
     ],
 )
-def test_special_modes_rejected(tmp_path: Path, mode) -> None:
+def test_special_modes_rejected(tmp_path: Path, mode: int) -> None:
     p = _zip(tmp_path, [Entry("link.flac", b"target", external_attr=mode << 16)])
     assert zipfile.ZipFile(p).infolist()[0].external_attr >> 16 == mode
     _fail(p, "upload_archive_unsafe_member", tmp_path, "link")
@@ -227,14 +234,14 @@ def test_encrypted_rejected(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("ctype", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
-def test_unsupported_compression(tmp_path: Path, ctype) -> None:
+def test_unsupported_compression(tmp_path: Path, ctype: int) -> None:
     p = _zip(tmp_path, [Entry("s.flac", AUDIO, compress_type=ctype)])
     assert zipfile.ZipFile(p).infolist()[0].compress_type == ctype
     _fail(p, "upload_archive_unsupported_compression", tmp_path, "s.flac")
 
 
 @pytest.mark.parametrize("ctype", [zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED])
-def test_supported_compression_passes(tmp_path: Path, ctype) -> None:
+def test_supported_compression_passes(tmp_path: Path, ctype: int) -> None:
     p = _zip(tmp_path, [Entry("s.flac", bytes(range(50)), compress_type=ctype)])
     assert len(inspect_archive(p, tiny_limits(max_compression_ratio=100)).members) == 1
 
@@ -321,7 +328,9 @@ def test_ratio_boundary_stored_passes(tmp_path: Path) -> None:
     assert inspect_archive(p, tiny_limits(max_compression_ratio=1)).members
 
 
-def _overlapped_upload_zip(path, *, entries, data, declared=None):
+def _overlapped_upload_zip(
+    path: Path, *, entries: int, data: bytes, declared: int | None = None
+) -> Path:
     """A ZIP whose central directory lists ``entries`` audio entries that all
     point at one stored copy of ``data``: each passes its own ratio (stored,
     1:1), while together they declare ``entries x len(data)`` bytes from a
@@ -421,7 +430,7 @@ def test_huge_non_audio_member_is_not_rejected(tmp_path: Path) -> None:
 class _ReadFailsOnce(io.BufferedReader):
     """An open archive whose first read fails with ``err``."""
 
-    def __init__(self, path, err) -> None:
+    def __init__(self, path: Path, err: int) -> None:
         super().__init__(io.FileIO(path, "rb"))
         self._err = err
 
@@ -433,7 +442,7 @@ class _ReadFailsOnce(io.BufferedReader):
 
 
 @pytest.mark.parametrize("err", [errno.EIO, errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.EAGAIN])
-def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err) -> None:
+def test_a_passing_read_error_is_a_retryable_failure(tmp_path: Path, err: int) -> None:
     p = _zip(tmp_path, [Entry("a.flac", AUDIO)])
     fp = _ReadFailsOnce(p, err)
     try:
@@ -464,7 +473,7 @@ def test_a_passing_read_error_inside_zipfiles_own_read_is_a_retryable_failure(
     real = zipfile._EndRecData
     calls = []
 
-    def second_read_fails(fp):
+    def second_read_fails(fp: IO[bytes]) -> object:
         calls.append(True)
         if len(calls) == 2:
             raise OSError(errno.EIO, "io")
@@ -491,12 +500,14 @@ class _CountingFiles(ReceiptFiles):
     def __init__(self) -> None:
         self.written = 0
 
-    def write_block(self, handle, block) -> None:
+    def write_block(self, handle: BinaryIO, block: bytes) -> None:
         self.written += len(block)
         super().write_block(handle, block)
 
 
-def _unpack_fixture(db, tmp_path, name):
+def _unpack_fixture(
+    db: OwnedTestDatabase, tmp_path: Path, name: str
+) -> tuple[dict, Path, LedgerSpy, _CountingFiles, object]:
     root = tmp_path / "music" / ".uploads"
     root.mkdir(parents=True)
     staged = stage_item(db, root, content=(FIXTURES / name).read_bytes(), filename="album.zip")

@@ -11,18 +11,24 @@ These tests run on case-insensitive APFS too: they assert on the names the
 delete resolves (``Sam``), not only on what is left on disk.
 """
 
+import os
 import shutil
 from pathlib import Path
 
 import pytest
 
+from app.config import Settings
+from app.database.database import Database
 from app.services import user_delete
 from app.services.user_delete import DeletePaths, DeleteRefused, run_user_delete
 from tests.cli_fixtures import ADMIN, add_user, cli_settings, open_server_database
+from tests.rows import must
+
+type _Setup = tuple[Settings, Database, int, list[str]]
 
 
 @pytest.fixture
-def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Setup:
     monkeypatch.chdir(tmp_path)
     settings = cli_settings(tmp_path)
     db = open_server_database(settings)
@@ -31,15 +37,15 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     removed = []
     real_rmtree = shutil.rmtree
 
-    def spy(path, *args, **kwargs) -> None:
+    def spy(path: str | os.PathLike[str], ignore_errors: bool = False) -> None:
         removed.append(str(path))
-        return real_rmtree(path, *args, **kwargs)
+        return real_rmtree(path, ignore_errors)
 
     monkeypatch.setattr(user_delete.shutil, "rmtree", spy)
     return settings, db, sam, removed
 
 
-def test_an_adopted_import_folder_is_removed_by_its_on_disk_name(setup) -> None:
+def test_an_adopted_import_folder_is_removed_by_its_on_disk_name(setup: _Setup) -> None:
     settings, db, sam, removed = setup
     adopted = settings.user_import_dir / "Sam"
     (adopted / "Albums").mkdir(parents=True)
@@ -55,7 +61,7 @@ def test_an_adopted_import_folder_is_removed_by_its_on_disk_name(setup) -> None:
 
 
 def test_every_case_variant_the_listing_shows_is_removed(
-    setup, monkeypatch: pytest.MonkeyPatch
+    setup: _Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A case-sensitive filesystem can hold ``Sam/`` and ``SAM/`` side by side;
     the delete removes every entry the import-folder matcher returns."""
@@ -78,7 +84,7 @@ def test_every_case_variant_the_listing_shows_is_removed(
 
 
 def test_a_symlinked_case_variant_is_refused_before_anything_is_removed(
-    setup, tmp_path: Path
+    setup: _Setup, tmp_path: Path
 ) -> None:
     settings, db, sam, removed = setup
     elsewhere = tmp_path / "elsewhere"
@@ -92,4 +98,4 @@ def test_a_symlinked_case_variant_is_refused_before_anything_is_removed(
 
     assert removed == []
     assert (elsewhere / "keep.flac").exists()
-    assert db.get_user(sam)["deleting_at"] is None
+    assert must(db.get_user(sam))["deleting_at"] is None

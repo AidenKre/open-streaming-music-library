@@ -5,6 +5,7 @@ publish), the tag edits and the conversions."""
 
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 from unittest.mock import Mock, patch
@@ -29,6 +30,7 @@ from tests.identity_worker_fixtures import add_track as add_identity_track
 from tests.lossy_conversion_fixtures import install_lossy_conversion_tools
 from tests.replace_matrix_rig import master
 from tests.rows import must, track_of
+from tests.test_journal_settle import World as SettleWorld
 from tests.test_journal_settle import _sql as settle_sql
 from tests.test_journal_settle import run as settle_run
 from tests.test_journal_settle import world as settle_world
@@ -50,20 +52,20 @@ _LONGER_TAG_BLOCK = b"+a much longer tag block"
 _PADDING = b"#" * 40
 
 
-def _track(path) -> Track:
+def _track(path: Path) -> Track:
     return track_of(path, duration=287.5, track_number=None, disc_number=None)
 
 
-def _plant_m4a(path) -> None:
+def _plant_m4a(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(_TINY_M4A)
 
 
-def _plant_source(path, audio) -> None:
+def _plant_source(path: Path, audio: str) -> None:
     path.write_bytes(master(audio, "T", "Art") + _PADDING)
 
 
-def _size_of(db, uuid_id):
+def _size_of(db: OwnedTestDatabase, uuid_id: str) -> int | None:
     [row] = sql(db, "SELECT file_size FROM tracks WHERE uuid_id = ?", (uuid_id,))
     return row["file_size"]
 
@@ -120,14 +122,14 @@ def test_an_upload_publish_whose_file_cannot_be_read_records_unknown(
 # A tag edit: the size follows the file the edit leaves as the master.
 
 
-def _row(db, uuid_id):
+def _row(db: OwnedTestDatabase, uuid_id: str) -> dict:
     [row] = sql(
         db, "SELECT file_path, file_size, revision FROM tracks WHERE uuid_id = ?", (uuid_id,)
     )
     return row
 
 
-def _editor(library) -> TrackEditor:
+def _editor(library: Path) -> TrackEditor:
     return TrackEditor(library, library / ".staging")
 
 
@@ -248,7 +250,7 @@ def test_an_in_place_tag_edit_commits_the_size_of_the_staged_copy(
     track = _add_track(db, audio, "Old", "Art")
     old_size = os.stat(audio).st_size
 
-    def refused(src, dst) -> NoReturn:
+    def refused(src: object, dst: object) -> NoReturn:
         raise OSError("simulated replace failure")
 
     monkeypatch.setattr(os, "replace", refused)
@@ -298,10 +300,12 @@ def test_after_an_in_place_tag_edit_the_row_holds_the_size_of_the_file_on_disk(
 # A conversion: the size follows the file that becomes the master.
 
 
-def _spy(db, name, seen, before=None) -> None:
+def _spy(
+    db: OwnedTestDatabase, name: str, seen: list[dict], before: Callable[[], object] | None = None
+) -> None:
     real = getattr(db, name)
 
-    def spy(*args, **kwargs):
+    def spy(*args: object, **kwargs: object) -> object:
         if before is not None:
             before()
         seen.append(kwargs)
@@ -347,7 +351,9 @@ def test_an_in_place_conversion_commits_the_size_of_the_staged_copy(
     old_size = os.stat(source).st_size
     real_replace = os.replace
 
-    def crash_at_the_swap(src, dst, *args, **kwargs) -> None:
+    def crash_at_the_swap(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if ".tagged." in str(src):
             raise Crash()
         return real_replace(src, dst, *args, **kwargs)
@@ -417,11 +423,13 @@ def test_the_conversion_identity_write_stores_the_size_of_its_stat(
 # The undo of a refused same-format swap: the original is the master again.
 
 
-def _refuse_the_swap(monkeypatch):
+def _refuse_the_swap(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     real_replace = os.replace
     refused = []
 
-    def replace(src, dst, *args, **kwargs) -> None:
+    def replace(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> None:
         if ".tagged." in str(src) and not refused:
             refused.append(os.stat(src).st_size)
             raise OSError("simulated rename failure")
@@ -431,7 +439,9 @@ def _refuse_the_swap(monkeypatch):
     return refused
 
 
-def _same_format_job(tmp_path, monkeypatch):
+def _same_format_job(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[OwnedTestDatabase, conv._FakeCoordinator, Track, Path, int]:
     db, orch, coordinator = conv._make_orchestrator(tmp_path)
     install_lossy_conversion_tools(monkeypatch, orch)
     source = conv._root(tmp_path) / "song.mp3"
@@ -466,7 +476,7 @@ def test_a_refused_swap_whose_undo_fails_keeps_the_staged_size_until_the_next_st
     db, coordinator, track, source, job_id = _same_format_job(tmp_path, monkeypatch)
     original_size = os.stat(source).st_size
 
-    def busy(*args, **kwargs) -> NoReturn:
+    def busy(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "undo_inplace_conversion", busy)
@@ -481,7 +491,9 @@ def test_a_refused_swap_whose_undo_fails_keeps_the_staged_size_until_the_next_st
     assert _size_of(db, track.uuid_id) == staged_size
 
 
-def _committed_in_place(tmp_path, staged_size) -> tuple[OwnedTestDatabase, Track, int, int | None]:
+def _committed_in_place(
+    tmp_path: Path, staged_size: int
+) -> tuple[OwnedTestDatabase, Track, int, int | None]:
     db, orch, _ = conv._make_orchestrator(tmp_path)
     source = conv._root(tmp_path) / "song.mp3"
     source.write_bytes(b"x" * 700)
@@ -530,7 +542,7 @@ def test_the_undo_writes_the_size_it_is_given_or_unknown(
 # it cannot be read.
 
 
-def _settle_refresh(db):
+def _settle_refresh(db: OwnedTestDatabase) -> Callable[[str, int, Path], Refresh]:
     return make_settle_refresh(
         database=db,
         track_locks=TrackLocks(),
@@ -558,8 +570,13 @@ def test_the_settle_refresh_records_the_size_of_the_changed_file(tmp_path: Path)
     assert _size_of(db, track.uuid_id) == os.stat(path).st_size == 28
 
 
-def _stale_size(w, size=999_999) -> None:
-    with w.db._connection(commit=True) as conn:
+def _world_db(w: SettleWorld) -> OwnedTestDatabase:
+    assert isinstance(w.db, OwnedTestDatabase)
+    return w.db
+
+
+def _stale_size(w: SettleWorld, size: int = 999_999) -> None:
+    with _world_db(w)._connection(commit=True) as conn:
         conn.execute("UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (size, w.uuid))
 
 
@@ -582,7 +599,7 @@ def test_recovery_that_reads_the_old_file_again_records_its_size(tmp_path: Path)
 
     settle_run(w)
 
-    assert _size_of(w.db, w.uuid) == os.stat(w.paths["O"]).st_size
+    assert _size_of(_world_db(w), w.uuid) == os.stat(w.paths["O"]).st_size
 
 
 def test_recovery_that_cannot_read_the_size_records_unknown(
@@ -594,7 +611,7 @@ def test_recovery_that_cannot_read_the_size_records_unknown(
 
     settle_run(w)
 
-    assert _size_of(w.db, w.uuid) is None
+    assert _size_of(_world_db(w), w.uuid) is None
 
 
 def test_a_leftover_registered_at_start_up_records_its_size(tmp_path: Path) -> None:
@@ -608,7 +625,7 @@ def test_a_leftover_registered_at_start_up_records_its_size(tmp_path: Path) -> N
         w, "SELECT uuid_id FROM tracks WHERE file_path = ?", (str(w.paths["N"]),)
     )
     assert uuid_id != w.uuid
-    assert _size_of(w.db, uuid_id) == len(b"B|foreign")
+    assert _size_of(_world_db(w), uuid_id) == len(b"B|foreign")
 
 
 # The identity heal: an exact step carries a fresh stat and writes its size; a
@@ -633,7 +650,7 @@ _EXACT_STEP = {
 }
 
 
-def _stale_identity_track(db, size=999) -> str:
+def _stale_identity_track(db: OwnedTestDatabase, size: int = 999) -> str:
     uuid_id = add_identity_track(db, "/m/1.flac", identity={"generation": 3})
     sql(db, "UPDATE tracks SET file_size = ? WHERE uuid_id = ?", (size, uuid_id))
     return uuid_id

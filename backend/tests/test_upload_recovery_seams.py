@@ -13,6 +13,7 @@ from typing import NoReturn
 import pytest
 
 from app.services import organizer, upload_commit, upload_publish
+from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_publish import SimulatedCrash
 from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_commit_fixtures import (
@@ -43,7 +44,9 @@ PUBLISHER_IMPORT_POINTS = [
 ]
 
 
-def _run(db, music, seam):
+def _run(
+    db: OwnedTestDatabase, music: Path, seam: RecordingSeam
+) -> tuple[dict, UploadCommitWorker]:
     """One accepted commit with embedded art (real cover art), through the real
     worker and publisher."""
     cover_art = art_manager(db, music.parent / "art")
@@ -85,7 +88,7 @@ def test_the_worker_without_a_seam_behaves_as_before(db: OwnedTestDatabase, musi
     assert item_row(db, commit)["state"] == "imported"
 
 
-def _crash(db, music, point):
+def _crash(db: OwnedTestDatabase, music: Path, point: str) -> dict:
     seam = RecordingSeam(crash_at=point)
     commit, worker = _run(db, music, seam)
     with pytest.raises(SimulatedCrash):
@@ -173,9 +176,13 @@ def test_a_crash_before_the_insert_commit_leaves_a_moved_journal_and_no_track(
     ],
 )
 def test_every_boundary_is_reached_in_order_on_a_fallback_import(
-    db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err, fallback
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    err: int,
+    fallback: list[str],
 ) -> None:
-    def refuse(src, dst, *args, **kwargs) -> NoReturn:
+    def refuse(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", refuse)

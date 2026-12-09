@@ -40,14 +40,14 @@ PERMISSION_SENTENCE = (
 )
 
 
-def _commit_and_run(db, music, content):
+def _commit_and_run(db: OwnedTestDatabase, music: Path, content: bytes) -> tuple[dict, object]:
     """Accept a commit of a new staged file and let the worker run it to its end."""
     commit = accept(db, ready_item(db, music / ".uploads", content=content))
     outcome = make_commit_worker(db, music, after_prepared=make_publisher(db, music)).process_one()
     return commit, outcome
 
 
-def _artist_folder(db, music) -> tuple[Path, str]:
+def _artist_folder(db: OwnedTestDatabase, music: Path) -> tuple[Path, str]:
     """Import one file and return the user's library folder and the artist
     folder its tags put it in (where the next file with the same tags lands)."""
     commit, outcome = _commit_and_run(db, music, b"audio-A")
@@ -58,12 +58,12 @@ def _artist_folder(db, music) -> tuple[Path, str]:
     return root, artist
 
 
-def _refusal(db, commit):
+def _refusal(db: OwnedTestDatabase, commit: dict) -> tuple[object, object, object, object]:
     item = item_row(db, commit)
     return item["state"], item["error_code"], item["error_message"], item["error_retryable"]
 
 
-def _operator_lines(caplog):
+def _operator_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -100,7 +100,7 @@ def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
-def _permission_lines(caplog):
+def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records

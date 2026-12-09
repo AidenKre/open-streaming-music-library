@@ -14,7 +14,9 @@ from __future__ import annotations
 import functools
 import json
 import os
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Any, TypedDict
 
 import pytest
 
@@ -40,14 +42,28 @@ WHITELIST_FLAC = ["-protocol_whitelist", "file", "-f", "flac"]
 
 _ANSWERS = Path(__file__).parent / "fixtures" / "tool_call_answers.json"
 
+_Record = tuple[str, list[object], tuple[str, int, str, int], str | None, object, bool]
+
+
+class _Answers(TypedDict):
+    flac_probe: dict[str, object]
+    alac_probe: dict[str, object]
+    flac_stream_fields: dict[str, object]
+    alac_stream_fields: dict[str, object]
+    quick_check: dict[str, object]
+    sha256: str
+    ffmpeg_version: str
+    progress: str
+    fpcalc_raw: dict[str, object]
+
 
 @functools.cache
-def _recorded():
+def _recorded() -> _Answers:
     """What the tools answered for a 22,050 Hz mono FLAC and its ALAC conversion."""
     return json.loads(_ANSWERS.read_text())
 
 
-def _replay(site, cmd, bound) -> CaptureResult | None:
+def _replay(site: str, cmd: list[str], bound: dict[str, Any]) -> CaptureResult | None:
     """The recorded answer to one tool call, chosen by the executable, the fields or
     mode it asks for and its input (the converted ``.tagged.m4a`` reads as ALAC)."""
     if site.endswith(".run_ffmpeg"):
@@ -82,7 +98,7 @@ def _replay(site, cmd, bound) -> CaptureResult | None:
     raise AssertionError(f"no recorded answer for {cmd}")
 
 
-def _flac(path, title="Orig"):
+def _flac(path: Path, title: str = "Orig") -> Path:
     """A tiny stand-in source: the tools' answers are recorded, its bytes are never read."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"fLaC" + f" tiny test source {title}".encode())
@@ -93,7 +109,14 @@ def _fpcalc() -> FpcalcFingerprinter:
     return FpcalcFingerprinter("fpcalc", "1.5.1", timeout_s=30)
 
 
-def _probe(path_text, *, registry=None, job_id=None, low_priority=False, forced=()):
+def _probe(
+    path_text: object,
+    *,
+    registry: str | None = None,
+    job_id: str | tuple[str, int, int] | None = None,
+    low_priority: bool = False,
+    forced: Sequence[str] = (),
+) -> _Record:
     return (
         "audio_identity.run_capture",
         [
@@ -116,7 +139,15 @@ def _probe(path_text, *, registry=None, job_id=None, low_priority=False, forced=
     )
 
 
-def _hash(path_text, *, registry=None, job_id=None, low_priority=False, forced=(), in_slot=False):
+def _hash(
+    path_text: object,
+    *,
+    registry: str | None = None,
+    job_id: str | tuple[str, int, int] | None = None,
+    low_priority: bool = False,
+    forced: Sequence[str] = (),
+    in_slot: bool = False,
+) -> _Record:
     threads = ["-threads", "1"] if in_slot else []  # an ffmpeg run under a pool slot
     return (
         "audio_identity.run_capture",
@@ -146,7 +177,12 @@ def _hash(path_text, *, registry=None, job_id=None, low_priority=False, forced=(
     )
 
 
-def _version(*, registry=None, job_id=None, low_priority=False):
+def _version(
+    *,
+    registry: str | None = None,
+    job_id: str | tuple[str, int, int] | None = None,
+    low_priority: bool = False,
+) -> _Record:
     return (
         "audio_identity.run_capture",
         ["ffmpeg", "-version"],
@@ -157,7 +193,14 @@ def _version(*, registry=None, job_id=None, low_priority=False):
     )
 
 
-def _fpcalc_run(path_text, *, registry=None, job_id=None, low_priority=False, forced=()):
+def _fpcalc_run(
+    path_text: object,
+    *,
+    registry: str | None = None,
+    job_id: str | tuple[str, int, int] | None = None,
+    low_priority: bool = False,
+    forced: Sequence[str] = (),
+) -> _Record:
     return (
         "fingerprinter.run_capture",
         ["fpcalc", "-raw", "-json", "-algorithm", "2", "-length", "120", *forced, path_text],
@@ -168,7 +211,13 @@ def _fpcalc_run(path_text, *, registry=None, job_id=None, low_priority=False, fo
     )
 
 
-def _metadata_probe(path_text, *, registry=None, job_id=None, forced=()):
+def _metadata_probe(
+    path_text: object,
+    *,
+    registry: str | None = None,
+    job_id: object | None = None,
+    forced: Sequence[str] = (),
+) -> _Record:
     return (
         "metadata.run_capture",
         [

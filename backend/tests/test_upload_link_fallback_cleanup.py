@@ -7,6 +7,7 @@ cleaned or a hung reader."""
 import errno
 import json
 import os
+from collections.abc import Callable
 from os import stat_result
 from pathlib import Path
 from typing import NoReturn
@@ -21,8 +22,8 @@ from tests.upload_publish_fixtures import make_publisher, prepared_commit
 from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import item_row
 
-_real_rename = os.rename
-_real_unlink = os.unlink
+_real_rename: Callable[..., None] = os.rename
+_real_unlink: Callable[..., None] = os.unlink
 
 
 @pytest.fixture
@@ -30,18 +31,18 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _refuse(monkeypatch, err) -> None:
-    def link(src, dst, *args, **kwargs) -> NoReturn:
+def _refuse(monkeypatch: pytest.MonkeyPatch, err: int) -> None:
+    def link(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", link)
 
 
-def _record(commit) -> Path:
+def _record(commit: dict) -> Path:
     return Path(str(commit["work"]) + ".place")
 
 
-def _clean(db, music, commit) -> bool:
+def _clean(db: OwnedTestDatabase, music: Path, commit: dict) -> bool:
     return upload_recovery.clean_finished_journal(
         db,
         journal(db, commit),
@@ -51,11 +52,11 @@ def _clean(db, music, commit) -> bool:
     )
 
 
-def _journals(db) -> int:
+def _journals(db: OwnedTestDatabase) -> int:
     return sql(db, "SELECT count(*) AS n FROM upload_commit_journal")[0]["n"]
 
 
-def _prepared_in_library(db, music):
+def _prepared_in_library(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path, Path, Path]:
     commit = prepared_commit(db, music)
     work = Path(commit["work"])
     work.write_bytes(b"audio-A")
@@ -99,7 +100,7 @@ def test_a_rename_records_no_temp_and_its_clean_up_removes_none(
     _refuse(monkeypatch, errno.ENOTSUP)
     temp = organizer.temp_name_for(final)
 
-    def collide_then_place(name) -> None:
+    def collide_then_place(name: object) -> None:
         if name == "after_place_record":
             temp.write_bytes(b"someone else's")  # appears at the temp name meanwhile
 
@@ -125,7 +126,7 @@ def test_a_retry_removes_the_earlier_temp_durably_before_its_new_record(
     record = _record(commit)
     events = []
 
-    def unlink(path, *args, **kwargs) -> None:
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         events.append(("unlink", Path(path)))
         return _real_unlink(path, *args, **kwargs)
 
@@ -210,9 +211,9 @@ def test_the_record_and_the_final_are_opened_without_blocking(
     final.parent.mkdir(parents=True, exist_ok=True)
     os.rename(work, final)
     flags = {}
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def spy(path, f, *args, **kwargs) -> int:
+    def spy(path: str | os.PathLike[str], f: int, *args: object, **kwargs: object) -> int:
         flags[Path(path)] = f
         return real_open(path, f, *args, **kwargs)
 
@@ -240,9 +241,9 @@ def test_a_temp_name_too_long_to_exist_does_not_keep_the_row(
         journal(db, commit), uploads_root=music / ".uploads", library_root=root, temp=True
     )
     temp = organizer.temp_name_for(final)
-    real_lstat = os.lstat
+    real_lstat: Callable[..., stat_result] = os.lstat
 
-    def too_long(path, *args, **kwargs) -> stat_result:
+    def too_long(path: str | os.PathLike[str], *args: object, **kwargs: object) -> stat_result:
         if Path(path) == temp:
             raise OSError(errno.ENAMETOOLONG, os.strerror(errno.ENAMETOOLONG))
         return real_lstat(path, *args, **kwargs)
@@ -267,7 +268,9 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
     commit, _work, _root, final = _prepared_in_library(db, music)
     _refuse(monkeypatch, errno.ENOTSUP)
 
-    def rename(src, dst, *args, **kwargs) -> NoReturn:
+    def rename(
+        src: str | os.PathLike[str], dst: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> NoReturn:
         _real_rename(src, dst, *args, **kwargs)
         raise FileNotFoundError(errno.ENOENT, "reply lost")  # an NFS retransmit
 
@@ -284,12 +287,12 @@ def test_a_rename_that_happened_but_reported_an_error_is_removed_with_the_failur
 
 @pytest.mark.parametrize("err", [errno.ENOTSUP, errno.EXDEV])
 def test_a_fallback_failure_after_placement_removes_the_placed_file(
-    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err
+    world: World, db: OwnedTestDatabase, music: Path, monkeypatch: pytest.MonkeyPatch, err: int
 ) -> None:
     commit = world.commit()
     _refuse(monkeypatch, err)
 
-    def boom(**kwargs) -> NoReturn:
+    def boom(**kwargs: object) -> NoReturn:
         raise RuntimeError("insert failed")
 
     monkeypatch.setattr(db, "publish_upload_commit", boom)
@@ -318,7 +321,7 @@ def test_the_records_removal_is_flushed(
     )
     events = []
 
-    def unlink(path, *args, **kwargs) -> None:
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         events.append(("unlink", Path(path)))
         return _real_unlink(path, *args, **kwargs)
 
@@ -364,9 +367,9 @@ def test_a_copy_reads_the_work_file_before_it_creates_its_temp(
     _refuse(monkeypatch, errno.EXDEV)
     temp = organizer.temp_name_for(final)
     opened = []
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def spy(path, flags, *args, **kwargs) -> int:
+    def spy(path: str | os.PathLike[str], flags: int, *args: object, **kwargs: object) -> int:
         opened.append((Path(path), flags))
         return real_open(path, flags, *args, **kwargs)
 

@@ -5,19 +5,26 @@ reaches the track route; a non-UUID segment answers 404; a well-formed but
 unknown UUID answers exactly as before."""
 
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager
+from typing import TYPE_CHECKING
 
 import pytest
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
 from app.models import Track, TrackMetaData
+from app.services.encoder_coordinator import EncodeResult
 from tests.conftest import AppClient
 from tests.rows import MARKER, library_track
+
+if TYPE_CHECKING:
+    from app.library import Library
 
 UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
 
-def _add_track(client, title="Lucky") -> Track:
+def _add_track(client: AppClient, title: str = "Lucky") -> Track:
     library = client.app.state.admin_library
     return library_track(
         library, library.root / "Radiohead" / f"{title}.flac", title=title, write=MARKER
@@ -25,13 +32,13 @@ def _add_track(client, title="Lucky") -> Track:
 
 
 @pytest.fixture(scope="module")
-def seeded():
+def seeded() -> dict:
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(seeded):
-    def seed(client) -> None:
+def module_app_seed(seeded: dict) -> Callable[[AppClient], None]:
+    def seed(client: AppClient) -> None:
         from app.library import Library
         from tests.owned_database import add_test_user
 
@@ -61,7 +68,7 @@ def routes_restored(module_app_client: AppClient) -> Iterator[AppClient]:
     routes[:] = saved
 
 
-def _place_uploads_list(app, *, first: bool) -> None:
+def _place_uploads_list(app: FastAPI, *, first: bool) -> None:
     """Move the real ``GET /tracks/uploads`` to the front or the end of
     the app's routes, so the test holds whatever the declaration order."""
     routes = app.router.routes
@@ -92,7 +99,7 @@ def test_a_literal_child_reaches_its_route_in_either_order(
     assert (response.status_code, response.json()) == (200, {"batches": [], "next_after": None})
 
 
-def _place_routes_under(app, prefix, *, first: bool) -> None:
+def _place_routes_under(app: FastAPI, prefix: str, *, first: bool) -> None:
     """Move every route under ``prefix`` to the front or the end of
     the app's routes, keeping their relative order."""
     routes = app.router.routes
@@ -177,7 +184,9 @@ def test_a_uuid_reaches_the_track_routes(app_client: AppClient) -> None:
     assert streamed.content == b"not really flac"
 
 
-def test_the_handlers_receive_the_canonical_string(module_app_client: AppClient, seeded) -> None:
+def test_the_handlers_receive_the_canonical_string(
+    module_app_client: AppClient, seeded: dict
+) -> None:
     app_client = module_app_client
     track = seeded["lucky"]
     spelled = str(uuid.UUID(track.uuid_id)).upper()
@@ -195,7 +204,7 @@ def test_the_handlers_receive_the_canonical_string(module_app_client: AppClient,
 # children (tests/test_uploads_api.py), covered by the literal-child tests above.
 @pytest.mark.parametrize("segment", ["nope", "123", UNKNOWN + "x"])
 def test_a_non_uuid_segment_answers_404_on_every_track_route(
-    module_app_client: AppClient, segment
+    module_app_client: AppClient, segment: str
 ) -> None:
     app_client = module_app_client
     assert app_client.get(f"/tracks/{segment}").status_code == 404
@@ -257,7 +266,7 @@ def test_the_track_routes_declare_the_uuid_converter(module_app_client: AppClien
 # ── every accepted spelling is keyed by the canonical id ───────────────────
 
 
-def _spellings(canonical):
+def _spellings(canonical: str) -> list[str]:
     value = uuid.UUID(canonical)
     return [canonical, str(value).upper(), value.hex, value.hex.upper()]
 
@@ -278,15 +287,15 @@ def test_every_spelling_reaches_downstream_as_the_canonical_id(
         locks.lock,
     )
 
-    def encode(uuid_id, *args, **kwargs):
+    def encode(uuid_id: str, *args: object, **kwargs: object) -> EncodeResult | None:
         seen["encode"].append(uuid_id)
         return real_encode(uuid_id, *args, **kwargs)
 
-    def edit(library, *, uuid_id, **kwargs):
+    def edit(library: "Library", *, uuid_id: str, **kwargs: object) -> tuple[int, bool]:
         seen["edit"].append(uuid_id)
         return real_edit(library, uuid_id=uuid_id, **kwargs)
 
-    def lock(uuid_id):
+    def lock(uuid_id: str) -> AbstractContextManager[None]:
         seen["lock"].append(uuid_id)
         return real_lock(uuid_id)
 
@@ -313,7 +322,9 @@ def test_every_spelling_reaches_downstream_as_the_canonical_id(
     assert set(seen["lock"]) == {track.uuid_id}
 
 
-def test_a_foreign_track_in_any_spelling_looks_absent(module_app_client: AppClient, seeded) -> None:
+def test_a_foreign_track_in_any_spelling_looks_absent(
+    module_app_client: AppClient, seeded: dict
+) -> None:
     app_client = module_app_client
     sam, theirs = seeded["sam"], seeded["theirs"]
 

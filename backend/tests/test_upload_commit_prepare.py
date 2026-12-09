@@ -51,7 +51,7 @@ FINAL_KEYS = {
 }
 
 
-def _ready(db, music, **kwargs):
+def _ready(db: OwnedTestDatabase, music: Path, **kwargs: object) -> dict:
     return ready_item(db, music / ".uploads", **kwargs)
 
 
@@ -293,7 +293,7 @@ def test_the_named_seam_runs_after_prepared(db: OwnedTestDatabase, music: Path) 
     commit = accept(db, _ready(db, music))
     seen = []
 
-    def after_prepared(row) -> str:
+    def after_prepared(row: dict) -> str:
         seen.append((row["operation_uuid"], journal(db, commit)["state"]))
         return "handed-over"
 

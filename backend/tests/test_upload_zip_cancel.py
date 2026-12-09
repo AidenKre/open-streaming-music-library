@@ -7,10 +7,11 @@ repeat cancellation is safe, and temporary work is cleaned up."""
 import sqlite3
 import uuid
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
-from fastapi.testclient import TestClient
 from httpx import Response
 
 import app.database.core as database_core
@@ -20,9 +21,10 @@ from app.library import Library
 from app.services.upload_janitor import UploadJanitor
 from app.services.upload_zip import reconcile_expanded_archives
 from app.services.uploads import cancel
+from tests.conftest import AppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import make_db, sql
-from tests.upload_test_fixtures import UploadApi, second_user
+from tests.upload_test_fixtures import ApiClient, UploadApi, second_user
 from tests.upload_validation_fixtures import item_row
 from tests.upload_zip_fixtures import (
     CallbackFiles,
@@ -38,15 +40,21 @@ NOW = 1_700_000_000
 NAMES = ["a.flac", "b.flac", "c.flac", "d.flac"]
 
 
-def entries(n=4) -> list[Entry]:
+class _ConnectionOptions(TypedDict, total=False):
+    commit: bool
+    timeout: float
+    immediate: bool
+
+
+def entries(n: int = 4) -> list[Entry]:
     return [Entry(NAMES[i], bytes([i + 1]) * (20 + i)) for i in range(n)]
 
 
-def all_rows(db, owner):
+def all_rows(db: OwnedTestDatabase, owner: object) -> list[dict]:
     return sql(db, "SELECT * FROM upload_items WHERE owner_id = ? ORDER BY item_uuid", (owner,))
 
 
-def rows_of(db, uuids):
+def rows_of(db: OwnedTestDatabase, uuids: list[str]) -> list[dict]:
     marks = ",".join("?" * len(uuids))
     return sql(
         db, f"SELECT * FROM storage_reservations WHERE subject_ref IN ({marks})", tuple(uuids)
@@ -125,7 +133,7 @@ def test_a_cancel_cut_short_between_chunks_is_finished_by_the_next_janitor_pass(
     monkeypatch.setattr(database_core, "ROWS_PER_TRANSACTION", 1)
     real, writes = db._connection, []
 
-    def connection(**kw):
+    def connection(**kw: Unpack[_ConnectionOptions]) -> AbstractContextManager[sqlite3.Connection]:
         if kw.get("immediate"):
             writes.append(kw)
             if len(writes) == 2:
@@ -168,7 +176,7 @@ def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by
     monkeypatch.setattr(database_core, "ROWS_PER_TRANSACTION", 1)
     real, writes = db._connection, []
 
-    def connection(**kw):
+    def connection(**kw: Unpack[_ConnectionOptions]) -> AbstractContextManager[sqlite3.Connection]:
         if kw.get("immediate"):
             writes.append(kw)
             if len(writes) == 2:
@@ -198,13 +206,13 @@ def test_a_cancel_of_an_expanded_archive_cut_short_between_chunks_is_finished_by
     assert not Path(last["source_path"]).exists()
 
 
-def janitor(db, root, now=NOW + 60) -> UploadJanitor:
+def janitor(db: OwnedTestDatabase, root: Path, now: int = NOW + 60) -> UploadJanitor:
     return UploadJanitor(
         db, uploads_root=root, music_library_dir=root.parent, cover_art=None, clock=lambda: now
     )
 
 
-def cancelled_archive(db, root, tmp_path, n=1):
+def cancelled_archive(db: OwnedTestDatabase, root: Path, tmp_path: Path, n: int = 1) -> dict:
     """An expanded archive whose parent is cancelled while its children are left behind."""
     staged = stage_zip(db, root, tmp_path, entries(n))
     zip_worker(db, root, tmp_path).process_one()
@@ -224,7 +232,7 @@ def test_the_search_for_left_over_children_takes_no_write_lock_when_there_are_no
     assert item_row(db, staged)["state"] == "validating"
     real, writes = db._connection, []
 
-    def connection(**kw):
+    def connection(**kw: Unpack[_ConnectionOptions]) -> AbstractContextManager[sqlite3.Connection]:
         if kw.get("immediate"):
             writes.append(kw)
         return real(**kw)
@@ -253,7 +261,7 @@ def test_one_failing_chunk_of_left_over_children_does_not_stop_the_others(
     failed, done = kids[0][0], kids[1][0]
     real, writes = db._connection, []
 
-    def connection(**kw):
+    def connection(**kw: Unpack[_ConnectionOptions]) -> AbstractContextManager[sqlite3.Connection]:
         if kw.get("immediate"):
             writes.append(kw)
             if len(writes) == 1:
@@ -292,7 +300,7 @@ def test_a_left_over_child_is_cancelled_before_the_expiry_would_end_it(
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path) -> None:
+    def __init__(self, client: ApiClient, tmp_path: Path) -> None:
         super().__init__(client)
         self.tmp = tmp_path
         self.owner = self.admin
@@ -302,10 +310,10 @@ class Env(UploadApi):
         assert len(self.kids) == 4
         self.parent = self.staged["item_uuid"]
 
-    def delete(self, uid, headers=None) -> Response:
+    def delete(self, uid: object, headers: dict | None = None) -> Response:
         return self.client.delete(f"/tracks/uploads/items/{uid}", headers=headers)
 
-    def set_state(self, name, state, **cols) -> None:
+    def set_state(self, name: object, state: object, **cols: object) -> None:
         sets = ", ".join(f"{k} = ?" for k in {"state": 0, **cols})
         sql(
             self.db,
@@ -313,21 +321,21 @@ class Env(UploadApi):
             (state, *cols.values(), self.kids[name]["item_uuid"]),
         )
 
-    def source(self, name) -> Path:
+    def source(self, name: object) -> Path:
         return Path(self.kids[name]["source_path"])
 
-    def row(self, name):
+    def row(self, name: object) -> dict:
         return item_row(
             self.db, {"owner_id": self.owner, "item_uuid": self.kids[name]["item_uuid"]}
         )
 
 
 @pytest.fixture
-def env(client: TestClient, tmp_path: Path) -> Iterator[Env]:
+def env(client: AppClient, tmp_path: Path) -> Iterator[Env]:
     yield Env(client, tmp_path)
 
 
-def mixed(env) -> None:
+def mixed(env: Env) -> None:
     env.set_state("a.flac", "review_ready", kind="audio")
     # b.flac stays validating (published, with its source)
     env.set_state(

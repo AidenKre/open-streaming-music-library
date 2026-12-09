@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from app.services.upload_publish import SimulatedCrash
+from app.services.upload_receipt import ReceiptFiles
 from tests.database_fixtures import OwnedTestDatabase
 from tests.upload_commit_fixtures import (
     accept,
@@ -24,7 +25,7 @@ from tests.upload_publish_fixtures import RecordingSeam, make_publisher
 from tests.upload_validation_fixtures import item_row
 
 
-def _source_rows(db, commit):
+def _source_rows(db: OwnedTestDatabase, commit: dict) -> list[dict]:
     return [
         r
         for r in reservations(db, commit["owner_id"])
@@ -32,7 +33,7 @@ def _source_rows(db, commit):
     ]
 
 
-def _run(db, music, **kwargs) -> object:
+def _run(db: OwnedTestDatabase, music: Path, **kwargs: object) -> object:
     return make_commit_worker(
         db, music, after_prepared=make_publisher(db, music, **kwargs)
     ).process_one()
@@ -61,7 +62,7 @@ def test_a_source_that_cannot_be_removed_stays_counted(
 
     real = upload_publish.remove_verified
 
-    def keep_source(files, path) -> bool:
+    def keep_source(files: ReceiptFiles, path: Path) -> bool:
         if str(path) == str(commit["source"]):
             return False
         return real(files, path)
@@ -87,7 +88,7 @@ def test_a_source_path_outside_the_owners_stage_is_never_removed(
     foreign.write_bytes(b"not ours")
     real = UploadPublisher._remove_source
 
-    def tampered(self, prepared) -> None:
+    def tampered(self: UploadPublisher, prepared: dict) -> None:
         return real(self, {**dict(prepared), "source_path": str(foreign)})
 
     monkeypatch.setattr(UploadPublisher, "_remove_source", tampered)

@@ -2,13 +2,17 @@
 only a few file-writing edits at once, so another user's edit is not refused."""
 
 import threading
+from collections.abc import Iterator
 from typing import NoReturn
 
+import httpx
 import pytest
 
+from app.library import Library
 from app.routers import tracks as tracks_router
+from app.services.work_pool import WorkSource
 from tests.auth_helpers import create_session
-from tests.conftest import OpenAppClient
+from tests.conftest import AppClient, OpenAppClient
 from tests.owned_database import add_test_user
 
 SOME_UUID = "00000000-0000-4000-8000-000000000001"
@@ -27,13 +31,16 @@ class _Slot:
         pass
 
 
+_Rig = tuple[AppClient, int, dict[str, str], list[WorkSource | str]]
+
+
 @pytest.fixture
-def rig(open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch):
+def rig(open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Rig]:
     """A started app whose pool is a stand-in granting every request (recorded)
     and whose editor writes nothing; the admin's id and a second user's headers."""
-    asked = []
+    asked: list[WorkSource | str] = []
 
-    def acquire_for(pool, source, **kwargs) -> _Slot:
+    def acquire_for(pool: object, source: WorkSource | str, **kwargs: object) -> _Slot:
         asked.append(source)
         return _Slot()
 
@@ -46,7 +53,11 @@ def rig(open_app_client: OpenAppClient, monkeypatch: pytest.MonkeyPatch):
         yield client, client.app.state.admin_library.owner_id, headers, asked
 
 
-def _master_edit(client, headers=None, track="00000000-0000-4000-8000-000000000001"):
+def _master_edit(
+    client: AppClient,
+    headers: dict[str, str] | None = None,
+    track: str = "00000000-0000-4000-8000-000000000001",
+) -> httpx.Response:
     return client.patch(
         f"/tracks/{track}",
         json={"base_revision": 7, "write_mode": "db_and_master", "title": "New"},
@@ -55,14 +66,15 @@ def _master_edit(client, headers=None, track="00000000-0000-4000-8000-0000000000
 
 
 def test_a_users_third_edit_at_once_is_refused_at_once_and_another_users_is_not(
-    rig, monkeypatch: pytest.MonkeyPatch
+    rig: _Rig,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, admin, other_headers, asked = rig
     editor = client.app.state.track_editor
     inside = threading.Semaphore(0)
     go = threading.Event()
 
-    def apply_edit(library, **kwargs) -> tuple[int, bool]:
+    def apply_edit(library: Library, **kwargs: object) -> tuple[int, bool]:
         if library.owner_id == admin:  # the admin's edits stay inside until released
             inside.release()
             assert go.wait(timeout=30)
@@ -101,7 +113,8 @@ def test_a_users_third_edit_at_once_is_refused_at_once_and_another_users_is_not(
 
 
 def test_every_way_out_of_an_edit_gives_its_count_back(
-    rig, monkeypatch: pytest.MonkeyPatch
+    rig: _Rig,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client, admin, _, _ = rig
     counts = client.app.state.tag_edit_counts
@@ -109,7 +122,7 @@ def test_every_way_out_of_an_edit_gives_its_count_back(
         assert counts.take(admin)  # one place is left
     editor = client.app.state.track_editor
 
-    def raising(*args, **kwargs) -> NoReturn:
+    def raising(*args: object, **kwargs: object) -> NoReturn:
         raise tracks_router.TrackNotFound(SOME_UUID)
 
     real_apply = editor.apply_edit
@@ -124,7 +137,9 @@ def test_every_way_out_of_an_edit_gives_its_count_back(
     assert _master_edit(client).status_code == 200  # the place is still free
 
 
-def test_an_edit_that_writes_only_the_database_takes_no_count(rig) -> None:
+def test_an_edit_that_writes_only_the_database_takes_no_count(
+    rig: _Rig,
+) -> None:
     client, admin, _, asked = rig
     counts = client.app.state.tag_edit_counts
     for _ in range(tracks_router.TAG_EDITS_PER_USER):
@@ -145,15 +160,15 @@ def test_the_count_is_read_and_written_only_while_its_lock_is_held() -> None:
 
     class Recording(dict):
         # Every access to the count notes whether the lock was held at that moment.
-        def get(self, *args):
+        def get(self, *args: object) -> int | None:
             seen.append(counts._lock.locked())
             return super().get(*args)
 
-        def __setitem__(self, key, value) -> None:
+        def __setitem__(self, key: int, value: int) -> None:
             seen.append(counts._lock.locked())
             super().__setitem__(key, value)
 
-        def pop(self, *args):
+        def pop(self, *args: object) -> int | None:
             seen.append(counts._lock.locked())
             return super().pop(*args)
 

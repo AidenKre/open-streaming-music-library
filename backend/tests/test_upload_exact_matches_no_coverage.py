@@ -3,12 +3,15 @@ check inside the publish transaction) reads only the matches: the finder's
 coverage counts read every live track of the owner and nobody uses them
 there."""
 
+import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, NoReturn
 
 import pytest
 
 from app.services import duplicate_detection
+from app.services.audio_identity import ExactAudioHash
 from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import journal, library_root
@@ -17,15 +20,15 @@ from tests.upload_validation_fixtures import item_row
 
 
 @pytest.fixture
-def coverage_reads(monkeypatch: pytest.MonkeyPatch):
-    calls = []
+def coverage_reads(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    calls: list[int] = []
     real = duplicate_detection.coverage
     monkeypatch.setattr(duplicate_detection, "coverage", lambda *a: calls.append(1) or real(*a))
     return calls
 
 
 def test_the_preflight_finds_the_exact_match_without_counting_coverage(
-    db: OwnedTestDatabase, music: Path, coverage_reads
+    db: OwnedTestDatabase, music: Path, coverage_reads: list[int]
 ) -> None:
     commit = prepared_commit(db, music, content=b"audio-A")
     match = library_track(db, music, b"audio-A")
@@ -38,7 +41,7 @@ def test_the_preflight_finds_the_exact_match_without_counting_coverage(
 
 
 def test_an_acknowledged_match_is_published_without_counting_coverage(
-    db: OwnedTestDatabase, music: Path, coverage_reads
+    db: OwnedTestDatabase, music: Path, coverage_reads: list[int]
 ) -> None:
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
@@ -58,14 +61,16 @@ def test_an_acknowledged_match_is_published_without_counting_coverage(
 
 
 @pytest.fixture
-def lookups(monkeypatch: pytest.MonkeyPatch):
+def lookups(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     """What the import guards run: the calls of ``exact_library_matches`` with the
     statements each issued on its connection, and every call of the finder's
     fingerprint layer or of ``find_matches`` (there must be none)."""
     seen = {"exact": [], "statements": [], "other": []}  # statements: one list per lookup
     real = duplicate_detection.exact_library_matches
 
-    def spy(conn, exact, owner_id, exclude) -> tuple[str, ...]:
+    def spy(
+        conn: sqlite3.Connection, exact: ExactAudioHash, owner_id: int, exclude: frozenset[str]
+    ) -> tuple[str, ...]:
         seen["exact"].append((exact, owner_id))
         statements = []
         seen["statements"].append(statements)
@@ -75,8 +80,8 @@ def lookups(monkeypatch: pytest.MonkeyPatch):
         finally:
             conn.set_trace_callback(None)
 
-    def forbidden(name):
-        def raiser(*args, **kwargs) -> NoReturn:
+    def forbidden(name: str) -> Callable[..., NoReturn]:
+        def raiser(*args: object, **kwargs: object) -> NoReturn:
             seen["other"].append(name)
             raise AssertionError(f"an import guard called {name}")
 
@@ -90,9 +95,7 @@ def lookups(monkeypatch: pytest.MonkeyPatch):
     return seen
 
 
-def plan_of(db, statement) -> list[Any]:
-    import sqlite3
-
+def plan_of(db: OwnedTestDatabase, statement: str) -> list[Any]:
     conn = sqlite3.connect(db.context.database_path)
     try:
         return [r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + statement)]
@@ -101,7 +104,7 @@ def plan_of(db, statement) -> list[Any]:
 
 
 def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_statement(
-    db: OwnedTestDatabase, music: Path, lookups
+    db: OwnedTestDatabase, music: Path, lookups: dict[str, list]
 ) -> None:
     commit = prepared_commit(db, music, content=b"audio-A")
     match = library_track(db, music, b"audio-A")
@@ -117,7 +120,7 @@ def test_the_preflight_runs_one_exact_lookup_and_no_fingerprint_or_coverage_stat
 
 
 def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_coverage_statement(
-    db: OwnedTestDatabase, music: Path, lookups
+    db: OwnedTestDatabase, music: Path, lookups: dict[str, list]
 ) -> None:
     match = library_track(db, music, b"audio-A")
     commit = prepared_commit(db, music, content=b"audio-A", acks={"library_tracks": [match]})
@@ -138,7 +141,7 @@ def test_the_publish_runs_one_exact_lookup_per_guard_and_no_fingerprint_or_cover
 
 
 def test_the_guards_lookup_reads_through_an_index(
-    db: OwnedTestDatabase, music: Path, lookups
+    db: OwnedTestDatabase, music: Path, lookups: dict[str, list]
 ) -> None:
     commit = prepared_commit(db, music, content=b"audio-A")
     library_track(db, music, b"audio-A")

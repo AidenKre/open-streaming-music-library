@@ -4,7 +4,7 @@ files waiting to be checked, read in one snapshot."""
 import json
 import sqlite3
 from pathlib import Path
-from typing import Any
+from typing import Any, Unpack
 
 from app.core.storage_limit import StorageLimitKind
 from app.core.upload_states import tally
@@ -12,7 +12,7 @@ from app.database.core import OwnerUsage
 from app.library import Library
 from app.models.uploads import UploadUsageOut
 from app.services.uploads import upload_usage
-from tests.conftest import OpenAppClient
+from tests.conftest import AppOverrides, OpenAppClient
 from tests.database_fixtures import OwnedTestDatabase
 from tests.generated_rows import fill_user
 from tests.owned_database import add_test_user
@@ -30,7 +30,7 @@ SEVEN_FIELDS = {
 }
 
 
-def _set_states(db, owner_id, states) -> None:
+def _set_states(db: OwnedTestDatabase, owner_id: int, states: list[str]) -> None:
     """Give the owner's generated upload items these states, in order."""
     conn = sqlite3.connect(db.context.database_path)
     try:
@@ -51,7 +51,7 @@ def _set_states(db, owner_id, states) -> None:
         conn.close()
 
 
-def _unknown_sizes(db, owner_id, count) -> None:
+def _unknown_sizes(db: OwnedTestDatabase, owner_id: int, count: int) -> None:
     sql_exec(
         db,
         "UPDATE tracks SET file_size = NULL WHERE uuid_id IN "
@@ -152,7 +152,9 @@ def test_the_answer_reads_the_database_once() -> None:
     class OneLibrary:
         calls = 0
 
-        def upload_usage_figures(self, *, default_limit_bytes) -> tuple[OwnerUsage, int, int]:
+        def upload_usage_figures(
+            self, *, default_limit_bytes: object
+        ) -> tuple[OwnerUsage, int, int]:
             self.calls += 1
             return (
                 OwnerUsage(
@@ -181,7 +183,7 @@ def test_the_answer_reads_the_database_once() -> None:
     }
 
 
-def _plans_and_steps(db, owner_id) -> tuple[list[list[Any]], int]:
+def _plans_and_steps(db: OwnedTestDatabase, owner_id: int) -> tuple[list[list[Any]], int]:
     library = Library(db, owner_id)
     statements, tracing = _traced(db)
     with tracing:
@@ -275,7 +277,11 @@ def test_the_route_refuses_a_caller_without_a_token(open_app_client: OpenAppClie
     assert response.status_code == 401
 
 
-def _usage_with_budgets(open_app_client, budgets, **overrides):
+def _usage_with_budgets(
+    open_app_client: OpenAppClient,
+    budgets: tuple[int, int] | tuple[int],
+    **overrides: Unpack[AppOverrides],
+) -> list[dict]:
     with open_app_client(**overrides) as client:
         # The pool's clock reads the machine's real load at each tick; with it
         # stopped no tick happens, so the budget is exactly what the test sets.

@@ -16,6 +16,7 @@ boot claims again and re-runs from the start."""
 import copy
 import errno
 import os
+from collections.abc import Callable, Iterator
 from os import stat_result
 from typing import NoReturn
 
@@ -24,6 +25,7 @@ import pytest
 from app.services import upload_errors
 from app.services.audio_identity import AudioIdentity, ExactUnavailable
 from app.services.metadata import TagWriteError, write_metadata_tags
+from app.services.upload_commit import UploadCommitWorker
 from app.services.upload_errors import probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.database_fixtures import OwnedTestDatabase
@@ -49,11 +51,11 @@ from tests.upload_recovery_fixtures import WITH_ART
 from tests.upload_validation_fixtures import BOOT, DEAD_BOOT, item_row
 
 
-def _ready(db, music, **kwargs):
+def _ready(db: OwnedTestDatabase, music: "Path", **kwargs: object) -> dict:
     return ready_item(db, music / ".uploads", **kwargs)
 
 
-def _decoding(**kwargs):
+def _decoding(**kwargs: object) -> dict[str, object]:
     """A staged identity without a current exact hash, so the import decodes its copy."""
     return {
         "identity": AudioIdentity(
@@ -65,7 +67,7 @@ def _decoding(**kwargs):
     }
 
 
-def _assert_back_to_review(db, commit, code) -> None:
+def _assert_back_to_review(db: OwnedTestDatabase, commit: dict, code: str) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["review_version"]) == ("review_ready", 1)
     assert (item["error_code"], item["error_retryable"]) == (code, 1)
@@ -278,7 +280,7 @@ def test_a_rerun_whose_release_of_earlier_art_fails_keeps_that_art_named(
     sql(db, "UPDATE upload_commit_journal SET cover_art_id = 499, cover_art_created = 1")
     covers = FakeCoverArt(first_id=500)
 
-    def refuse(cover_art_id, **kwargs) -> NoReturn:
+    def refuse(cover_art_id: int, **kwargs: object) -> NoReturn:
         covers.released.append(cover_art_id)
         raise OSError("busy")
 
@@ -485,7 +487,7 @@ def test_a_step_killed_by_a_shutdown_says_so_and_not_that_it_failed(
     worker = None
 
     @bound_to(write_metadata_tags)
-    def killed_tag_write(source, dest, tags, **kwargs) -> NoReturn:
+    def killed_tag_write(source: object, dest: object, tags: object, **kwargs: object) -> NoReturn:
         must(worker).request_stop()  # shutdown: stop first, then the registry kills the process
         raise TagWriteError("tag write failed")
 
@@ -539,7 +541,7 @@ from pathlib import Path  # noqa: E402
 from app.core.upload_states import HoldReason  # noqa: E402
 
 
-def _decided_by(db, commit, who):
+def _decided_by(db: OwnedTestDatabase, commit: dict, who: str) -> dict:
     sql(
         db,
         "UPDATE upload_commit_journal SET decided_by = ? WHERE owner_id = ? AND operation_uuid = ?",
@@ -626,13 +628,17 @@ UNRECORDED_LINE = (
 )
 
 
-def _full_database_at_the_failure(db, monkeypatch, full) -> None:
+def _full_database_at_the_failure(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, full: list[bool]
+) -> None:
     """The failure's write and the lease's release raise SQLite's full-disk
     error while ``full[0]``."""
     for name in ("fail_upload_commit", "release_upload_commit_lease"):
         real = getattr(db, name)
 
-        def refusing(*args, _real=real, **kwargs):
+        def refusing(
+            *args: object, _real: Callable[..., object] = real, **kwargs: object
+        ) -> object:
             if full[0]:
                 raise sqlite3.OperationalError("database or disk is full")
             return _real(*args, **kwargs)
@@ -640,7 +646,7 @@ def _full_database_at_the_failure(db, monkeypatch, full) -> None:
         monkeypatch.setattr(db, name, refusing)
 
 
-def _no_room_question(path) -> NoReturn:
+def _no_room_question(path: object) -> NoReturn:
     raise AssertionError("a refused bookkeeping write asks no room question")
 
 
@@ -699,7 +705,9 @@ def test_full_database_defers_prepare_failure_without_rebuilding_work(
     assert worker.process_one() == "idle"  # recorded once: nothing waits any more
 
 
-def _scripted(db, monkeypatch, **scripts) -> None:
+def _scripted(
+    db: OwnedTestDatabase, monkeypatch: pytest.MonkeyPatch, **scripts: list[str | bool | None]
+) -> None:
     """Each named database write follows its script, one entry per call:
     ``"full"`` or ``"busy"`` raises SQLite's answer, ``False`` answers that
     nothing was written, ``None`` (or an empty script) is the real write."""
@@ -707,7 +715,12 @@ def _scripted(db, monkeypatch, **scripts) -> None:
     for name, script in scripts.items():
         real = getattr(db, name)
 
-        def scripted(*args, _real=real, _script=script, **kwargs):
+        def scripted(
+            *args: object,
+            _real: Callable[..., object] = real,
+            _script: list[str | bool | None] = script,
+            **kwargs: object,
+        ) -> object:
             step = _script.pop(0) if _script else None
             if step in errors:
                 raise sqlite3.OperationalError(errors[step])
@@ -718,7 +731,12 @@ def _scripted(db, monkeypatch, **scripts) -> None:
         monkeypatch.setattr(db, name, scripted)
 
 
-def _waiting_failure(db, music, monkeypatch, **scripts):
+def _waiting_failure(
+    db: OwnedTestDatabase,
+    music: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    **scripts: list[str | bool | None],
+) -> tuple[dict, FakeTagWriter, WaitingWork, UploadCommitWorker, Callable[[], None]]:
     """An import whose tag write met a full disk and whose failure the full
     database refused: it waits on a list with a fake clock."""
     commit = accept(db, _ready(db, music), write_tags=True, edits={"title": "T"})
@@ -739,7 +757,7 @@ def _waiting_failure(db, music, monkeypatch, **scripts):
     return commit, writer, waiting, worker, look
 
 
-def _leases(db, commit):
+def _leases(db: OwnedTestDatabase, commit: dict) -> tuple[object, object]:
     return item_row(db, commit)["lease_boot_id"], journal(db, commit)["lease_boot_id"]
 
 
@@ -849,20 +867,22 @@ def test_a_stopped_worker_takes_no_waiting_record_back(
 from tests.upload_publish_fixtures import make_publisher  # noqa: E402
 
 
-def _unfinished_line(commit) -> str:
+def _unfinished_line(commit: dict) -> str:
     return (
         f"An upload's import of user {commit['owner_id']} could not be finished now;"
         " it is tried again later."
     )
 
 
-def _unfinished_import(db, music, calls):
+def _unfinished_import(
+    db: OwnedTestDatabase, music: Path, calls: list
+) -> tuple[dict, WaitingWork, UploadCommitWorker]:
     """An import whose first two hand-overs cannot record their outcome; it
     waits on a list with a fake clock."""
     commit = accept(db, _ready(db, music))
     real = make_publisher(db, music)
 
-    def publisher(prepared) -> str:
+    def publisher(prepared: dict) -> str:
         calls.append(prepared["operation_uuid"])
         return "error" if len(calls) <= 2 else real(prepared)
 
@@ -918,7 +938,7 @@ def test_a_stopped_importer_takes_no_unfinished_import_back(
 # ── a library folder the server cannot use: one operator line per owner ──────
 
 
-def _dangling_library(db, music, tmp_path) -> Path:
+def _dangling_library(db: OwnedTestDatabase, music: Path, tmp_path: Path) -> Path:
     """The owner's library folder is a link inside the music folder to nothing."""
     from tests.upload_commit_fixtures import library_root
 
@@ -927,7 +947,7 @@ def _dangling_library(db, music, tmp_path) -> Path:
     return root
 
 
-def _unusable_library_lines(caplog):
+def _unusable_library_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -948,7 +968,7 @@ def fresh_names(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(permission_refusal, "_named", permission_refusal.NamedPaths(limit=1000))
 
 
-def _permission_lines(caplog):
+def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -956,7 +976,13 @@ def _permission_lines(caplog):
     ]
 
 
-def _assert_the_permission_sentence(db, commit, root, caplog, tmp_path) -> None:
+def _assert_the_permission_sentence(
+    db: OwnedTestDatabase,
+    commit: dict,
+    root: Path,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
     item = item_row(db, commit)
     assert (item["state"], item["error_code"], item["error_message"], item["error_retryable"]) == (
         "review_ready",
@@ -1019,14 +1045,16 @@ def test_a_second_boot_names_the_folder_again(
     assert len(_unusable_library_lines(caplog)) == 2
 
 
-def _refuse_the_library_folder(root, monkeypatch) -> None:
+def _refuse_the_library_folder(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The library folder's own entry is refused, as when the server may not
     search the folder that holds it; a folder whose entry is refused cannot be
     entered either."""
     real_lstat = os.lstat
     refused = {os.fspath(root), os.path.join(os.fspath(root), ".")}
 
-    def refuse_the_library_folder(path, *args, **kwargs) -> stat_result:
+    def refuse_the_library_folder(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> stat_result:
         if os.fspath(path) in refused:
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_lstat(path, *args, **kwargs)
@@ -1106,7 +1134,7 @@ def test_a_final_name_outside_the_library_does_not_blame_the_library_folder(
     accept(db, _ready(db, music))
     from app.services import upload_placement
 
-    def outside(final, root) -> NoReturn:
+    def outside(final: object, root: object) -> NoReturn:
         raise upload_placement.PathEscapesRoot("journaled final name is not a plain file")
 
     monkeypatch.setattr(upload_placement, "assert_final_within", outside)
@@ -1137,12 +1165,14 @@ def test_a_library_folder_the_server_cannot_enter_gives_the_permission_sentence(
     real_lstat = os.lstat
     inside_the_folder = os.path.join(os.fspath(root), ".")
 
-    def refuse_to_enter(path, *args, **kwargs) -> stat_result:
+    def refuse_to_enter(
+        path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> stat_result:
         if os.fspath(path) == inside_the_folder:
             raise PermissionError(errno.EACCES, "Permission denied")
         return real_lstat(path, *args, **kwargs)
 
-    def plain_refusal(final, root_) -> NoReturn:
+    def plain_refusal(final: object, root_: object) -> NoReturn:
         raise upload_placement.PathEscapesRoot("journaled final name is not a plain file")
 
     monkeypatch.setattr(os, "lstat", refuse_to_enter)
@@ -1174,7 +1204,7 @@ def test_two_workers_name_an_unusable_folder_once_per_start(
 
 
 @pytest.fixture
-def closed_album_folder(monkeypatch: pytest.MonkeyPatch):
+def closed_album_folder(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Path]]:
     """The import's album folder exists at mode 000 when the destination is
     checked, under a library folder the server may enter; its mode is given
     back before the test ends. Answers the checked final path."""
@@ -1185,7 +1215,7 @@ def closed_album_folder(monkeypatch: pytest.MonkeyPatch):
     real_check = upload_placement.assert_final_within
     seen = {}
 
-    def close_then_check(final, root) -> None:
+    def close_then_check(final: Path, root: Path) -> None:
         folder = Path(final).parent
         folder.mkdir(parents=True, exist_ok=True)
         folder.chmod(0)
@@ -1203,7 +1233,7 @@ def test_an_album_folder_the_server_cannot_enter_gives_the_permission_sentence(
     music: Path,
     caplog: pytest.LogCaptureFixture,
     fresh_names: None,
-    closed_album_folder,
+    closed_album_folder: dict[str, Path],
 ) -> None:
     commit = accept(db, _ready(db, music))
 
@@ -1232,7 +1262,7 @@ _DAY = 24 * 3600
 _FAIL_NOW = 1_800_000_000
 
 
-def _an_old_acceptance(db, commit) -> None:
+def _an_old_acceptance(db: OwnedTestDatabase, commit: dict) -> None:
     """The item was accepted 8 days before the failure."""
     sql(
         db,
@@ -1241,7 +1271,7 @@ def _an_old_acceptance(db, commit) -> None:
     )
 
 
-def _expirable(db):
+def _expirable(db: OwnedTestDatabase) -> list[str]:
     return [
         row["item_uuid"]
         for row in db.list_expirable_upload_items(progress_before=_FAIL_NOW - 7 * _DAY)

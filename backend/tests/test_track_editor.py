@@ -18,7 +18,7 @@ from app.services.path_sanitize import PathEscapesRoot, UnsafePathComponent, san
 from app.services.recovery_audio import PROBE_OK, PROBE_REFUSED, PROBE_UNKNOWN, AudioReading
 from app.services.track_edit import WriteMode
 from app.services.track_editor import MasterSwapPending, TrackEditor, reconcile_journal
-from tests.owned_database import add_test_user
+from tests.owned_database import OwnedTestDatabase, add_test_user
 from tests.rows import must
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
@@ -43,7 +43,7 @@ def _marker(path: Path) -> bytes:
     return data
 
 
-def _probe_answer(**tags) -> CaptureResult:
+def _probe_answer(**tags: object) -> CaptureResult:
     """The recorded ffprobe answer with its format tags set to ``tags`` (None
     leaves the tag out)."""
     answer = json.loads(json.dumps(PROBE_JSON))
@@ -60,7 +60,7 @@ class _TagTools:
     each call bound to the real runner and copies the input to the output (or
     raises ``fail``); ``probe``, a ``CaptureRunner``, answers ffprobe."""
 
-    def __init__(self, monkeypatch) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.writes: list[dict] = []
         self.fail: BaseException | None = None
         self.probe = CaptureRunner({"ffprobe": _probe_answer()})
@@ -70,7 +70,7 @@ class _TagTools:
     def answer(self, result: CaptureResult) -> None:
         self.probe.answers["ffprobe"] = result
 
-    def _run_ffmpeg(self, *args, **kwargs) -> None:
+    def _run_ffmpeg(self, *args: object, **kwargs: object) -> None:
         call = tool_call(ffmpeg_runner.run_ffmpeg, *args, **kwargs)
         self.writes.append(call)
         if self.fail is not None:
@@ -99,11 +99,11 @@ def _not_audio(path: Path) -> FfmpegError:
     return FfmpegError(f"ffmpeg exited 183: {stderr}", stderr, category="exit 183")
 
 
-def _has(cmd, *args) -> bool:
+def _has(cmd: list[str], *args: object) -> bool:
     return any(cmd[i : i + len(args)] == list(args) for i in range(len(cmd)))
 
 
-def _assert_remux(write, source, dest) -> None:
+def _assert_remux(write: dict, source: Path, dest: Path) -> None:
     """One stream-copying remux from ``source`` to ``dest``, every stream and tag kept."""
     cmd = write["cmd"]
     assert cmd[cmd.index("-i") + 1] == str(source)
@@ -111,12 +111,12 @@ def _assert_remux(write, source, dest) -> None:
     assert _has(cmd, "-map", "0") and _has(cmd, "-c", "copy") and _has(cmd, "-map_metadata", "0")
 
 
-def _metadata_args(write) -> list[str]:
+def _metadata_args(write: dict) -> list[str]:
     cmd = write["cmd"]
     return [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-metadata"]
 
 
-def _tags_written(writer, source, staging) -> dict:
+def _tags_written(writer: FakeTagWriter, source: Path, staging: Path) -> dict:
     """The tags of the one tag write, which read ``source`` and wrote into ``staging``."""
     [call] = writer.calls
     assert call["source"] == source
@@ -124,7 +124,7 @@ def _tags_written(writer, source, staging) -> dict:
     return call["tags"]
 
 
-def _opens(path) -> bool:
+def _opens(path: Path) -> bool:
     try:
         with open(path, "rb") as f:
             f.read(1)
@@ -133,7 +133,7 @@ def _opens(path) -> bool:
         return False
 
 
-def _refused_reading(path) -> AudioReading:
+def _refused_reading(path: Path) -> AudioReading:
     """Recovery's reading of a test's bogus bytes: ffprobe refuses a file that
     opens; a missing one says nothing."""
     if not _opens(path):
@@ -141,7 +141,7 @@ def _refused_reading(path) -> AudioReading:
     return AudioReading(PROBE_REFUSED, None, None)
 
 
-def _editor_reading(path) -> AudioReading:
+def _editor_reading(path: Path) -> AudioReading:
     """Recovery's reading of an editor marker: AAC audio with one fixed packet identity."""
     if not _opens(path):
         return AudioReading(PROBE_UNKNOWN, None, None)
@@ -258,7 +258,7 @@ def test_is_wav() -> None:
 
 
 class TestTrackEditorMaster:
-    def _editor(self, db, library) -> TrackEditor:
+    def _editor(self, db: object, library: Path) -> TrackEditor:
         return TrackEditor(library, library / ".staging")
 
     def test_inplace_rewrites_tags_same_path(
@@ -281,7 +281,7 @@ class TestTrackEditorMaster:
         assert db.get_track_file_path(track.uuid_id) == str(audio)
         assert audio.read_bytes() == marker + RETAGGED
 
-    def _recorded_holds(self, tag_tools):
+    def _recorded_holds(self, tag_tools: _TagTools) -> dict[str, list]:
         """The ``held`` every tag-write run_ffmpeg and every probe's run_capture
         started with, as the stand-in runners recorded them."""
         return {
@@ -461,7 +461,7 @@ class TestTrackEditorMaster:
         db = _db(tmp_path)
         track = _add_track(db, audio, "T", "Old")
 
-        def _boom(*args, **kwargs) -> NoReturn:
+        def _boom(*args: object, **kwargs: object) -> NoReturn:
             raise RuntimeError("simulated db failure after move")
 
         monkeypatch.setattr(db, "apply_track_metadata_edit", _boom)
@@ -596,7 +596,7 @@ class TestTrackEditorMaster:
         track = _add_track(db, audio, "Old", "Art")
         editor = self._editor(db, library)
 
-        def boom(src, dst) -> NoReturn:
+        def boom(src: object, dst: object) -> NoReturn:
             raise OSError("simulated replace failure")
 
         with monkeypatch.context() as failing:
@@ -653,7 +653,7 @@ class TestTrackEditorMaster:
         assert db.add_track(track, owner_id=other)
         editor = self._editor(db, library)
 
-        def boom(src, dst) -> NoReturn:
+        def boom(src: object, dst: object) -> NoReturn:
             raise OSError("simulated replace failure")
 
         monkeypatch.setattr(os, "replace", boom)
@@ -734,7 +734,7 @@ class TestTrackEditorMaster:
 
     # ── path containment ────────────────────────────────────────────────────
 
-    def _assert_nothing_staged(self, music) -> None:
+    def _assert_nothing_staged(self, music: Path) -> None:
         staging = music / ".staging"
         assert not staging.exists() or [p for p in staging.rglob("*") if p.is_file()] == []
 
@@ -881,7 +881,7 @@ class TestTrackEditorMaster:
 
 
 class TestTemporalNormalization:
-    def _editor(self, db, tmp_path) -> TrackEditor:
+    def _editor(self, db: object, tmp_path: Path) -> TrackEditor:
         return TrackEditor(tmp_path / "music", tmp_path / "music" / ".staging")
 
     def test_editing_date_derives_year(self, tmp_path: Path) -> None:
@@ -1093,7 +1093,7 @@ class TestReconcileJournal:
 
     # ── recovery resolves each row's root ───────────────────────────────────
 
-    def _row_track(self, db, path, owner_id=None) -> str:
+    def _row_track(self, db: OwnedTestDatabase, path: Path, owner_id: int | None = None) -> str:
         track = Track(
             file_path=path,
             metadata=TrackMetaData(
@@ -1301,7 +1301,7 @@ class TestMasterWriteErrorsCarryNoPaths:
 
 @pytest.mark.usefixtures("tag_writer")
 class TestRelocationOntoAnotherTracksName:
-    def _world(self, tmp_path):
+    def _world(self, tmp_path: Path) -> tuple[Path, Path, Path, OwnedTestDatabase, Track, Track]:
         library = tmp_path / "music"
         audio = library / "owner" / "Old" / "song.m4a"
         _marker(audio)
@@ -1312,7 +1312,9 @@ class TestRelocationOntoAnotherTracksName:
         other = _add_track(db, taken, "Other", "New")
         return library, audio, taken, db, track, other
 
-    def _assert_untouched(self, library, audio, taken, db, track) -> None:
+    def _assert_untouched(
+        self, library: Path, audio: Path, taken: Path, db: OwnedTestDatabase, track: Track
+    ) -> None:
         assert audio.exists()
         assert not taken.exists()
         assert db.get_track_file_path(track.uuid_id) == str(audio)
@@ -1346,7 +1348,7 @@ class TestRelocationOntoAnotherTracksName:
         # The question finds nothing; the database refuses at the commit.
         monkeypatch.setattr(db, "track_path_in_use", lambda *a, **k: False)
 
-        def _refuse(*args, **kwargs) -> NoReturn:
+        def _refuse(*args: object, **kwargs: object) -> NoReturn:
             raise TrackPathTaken(track.uuid_id)
 
         monkeypatch.setattr(db, "apply_track_metadata_edit", _refuse)

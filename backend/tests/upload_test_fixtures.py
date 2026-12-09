@@ -10,7 +10,7 @@ Nothing here is in ``conftest.py``. The plain helpers stay in the five
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
-from typing import Any, Protocol, Unpack
+from typing import Any, Protocol, TypedDict, Unpack
 
 import httpx
 import pytest
@@ -23,6 +23,14 @@ from tests.upload_recovery_fixtures import World
 from tests.upload_validation_fixtures import StageOptions, stage_item
 
 NOW = 1_700_000_000
+
+
+class PostOptions(TypedDict, total=False):
+    headers: dict[str, str]
+
+
+class BatchFlags(TypedDict, total=False):
+    auto_import: bool
 
 
 class AppClient(Protocol):

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.library import Library
 from app.models import Track, TrackMetaData
+from app.services.fingerprinter import Fingerprinter
 from tests.fingerprint_fixtures import random_print
 from tests.identity_worker_fixtures import sql
 from tests.owned_database import add_test_user
@@ -21,7 +22,7 @@ from tests.pending_deletion import mark_pending_deletion
 from tests.track_removal import delete_track
 from tests.upload_commit_fixtures import make_commit_worker
 from tests.upload_publish_fixtures import make_publisher
-from tests.upload_test_fixtures import UploadApi
+from tests.upload_test_fixtures import ApiClient, UploadApi
 from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
@@ -36,17 +37,17 @@ EMPTY = {"library_pending": 0, "library_failed": 0, "library_not_comparable": 0}
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path) -> None:
+    def __init__(self, client: ApiClient, tmp_path: Path) -> None:
         super().__init__(client)
         self.tmp_path = tmp_path
         self.compute = FakeCompute()
 
-    def validate(self, *, fingerprinter=None, runs=1) -> None:
+    def validate(self, *, fingerprinter: Fingerprinter | None = None, runs: int = 1) -> None:
         worker = make_worker(self.db, self.root, compute=self.compute, fingerprinter=fingerprinter)
         for _ in range(runs):
             worker.process_one()
 
-    def track(self, content: bytes, *, owner_id=None, title="Airbag") -> str:
+    def track(self, content: bytes, *, owner_id: int | None = None, title: str = "Airbag") -> str:
         """A library track whose exact identity equals the staged ``content``'s."""
         owner = owner_id or self.admin
         path = self.tmp_path / "music" / f"{title}-{owner}.flac"
@@ -298,7 +299,7 @@ def test_a_staged_match_that_ended_reads_as_unavailable(env: Env, state: str, fi
     )
 
 
-def _imported_as(env, item, track) -> None:
+def _imported_as(env: Env, item: dict, track: str) -> None:
     sql(
         env.db,
         "UPDATE upload_items SET state = 'imported', result_track_uuid = ?, result_revision = 1"
@@ -440,7 +441,7 @@ def test_the_items_page_carries_the_same_fields(env: Env) -> None:
     assert item["detected_metadata"] == detected()
 
 
-def _make_fast(env, staged) -> None:
+def _make_fast(env: Env, staged: dict) -> None:
     sql(
         env.db,
         "UPDATE upload_batches SET auto_import = 1 WHERE owner_id = ? AND batch_uuid = ?",

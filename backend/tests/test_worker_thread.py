@@ -8,6 +8,7 @@ No sleeps: every wait ends on an event; joins are bounded."""
 
 import logging
 import threading
+from collections.abc import Callable, Hashable, Sequence
 from typing import NoReturn
 
 import pytest
@@ -22,17 +23,23 @@ class Steps(WorkerThread):
 
     thread_name = "test-worker"
 
-    def __init__(self, body=None, *, first_wait_s=None, kill_registry=None) -> None:
+    def __init__(
+        self,
+        body: Callable[[], float | None] | None = None,
+        *,
+        first_wait_s: float | None = None,
+        kill_registry: "KillRegistry | None" = None,
+    ) -> None:
         super().__init__(kill_registry=kill_registry)
-        self.body = body or (lambda: 3600)
+        self.body: Callable[[], float | None] = body or (lambda: 3600)
         self.steps = 0
         self.stepped = threading.Event()
         self._first = first_wait_s
 
-    def _first_wait_s(self):
+    def _first_wait_s(self) -> float | None:
         return self._first
 
-    def run_step(self):
+    def run_step(self) -> float | None:
         self.steps += 1
         try:
             return self.body()
@@ -40,7 +47,7 @@ class Steps(WorkerThread):
             self.stepped.set()
 
 
-def _threads(name) -> list[threading.Thread]:
+def _threads(name: str) -> list[threading.Thread]:
     return [t for t in threading.enumerate() if t.name == name and t.is_alive()]
 
 
@@ -66,7 +73,7 @@ def test_a_failed_thread_start_leaves_a_worker_that_is_not_alive_and_joins_at_on
 ) -> None:
     worker = Steps()
 
-    def failing_start(self) -> NoReturn:
+    def failing_start(self: threading.Thread) -> NoReturn:
         raise RuntimeError("no thread")
 
     monkeypatch.setattr(threading.Thread, "start", failing_start)
@@ -135,11 +142,11 @@ class KillRegistry:
         self.killed = []
         self.events = {}
 
-    def run(self, job_id):
+    def run(self, job_id: Hashable) -> threading.Event:
         self.events[job_id] = threading.Event()
         return self.events[job_id]
 
-    def kill(self, job_id) -> None:
+    def kill(self, job_id: Hashable) -> None:
         self.killed.append(job_id)
         if job_id in self.events:
             self.events[job_id].set()
@@ -150,7 +157,7 @@ def test_a_stop_during_a_process_step_kills_that_step_and_the_step_knows() -> No
     started = threading.Event()
     seen = {}
 
-    def process(job_id):
+    def process(job_id: Hashable) -> bool:
         done = registry.run(job_id)
         started.set()
         return done.wait(WAIT_S)
@@ -190,7 +197,7 @@ def test_the_process_step_takes_its_job_id_by_keyword_too() -> None:
     worker = Steps(kill_registry=registry)
     seen = []
 
-    def process(path, *, job_id):
+    def process(path: str, *, job_id: object) -> str:
         seen.append(worker._current_job)
         return path
 
@@ -225,7 +232,7 @@ def test_a_step_that_asks_for_no_wait_is_followed_by_the_next_at_once() -> None:
     waits = []
 
     class Recording(Steps):
-        def _wait(self, timeout) -> None:
+        def _wait(self, timeout: float | None) -> None:
             waits.append(timeout)
             self.request_stop()
 
@@ -251,7 +258,7 @@ def test_a_stop_during_a_step_ends_the_loop_without_another_wait() -> None:
     waits = []
 
     class Recording(Steps):
-        def _wait(self, timeout) -> None:
+        def _wait(self, timeout: float | None) -> None:
             waits.append(timeout)
 
     def body() -> int:
@@ -295,11 +302,11 @@ def test_a_crash_in_the_loop_is_reported_and_the_worker_is_not_alive(
 class Polling(PollingWorkerThread):
     thread_name = "test-polling-worker"
 
-    def __init__(self, outcomes, *, idle_poll_s) -> None:
+    def __init__(self, outcomes: Sequence[str], *, idle_poll_s: float) -> None:
         super().__init__(idle_poll_s=idle_poll_s)
         self.outcomes = list(outcomes)
 
-    def process_one(self):
+    def process_one(self) -> str:
         return self.outcomes.pop(0)
 
 
@@ -325,7 +332,7 @@ def test_a_polling_worker_runs_until_idle_then_waits_its_poll() -> None:
     waits = []
 
     class Recording(Polling):
-        def _wait(self, timeout) -> None:
+        def _wait(self, timeout: float | None) -> None:
             waits.append(timeout)
             self.request_stop()
 

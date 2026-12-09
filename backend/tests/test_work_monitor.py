@@ -5,7 +5,7 @@ times, and the 24-hour figures are never negative across a restart."""
 import json
 import logging
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import NoReturn
@@ -30,6 +30,8 @@ from tests.database_fixtures import plain_database
 from tests.manual_clock import ManualClock
 from tests.rows import must
 
+type _BacklogLog = Callable[[object], list[str]]
+
 THRESHOLDS = BacklogThresholds(interactive_age_s=900, bulk_age_s=86_400, maintenance_age_s=604_800)
 HOUR = 3600
 
@@ -44,7 +46,7 @@ def db(tmp_path: Path) -> Iterator[Database]:
         database.close()
 
 
-def memory_status(db, monkeypatch) -> dict[str, str]:
+def memory_status(db: Database, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     """This database's settings kept in a dictionary, for the tests of many measurements:
     the monitor still writes and reads its JSON value, only not through SQLite."""
     values: dict[str, str] = {}
@@ -94,20 +96,23 @@ class FakePool:
 
 
 class FakeWatcher:
-    def __init__(self, count=0, oldest=None) -> None:
+    def __init__(self, count: int = 0, oldest: float | None = None) -> None:
         self.count = count
         self.oldest = oldest
 
-    def waiting_count(self):
+    def waiting_count(self) -> tuple[int, float | None]:
         return self.count, self.oldest
 
 
 class Backlog:
     """Chosen answers for the database's three counting queries."""
 
-    def __init__(self, db) -> None:
-        self.check = {"interactive": (0, None), "bulk": (0, None)}
-        self.imports = (0, None)
+    def __init__(self, db: Database) -> None:
+        self.check: dict[str, tuple[int, float | None]] = {
+            "interactive": (0, None),
+            "bulk": (0, None),
+        }
+        self.imports: tuple[int, float | None] = (0, None)
         self.identity = {"pending": 0, "exact": 0, "fingerprint": 0, "match": 0}
         db.upload_check_backlog = lambda now, boot_id: self.check
         db.upload_import_backlog = lambda now, boot_id: self.imports
@@ -115,21 +120,28 @@ class Backlog:
 
 
 def make_monitor(
-    db, pool, clock, *, boot_id="boot-1", watchers=(), identity_enabled=True
+    db: Database,
+    pool: FakePool,
+    clock: ManualClock,
+    *,
+    boot_id: str = "boot-1",
+    watchers: Sequence[FakeWatcher] = (),
+    identity_enabled: bool = True,
+    thresholds: BacklogThresholds = THRESHOLDS,
 ) -> WorkMonitor:
     return WorkMonitor(
         db,
         pool=pool,
         watchers=lambda: list(watchers),
         identity_enabled=identity_enabled,
-        thresholds=THRESHOLDS,
+        thresholds=thresholds,
         boot_id=boot_id,
         clock=clock,
     )
 
 
-def stored(db):
-    return json.loads(db.get_setting(WORK_STATUS_KEY))
+def stored(db: Database) -> dict:
+    return json.loads(must(db.get_setting(WORK_STATUS_KEY)))
 
 
 def test_the_status_holds_the_base_budget_the_playback_and_the_other_load(
@@ -320,7 +332,9 @@ def test_the_identity_zero_moves_while_nothing_is_pending(db: Database) -> None:
     assert stored(db)["sources"]["identity"]["maintenance"]["oldest_age_s"] == 200
 
 
-def test_a_sample_older_than_two_days_is_not_the_24_hour_start(db: Database, backlog_log) -> None:
+def test_a_sample_older_than_two_days_is_not_the_24_hour_start(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (0, None), "bulk": (5, 100)}
     clock = ManualClock(now=1_000_000)
@@ -334,7 +348,7 @@ def test_a_sample_older_than_two_days_is_not_the_24_hour_start(db: Database, bac
     assert backlog_log("WARNING") == []
 
 
-def test_identity_age_does_not_include_a_stop(db: Database, backlog_log) -> None:
+def test_identity_age_does_not_include_a_stop(db: Database, backlog_log: _BacklogLog) -> None:
     backlog = Backlog(db)
     backlog.identity = {"pending": 1, "exact": 1, "fingerprint": 0, "match": 0}
     clock = ManualClock(now=1_000_000)
@@ -359,7 +373,7 @@ def test_identity_age_does_not_include_a_stop(db: Database, backlog_log) -> None
 
 
 def test_identity_age_is_zero_when_the_stored_zero_is_in_the_future(
-    db: Database, backlog_log
+    db: Database, backlog_log: _BacklogLog
 ) -> None:
     backlog = Backlog(db)
     backlog.identity = {"pending": 1, "exact": 1, "fingerprint": 0, "match": 0}
@@ -483,10 +497,10 @@ DAY = 24 * HOUR
 
 
 @pytest.fixture
-def backlog_log(caplog: pytest.LogCaptureFixture):
+def backlog_log(caplog: pytest.LogCaptureFixture) -> _BacklogLog:
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
-    def lines(level) -> list[str]:
+    def lines(level: object) -> list[str]:
         return [
             r.getMessage()
             for r in caplog.records
@@ -505,11 +519,11 @@ def backlog_log(caplog: pytest.LogCaptureFixture):
     ],
 )
 def test_too_old_fires_at_the_levels_threshold_and_not_a_second_before(
-    db: Database, backlog_log, setting: str, threshold: int
+    db: Database, backlog_log: _BacklogLog, setting: str, threshold: int
 ) -> None:
     backlog = Backlog(db)
 
-    def set_age(age) -> None:
+    def set_age(age: int) -> None:
         if setting == "import":
             backlog.imports = (1, age)
         else:
@@ -530,7 +544,9 @@ def test_too_old_fires_at_the_levels_threshold_and_not_a_second_before(
     )
 
 
-def test_identity_is_too_old_at_the_maintenance_threshold(db: Database, backlog_log) -> None:
+def test_identity_is_too_old_at_the_maintenance_threshold(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.identity = {"pending": 1, "exact": 1, "fingerprint": 0, "match": 0}
     clock = ManualClock(now=1_000_000)
@@ -551,7 +567,9 @@ def test_identity_is_too_old_at_the_maintenance_threshold(db: Database, backlog_
     assert f"oldest_age_s={age} " in line
 
 
-def test_no_identity_warning_for_a_print_the_queue_never_takes(db: Database, backlog_log) -> None:
+def test_no_identity_warning_for_a_print_the_queue_never_takes(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     raw = sqlite3.connect(db.context.database_path)
     try:
         with raw:
@@ -594,7 +612,7 @@ def test_no_identity_warning_for_a_print_the_queue_never_takes(db: Database, bac
 
 
 def test_import_folder_is_too_old_at_the_bulk_threshold(
-    db: Database, backlog_log, folder_now: float
+    db: Database, backlog_log: _BacklogLog, folder_now: float
 ) -> None:
     Backlog(db)
     young = FakeWatcher(count=2, oldest=folder_now - 3000)
@@ -607,7 +625,16 @@ def test_import_folder_is_too_old_at_the_bulk_threshold(
     assert line.startswith("work backlog: source=import_folder level=bulk reason=too_old waiting=2")
 
 
-def run_hours(monitor, clock, start, hours, backlog, count_at, *, extra=None) -> None:
+def run_hours(
+    monitor: WorkMonitor,
+    clock: ManualClock,
+    start: int,
+    hours: int,
+    backlog: Backlog,
+    count_at: Callable[[int], int],
+    *,
+    extra: Callable[[int], object] | None = None,
+) -> None:
     """One measurement at each hour from ``start`` to ``start + hours`` (the clock set), the
     bulk upload count at hour h being ``count_at(h)``."""
     for hour in range(hours + 1):
@@ -619,7 +646,7 @@ def run_hours(monitor, clock, start, hours, backlog, count_at, *, extra=None) ->
 
 
 def test_not_shrinking_fires_after_a_day_above_zero_with_no_smaller_count(
-    db: Database, backlog_log, monkeypatch: pytest.MonkeyPatch
+    db: Database, backlog_log: _BacklogLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
@@ -639,7 +666,7 @@ def test_not_shrinking_fires_after_a_day_above_zero_with_no_smaller_count(
 
 
 def test_not_shrinking_does_not_fire_when_the_count_fell(
-    db: Database, backlog_log, monkeypatch: pytest.MonkeyPatch
+    db: Database, backlog_log: _BacklogLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
@@ -652,7 +679,7 @@ def test_not_shrinking_does_not_fire_when_the_count_fell(
 
 
 def test_not_shrinking_does_not_fire_when_a_sample_inside_the_day_read_zero(
-    db: Database, backlog_log, monkeypatch: pytest.MonkeyPatch
+    db: Database, backlog_log: _BacklogLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
@@ -665,14 +692,14 @@ def test_not_shrinking_does_not_fire_when_a_sample_inside_the_day_read_zero(
 
 
 def test_not_shrinking_does_not_fire_when_a_zero_fell_between_two_samples(
-    db: Database, backlog_log, monkeypatch: pytest.MonkeyPatch
+    db: Database, backlog_log: _BacklogLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
     monitor = make_monitor(db, FakePool(), clock)
 
-    def zero_for_a_minute(hour) -> None:
+    def zero_for_a_minute(hour: object) -> None:
         if hour == 10:
             monitor.run_step()
             clock.now += 60
@@ -686,7 +713,9 @@ def test_not_shrinking_does_not_fire_when_a_zero_fell_between_two_samples(
     assert backlog_log("WARNING") == []
 
 
-def test_a_zero_between_two_samples_survives_a_restart(db: Database, backlog_log) -> None:
+def test_a_zero_between_two_samples_survives_a_restart(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
     start = 1_000_000
@@ -713,7 +742,7 @@ def test_a_zero_between_two_samples_survives_a_restart(db: Database, backlog_log
 
 
 def test_a_zero_in_the_sample_before_the_cutoff_blocks_the_warning(
-    db: Database, backlog_log, monkeypatch: pytest.MonkeyPatch
+    db: Database, backlog_log: _BacklogLog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     memory_status(db, monkeypatch)
     backlog = Backlog(db)
@@ -734,7 +763,7 @@ def test_a_zero_in_the_sample_before_the_cutoff_blocks_the_warning(
 
 
 def test_a_source_that_empties_and_fills_again_warns_once_in_24_hours(
-    db: Database, backlog_log
+    db: Database, backlog_log: _BacklogLog
 ) -> None:
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
@@ -758,7 +787,9 @@ def test_a_source_that_empties_and_fills_again_warns_once_in_24_hours(
     assert len(backlog_log("WARNING")) == 2
 
 
-def test_one_warning_per_source_and_level_in_24_hours(db: Database, backlog_log) -> None:
+def test_one_warning_per_source_and_level_in_24_hours(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (3, 5000), "bulk": (0, None)}
     clock = ManualClock(now=1_000_000)
@@ -779,7 +810,7 @@ def test_one_warning_per_source_and_level_in_24_hours(db: Database, backlog_log)
     assert len(backlog_log("WARNING")) == 2
 
 
-def test_each_level_warns_on_its_own(db: Database, backlog_log) -> None:
+def test_each_level_warns_on_its_own(db: Database, backlog_log: _BacklogLog) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (3, 5000), "bulk": (4, 90_000)}
 
@@ -790,7 +821,7 @@ def test_each_level_warns_on_its_own(db: Database, backlog_log) -> None:
 
 
 def test_each_upload_check_line_shows_the_jobs_finished_at_its_own_level(
-    db: Database, backlog_log
+    db: Database, backlog_log: _BacklogLog
 ) -> None:
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
@@ -810,7 +841,9 @@ def test_each_upload_check_line_shows_the_jobs_finished_at_its_own_level(
     assert stored(db)["finished_24h"]["upload_check/interactive"] == 0
 
 
-def test_a_restart_does_not_repeat_a_warning_inside_24_hours(db: Database, backlog_log) -> None:
+def test_a_restart_does_not_repeat_a_warning_inside_24_hours(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (3, 5000), "bulk": (0, None)}
     clock = ManualClock(now=1_000_000)
@@ -822,7 +855,9 @@ def test_a_restart_does_not_repeat_a_warning_inside_24_hours(db: Database, backl
     assert len(backlog_log("WARNING")) == 1
 
 
-def test_one_info_line_when_a_warned_source_is_empty_again(db: Database, backlog_log) -> None:
+def test_one_info_line_when_a_warned_source_is_empty_again(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (3, 5000), "bulk": (0, None)}
     clock = ManualClock(now=1_000_000)
@@ -847,7 +882,9 @@ def test_one_info_line_when_a_warned_source_is_empty_again(db: Database, backlog
     assert len(backlog_log("WARNING")) == 1
 
 
-def test_a_source_that_never_warned_says_nothing_when_empty(db: Database, backlog_log) -> None:
+def test_a_source_that_never_warned_says_nothing_when_empty(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (3, 10), "bulk": (0, None)}
     clock = ManualClock(now=1_000_000)
@@ -862,7 +899,7 @@ def test_a_source_that_never_warned_says_nothing_when_empty(db: Database, backlo
 
 
 def test_the_identity_source_is_not_warned_about_while_its_worker_is_off(
-    db: Database, backlog_log
+    db: Database, backlog_log: _BacklogLog
 ) -> None:
     backlog = Backlog(db)
     backlog.identity = {"pending": 9, "exact": 9, "fingerprint": 0, "match": 0}
@@ -889,13 +926,13 @@ WARNING_FIELDS = [
 ]
 
 
-def field_names(line):
+def field_names(line: str) -> list[str]:
     assert line.startswith("work backlog: ")
     return [part.split("=", 1)[0] for part in line[len("work backlog: ") :].split(" ")]
 
 
 def test_the_warning_has_exactly_the_contracts_fields_in_order_with_a_signed_change(
-    db: Database, backlog_log
+    db: Database, backlog_log: _BacklogLog
 ) -> None:
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
@@ -921,7 +958,7 @@ def test_the_warning_has_exactly_the_contracts_fields_in_order_with_a_signed_cha
     )
 
 
-def test_the_warning_shows_a_rise_with_a_plus_sign(db: Database, backlog_log) -> None:
+def test_the_warning_shows_a_rise_with_a_plus_sign(db: Database, backlog_log: _BacklogLog) -> None:
     backlog = Backlog(db)
     clock = ManualClock(now=1_000_000)
     monitor = make_monitor(db, FakePool(), clock)
@@ -1045,7 +1082,9 @@ def test_a_threshold_below_sixty_seconds_is_refused_and_sixty_is_allowed(field: 
     assert getattr(Settings(_env_file=None, **{field: 60}), field) == 60
 
 
-def test_a_slow_drain_past_24_hours_still_gets_one_cleared_line(db: Database, backlog_log) -> None:
+def test_a_slow_drain_past_24_hours_still_gets_one_cleared_line(
+    db: Database, backlog_log: _BacklogLog
+) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (50, 5000), "bulk": (0, None)}
     clock = ManualClock(now=1_000_000)
@@ -1085,7 +1124,7 @@ def test_a_failed_write_is_logged_and_the_next_measurement_is_stored(
     real_set = db.set_setting
     calls = []
 
-    def set_once_failing(key, value) -> None:
+    def set_once_failing(key: str, value: str) -> None:
         calls.append(key)
         if len(calls) == 1:
             raise sqlite3.OperationalError("database or disk is full")
@@ -1105,14 +1144,14 @@ def test_a_failed_write_is_logged_and_the_next_measurement_is_stored(
     assert len([r for r in caplog.records if r.levelname == "ERROR"]) == 1
 
 
-def _figures_of(line):
+def _figures_of(line: str) -> tuple[tuple[str, str], dict[str, str]]:
     fields = dict(part.split("=", 1) for part in line.split()[2:] if "=" in part)
     names = ("oldest_age_s", "change_24h", "finished_24h", "budget_zero_s_24h")
     return (fields["source"], fields["level"]), {name: fields[name] for name in names}
 
 
 def test_work_status_prints_the_figures_the_warning_printed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backlog_log, folder_now: float
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backlog_log: _BacklogLog, folder_now: float
 ) -> None:
     from tests.cli_fixtures import cli_settings, open_server_database, run_cli
 
@@ -1123,14 +1162,12 @@ def test_work_status_prints_the_figures_the_warning_printed(
     pool = FakePool()
     clock = ManualClock(now=1_000_000)
     folder = FakeWatcher()
-    monitor = WorkMonitor(
+    monitor = make_monitor(
         database,
-        pool=pool,
-        watchers=lambda: [folder],
-        identity_enabled=True,
+        pool,
+        clock,
+        watchers=[folder],
         thresholds=BacklogThresholds(interactive_age_s=60, bulk_age_s=60, maintenance_age_s=60),
-        boot_id="boot-1",
-        clock=clock,
     )
     start = clock.now
     for hour, done, at_zero in ((1, 5, 100.0), (2, 8, 200.0)):
@@ -1197,7 +1234,7 @@ def test_a_repeating_measurement_failure_is_logged_once_an_hour(
 ) -> None:
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
-    def broken(now, boot_id) -> NoReturn:
+    def broken(now: object, boot_id: object) -> NoReturn:
         raise RuntimeError("the query broke")
 
     Backlog(db)
@@ -1224,7 +1261,7 @@ def test_a_busy_database_is_logged_once_an_hour_as_a_warning(
 ) -> None:
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
-    def busy(now, boot_id) -> NoReturn:
+    def busy(now: object, boot_id: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     Backlog(db)
@@ -1251,7 +1288,7 @@ def test_a_busy_line_and_an_error_of_another_kind_keep_separate_hours(
     caplog.set_level(logging.INFO, logger="uvicorn.error")
     fault = {}
 
-    def failing(now, boot_id) -> NoReturn:
+    def failing(now: object, boot_id: object) -> NoReturn:
         raise fault["error"]
 
     Backlog(db)
@@ -1288,7 +1325,7 @@ def test_a_failure_line_is_written_again_after_the_clock_steps_back(
 ) -> None:
     caplog.set_level(logging.INFO, logger="uvicorn.error")
 
-    def broken(now, boot_id) -> NoReturn:
+    def broken(now: object, boot_id: object) -> NoReturn:
         raise RuntimeError("the query broke")
 
     Backlog(db)
@@ -1305,7 +1342,7 @@ def test_a_failure_line_is_written_again_after_the_clock_steps_back(
 
 
 def test_after_a_backward_clock_step_the_samples_and_warnings_resume_at_once(
-    db: Database, backlog_log
+    db: Database, backlog_log: _BacklogLog
 ) -> None:
     backlog = Backlog(db)
     backlog.check = {"interactive": (0, None), "bulk": (1, THRESHOLDS.bulk_age_s)}

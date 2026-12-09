@@ -16,8 +16,8 @@ OFF = {"ENABLE_UPLOAD_COMMIT_WORKER": "false"}
 
 
 @pytest.fixture
-def recovery_calls(monkeypatch: pytest.MonkeyPatch):
-    calls = []
+def recovery_calls(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, object]]:
+    calls: list[dict[str, object]] = []
     monkeypatch.setattr(
         upload_recovery,
         "reconcile_upload_commits",
@@ -27,7 +27,9 @@ def recovery_calls(monkeypatch: pytest.MonkeyPatch):
 
 
 def test_recovery_and_the_importer_hold_the_one_publisher(
-    configure_app: ConfigureApp, monkeypatch: pytest.MonkeyPatch, recovery_calls
+    configure_app: ConfigureApp,
+    monkeypatch: pytest.MonkeyPatch,
+    recovery_calls: list[dict[str, object]],
 ) -> None:
     FakeCommit.instances, FakeCommit.events = [], []
     monkeypatch.setattr(upload_commit_mod, "UploadCommitWorker", FakeCommit)
@@ -42,7 +44,7 @@ def test_recovery_and_the_importer_hold_the_one_publisher(
 
 
 def test_recovery_runs_with_the_publisher_when_the_commit_worker_is_off(
-    configure_app: ConfigureApp, recovery_calls
+    configure_app: ConfigureApp, recovery_calls: list[dict[str, object]]
 ) -> None:
     with TestClient(configure_app(env=OFF).app) as c:
         publisher = c.app.state.upload_publisher

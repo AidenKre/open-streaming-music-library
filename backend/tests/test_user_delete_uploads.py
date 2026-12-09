@@ -4,6 +4,7 @@ before the rows are purged: the staged upload tree of a user is
 in its file step, before the rows go, follows no symlink and never touches
 another user's stage or ``.uploads`` itself."""
 
+from collections.abc import Callable
 from typing import NoReturn
 
 import pytest
@@ -15,7 +16,7 @@ from tests.crash import Crash
 from tests.user_delete_world import World
 
 
-def stage(world, uid, name) -> dict:
+def stage(world: World, uid: int, name: str) -> dict:
     root = world.settings.music_library_dir / ".uploads" / str(uid)
     item = root / "batch" / "item"
     item.mkdir(parents=True, exist_ok=True)
@@ -55,9 +56,9 @@ def test_the_stage_goes_in_the_file_step_before_the_rows(
     user_delete_world: World, paths: DeletePaths, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sam = stage(user_delete_world, user_delete_world.sam, "sam")
-    original = list(user_delete.STEPS)
+    original: list[Callable[..., None]] = list(user_delete.STEPS)
 
-    def crash_after_files(*args, **kwargs) -> NoReturn:
+    def crash_after_files(*args: object, **kwargs: object) -> NoReturn:
         original[1](*args, **kwargs)
         raise Crash()
 

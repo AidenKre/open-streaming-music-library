@@ -1,12 +1,14 @@
 import dataclasses
 import sys
 import threading
-from typing import NoReturn
+from collections import deque
+from collections.abc import Callable
+from typing import NoReturn, TypedDict, Unpack
 
 import pytest
 
 from app.services import work_pool
-from app.services.work_pool import WIDE_DECODE_SLOTS, WorkLevel, WorkPool
+from app.services.work_pool import WIDE_DECODE_SLOTS, Slot, WorkLevel, WorkPool
 from tests.conftest import acquire_on_own_thread
 from tests.rows import must
 from tests.test_work_pool import (
@@ -22,7 +24,9 @@ from tests.test_work_pool import (
 )
 
 
-def _enqueue(pool, level, source, count):
+def _enqueue(
+    pool: WorkPool, level: WorkLevel, source: str, count: int
+) -> deque[work_pool._Request]:
     """Put ``count`` waiting requests in a queue without a thread for each; the
     pool evaluates nothing until asked."""
     with pool._cond:
@@ -138,10 +142,10 @@ def test_hand_walked_queue_two_with_sources_in_turn(hard_max: int) -> None:
     assert pool.running == 0
 
 
-def _line_events(call) -> int:
+def _line_events(call: Callable[[], object]) -> int:
     count = 0
 
-    def tracer(frame, event, arg) -> ...:
+    def tracer(frame: object, event: object, arg: object) -> ...:
         nonlocal count
         if event == "line":
             count += 1
@@ -155,7 +159,7 @@ def _line_events(call) -> int:
     return count
 
 
-def _ready_pool(warmups, acquires, hard_max=1) -> WorkPool:
+def _ready_pool(warmups: int, acquires: int, hard_max: int = 1) -> WorkPool:
     pool = _pool(hard_max, budget=1)
     _enqueue(pool, WorkLevel.MAINTENANCE, "warmup", warmups)
     _enqueue(pool, WorkLevel.MAINTENANCE, "identity", 1)
@@ -176,12 +180,17 @@ def test_a_grant_does_the_same_work_with_1000_and_with_50000_waiting(hard_max: i
     assert counts[0] == counts[1]
 
 
+class _ReweighOptions(TypedDict, total=False):
+    between: Callable[[Callable[[], bool]], bool]
+    level: WorkLevel
+
+
 class _Reweigh:
     """A re-weigh on its own thread, so a test can stop it if it never returns."""
 
-    def __init__(self, slot, slots, **kwargs) -> None:
+    def __init__(self, slot: Slot, slots: int, **kwargs: Unpack[_ReweighOptions]) -> None:
         self.stop = threading.Event()
-        self.answer = None
+        self.answer: bool | None = None
         self.done = threading.Event()
 
         def run() -> None:
@@ -331,7 +340,7 @@ def test_between_runs_with_no_slot_held_and_outside_the_lock(hard_max: int) -> N
     a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     seen = {}
 
-    def between(should_stop) -> bool:
+    def between(should_stop: Callable[[], bool]) -> bool:
         seen["running"] = pool.running
         seen["released"] = must(a).released
         seen["stop"] = should_stop()
@@ -363,7 +372,7 @@ def test_grants_happen_while_between_waits(hard_max: int) -> None:
     try:
         _queue(pool, order, waiters, "W", WorkLevel.BULK, "import_folder")
 
-        def between(should_stop) -> bool:
+        def between(should_stop: object) -> bool:
             _wait_until(lambda: order == ["W"])
             return True
 
@@ -394,7 +403,7 @@ def test_a_reweigh_from_an_interactive_slot_heads_the_level_it_asks_for(hard_max
         _queue(pool, order, waiters, "W1", WorkLevel.BULK, "import_folder")
         _queue(pool, order, waiters, "W2", WorkLevel.BULK, "warmup")
 
-        def between(should_stop) -> bool:
+        def between(should_stop: object) -> bool:
             _wait_until(lambda: order == ["W1"])
             return True
 
@@ -440,7 +449,7 @@ def test_a_stop_during_between_returns_false_with_nothing_held(hard_max: int) ->
     a = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     holder = {}
 
-    def between(should_stop) -> bool:
+    def between(should_stop: object) -> bool:
         _wait_until(lambda: "reweigh" in holder)
         holder["reweigh"].stop.set()
         return True
@@ -456,7 +465,7 @@ def test_a_stop_during_between_returns_false_with_nothing_held(hard_max: int) ->
         reweigh.end()
 
 
-def _ageing_pool(hard_max=1, budget=1) -> tuple[WorkPool, _Clock]:
+def _ageing_pool(hard_max: int = 1, budget: int = 1) -> tuple[WorkPool, _Clock]:
     clock = _Clock()
     pool = work_pool.WorkPool(
         hard_maximum=hard_max, base_budget=budget, clock=clock, stop_poll_s=0.01
@@ -464,7 +473,7 @@ def _ageing_pool(hard_max=1, budget=1) -> tuple[WorkPool, _Clock]:
     return pool, clock
 
 
-def _wide(pool, level, source):
+def _wide(pool: WorkPool, level: WorkLevel, source: str) -> work_pool._Request:
     with pool._cond:
         pool._seq += 1
         request = work_pool._Request(level, None, source, WIDE_DECODE_SLOTS, pool._seq)
@@ -472,7 +481,7 @@ def _wide(pool, level, source):
     return request
 
 
-def _held(groups):
+def _held(groups: dict[str, list[work_pool._Request]]) -> str:
     """The name of the one group whose request holds a slot now."""
     names = [
         name
@@ -484,7 +493,7 @@ def _held(groups):
     return names[0]
 
 
-def _release_held(groups) -> None:
+def _release_held(groups: dict[str, list[work_pool._Request]]) -> None:
     for requests in groups.values():
         for request in requests:
             if request.slot is not None and not request.slot.released:
@@ -493,7 +502,7 @@ def _release_held(groups) -> None:
     raise AssertionError("nothing held")
 
 
-def _turns(groups, count):
+def _turns(groups: dict[str, list[work_pool._Request]], count: int) -> list[str]:
     """Release what is held ``count`` times; the name granted after each."""
     names = []
     for _ in range(count):
@@ -502,7 +511,9 @@ def _turns(groups, count):
     return names
 
 
-def _aged_pool(bulk=20, maintenance=5, hard_max=1):
+def _aged_pool(
+    bulk: int = 20, maintenance: int = 5, hard_max: int = 1
+) -> tuple[WorkPool, _Clock, Slot | None, dict[str, list[work_pool._Request]]]:
     """A pool at budget 1 where maintenance has waited ``AGEING_S`` behind bulk
     work; one bulk job holds the slot."""
     pool, clock = _ageing_pool(hard_max=hard_max)
@@ -656,7 +667,7 @@ def test_a_reweighs_second_grant_does_not_count_toward_the_turn(hard_max: int) -
     assert _held(groups) == "M"
     assert _turns(groups, 1) == ["B"]
     first = next(r for r in groups["B"] if r.slot is not None and not r.slot.released)
-    assert first.slot.reweigh(1, should_stop=_never) is True
+    assert must(first.slot).reweigh(1, should_stop=_never) is True
     assert _held(groups) == "B"
     assert _turns(groups, 3) == ["B", "B", "M"]
     _release_held(groups)
@@ -687,7 +698,7 @@ def test_a_wide_aged_maintenance_head_holds_back_the_background_until_it_fits(
     wide.slot.release()
     assert pool.running == 2
     for request in bulk[:2]:
-        request.slot.release()
+        must(request.slot).release()
 
 
 @pytest.mark.parametrize("hard_max", [1, 12])
@@ -735,7 +746,7 @@ def test_a_submitted_function_runs_only_after_a_grant_on_a_pool_thread() -> None
     holder = must(pool.acquire(WorkLevel.BULK, source="upload_check", should_stop=_never))
     seen = {}
 
-    def job(slot, first, second):
+    def job(slot: Slot, first: int, second: int) -> int:
         seen["thread"] = threading.current_thread()
         seen["slot"] = (slot.level, slot.source, slot.count, slot.released)
         return first + second
@@ -756,7 +767,7 @@ def test_a_raising_submitted_function_frees_its_slot_and_its_future_holds_the_er
     pool = _pool(1, budget=1)
     error = RuntimeError("the conversion broke")
 
-    def job(slot) -> NoReturn:
+    def job(slot: object) -> NoReturn:
         raise error
 
     future = pool.submit(WorkLevel.INTERACTIVE, job, source="conversion")
@@ -778,7 +789,7 @@ def test_no_job_thread_is_started_under_the_pools_lock(
     real_start = threading.Thread.start
     lock_held = []
 
-    def start(thread) -> None:
+    def start(thread: threading.Thread) -> None:
         if thread.name.startswith("work-pool-"):
             free = pool._cond.acquire(blocking=False)
             if free:
@@ -809,7 +820,7 @@ def test_a_job_whose_thread_cannot_start_fails_its_future_and_frees_its_slot(
     error = RuntimeError("can't start new thread")
     failed = []
 
-    def start(thread) -> None:
+    def start(thread: threading.Thread) -> None:
         if thread.name.startswith("work-pool-") and not failed:
             failed.append(thread)
             raise error
@@ -839,7 +850,7 @@ def test_a_job_raising_system_exit_resolves_its_future_and_frees_its_slot(hard_m
     pool = _pool(hard_max, budget=1)
     job_thread = []
 
-    def job(slot) -> NoReturn:
+    def job(slot: object) -> NoReturn:
         job_thread.append(threading.current_thread())
         raise SystemExit(3)
 
@@ -860,7 +871,7 @@ def test_close_cancels_the_queued_submitted_jobs_and_not_the_running_one() -> No
     started, let_go = threading.Event(), threading.Event()
     called = []
 
-    def long_job(slot) -> str:
+    def long_job(slot: object) -> str:
         started.set()
         let_go.wait(5)
         return "done"
@@ -892,7 +903,7 @@ def test_wait_idle_is_true_only_when_nothing_waits_and_nothing_runs() -> None:
     assert pool.running == 1
     assert _waiting(pool) == 0
     assert pool.wait_idle(0.02) is False
-    request.slot.release()
+    must(request.slot).release()
     assert pool.wait_idle(0) is True
 
 
@@ -1008,7 +1019,7 @@ def test_two_threads_calling_order_and_served_with_no_lock_of_the_tests_stay_con
     served_count = [0, 0]
     errors = []
 
-    def worker(index) -> None:
+    def worker(index: int) -> None:
         mine, other = cycles[index], cycles[1 - index]
         try:
             barrier.wait(timeout=10)

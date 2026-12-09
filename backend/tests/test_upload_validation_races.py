@@ -7,24 +7,26 @@ cancel or a newer state always wins over a validation result that is still in
 flight, and a stale result never overwrites it."""
 
 import os
+from collections.abc import Callable
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, Unpack
 
 import pytest
-from fastapi.testclient import TestClient
 from httpx import Response
 
 from app.services.audio_identity import AudioIdentity
 from app.services.storage_ledger import UPLOAD_SOURCE
 from app.services.upload_validation import UploadValidationWorker, validation_token_key
+from tests.conftest import AppClient
 from tests.identity_worker_fixtures import sql
-from tests.upload_test_fixtures import UploadApi
+from tests.upload_test_fixtures import ApiClient, UploadApi
 from tests.upload_validation_fixtures import (
     BOOT,
     DEAD_BOOT,
     FakeCompute,
     FakeProbe,
     FakeRegistry,
+    WorkerOptions,
     identity_row,
     item_row,
     make_worker,
@@ -32,31 +34,36 @@ from tests.upload_validation_fixtures import (
 )
 
 
+class _WorkerOptions(WorkerOptions, total=False):
+    probe: Callable[..., dict] | None
+    compute: Callable[..., AudioIdentity] | None
+
+
 class Env(UploadApi):
-    def __init__(self, client) -> None:
+    def __init__(self, client: ApiClient) -> None:
         super().__init__(client)
         self.tokens = client.app.state.upload_cancel_tokens
         self.registry = FakeRegistry()
 
-    def worker(self, **kwargs) -> UploadValidationWorker:
+    def worker(self, **kwargs: Unpack[_WorkerOptions]) -> UploadValidationWorker:
         return make_worker(self.db, self.root, tokens=self.tokens, registry=self.registry, **kwargs)
 
-    def delete(self, staged) -> Response:
+    def delete(self, staged: dict) -> Response:
         return self.client.delete(f"/tracks/uploads/items/{staged['item_uuid']}")
 
 
 @pytest.fixture
-def env(client: TestClient) -> Env:
+def env(client: AppClient) -> Env:
     return Env(client)
 
 
-def _nothing_written(env, staged) -> None:
+def _nothing_written(env: Env, staged: dict) -> None:
     row = item_row(env.db, staged)
     assert (row["detected_metadata"], row["duplicate_report"], row["kind"]) == (None, None, None)
     assert identity_row(env.db, staged) is None
 
 
-def _source_given_back(env, staged) -> None:
+def _source_given_back(env: Env, staged: dict) -> None:
     assert not staged["source"].exists()
     assert item_row(env.db, staged)["source_path"] is None
     assert source_rows(env.db, staged) == []
@@ -155,7 +162,7 @@ def test_a_source_that_cannot_be_removed_on_cancel_stays_recorded_and_counted(
     staged = env.stage(content=b"abc")
     env.worker().process_one()
 
-    def refuse(path) -> NoReturn:
+    def refuse(path: object) -> NoReturn:
         raise PermissionError("no")
 
     with monkeypatch.context() as scoped:
@@ -233,7 +240,7 @@ def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env: Env) -
     staged = env.stage()
 
     class Late(FakeCompute):
-        def __call__(self, path, codec_hint, **kwargs) -> AudioIdentity:
+        def __call__(self, path: Path, codec_hint: str | None, **kwargs: object) -> AudioIdentity:
             result = super().__call__(path, codec_hint, **kwargs)
             env.delete(staged)
             return result
@@ -246,7 +253,9 @@ def test_a_cancel_racing_the_finish_either_wins_whole_or_loses_whole(env: Env) -
 
 
 @pytest.mark.parametrize("error", [("probe_failed", 0), ("upload_commit_failed", 1)])
-def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(env: Env, error) -> None:
+def test_a_failed_item_can_be_cancelled_and_its_bytes_are_given_back(
+    env: Env, error: tuple[str, int]
+) -> None:
     """``failed`` is cancellable, so
     its staged bytes and quota row are not held until the 7-day expiry."""
     staged = env.stage()

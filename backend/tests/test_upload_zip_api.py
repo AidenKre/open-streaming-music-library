@@ -4,7 +4,9 @@ valid/invalid children report exact counts; a ZIP with more than 100 children
 lists them in complete deterministic item-keyset order, none duplicated or
 skipped."""
 
+from collections.abc import Callable
 from pathlib import Path
+from typing import Unpack
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,8 +16,15 @@ from app.services.upload_validation import ValidationFailed, probe_upload
 from tests.identity_worker_fixtures import make_db
 from tests.test_uploads_api import batch, item
 from tests.tool_call_capture import tool_call
-from tests.upload_test_fixtures import UploadApi
-from tests.upload_validation_fixtures import FakeProbe, detected, item_row, stage_item
+from tests.upload_test_fixtures import ApiClient, UploadApi
+from tests.upload_validation_fixtures import (
+    FakeProbe,
+    ProbeKwargs,
+    StageFields,
+    detected,
+    item_row,
+    stage_item,
+)
 from tests.upload_zip_fixtures import (
     Entry,
     children_of,
@@ -32,7 +41,7 @@ NOW = 1_700_000_000
 class ContentProbe(FakeProbe):
     """Per-file probe stand-in: content starting with b"BAD" is invalid audio."""
 
-    def __call__(self, path, **kwargs):
+    def __call__(self, path: Path, **kwargs: Unpack[ProbeKwargs]) -> dict:
         self.calls.append({**tool_call(probe_upload, path, **kwargs), "path": path})
         with open(path, "rb") as f:
             head = f.read(3)
@@ -42,15 +51,15 @@ class ContentProbe(FakeProbe):
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path) -> None:
+    def __init__(self, client: ApiClient, tmp_path: Path) -> None:
         super().__init__(client)
         self.tmp = tmp_path
         self.owner = self.admin
 
-    def stage_zip(self, entries, **kw):
+    def stage_zip(self, entries: list[Entry], **kw: Unpack[StageFields]) -> dict:
         return stage_zip(self.db, self.root, self.tmp, entries, owner_id=self.owner, **kw)
 
-    def run(self, probe=None, limit=50) -> None:
+    def run(self, probe: Callable[..., dict] | None = None, limit: int = 50) -> None:
         expander = make_expander(
             self.db, self.root, self.tmp, archive_limits=tiny_limits(max_archive_entries=20)
         )
@@ -62,7 +71,7 @@ class Env(UploadApi):
                 return
         raise AssertionError("worker never went idle")
 
-    def get(self, uid):
+    def get(self, uid: object) -> dict:
         response = self.client.get(f"/tracks/uploads/items/{uid}")
         assert response.status_code == 200, response.text
         return response.json()
@@ -73,7 +82,7 @@ def env(client: TestClient, tmp_path: Path) -> Env:
     return Env(client, tmp_path)
 
 
-def good(i, n=30) -> Entry:
+def good(i: int, n: int = 30) -> Entry:
     return Entry(f"m{i}.flac", bytes([i + 1]) * n)
 
 
@@ -169,7 +178,7 @@ LIMIT = 6
 AT_LIMIT = {"max_archive_entries": LIMIT}
 
 
-def _members(n) -> list[Entry]:
+def _members(n: int) -> list[Entry]:
     return [Entry(f"{i:04d}.flac", b"x") for i in range(n)]
 
 

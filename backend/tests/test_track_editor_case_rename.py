@@ -12,12 +12,14 @@ from typing import NoReturn
 
 import pytest
 
+from app.models.track import Track
 from app.services import master_replace
 from app.services import metadata as metadata_mod
 from app.services import track_editor as track_editor_mod
 from app.services.file_ops import MoveResult
 from app.services.track_edit import WriteMode
 from app.services.track_editor import TrackEditor, reconcile_journal
+from tests.database_fixtures import OwnedTestDatabase
 from tests.rows import must
 from tests.track_editor_fixtures import _add_track, _db, _lib, _make_audio
 
@@ -45,7 +47,9 @@ def cs_tmp(tmp_path: Path) -> Path:
     return tmp_path
 
 
-def _world(tmp_path, artist, album, parts):
+def _world(
+    tmp_path: Path, artist: str, album: str, parts: tuple[str, str]
+) -> tuple[Path, Path, OwnedTestDatabase, Track]:
     library = tmp_path / "music"
     audio = library.joinpath("owner", *parts, "song.m4a")
     _make_audio(audio, title="T", artist=artist, album=album)
@@ -54,8 +58,14 @@ def _world(tmp_path, artist, album, parts):
     return library, audio, db, track
 
 
-def _edit(db, library, track_uuid, fields, mode=WriteMode.db_and_master) -> tuple[int, bool]:
-    rev = db.get_track_by_uuid(track_uuid).revision
+def _edit(
+    db: OwnedTestDatabase,
+    library: Path,
+    track_uuid: str,
+    fields: dict[str, str],
+    mode: WriteMode = WriteMode.db_and_master,
+) -> tuple[int, bool]:
+    rev = must(db.get_track_by_uuid(track_uuid)).revision
     return TrackEditor(library, library / ".staging").apply_edit(
         _lib(db), track_uuid, fields, rev, mode
     )
@@ -65,7 +75,7 @@ def _names(directory: Path) -> list[str]:
     return sorted(p.name for p in directory.iterdir())
 
 
-def _assert_clean(db, library) -> None:
+def _assert_clean(db: OwnedTestDatabase, library: Path) -> None:
     assert db.list_journal_entries() == []
     staging = library / ".staging"
     assert not staging.exists() or list(staging.iterdir()) == []
@@ -85,7 +95,11 @@ def _assert_clean(db, library) -> None:
     ids=["artist-only", "album-only", "both"],
 )
 def test_a_case_only_edit_is_written_in_place(
-    ci_tmp: Path, fields, parts, expect_artist: str, expect_album: str
+    ci_tmp: Path,
+    fields: dict[str, str],
+    parts: tuple[str, str],
+    expect_artist: str,
+    expect_album: str,
 ) -> None:
     old_artist, old_album = parts
     library, audio, db, track = _world(ci_tmp, old_artist, old_album, parts)
@@ -163,7 +177,7 @@ def test_a_forced_case_only_relocate_never_deletes_the_new_master(
     library, _audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
     monkeypatch.setattr(track_editor_mod, "_another_spelling_of", lambda dest, source: False)
 
-    def unchecked_move(file_path, destination_path) -> MoveResult:
+    def unchecked_move(file_path: Path, destination_path: Path) -> MoveResult:
         destination_path.parent.mkdir(parents=True, exist_ok=True)
         file_path.replace(destination_path)
         return MoveResult(moved=True)
@@ -199,7 +213,7 @@ def test_a_crash_before_the_in_place_replace_is_finished_by_recovery(
     library, audio, db, track = _world(ci_tmp, "metallica", "Album", ("metallica", "Album"))
     real_replace = track_editor_mod.os.replace
 
-    def crash(src, dst) -> NoReturn:
+    def crash(src: object, dst: object) -> NoReturn:
         raise OSError("simulated crash before the replace")
 
     monkeypatch.setattr(track_editor_mod.os, "replace", crash)

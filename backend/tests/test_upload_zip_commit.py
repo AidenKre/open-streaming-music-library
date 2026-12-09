@@ -4,10 +4,13 @@ route and the same commit worker as a single-file item, from its own staged
 source inside its owner's folder."""
 
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from httpx import Response
 
+from app.database.database import Database
 from tests.conftest import AppClient
 from tests.identity_worker_fixtures import sql
 from tests.upload_commit_fixtures import make_commit_worker
@@ -16,6 +19,9 @@ from tests.upload_zip_fixtures import Entry, children_of, make_expander, stage_z
 
 NOW = 1_700_000_000
 A, B = bytes(range(40)), bytes(range(100, 130))
+
+
+type _Env = tuple[AppClient, Database, Path, dict]
 
 
 class _StubSource:
@@ -29,7 +35,7 @@ class _StubSource:
 
 
 @pytest.fixture
-def env(client: AppClient, tmp_path: Path):
+def env(client: AppClient, tmp_path: Path) -> Iterator[_Env]:
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     root.mkdir(parents=True, exist_ok=True)
@@ -51,7 +57,7 @@ def env(client: AppClient, tmp_path: Path):
     client.app.state.upload_sources.pop("upload_import", None)
 
 
-def _commit(client, item_uuid):
+def _commit(client: AppClient, item_uuid: object) -> Response:
     return client.post(
         f"/tracks/uploads/items/{item_uuid}/commit",
         json={
@@ -64,7 +70,7 @@ def _commit(client, item_uuid):
     )
 
 
-def test_a_review_ready_child_is_committed_like_a_single_file(env) -> None:
+def test_a_review_ready_child_is_committed_like_a_single_file(env: _Env) -> None:
     client, db, root, staged = env
     kids = children_of(db, staged)
     assert [k["state"] for k in kids] == ["review_ready", "review_ready"]
@@ -102,7 +108,7 @@ def test_a_review_ready_child_is_committed_like_a_single_file(env) -> None:
     assert item_row(db, staged)["state"] == "expanded"
 
 
-def test_an_expanded_parent_itself_is_not_committable(env) -> None:
+def test_an_expanded_parent_itself_is_not_committable(env: _Env) -> None:
     client, _, _, staged = env
 
     response = _commit(client, staged["item_uuid"])

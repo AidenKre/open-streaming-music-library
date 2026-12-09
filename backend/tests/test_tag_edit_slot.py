@@ -11,11 +11,13 @@ database-only gives its slot back at once, and every path releases it.
 import json
 import threading
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as wait_for
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TypedDict, Unpack
 
+import httpx
 import pytest
 
 from app.database import RevisionConflict, TrackNotFound, TrackPendingDeletion
@@ -25,14 +27,19 @@ from app.services import track_editor as track_editor_module
 from app.services.storage_ledger import InsufficientStorage
 from app.services.track_edit_errors import TagEditDiskFull
 from app.services.track_editor import NameInUse, TrackEditor
-from app.services.work_pool import WorkLevel
-from tests.conftest import OpenAppClient
+from app.services.work_pool import Slot, WorkLevel, WorkPool
+from tests.conftest import AppClient, OpenAppClient
 from tests.manual_clock import ManualClock
-from tests.pool_rig import spy_pool_condition
+from tests.pool_rig import PoolConditionSpy, spy_pool_condition
 from tests.rows import MARKER, library_track, must
 from tests.upload_commit_fixtures import FakeTagWriter
 
 ANSWER_KEYS_FILE = Path(__file__).parent / "contracts" / "answer_keys.json"
+
+
+class _ApplyOptions(TypedDict, total=False):
+    slot: Slot | None
+
 
 BUSY_BODY = {
     "detail": {
@@ -44,7 +51,9 @@ BUSY_BODY = {
 }
 
 
-def _add_track(client, path, *, codec="aac", write=None) -> Track:
+def _add_track(
+    client: AppClient, path: Path, *, codec: str = "aac", write: bytes | None = None
+) -> Track:
     return library_track(
         client.app.state.admin_library,
         path,
@@ -62,28 +71,30 @@ def _add_track(client, path, *, codec="aac", write=None) -> Track:
     )
 
 
-def _add_audio_track(client, tmp_path) -> Track:
+def _add_audio_track(client: AppClient, tmp_path: Path) -> Track:
     path = tmp_path / "music" / "admin" / "Art" / "song.m4a"
     return _add_track(client, path, write=MARKER)
 
 
-def _master_edit(client, track_uuid, revision=1, title="New"):
+def _master_edit(
+    client: AppClient, track_uuid: str, revision: int = 1, title: str = "New"
+) -> httpx.Response:
     return client.patch(
         f"/tracks/{track_uuid}",
         json={"base_revision": revision, "write_mode": "db_and_master", "title": title},
     )
 
 
-def _waiting_edits(pool):
+def _waiting_edits(pool: WorkPool) -> int:
     return pool.snapshot().waiting.get((WorkLevel.INTERACTIVE, "tag_edit"), 0)
 
 
-def _record_acquires(monkeypatch, pool):
+def _record_acquires(monkeypatch: pytest.MonkeyPatch, pool: WorkPool) -> list[object]:
     """Wrap the app's pool: each request is recorded with its source."""
     sources = []
-    real = pool.acquire
+    real: Callable[..., Slot | None] = pool.acquire
 
-    def acquire(level, **kwargs):
+    def acquire(level: WorkLevel | Callable[[], WorkLevel | None], **kwargs: object) -> Slot | None:
         sources.append(kwargs["source"])
         return real(level, **kwargs)
 
@@ -91,7 +102,9 @@ def _record_acquires(monkeypatch, pool):
     return sources
 
 
-def _watch_the_pool_wait(monkeypatch, pool):
+def _watch_the_pool_wait(
+    monkeypatch: pytest.MonkeyPatch, pool: WorkPool
+) -> tuple[ManualClock, PoolConditionSpy, list[float | None]]:
     """The pool's clock stands still at 0 and its condition is spied on: a
     waiting request sets ``entered`` and is woken by a notification only.
     Returns the clock, the spy and the timeouts the pool asked the condition
@@ -99,10 +112,10 @@ def _watch_the_pool_wait(monkeypatch, pool):
     clock = ManualClock(now=0.0)
     monkeypatch.setattr(pool, "_clock", clock)
     spy = spy_pool_condition(pool)
-    asked = []
+    asked: list[float | None] = []
     spied_wait = spy.wait
 
-    def wait(timeout=None) -> bool:
+    def wait(timeout: float | None = None) -> bool:
         asked.append(timeout)
         return spied_wait(timeout)
 
@@ -123,7 +136,7 @@ def test_an_edit_at_budget_zero_runs(
         editor = client.app.state.track_editor
         real_apply = editor.apply_edit
 
-        def apply_edit(*args, **kwargs):
+        def apply_edit(*args: object, **kwargs: Unpack[_ApplyOptions]) -> tuple[int, bool]:
             slot = kwargs.get("slot")
             seen["slot"] = slot
             seen["level"] = None if slot is None else slot.level
@@ -213,7 +226,7 @@ def test_at_a_hard_maximum_of_one_an_edit_behind_a_running_conversion_answers_se
         assert pool.hard_maximum == 1
         converting, finish = threading.Event(), threading.Event()
 
-        def conversion(slot) -> None:
+        def conversion(slot: object) -> None:
             converting.set()
             finish.wait(10)
 
@@ -324,7 +337,7 @@ def test_an_edit_that_turns_out_database_only_releases_its_slot_at_once(
         database = client.app.state.database
         real_write = database.apply_track_metadata_edit
 
-        def write(*args, **kwargs):
+        def write(*args: object, **kwargs: object) -> object:
             running_at_write.append(pool.running)
             return real_write(*args, **kwargs)
 
@@ -372,13 +385,18 @@ _SOME = "00000000-0000-4000-8000-000000000001"
     ],
 )
 def test_every_error_path_releases_the_slot(
-    raised, status: int | None, monkeypatch: pytest.MonkeyPatch, open_app_client: OpenAppClient
+    raised: BaseException,
+    status: int | None,
+    monkeypatch: pytest.MonkeyPatch,
+    open_app_client: OpenAppClient,
 ) -> None:
     with open_app_client() as client:
         pool = client.app.state.work_pool
         handed = []
 
-        def apply_edit(self, *args, slot=None, **kwargs) -> NoReturn:
+        def apply_edit(
+            self: TrackEditor, *args: object, slot: Slot | None = None, **kwargs: object
+        ) -> NoReturn:
             handed.append((slot, must(slot).released, pool.running))
             raise raised
 

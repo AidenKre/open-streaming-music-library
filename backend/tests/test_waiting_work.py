@@ -29,10 +29,10 @@ class Disk:
     """Free bytes per directory; a directory set to an exception raises it."""
 
     def __init__(self) -> None:
-        self.free = {}
-        self.asked = []
+        self.free: dict[Path, int | BaseException] = {}
+        self.asked: list[Path] = []
 
-    def __call__(self, path) -> _Usage:
+    def __call__(self, path: Path) -> _Usage:
         self.asked.append(path)
         value = self.free[path]
         if isinstance(value, BaseException):
@@ -41,7 +41,7 @@ class Disk:
 
 
 class HandBack:
-    def __init__(self, fail=False) -> None:
+    def __init__(self, fail: bool = False) -> None:
         self.calls = 0
         self.fail = fail
 
@@ -66,7 +66,7 @@ def work(clock: Clock, disk: Disk) -> WaitingWork:
     return WaitingWork(clock=clock, reader=disk)
 
 
-def _lines(caplog, text):
+def _lines(caplog: pytest.LogCaptureFixture, text: str) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.name == OPERATOR and r.getMessage() == text]
 
 
@@ -111,7 +111,7 @@ def test_not_enough_and_unknown_keep_waiting_with_no_second_line(
     disk: Disk,
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
-    free,
+    free: int | OSError,
 ) -> None:
     disk.free[tmp_path] = free
     back = HandBack()
@@ -321,7 +321,7 @@ def test_an_entry_is_stamped_at_its_own_look_not_at_the_start_of_the_pass(
     disk.free[other] = 5
     first_reader = disk.__call__
 
-    def reader(path) -> _Usage:
+    def reader(path: Path) -> _Usage:
         if path == slow:
             clock.now += 5 * LOOK_INTERVAL_S  # a look that hangs for a long time
         return first_reader(path)
@@ -416,7 +416,7 @@ def test_a_look_that_hangs_holds_neither_the_tick_nor_a_registration(
     entered, release = threading.Event(), threading.Event()
     seen = []
 
-    def hanging(path) -> _Usage:
+    def hanging(path: object) -> _Usage:
         seen.append(threading.current_thread())
         entered.set()
         release.wait(5)
@@ -462,7 +462,7 @@ def test_a_list_whose_look_hangs_at_the_stop_is_left_behind_with_one_line(
 ) -> None:
     entered, release = threading.Event(), threading.Event()
 
-    def hanging(path) -> _Usage:
+    def hanging(path: object) -> _Usage:
         entered.set()
         release.wait(5)
         return _Usage(10**12, 0, 10**9)
@@ -538,7 +538,7 @@ def test_a_failing_room_question_keeps_its_entry_and_the_pass_goes_on(
 def test_the_room_question_is_asked_outside_the_lists_lock(clock: Clock, tmp_path: Path) -> None:
     held = []
 
-    def reader(path) -> _Usage:
+    def reader(path: object) -> _Usage:
         held.append(work._lock.locked())
         return _Usage(10**12, 0, 10**9)
 
@@ -603,7 +603,7 @@ def test_again_for_another_version_ends_the_old_wait(work: WaitingWork, clock: C
 def test_a_close_during_a_pass_asks_no_further_room_question(clock: Clock, tmp_path: Path) -> None:
     asked = []
 
-    def reader(path) -> _Usage:
+    def reader(path: Path) -> _Usage:
         asked.append(path)
         if len(asked) == 1:
             work.close()  # the stop arrives while the first look is out

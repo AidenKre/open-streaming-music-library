@@ -8,7 +8,7 @@ import pytest
 from app.database.core import tag_match_key
 
 
-def _matches(left, right) -> bool:
+def _matches(left: str | None, right: str | None) -> bool:
     return tag_match_key(left) == tag_match_key(right)
 
 

@@ -4,14 +4,15 @@ lower it at once."""
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
 import pytest
 
-from app.services.encoder_coordinator import EncoderCoordinator
+from app.services.encoder_coordinator import EncoderCoordinator, TranscodeFn
 from app.services.load_probe import LoadProbe
-from app.services.work_pool import WorkLevel, WorkPool, base_budget, budget_from
+from app.services.work_pool import Slot, WorkLevel, WorkPool, base_budget, budget_from
 from tests.conftest import ConfigureApp, OpenAppClient
 from tests.encoder_pool_fixtures import stop_every_encoder_pool  # noqa: F401  (autouse fixture)
 from tests.rows import must
@@ -19,15 +20,15 @@ from tests.test_encoder_coordinator import ADMIN_OWNER, _make_coordinator
 from tests.test_streaming_quality import _add_track_with_file, _install_fake_coordinator
 
 
-class _SetProbe:
+class _SetProbe(LoadProbe):
     """A load probe whose reading the test sets."""
 
     works = True
 
-    def __init__(self, load=0.0) -> None:
+    def __init__(self, load: float = 0.0) -> None:
         self.load = load
 
-    def other_load(self, own, hard_max) -> float:
+    def other_load(self, own: float, hard_max: int) -> float:
         return self.load
 
 
@@ -35,27 +36,27 @@ def _never() -> bool:
     return False
 
 
-def _wait_until(predicate, timeout_s=5.0) -> None:
+def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
     deadline = time.monotonic() + timeout_s
     while not predicate():
         assert time.monotonic() < deadline, "the condition never held within the time-out"
         threading.Event().wait(0.002)
 
 
-class _Probe:
+class _Probe(LoadProbe):
     """A load probe that reads no other load."""
 
     works = True
 
-    def other_load(self, own, hard_max) -> float:
+    def other_load(self, own: float, hard_max: int) -> float:
         return 0.0
 
 
-def _waiting_bulk(pool) -> int:
+def _waiting_bulk(pool: WorkPool) -> int:
     return sum(n for (level, _), n in pool.snapshot().waiting.items() if level is WorkLevel.BULK)
 
 
-def _bulk_waiter(pool, granted) -> threading.Thread:
+def _bulk_waiter(pool: WorkPool, granted: list[Slot | None]) -> threading.Thread:
     def run() -> None:
         slot = pool.acquire(WorkLevel.BULK, source="identity", should_stop=_never)
         granted.append(slot)
@@ -132,16 +133,16 @@ def test_budget_from_is_the_base_less_playback_and_the_rounded_load(
     assert budget_from(base, playback, other_load, hard_max) == expected
 
 
-def _adaptive_pool(hard_maximum, base, probe) -> WorkPool:
+def _adaptive_pool(hard_maximum: int, base: int, probe: "_SetProbe | _FailingProbe") -> WorkPool:
     return WorkPool(hard_maximum=hard_maximum, base_budget=base, load_probe=probe, adaptive=True)
 
 
-class _FailingProbe:
+class _FailingProbe(LoadProbe):
     """A load probe that cannot read the load: it answers 0.0 and says it does not work."""
 
     works = False
 
-    def other_load(self, own, hard_max) -> float:
+    def other_load(self, own: float, hard_max: int) -> float:
         self.works = False
         return 0.0
 
@@ -340,10 +341,10 @@ def test_the_adaptive_setting_off_builds_a_fixed_pool(open_app_client: OpenAppCl
         assert client.app.state.work_pool.snapshot().adaptive is False
 
 
-def _recording_transcode(pool, seen):
+def _recording_transcode(pool: WorkPool, seen: list[tuple[int, int]]) -> TranscodeFn:
     """A transcode that notes what the pool says while it runs."""
 
-    def transcode(src, dst, bitrate, options=None) -> bool:
+    def transcode(src: object, dst: Path, bitrate: object, options: object | None = None) -> bool:
         seen.append((pool.playback, pool.budget))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"ENCODED" * 10)
@@ -399,7 +400,9 @@ def test_a_stream_is_counted_as_playback_while_its_encode_runs(
         assert pool.playback == 0
 
 
-def _pool_and_coordinator(tmp_path, seen, hard_maximum) -> tuple[WorkPool, EncoderCoordinator]:
+def _pool_and_coordinator(
+    tmp_path: Path, seen: list[tuple[int, int]], hard_maximum: int
+) -> tuple[WorkPool, EncoderCoordinator]:
     pool = _adaptive_pool(hard_maximum, hard_maximum, _SetProbe(0.0))
     coordinator = _make_coordinator(tmp_path, transcode_fn=_recording_transcode(pool, seen))
     coordinator.pool = pool
@@ -439,7 +442,7 @@ def test_a_prefetch_is_counted_as_playback_while_it_runs(tmp_path: Path, hard_ma
         pool.close()
 
 
-def _work_pool_lines(caplog):
+def _work_pool_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.getMessage().startswith("Work pool:")]
 
 
@@ -481,9 +484,9 @@ def test_a_failing_probe_at_start_logs_the_one_info_line_and_the_next_failing_re
     from fastapi.testclient import TestClient
 
     main = configure_app(env={"WORK_POOL_MAX_SLOTS": "1"})
-    probes = []
+    probes: list[LoadProbe] = []
 
-    def make_probe():
+    def make_probe() -> LoadProbe:
         probes.append(LoadProbe(loadavg=_failing_load_average))
         return probes[0]
 

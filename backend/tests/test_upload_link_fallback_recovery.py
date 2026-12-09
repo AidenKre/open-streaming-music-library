@@ -7,6 +7,7 @@ the temp and then the record before the row goes."""
 import errno
 import os
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -38,18 +39,20 @@ def world(recovery_world: World) -> World:
     return recovery_world
 
 
-def _refuse(monkeypatch, err) -> None:
-    def link(src, dst, *args, **kwargs) -> NoReturn:
+def _refuse(monkeypatch: pytest.MonkeyPatch, err: int) -> None:
+    def link(src: object, dst: object, *args: object, **kwargs: object) -> NoReturn:
         raise OSError(err, os.strerror(err))
 
     monkeypatch.setattr(organizer.os, "link", link)
 
 
-def _record(commit) -> Path:
+def _record(commit: dict) -> Path:
     return Path(str(commit["work"]) + ".place")
 
 
-def _moved_by_fallback(db, music, *, final_bytes=None):
+def _moved_by_fallback(
+    db: OwnedTestDatabase, music: Path, *, final_bytes: bytes | None = None
+) -> tuple[dict, Path]:
     """A prepared journal in the owner's library whose record was written and
     whose work file was then renamed at the final name (or, with
     ``final_bytes``, whose final name holds other bytes): the state a crash
@@ -116,9 +119,9 @@ def test_startup_leaves_a_final_it_cannot_read(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     commit, final = _moved_by_fallback(db, music)
-    real_open = os.open
+    real_open: Callable[..., int] = os.open
 
-    def deny(path, *args, **kwargs) -> int:
+    def deny(path: str | os.PathLike[str], *args: object, **kwargs: object) -> int:
         if Path(path) == final:
             raise PermissionError(errno.EACCES, "denied")
         return real_open(path, *args, **kwargs)
@@ -194,10 +197,10 @@ def test_a_recovered_failure_removes_a_moved_file_its_record_proves(
 
 
 class _FailsFirst:
-    def __init__(self, real, times=1) -> None:
+    def __init__(self, real: Callable[..., object], times: int = 1) -> None:
         self.real, self.times, self.calls = real, times, 0
 
-    def __call__(self, **kwargs):
+    def __call__(self, **kwargs: object) -> object:
         self.calls += 1
         if self.calls <= self.times:
             raise sqlite3.OperationalError("database is locked")
@@ -255,9 +258,9 @@ def test_a_record_that_cannot_be_removed_keeps_the_row(
     _refuse(monkeypatch, errno.ENOTSUP)
     assert world.worker().process_one() == "imported"
     record = _record(commit)
-    real_unlink = os.unlink
+    real_unlink: Callable[..., None] = os.unlink
 
-    def unlink(path, *args, **kwargs) -> None:
+    def unlink(path: str | os.PathLike[str], *args: object, **kwargs: object) -> None:
         if Path(path) == record:
             raise PermissionError(errno.EACCES, "denied")
         return real_unlink(path, *args, **kwargs)

@@ -6,8 +6,10 @@ no image named by nothing. Art the journal recorded as shared (not created) is
 never released."""
 
 import sqlite3
+from collections.abc import Callable
 from io import BytesIO
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -36,7 +38,7 @@ def _halves(direction: str) -> bytes:
 FIRST, SECOND = _halves("top"), _halves("left")
 
 
-def _imported_art(db, commit):
+def _imported_art(db: OwnedTestDatabase, commit: dict) -> int | None:
     assert item_row(db, commit)["state"] == "imported"
     [meta] = sql(db, "SELECT cover_art_id FROM trackmetadata WHERE uuid_id = ?", (commit["track"],))
     return meta["cover_art_id"]
@@ -96,9 +98,9 @@ def test_a_crash_while_the_rerun_gives_back_earlier_art_leaves_none_named_by_not
     [earlier] = art_ids(db)
 
     second = World(db, music, image=SECOND)
-    real = second.cover_art.release_for_commit
+    real: Callable[..., bool] = second.cover_art.release_for_commit
 
-    def crashing_release(cover_art_id, **kwargs) -> bool:
+    def crashing_release(cover_art_id: int, **kwargs: object) -> bool:
         if cover_art_id == earlier:
             if crash == "after":
                 real(cover_art_id, **kwargs)
@@ -148,7 +150,7 @@ def test_a_shutdown_during_the_reruns_extraction_after_the_give_back_leaves_none
     second = World(db, music, image=SECOND)
     worker = None
 
-    def killed_extraction(path, **kwargs) -> None:
+    def killed_extraction(path: object, **kwargs: object) -> None:
         must(worker).request_stop()  # the shutdown arrives while the art is read
         return  # a killed extraction reads no picture
 
@@ -176,15 +178,24 @@ def test_a_shutdown_during_the_reruns_extraction_after_the_give_back_leaves_none
     assert art is not None and art_ids(db) == [art]
 
 
+class _ArtJournal(TypedDict):
+    owner_id: int
+    operation_uuid: str
+    boot_id: str
+    cover_art_id: int | None
+    cover_art_created: bool
+    now: int
+
+
 class _ArtJournalFails(Database):
     """The database, except that journaling a newly registered image fails
     (``raises``) or finds the lease gone (answers False)."""
 
-    def __init__(self, db, how) -> None:
+    def __init__(self, db: OwnedTestDatabase, how: str) -> None:
         super().__init__(db.context)
         self._how = how
 
-    def record_upload_commit_art(self, **kwargs) -> bool:
+    def record_upload_commit_art(self, **kwargs: Unpack[_ArtJournal]) -> bool:
         if kwargs["cover_art_id"] is None:
             return super().record_upload_commit_art(**kwargs)
         if self._how == "raises":
@@ -267,7 +278,7 @@ def test_shared_art_the_journal_did_not_create_is_never_released(
     second.restart()
 
     art = _imported_art(db, commit)
-    assert sorted(art_ids(db)) == sorted([shared, art])
+    assert sorted(art_ids(db)) == sorted([shared, must(art)])
 
 
 def test_adopted_art_the_rerun_no_longer_finds_is_released_after_the_import(

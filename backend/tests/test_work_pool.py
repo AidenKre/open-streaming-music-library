@@ -3,6 +3,7 @@ import logging
 import threading
 import time
 import tokenize
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn, Self
 
@@ -13,8 +14,10 @@ from app.services.work_pool import (
     BUSY_RETRY_S,
     SOURCES,
     WIDE_DECODE_SLOTS,
+    LevelOf,
     Slot,
     SourceLevel,
+    Stop,
     WorkLevel,
     WorkPool,
     base_budget,
@@ -25,7 +28,7 @@ from tests.conftest import acquire_on_own_thread
 from tests.rows import must
 
 
-def _warnings(caplog):
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
 
 
@@ -183,7 +186,7 @@ def _never() -> bool:
     return False
 
 
-def _pool(hard_max, budget=None) -> WorkPool:
+def _pool(hard_max: int, budget: int | None = None) -> WorkPool:
     return WorkPool(
         hard_maximum=hard_max,
         base_budget=base_budget(None, hard_max) if budget is None else budget,
@@ -191,14 +194,14 @@ def _pool(hard_max, budget=None) -> WorkPool:
     )
 
 
-def _wait_until(predicate, timeout_s=5.0) -> None:
+def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
     deadline = time.monotonic() + timeout_s
     while not predicate():
         assert time.monotonic() < deadline, "condition not reached in time"
         threading.Event().wait(0.002)
 
 
-def _waiting(pool) -> int:
+def _waiting(pool: WorkPool) -> int:
     return sum(len(q) for queues in pool._queues.values() for q in queues.values())
 
 
@@ -206,9 +209,16 @@ class _Waiter:
     """A thread that asks the pool for a slot and holds it until told to let go."""
 
     def __init__(
-        self, pool, name, order, *, source="upload_check", level=WorkLevel.BULK, slots=1
+        self,
+        pool: WorkPool,
+        name: str,
+        order: list[str],
+        *,
+        source: str = "upload_check",
+        level: WorkLevel | LevelOf = WorkLevel.BULK,
+        slots: int = 1,
     ) -> None:
-        self.slot = None
+        self.slot: Slot | None = None
         self.let_go = threading.Event()
         self.stop = threading.Event()
 
@@ -351,7 +361,15 @@ def test_a_finished_release_is_counted_for_its_source_and_level(hard_max: int) -
     assert snapshot.finished["upload_check"] == 3
 
 
-def _queue(pool, order, waiters, name, level, source, slots=1) -> _Waiter:
+def _queue(
+    pool: WorkPool,
+    order: list[str],
+    waiters: dict[str, _Waiter],
+    name: str,
+    level: WorkLevel | LevelOf,
+    source: str,
+    slots: int = 1,
+) -> _Waiter:
     """Start a waiter and return once its request is queued or granted."""
     before = _waiting(pool) + len(order)
     waiter = _Waiter(pool, name, order, source=source, level=level, slots=slots).start()
@@ -360,12 +378,12 @@ def _queue(pool, order, waiters, name, level, source, slots=1) -> _Waiter:
     return waiter
 
 
-def _let_go(pool, waiters, name) -> None:
+def _let_go(pool: WorkPool, waiters: dict[str, _Waiter], name: str) -> None:
     waiters[name].let_go.set()
-    _wait_until(lambda: waiters[name].slot.released)
+    _wait_until(lambda: must(waiters[name].slot).released)
 
 
-def _end_all(waiters) -> None:
+def _end_all(waiters: dict[str, _Waiter]) -> None:
     for waiter in waiters.values():
         waiter.end()
 
@@ -656,10 +674,10 @@ def test_hand_walked_queue_three_budget_one_dropping_to_zero_with_a_wide_head() 
 class _Level:
     """A level that a test turns while a request waits."""
 
-    def __init__(self, level) -> None:
-        self.value = level
+    def __init__(self, level: WorkLevel | None) -> None:
+        self.value: WorkLevel | None = level
 
-    def __call__(self):
+    def __call__(self) -> WorkLevel | None:
         return self.value
 
 
@@ -733,8 +751,15 @@ class _Clock:
 class _Asker:
     """A thread waiting in ``acquire``; ``result`` holds what it returned."""
 
-    def __init__(self, pool, *, level=WorkLevel.BULK, should_stop=_never, timeout_s=None) -> None:
-        self.result = []
+    def __init__(
+        self,
+        pool: WorkPool,
+        *,
+        level: WorkLevel | LevelOf = WorkLevel.BULK,
+        should_stop: Stop = _never,
+        timeout_s: float | None = None,
+    ) -> None:
+        self.result: list[Slot | None] = []
 
         def run() -> None:
             self.result.append(
@@ -851,7 +876,7 @@ def test_a_grant_that_lands_while_should_stop_runs_is_returned(hard_max: int) ->
     assert pool.running == 0
 
 
-def _acquire_raising(pool, should_stop):
+def _acquire_raising(pool: WorkPool, should_stop: Stop) -> list[RuntimeError]:
     """Ask for a bulk slot on another thread; answers what the call raised."""
     raised = []
 
@@ -940,12 +965,12 @@ def test_a_request_granted_before_its_time_out_keeps_its_slot(hard_max: int) -> 
 class _Query:
     """The read query of a source: answers ``value``, or raises when ``fail`` is set."""
 
-    def __init__(self, value) -> None:
-        self.value = value
+    def __init__(self, value: WorkLevel | None) -> None:
+        self.value: WorkLevel | None = value
         self.fail = False
         self.calls = 0
 
-    def __call__(self):
+    def __call__(self) -> WorkLevel | None:
         self.calls += 1
         if self.fail:
             raise RuntimeError("database is locked")
@@ -1034,11 +1059,11 @@ def test_refresh_moves_a_waiting_request_to_its_new_level_at_once(hard_max: int)
 class _RaisingLevel:
     """A level callable that answers ``value`` until ``fail`` is set, then raises."""
 
-    def __init__(self, value) -> None:
-        self.value = value
+    def __init__(self, value: WorkLevel | None) -> None:
+        self.value: WorkLevel | None = value
         self.fail = False
 
-    def __call__(self):
+    def __call__(self) -> WorkLevel | None:
         if self.fail:
             raise RuntimeError("level not readable")
         return self.value
@@ -1192,7 +1217,7 @@ def test_the_fixed_levels_are_those_written_out_here() -> None:
 
 
 @pytest.mark.parametrize("kind", sorted(_FIXED_LEVELS))
-def test_a_fixed_kind_is_granted_at_its_defined_level(kind) -> None:
+def test_a_fixed_kind_is_granted_at_its_defined_level(kind: str) -> None:
     pool = _pool(4)
     slot = must(work_pool.acquire_for(pool, kind, should_stop=_never))
     try:
@@ -1259,7 +1284,7 @@ def test_a_per_request_kind_is_granted_at_the_level_it_asks() -> None:
     ],
 )
 def test_the_kind_layer_refuses_a_wrong_missing_or_unknown_level_or_kind(
-    kind: str, level, refusal: str
+    kind: str, level: WorkLevel | None, refusal: str
 ) -> None:
     pool = _pool(4)
     with pytest.raises(ValueError, match=refusal):
@@ -1273,9 +1298,9 @@ def test_the_kind_layer_refuses_a_wrong_missing_or_unknown_level_or_kind(
 def test_a_name_and_the_enum_are_the_same_request() -> None:
     pool = _pool(4)
     asked = []
-    real = pool.acquire
+    real: Callable[..., Slot | None] = pool.acquire
 
-    def acquire(level, **kwargs) -> Slot | None:
+    def acquire(level: WorkLevel, **kwargs: object) -> Slot | None:
         asked.append((level, type(kwargs["source"]), kwargs))
         return real(level, **kwargs)
 

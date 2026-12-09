@@ -3,6 +3,7 @@ inspection and for the unpacking together."""
 
 import sqlite3
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import NoReturn
 
@@ -25,9 +26,9 @@ def test_one_run_builds_one_zipfile_for_inspection_and_unpacking(
     )
     worker = zip_worker(db, root, tmp_path, expander=make_expander(db, root, tmp_path))
     constructed = []
-    real_init = zipfile.ZipFile.__init__
+    real_init: Callable[..., None] = zipfile.ZipFile.__init__
 
-    def counting_init(self, *args, **kwargs) -> None:
+    def counting_init(self: zipfile.ZipFile, *args: object, **kwargs: object) -> None:
         constructed.append(args[0])
         real_init(self, *args, **kwargs)
 
@@ -61,7 +62,7 @@ def test_an_archive_pushed_out_of_the_busy_cache_has_its_kept_files_removed(
         for _ in range(3)
     ]
 
-    def always_busy(**kw) -> NoReturn:
+    def always_busy(**kw: object) -> NoReturn:
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(db, "finish_upload_expansion", always_busy)

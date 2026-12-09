@@ -28,7 +28,7 @@ from tests.upload_publish_fixtures import make_publisher, prepared_commit, track
 from tests.upload_validation_fixtures import item_row
 
 
-def _journal(db, commit, *, state, final) -> None:
+def _journal(db: OwnedTestDatabase, commit: dict, *, state: str, final: Path) -> None:
     sql(
         db,
         "UPDATE upload_commit_journal SET state = ?, final_path = ?"
@@ -37,7 +37,9 @@ def _journal(db, commit, *, state, final) -> None:
     )
 
 
-def _commit_with_linked_final(db, music, *, state, link="name"):
+def _commit_with_linked_final(
+    db: OwnedTestDatabase, music: Path, *, state: str, link: str = "name"
+) -> tuple[dict, Path, Path]:
     """A journal in ``state`` whose final name inside the owner's library leads,
     through a symbolic link (the name itself, or its folder), to another file
     inside the same library: a track's master that is not this operation's."""
@@ -58,7 +60,7 @@ def _commit_with_linked_final(db, music, *, state, link="name"):
     return commit, final, master
 
 
-def _assert_untouched(final, master) -> None:
+def _assert_untouched(final: Path, master: Path) -> None:
     assert os.path.lexists(final)
     assert master.read_bytes() == b"someone else's master"
 
@@ -181,7 +183,9 @@ def test_the_refusal_is_final_and_names_what_was_found_for_the_operator(
     assert str(music) not in line
 
 
-def _refused_publish(db, music, caplog, commit):
+def _refused_publish(
+    db: OwnedTestDatabase, music: Path, caplog: pytest.LogCaptureFixture, commit: dict
+) -> tuple[tuple[object, object], list[str]]:
     with caplog.at_level("WARNING", logger="uvicorn.error"):
         assert make_publisher(db, music)(journal(db, commit)) == "failed"
     item = item_row(db, commit)
@@ -193,7 +197,7 @@ def _refused_publish(db, music, caplog, commit):
     return (item["error_code"], item["error_retryable"]), lines
 
 
-def _moved_commit(db, music):
+def _moved_commit(db: OwnedTestDatabase, music: Path) -> tuple[dict, Path]:
     commit = prepared_commit(db, music)
     Path(commit["work"]).write_bytes(b"audio-A")
     return commit, library_root(db, music, commit["owner_id"])
@@ -251,14 +255,14 @@ def test_a_library_folder_that_is_a_plain_file_is_a_final_refusal_naming_it(
 # folder. Only entries below the library folder may never be links.
 
 
-def _linked_library_folder(db, music, owner_id, target) -> Path:
+def _linked_library_folder(db: OwnedTestDatabase, music: Path, owner_id: int, target: Path) -> Path:
     root = library_root(db, music, owner_id)
     target.mkdir(parents=True, exist_ok=True)
     root.symlink_to(target, target_is_directory=True)
     return root
 
 
-def _import(db, music, staged):
+def _import(db: OwnedTestDatabase, music: Path, staged: dict) -> tuple[dict, object]:
     commit = accept(db, staged)
     worker = make_commit_worker(db, music, after_prepared=make_publisher(db, music))
     return commit, worker.process_one()

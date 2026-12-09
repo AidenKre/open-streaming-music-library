@@ -13,7 +13,12 @@ from tests.upload_test_fixtures import UploadApi
 
 
 class Env(UploadApi):
-    def accepted(self, journal_state="committing", item_state=None, **item_columns):
+    def accepted(
+        self,
+        journal_state: str = "committing",
+        item_state: object | None = None,
+        **item_columns: object,
+    ) -> dict:
         """A ready item with an accepted commit, its journal and item put in the given states."""
         staged = ready_item(self.db, self.root, owner_id=self.admin)
         commit = accept(self.db, staged)
@@ -33,10 +38,10 @@ class Env(UploadApi):
             )
         return commit
 
-    def delete(self, commit) -> Response:
+    def delete(self, commit: dict) -> Response:
         return self.client.delete(f"/tracks/uploads/items/{commit['item_uuid']}")
 
-    def snapshot(self, commit):
+    def snapshot(self, commit: dict) -> dict[str, list[dict]]:
         return {
             "item": sql(
                 self.db, "SELECT * FROM upload_items WHERE item_uuid = ?", (commit["item_uuid"],)
@@ -50,7 +55,7 @@ class Env(UploadApi):
             "tracks": sql(self.db, "SELECT * FROM tracks ORDER BY id"),
         }
 
-    def upload_source_rows(self, commit):
+    def upload_source_rows(self, commit: dict) -> list[dict]:
         return [
             r
             for r in reservations(self.db, self.admin)
@@ -63,7 +68,7 @@ def env(client: TestClient) -> Env:
     return Env(client)
 
 
-def _error(response):
+def _error(response: Response) -> object:
     return response.json()["detail"]["error"]
 
 

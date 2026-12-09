@@ -22,7 +22,7 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 
 
 class Env(UploadApi):
-    def item(self, state="review_ready", **columns):
+    def item(self, state: str = "review_ready", **columns: object) -> dict:
         staged = stage_item(self.db, self.root, owner_id=self.admin, state="review_ready")
         if state != "review_ready" or columns:
             names = ["state", *columns]
@@ -35,7 +35,7 @@ class Env(UploadApi):
             )
         return staged
 
-    def track(self, title="Airbag", owner_id=None) -> str:
+    def track(self, title: str = "Airbag", owner_id: int | None = None) -> str:
         track = add_track(
             self.db, self.root.parent / f"{uuid.uuid4()}.flac", owner_id=owner_id or self.admin
         )
@@ -54,7 +54,7 @@ def env(client: TestClient) -> Env:
     return Env(client)
 
 
-def entry(track_uuid, *, available, summary):
+def entry(track_uuid: str, *, available: bool, summary: object) -> dict[str, object]:
     return {
         "subject_kind": "library_track",
         "track_uuid": track_uuid,

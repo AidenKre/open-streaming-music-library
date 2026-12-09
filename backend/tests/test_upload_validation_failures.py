@@ -41,7 +41,7 @@ def root(uploads_root: Path) -> Path:
     return uploads_root
 
 
-def _error(row):
+def _error(row: dict) -> tuple[object, object, object]:
     return (row["state"], row["error_code"], row["error_retryable"])
 
 
@@ -89,7 +89,7 @@ def test_a_source_that_cannot_be_removed_stays_recorded_and_counted(
 ) -> None:
     staged = stage_item(db, root, content=b"abc")
 
-    def refuse(path) -> NoReturn:
+    def refuse(path: object) -> NoReturn:
         raise PermissionError("no")
 
     with monkeypatch.context() as scoped:
@@ -155,7 +155,7 @@ def test_a_database_error_at_the_finish_fails_the_item_retryably(
 ) -> None:
     staged = stage_item(db, root)
 
-    def broken(**kwargs) -> NoReturn:
+    def broken(**kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("disk I/O error")  # a busy database is a retry, not this
 
     monkeypatch.setattr(db, "finish_upload_validation", broken)
@@ -220,7 +220,7 @@ def test_a_finder_error_is_advisory_and_reported_as_a_failed_check(
 ) -> None:
     staged = stage_item(db, root)
 
-    def broken(*args, **kwargs) -> NoReturn:
+    def broken(*args: object, **kwargs: object) -> NoReturn:
         raise RuntimeError("finder broke")
 
     monkeypatch.setattr(upload_validation, "exact_upload_matches", broken)

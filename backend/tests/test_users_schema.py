@@ -25,7 +25,15 @@ def conn(tmp_path: Path) -> Iterator[sqlite3.Connection]:
     conn.close()
 
 
-def _user(conn, username="Sam", *, key=None, folder=None, admin=0, master=0):
+def _user(
+    conn: sqlite3.Connection,
+    username: str = "Sam",
+    *,
+    key: str | None = None,
+    folder: str | None = None,
+    admin: int = 0,
+    master: int = 0,
+) -> int | None:
     return conn.execute(
         "INSERT INTO users (username, username_key, password_hash, is_admin, "
         "is_master_admin, library_folder, created_at) VALUES (?, ?, 'h', ?, ?, ?, 1)",

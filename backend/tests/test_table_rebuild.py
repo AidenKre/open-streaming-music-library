@@ -9,9 +9,10 @@ and skip if already migrated; create-copy-drop-rename (caller's callback);
 
 import functools
 import sqlite3
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
-from typing import ClassVar, NoReturn
+from typing import TYPE_CHECKING, ClassVar, NoReturn, TypedDict, Unpack
 
 import pytest
 
@@ -21,6 +22,14 @@ from app.database.table_rebuild import (
     rebuild_tables,
 )
 
+if TYPE_CHECKING:
+    from _typeshed import SupportsLenAndGetItem
+
+
+class _ConnectionOptions(TypedDict, total=False):
+    isolation_level: None
+    factory: type[sqlite3.Connection]
+
 
 class _RecordingConnection(sqlite3.Connection):
     """Records the connection's FK mode at close time (the helper's own,
@@ -28,8 +37,8 @@ class _RecordingConnection(sqlite3.Connection):
 
     closed_fk_states: ClassVar[list] = []
 
-    def __init__(self, *args, **kwargs) -> None:
-        super().__init__(*args, **kwargs)
+    def __init__(self, database: str, **kwargs: Unpack[_ConnectionOptions]) -> None:
+        super().__init__(database, **kwargs)
         # Like the app's own connections (`Database._connection`), FK
         # enforcement starts ON, so "restore the prior mode" means ON.
         self.execute("PRAGMA foreign_keys=ON")
@@ -47,7 +56,7 @@ def recording_connect() -> partial[sqlite3.Connection]:
     return functools.partial(sqlite3.connect, factory=_RecordingConnection)
 
 
-def _make_db(path, *, version=1) -> None:
+def _make_db(path: Path, *, version: int = 1) -> None:
     conn = sqlite3.connect(path)
     conn.executescript(
         """
@@ -67,7 +76,7 @@ def _make_db(path, *, version=1) -> None:
     conn.close()
 
 
-def _rebuild_parent_autoincrement(conn) -> None:
+def _rebuild_parent_autoincrement(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE parent_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)"
     )
@@ -77,7 +86,7 @@ def _rebuild_parent_autoincrement(conn) -> None:
     conn.execute("CREATE INDEX idx_parent_name ON parent(name)")
 
 
-def _table_sql(path, name):
+def _table_sql(path: Path, name: str) -> str | None:
     conn = sqlite3.connect(path)
     try:
         row = conn.execute(
@@ -88,7 +97,7 @@ def _table_sql(path, name):
         conn.close()
 
 
-def _user_version(path):
+def _user_version(path: Path) -> int:
     conn = sqlite3.connect(path)
     try:
         return conn.execute("PRAGMA user_version").fetchone()[0]
@@ -139,7 +148,7 @@ def test_callback_runs_with_fks_off_inside_an_explicit_transaction(
     _make_db(db)
     seen = {}
 
-    def rebuild(conn) -> None:
+    def rebuild(conn: sqlite3.Connection) -> None:
         seen["foreign_keys"] = conn.execute("PRAGMA foreign_keys").fetchone()[0]
         seen["in_transaction"] = conn.in_transaction
         _rebuild_parent_autoincrement(conn)
@@ -224,7 +233,7 @@ def test_failure_rolls_back_ddl_keeps_version_and_restores_fks(
     db = tmp_path / "db.sqlite"
     _make_db(db)
 
-    def failing_rebuild(conn) -> NoReturn:
+    def failing_rebuild(conn: sqlite3.Connection) -> NoReturn:
         _rebuild_parent_autoincrement(conn)
         raise RuntimeError("boom after the DDL")
 
@@ -255,7 +264,7 @@ def test_foreign_key_violation_aborts_and_rolls_back(
     db = tmp_path / "db.sqlite"
     _make_db(db)
 
-    def dangling_rebuild(conn) -> None:
+    def dangling_rebuild(conn: sqlite3.Connection) -> None:
         _rebuild_parent_autoincrement(conn)
         conn.execute("INSERT INTO child (id, parent_id) VALUES (9, 999)")
 
@@ -307,8 +316,8 @@ def test_prior_fk_mode_off_is_restored_as_off(tmp_path: Path) -> None:
     states = []
 
     class _OffByDefault(sqlite3.Connection):
-        def __init__(self, *args, **kwargs) -> None:
-            super().__init__(*args, **kwargs)
+        def __init__(self, database: str, **kwargs: Unpack[_ConnectionOptions]) -> None:
+            super().__init__(database, **kwargs)
             self.execute("PRAGMA foreign_keys=OFF")
 
         def close(self) -> None:
@@ -328,7 +337,7 @@ def test_prior_fk_mode_off_is_restored_as_off(tmp_path: Path) -> None:
 # The rebuild verifies its result at runtime, not only by construction: each
 # verified table keeps its row count and exact id set, else the rebuild rolls
 # back.
-def _rebuild_losing_a_childless_parent(conn) -> None:
+def _rebuild_losing_a_childless_parent(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE parent_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)"
     )
@@ -338,7 +347,7 @@ def _rebuild_losing_a_childless_parent(conn) -> None:
     conn.execute("CREATE INDEX idx_parent_name ON parent(name)")
 
 
-def _add_childless_parent(path) -> None:
+def _add_childless_parent(path: Path) -> None:
     conn = sqlite3.connect(path)
     conn.execute("INSERT INTO parent (id, name) VALUES (9, 'c')")
     conn.commit()
@@ -390,7 +399,7 @@ def test_verified_tables_pass_when_rows_and_ids_are_kept(
     assert _user_version(db) == 2
 
 
-def _rebuild_renumbering_a_childless_parent(conn) -> None:
+def _rebuild_renumbering_a_childless_parent(conn: sqlite3.Connection) -> None:
     _rebuild_parent_autoincrement(conn)
     conn.execute("UPDATE parent SET id = 10 WHERE id = 9")
 
@@ -427,7 +436,9 @@ class _RacedConnection(sqlite3.Connection):
     target = 0
     path = None
 
-    def execute(self, sql, *args) -> sqlite3.Cursor:
+    def execute(
+        self, sql: str, *args: "SupportsLenAndGetItem[object] | Mapping[str, object]"
+    ) -> sqlite3.Cursor:
         if sql == "BEGIN IMMEDIATE":
             other = sqlite3.connect(_RacedConnection.path, isolation_level=None)
             other.execute(f"PRAGMA user_version = {_RacedConnection.target}")
@@ -460,7 +471,7 @@ def test_version_is_rechecked_inside_the_exclusive_transaction(tmp_path: Path) -
 # ``sqlite_sequence`` row to the highest id copied, so an id that was given out
 # and then deleted would be given out again. The helper keeps every table's
 # sequence at least where it was.
-def _make_numbered_db(path, *, rows=5, delete=(5,)) -> None:
+def _make_numbered_db(path: Path, *, rows: int = 5, delete: tuple[int, ...] = (5,)) -> None:
     conn = sqlite3.connect(path)
     conn.execute("CREATE TABLE entry (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
     conn.executemany("INSERT INTO entry (name) VALUES (?)", [(f"n{i}",) for i in range(rows)])
@@ -470,7 +481,7 @@ def _make_numbered_db(path, *, rows=5, delete=(5,)) -> None:
     conn.close()
 
 
-def _rebuild_entry(conn) -> None:
+def _rebuild_entry(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE TABLE entry_new (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
         "note TEXT)"
@@ -480,7 +491,7 @@ def _rebuild_entry(conn) -> None:
     conn.execute("ALTER TABLE entry_new RENAME TO entry")
 
 
-def _next_id(path, table="entry") -> int | None:
+def _next_id(path: Path, table: str = "entry") -> int | None:
     conn = sqlite3.connect(path)
     try:
         return conn.execute(f"INSERT INTO {table} (name) VALUES ('next')").lastrowid
@@ -499,7 +510,7 @@ def _next_id(path, table="entry") -> int | None:
     ],
 )
 def test_a_rebuilt_autoincrement_table_never_gives_out_an_id_again(
-    tmp_path: Path, delete, next_id: int
+    tmp_path: Path, delete: tuple[int, ...], next_id: int
 ) -> None:
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db, delete=delete)
@@ -519,7 +530,7 @@ def test_a_table_the_rebuild_drops_leaves_no_sequence_behind(tmp_path: Path) -> 
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db)
 
-    def rebuild(conn) -> None:
+    def rebuild(conn: sqlite3.Connection) -> None:
         conn.execute("DROP TABLE entry")
         conn.execute("CREATE TABLE other (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT)")
 
@@ -539,7 +550,7 @@ def test_a_table_that_stops_being_autoincrement_gets_no_sequence_row(tmp_path: P
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db)
 
-    def rebuild(conn) -> None:
+    def rebuild(conn: sqlite3.Connection) -> None:
         conn.execute("CREATE TABLE entry_new (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
         conn.execute("INSERT INTO entry_new (id, name) SELECT id, name FROM entry")
         conn.execute("DROP TABLE entry")
@@ -560,7 +571,7 @@ def test_a_failed_rebuild_leaves_the_sequence_as_it_was(tmp_path: Path) -> None:
     db = tmp_path / "db.sqlite"
     _make_numbered_db(db)
 
-    def failing(conn) -> NoReturn:
+    def failing(conn: sqlite3.Connection) -> NoReturn:
         _rebuild_entry(conn)
         raise RuntimeError("boom after the DDL")
 
@@ -659,7 +670,7 @@ def test_after_a_failed_rebuild_the_next_call_is_refused_and_says_what_the_backu
     backup.parent.mkdir(parents=True)
     _make_db(db)
 
-    def failing(conn) -> NoReturn:
+    def failing(conn: sqlite3.Connection) -> NoReturn:
         _rebuild_parent_autoincrement(conn)
         raise RuntimeError("boom after the DDL")
 
@@ -708,8 +719,8 @@ def test_a_rebuild_that_succeeded_leaves_its_backup_and_the_same_call_is_not_ref
 class _BackupCutShort(sqlite3.Connection):
     """The copy into the backup stops after its first page (a kill, a full disk)."""
 
-    def backup(self, target, **kwargs) -> None:
-        def stop(status, remaining, total) -> NoReturn:
+    def backup(self, target: sqlite3.Connection, **kwargs: object) -> None:
+        def stop(status: object, remaining: object, total: object) -> NoReturn:
             raise OSError("the copy was cut short")
 
         super().backup(target, pages=1, progress=stop)

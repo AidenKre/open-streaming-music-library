@@ -34,7 +34,9 @@ NFD_CAFE = "Café"
         ("\u0390", "\u0399\u0308\u0301"),  # canonical caseless: NFC before casefold is not enough
     ],
 )
-def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path: Path, stored, asked) -> None:
+def test_another_spelling_of_a_tracks_master_is_in_use(
+    tmp_path: Path, stored: str, asked: str
+) -> None:
     db = _db(tmp_path)
     _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
 
@@ -49,7 +51,7 @@ def test_another_spelling_of_a_tracks_master_is_in_use(tmp_path: Path, stored, a
         ("Art", "Art2"),
     ],
 )
-def test_a_different_name_is_not_in_use(tmp_path: Path, stored, asked: str) -> None:
+def test_a_different_name_is_not_in_use(tmp_path: Path, stored: str, asked: str) -> None:
     db = _db(tmp_path)
     _add_track(db, tmp_path / "owner" / stored / "song.m4a", "B", "Art")
 

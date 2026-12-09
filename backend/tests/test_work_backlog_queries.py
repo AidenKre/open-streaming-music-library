@@ -3,7 +3,7 @@ queues, and how old the oldest is. Run on a real database, and each query's plan
 asserted to use its index."""
 
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -33,7 +33,13 @@ def db(tmp_path: Path) -> Iterator[Database]:
 _n = iter(range(1, 10_000_000))
 
 
-def run(db, statement, args=(), *, conn=None):
+def run(
+    db: Database,
+    statement: str,
+    args: Sequence[object] = (),
+    *,
+    conn: sqlite3.Connection | None = None,
+) -> list[dict]:
     """One statement with owner foreign keys enforced: on its own connection, committed and
     closed, or on the caller's ``conn``, which the caller commits and closes."""
     owned = conn is None
@@ -50,7 +56,13 @@ def run(db, statement, args=(), *, conn=None):
             conn.close()
 
 
-def user(db, name: str, *, deleting_at: int | None = None, conn=None) -> int:
+def user(
+    db: Database,
+    name: str,
+    *,
+    deleting_at: int | None = None,
+    conn: sqlite3.Connection | None = None,
+) -> int:
     run(
         db,
         "INSERT INTO users (username, username_key, password_hash, library_folder, created_at,"
@@ -62,7 +74,7 @@ def user(db, name: str, *, deleting_at: int | None = None, conn=None) -> int:
 
 
 def check_item(
-    db,
+    db: Database,
     owner: int,
     *,
     progress_at: int = 1000,
@@ -107,7 +119,12 @@ def check_item(
 
 
 def journal(
-    db, owner: int, *, created_at: int = 1000, state: str = "committing", decided_by: str = "user"
+    db: Database,
+    owner: int,
+    *,
+    created_at: int = 1000,
+    state: str = "committing",
+    decided_by: str = "user",
 ) -> str:
     n = next(_n)
     op, item = f"op-{n:07d}", f"item-{n:07d}"
@@ -144,14 +161,14 @@ def journal(
 
 
 def track(
-    db,
+    db: Database,
     owner: int,
     *,
     exact: str = "current",
     fp: str = "current",
     match: str = "current",
     next_attempt_at: int | None = None,
-    conn=None,
+    conn: sqlite3.Connection | None = None,
 ) -> str:
     """A track with an identity row whose three layers are in the given states."""
     n = next(_n)
@@ -173,7 +190,7 @@ def track(
     return uuid_id
 
 
-def plan(db, statement: str, args=()) -> str:
+def plan(db: Database, statement: str, args: Sequence[object] = ()) -> str:
     conn = open_connection(db.context.database_path)
     try:
         return " | ".join(r[3] for r in conn.execute("EXPLAIN QUERY PLAN " + statement, args))

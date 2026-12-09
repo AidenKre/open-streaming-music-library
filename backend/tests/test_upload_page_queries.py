@@ -14,9 +14,8 @@ import contextlib
 import json
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -25,7 +24,7 @@ from tests.generated_rows import upload_page_items
 from tests.identity_worker_fixtures import add_track, sql
 from tests.owned_database import add_test_user
 from tests.shared_app import SharedApp, restored_after, start_shared_app
-from tests.upload_test_fixtures import UploadApi, pin_upload_clock
+from tests.upload_test_fixtures import ApiClient, UploadApi, pin_upload_clock
 from tests.upload_validation_fixtures import new_uuid, stage_item
 
 NOW = 1_700_000_000
@@ -49,11 +48,11 @@ def page_app(tmp_path_factory: pytest.TempPathFactory) -> Iterator[SharedApp]:
 
 
 class Env(UploadApi):
-    def __init__(self, client, tmp_path) -> None:
+    def __init__(self, client: ApiClient, tmp_path: Path) -> None:
         super().__init__(client)
         self.tmp_path = tmp_path
 
-    def track(self, title, *, owner_id=None) -> str:
+    def track(self, title: object, *, owner_id: int | None = None) -> str:
         uuid_id = add_track(
             self.db, self.tmp_path / "music" / f"{new_uuid()}.flac", owner_id=owner_id or self.admin
         )
@@ -64,7 +63,14 @@ class Env(UploadApi):
         )
         return uuid_id
 
-    def item(self, *, state, owner_id=None, batch_uuid=None, result_track=None):
+    def item(
+        self,
+        *,
+        state: object,
+        owner_id: int | None = None,
+        batch_uuid: str | None = None,
+        result_track: object | None = None,
+    ) -> dict:
         staged = stage_item(
             self.db, self.root, owner_id=owner_id or self.admin, batch_uuid=batch_uuid
         )
@@ -82,7 +88,7 @@ class Env(UploadApi):
         )
         return staged
 
-    def pools(self):
+    def pools(self) -> tuple[list[str], list[str], list[str]]:
         """Library tracks, waiting items, items imported into tracks of their own."""
         tracks = [self.track(f"Track {n}") for n in range(POOL)]
         waiting = [self.item(state="review_ready")["item_uuid"] for _ in range(POOL)]
@@ -92,7 +98,9 @@ class Env(UploadApi):
         ]
         return tracks, waiting, imported
 
-    def page_of_items(self, per_item, pools, size=PAGE) -> str:
+    def page_of_items(
+        self, per_item: int, pools: tuple[list[str], list[str], list[str]], size: int = PAGE
+    ) -> str:
         """A batch of ``size`` items, each naming ``per_item`` matches of every kind; the first
         few are conflicts that retain library tracks."""
         tracks, waiting, imported = pools
@@ -148,12 +156,14 @@ class Env(UploadApi):
         upload_page_items(self.db, owner_id=self.admin, batch_uuid=batch, items=entries)
         return batch
 
-    def run_page(self, monkeypatch, batch, limit=PAGE) -> tuple[Any, list[str]]:
+    def run_page(
+        self, monkeypatch: pytest.MonkeyPatch, batch: object, limit: int = PAGE
+    ) -> tuple[list[dict], list[str]]:
         """The page route's answer and the SELECT statements it ran."""
         statements: list[str] = []
         real_open = core.open_connection
 
-        def tracing(*args, **kwargs) -> sqlite3.Connection:
+        def tracing(*args: object, **kwargs: object) -> sqlite3.Connection:
             conn = real_open(*args, **kwargs)
             conn.set_trace_callback(statements.append)
             return conn
@@ -228,7 +238,7 @@ def test_the_two_lookups_read_through_indexes(env: Env, monkeypatch: pytest.Monk
 
 
 def test_every_query_of_a_page_is_timed(
-    env: Env, monkeypatch: pytest.MonkeyPatch, record_property
+    env: Env, monkeypatch: pytest.MonkeyPatch, record_property: Callable[[str, object], None]
 ) -> None:
     pools = env.pools()
     batch = env.page_of_items(10, pools, TIMED_PAGE)

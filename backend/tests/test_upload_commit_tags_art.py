@@ -38,7 +38,7 @@ from tests.upload_publish_fixtures import art_meta as _art_meta
 from tests.upload_validation_fixtures import DEAD_BOOT, detected
 
 
-def _ready(db, music, **kwargs):
+def _ready(db: OwnedTestDatabase, music: Path, **kwargs: object) -> dict:
     return ready_item(db, music / ".uploads", **kwargs)
 
 
@@ -117,13 +117,13 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
     staged = _ready(db, music, content=content, meta=meta, identity=identity)
     commit = accept(db, staged, write_tags=True, edits={"title": "Tagged", "album": None})
 
-    def read_master(path):
+    def read_master(path: Path) -> dict:
         return json.loads(path.read_bytes())
 
     commands, readbacks, exact_calls = [], [], []
 
     @bound_to(metadata.run_ffmpeg)
-    def run_ffmpeg(cmd, output_path, timeout, *, options) -> None:
+    def run_ffmpeg(cmd: list[str], output_path: Path, timeout: object, *, options: object) -> None:
         commands.append(cmd)
         source = Path(cmd[cmd.index("-i") + 1])
         assert source == commit["source"]
@@ -138,7 +138,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
                     master["tags"].pop(key, None)
         output_path.write_text(json.dumps(master), encoding="utf-8")
 
-    def ffprobe_readback(path, input_format=None):
+    def ffprobe_readback(path: Path, input_format: object | None = None) -> dict:
         readbacks.append(path)
         return {
             "streams": [{"codec_type": "audio", "codec_name": "flac"}],
@@ -146,7 +146,7 @@ def test_a_real_tag_write_changes_only_the_work_copy_and_keeps_the_audio(
         }
 
     @bound_to(audio_identity.compute_exact)
-    def compute_exact(path, codec_hint, *, options) -> ExactAudioHash:
+    def compute_exact(path: Path, codec_hint: object, *, options: object) -> ExactAudioHash:
         exact_calls.append(path)
         return exact_by_audio[read_master(path)["audio"]]
 
@@ -245,7 +245,7 @@ def test_no_embedded_art_means_no_extraction(db: OwnedTestDatabase, music: Path)
 
 @pytest.mark.parametrize("data, raises", [(None, None), (b"img", ValueError("not an image"))])
 def test_unreadable_artwork_imports_without_a_cover(
-    db: OwnedTestDatabase, music: Path, data: bytes | None, raises
+    db: OwnedTestDatabase, music: Path, data: bytes | None, raises: BaseException | None
 ) -> None:
     commit = accept(db, _ready(db, music))
     covers = FakeCoverArt()
@@ -311,7 +311,7 @@ def test_a_rerun_gives_back_the_art_its_operation_created_before_registering_its
     seen = []
     real_add = covers.add_album_art_with_status
 
-    def add(image, *, owner_id) -> CoverArtAddResult:
+    def add(image: bytes, *, owner_id: int) -> CoverArtAddResult:
         seen.append((list(covers.released), journal(db, commit)["cover_art_id"]))
         return real_add(image, owner_id=owner_id)
 
@@ -369,7 +369,9 @@ def test_the_art_is_journaled_before_the_digest_check(db: OwnedTestDatabase, mus
     seen = []
     exact = FakeExact()
 
-    def spying_exact(path, codec_hint, **kwargs) -> ExactAudioHash | ExactUnavailable:
+    def spying_exact(
+        path: Path, codec_hint: str | None, **kwargs: object
+    ) -> ExactAudioHash | ExactUnavailable:
         seen.append(journal(db, commit)["cover_art_id"])
         return exact(path, codec_hint, **kwargs)
 

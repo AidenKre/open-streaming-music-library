@@ -6,7 +6,9 @@ declared size."""
 import hashlib
 import zipfile
 import zlib
+from collections.abc import Callable
 from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 
@@ -17,13 +19,21 @@ from tests.upload_zip_fixtures import Entry, build_zip, corrupt_member_data
 BIG = 10**9
 
 
+class _Caps(TypedDict, total=False):
+    compressed_bytes: int
+    member_cap: int
+    budget_left: int
+    ratio: int
+    chunk_size: int
+
+
 class Source:
     """Fake reader: serves ``total`` bytes (None = endless) in requested pieces."""
 
-    def __init__(self, total=None, fill=b"x") -> None:
+    def __init__(self, total: int | None = None, fill: bytes = b"x") -> None:
         self.total, self.fill, self.served = total, fill, 0
 
-    def __call__(self, n):
+    def __call__(self, n: int) -> bytes:
         assert self.served < 10**6, "reader was not stopped"
         if self.total is not None:
             n = min(n, self.total - self.served)
@@ -35,7 +45,7 @@ class Sink:
     def __init__(self) -> None:
         self.blocks = []
 
-    def __call__(self, block) -> None:
+    def __call__(self, block: bytes) -> None:
         self.blocks.append(bytes(block))
 
     @property
@@ -43,8 +53,13 @@ class Sink:
         return sum(map(len, self.blocks))
 
 
-def _run(src, sink=None, between=None, **kw) -> tuple[int, str]:
-    args = {
+def _run(
+    src: Callable[[int], bytes],
+    sink: Sink | None = None,
+    between: Callable[[], None] | None = None,
+    **kw: Unpack[_Caps],
+) -> tuple[int, str]:
+    args: _Caps = {
         "compressed_bytes": BIG,
         "member_cap": BIG,
         "budget_left": BIG,
@@ -55,7 +70,7 @@ def _run(src, sink=None, between=None, **kw) -> tuple[int, str]:
     return copy_member(src, sink or Sink(), between=between, **args)
 
 
-def _fails(code, src, **kw) -> Sink:
+def _fails(code: object, src: Callable[[int], bytes], **kw: Unpack[_Caps]) -> Sink:
     sink = Sink()
     with pytest.raises(ValidationFailed) as ei:
         _run(src, sink, **kw)
@@ -69,7 +84,7 @@ def test_copy_totals_and_sha() -> None:
     data = bytes(range(37))
     pos = [0]
 
-    def read(n) -> bytes:
+    def read(n: int) -> bytes:
         out = data[pos[0] : pos[0] + n]
         pos[0] += len(out)
         return out
@@ -94,7 +109,7 @@ def test_empty_member() -> None:
         ({"compressed_bytes": 0, "ratio": 20}, "upload_archive_ratio_exceeded", 20),
     ],
 )
-def test_actual_counters_stop_writes(kw, code: str, cap: int) -> None:
+def test_actual_counters_stop_writes(kw: _Caps, code: str, cap: int) -> None:
     src = Source(None)  # endless: no declared size can bound it
     sink = _fails(code, src, **kw)
     assert sink.size <= cap + 4
@@ -108,7 +123,7 @@ def test_actual_counters_stop_writes(kw, code: str, cap: int) -> None:
         {"compressed_bytes": 2, "ratio": 10},
     ],
 )
-def test_boundary_equal_passes(kw) -> None:
+def test_boundary_equal_passes(kw: _Caps) -> None:
     total, _ = _run(Source(20), **kw)
     assert total == 20
     with pytest.raises(ValidationFailed):
@@ -118,10 +133,10 @@ def test_boundary_equal_passes(kw) -> None:
 @pytest.mark.parametrize(
     "exc", [zipfile.BadZipFile("secret.flac"), zlib.error("secret"), EOFError("secret")]
 )
-def test_read_errors_are_corrupt(exc) -> None:
+def test_read_errors_are_corrupt(exc: BaseException) -> None:
     calls = [0]
 
-    def read(n) -> bytes:
+    def read(n: object) -> bytes:
         calls[0] += 1
         if calls[0] > 1:
             raise exc
@@ -174,7 +189,7 @@ def test_between_called_before_each_read() -> None:
     events = []
     src = Source(8)
 
-    def read(n):
+    def read(n: int) -> bytes:
         events.append("r")
         return src(n)
 

@@ -32,12 +32,12 @@ class _AlwaysBusy:
     def __init__(self) -> None:
         self.calls = 0
 
-    def __call__(self, **kwargs) -> NoReturn:
+    def __call__(self, **kwargs: object) -> NoReturn:
         self.calls += 1
         raise sqlite3.OperationalError("database is locked")
 
 
-def _set_item_state(db, commit, state) -> None:
+def _set_item_state(db: OwnedTestDatabase, commit: dict, state: str) -> None:
     sql(
         db,
         "UPDATE upload_items SET state = ? WHERE owner_id = ? AND item_uuid = ?",
@@ -52,7 +52,7 @@ def test_a_retry_is_dropped_for_good_once_the_item_has_left_committing(
     publisher = make_publisher(db, music)
     handed_over = []
 
-    def counting(prepared) -> str:
+    def counting(prepared: dict) -> str:
         handed_over.append(prepared["operation_uuid"])
         return publisher(prepared)
 

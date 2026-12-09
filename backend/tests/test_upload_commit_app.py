@@ -7,6 +7,7 @@ startup resumes and reconciles queued work.
 No sleeps: a thread test waits on an event (bounded)."""
 
 import threading
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import NoReturn
 
@@ -14,6 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.services import identity_worker as identity_worker_mod
+from app.services.startup_recovery import StartupStep
 from app.services.upload_commit import UploadCommitWorker
 from tests.conftest import ConfigureApp
 from tests.database_fixtures import OwnedTestDatabase
@@ -34,9 +36,9 @@ def test_the_thread_prepares_what_is_queued_and_stops_on_request(
 ) -> None:
     commit = accept(db, ready_item(db, music / ".uploads"))
     finished = threading.Event()
-    real_prepare = db.prepare_upload_commit
+    real_prepare: Callable[..., dict | None] = db.prepare_upload_commit
 
-    def prepare(**kwargs):
+    def prepare(**kwargs: object) -> dict | None:
         try:
             return real_prepare(**kwargs)
         finally:
@@ -125,12 +127,12 @@ def test_the_worker_starts_after_recovery_and_stops_before_the_identity_worker(
         for name in ("start", "request_stop", "join")
     }
 
-    def recovery(steps):
+    def recovery(steps: Sequence[StartupStep]) -> None:
         fake_commit.events.append("recovery")
         return real_recovery(steps)
 
-    def spy(name):
-        def wrapper(self, *args, **kwargs):
+    def spy(name: str) -> Callable[..., object]:
+        def wrapper(self: object, *args: object, **kwargs: object) -> object:
             fake_commit.events.append(f"identity {name}")
             return real[name](self, *args, **kwargs)
 
@@ -168,7 +170,7 @@ def test_a_failing_startup_after_the_worker_started_stops_it_and_frees_the_lock(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    def failing_start(self) -> NoReturn:
+    def failing_start(self: identity_worker_mod.AudioIdentityWorker) -> NoReturn:
         raise RuntimeError("identity worker could not start")
 
     monkeypatch.setattr(identity_worker_mod.AudioIdentityWorker, "start", failing_start)

@@ -11,7 +11,7 @@ from tests.rows import must
 ONE, OTHER = "a" * 64, "b" * 64
 
 
-def places_held(count, session_hash=None):
+def places_held(count: TransferCount, session_hash: str | None = None) -> int:
     """How many places the count has handed out, for one sign-in or all. The
     product only ever takes and gives back a place, so a test that needs the
     number reads the count's own table."""

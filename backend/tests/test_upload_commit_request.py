@@ -12,13 +12,13 @@ import json
 import uuid
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from app.database.operation_receipts import request_hash
 from app.models.edit_fields import EDIT_FIELD_SPECS
 from app.models.uploads import CommitOperation, CommitRequest, StagedEdits
 from app.services.upload_journal import tag_write_supported, validated_extension
+from tests.conftest import AppClient
 from tests.upload_validation_fixtures import FakeProbe, detected, make_worker, stage_item
 
 OP = "11111111-1111-4111-8111-111111111111"
@@ -29,7 +29,7 @@ T2 = "aaaaaaaa-0000-4000-8000-000000000002"
 S1 = "bbbbbbbb-0000-4000-8000-000000000001"
 
 
-def body(**overrides):
+def body(**overrides: object) -> dict[str, object]:
     data = {
         "operation_uuid": OP,
         "base_review_version": 0,
@@ -41,11 +41,11 @@ def body(**overrides):
     return data
 
 
-def parse(data) -> CommitRequest:
+def parse(data: dict[str, object]) -> CommitRequest:
     return CommitRequest.model_validate_json(json.dumps(data))
 
 
-def hashed(data, item=ITEM) -> str:
+def hashed(data: dict[str, object], item: str = ITEM) -> str:
     return request_hash(CommitOperation(item_uuid=item, request=parse(data)))
 
 
@@ -100,7 +100,7 @@ def test_both_acknowledgement_sets_are_required(field: str) -> None:
         {"edits": []},
     ],
 )
-def test_an_invalid_commit_body_is_rejected(overrides) -> None:
+def test_an_invalid_commit_body_is_rejected(overrides: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         parse(body(**overrides))
 
@@ -148,7 +148,7 @@ def test_the_hash_binds_the_path_item() -> None:
         body(acknowledged_duplicates={"library_tracks": [], "staged_items": [T1]}),
     ],
 )
-def test_every_choice_changes_the_hash(other) -> None:
+def test_every_choice_changes_the_hash(other: dict[str, object]) -> None:
     assert hashed(other) != hashed(body())
 
 
@@ -192,7 +192,7 @@ def test_an_unknown_container_has_no_extension_and_unknown_support() -> None:
 # ── the item DTO ────────────────────────────────────────────────────────────
 
 
-def _validated(client, meta):
+def _validated(client: AppClient, meta: dict | None) -> dict:
     db = client.app.state.database
     root = client.app.state.upload_receipt.uploads_root
     root.mkdir(parents=True, exist_ok=True)
@@ -202,16 +202,16 @@ def _validated(client, meta):
     return client.get(f"/tracks/uploads/items/{staged['item_uuid']}").json()
 
 
-def test_the_item_says_a_flac_can_take_tags(client: TestClient) -> None:
+def test_the_item_says_a_flac_can_take_tags(client: AppClient) -> None:
     assert _validated(client, detected())["tag_write_supported"] is True
 
 
-def test_the_item_says_a_wav_cannot_take_tags(client: TestClient) -> None:
+def test_the_item_says_a_wav_cannot_take_tags(client: AppClient) -> None:
     meta = detected(codec="pcm_s16le", container="wav", mime="audio/wav")
     assert _validated(client, meta)["tag_write_supported"] is False
 
 
-def test_an_item_not_yet_validated_has_unknown_tag_support(client: TestClient) -> None:
+def test_an_item_not_yet_validated_has_unknown_tag_support(client: AppClient) -> None:
     item = _validated(client, None)
     assert item["state"] == "validating"
     assert item["tag_write_supported"] is None

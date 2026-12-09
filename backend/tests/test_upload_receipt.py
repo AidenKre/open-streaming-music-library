@@ -3,6 +3,7 @@ system error, never with a path (the person's answer is unchanged)."""
 
 import errno
 import logging
+from pathlib import Path
 from typing import NoReturn
 
 import pytest
@@ -21,7 +22,7 @@ from tests.upload_stream import put
 OPERATOR = "uvicorn.error"
 
 
-def _lines(caplog):
+def _lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -109,7 +110,7 @@ def test_a_permission_error_is_a_final_refusal_with_one_operator_line_naming_it(
     assert "open the file for writing" in lines[0] and "Permission denied" in lines[0]
 
 
-def _permission_lines(caplog):
+def _permission_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [
         r.getMessage()
         for r in caplog.records
@@ -122,10 +123,10 @@ class _UserFolderRefusesFolders(FaultyFiles):
     batch's folder, as the system's own mkdir names it."""
 
     def __init__(self) -> None:
-        super().__init__(None, None)
+        super().__init__("", OSError())
         self.made = []
 
-    def make_dir(self, path) -> NoReturn:
+    def make_dir(self, path: Path) -> NoReturn:
         self.made.append(path)
         raise PermissionError(errno.EACCES, "Permission denied", str(path.parent))
 
@@ -223,7 +224,7 @@ def test_a_release_refused_by_a_database_error_is_done_later(
     real_release = db.release_storage
     broken = [True]
 
-    def release(reservation_id):
+    def release(reservation_id: int) -> bool:
         calls.append("release")
         if broken[0]:
             raise sqlite3.OperationalError("disk I/O error")
@@ -259,7 +260,7 @@ def test_a_full_database_disk_during_progress_is_a_retryable_507_that_waits_for_
     ticks = iter(range(0, 10_000, 10))
     monkeypatch.setattr(rt, "monotonic", lambda: float(next(ticks)))
 
-    def full(*args, **kwargs) -> NoReturn:
+    def full(*args: object, **kwargs: object) -> NoReturn:
         raise sqlite3.OperationalError("database or disk is full")
 
     monkeypatch.setattr(client.app.state.database, "record_upload_progress", full)

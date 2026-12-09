@@ -12,15 +12,19 @@ unknown."""
 import json
 import os
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from os import stat_result
+from pathlib import Path
+from typing import TypedDict, Unpack
 
 import pytest
 from httpx import Response
 
 import app.services.uploads
+from app.services.audio_identity import AudioIdentity
+from app.services.fingerprinter import Fingerprinter
 from app.services.storage_ledger import UPLOAD_SOURCE
-from app.services.upload_errors import probe_timeout, upload_invalid_audio
+from app.services.upload_errors import UploadError, probe_timeout, upload_invalid_audio
 from app.services.upload_validation import ValidationFailed
 from tests.conftest import AppClient
 from tests.identity_worker_fixtures import add_track, sql
@@ -31,6 +35,7 @@ from tests.upload_validation_fixtures import (
     FINGERPRINTER,
     FakeCompute,
     FakeProbe,
+    StageOptions,
     exact_for,
     identity_row,
     item_row,
@@ -46,24 +51,30 @@ UNKNOWN = "00000000-0000-4000-8000-0000000000ff"
 class CheckSource:
     """The check source as the routes see it: a refresh wakes the checkers."""
 
-    def __init__(self, wakes) -> None:
+    def __init__(self, wakes: Wakes) -> None:
         self._wakes = wakes
 
     def refresh(self) -> None:
         self._wakes.wake()
 
 
+class _ValidateOptions(TypedDict, total=False):
+    probe: Callable[..., dict] | None
+    compute: Callable[..., AudioIdentity] | None
+    fingerprinter: Fingerprinter | None
+
+
 class Env(UploadApi):
-    def __init__(self, client) -> None:
+    def __init__(self, client: AppClient) -> None:
         super().__init__(client)
         self.wakes = Wakes()
         client.app.state.upload_validation_worker = [self.wakes]
         client.app.state.upload_sources = {"upload_check": CheckSource(self.wakes)}
 
-    def validate(self, **kwargs) -> object:
+    def validate(self, **kwargs: Unpack[_ValidateOptions]) -> object:
         return make_worker(self.db, self.root, **kwargs).process_one()
 
-    def retry(self, staged_or_uuid, version=0, **kwargs) -> Response:
+    def retry(self, staged_or_uuid: str | dict, version: int = 0, **kwargs: object) -> Response:
         item = staged_or_uuid if isinstance(staged_or_uuid, str) else staged_or_uuid["item_uuid"]
         kwargs.setdefault("json", {"expected_review_version": version})
         return self.client.post(f"/tracks/uploads/items/{item}/retry", **kwargs)
@@ -75,21 +86,26 @@ def env(client: AppClient) -> Iterator[Env]:
     client.app.state.upload_validation_worker = None
 
 
-def _failed(env, error, **kwargs):
+def _failed(env: Env, error: UploadError, **kwargs: Unpack[StageOptions]) -> dict:
     staged = env.stage(**kwargs)
     env.validate(probe=FakeProbe(ValidationFailed(error)))
     assert item_row(env.db, staged)["state"] == "failed"
     return staged
 
 
+class _Refused(TypedDict, total=False):
+    env: Env
+    staged: dict
+
+
 @pytest.fixture(scope="module")
-def refused_item():
+def refused_item() -> _Refused:
     return {}
 
 
 @pytest.fixture(scope="module")
-def module_app_seed(refused_item):
-    def seed(client) -> None:
+def module_app_seed(refused_item: _Refused) -> Callable[[AppClient], None]:
+    def seed(client: AppClient) -> None:
         env = Env(client)
         refused_item.update(env=env, staged=_failed(env, probe_timeout()))
         client.app.state.upload_validation_worker = (
@@ -253,13 +269,21 @@ class SourceLook:
     holds a transaction while it looks at the file. ``during`` runs once the
     lock is free (and only then)."""
 
-    def __init__(self, env, source, monkeypatch, during=None) -> None:
+    def __init__(
+        self,
+        env: Env,
+        source: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        during: Callable[[sqlite3.Connection], object] | None = None,
+    ) -> None:
         self._env, self._source, self._during = env, str(source), during
         self._real = os.lstat
-        self.seen = []
+        self.seen: list[str] = []
         monkeypatch.setattr(os, "lstat", self)
 
-    def __call__(self, path, *args, **kwargs) -> stat_result:
+    def __call__(
+        self, path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> stat_result:
         if os.fspath(path) == self._source:
             try:
                 with self._env.db._connection(commit=True, immediate=True, timeout=0) as conn:
@@ -289,7 +313,7 @@ def test_a_source_path_changed_after_the_look_is_a_conflict(
 ) -> None:
     staged = _failed(env, probe_timeout(), content=b"abc")
 
-    def move(conn) -> None:
+    def move(conn: sqlite3.Connection) -> None:
         conn.execute(
             "UPDATE upload_items SET source_path = ? WHERE item_uuid = ?",
             (str(staged["source"]) + ".moved", staged["item_uuid"]),
@@ -310,12 +334,14 @@ def test_a_source_path_changed_after_the_look_is_a_conflict(
 class LstatCalls:
     """``os.lstat`` that records each call on the item's source file, then calls the real one."""
 
-    def __init__(self, monkeypatch, source) -> None:
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, source: Path) -> None:
         self._real, self._source = os.lstat, str(source)
-        self.paths = []
+        self.paths: list[str] = []
         monkeypatch.setattr(app.services.uploads.os, "lstat", self)
 
-    def __call__(self, path, *args, **kwargs) -> stat_result:
+    def __call__(
+        self, path: str | os.PathLike[str], *args: object, **kwargs: object
+    ) -> stat_result:
         if os.fspath(path) == self._source:
             self.paths.append(self._source)
         return self._real(path, *args, **kwargs)
@@ -465,9 +491,9 @@ def test_a_foreign_item_answers_exactly_like_an_unknown_one(env: Env) -> None:
     ids=["missing", "negative", "string", "extra-field", "list", "null"],
 )
 def test_an_invalid_body_is_a_422_without_echoing_it(
-    module_app_client: AppClient, refused_item, body
+    module_app_client: AppClient, refused_item: _Refused, body: object
 ) -> None:
-    env, staged = refused_item["env"], refused_item["staged"]
+    env, staged = must(refused_item.get("env")), must(refused_item.get("staged"))
 
     response = env.retry(staged, json=body)
 
@@ -476,9 +502,9 @@ def test_an_invalid_body_is_a_422_without_echoing_it(
 
 
 def test_an_oversized_body_is_refused_before_it_is_read(
-    module_app_client: AppClient, refused_item
+    module_app_client: AppClient, refused_item: _Refused
 ) -> None:
-    env, staged = refused_item["env"], refused_item["staged"]
+    env, staged = must(refused_item.get("env")), must(refused_item.get("staged"))
 
     response = env.retry(
         staged,

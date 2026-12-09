@@ -22,7 +22,7 @@ TABLES = (
 )
 
 
-def preflight(db, commit):
+def preflight(db: OwnedTestDatabase, commit: dict) -> list[str] | None:
     return db.upload_commit_preflight(owner_id=commit["owner_id"], operation_uuid=commit["op"])
 
 

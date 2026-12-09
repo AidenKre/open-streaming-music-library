@@ -1,5 +1,6 @@
 import threading
 import time
+from collections.abc import Callable
 from typing import NoReturn
 
 import pytest
@@ -15,25 +16,27 @@ def _never() -> bool:
     return False
 
 
-def _pool(budget=1) -> WorkPool:
+def _pool(budget: int = 1) -> WorkPool:
     return WorkPool(hard_maximum=4, base_budget=budget, stop_poll_s=0.01)
 
 
-def _wait_until(predicate, timeout_s=5.0) -> None:
+def _wait_until(predicate: Callable[[], bool], timeout_s: float = 5.0) -> None:
     deadline = time.monotonic() + timeout_s
     while not predicate():
         assert time.monotonic() < deadline, "condition not reached in time"
         threading.Event().wait(0.002)
 
 
-def _waiting(pool) -> int:
+def _waiting(pool: WorkPool) -> int:
     return sum(len(q) for queues in pool._queues.values() for q in queues.values())
 
 
 class _Asker:
     """A thread that asks the pool for one slot and keeps what it got."""
 
-    def __init__(self, pool, level, source) -> None:
+    def __init__(
+        self, pool: WorkPool, level: WorkLevel | Callable[[], WorkLevel | None], source: str
+    ) -> None:
         self.slot = None
         self.answered = threading.Event()
 
@@ -57,7 +60,7 @@ def test_tick_refreshes_every_registered_source_level_and_its_waiter_is_granted(
     answers = {"upload_check": WorkLevel.BULK, "warmup": WorkLevel.BULK}
     queried = []
 
-    def query_of(source):
+    def query_of(source: str) -> Callable[[], WorkLevel]:
         def query() -> WorkLevel:
             queried.append(source)
             return answers[source]
@@ -161,7 +164,7 @@ def test_the_running_clock_ticks_each_interval_and_ends_on_request_stop() -> Non
 class _TickedWorker(PooledWorker):
     thread_name = "ticked"
 
-    def __init__(self, pool, lock_free) -> None:
+    def __init__(self, pool: WorkPool, lock_free: list[bool]) -> None:
         super().__init__(pool=pool, source="identity", instance=0)
         self._lock_free = lock_free
         self.woken = 0
@@ -251,14 +254,14 @@ def test_a_tick_that_raises_does_not_end_the_clock(caplog: pytest.LogCaptureFixt
 class _SteppingCondition(threading.Condition):
     """Instead of waiting, keeps each wait's timeout and moves the pool's clock on by it."""
 
-    def __init__(self, clock) -> None:
+    def __init__(self, clock: ManualClock) -> None:
         super().__init__(threading.Lock())
         self._clock = clock
         self.timeouts = []
 
-    def wait(self, timeout=None) -> bool:
+    def wait(self, timeout: float | None = None) -> bool:
         self.timeouts.append(timeout)
-        self._clock.advance(timeout)
+        self._clock.advance(must(timeout))
         return False
 
 

@@ -22,11 +22,11 @@ def client(app_client: AppClient) -> AppClient:
     return app_client
 
 
-def _db_path(client) -> Path:
+def _db_path(client: AppClient) -> Path:
     return Path(client.app.state.database.context.database_path)
 
 
-def _add(client, tmp_path, name="song.mp3"):
+def _add(client: AppClient, tmp_path: Path, name: str = "song.mp3") -> tuple[str, Path]:
     path = tmp_path / name
     path.write_bytes(b"original-bytes" * 50)
     track = Track(
@@ -37,12 +37,12 @@ def _add(client, tmp_path, name="song.mp3"):
     return track.uuid_id, path
 
 
-def _recording_coordinator(client, calls) -> EncoderCoordinator:
+def _recording_coordinator(client: AppClient, calls: list[Path]) -> EncoderCoordinator:
     """A coordinator with the app's own owner/source lookups and a fake
     transcode that records every source it encodes."""
     old: EncoderCoordinator = client.app.state.encoder_coordinator
 
-    def transcode(src: Path, dst: Path, bitrate: int, options=None) -> bool:
+    def transcode(src: Path, dst: Path, bitrate: int, options: object | None = None) -> bool:
         calls.append(Path(src))
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(b"aac")
