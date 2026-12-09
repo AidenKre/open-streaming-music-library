@@ -468,37 +468,42 @@
  },
  "backend/tests/replace_matrix_rig.py": {
   "<file>": {
-   "file-lines": 1765
+   "file-lines": 1803
   }
  },
  "backend/tests/test_conversion.py": {
   "<file>": {
-   "file-lines": 3802
+   "file-lines": 4060
   }
  },
  "backend/tests/test_conversion_error_paths.py": {
   "<file>": {
-   "file-lines": 1617
+   "file-lines": 1729
   }
  },
  "backend/tests/test_cover_art_backfill_mark.py": {
   "<file>": {
-   "file-lines": 1814
+   "file-lines": 1922
   }
  },
  "backend/tests/test_cover_art_manager.py": {
   "<file>": {
-   "file-lines": 1609
+   "file-lines": 1654
   }
  },
  "backend/tests/test_database.py": {
   "<file>": {
-   "file-lines": 3582
+   "file-lines": 3667
+  }
+ },
+ "backend/tests/test_encoder_coordinator.py": {
+  "<file>": {
+   "file-lines": 1548
   }
  },
  "backend/tests/test_file_watcher.py": {
   "<file>": {
-   "file-lines": 2779
+   "file-lines": 2919
   }
  },
  "backend/tests/test_ingestion.py": {
