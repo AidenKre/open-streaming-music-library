@@ -24,7 +24,7 @@ from tests.cli_fixtures import (
     sql,
 )
 from tests.user_delete_world import dump, exists
-from tests.user_delete_world import world  # noqa: F401  (the fixture)
+from tests.user_delete_world import user_delete_world  # noqa: F401  (the fixture)
 
 GOOD_PASSWORD = "a-good-new-password"
 # The commands that ask for a confirmation, with the answer that confirms.
@@ -70,23 +70,23 @@ def _raising(exc_type, after=()):
     [(CONFIRMING[0][0], "deleted"), (CONFIRMING[1][0], "purged")],
     ids=["users-delete", "lastfm-purge"],
 )
-def test_a_taken_lock_prints_one_line_and_exits_1(world, tmp_path, argv, done):
-    before = dump(world.db)
-    lock = acquire_instance_lock(world.settings.app_data_dir)
+def test_a_taken_lock_prints_one_line_and_exits_1(user_delete_world, tmp_path, argv, done):
+    before = dump(user_delete_world.db)
+    lock = acquire_instance_lock(user_delete_world.settings.app_data_dir)
     try:
-        result = _in_process(world.settings, tmp_path, *argv)
+        result = _in_process(user_delete_world.settings, tmp_path, *argv)
     finally:
         lock.release()
 
     assert result.code == 1
-    lock_path = Path(world.settings.app_data_dir).resolve() / "osml.lock"
+    lock_path = Path(user_delete_world.settings.app_data_dir).resolve() / "osml.lock"
     assert _one_line(result.err) == (
         f"Another OSML process is using this data folder (it holds {lock_path}): a running "
         "server, or an admin command that is still working. Stop it or wait for it to finish, "
         f"then run the command again; nothing was {done}."
     )
     assert result.out == ""
-    _unchanged(world, before)
+    _unchanged(user_delete_world, before)
 
 
 # --- input that ends at a confirmation ------------------------------------------------
@@ -108,32 +108,34 @@ class _ClosedInput(io.StringIO):
     "argv", [argv for argv, _ in CONFIRMING], ids=["users-delete", "lastfm-purge"]
 )
 def test_a_closed_standard_input_at_the_confirmation_deletes_nothing(
-    world, tmp_path, monkeypatch, argv
+    user_delete_world, tmp_path, monkeypatch, argv
 ):
-    before = dump(world.db)
+    before = dump(user_delete_world.db)
     closed = _ClosedInput()
     monkeypatch.setattr(sys, "stdin", closed)
 
-    result = _in_process(world.settings, tmp_path, *argv)
+    result = _in_process(user_delete_world.settings, tmp_path, *argv)
 
     assert closed.reads == 1  # the default prompt did read the standard input
     assert result.code == 1
     assert "nothing was deleted" in _one_line(result.err)
-    _unchanged(world, before)
-    acquire_instance_lock(world.settings.app_data_dir).release()  # the lock was let go
+    _unchanged(user_delete_world, before)
+    acquire_instance_lock(user_delete_world.settings.app_data_dir).release()  # the lock was let go
 
 
 @pytest.mark.parametrize("exc_type", [KeyboardInterrupt, EOFError], ids=["ctrl-c", "end-of-input"])
 @pytest.mark.parametrize("argv,_answer", CONFIRMING, ids=["users-delete", "lastfm-purge"])
-def test_no_answer_at_the_confirmation_deletes_nothing(world, tmp_path, argv, _answer, exc_type):
-    before = dump(world.db)
+def test_no_answer_at_the_confirmation_deletes_nothing(
+    user_delete_world, tmp_path, argv, _answer, exc_type
+):
+    before = dump(user_delete_world.db)
 
-    result = _in_process(world.settings, tmp_path, *argv, confirm=_raising(exc_type))
+    result = _in_process(user_delete_world.settings, tmp_path, *argv, confirm=_raising(exc_type))
 
     assert result.code == 1
     assert "nothing was deleted" in _one_line(result.err)
-    _unchanged(world, before)
-    acquire_instance_lock(world.settings.app_data_dir).release()  # the lock was let go
+    _unchanged(user_delete_world, before)
+    acquire_instance_lock(user_delete_world.settings.app_data_dir).release()  # the lock was let go
 
 
 # --- Ctrl-C or end of input at a password prompt --------------------------------------
@@ -175,7 +177,9 @@ def test_no_answer_at_a_password_prompt_changes_nothing(sam, tmp_path, exc_type,
     [("library", "check"), ("users", "list"), ("users", "delete", "Sam")],
     ids=["library-check", "users-list", "users-delete"],
 )
-def test_ctrl_c_during_the_schema_check_ends_in_one_line(world, tmp_path, monkeypatch, argv):
+def test_ctrl_c_during_the_schema_check_ends_in_one_line(
+    user_delete_world, tmp_path, monkeypatch, argv
+):
     # The check can copy the whole database when its -wal has no -shm: it can take a while.
     from app.database.database import Database
 
@@ -183,10 +187,10 @@ def test_ctrl_c_during_the_schema_check_ends_in_one_line(world, tmp_path, monkey
         raise KeyboardInterrupt
 
     monkeypatch.setattr(Database, "require_current_schema", interrupted)
-    before = dump(world.db)
+    before = dump(user_delete_world.db)
 
-    result = _in_process(world.settings, tmp_path, *argv, confirm=lambda text: "Sam")
+    result = _in_process(user_delete_world.settings, tmp_path, *argv, confirm=lambda text: "Sam")
 
     assert result.code == 1
     assert _one_line(result.err) == "Stopped before anything was done."
-    _unchanged(world, before)
+    _unchanged(user_delete_world, before)
