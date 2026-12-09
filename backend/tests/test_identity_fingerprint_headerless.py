@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -15,22 +16,27 @@ from app.services import audio_identity, fingerprinter
 from app.services.ffmpeg_runner import CaptureResult, FfmpegProcessRegistry
 from app.services.fingerprinter import FpcalcFingerprinter
 from app.services.identity_wakeup import IdentityWakeup
-from app.services.identity_worker import AudioIdentityWorker
+from app.services.identity_worker import AudioIdentityWorker, StepResult
 from tests.fingerprint_fixtures import EXPLICIT, noisy, pin_matcher_settings
 from tests.identity_worker_fakes import VARIED_ITEMS, FakeClock, make_worker, worker_args
 from tests.identity_worker_fixtures import DIGEST_A, DIGEST_B, add_track, identity, make_db, sql
+from tests.owned_database import OwnedTestDatabase
 from tests.rows import must
 from tests.tool_call_capture import tool_call
 from tests.tool_stand_ins import CaptureRunner
 
+type _ToolReplies = tuple[
+    FpcalcFingerprinter, dict[Path, CaptureRunner], list[tuple[str, Path, dict[str, Any]]]
+]
+
 
 @pytest.fixture(autouse=True)
-def _explicit_matcher_settings(monkeypatch):
+def _explicit_matcher_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     pin_matcher_settings(monkeypatch, params=EXPLICIT)
 
 
 @pytest.fixture
-def files(tmp_path):
+def files(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
     music = tmp_path / "music"
     music.mkdir()
     normal, headerless, mp3 = (
@@ -44,7 +50,9 @@ def files(tmp_path):
 
 
 @pytest.fixture
-def tool_replies(files, monkeypatch):
+def tool_replies(
+    files: tuple[Path, Path, Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> _ToolReplies:
     _, normal, headerless, mp3 = files
     fpcalc = FpcalcFingerprinter("fpcalc", "1.5.1", timeout_s=60)
     prints = {}
@@ -56,7 +64,7 @@ def tool_replies(files, monkeypatch):
         raw = f'{{"duration": {duration}, "fingerprint": {json.dumps(items)}}}'.encode()
         prints[path] = CaptureRunner({"fpcalc": CaptureResult(0, raw, "")})
 
-    def print_audio(cmd, **kwargs):
+    def print_audio(cmd: list[str], **kwargs: object) -> CaptureResult:
         path = Path(cmd[-1])
         assert path in prints, cmd
         assert "-raw" in cmd and "-json" in cmd, cmd
@@ -67,7 +75,7 @@ def tool_replies(files, monkeypatch):
     real_capture = audio_identity.run_capture
     audio_calls = []
 
-    def capture_audio(cmd, **kwargs):
+    def capture_audio(cmd: list[str], **kwargs: object) -> CaptureResult:
         bound = tool_call(real_capture, cmd, **kwargs)
         if cmd[0] == "ffprobe":
             path = Path(cmd[-1])
@@ -98,7 +106,12 @@ def tool_replies(files, monkeypatch):
     return fpcalc, prints, audio_calls
 
 
-def _converge(db, fpcalc, max_steps=300, real_versions=False):
+def _converge(
+    db: OwnedTestDatabase,
+    fpcalc: FpcalcFingerprinter,
+    max_steps: int = 300,
+    real_versions: bool = False,
+) -> StepResult:
     if real_versions:
         # The worker's own tool-versions reader (make_worker replaces it with a fixed string).
         worker = AudioIdentityWorker(
@@ -119,14 +132,14 @@ def _converge(db, fpcalc, max_steps=300, real_versions=False):
     raise AssertionError("the worker did not converge")
 
 
-def _assert_idle(db, step):
+def _assert_idle(db: OwnedTestDatabase, step: StepResult) -> None:
     assert step.outcome == "idle", step
     rows = sql(db, "SELECT exact_state, fp_state, match_state FROM track_audio_identity")
     assert len(rows) == 3
     assert all("pending" not in row.values() for row in rows), rows
 
 
-def _pairs(db, names):
+def _pairs(db: OwnedTestDatabase, names: dict[str, str]) -> dict[frozenset[str], tuple]:
     rows = sql(db, "SELECT * FROM track_duplicate_candidates")
     return {
         frozenset({names[r["uuid_a"]], names[r["uuid_b"]]}): (r["kind"], r["band_rank"])
@@ -134,15 +147,17 @@ def _pairs(db, names):
     }
 
 
-def _print_duration(db, uuid_id):
+def _print_duration(db: OwnedTestDatabase, uuid_id: str) -> float:
     rows = sql(db, "SELECT duration_s FROM track_audio_fingerprint WHERE uuid_id = ?", (uuid_id,))
     assert len(rows) == 1, "the fingerprint duration must be stored"
     return rows[0]["duration_s"]
 
 
 def test_a_headerless_flac_is_printed_with_its_decoded_duration_and_matched(
-    files, tool_replies, monkeypatch
-):
+    files: tuple[Path, Path, Path, Path],
+    tool_replies: _ToolReplies,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     root, normal, headerless, mp3 = files
     fpcalc, prints, audio_calls = tool_replies
     db = make_db(root)
@@ -186,8 +201,8 @@ def test_a_headerless_flac_is_printed_with_its_decoded_duration_and_matched(
 
 
 def test_a_headerless_file_whose_exact_layer_is_unsupported_is_still_printed_and_matched(
-    files, tool_replies
-):
+    files: tuple[Path, Path, Path, Path], tool_replies: _ToolReplies
+) -> None:
     root, normal, headerless, mp3 = files
     fpcalc, prints, audio_calls = tool_replies
     db = make_db(root)

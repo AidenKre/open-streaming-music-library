@@ -30,11 +30,11 @@ ARGS = {
 }
 
 
-def _build(code):
+def _build(code: str) -> LastfmError:
     return getattr(lastfm_errors, code)(**ARGS.get(code, {}))
 
 
-def test_the_module_offers_exactly_the_codes_of_the_table():
+def test_the_module_offers_exactly_the_codes_of_the_table() -> None:
     constructors = {
         name
         for name, value in vars(lastfm_errors).items()
@@ -45,7 +45,7 @@ def test_the_module_offers_exactly_the_codes_of_the_table():
 
 
 @pytest.mark.parametrize("code", sorted(TABLE))
-def test_each_code_has_the_tables_status_and_retryable(code):
+def test_each_code_has_the_tables_status_and_retryable(code: str) -> None:
     status, retryable = TABLE[code]
 
     http = _build(code).to_http()
@@ -58,35 +58,42 @@ def test_each_code_has_the_tables_status_and_retryable(code):
 
 
 @pytest.mark.parametrize("code", sorted(set(TABLE) - {"lastfm_account_mismatch"}))
-def test_only_the_mismatch_carries_extra_fields(code):
+def test_only_the_mismatch_carries_extra_fields(code: str) -> None:
     assert set(_build(code).to_http().detail) == {"error", "message", "retryable"}
 
 
-def test_the_mismatch_names_both_accounts():
+def test_the_mismatch_names_both_accounts() -> None:
     detail = _build("lastfm_account_mismatch").to_http().detail
 
     assert set(detail) == {"error", "message", "retryable", "stored_account", "approved_account"}
-    assert (detail["stored_account"], detail["approved_account"]) == ("alpha", "beta")
+    # Reason: the framework types the detail as str, but it holds the error body.
+    assert (detail["stored_account"], detail["approved_account"]) == (  # pyright: ignore[reportArgumentType]
+        "alpha",
+        "beta",
+    )
 
 
-def test_too_soon_carries_retry_after_in_whole_seconds():
+def test_too_soon_carries_retry_after_in_whole_seconds() -> None:
     http = lastfm_errors.lastfm_too_soon(retry_after_s=7).to_http()
 
     assert http.headers == {"Retry-After": "7"}
 
 
 @pytest.mark.parametrize("code", sorted(set(TABLE) - {"lastfm_too_soon"}))
-def test_no_other_code_sets_a_header(code):
+def test_no_other_code_sets_a_header(code: str) -> None:
     assert not _build(code).to_http().headers
 
 
 @pytest.mark.parametrize("bad", [0, -1, 1.5, True, None])
-def test_too_soon_refuses_a_retry_after_that_is_not_a_positive_whole_number(bad):
+def test_too_soon_refuses_a_retry_after_that_is_not_a_positive_whole_number(
+    bad: bool | int | float | None,
+) -> None:
     with pytest.raises(ValueError):
-        lastfm_errors.lastfm_too_soon(retry_after_s=bad)
+        # Reason: the test passes values the signature refuses on purpose.
+        lastfm_errors.lastfm_too_soon(retry_after_s=bad)  # pyright: ignore[reportArgumentType]
 
 
-def test_an_error_is_an_exception_with_its_code():
+def test_an_error_is_an_exception_with_its_code() -> None:
     error = lastfm_errors.lastfm_disabled()
 
     assert isinstance(error, LastfmError) and isinstance(error, Exception)

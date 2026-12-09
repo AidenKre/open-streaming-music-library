@@ -54,7 +54,7 @@ class FakeCompute:
         self.calls: list[dict[str, Any]] = []
         self.results: list[Any] = []
         self.raises: list[BaseException] = []
-        self.mid: Callable[[], None] | None = None
+        self.mid: Callable[[], object] | None = None
 
     def __call__(
         self, path: Path | str, codec_hint: str | None, *, options: ToolOptions = NO_OPTIONS
@@ -159,7 +159,7 @@ class FakeFingerprinter:
         self.calls: list[dict[str, Any]] = []
         self.results: list[Any] = []
         self.raises: list[BaseException] = []
-        self.mid: Callable[[], None] | None = None
+        self.mid: Callable[[], object] | None = None
 
     def fingerprint(
         self, path: Path | str, *, max_seconds: int = 120, options: ToolOptions = NO_OPTIONS

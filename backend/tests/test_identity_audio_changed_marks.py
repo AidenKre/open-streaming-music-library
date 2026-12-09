@@ -14,11 +14,14 @@ duplicate check), does the finder still call them exact matches, and does
 Possible duplicates still list the pair as exact?
 """
 
+from pathlib import Path
+
 import pytest
 
 from app.database.database import Database
 from app.services.audio_identity import AudioIdentity, ExactAudioHash
 from app.services.duplicate_detection import TrackRef, find_duplicates
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.rows import must
 
@@ -34,7 +37,7 @@ CURRENT = {
 }
 
 
-def _twins(db, music):
+def _twins(db: OwnedTestDatabase, music: Path) -> list[str]:
     """Two tracks holding the same audio, matched: an open exact pair."""
     uuids = []
     for name in ("original", "copy"):
@@ -51,7 +54,9 @@ def _twins(db, music):
     return uuids
 
 
-def _exact_matches_of_the_original(db, *, exclude=frozenset()):
+def _exact_matches_of_the_original(
+    db: OwnedTestDatabase, *, exclude: frozenset[str] = frozenset()
+) -> tuple[list[str], list[str]]:
     """The finder's exact matches for the original audio, and the uuids the
     upload duplicate check would refuse an upload of that audio against."""
     original = AudioIdentity(exact=ORIGINAL, tool_versions=None, computed_at=0)
@@ -73,7 +78,7 @@ def _exact_matches_of_the_original(db, *, exclude=frozenset()):
     return finder, refused
 
 
-def _open_exact_pairs(db):
+def _open_exact_pairs(db: OwnedTestDatabase) -> list[dict]:
     return sql(
         db,
         "SELECT uuid_a, uuid_b FROM track_duplicate_candidates"
@@ -81,7 +86,7 @@ def _open_exact_pairs(db):
     )
 
 
-def _settle(db, uuid_id):
+def _settle(db: OwnedTestDatabase, uuid_id: str) -> int | None:
     """The settle check found the file changed after import (settle_check.make_settle_refresh)."""
     return db.refresh_track_audio_properties(
         uuid_id,
@@ -95,7 +100,7 @@ def _settle(db, uuid_id):
     )
 
 
-def _conversion_recovered(db, uuid_id):
+def _conversion_recovered(db: OwnedTestDatabase, uuid_id: str) -> bool:
     """Journal recovery after an in-place conversion (journal_recovery.mark_identity_stale)."""
     return db.mark_audio_identity_stale(uuid_id, "conversion", owner_id=db.owner_id)
 
@@ -104,7 +109,9 @@ AUDIO_CHANGED = {"settle": _settle, "conversion": _conversion_recovered}
 
 
 @pytest.mark.parametrize("reason", sorted(AUDIO_CHANGED))
-def test_after_an_audio_change_the_old_digest_no_longer_matches_as_exact(db, music, reason):
+def test_after_an_audio_change_the_old_digest_no_longer_matches_as_exact(
+    db: OwnedTestDatabase, music: Path, reason: str
+) -> None:
     original, changed = _twins(db, music)
     assert _exact_matches_of_the_original(db, exclude=frozenset({original})) == (
         [changed],
@@ -121,7 +128,9 @@ def test_after_an_audio_change_the_old_digest_no_longer_matches_as_exact(db, mus
 
 
 @pytest.mark.parametrize("reason", sorted(AUDIO_CHANGED))
-def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(db, music, reason):
+def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(
+    db: OwnedTestDatabase, music: Path, reason: str
+) -> None:
     _original, changed = _twins(db, music)
     sql(db, "UPDATE track_duplicate_candidates SET status = 'dismissed', status_changed_at = 5")
 
@@ -132,7 +141,7 @@ def test_after_an_audio_change_a_dismissed_pair_stays_dismissed(db, music, reaso
     ]
 
 
-def test_a_tag_write_keeps_the_digest_matchable(db, music):
+def test_a_tag_write_keeps_the_digest_matchable(db: OwnedTestDatabase, music: Path) -> None:
     # A tag write does not change the audio, so the stale digest still
     # matches (the safe direction for every consumer) and the pair stays open.
     original, edited = _twins(db, music)

@@ -13,6 +13,7 @@ unknown under the new rule is not re-queued at every start.
 import pytest
 
 from app.services.identity_worker import reconcile_audio_identity
+from tests.database_fixtures import OwnedTestDatabase
 from tests.identity_worker_fixtures import DIGEST_A, add_track, identity, sql
 from tests.rows import must
 
@@ -42,7 +43,7 @@ MID_LADDER = {
 }
 
 
-def _reconcile(db, *, present=True):
+def _reconcile(db: OwnedTestDatabase, *, present: bool = True) -> None:
     reconcile_audio_identity(
         db,
         tool_versions=TOOLS if present else "ffmpeg 9.0.2",
@@ -51,17 +52,19 @@ def _reconcile(db, *, present=True):
     )
 
 
-def _fp(db, uuid_id):
+def _fp(db: OwnedTestDatabase, uuid_id: str) -> tuple[str, int, int | None, str | None]:
     row = must(identity(db, uuid_id))
     return (row["fp_state"], row["attempts"], row["next_attempt_at"], row["failure_reason"])
 
 
-def _stamp(db):
+def _stamp(db: OwnedTestDatabase) -> list[dict]:
     return sql(db, "SELECT key FROM app_settings WHERE key LIKE '%duration%'")
 
 
 @pytest.mark.parametrize("state", [GAVE_UP, MID_LADDER], ids=["failed", "mid-ladder"])
-def test_a_print_that_gave_up_for_an_unknown_duration_is_retried_without_a_tool_upgrade(db, state):
+def test_a_print_that_gave_up_for_an_unknown_duration_is_retried_without_a_tool_upgrade(
+    db: OwnedTestDatabase, state: dict[str, str | int]
+) -> None:
     uuid_id = add_track(db, "/m/headerless.flac", identity=state)
 
     _reconcile(db)
@@ -75,7 +78,7 @@ def test_a_print_that_gave_up_for_an_unknown_duration_is_retried_without_a_tool_
     )
 
 
-def test_other_failures_are_left_alone(db):
+def test_other_failures_are_left_alone(db: OwnedTestDatabase) -> None:
     decode = add_track(db, "/m/a.flac", identity={**GAVE_UP, "failure_reason": "decode_error"})
     # The exact layer owns attempts/failure_reason while it is failed: never touched here.
     exact_failed = add_track(
@@ -99,7 +102,7 @@ def test_other_failures_are_left_alone(db):
     assert _fp(db, exact_failed) == ("failed", 3, None, "duration_unknown")
 
 
-def test_the_retry_happens_once_per_duration_rule(db):
+def test_the_retry_happens_once_per_duration_rule(db: OwnedTestDatabase) -> None:
     uuid_id = add_track(db, "/m/headerless.flac", identity=GAVE_UP)
     _reconcile(db)
     assert _stamp(db) != []
@@ -116,7 +119,9 @@ def test_the_retry_happens_once_per_duration_rule(db):
     assert _fp(db, uuid_id) == ("failed", 4, None, "duration_unknown")
 
 
-def test_without_a_fingerprinter_nothing_is_retried_and_the_retry_waits_for_one(db):
+def test_without_a_fingerprinter_nothing_is_retried_and_the_retry_waits_for_one(
+    db: OwnedTestDatabase,
+) -> None:
     uuid_id = add_track(db, "/m/headerless.flac", identity=GAVE_UP)
 
     _reconcile(db, present=False)
@@ -130,13 +135,15 @@ def test_without_a_fingerprinter_nothing_is_retried_and_the_retry_waits_for_one(
 # --- the decoded duration depends on ffmpeg ---------------------------
 
 
-def _reconcile_tools(db, tools):
+def _reconcile_tools(db: OwnedTestDatabase, tools: str) -> None:
     reconcile_audio_identity(
         db, tool_versions=tools, fingerprinter_present=True, fingerprint_algorithm=ALG
     )
 
 
-def test_after_the_rule_stamp_an_ffmpeg_change_retries_a_print_with_an_unknown_duration(db):
+def test_after_the_rule_stamp_an_ffmpeg_change_retries_a_print_with_an_unknown_duration(
+    db: OwnedTestDatabase,
+) -> None:
     # A failed print is otherwise retried only when fpcalc changes (per layer),
     # but its duration now also comes from an ffmpeg decode.
     _reconcile_tools(db, TOOLS)  # the stamp is stored: the once-per-rule retry is spent
@@ -151,7 +158,9 @@ def test_after_the_rule_stamp_an_ffmpeg_change_retries_a_print_with_an_unknown_d
     assert _fp(db, uuid_id) == ("pending", 0, None, None)
 
 
-def test_with_the_same_ffmpeg_a_print_with_an_unknown_duration_stays_failed(db):
+def test_with_the_same_ffmpeg_a_print_with_an_unknown_duration_stays_failed(
+    db: OwnedTestDatabase,
+) -> None:
     _reconcile_tools(db, TOOLS)
     uuid_id = add_track(
         db, "/m/headerless.flac", identity=GAVE_UP
@@ -162,7 +171,7 @@ def test_with_the_same_ffmpeg_a_print_with_an_unknown_duration_stays_failed(db):
     assert _fp(db, uuid_id) == ("failed", 4, None, "duration_unknown")
 
 
-def test_an_ffmpeg_change_alone_still_keeps_other_failed_prints(db):
+def test_an_ffmpeg_change_alone_still_keeps_other_failed_prints(db: OwnedTestDatabase) -> None:
     _reconcile_tools(db, TOOLS)
     uuid_id = add_track(
         db,

@@ -2,27 +2,23 @@
 whose encoder pool is held so a job stays queued until a test runs it."""
 
 from collections.abc import Callable, Iterable
-from typing import Any, Protocol
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.services.work_pool import Slot
+from tests.conftest import AppClient
 
 _ALL_CODECS = frozenset({"aac", "alac", "flac", "mp3"})
 
 
-class AppClient(Protocol):
-    app: Any
-
-
-class HeldClient(TestClient):
+class HeldClient(AppClient):
     held: "_HeldCoordinator"
 
 
 @pytest.fixture
-def jobs_client(app_client: TestClient) -> TestClient:
+def jobs_client(app_client: AppClient) -> AppClient:
     return app_client
 
 

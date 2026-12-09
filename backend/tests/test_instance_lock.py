@@ -10,15 +10,17 @@ one test process conflict exactly like two processes would.
 """
 
 import logging
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.core.instance_lock import InstanceLockHeld, acquire_instance_lock
+from tests.conftest import ConfigureApp
 from tests.rows import must
 
 
-def test_acquire_creates_lock_file_and_second_acquire_is_refused(tmp_path):
+def test_acquire_creates_lock_file_and_second_acquire_is_refused(tmp_path: Path) -> None:
     first = acquire_instance_lock(tmp_path)
     try:
         assert (tmp_path / "osml.lock").exists()
@@ -33,7 +35,9 @@ def test_acquire_creates_lock_file_and_second_acquire_is_refused(tmp_path):
         first.release()
 
 
-def test_a_refused_acquire_logs_nothing_its_caller_says_it_once(tmp_path, caplog):
+def test_a_refused_acquire_logs_nothing_its_caller_says_it_once(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     # The admin tool prints its own one line; a line logged here as well
     # would reach the tool's standard error as a second one.
     first = acquire_instance_lock(tmp_path)
@@ -46,7 +50,9 @@ def test_a_refused_acquire_logs_nothing_its_caller_says_it_once(tmp_path, caplog
     assert caplog.records == []
 
 
-def test_a_start_refused_by_the_lock_logs_one_error_line(tmp_path, configure_app, caplog):
+def test_a_start_refused_by_the_lock_logs_one_error_line(
+    tmp_path: Path, configure_app: ConfigureApp, caplog: pytest.LogCaptureFixture
+) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     other_instance = acquire_instance_lock(data_dir)
@@ -64,21 +70,23 @@ def test_a_start_refused_by_the_lock_logs_one_error_line(tmp_path, configure_app
     assert str(tmp_path.resolve()) not in refusals[0].getMessage()
 
 
-def test_release_allows_reacquire(tmp_path):
+def test_release_allows_reacquire(tmp_path: Path) -> None:
     first = acquire_instance_lock(tmp_path)
     first.release()
     second = acquire_instance_lock(tmp_path)
     second.release()
 
 
-def test_release_is_idempotent(tmp_path):
+def test_release_is_idempotent(tmp_path: Path) -> None:
     lock = acquire_instance_lock(tmp_path)
     lock.release()
     lock.release()  # must not raise
     acquire_instance_lock(tmp_path).release()
 
 
-def test_startup_refuses_while_another_instance_holds_the_lock(tmp_path, configure_app):
+def test_startup_refuses_while_another_instance_holds_the_lock(
+    tmp_path: Path, configure_app: ConfigureApp
+) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     other_instance = acquire_instance_lock(data_dir)
@@ -92,7 +100,9 @@ def test_startup_refuses_while_another_instance_holds_the_lock(tmp_path, configu
         other_instance.release()
 
 
-def test_running_instance_holds_the_lock_and_shutdown_releases_it(tmp_path, configure_app):
+def test_running_instance_holds_the_lock_and_shutdown_releases_it(
+    tmp_path: Path, configure_app: ConfigureApp
+) -> None:
     main = configure_app()
     data_dir = tmp_path / "data"
     with TestClient(main.app), pytest.raises(InstanceLockHeld):
@@ -101,7 +111,7 @@ def test_running_instance_holds_the_lock_and_shutdown_releases_it(tmp_path, conf
     acquire_instance_lock(data_dir).release()
 
 
-def test_restart_in_same_data_dir_succeeds(tmp_path, configure_app):
+def test_restart_in_same_data_dir_succeeds(tmp_path: Path, configure_app: ConfigureApp) -> None:
     main = configure_app()
     with TestClient(main.app) as c:
         assert c.get("/").status_code == 200
@@ -110,7 +120,7 @@ def test_restart_in_same_data_dir_succeeds(tmp_path, configure_app):
 
 
 @pytest.mark.integration
-def test_the_lock_is_free_once_a_killed_holder_is_gone(tmp_path):
+def test_the_lock_is_free_once_a_killed_holder_is_gone(tmp_path: Path) -> None:
     # The kernel drops the flock when the holder dies; nothing has to clean up
     # after it. The child reports "locked" once it holds the lock, then blocks
     # on stdin forever.
@@ -152,8 +162,8 @@ def test_the_lock_is_free_once_a_killed_holder_is_gone(tmp_path):
 
 
 def test_a_start_refused_by_the_lock_says_another_process_is_using_the_data_folder(
-    tmp_path, configure_app, caplog
-):
+    tmp_path: Path, configure_app: ConfigureApp, caplog: pytest.LogCaptureFixture
+) -> None:
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     other_instance = acquire_instance_lock(data_dir)

@@ -45,14 +45,14 @@ def _field_names() -> set[str]:
     return {name.upper() for name in Settings.model_fields}
 
 
-def test_exempt_names_are_fields_and_not_in_the_readme():
+def test_exempt_names_are_fields_and_not_in_the_readme() -> None:
     text = README.read_text(encoding="utf-8")
     for name in EXEMPT:
         assert name in _field_names()
         assert name not in text
 
 
-def test_every_setting_is_one_row_of_the_table():
+def test_every_setting_is_one_row_of_the_table() -> None:
     names = _row_names()
     expected = _field_names() - EXEMPT
     assert sorted(set(names) - expected) == [], "rows that are not settings"
@@ -76,7 +76,7 @@ REMOVED = [
 ]
 
 
-def test_no_removed_setting_is_a_field_or_named_in_the_readme():
+def test_no_removed_setting_is_a_field_or_named_in_the_readme() -> None:
     text = README.read_text(encoding="utf-8")
     assert "Upgrading an existing .env" not in text
     for name in REMOVED:
@@ -85,7 +85,7 @@ def test_no_removed_setting_is_a_field_or_named_in_the_readme():
         assert not re.search(rf"(?<![A-Z0-9_]){name}(?![A-Z0-9_])", text), name
 
 
-def test_the_readme_has_the_retention_section_after_the_settings():
+def test_the_readme_has_the_retention_section_after_the_settings() -> None:
     text = README.read_text(encoding="utf-8")
     heading = "\n## What the server keeps, and for how long\n"
     assert text.count(heading) == 1

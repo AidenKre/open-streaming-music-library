@@ -5,6 +5,8 @@ until a restart."""
 
 import logging
 import threading
+from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -19,17 +21,18 @@ from tests.lastfm_secrets import assert_no_secret, valid_env
 from tests.rows import must
 
 OPERATOR = operator_logger.name
+SettingsFromEnv = Callable[[dict[str, str]], Settings]
 
 
-def _errors(caplog):
+def _errors(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
 @pytest.fixture
-def settings_from_env(monkeypatch, tmp_path):
+def settings_from_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SettingsFromEnv:
     monkeypatch.chdir(tmp_path)
 
-    def _build(env):
+    def _build(env: dict[str, str]) -> Settings:
         clean_env(monkeypatch)
         for name, value in env.items():
             monkeypatch.setenv(name, value)
@@ -41,11 +44,11 @@ def settings_from_env(monkeypatch, tmp_path):
 # ── the holder ──────────────────────────────────────────────────────────────
 
 
-def test_the_three_values_are_the_client_strings():
+def test_the_three_values_are_the_client_strings() -> None:
     assert [s.value for s in LastfmService] == ["off", "running", "stopped"]
 
 
-def test_running_holds_itsmake_config():
+def test_running_holds_itsmake_config() -> None:
     config = make_config()
     state = LastfmState(LastfmService.RUNNING, config)
     assert state.service is LastfmService.RUNNING
@@ -53,7 +56,9 @@ def test_running_holds_itsmake_config():
     assert state.config is config
 
 
-def test_stop_moves_running_to_stopped_and_logs_the_cause_once(caplog):
+def test_stop_moves_running_to_stopped_and_logs_the_cause_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     state = LastfmState(LastfmService.RUNNING, make_config())
 
@@ -69,7 +74,7 @@ def test_stop_moves_running_to_stopped_and_logs_the_cause_once(caplog):
     assert "stopped" in errors[0].getMessage()
 
 
-def test_off_never_becomes_stopped(caplog):
+def test_off_never_becomes_stopped(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
     state = LastfmState(LastfmService.OFF, None)
 
@@ -79,14 +84,16 @@ def test_off_never_becomes_stopped(caplog):
     assert _errors(caplog) == []
 
 
-def test_concurrent_stops_change_the_state_once_and_log_once(caplog):
+def test_concurrent_stops_change_the_state_once_and_log_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level(logging.DEBUG)
     state = LastfmState(LastfmService.RUNNING, make_config())
     barrier = threading.Barrier(32, timeout=10)
     results = []
     lock = threading.Lock()
 
-    def worker(i):
+    def worker(i: int) -> None:
         barrier.wait()
         changed = state.stop(f"cause {i}")
         with lock:
@@ -105,7 +112,7 @@ def test_concurrent_stops_change_the_state_once_and_log_once(caplog):
     assert state.service is LastfmService.STOPPED
 
 
-def test_the_holder_never_shows_secrets():
+def test_the_holder_never_shows_secrets() -> None:
     state = LastfmState(LastfmService.RUNNING, make_config())
     assert_no_secret(repr(state), "repr(LastfmState)")
     assert_no_secret(str(state), "str(LastfmState)")
@@ -114,7 +121,11 @@ def test_the_holder_never_shows_secrets():
 # ── start_lastfm: resolve, log, hold ────────────────────────────────────────
 
 
-def test_default_starts_off_and_quiet(settings_from_env, caplog, monkeypatch):
+def test_default_starts_off_and_quiet(
+    settings_from_env: SettingsFromEnv,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     caplog.set_level(logging.DEBUG)
     # A complete configuration left in the process environment must not reach
     # the settings: building them starts from a clean environment.
@@ -127,7 +138,9 @@ def test_default_starts_off_and_quiet(settings_from_env, caplog, monkeypatch):
     assert [r for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
-def test_a_non_boolean_switch_starts_off_with_an_error_naming_it(settings_from_env, caplog):
+def test_a_non_boolean_switch_starts_off_with_an_error_naming_it(
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     value = "planted-not-a-bool"
 
@@ -143,8 +156,8 @@ def test_a_non_boolean_switch_starts_off_with_an_error_naming_it(settings_from_e
 
 
 def test_an_invalid_configuration_starts_stopped_with_an_error_naming_the_setting(
-    settings_from_env, caplog
-):
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
     bad_key = planted.API_KEY + "Z"
 
@@ -159,7 +172,9 @@ def test_an_invalid_configuration_starts_stopped_with_an_error_naming_the_settin
     assert_no_secret(caplog.text, "captured logs", secrets=[bad_key, *planted.ALL])
 
 
-def test_a_valid_configuration_starts_running(settings_from_env, caplog):
+def test_a_valid_configuration_starts_running(
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     state = start_lastfm(settings_from_env(valid_env()))
@@ -170,7 +185,9 @@ def test_a_valid_configuration_starts_running(settings_from_env, caplog):
     assert_no_secret(caplog.text, "captured logs")
 
 
-def test_the_simulator_seam_warns_at_startup(settings_from_env, caplog):
+def test_the_simulator_seam_warns_at_startup(
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     state = start_lastfm(
@@ -185,7 +202,9 @@ def test_the_simulator_seam_warns_at_startup(settings_from_env, caplog):
     assert_no_secret(caplog.text, "captured logs")
 
 
-def test_a_refused_simulator_url_starts_stopped(settings_from_env, caplog):
+def test_a_refused_simulator_url_starts_stopped(
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     state = start_lastfm(
@@ -202,8 +221,8 @@ def test_a_refused_simulator_url_starts_stopped(settings_from_env, caplog):
 
 @pytest.mark.parametrize("value", ["planted-app-name\x01", "planted-app-name" + "z" * 120])
 def test_a_bad_app_name_is_ignored_with_one_warning_naming_the_setting(
-    settings_from_env, caplog, value
-):
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture, value: str
+) -> None:
     # Ignored with a warning, never stopped.
     caplog.set_level(logging.DEBUG)
 
@@ -222,7 +241,9 @@ def test_a_bad_app_name_is_ignored_with_one_warning_naming_the_setting(
     assert_no_secret(caplog.text, "captured logs", secrets=[value, *planted.ALL])
 
 
-def test_a_valid_app_name_starts_running_and_is_never_logged(settings_from_env, caplog):
+def test_a_valid_app_name_starts_running_and_is_never_logged(
+    settings_from_env: SettingsFromEnv, caplog: pytest.LogCaptureFixture
+) -> None:
     caplog.set_level(logging.DEBUG)
 
     state = start_lastfm(settings_from_env(valid_env(LASTFM_APP_NAME="Planted App Name 7")))

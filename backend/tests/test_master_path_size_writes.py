@@ -79,10 +79,10 @@ def _called_name(node: ast.Call) -> str | None:
     return None
 
 
-def _calls_in(source: str) -> dict[str, set[str]]:
-    calls: dict[str, set[str]] = {}
+def _calls_in(source: str) -> dict[str | None, set[str]]:
+    calls: dict[str | None, set[str]] = {}
 
-    def visit(node, function):
+    def visit(node: ast.AST, function: str | None) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             function = node.name
         if isinstance(node, ast.Call) and (name := _called_name(node)) is not None:
@@ -94,20 +94,22 @@ def _calls_in(source: str) -> dict[str, set[str]]:
     return calls
 
 
-def _services_calls() -> dict[tuple[str, str], set[str]]:
-    found: dict[tuple[str, str], set[str]] = {}
+def _services_calls() -> dict[tuple[str, str | None], set[str]]:
+    found: dict[tuple[str, str | None], set[str]] = {}
     for path in sorted(SERVICES.rglob("*.py")):
         for function, names in _calls_in(path.read_text()).items():
             found[(str(path.relative_to(SERVICES)), function)] = names
     return found
 
 
-def _comparison(found, table):
+def _comparison(
+    found: dict[tuple[str, str | None], set[str]], table: dict[tuple[str, str], str]
+) -> tuple[list[tuple[str, str | None]], list[tuple[str, str]]]:
     """The two lists the inventory test reports: calls with no row, rows with no call."""
     return sorted(set(found) - set(table)), sorted(set(table) - set(found))
 
 
-def test_every_call_that_places_a_master_file_has_its_row():
+def test_every_call_that_places_a_master_file_has_its_row() -> None:
     found = _services_calls()
 
     missing, gone = _comparison(found, MASTER_PATH_CALLS)
@@ -119,13 +121,13 @@ def test_every_call_that_places_a_master_file_has_its_row():
     assert not gone, f"a row in MASTER_PATH_CALLS has no call any more: {gone}"
 
 
-def test_every_row_says_what_writes_the_size_or_why_nothing_does():
+def test_every_row_says_what_writes_the_size_or_why_nothing_does() -> None:
     for key, reason in MASTER_PATH_CALLS.items():
         assert reason.strip(), key
 
 
-def test_the_scan_sees_each_shape_of_call():
-    def calls(source):
+def test_the_scan_sees_each_shape_of_call() -> None:
+    def calls(source: str) -> set[str]:
         tree = ast.parse(source)
         return {
             name
@@ -142,7 +144,7 @@ def test_the_scan_sees_each_shape_of_call():
     assert calls("path.replace(other)") == set()
 
 
-def test_the_comparison_reports_an_unlisted_call_and_an_orphan_row():
+def test_the_comparison_reports_an_unlisted_call_and_an_orphan_row() -> None:
     planted = _calls_in("def sneaky_writer(a, b):\n    os.replace(a, b)\n")
     found = {("planted.py", function): names for function, names in planted.items()}
     table = {("orphan.py", "gone_function"): "a row whose call no longer exists"}

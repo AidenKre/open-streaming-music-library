@@ -7,6 +7,7 @@ transport. No test here starts the server or binds a port.
 """
 
 import json
+from typing import NoReturn
 from urllib.parse import urlencode
 
 import pytest
@@ -23,21 +24,21 @@ NOW = 1_800_000_000
 SENT = RowOutcome(RowStatus.SENT, None)
 
 
-def _sim():
+def _sim() -> Simulator:
     return Simulator(planted.API_KEY, planted.API_SECRET, clock=lambda: NOW)
 
 
-def _client(sim, **config):
+def _client(sim: Simulator, **config: object) -> LastfmClient:
     return LastfmClient(make_config(**config), transport=sim.transport())
 
 
-def _connect(sim, client, account="alice"):
-    token = client.get_token().token
+def _connect(sim: Simulator, client: LastfmClient, account: str = "alice") -> str | None:
+    token = must(client.get_token().token)
     sim.approve(token, account)
     return client.get_session(token).session_key
 
 
-def test_the_browser_approval_flow():
+def test_the_browser_approval_flow() -> None:
     sim = _sim()
     client = _client(sim)
 
@@ -56,7 +57,7 @@ def test_the_browser_approval_flow():
     assert used.answer.kind is AnswerKind.REJECTED and used.answer.error_code == 15
 
 
-def test_an_unknown_token_is_expired():
+def test_an_unknown_token_is_expired() -> None:
     sim = _sim()
 
     result = _client(sim).get_session("not-a-token-the-simulator-issued")
@@ -64,7 +65,7 @@ def test_an_unknown_token_is_expired():
     assert result.answer.error_code == 15
 
 
-def test_a_batch_of_tricky_rows_is_accepted_and_recorded_exactly():
+def test_a_batch_of_tricky_rows_is_accepted_and_recorded_exactly() -> None:
     # The simulator checks the signature with its own code: the client and the
     # simulator agreeing on twelve tricky rows is a second, independent check.
     sim = _sim()
@@ -106,7 +107,7 @@ def test_a_batch_of_tricky_rows_is_accepted_and_recorded_exactly():
     assert all(s["albumArtist"] == "VA" and s["album"] == "Hits & Co" for s in recorded)
 
 
-def test_two_accounts_keep_their_own_scrobbles():
+def test_two_accounts_keep_their_own_scrobbles() -> None:
     sim = _sim()
     client = _client(sim)
     alice = _connect(sim, client, "alice")
@@ -119,14 +120,14 @@ def test_two_accounts_keep_their_own_scrobbles():
     assert [s["track"] for s in sim.scrobbles["carol"]] == ["for carol"]
 
 
-def test_a_wrong_shared_secret_is_error_13():
+def test_a_wrong_shared_secret_is_error_13() -> None:
     sim = _sim()
     client = _client(sim, api_secret=SecretStr("a-different-made-up-secret"))
 
     assert client.get_token().answer.error_code == 13
 
 
-def test_a_wrong_api_key_is_error_10():
+def test_a_wrong_api_key_is_error_10() -> None:
     sim = _sim()
     client = _client(sim, api_key=SecretStr("x" * 32))
 
@@ -135,7 +136,7 @@ def test_a_wrong_api_key_is_error_10():
     assert answer.kind is AnswerKind.STOP and answer.error_code == 10
 
 
-def test_a_revoked_application_is_error_9():
+def test_a_revoked_application_is_error_9() -> None:
     sim = _sim()
     client = _client(sim)
     key = _connect(sim, client)
@@ -148,7 +149,7 @@ def test_a_revoked_application_is_error_9():
     assert now_playing.kind is AnswerKind.RECONNECT
 
 
-def test_forced_failures_are_answered_in_order_then_normal_service_resumes():
+def test_forced_failures_are_answered_in_order_then_normal_service_resumes() -> None:
     sim = _sim()
     client = _client(sim)
     key = _connect(sim, client)
@@ -161,7 +162,7 @@ def test_forced_failures_are_answered_in_order_then_normal_service_resumes():
     assert answers == [AnswerKind.TRY_LATER, AnswerKind.TRY_LATER, AnswerKind.STOP, AnswerKind.OK]
 
 
-def test_a_rejected_title_rejects_the_whole_request():
+def test_a_rejected_title_rejects_the_whole_request() -> None:
     sim = _sim()
     client = _client(sim)
     key = _connect(sim, client)
@@ -179,7 +180,7 @@ def test_a_rejected_title_rejects_the_whole_request():
     assert [s["track"] for s in sim.scrobbles["alice"]] == ["Good"]
 
 
-def test_bad_metadata_and_bad_timestamps_are_ignored_per_row():
+def test_bad_metadata_and_bad_timestamps_are_ignored_per_row() -> None:
     sim = _sim()
     client = _client(sim)
     key = _connect(sim, client)
@@ -203,7 +204,7 @@ def test_bad_metadata_and_bad_timestamps_are_ignored_per_row():
     assert [s["track"] for s in sim.scrobbles["alice"]] == ["fine"]
 
 
-def test_more_than_fifty_rows_is_refused():
+def test_more_than_fifty_rows_is_refused() -> None:
     sim = _sim()
     form = {"method": "track.scrobble", "api_key": planted.API_KEY, "sk": "x"}
     for i in range(51):
@@ -215,7 +216,7 @@ def test_more_than_fifty_rows_is_refused():
     assert b'status="failed"' in body
 
 
-def test_every_request_is_recorded_with_its_method():
+def test_every_request_is_recorded_with_its_method() -> None:
     sim = _sim()
     client = _client(sim)
     key = _connect(sim, client)
@@ -228,7 +229,7 @@ def test_every_request_is_recorded_with_its_method():
     ]
 
 
-def test_the_control_interface_approves_a_token_as_a_plain_function():
+def test_the_control_interface_approves_a_token_as_a_plain_function() -> None:
     sim = _sim()
     client = _client(sim)
     token = client.get_token().token
@@ -244,7 +245,7 @@ def test_the_control_interface_approves_a_token_as_a_plain_function():
     assert client.get_session(token).account_name == "alice"
 
 
-def test_the_control_interface_drives_revoke_failures_and_rejections():
+def test_the_control_interface_drives_revoke_failures_and_rejections() -> None:
     sim = _sim()
     client = _client(sim)
     key = _connect(sim, client)
@@ -270,21 +271,21 @@ def test_the_control_interface_drives_revoke_failures_and_rejections():
 @pytest.mark.parametrize(
     "host", ["0.0.0.0", "10.0.0.1", "192.168.1.2", "::", "example.com", "localhost.evil", ""]
 )
-def test_the_server_refuses_to_bind_anything_but_loopback(host):
+def test_the_server_refuses_to_bind_anything_but_loopback(host: str) -> None:
     with pytest.raises(ValueError):
         lastfm_simulator.loopback_host(host)
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "::1"])
-def test_loopback_addresses_are_accepted(host):
+def test_loopback_addresses_are_accepted(host: str) -> None:
     assert lastfm_simulator.loopback_host(host) == host
 
 
-def test_main_refuses_a_non_loopback_host_before_binding(monkeypatch):
+def test_main_refuses_a_non_loopback_host_before_binding(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SIMULATOR_API_KEY", planted.API_KEY)
     monkeypatch.setenv("SIMULATOR_API_SECRET", planted.API_SECRET)
 
-    def no_bind(*args, **kwargs):
+    def no_bind(simulator: Simulator, host: str = "127.0.0.1", port: int = 0) -> NoReturn:
         raise AssertionError("tried to bind")
 
     monkeypatch.setattr(lastfm_simulator, "make_server", no_bind)
@@ -294,7 +295,9 @@ def test_main_refuses_a_non_loopback_host_before_binding(monkeypatch):
     assert caught.value.code != 0
 
 
-def test_main_refuses_to_start_without_its_made_up_credentials(monkeypatch):
+def test_main_refuses_to_start_without_its_made_up_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.delenv("SIMULATOR_API_KEY", raising=False)
     monkeypatch.delenv("SIMULATOR_API_SECRET", raising=False)
     monkeypatch.setattr(
@@ -310,7 +313,7 @@ def test_main_refuses_to_start_without_its_made_up_credentials(monkeypatch):
 
 
 @pytest.mark.parametrize("header", ["127.0.0.1:8765", "127.0.0.1", "[::1]:8765", "[::1]"])
-def test_a_loopback_host_header_is_served(header):
+def test_a_loopback_host_header_is_served(header: str) -> None:
     assert lastfm_simulator.host_header_allowed(header) is True
 
 
@@ -326,6 +329,6 @@ def test_a_loopback_host_header_is_served(header):
         "[::1]x",
     ],
 )
-def test_any_other_host_header_is_refused(header):
+def test_any_other_host_header_is_refused(header: str | None) -> None:
     # A DNS-rebinding page arrives with its own name in Host.
     assert lastfm_simulator.host_header_allowed(header) is False
