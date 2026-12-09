@@ -10,12 +10,12 @@ import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/ui/player_controller.dart';
 import 'package:frontend/ui/widgets/queue_list_controller.dart';
 
-import '../fake_player_controls.dart';
-import '../../helpers/server_binding.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
 import '../../helpers/test_database.dart';
 import '../../helpers/test_offline.dart';
+import '../fake_player_controls.dart';
 
 /// The full player's queue list paging (real in-memory queue tables; only
 /// the player input is faked).

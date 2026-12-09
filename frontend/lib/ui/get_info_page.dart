@@ -2,8 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/models/editable_fields.dart';
 import 'package:frontend/models/metadata_edit.dart';
@@ -11,6 +9,7 @@ import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/edit_outbox.dart';
 import 'package:frontend/ui/edit_controller.dart';
+import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/widgets/master_write_confirm_dialog.dart';
 import 'package:frontend/ui/widgets/metadata_form.dart';
 

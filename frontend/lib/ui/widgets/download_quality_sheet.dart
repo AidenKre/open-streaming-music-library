@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
-
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:frontend/ui/session/session_host.dart';
 
 /// Shows a bottom sheet listing all quality presets and returns the selected
 /// quality string. Callers await the Future; `null` means the user dismissed.

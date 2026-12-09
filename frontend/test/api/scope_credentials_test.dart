@@ -9,8 +9,8 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
+import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:http/http.dart' as http;

@@ -7,8 +7,8 @@ import 'package:frontend/ui/duplicates/duplicates_page.dart';
 import 'package:frontend/ui/integrations/integrations_page.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/session_controller.dart';
-import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/settings/sync_diagnostics_page.dart';
+import 'package:frontend/ui/settings_page.dart';
 import 'package:frontend/ui/uploads/uploads_page.dart';
 
 /// Session-level destinations: pushed above the whole shell by the

@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/history_intent.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_providers.dart';
@@ -20,14 +20,14 @@ import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/settings_service.dart';
 import 'package:frontend/ui/library_actions.dart';
 
-import 'browse_harness.dart';
-import '../helpers/no_server_api.dart';
-import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/no_server_api.dart';
+import '../helpers/server_binding.dart';
 import '../helpers/test_container.dart';
 import '../helpers/test_database.dart';
 import '../helpers/test_offline.dart';
+import 'browse_harness.dart';
 
 /// Records the manager calls instead of downloading.
 class _RecordingDownloads extends DownloadManager {

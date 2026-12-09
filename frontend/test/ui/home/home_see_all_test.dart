@@ -10,10 +10,10 @@ import 'package:frontend/ui/feed/see_all_recents_controller.dart';
 import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 
+import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
-import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,

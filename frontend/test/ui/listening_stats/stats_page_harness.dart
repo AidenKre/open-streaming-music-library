@@ -13,8 +13,8 @@ import 'package:frontend/ui/listening_stats/listening_stats_controller.dart';
 import 'package:frontend/ui/listening_stats_page.dart';
 import 'package:frontend/ui/shell/shell_chrome.dart';
 
-import '../fake_listening_stats_controls.dart';
 import '../../helpers/listening_stats_builder.dart';
+import '../fake_listening_stats_controls.dart';
 
 const day = 86400000;
 

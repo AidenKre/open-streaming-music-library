@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/models/app_info.dart';
 import 'package:frontend/services/conversion/conversion_service.dart';
+import 'package:frontend/ui/session/session_host.dart';
 
 export 'package:frontend/services/conversion/conversion_service.dart'
     show ConvertTargetChoice;

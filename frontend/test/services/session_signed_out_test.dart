@@ -32,8 +32,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
-import '../helpers/test_credentials.dart';
 import '../helpers/test_container.dart';
+import '../helpers/test_credentials.dart';
 import '../helpers/test_database.dart';
 
 http.Client _healthy() =>

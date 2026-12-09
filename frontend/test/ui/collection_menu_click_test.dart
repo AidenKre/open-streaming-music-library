@@ -18,12 +18,12 @@ import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 
+import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../helpers/no_server_api.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'collection_playback_harness.dart';
-import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// How long a menu action may take to reach and finish its playback
 /// request; it bounds a failure only, a passing case never waits for it.

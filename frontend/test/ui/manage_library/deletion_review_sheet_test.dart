@@ -1,7 +1,7 @@
 // The deletion review sheet and its confirmation render what
 // DeletionReviewControls says and forward every input to it.
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';

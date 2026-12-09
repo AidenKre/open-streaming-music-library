@@ -1,10 +1,10 @@
 import 'dart:async';
 
-import 'package:frontend/services/session_service.dart'
-    show ResetIncompleteNotice, ServerBlockedReason, SignInNotSavedFailure;
 import 'package:flutter/foundation.dart';
 import 'package:frontend/services/local_reset_service.dart';
 import 'package:frontend/services/logout_losses.dart';
+import 'package:frontend/services/session_service.dart'
+    show ResetIncompleteNotice, ServerBlockedReason, SignInNotSavedFailure;
 import 'package:frontend/ui/session_controller.dart';
 
 /// Scriptable session controller for widget tests.

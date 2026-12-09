@@ -1,19 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/album_ui.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/browse_repository.dart';
-import 'package:frontend/ui/mixins/root_browse_mixin.dart';
-import 'package:frontend/ui/widgets/list_status_message.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
+import 'package:frontend/ui/mixins/root_browse_mixin.dart';
 import 'package:frontend/ui/navigation/library_routes.dart';
+import 'package:frontend/ui/shell/shell_chrome.dart';
 import 'package:frontend/ui/utils/cover_art_prefetcher.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/collection_action_header.dart';
 import 'package:frontend/ui/widgets/downloaded_only_badge.dart';
+import 'package:frontend/ui/widgets/list_status_message.dart';
 
 class AlbumsPage extends ConsumerStatefulWidget {
   final int? artistId;

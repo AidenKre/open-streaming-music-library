@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:just_audio/just_audio.dart' as ja;
-
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/playback/local_source_policy.dart';
 import 'package:frontend/playback/media_token_binding.dart';
@@ -11,6 +9,7 @@ import 'package:frontend/playback/preview_engine.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:just_audio/just_audio.dart' as ja;
 
 /// The only adapter onto just_audio. Maps plugin types onto the
 /// [PlaybackEngine] API.

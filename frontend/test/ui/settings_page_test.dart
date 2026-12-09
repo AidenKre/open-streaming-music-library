@@ -4,27 +4,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart' show StateProvider;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/logout_losses.dart';
 import 'package:frontend/services/settings_service.dart';
+import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/settings_controller.dart';
 import 'package:frontend/ui/settings_page.dart';
-import 'package:frontend/ui/session/session_host.dart';
-import 'package:frontend/ui/settings/settings_registry.dart';
 import 'package:frontend/ui/widgets/top_bar_actions.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'browse_harness.dart' show teardownTree;
-import 'fake_session_controls.dart';
 import '../helpers/test_credentials.dart';
 import '../helpers/test_offline.dart';
+import 'browse_harness.dart' show teardownTree;
+import 'fake_session_controls.dart';
 
 /// A transport whose delegate each test swaps after the scope exists.
 class _SwapClient extends http.BaseClient {

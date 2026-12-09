@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/services/app_info_service.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
@@ -12,11 +11,11 @@ import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/history/history_providers.dart';
+import 'package:frontend/services/recovery/recoverable.dart';
+import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/uploads/upload_import_sync.dart';
 import 'package:frontend/services/uploads/upload_manager.dart';
-import 'package:frontend/services/recovery/recoverable.dart';
-import 'package:frontend/services/recovery/recovery_service.dart';
 
 import '../../helpers/test_offline.dart';
 

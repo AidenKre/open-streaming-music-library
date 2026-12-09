@@ -2,35 +2,33 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:path/path.dart' as p;
-import 'package:shared_preferences/shared_preferences.dart';
-
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/database/database.dart';
-import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/queue_player.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/queue_repository.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/download/track_downloader.dart'
     show DownloadsLeftByReset;
 import 'package:frontend/services/download_manager.dart';
 import 'package:frontend/services/download_providers.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
-import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/local_reset_service.dart';
+import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/queue_warm_service.dart';
 import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/recap_export_platform.dart';
-import 'package:frontend/repositories/queue_repository.dart';
-import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/session_event_log.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/fake_secure_backend.dart';

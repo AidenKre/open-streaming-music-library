@@ -19,9 +19,9 @@ import 'package:frontend/services/annual_recap_service.dart';
 import 'package:frontend/services/recap_export_service.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/listening_stats_builder.dart';
 import '../helpers/test_database.dart';
 import '../repositories/listening_stats_workbook.dart';
-import '../helpers/listening_stats_builder.dart';
 
 const _dir = 'test/fixtures/annual_recap';
 

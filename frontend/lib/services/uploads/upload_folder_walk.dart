@@ -4,10 +4,9 @@ library;
 
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/models/count_text.dart' show formatCount;
 import 'package:frontend/services/uploads/upload_source.dart';
+import 'package:path/path.dart' as p;
 
 /// The line saying how many archives a folder walk left out.
 String archivesNotIncludedText(int n) => n == 1

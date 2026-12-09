@@ -101,7 +101,7 @@ double? _num(Object? v) => switch (v) {
   null => null,
   'Infinity' => double.infinity,
   '-Infinity' => double.negativeInfinity,
-  num n => n.toDouble(),
+  final num n => n.toDouble(),
   _ => throw FormatException('bad number $v'),
 };
 

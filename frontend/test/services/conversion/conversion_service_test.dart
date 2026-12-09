@@ -405,7 +405,7 @@ void main() {
             message:
                 "Finish syncing this track's pending edit before converting.",
             syncs: true,
-            make: () => scope(),
+            make: scope,
             arrange: () => db
                 .into(db.pendingEdits)
                 .insert(
@@ -423,7 +423,7 @@ void main() {
           'track gone': (
             message: 'This track is no longer in your library.',
             syncs: true,
-            make: () => scope(),
+            make: scope,
             arrange: () => db
                 .customStatement("DELETE FROM trackmetadata WHERE uuid_id='u1'")
                 .then(

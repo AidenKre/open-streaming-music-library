@@ -972,7 +972,6 @@ void main() {
     final overview = UploadsOverview.of(
       availability: UploadsAvailability.available,
     );
-    // ignore: avoid_dynamic_calls
     expect(() => (overview as dynamic).limitsText, throwsNoSuchMethodError);
   });
 

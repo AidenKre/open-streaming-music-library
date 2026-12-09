@@ -3,15 +3,14 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/api/token_permit.dart';
-import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/queue_warm_service.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 class _FakeQueueRepo implements QueueRepository {
   final List<QueuePlaybackEntry> entries;

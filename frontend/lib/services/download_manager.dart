@@ -1,17 +1,16 @@
-import 'dart:developer' as developer;
 import 'dart:async';
 import 'dart:collection';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:drift/drift.dart' show TableUpdate, UpdateKind, Variable;
 import 'package:flutter/foundation.dart';
-
 import 'package:frontend/api/api_client.dart';
-import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/codec_support.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
+import 'package:frontend/services/app_files_directory.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/download/download_status_reader.dart';
 import 'package:frontend/services/download/track_downloader.dart';
@@ -19,8 +18,8 @@ import 'package:frontend/services/download/worker_pool.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/local_resettable.dart';
 import 'package:frontend/services/quality_presets.dart';
-import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:frontend/services/queue_warm_service.dart';
+import 'package:frontend/services/storage/owned_file_cleanup.dart';
 
 // Re-export the sealed status hierarchy + job/state types so existing
 // consumers (UI, providers, tests) keep importing them via this file.

@@ -170,7 +170,7 @@ void main() {
     await openReview(tester);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.runAsync(() => pumpEventQueue());
+    await tester.runAsync(pumpEventQueue);
     expect(tester.takeException(), isNull);
     await teardownTree(tester);
   });

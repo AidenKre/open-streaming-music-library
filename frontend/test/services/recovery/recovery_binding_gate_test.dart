@@ -8,7 +8,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
-import 'package:http/testing.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
@@ -17,6 +16,7 @@ import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
 import 'package:frontend/services/server_binding_gate.dart';
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../helpers/test_container.dart';

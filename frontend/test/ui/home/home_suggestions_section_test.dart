@@ -17,10 +17,9 @@ import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/home/home_suggestions_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../helpers/test_database.dart';
-
-import '../browse_harness.dart';
 import '../../helpers/fake_home_controls.dart';
+import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,

@@ -13,10 +13,10 @@ import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 import 'package:frontend/ui/widgets/stale_downloads_banner.dart';
 
+import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_session_controls.dart';
-import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 
 /// Short viewport: the banner region is capped at 30% of the body, scrolls,
 /// and says how many notifications it holds; the player and navigation stay

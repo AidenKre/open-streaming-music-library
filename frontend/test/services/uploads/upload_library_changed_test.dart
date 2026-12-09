@@ -19,9 +19,9 @@ import 'package:frontend/services/uploads/uploads_overview.dart';
 
 import '../../helpers/fake_uploads_api.dart' show FakeUploadsApi, itemJson;
 import '../../helpers/upload_intent_record.dart';
-import '../../helpers/zip_children_load_all.dart';
 import '../../helpers/upload_manager_harness.dart'
     show UploadsOverviewWithRows, overviewOfIntents;
+import '../../helpers/zip_children_load_all.dart';
 
 const _code = 'upload_library_changed';
 // A single file: Cancel removes the refused copy (added again without it,

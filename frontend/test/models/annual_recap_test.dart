@@ -299,6 +299,6 @@ void main() {
       () => recap.topTracks.add(recap.topTracks.first),
       throwsUnsupportedError,
     );
-    expect(() => recap.months.clear(), throwsUnsupportedError);
+    expect(recap.months.clear, throwsUnsupportedError);
   });
 }

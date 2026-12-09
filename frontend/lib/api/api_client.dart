@@ -6,9 +6,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
-
 import 'package:frontend/models/instance_stamp.dart';
+import 'package:http/http.dart' as http;
 
 import 'authenticated_client.dart';
 import 'retry_policy.dart';

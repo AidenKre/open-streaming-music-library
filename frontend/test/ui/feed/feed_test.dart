@@ -9,8 +9,8 @@ import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/track_card.dart';
 
-import '../browse_harness.dart';
 import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
 
 TrackUI _track(String uuid, String title) => TrackUI(
   uuidId: uuid,

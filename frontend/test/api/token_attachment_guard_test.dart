@@ -26,9 +26,9 @@ import 'package:frontend/api/auth_api.dart';
 import 'package:frontend/api/lastfm_api.dart';
 import 'package:frontend/api/library_tools_api.dart';
 import 'package:frontend/api/uploads_api.dart';
+import 'package:frontend/database/database.dart';
 import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/database/database.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/source_failure_classifier.dart';
@@ -481,23 +481,23 @@ void main() {
       detached(() => tools.getJob('33333333-3333-4333-8333-333333333333'));
       detached(() => tools.dismissPair('u1', 'u2'));
       final uploads = c.read(uploadsApiProvider);
-      detached(() => uploads.listBatches());
+      detached(uploads.listBatches);
       detached(() => uploads.getBatch('b1'));
       detached(() => uploads.getItem('i1'));
       detached(() => uploads.cancelItem('i1'));
-      detached(() => uploads.usage());
+      detached(uploads.usage);
       // It never waits at the gate, so it is awaited.
       await quietly(() => uploads.knownFiles([KnownFileQuery('0' * 64, 1)]));
 
       // Last.fm (no request reaches Last.fm itself:
       // these go to this app's server, here a mock).
       final lastfm = c.read(lastfmApiProvider);
-      await quietly(() => lastfm.status());
+      await quietly(lastfm.status);
       await quietly(() => lastfm.nowPlaying('u1'));
-      detached(() => lastfm.connect());
-      detached(() => lastfm.complete());
+      detached(lastfm.connect);
+      detached(lastfm.complete);
       detached(() => lastfm.enable('c1'));
-      detached(() => lastfm.disconnect());
+      detached(lastfm.disconnect);
       return waiting;
     }
 

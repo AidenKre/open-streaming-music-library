@@ -21,9 +21,9 @@ import 'package:frontend/ui/tracks_page.dart';
 import 'package:frontend/ui/widgets/filter_bar.dart';
 
 import '../../helpers/fake_recents_pager.dart';
+import '../../helpers/test_database.dart';
 import '../browse_harness.dart';
 import '../fake_see_all_recents_controls.dart';
-import '../../helpers/test_database.dart';
 
 TrackUI _track(String uuid) => TrackUI(
   uuidId: uuid,

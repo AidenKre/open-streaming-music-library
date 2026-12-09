@@ -25,9 +25,9 @@ import 'package:frontend/ui/preview_controller.dart';
 
 import '../../helpers/duplicate_fixtures.dart';
 import '../../helpers/fake_library_tools_api.dart';
-import 'duplicates_test_support.dart';
 import '../../helpers/run_once_track_sync.dart';
 import '../../helpers/test_offline.dart';
+import 'duplicates_test_support.dart';
 
 void main() {
   late FakeLibraryToolsApi api;

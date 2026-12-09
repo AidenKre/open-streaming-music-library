@@ -5,10 +5,10 @@ import 'package:frontend/playback/playback_engine.dart';
 import 'package:frontend/playback/playback_issue_bus.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
-export 'package:frontend/playback/playback_issue_bus.dart'
-    show LocalFileMissing, PlaybackIssue;
 // Its home is the engine interface; re-exported for existing importers.
 export 'package:frontend/playback/playback_engine.dart' show PlaybackSourceKind;
+export 'package:frontend/playback/playback_issue_bus.dart'
+    show LocalFileMissing, PlaybackIssue;
 
 class PlaybackTarget {
   const PlaybackTarget(this.entry, this.sourceKind);

@@ -1,12 +1,13 @@
 import 'dart:developer' as developer;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/create_account_page.dart';
 import 'package:frontend/ui/login_page.dart';
 import 'package:frontend/ui/server_address_page.dart';
 import 'package:frontend/ui/session/session_host.dart';
 import 'package:frontend/ui/session_controller.dart';
+import 'package:frontend/ui/shell/app_shell.dart';
 import 'package:frontend/ui/widgets/reset_confirm_sheet.dart';
 
 /// Renders the session phase: splash while starting/resetting, the login

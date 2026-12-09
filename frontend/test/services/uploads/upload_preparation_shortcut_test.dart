@@ -6,9 +6,9 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value, Variable;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' hide UploadRun;
+import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/models/feature_blocks.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/models/dto/known_files_dtos.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/operations/durable_submission.dart';
 import 'package:frontend/services/uploads/upload_digest_cache.dart';
@@ -109,7 +109,7 @@ void main() {
     digestCache: digestCache,
     known: known,
     reattach: reattach,
-    askAgain: () => Future<void>.value(),
+    askAgain: Future<void>.value,
     bindingToken: token,
     limits: const UploadLimits(),
     intents: store,

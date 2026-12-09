@@ -16,10 +16,10 @@ import 'package:frontend/ui/home/home_controller.dart';
 import 'package:frontend/ui/home/home_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-import '../browse_harness.dart';
 import '../../helpers/fake_home_controls.dart' show FakeHomeControls;
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
 import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
 
 TrackUI _track(String uuid, {bool downloaded = false}) => TrackUI(
   uuidId: uuid,

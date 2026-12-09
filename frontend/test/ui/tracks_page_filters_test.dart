@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/models/app_info.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/ui/mixins/cursor_pagination_mixin.dart';
@@ -12,13 +13,12 @@ import 'package:frontend/ui/widgets/filter_bar.dart';
 import 'package:frontend/ui/widgets/library_search_field.dart';
 import 'package:frontend/ui/widgets/search_status.dart';
 import 'package:frontend/ui/widgets/track_tile.dart';
-import 'package:frontend/models/library_scope.dart';
 
-import 'browse_harness.dart';
-import 'browse_search_driver.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
 import '../helpers/test_database.dart';
+import 'browse_harness.dart';
+import 'browse_search_driver.dart';
 
 void main() {
   late AppDatabase db;

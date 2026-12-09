@@ -1,13 +1,13 @@
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/queue_order_manager.dart';
 import 'package:frontend/repositories/queue_repository.dart';
+
 import '../helpers/first_pick_random.dart';
-import '../helpers/server_binding.dart';
 import '../helpers/library_fixture.dart';
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
 void main() {

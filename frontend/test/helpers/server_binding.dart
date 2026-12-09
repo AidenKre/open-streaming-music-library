@@ -6,9 +6,9 @@ import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/api/token_permit.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/providers/providers.dart';
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/server_binding_gate.dart';
-import 'package:frontend/repositories/server_binding_repository.dart';
 
 /// The signed-in user of test sessions: `testCredentials.userId`. Seeded
 /// rows and test gates use it, so the gate's local user check

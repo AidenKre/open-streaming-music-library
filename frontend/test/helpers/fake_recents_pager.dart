@@ -3,11 +3,11 @@
 // see_all_recents_generation_test.dart).
 import 'dart:async';
 
+import 'package:flutter_test/flutter_test.dart' show pumpEventQueue;
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/history_snapshot.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
 import 'package:frontend/repositories/recents_snapshot_pager.dart';
-import 'package:flutter_test/flutter_test.dart' show pumpEventQueue;
 
 TrackUI track(String uuid, {String? title}) => TrackUI(
   uuidId: uuid,

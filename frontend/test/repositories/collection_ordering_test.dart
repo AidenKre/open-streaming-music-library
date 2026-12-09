@@ -6,9 +6,9 @@ import 'package:frontend/repositories/browse_repository.dart';
 import 'package:frontend/repositories/collection_ordering.dart';
 import 'package:frontend/repositories/queue_repository.dart';
 
-import '../helpers/server_binding.dart';
 import '../helpers/library_seed.dart'
     show SeedTrack, markDownloaded, seedLibrary;
+import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
 
 /// Ordering primitives shared by the browse watch queries and the queue

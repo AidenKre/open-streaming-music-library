@@ -8,8 +8,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client_provider.dart';
 import 'package:frontend/api/server_identity_api.dart';
 import 'package:frontend/database/database.dart';
@@ -17,10 +17,10 @@ import 'package:frontend/main.dart';
 import 'package:frontend/playback/audio_service_bridge.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
-import 'package:frontend/services/server_binding_gate.dart';
+import 'package:frontend/services/credential_store.dart';
 import 'package:frontend/services/recovery/recoverable.dart';
 import 'package:frontend/services/recovery/recovery_service.dart';
-import 'package:frontend/services/credential_store.dart';
+import 'package:frontend/services/server_binding_gate.dart';
 import 'package:frontend/services/session_event_log.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/ui/player_controller.dart';
@@ -31,9 +31,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../helpers/fake_secure_backend.dart';
 import '../helpers/server_binding.dart';
 import '../helpers/test_database.dart';
+import 'browse_harness.dart' show teardownTree;
 import 'fake_player_controls.dart';
 import 'fake_session_controls.dart';
-import 'browse_harness.dart' show teardownTree;
 
 class _NoRecovery extends RecoveryService {
   _NoRecovery(super.ref);

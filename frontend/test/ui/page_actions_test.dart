@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart';
+import 'package:frontend/models/library_scope.dart';
 import 'package:frontend/playback/playback_requests.dart';
 import 'package:frontend/ui/downloaded_tracks_page.dart';
 import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/search_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
-import 'package:frontend/models/library_scope.dart';
 
+import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../helpers/test_database.dart';
 import 'browse_harness.dart';
 import 'browse_search_driver.dart';
 import 'fake_library_actions.dart';
-import '../helpers/library_seed.dart' show SeedTrack, seedLibrary;
-import '../helpers/test_database.dart';
 
 /// Every row tap on today's pages goes to LibraryActionControls
 /// (never to the queue player), with the right scope, list and filter.

@@ -17,9 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/lastfm/lastfm_errors.dart';
 import 'package:frontend/ui/integrations/integrations_controller.dart';
 
+import '../../helpers/fake_lastfm_api.dart' show lastfmStatus;
 import '../browse_harness.dart' show teardownTree;
 import 'fake_integrations_controls.dart';
-import '../../helpers/fake_lastfm_api.dart' show lastfmStatus;
 
 const _stopped = 'Scrobbling is stopped on this server. Ask whoever runs it.';
 const _credit = 'Scrobbling powered by Last.fm';

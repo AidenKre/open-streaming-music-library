@@ -19,10 +19,10 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 
-import '../../helpers/server_binding.dart';
 import '../../helpers/owned_file_cleanup_rows.dart';
-import '../../helpers/test_database.dart';
+import '../../helpers/server_binding.dart';
 import '../../helpers/test_container.dart';
+import '../../helpers/test_database.dart';
 
 Future<int> _pending(AppDatabase db) => pendingOwnedFileCleanups(db);
 

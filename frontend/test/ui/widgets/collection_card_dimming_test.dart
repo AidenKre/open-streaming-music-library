@@ -6,8 +6,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/models/playback_availability.dart';
 import 'package:frontend/models/ui/album_ui.dart';
@@ -20,10 +18,12 @@ import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/ui/widgets/album_card.dart';
 import 'package:frontend/ui/widgets/artist_card.dart';
 import 'package:frontend/ui/widgets/library_card.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
+import '../../helpers/test_offline.dart';
 import '../browse_harness.dart' show teardownTree;
 import '../fake_library_actions.dart';
-import '../../helpers/test_offline.dart';
 
 const _album = AlbumUI(
   id: 7,

@@ -14,8 +14,8 @@ import 'package:frontend/services/recap_export_files.dart';
 import 'package:frontend/services/recap_export_platform.dart';
 import 'package:path/path.dart' as p;
 
-import '../helpers/fake_recap_export_platform.dart';
 import '../helpers/chmod_denial.dart';
+import '../helpers/fake_recap_export_platform.dart';
 
 void main() {
   late Directory root;

@@ -10,13 +10,13 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/database/database.dart' show UploadIntentsCompanion;
+import 'package:frontend/providers/providers.dart'
+    show serverBindingRepositoryProvider, trackSyncProvider;
+import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/background/backoff_schedule.dart';
 import 'package:frontend/services/clock.dart';
 import 'package:frontend/services/uploads/upload_import_sync.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart';
-import 'package:frontend/providers/providers.dart'
-    show serverBindingRepositoryProvider, trackSyncProvider;
-import 'package:frontend/repositories/server_binding_repository.dart';
 import 'package:frontend/services/uploads/upload_manager.dart'
     show uploadIntentStoreProvider;
 

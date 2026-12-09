@@ -1,10 +1,10 @@
 import 'package:drift/drift.dart';
 import 'package:flutter_test/flutter_test.dart';
-
 import 'package:frontend/database/database.dart';
-import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/models/library_scope.dart';
+import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/repositories/browse_repository.dart';
+
 import '../helpers/library_fixture.dart';
 import '../helpers/test_database.dart';
 

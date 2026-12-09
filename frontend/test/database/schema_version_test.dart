@@ -598,7 +598,7 @@ Map<String, String> _columnClauses(String definition) {
           k + 1 < starts.length ? starts[k + 1] : rest.length,
         )
         .trim();
-    final keyword = _columnKeywords.firstWhere((w) => text.startsWith(w));
+    final keyword = _columnKeywords.firstWhere(text.startsWith);
     final key = keyword.endsWith('NULL') ? 'nullability' : keyword;
     clauses[key] = [?clauses[key], text].join(' ');
   }

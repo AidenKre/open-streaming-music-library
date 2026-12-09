@@ -4,12 +4,12 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:frontend/models/browse_filters.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/providers/providers.dart';
-import 'package:frontend/ui/browse_filter_controller.dart';
-import 'package:frontend/ui/library_actions.dart';
 import 'package:frontend/playback/playback_requests.dart';
+import 'package:frontend/providers/providers.dart';
 import 'package:frontend/repositories/recently_played_repository.dart';
+import 'package:frontend/ui/browse_filter_controller.dart';
 import 'package:frontend/ui/feed/feed.dart';
+import 'package:frontend/ui/library_actions.dart';
 
 /// What Home's recents section shows.
 sealed class HomeRecentsState {

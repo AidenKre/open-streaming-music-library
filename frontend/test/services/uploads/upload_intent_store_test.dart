@@ -333,9 +333,7 @@ void main() {
   );
 
   test('the whole-sign-in watch and the other-sign-in count are gone', () {
-    // ignore: avoid_dynamic_calls
     expect(() => (store as dynamic).watch(token), throwsNoSuchMethodError);
-    // ignore: avoid_dynamic_calls
     expect(
       () => (store as dynamic).countOtherBindings(token),
       throwsNoSuchMethodError,

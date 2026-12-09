@@ -134,9 +134,7 @@ void main() {
     await waitForEmission<Map<String, int>>(
       subscribe: (onValue) {
         final sub = h.store.watchStateCounts(h.token).listen(onValue);
-        return () {
-          sub.cancel();
-        };
+        return sub.cancel;
       },
       matches: (c) => c[UploadIntentState.needsReselect] == 1,
     );
@@ -168,9 +166,7 @@ void main() {
                 .watchForBinding(h.token)
                 .map((runs) => runs.firstWhere((r) => r.runId == runId))
                 .listen(onValue);
-            return () {
-              sub.cancel();
-            };
+            return sub.cancel;
           },
           matches: ok,
         );
@@ -274,9 +270,7 @@ void main() {
                 .watch()
                 .map((rows) => rows.any((r) => r.state == 'rejected'))
                 .listen(onValue);
-        return () {
-          sub.cancel();
-        };
+        return sub.cancel;
       },
       matches: (refused) => refused,
     );

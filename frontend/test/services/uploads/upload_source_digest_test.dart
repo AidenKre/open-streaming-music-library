@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/services/uploads/upload_source.dart';
 
-import '../../helpers/memory_upload_source.dart';
 import '../../helpers/chmod_denial.dart';
+import '../../helpers/memory_upload_source.dart';
 
 // Independent fixtures (computed with Python's hashlib, not with `crypto`).
 const _abcSha256 =

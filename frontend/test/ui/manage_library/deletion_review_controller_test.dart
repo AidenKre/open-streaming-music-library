@@ -23,8 +23,8 @@ import 'package:frontend/api/authenticated_client.dart'
 import 'package:frontend/api/library_tools_api.dart'
     show LibraryToolsRequestAborted;
 import 'package:frontend/models/dto/library_tools_dtos.dart';
-import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/feature_blocks.dart';
+import 'package:frontend/models/library_permission_text.dart';
 import 'package:frontend/models/ui/track_ui.dart';
 import 'package:frontend/providers/providers.dart';
 import 'package:frontend/services/deletion/delete_job.dart';

@@ -2,18 +2,17 @@ import 'dart:async';
 import 'dart:io' show SocketException;
 
 import 'package:file/file.dart' show File;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-import 'package:frontend/providers/offline_mode_provider.dart';
-import 'package:http/testing.dart';
-import 'package:http/http.dart' as http;
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/api_client.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/providers/cover_art_cache_manager.dart';
+import 'package:frontend/providers/offline_mode_provider.dart';
 import 'package:frontend/ui/widgets/cover_art_image.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import '../../helpers/test_offline.dart';
 

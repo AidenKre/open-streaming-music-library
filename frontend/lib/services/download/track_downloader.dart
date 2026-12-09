@@ -5,18 +5,17 @@ import 'dart:io';
 import 'package:drift/drift.dart'
     show BooleanExpressionOperators, Value, Variable;
 import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:http/http.dart' as http;
-import 'package:path/path.dart' as p;
-
 import 'package:frontend/api/api_client.dart';
 import 'package:frontend/api/authenticated_client.dart';
 import 'package:frontend/database/database.dart';
 import 'package:frontend/playback/stream_uris.dart';
 import 'package:frontend/repositories/server_binding_repository.dart';
-import 'package:frontend/services/storage/owned_file_cleanup.dart';
 import 'package:frontend/services/download/download_queue.dart';
 import 'package:frontend/services/local_cover_art_store.dart';
 import 'package:frontend/services/quality_presets.dart';
+import 'package:frontend/services/storage/owned_file_cleanup.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 /// Why a single download attempt ended. Drives whether the caller marks the
 /// job completed, re-queues it for retry, or fails it.

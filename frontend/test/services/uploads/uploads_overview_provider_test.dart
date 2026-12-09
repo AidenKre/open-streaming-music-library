@@ -3,10 +3,10 @@
 // block (a cached block never enables network work).
 import 'dart:async';
 
+import 'package:drift/drift.dart' show QueryExecutor, Value;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
-import 'package:drift/drift.dart' show QueryExecutor, Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/api/uploads_api.dart' show uploadsApiProvider;
 import 'package:frontend/database/database.dart'
@@ -19,9 +19,9 @@ import 'package:frontend/services/feature_providers.dart';
 import 'package:frontend/services/session_service.dart';
 import 'package:frontend/services/uploads/upload_intent_store.dart'
     show UploadIntentStore;
-import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_item_rules.dart'
     show UploadRunState;
+import 'package:frontend/services/uploads/upload_manager.dart';
 import 'package:frontend/services/uploads/upload_run_store.dart';
 import 'package:frontend/services/uploads/uploads_overview.dart';
 import 'package:frontend/services/uploads/uploads_overview_provider.dart';
@@ -144,7 +144,7 @@ void main() {
   /// Listens (Riverpod 3 pauses unlistened providers) and returns a reader.
   UploadsOverview? Function() watch(ProviderContainer c) {
     final sub = c.listen(uploadsOverviewProvider, (_, _) {});
-    return () => sub.read();
+    return sub.read;
   }
 
   /// The overview's values for [waitForEmission], the current one first.

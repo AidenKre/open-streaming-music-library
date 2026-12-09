@@ -14,9 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:frontend/models/dto/lastfm_dtos.dart';
 import 'package:frontend/ui/integrations/integrations_controller.dart';
 
+import '../../helpers/fake_lastfm_api.dart' show lastfmStatus;
 import '../browse_harness.dart' show teardownTree;
 import 'fake_integrations_controls.dart';
-import '../../helpers/fake_lastfm_api.dart' show lastfmStatus;
 
 LastfmStatus _status({
   String state = 'enabled',

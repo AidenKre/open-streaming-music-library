@@ -1,19 +1,19 @@
-import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/models/ui/track_ui.dart';
-import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/playback/audio_dependencies.dart';
 import 'package:frontend/playback/audio_providers.dart';
 import 'package:frontend/playback/audio_state.dart';
+import 'package:frontend/playback/queue_player.dart';
+import 'package:frontend/providers/cover_art_cache_manager.dart';
 import 'package:frontend/providers/providers.dart';
-import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/player_controller.dart';
+import 'package:frontend/ui/widgets/cover_art_image.dart';
 import 'package:frontend/ui/widgets/mini_player.dart';
 
-import '../fake_player_controls.dart';
 import '../../helpers/test_database.dart';
+import '../fake_player_controls.dart';
 
 TrackUI _track({bool hasAlbumArt = false, int? coverArtId}) {
   return TrackUI(

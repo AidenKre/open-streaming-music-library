@@ -11,20 +11,20 @@ import 'package:frontend/models/server_blocked_reason.dart';
 import 'package:frontend/services/deletion/delete_job.dart';
 import 'package:frontend/services/deletion/delete_jobs_manager.dart';
 import 'package:frontend/services/deletion/delete_jobs_wiring.dart';
-import 'package:frontend/services/feature_providers.dart';
-import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/services/deletion/deletion_text.dart';
 import 'package:frontend/services/deletion/server_delete_availability.dart';
+import 'package:frontend/services/feature_providers.dart';
+import 'package:frontend/services/library_tools_pages.dart';
 import 'package:frontend/ui/manage_library/deletion_review_controller.dart';
 import 'package:frontend/ui/manage_library/deletion_review_sheet.dart';
 import 'package:frontend/ui/manage_library/manage_library_controller.dart';
 import 'package:frontend/ui/manage_library/manage_library_page.dart';
 import 'package:frontend/ui/tracks_page.dart';
 
-import '../browse_harness.dart';
-import '../../helpers/test_database.dart';
-import 'fake_manage_library_controls.dart';
 import '../../helpers/library_seed.dart' show SeedTrack, seedLibrary;
+import '../../helpers/test_database.dart';
+import '../browse_harness.dart';
+import 'fake_manage_library_controls.dart';
 
 const _banner = Key('manage-library-banner');
 const _panel = Key('selected-panel');
