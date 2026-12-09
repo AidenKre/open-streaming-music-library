@@ -19,7 +19,6 @@ formatter:
 analyzer:
   exclude:
     - test_shards/**
-    - "**/*.g.dart"
   errors:
     use_null_aware_elements: ignore
 
